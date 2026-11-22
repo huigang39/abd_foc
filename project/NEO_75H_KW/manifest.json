@@ -1,0 +1,935 @@
+{
+  "id": "6fac9681-4e36-42f1-9af1-e1e8e6224646",
+  "root": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW",
+  "status": "built",
+  "template": "foc-v1",
+  "profile": "NEO_75H_KW",
+  "mcu": "STM32H745IIK6",
+  "projectFingerprint": "cfg2-e3ce2f435468fec2",
+  "codeLibrary": {
+    "id": "abd-foc",
+    "version": "1.0.0",
+    "sha256": "6b1fa9d882e81988905ff218637172cf69a35b5be2447edf5e923e67443d0928",
+    "pipeline": "foc-v1"
+  },
+  "artifactKind": "firmware",
+  "firmwareReady": true,
+  "generatedFiles": [
+    {
+      "moduleId": "app-runtime",
+      "title": null,
+      "layer": "application",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/runtime/drive.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "d0a293d67f02622f04655c4c10cd058c0b503338548283fb971504cb0634cd2f",
+      "size": 3526
+    },
+    {
+      "moduleId": "app-runtime",
+      "title": null,
+      "layer": "application",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/runtime/drive.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "287e6ff50112e9fef7b3154a6ba01a1513bf736ff2f1aa6c05fcdca4655f68fd",
+      "size": 21659
+    },
+    {
+      "moduleId": "app-safety",
+      "title": null,
+      "layer": "application",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/fault/faults.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "aa8ae55d71b6a0c1d3a8929b66e20b7486dd9cdde094c70342b2eb4e4dace778",
+      "size": 365
+    },
+    {
+      "moduleId": "foc-current",
+      "title": null,
+      "layer": "algorithm",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/algorithms/current/current.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "0fd2f0967f18cf32202d72654ba7f24b1fc00432ade4891767276ecf3da639ea",
+      "size": 1906
+    },
+    {
+      "moduleId": "foc-current",
+      "title": null,
+      "layer": "algorithm",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/algorithms/current/current.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "b4b4bae80ec53c5d2706e8fc438f081ecf5844b70eb88e13f8438543d6ce678b",
+      "size": 3205
+    },
+    {
+      "moduleId": "foc-modulation",
+      "title": null,
+      "layer": "algorithm",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/algorithms/modulation/modulation.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "228631d2dad71a614bbfa20951c54136ae67e8428ded88498239c21c883baf4c",
+      "size": 321
+    },
+    {
+      "moduleId": "foc-observer",
+      "title": null,
+      "layer": "algorithm",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/algorithms/observer/observer.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "c848a21c942f159d96dceb1db137ab382374816eb4209cc66f085d67b513137c",
+      "size": 4108
+    },
+    {
+      "moduleId": "foc-observer",
+      "title": null,
+      "layer": "algorithm",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/algorithms/observer/observer.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "9fbec071310cfc8a22213a1676968a418628c7b3f31e3d7df89511a17bdeee8b",
+      "size": 3898
+    },
+    {
+      "moduleId": "app-motion",
+      "title": null,
+      "layer": "application",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/control/speed.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "910dd81bc8f2304341fd34a93c861fced3f6322c9e3d8636cce7c7a10ddc9fd3",
+      "size": 587
+    },
+    {
+      "moduleId": "app-motion",
+      "title": null,
+      "layer": "application",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/control/speed.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "5348851b03600c66a2277007ea2bfe6bfdcbe6a3b23b70cecd93e3daf6762519",
+      "size": 3048
+    },
+    {
+      "moduleId": "hw-board",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/board/peripherals.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "daf7f4f06d8c5990053ef0178fad5e129116ee093f9a4523d6bfe024f3a33547",
+      "size": 991
+    },
+    {
+      "moduleId": "hw-platform",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/platform/stm32h745/memory.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "f8c4783d04a4ae899ad635f30ba2f7375dea5178a2857dc812c1c422706b54f9",
+      "size": 1268
+    },
+    {
+      "moduleId": "hw-board",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/board/board.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "6c53b5b14b61d3b183cd51fca5b268981c837895dcb8ecfcb7c9cafbd6fcf9fb",
+      "size": 16895
+    },
+    {
+      "moduleId": "hw-platform",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/platform/stm32h745/stm32h7xx_hal_conf.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "d58ed06b3bf658ee85d830c1d07085dee8a26fb6618950501b551342cd0146b3",
+      "size": 1485
+    },
+    {
+      "moduleId": "hw-drivers",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/drivers/encoder/encoder.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "b85d29f32e9685f4e3ce8546e0ac8f7ec45472ad7ce402aed1fda4d8ed17009c",
+      "size": 1740
+    },
+    {
+      "moduleId": "hw-drivers",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/drivers/encoder/encoder.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "f1ff381b07f601f4964cedd367fd79e959cba1c364ac7462dbe06d5182555013",
+      "size": 8222
+    },
+    {
+      "moduleId": "app-comms",
+      "title": null,
+      "layer": "application",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/communication/host.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "f2d24f0c5c5b715a5e34db98000cab0471a6ff6ba268333f3ffaea7736699a52",
+      "size": 2327
+    },
+    {
+      "moduleId": "app-comms",
+      "title": null,
+      "layer": "application",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/communication/host.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "9461642ca8003360e1a9272dfa57c286a359792d2c0756fef0b01a34166ec6ac",
+      "size": 13992
+    },
+    {
+      "moduleId": "app-runtime",
+      "title": null,
+      "layer": "application",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/runtime/main.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "cc76770c03daddd4240e393371f68801d39de4205f0b8ad59a14e38dc04e85c0",
+      "size": 4771
+    },
+    {
+      "moduleId": "app-runtime",
+      "title": null,
+      "layer": "application",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/runtime/arm_runtime.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "ee5d10e9e73f77d54b4ded5f997749396c09b1c5f8112e7a0e85cdb8d5ceeb0f",
+      "size": 347
+    },
+    {
+      "moduleId": "hw-platform",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "ld",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/platform/stm32h745/cm7.ld",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "66ade3de0bde33488e4c8da7770d3178145f618931b4126921d5b6304255e069",
+      "size": 1757
+    },
+    {
+      "moduleId": "hw-platform",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "sct",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/platform/stm32h745/cm7.sct",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "48e87a45073c091776239ba04f373ba9ee3f60ef97fca991622a32757f79ed5e",
+      "size": 313
+    },
+    {
+      "moduleId": "hw-platform",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm4",
+      "kind": "ld",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/platform/stm32h745/cm4.ld",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "f629f5e207afd966f82e5100a8553a1d2bee684b7b979165a3f559c5c6dd38a7",
+      "size": 1322
+    },
+    {
+      "moduleId": "hw-platform",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm4",
+      "kind": "sct",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/platform/stm32h745/cm4.sct",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "d60bbcab744a492ac377611cba1c14c6fab985e9b54747dc07a625678f917b85",
+      "size": 187
+    },
+    {
+      "moduleId": "hw-board",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/board/board_config.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "e6f7edde33778f9d088b836cf444eeb0a3f2081b5c7766a39d683d51127cf539",
+      "size": 2283
+    },
+    {
+      "moduleId": "app-comms",
+      "title": null,
+      "layer": "application",
+      "core": "cm4",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/communication/abd_ecat.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "bc3ae473fa2f4757c05fdd1872e5afa16682cbc4f52e1186622d3b5a70e7c36d",
+      "size": 691
+    },
+    {
+      "moduleId": "app-comms",
+      "title": null,
+      "layer": "application",
+      "core": "cm4",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/communication/abd_ssc_port.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "8e6939b8368d878db2ae7c4c928c5ecfbd2ba654ffe6b49a85804f7468868434",
+      "size": 1382
+    },
+    {
+      "moduleId": "app-comms",
+      "title": null,
+      "layer": "application",
+      "core": "cm4",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/communication/ethercat_poll.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "909ee04785ecbb7d4b8120f3a5f2ff23fa8f2c3fac93ef912661ec62d331b0c5",
+      "size": 536
+    },
+    {
+      "moduleId": "app-comms",
+      "title": null,
+      "layer": "application",
+      "core": "cm4",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/communication/ethercat_port.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "ee9432dc25476676092d21473edda1d06b0fef023eb983e64f439fcb99543e4d",
+      "size": 3994
+    },
+    {
+      "moduleId": "app-comms",
+      "title": null,
+      "layer": "application",
+      "core": "cm4",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/communication/ecat.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "beeb6ce3b46a1ec14bbd82102d8da312a7b3c6480bec8c3b919e334ea445548f",
+      "size": 2795
+    },
+    {
+      "moduleId": "app-comms",
+      "title": null,
+      "layer": "application",
+      "core": "cm4",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/communication/ecat_shared.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "4398ed5fb061779b6d2d64d544e6c9f897c44abd4d2c79552fb629e626575107",
+      "size": 262
+    },
+    {
+      "moduleId": "app-comms",
+      "title": null,
+      "layer": "application",
+      "core": "cm4",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/communication/protocol.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "ef1dd63b11139e30555d94889dbb636740fb43fd3ca7614962fac825f33787ba",
+      "size": 538
+    },
+    {
+      "moduleId": "app-comms",
+      "title": null,
+      "layer": "application",
+      "core": "cm4",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/communication/ecat_bridge.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "46db26e2f5905cf6c46a06beebb7beb01b9dfe338230a23f8a1fd44fb5157643",
+      "size": 832
+    },
+    {
+      "moduleId": "hw-board",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/board/ntc.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "84a525db4202a4fb273a17b625549b133b9cba11af0111c8408d68800ff6ed0d",
+      "size": 17439
+    },
+    {
+      "moduleId": "hw-board",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/board/ntc.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "a9bf5a5203fe391300510355687de54b0eddef8b32c4340c93460f818370870f",
+      "size": 248
+    },
+    {
+      "moduleId": "hw-drivers",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/drivers/torque/torque.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "e15e5201599d1d34d7053ffec9142b62e4e796c0a2364d6e803ca5f3698178f3",
+      "size": 2425
+    },
+    {
+      "moduleId": "hw-drivers",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/drivers/torque/torque.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "14c77d465b2c605d1c089f6efa6d0ccf0fc6a3eb5db7b29c27305c7a3ef1dc63",
+      "size": 7241
+    },
+    {
+      "moduleId": "hw-platform",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/platform/stm32h745/uart.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "f78b39856533d3809b01c963a452e1ed1b0ba7ae204bb2b9673447478eec82e0",
+      "size": 7136
+    },
+    {
+      "moduleId": "hw-platform",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/platform/stm32h745/uart.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "2696c1f56dfa9545711b6e42adbee05b56c38bba01208d17bbaddd650f48c138",
+      "size": 613
+    },
+    {
+      "moduleId": "hw-drivers",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/drivers/encoder/gw.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "d1accdea5dbb8c73047de244e7d0a27de9ab9dfd3391fa977ea1a7a44af85049",
+      "size": 96
+    },
+    {
+      "moduleId": "hw-platform",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/platform/stm32h745/gpio.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "518e6062161698b99f8451ea6f85e5e2c82a932d8b1d4f32d1c37cfc5bcd099b",
+      "size": 1015
+    },
+    {
+      "moduleId": "hw-drivers",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/drivers/predrv/predrv.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "1a00550c750a94c4d12b0e9e43d19a938e66d52c1c0dc10a2761a29b3935e2dc",
+      "size": 291
+    },
+    {
+      "moduleId": "hw-drivers",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/drivers/predrv/drv8353.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "158e79407c84d2bd2ba4895da25022e09e30ea4df5b1106b53b81d9f9c8a5054",
+      "size": 554
+    },
+    {
+      "moduleId": "hw-platform",
+      "title": null,
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/platform/stm32h745/gpio.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "972983fbfa0b7ede37c8ec7d8ffa738feae63d905a649204556dc96e9939dd03",
+      "size": 198
+    },
+    {
+      "moduleId": "foc-modulation",
+      "title": null,
+      "layer": "algorithm",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/algorithms/modulation/spwm.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "604c24beb78a8286e615976ab917b93af17c093b187219e93f135625cb85185d",
+      "size": 1381
+    },
+    {
+      "moduleId": "foc-common",
+      "title": null,
+      "layer": "foc",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/common/math_util.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "aeb656bbcc2eb41a3444495d266befeb23d5f2819efc1f069ccc2e0d5a0ba9a7",
+      "size": 341
+    },
+    {
+      "moduleId": "foc-common",
+      "title": null,
+      "layer": "foc",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/common/math_util.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "4b85c4448ac3d610a2abd10d565f5a2bbe7379b2e12f02aa5363167ae8122d5b",
+      "size": 1548
+    },
+    {
+      "moduleId": "foc-common",
+      "title": null,
+      "layer": "foc",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/common/checksum.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "a930aba8a776287776b2f843e465ebcb7482a93611fdfe3c17251ee97aff9544",
+      "size": 213
+    },
+    {
+      "moduleId": "foc-common",
+      "title": null,
+      "layer": "foc",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/common/checksum.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "9dfee7eef2a7ebd72fca8a31f182f0e097f9235408872c8ec0d6d2166fc23462",
+      "size": 465
+    },
+    {
+      "moduleId": "foc-common",
+      "title": null,
+      "layer": "foc",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/common/angle_tracker.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "3e2c90a42843305f022913dceff92960132ca1ece153bfc5b1332e0ee5ed069b",
+      "size": 416
+    },
+    {
+      "moduleId": "foc-common",
+      "title": null,
+      "layer": "foc",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/common/angle_tracker.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "1232d81cff772505b781cb7822fa1a4e7c2d568390b1fb5b13beab7b376cee06",
+      "size": 1319
+    },
+    {
+      "moduleId": "hw-platform",
+      "title": "FLASH 扇区分配",
+      "layer": "hardware",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/include/flash_layout.h",
+      "primary": false,
+      "sha256": "0e6dbcfcd3a8d8c89c69ab6a79cedfc286509ca08e9dd24b7f237a4a8dca84c6",
+      "size": 419
+    },
+    {
+      "moduleId": "app-runtime",
+      "title": "运行",
+      "layer": "application",
+      "core": "cm7",
+      "kind": "h",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/include/features.h",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "3e1221bd7ff43c35721353e5c04dafd3ee3343c9ee04bd1f1ba1d25e547b1ed2",
+      "size": 102
+    },
+    {
+      "moduleId": "app-runtime",
+      "title": "运行",
+      "layer": "application",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/application/runtime/project_config.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "9fee1143a77ffa1f82534e8effa3538540cdc628f642fc4972938888fb45bb2a",
+      "size": 1757
+    },
+    {
+      "moduleId": "hw-board",
+      "title": "外设",
+      "layer": "hardware",
+      "core": "cm7",
+      "kind": "c",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/firmware/hardware/platform/stm32h745/board_project_config.c",
+      "primary": true,
+      "libraryVersion": "1.0.0",
+      "sha256": "9779f3a9099221cfa5012e70be3bd0f8020b49d13578d2fa9ec127d5174bfc6c",
+      "size": 1516
+    }
+  ],
+  "memoryPolicy": {
+    "version": "stm32h745-auto-cache-v1",
+    "mode": "automatic",
+    "cm7": {
+      "instructionCache": true,
+      "dataCache": true
+    },
+    "cm4": {
+      "instructionCache": false,
+      "dataCache": false,
+      "reason": "not-implemented-in-cortex-m4"
+    },
+    "regions": [
+      {
+        "address": 805306368,
+        "size": 262144,
+        "kind": "normal",
+        "shareable": true,
+        "cacheable": false,
+        "executable": false
+      },
+      {
+        "address": 805568512,
+        "size": 32768,
+        "kind": "normal",
+        "shareable": true,
+        "cacheable": false,
+        "executable": false
+      },
+      {
+        "address": 939524096,
+        "size": 65536,
+        "kind": "normal",
+        "shareable": true,
+        "cacheable": false,
+        "executable": false
+      }
+    ],
+    "privateState": "dtcm",
+    "adcTransport": "register-read-no-dma",
+    "uartTransport": "register-read-no-dma",
+    "hardwareVerified": false
+  },
+  "artifacts": [
+    {
+      "kind": "bin",
+      "core": "cm7",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/build/cm7.bin",
+      "size": 55272,
+      "sha256": "fc08b5fea90af2b65be1113e6157de237f6d7387c6b9203c4805a26d0eebcc8e",
+      "loadAddress": 134217728
+    },
+    {
+      "kind": "elf",
+      "core": "cm7",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/build/cm7.elf",
+      "size": 507792,
+      "sha256": "b3bfd00ed08a3adaa73d7a71fad429c0a5db01a85c272c408e40bba318eb7c47",
+      "loadAddress": 134217728
+    },
+    {
+      "kind": "bin",
+      "core": "cm4",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/build/cm4.bin",
+      "size": 37188,
+      "sha256": "466b6343479db49f7e41d0120df619518d8911192f0c10360b0ba04eef5e4681",
+      "loadAddress": 135266304
+    },
+    {
+      "kind": "elf",
+      "core": "cm4",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/build/cm4.elf",
+      "size": 307228,
+      "sha256": "97cb96592a142f3c946ec1280093678635b7a478b9c3bcd75582f8777e64e7c2",
+      "loadAddress": 135266304
+    },
+    {
+      "kind": "hex",
+      "path": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/build/foc.hex",
+      "size": 260107,
+      "sha256": "152ccfc92a1f4113ab7b1122c09eb4ac65e6ec229fc866627600d6cacee2259e"
+    }
+  ],
+  "applied": [],
+  "unsupported": [],
+  "notes": [
+    "源码仅由当前工程配置与最小 FOC 新实现生成。只有当前接线通过新板级适配校验时才允许构建可烧录镜像。"
+  ],
+  "createdAt": "2026-11-22T17:50:47.706Z",
+  "effectiveCoreConfigs": {
+    "cm7": {
+      "clockHz": 400000000,
+      "systemTickHz": 1000,
+      "irqPriorityBits": 4,
+      "controlIrqPriority": "realtime",
+      "communicationIrqPriority": null,
+      "floatAbi": "hard",
+      "instructionCache": "enabled",
+      "dataCache": "enabled"
+    },
+    "cm4": {
+      "clockHz": 200000000,
+      "systemTickHz": 1000,
+      "irqPriorityBits": 4,
+      "controlIrqPriority": "realtime",
+      "communicationIrqPriority": null,
+      "floatAbi": "hard",
+      "instructionCache": "disabled",
+      "dataCache": "disabled"
+    }
+  },
+  "toolchain": "arm-none-eabi-gcc (Arm GNU Toolchain 13.3.Rel1 (Build arm-13.24)) 13.3.1 20240614",
+  "toolchainId": "toolchain-a26c74976933b64784d5bafb",
+  "flashaddresses": {
+    "cm7": 134217728,
+    "cm4": 135266304
+  },
+  "images": [
+    {
+      "core": "cm7",
+      "address": 134217728,
+      "bin": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/build/cm7.bin",
+      "elf": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/build/cm7.elf",
+      "bytes": 55272,
+      "flashRanges": [
+        {
+          "address": 134217728,
+          "bytes": 664
+        },
+        {
+          "address": 134218392,
+          "bytes": 54496
+        },
+        {
+          "address": 134272888,
+          "bytes": 8
+        },
+        {
+          "address": 134272896,
+          "bytes": 4
+        },
+        {
+          "address": 134272900,
+          "bytes": 4
+        },
+        {
+          "address": 134272904,
+          "bytes": 96
+        }
+      ],
+      "stackPointer": 537001920,
+      "resetVector": 134259345,
+      "entry": 134259345
+    },
+    {
+      "core": "cm4",
+      "address": 135266304,
+      "bin": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/build/cm4.bin",
+      "elf": "/Users/huigang39/Develop/adb_foc/project/NEO_75H_KW/build/cm4.elf",
+      "bytes": 37188,
+      "flashRanges": [
+        {
+          "address": 135266304,
+          "bytes": 664
+        },
+        {
+          "address": 135266968,
+          "bytes": 31480
+        },
+        {
+          "address": 135298448,
+          "bytes": 8
+        },
+        {
+          "address": 135298456,
+          "bytes": 4
+        },
+        {
+          "address": 135298460,
+          "bytes": 4
+        },
+        {
+          "address": 135298464,
+          "bytes": 5028
+        }
+      ],
+      "stackPointer": 805437440,
+      "resetVector": 135294881,
+      "entry": 135294881
+    }
+  ],
+  "identity": {
+    "buildId": "edb20294ba8f7515de16438e77cecfc5d84c4df10ae8e0319ec6e67f5e9afd02",
+    "mailboxAddress": 537001920,
+    "imageAddress": 134217728,
+    "resetHandler": 134259345
+  },
+  "operationJlink": {
+    "version": 2,
+    "address": 939524352,
+    "size": 224
+  },
+  "operationParameters": {
+    "revision": 1,
+    "groups": 31
+  },
+  "operationPolicy": {
+    "controlDeadlineUs": 100000,
+    "currentLimitA": 33.234,
+    "allowedModes": 35,
+    "requiredSensorMask": 1,
+    "outputZeroEnabled": false,
+    "torqueZeroEnabled": false,
+    "encoderNonlinearityEnabled": false,
+    "speedFeedbackEnabled": true,
+    "dynamicPidEnabled": false,
+    "electricalOffsetRecovery": true
+  },
+  "trace": {},
+  "target": {
+    "adapter": "stm32h745-neo",
+    "protocol": "min-foc-jlink-v2"
+  },
+  "compiledAt": "2026-11-22T17:50:51.454Z",
+  "hardwareVerified": false,
+  "operationTransports": {
+    "jlink": true,
+    "ethercat": true,
+    "exclusiveControl": true,
+    "revision": 1
+  },
+  "flashLayout": {
+    "backup": {},
+    "cm7": {
+      "address": 134217728,
+      "maxBytes": 1048576
+    },
+    "cm4": {
+      "address": 135266304,
+      "maxBytes": 131072
+    }
+  },
+  "operationEthercat": {
+    "revision": 6,
+    "rxBytes": 68,
+    "txBytes": 100,
+    "synchronization": "SM2",
+    "singleSlave": true
+  },
+  "configRulesVersion": "adb-foc-local",
+  "baseRulesVersion": "adb-foc-local",
+  "localRulesChangesSha256": "",
+  "sourceCommit": "local",
+  "sourceSnapshotSha256": "",
+  "sourceWorkspaceDirty": false,
+  "configSha256": "18dd126f6b322cab7b511373d9a46663e039b1ae0ce4666936072134fce77c42",
+  "buildId": "NEO_75H_KW",
+  "validation": "cross-compiled-not-hardware-tested"
+}

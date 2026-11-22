@@ -1,0 +1,35 @@
+#ifndef BOARD_H
+#define BOARD_H
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct {
+    uint32_t pwm_hz, deadtime_ns, adc_clock_hz, adc_bits;
+    float phase_sample_cycles[3], bus_sample_cycles;
+    float adc_reference_v, bus_voltage_scale, duty_min, duty_max;
+    uint32_t temperature_models[2];
+    float temperature_sample_cycles[2];
+} BoardConfig;
+
+typedef struct {
+    float phase_adc[3], bus_v;
+    float inverter_temperature_c, motor_temperature_c;
+    bool inverter_temperature_valid, motor_temperature_valid;
+    uint32_t now_us, sequence;
+    bool hardware_fault;
+} BoardFrame;
+
+extern const BoardConfig board_config;
+bool board_validate_config(const BoardConfig *config);
+bool board_init(const BoardConfig *config);
+
+bool board_start(void);
+
+void board_control_frame(const BoardFrame *frame);
+void board_apply(const float duty[3], bool gate_enable);
+void board_gate_off(void);
+
+void board_poll(void);
+uint32_t board_now_us(void);
+uint32_t board_uart_clock_hz(void);
+#endif

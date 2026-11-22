@@ -1,0 +1,10 @@
+LR_FLASH 0x08000000 0x00100000 {
+  ER_FLASH 0x08000000 0x00100000 {
+    *.o (RESET, +First)
+    *(InRoot$$Sections)
+    .ANY (+RO)
+  }
+  RW_IDENTITY 0x2001FFC0 UNINIT 0x40 { *(.min_identity) }
+  RW_MAILBOX 0x38000100 UNINIT 0xE0 { *(.min_host_mailbox) }
+  RW_RAM 0x20000000 0x1FFC0 { .ANY (+RW +ZI) }
+}

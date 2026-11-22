@@ -1,0 +1,55 @@
+#ifndef ENCODER_H
+#define ENCODER_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdatomic.h>
+
+#include "uart.h"
+
+#define ENCODER_MAX_FRAME_BYTES 32u
+
+typedef struct {
+    uint8_t request_byte, header_byte, frame_bytes;
+    uint8_t motor_offset, output_offset;
+    uint8_t status_offset, status_mask, status_expected, checksum_start;
+    uint32_t motor_counts_per_rev, output_counts_per_rev;
+    float motor_scale_rad, output_scale_rad, motor_offset_rad, output_offset_rad;
+    uint32_t request_period_us, response_timeout_us, fresh_timeout_us, startup_delay_us;
+} EncoderConfig;
+
+typedef struct {
+    float motor_angle_rad, output_angle_rad;
+    uint32_t motor_count, output_count, sample_us, received_us, sequence;
+    bool motor_valid, output_valid;
+} EncoderSnapshot;
+
+typedef struct {
+    EncoderConfig config;
+    EncoderSnapshot published[2];
+    atomic_uint published_index;
+    uint32_t boot_us, request_us;
+    uint8_t frame[ENCODER_MAX_FRAME_BYTES], used;
+    bool configured, started, waiting, requested;
+} EncoderState;
+
+bool encoder_init(EncoderState *state, const EncoderConfig *config, uint32_t now_us);
+
+bool encoder_poll(EncoderState *state, uint32_t now_us, uint8_t *request);
+void encoder_receive(EncoderState *state, uint8_t byte, uint32_t now_us);
+
+void encoder_transport_error(EncoderState *state);
+EncoderSnapshot encoder_snapshot(const EncoderState *state, uint32_t now_us);
+
+typedef struct {
+    const char *vendor;
+    bool dual_axis;
+} EncoderDriver;
+extern const EncoderDriver encoder_driver;
+
+bool encoder_start(const EncoderConfig *config, const UartConfig *uart,
+    uint32_t kernel_hz, uint32_t now_us);
+void encoder_service(uint32_t now_us);
+EncoderSnapshot encoder_sample(uint32_t now_us);
+
+#endif

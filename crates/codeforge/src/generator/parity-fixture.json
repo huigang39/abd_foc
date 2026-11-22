@@ -1,0 +1,587 @@
+{
+  "values": {
+    "app-runtime": {
+      "task_count": 4,
+      "period_us": [
+        1000,
+        1000,
+        1000,
+        10000
+      ]
+    },
+    "app-state": {
+      "cia402": true
+    },
+    "app-motion": {
+      "current_limit": 33.234,
+      "speed_supported": true,
+      "speed_kp": 5,
+      "speed_ki": 10,
+      "speed_kd": 0,
+      "speed_limit": 19.607843137254903,
+      "ratio": 51,
+      "position_kp": 2,
+      "position_ki": 0,
+      "position_kd": 0,
+      "torque_kp": 0.1,
+      "torque_ki": 0.2,
+      "torque_kd": 0,
+      "pd_kp": 0.5,
+      "pd_kd": 0.05,
+      "position_supported": true,
+      "torque_supported": true,
+      "pd_supported": true
+    },
+    "app-comms": {
+      "timeout_us": 20000
+    },
+    "app-calibration": {
+      "current": 5,
+      "nonlinear_current": 5,
+      "pole_pairs": 10
+    },
+    "app-params": {},
+    "app-safety": {},
+    "foc-current": {
+      "kp": [
+        1.10269905525,
+        1.1875220595
+      ],
+      "ki": 942.4778249999999,
+      "max_current": 33.234,
+      "reference_timeout_us": 2050
+    },
+    "foc-feedback": {
+      "pole_pairs": 10,
+      "ratio": 51,
+      "use_output_encoder": false,
+      "velocity_difference": true
+    },
+    "foc-modulation": {
+      "duty_min": 0.05,
+      "duty_max": 0.95,
+      "svpwm": true
+    },
+    "foc-lifecycle": {},
+    "hw-platform": {},
+    "hw-board": {},
+    "hw-drivers": {},
+    "hw-safety": {}
+  },
+  "structs": {
+    "app-runtime": [
+      "typedef struct {\n    uint32_t now_us;\n} SchedulerInput;\n",
+      "typedef struct {\n    uint32_t release_mask;\n} SchedulerOutput;\n",
+      "typedef struct {\n    uint32_t next_release_us[16];\n    uint32_t missed_deadlines[16];\n    bool initialized;\n} SchedulerState;\n"
+    ],
+    "app-state": [
+      "typedef struct {\n    uint16_t controlword;\n    bool enable_request;\n    bool ready;\n    bool fault;\n    bool reset_request;\n} StateMachineInput;\n",
+      "typedef struct {\n    uint16_t statusword;\n    bool run_permitted;\n    bool fault_latched;\n} StateMachineOutput;\n",
+      "typedef struct {\n    uint8_t drive_state;\n    bool reset_previous;\n    bool fault_latched;\n} StateMachineState;\n"
+    ],
+    "app-motion": [
+      "typedef struct {\n    bool dynamic_pid;\n    float speed_kp;\n    float speed_ki;\n    float speed_kd;\n    float position_kp;\n    float position_ki;\n    float position_kd;\n    float torque_kp;\n    float torque_ki;\n    float torque_kd;\n    bool dynamic_pd;\n    float pd_kp;\n    float pd_kd;\n    uint8_t mode;\n    float requested_position;\n    float joint_position;\n    float requested_torque;\n    float load_torque;\n    bool torque_valid;\n    float requested_velocity;\n    float motor_velocity;\n    float dt;\n    bool speed_mode;\n    bool feedback_valid;\n    float requested_iq;\n    float dynamic_limit;\n    bool enabled;\n    bool command_valid;\n} MotionInput;\n",
+      "typedef struct {\n    float reference_dq[2];\n    bool valid;\n} MotionOutput;\n",
+      "typedef struct {\n    uint8_t previous_mode;\n    float position_integral;\n    float torque_integral;\n    float filtered_position;\n    float filtered_torque;\n    bool position_active;\n    bool torque_active;\n    float velocity_reference;\n    float filtered_velocity;\n    float integral;\n    bool speed_active;\n    float last_iq;\n} MotionState;\n"
+    ],
+    "app-comms": [
+      "typedef struct {\n    uint32_t sequence;\n    uint32_t receive_time_us;\n    uint32_t now_us;\n    float iq;\n    bool received;\n    bool frame_valid;\n} CommandsInput;\n",
+      "typedef struct {\n    float iq;\n    bool valid;\n    uint32_t sequence;\n} CommandsOutput;\n",
+      "typedef struct {\n    uint32_t last_sequence;\n    uint32_t last_receive_us;\n    bool received;\n    uint32_t rejected_count;\n} CommandsState;\n"
+    ],
+    "app-calibration": [
+      "typedef struct {\n    float motor_angle;\n    float dt;\n    bool sample_valid;\n    bool start;\n    bool cancel;\n    bool permitted;\n} ZeroingInput;\n",
+      "typedef struct {\n    float forced_angle;\n    float reference_id;\n    int32_t direction;\n    float offset;\n    bool complete;\n    bool busy;\n    uint32_t error;\n    uint32_t phase;\n} ZeroingOutput;\n",
+      "typedef struct {\n    uint32_t phase;\n    float elapsed;\n    float total;\n    float angle;\n    float last_raw;\n    float travel;\n    float forward_travel;\n    float sum_sin;\n    float sum_cos;\n    uint32_t count;\n    int32_t candidate_direction;\n    bool start_previous;\n} ZeroingState;\n"
+    ],
+    "app-params": [
+      "typedef struct {\n    uint32_t sequence;\n    uint8_t payload[256];\n    uint16_t length;\n    bool commit;\n    bool storage_done;\n    bool storage_ok;\n} RecordsInput;\n",
+      "typedef struct {\n    uint8_t payload[256];\n    uint16_t length;\n    uint32_t sequence;\n    uint32_t crc32;\n    bool write_request;\n    bool committed;\n    uint32_t error;\n} RecordsOutput;\n",
+      "typedef struct {\n    bool busy;\n    uint32_t committed_sequence;\n} RecordsState;\n"
+    ],
+    "app-safety": [
+      "typedef struct {\n    uint32_t hardware_faults;\n    uint32_t algorithm_faults;\n    bool command_valid;\n    bool enabled;\n    bool output_disabled;\n    bool reset_request;\n} DiagnosticsInput;\n",
+      "typedef struct {\n    bool stop_request;\n    uint32_t fault_flags;\n    bool new_event;\n} DiagnosticsOutput;\n",
+      "typedef struct {\n    uint32_t latched_faults;\n} DiagnosticsState;\n"
+    ],
+    "foc-current": [
+      "typedef struct {\n    float current_dq[2];\n    float reference_dq[2];\n    float voltage_limit;\n    float dt;\n    uint32_t now_us;\n    uint32_t reference_time_us;\n    bool feedback_valid;\n    bool enable;\n} CurrentInput;\n",
+      "typedef struct {\n    float voltage_dq[2];\n    uint32_t fault_flags;\n    bool saturated;\n} CurrentOutput;\n",
+      "typedef struct {\n    float integral_dq[2];\n    uint32_t latched_faults;\n} CurrentState;\n"
+    ],
+    "foc-feedback": [
+      "typedef struct {\n    float motor_angle;\n    float output_angle;\n    uint32_t sample_time_us;\n    bool motor_valid;\n    bool output_valid;\n    float electrical_offset;\n} FeedbackInput;\n",
+      "typedef struct {\n    float electrical_angle;\n    float motor_velocity;\n    float joint_position;\n    bool valid;\n} FeedbackOutput;\n",
+      "typedef struct {\n    float last_angle;\n    float unwrapped_angle;\n    uint32_t last_time_us;\n    bool initialized;\n} FeedbackState;\n"
+    ],
+    "foc-modulation": [
+      "typedef struct {\n    float phase_current[3];\n    float electrical_angle;\n    float voltage_dq[2];\n    float bus_voltage;\n    bool enable;\n} ModulationInput;\n",
+      "typedef struct {\n    float current_dq[2];\n    float duty[3];\n    bool valid;\n} ModulationOutput;\n",
+      "typedef struct {\n    uint32_t saturation_count;\n} ModulationState;\n"
+    ],
+    "foc-lifecycle": [
+      "typedef struct {\n    bool enable_request;\n    bool reset_request;\n    bool hardware_ready;\n    bool calibration_valid;\n    bool feedback_valid;\n    uint32_t fault_flags;\n} ControlInput;\n",
+      "typedef struct {\n    bool enabled;\n    uint8_t state;\n    uint32_t fault_flags;\n} ControlOutput;\n",
+      "typedef struct {\n    uint32_t latched_faults;\n    bool previous_enable;\n} ControlState;\n"
+    ],
+    "hw-platform": [
+      "typedef struct {\n    uint32_t now_us;\n    bool boot_ready;\n    uint32_t reset_reason;\n    bool clock_fault;\n} CoreInput;\n",
+      "typedef struct {\n    bool ready;\n    uint32_t elapsed_us;\n    uint32_t reset_reason;\n    uint32_t fault;\n} CoreOutput;\n",
+      "typedef struct {\n    uint32_t last_us;\n    bool initialized;\n} CoreState;\n"
+    ],
+    "hw-board": [
+      "typedef struct {\n    float phase_current[3];\n    float bus_voltage;\n    uint32_t sample_time_us;\n    bool sample_valid;\n    float duty_request[3];\n    bool gate_request;\n    bool trip;\n} PeripheralsInput;\n",
+      "typedef struct {\n    float phase_current[3];\n    float bus_voltage;\n    uint32_t sample_time_us;\n    uint32_t sequence;\n    bool valid;\n    float duty[3];\n    bool gate_enable;\n} PeripheralsOutput;\n",
+      "typedef struct {\n    uint32_t sample_sequence;\n    uint32_t rejected_samples;\n} PeripheralsState;\n"
+    ],
+    "hw-drivers": [
+      "typedef struct {\n    uint8_t channel;\n    uint32_t now_us;\n    uint8_t rx_data[64];\n    uint16_t rx_length;\n    bool request;\n    bool tx_complete;\n    int32_t transport_status;\n    bool reset;\n} DriversInput;\n",
+      "typedef struct {\n    float value[4];\n    uint32_t raw[4];\n    uint32_t sample_time_us[4];\n    uint32_t sequence[4];\n    bool valid[4];\n    uint32_t error[4];\n    uint32_t device_status[4];\n    uint8_t tx_data[32];\n    uint16_t tx_length;\n    uint8_t tx_channel;\n    bool tx_request;\n} DriversOutput;\n",
+      "typedef struct {\n    uint8_t rx_buffer[256];\n    uint16_t rx_size[4];\n    uint32_t last_tx_us[4];\n    uint32_t start_us[4];\n    bool tx_pending[4];\n    bool waiting_response[4];\n    bool command_started[16];\n    bool received[4];\n    uint32_t rejected_frames[4];\n    uint32_t dropped_bytes[4];\n    int8_t active_command[4];\n    uint32_t last_status_us[4];\n} DriversState;\n"
+    ],
+    "hw-safety": [
+      "typedef struct {\n    uint32_t trip_flags;\n    bool reset_request;\n    bool output_disabled;\n} ProtectionInput;\n",
+      "typedef struct {\n    bool trip_latched;\n    bool gate_permitted;\n    uint32_t fault_flags;\n} ProtectionOutput;\n",
+      "typedef struct {\n    uint32_t latched_flags;\n    uint32_t trip_count;\n} ProtectionState;\n"
+    ]
+  },
+  "descriptors": [
+    {
+      "enabled": true,
+      "feedback_source": 0,
+      "command_count": 1,
+      "timeout_us": 250,
+      "commands": [
+        {
+          "purpose": "data",
+          "mode": "request_response",
+          "request": [
+            59
+          ],
+          "header": [
+            59
+          ],
+          "footer": [],
+          "frame_length": 9,
+          "data_offset": 1,
+          "data_bits": 24,
+          "value_type": "unsigned",
+          "big_endian": false,
+          "scale": 4.7936899621426287e-05,
+          "offset": 0,
+          "checksum": "xor8",
+          "checksum_start": 0,
+          "status_offset": 7,
+          "status_mask": 0,
+          "status_expected": 0,
+          "period_us": 0,
+          "startup_delay_us": 200000
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "feedback_source": 1,
+      "command_count": 1,
+      "timeout_us": 250,
+      "commands": [
+        {
+          "purpose": "data",
+          "mode": "request_response",
+          "request": [
+            59
+          ],
+          "header": [
+            59
+          ],
+          "footer": [],
+          "frame_length": 9,
+          "data_offset": 4,
+          "data_bits": 24,
+          "value_type": "unsigned",
+          "big_endian": false,
+          "scale": 1.1984224905356572e-05,
+          "offset": 0,
+          "checksum": "xor8",
+          "checksum_start": 0,
+          "status_offset": 7,
+          "status_mask": 0,
+          "status_expected": 0,
+          "period_us": 0,
+          "startup_delay_us": 200000
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "feedback_source": 0,
+      "command_count": 1,
+      "timeout_us": 5000,
+      "commands": [
+        {
+          "purpose": "data",
+          "mode": "active_upload",
+          "request": [
+            72,
+            170,
+            133,
+            127,
+            20,
+            212
+          ],
+          "header": [
+            72,
+            170
+          ],
+          "footer": [],
+          "frame_length": 8,
+          "data_offset": 2,
+          "data_bits": 32,
+          "value_type": "float32",
+          "big_endian": false,
+          "scale": 1,
+          "offset": 0,
+          "checksum": "crc16_modbus",
+          "checksum_start": 0,
+          "status_offset": -1,
+          "status_mask": 0,
+          "status_expected": 0,
+          "period_us": 0,
+          "startup_delay_us": 200000
+        }
+      ]
+    },
+    {
+      "enabled": false
+    }
+  ],
+  "driverInitializer": "const DriverConfig driver_config[DRIVER_CHANNELS] = {\n    {.enabled=true,.feedback_source=0,.command_count=1,.timeout_us=250,.commands={{.purpose=DRIVER_PURPOSE_DATA,.mode=DRIVER_REQUEST_RESPONSE,.request={59},.header={59},.footer={0},.frame_length=9,.data_offset=1,.data_bits=24,.value_type=DRIVER_VALUE_UNSIGNED,.big_endian=false,.scale=0.000047936899621426287f,.offset=0.0f,.checksum=DRIVER_CHECK_XOR8,.checksum_start=0,.status_offset=7,.status_mask=0,.status_expected=0,.period_us=0,.startup_delay_us=200000,.request_length=1,.header_length=1,.footer_length=0}}},\n    {.enabled=true,.feedback_source=1,.command_count=1,.timeout_us=250,.commands={{.purpose=DRIVER_PURPOSE_DATA,.mode=DRIVER_REQUEST_RESPONSE,.request={59},.header={59},.footer={0},.frame_length=9,.data_offset=4,.data_bits=24,.value_type=DRIVER_VALUE_UNSIGNED,.big_endian=false,.scale=0.000011984224905356572f,.offset=0.0f,.checksum=DRIVER_CHECK_XOR8,.checksum_start=0,.status_offset=7,.status_mask=0,.status_expected=0,.period_us=0,.startup_delay_us=200000,.request_length=1,.header_length=1,.footer_length=0}}},\n    {.enabled=true,.feedback_source=0,.command_count=1,.timeout_us=5000,.commands={{.purpose=DRIVER_PURPOSE_DATA,.mode=DRIVER_ACTIVE_UPLOAD,.request={72,170,133,127,20,212},.header={72,170},.footer={0},.frame_length=8,.data_offset=2,.data_bits=32,.value_type=DRIVER_VALUE_FLOAT32,.big_endian=false,.scale=1.0f,.offset=0.0f,.checksum=DRIVER_CHECK_MODBUS,.checksum_start=0,.status_offset=-1,.status_mask=0,.status_expected=0,.period_us=0,.startup_delay_us=200000,.request_length=6,.header_length=2,.footer_length=0}}},\n    {.enabled=false}\n};\n",
+  "scheduled": [
+    {
+      "id": "current",
+      "name": "电流环",
+      "trigger": "current",
+      "frequencyHz": 20000,
+      "priority": 0,
+      "budgetUs": null,
+      "entries": [
+        {
+          "id": "peripherals.sample",
+          "moduleId": "hw-board",
+          "symbol": "peripherals_sample",
+          "title": "ADC 采样",
+          "trigger": "task",
+          "description": "ADC 采样完成后调用，接收已换算的相电流、母线电压与采样时间，输出本周期采样快照；此入口不直接启动 ADC。"
+        },
+        {
+          "id": "feedback.step",
+          "moduleId": "foc-feedback",
+          "symbol": "feedback_step",
+          "title": "反馈解算",
+          "trigger": "task",
+          "description": "传感器数据就绪后、电流坐标变换前调用，结合编码器校准值解算角度和速度，并更新反馈有效性。"
+        },
+        {
+          "id": "modulation.transform",
+          "moduleId": "foc-modulation",
+          "symbol": "modulation_transform",
+          "title": "电流坐标变换",
+          "trigger": "task",
+          "description": "电流采样与电角度就绪后调用，将三相电流变换到旋转坐标系，输出 d、q 轴电流供电流环使用。"
+        },
+        {
+          "id": "control.step",
+          "moduleId": "foc-lifecycle",
+          "symbol": "control_step",
+          "title": "输出许可",
+          "trigger": "task",
+          "description": "电流环执行前调用，汇总硬件就绪、校准、使能和故障条件，更新输出许可与控制状态。"
+        },
+        {
+          "id": "current.step",
+          "moduleId": "foc-current",
+          "symbol": "current_step",
+          "title": "电流环",
+          "trigger": "task",
+          "description": "电流采样、给定和输出许可就绪后按电流环周期调用，计算 d、q 轴电压指令，并更新限幅、保护和积分状态。"
+        },
+        {
+          "id": "modulation.update",
+          "moduleId": "foc-modulation",
+          "symbol": "modulation_update",
+          "title": "电压调制",
+          "trigger": "task",
+          "description": "电流环完成后调用，将 d、q 轴电压指令转换成三相占空比请求，供 PWM 发波入口使用。"
+        },
+        {
+          "id": "peripherals.apply",
+          "moduleId": "hw-board",
+          "symbol": "peripherals_apply",
+          "title": "PWM 发波",
+          "trigger": "task",
+          "description": "电压调制完成后调用，依据占空比请求、输出许可和故障状态形成 PWM 输出命令，由平台适配器写入定时器。"
+        }
+      ],
+      "cores": [
+        "cm7"
+      ]
+    },
+    {
+      "id": "control",
+      "name": "控制环",
+      "trigger": "control",
+      "frequencyHz": 1000,
+      "priority": 2,
+      "budgetUs": null,
+      "entries": [
+        {
+          "id": "state_machine.step",
+          "moduleId": "app-state",
+          "symbol": "state_machine_step",
+          "title": "状态更新",
+          "trigger": "task",
+          "description": "异常检查完成后、控制环前调用，更新驱动状态与运行许可；故障复位不自动使能。"
+        },
+        {
+          "id": "motion.step",
+          "moduleId": "app-motion",
+          "symbol": "motion_step",
+          "title": "运动控制",
+          "trigger": "task",
+          "description": "按应用控制周期调用，结合控制给定、反馈和动态限值计算电流给定，交由电流环执行。"
+        }
+      ],
+      "cores": [
+        "cm7"
+      ]
+    },
+    {
+      "id": "communication",
+      "name": "通信任务",
+      "trigger": "periodic",
+      "frequencyHz": 1000,
+      "priority": 3,
+      "budgetUs": null,
+      "entries": [
+        {
+          "id": "commands.step",
+          "moduleId": "app-comms",
+          "symbol": "commands_step",
+          "title": "命令处理",
+          "trigger": "task",
+          "description": "通信命令到达或通信任务周期执行时调用，检查命令有效性、序号和超时，更新可供控制任务读取的命令快照。"
+        }
+      ],
+      "cores": [
+        "cm4"
+      ]
+    },
+    {
+      "id": "calibration",
+      "name": "校准任务",
+      "trigger": "periodic",
+      "frequencyHz": 1000,
+      "priority": 4,
+      "budgetUs": null,
+      "entries": [
+        {
+          "id": "zeroing.step",
+          "moduleId": "app-calibration",
+          "symbol": "zeroing_step",
+          "title": "校准管理",
+          "trigger": "task",
+          "description": "校准任务执行时调用，处理启动、取消及有效采样，更新校准进度和结果；结果持久化由存储流程负责。"
+        }
+      ],
+      "cores": [
+        "cm7"
+      ]
+    },
+    {
+      "id": "diagnostics",
+      "name": "故障诊断任务",
+      "trigger": "diagnostics",
+      "frequencyHz": 1000,
+      "priority": 1,
+      "budgetUs": null,
+      "entries": [
+        {
+          "id": "diagnostics.step",
+          "moduleId": "app-safety",
+          "symbol": "diagnostics_step",
+          "title": "保护与诊断",
+          "trigger": "task",
+          "description": "按应用保护任务周期调用，检查软件诊断条件并更新故障、降额及停机请求，不替代硬件紧急保护。"
+        }
+      ],
+      "cores": [
+        "cm7"
+      ]
+    },
+    {
+      "id": "maintenance",
+      "name": "参数存储",
+      "trigger": "periodic",
+      "frequencyHz": 100,
+      "priority": 5,
+      "budgetUs": null,
+      "entries": [
+        {
+          "id": "records.step",
+          "moduleId": "app-params",
+          "symbol": "records_step",
+          "title": "参数存储",
+          "trigger": "task",
+          "description": "参数提交或存储回执到达时调用，推进参数存储事务，输出存储请求并更新事务状态；Flash 操作由存储适配器执行。"
+        }
+      ],
+      "cores": [
+        "cm7"
+      ]
+    }
+  ],
+  "scheduler": [
+    {
+      "id": "diagnostics",
+      "name": "故障诊断任务",
+      "trigger": "diagnostics",
+      "frequencyHz": 1000,
+      "priority": 1,
+      "budgetUs": null,
+      "entries": [
+        {
+          "id": "diagnostics.step",
+          "moduleId": "app-safety",
+          "symbol": "diagnostics_step",
+          "title": "保护与诊断",
+          "trigger": "task",
+          "description": "按应用保护任务周期调用，检查软件诊断条件并更新故障、降额及停机请求，不替代硬件紧急保护。"
+        }
+      ],
+      "cores": [
+        "cm7"
+      ]
+    },
+    {
+      "id": "control",
+      "name": "控制环",
+      "trigger": "control",
+      "frequencyHz": 1000,
+      "priority": 2,
+      "budgetUs": null,
+      "entries": [
+        {
+          "id": "state_machine.step",
+          "moduleId": "app-state",
+          "symbol": "state_machine_step",
+          "title": "状态更新",
+          "trigger": "task",
+          "description": "异常检查完成后、控制环前调用，更新驱动状态与运行许可；故障复位不自动使能。"
+        },
+        {
+          "id": "motion.step",
+          "moduleId": "app-motion",
+          "symbol": "motion_step",
+          "title": "运动控制",
+          "trigger": "task",
+          "description": "按应用控制周期调用，结合控制给定、反馈和动态限值计算电流给定，交由电流环执行。"
+        }
+      ],
+      "cores": [
+        "cm7"
+      ]
+    },
+    {
+      "id": "calibration",
+      "name": "校准任务",
+      "trigger": "periodic",
+      "frequencyHz": 1000,
+      "priority": 4,
+      "budgetUs": null,
+      "entries": [
+        {
+          "id": "zeroing.step",
+          "moduleId": "app-calibration",
+          "symbol": "zeroing_step",
+          "title": "校准管理",
+          "trigger": "task",
+          "description": "校准任务执行时调用，处理启动、取消及有效采样，更新校准进度和结果；结果持久化由存储流程负责。"
+        }
+      ],
+      "cores": [
+        "cm7"
+      ]
+    },
+    {
+      "id": "maintenance",
+      "name": "参数存储",
+      "trigger": "periodic",
+      "frequencyHz": 100,
+      "priority": 5,
+      "budgetUs": null,
+      "entries": [
+        {
+          "id": "records.step",
+          "moduleId": "app-params",
+          "symbol": "records_step",
+          "title": "参数存储",
+          "trigger": "task",
+          "description": "参数提交或存储回执到达时调用，推进参数存储事务，输出存储请求并更新事务状态；Flash 操作由存储适配器执行。"
+        }
+      ],
+      "cores": [
+        "cm7"
+      ]
+    }
+  ],
+  "scheduleIssues": [],
+  "adc": {
+    "resolutions": {
+      "ADC1": 14,
+      "ADC2": 14,
+      "ADC3": 14
+    },
+    "clock": {
+      "supported": true,
+      "source": "hclk",
+      "sourceHz": 200000000,
+      "divisor": 2,
+      "hz": 50000000,
+      "halClockPrescaler": "ADC_CLOCK_SYNC_PCLK_DIV2",
+      "internalDivisor": 2,
+      "revisionId": 8195,
+      "boost": 3
+    }
+  },
+  "adcHeader": "#ifndef ABD_ADC_CONFIG_H\n#define ABD_ADC_CONFIG_H\n#define ABD_ADC1_BITS 14u\n#define ABD_ADC1_LEVELS (1u << ABD_ADC1_BITS)\n#define ABD_ADC1_RESOLUTION ADC_RESOLUTION_14B\n#define ABD_ADC2_BITS 14u\n#define ABD_ADC2_LEVELS (1u << ABD_ADC2_BITS)\n#define ABD_ADC2_RESOLUTION ADC_RESOLUTION_14B\n#define ABD_ADC3_BITS 14u\n#define ABD_ADC3_LEVELS (1u << ABD_ADC3_BITS)\n#define ABD_ADC3_RESOLUTION ADC_RESOLUTION_14B\n#define ABD_ADC_CLOCK_HZ 50000000u\n#define ABD_ADC_CLOCK_PRESCALER ADC_CLOCK_SYNC_PCLK_DIV2\n#define ABD_ADC_CLOCK_USE_PLL2 0\n#define ABD_ADC_SILICON_REVISION 8195u\n#endif\n",
+  "targetIssues": [],
+  "sii": "820204440500ff00000040c00000d3004649494631444241060000000000000000000000000000000000000000000000001080008010800004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f0001000a000a0002074142442d464f430a4e454f5f3735485f4b571e0010000100020200030000000000001100000000000000000000000000000000000000280002000102030029001000001080002600010180108000220001020011440064000103001264002000010432007000001a1b03000000004160000006100000616000000208000000220000050800000122000007200000022200000720000003220000072000000422000008200000052200000820000006220000082000000722000008200000082200000820000009220000082000000a220000082000000b220000082000000c220000082000000d220000082000000e220000072000000f220000072000001022000007200000112200000820000012220000082000001322000008200000142200000820000015220000082000001622000008200000172200000820000018220000082000003300500000161302000000004060000006100000606000000208000000210000050800000121000007200000022100000820000003210000082000000421000008200000052100000820000006210000082000000721000008200000082100000820000009210000082000000a210000082000000b210000082000000c210000082000000d210000082000000e210000082000000f210000082000001021000008200000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "esi": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<EtherCATInfo Version=\"1.6\"><Vendor><Id>#x46494946</Id><Name>FFTAI</Name></Vendor><Descriptions><Groups><Group><Type>ABD-FOC</Type><Name>ABD-FOC</Name></Group></Groups><Devices><Device Physics=\"YY\"><Type ProductCode=\"#x41424431\" RevisionNo=\"#x6\">NEO_75H_KW</Type><Name>NEO_75H_KW</Name><GroupType>ABD-FOC</GroupType><Profile><ProfileNo>402</ProfileNo></Profile><Fmmu>Outputs</Fmmu><Fmmu>Inputs</Fmmu><Fmmu>MBoxState</Fmmu><Sm DefaultSize=\"128\" StartAddress=\"#x1000\" ControlByte=\"#x26\" Enable=\"1\">MBoxOut</Sm><Sm DefaultSize=\"128\" StartAddress=\"#x1080\" ControlByte=\"#x22\" Enable=\"1\">MBoxIn</Sm><Sm DefaultSize=\"68\" StartAddress=\"#x1100\" ControlByte=\"#x64\" Enable=\"1\">Outputs</Sm><Sm DefaultSize=\"100\" StartAddress=\"#x1200\" ControlByte=\"#x20\" Enable=\"1\">Inputs</Sm><RxPdo Fixed=\"1\" Mandatory=\"1\" Sm=\"2\"><Index>#x1600</Index><Name>RxPdo</Name><Entry><Index>#x6040</Index><SubIndex>0</SubIndex><BitLen>16</BitLen><Name>controlword</Name><DataType>UINT</DataType></Entry><Entry><Index>#x6060</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>mode</Name><DataType>SINT</DataType></Entry><Entry><Index>#x2100</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>flags</Name><DataType>USINT</DataType></Entry><Entry><Index>#x2101</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>sequence</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2102</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2103</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>velocity</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2104</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>torque</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2105</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>iq</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2106</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>kp</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2107</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>kd</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2108</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>speed_kp</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2109</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>speed_ki</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210A</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>speed_kd</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210B</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position_kp</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210C</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position_ki</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210D</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position_kd</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210E</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>torque_kp</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210F</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>torque_ki</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2110</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>torque_kd</Name><DataType>REAL</DataType></Entry></RxPdo><TxPdo Fixed=\"1\" Mandatory=\"1\" Sm=\"3\"><Index>#x1A00</Index><Name>TxPdo</Name><Entry><Index>#x6041</Index><SubIndex>0</SubIndex><BitLen>16</BitLen><Name>statusword</Name><DataType>UINT</DataType></Entry><Entry><Index>#x6061</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>mode</Name><DataType>SINT</DataType></Entry><Entry><Index>#x2200</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>valid</Name><DataType>USINT</DataType></Entry><Entry><Index>#x2201</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>faults</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2202</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>sequence</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2203</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>sample_us</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2204</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>motor_position</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2205</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>motor_velocity</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2206</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2207</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>velocity</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2208</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>iq</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2209</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>electromagnetic_torque</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220A</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>load_torque</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220B</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>bus_voltage</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220C</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>inverter_temperature</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220D</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>motor_temperature</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220E</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>calibration_progress</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x220F</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_sequence</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2210</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_status</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2211</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_0</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2212</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_1</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2213</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_2</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2214</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_3</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2215</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_4</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2216</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_5</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2217</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_6</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2218</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_7</Name><DataType>REAL</DataType></Entry></TxPdo><Mailbox DataLinkLayer=\"1\"><CoE SdoInfo=\"1\" PdoAssign=\"0\" PdoConfig=\"0\" CompleteAccess=\"0\"/></Mailbox><Eeprom><ByteSize>2048</ByteSize><ConfigData>820204440500FF00000040C00000</ConfigData></Eeprom></Device></Devices></Descriptions></EtherCATInfo>\n",
+  "runtimePolicy": {
+    "profilingEnabled": true,
+    "eventLogEnabled": true,
+    "controlIrqBudgetUs": 40,
+    "controlIrqIntervalLimitUs": 75,
+    "busVoltageProtectionEnabled": true,
+    "phaseCurrentProtectionEnabled": true,
+    "outputZeroEnabled": true,
+    "torqueZeroEnabled": true,
+    "busVoltageMinV": 24,
+    "busVoltageMaxV": 60,
+    "adcOffsetSamples": 1024,
+    "adcOffsetTolerance": 0.025,
+    "adcRailMargin": 0.002,
+    "controlDeadlineUs": 20000,
+    "currentLimitA": 33.234,
+    "currentLimitCeilingA": 33.234,
+    "currentLimitBounds": {
+      "motorA": 33.234,
+      "driverA": 33.234,
+      "protectionA": 33.234,
+      "measurementA": 62.435999999999986
+    },
+    "torqueConstantNmA": 0.119655,
+    "allowedModes": 63
+  },
+  "runtimeHeader": "#ifndef ABD_RUNTIME_CONFIG_H\n#define ABD_RUNTIME_CONFIG_H\n#define ABD_RUNTIME_PROFILING_ENABLED 1\n#define ABD_RUNTIME_EVENT_LOG_ENABLED 1\n#define ABD_CONTROL_IRQ_BUDGET_US 40u\n#define ABD_CONTROL_IRQ_INTERVAL_LIMIT_US 75u\n#define ABD_BUS_VOLTAGE_PROTECTION_ENABLED 1\n#define ABD_PHASE_CURRENT_PROTECTION_ENABLED 1\n#define ABD_OUTPUT_ZERO_ENABLED 1\n#define ABD_TORQUE_ZERO_ENABLED 1\n#define ABD_BUS_VOLTAGE_MIN_V 24.0f\n#define ABD_BUS_VOLTAGE_MAX_V 60.0f\n#define ABD_ADC_OFFSET_SAMPLES 1024u\n#define ABD_ADC_OFFSET_TOLERANCE 0.025f\n#define ABD_ADC_RAIL_MARGIN 0.002f\n#define ABD_CONTROL_DEADLINE_US 20000u\n#define ABD_APPLICATION_CURRENT_LIMIT_A 33.234f\n#define ABD_MOTOR_TORQUE_CONSTANT_NM_A 0.119655f\n#define ABD_ALLOWED_MODES 63u\n#define ABD_RUNTIME_EVENT_CAPACITY 64u\n#endif\n"
+}

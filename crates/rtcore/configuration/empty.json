@@ -1,0 +1,4524 @@
+{
+  "schemaVersion": 2,
+  "id": "new-project",
+  "name": "",
+  "revision": 1,
+  "updatedAt": "",
+  "target": {
+    "vendor": "unselected",
+    "mcu": "",
+    "board": ""
+  },
+  "instances": {
+    "app-scheduler": {
+      "enabled": true,
+      "runtimeEnabled": true,
+      "parameters": {
+        "profilingEnabled": false,
+        "eventLogEnabled": false,
+        "controlIrqBudgetUs": 40,
+        "controlIrqIntervalLimitUs": 75,
+        "scheduler": "cooperative",
+        "schedulingAlgorithm": "fixed_priority",
+        "hardwareProfile": "custom"
+      }
+    },
+    "app-state": {
+      "enabled": true,
+      "runtimeEnabled": true,
+      "parameters": {
+        "stateMachine": "unselected",
+        "cia402Modes": [],
+        "cia402DefaultMode": "none",
+        "profileAccelerationRadS2": null,
+        "profileDecelerationRadS2": null,
+        "profileTorqueSlopeNmS": null,
+        "profilePositionWindowRad": null,
+        "profileVelocityWindowRadS": null,
+        "profileTorqueWindowNm": null,
+        "profileTargetTimeMs": null
+      }
+    },
+    "app-control": {
+      "enabled": true,
+      "runtimeEnabled": true,
+      "parameters": {
+        "controlLoops": [],
+        "torqueKp": null,
+        "torqueKi": null,
+        "torqueKd": null,
+        "speedKp": null,
+        "speedKi": null,
+        "speedKd": null,
+        "positionKp": null,
+        "positionKi": null,
+        "positionKd": null,
+        "pdKp": null,
+        "pdKd": null,
+        "positionFeedback": "unselected",
+        "positionFeedbackSignal": "default",
+        "speedFeedbackSignal": "default",
+        "torqueFeedbackSignal": "default",
+        "activeMode": "unselected",
+        "commandSource": "unselected",
+        "outerHz": null
+      }
+    },
+    "app-communication": {
+      "enabled": false,
+      "runtimeEnabled": false,
+      "parameters": {
+        "bus": "unselected",
+        "protocol": "raw",
+        "timeoutMs": null,
+        "buses": [],
+        "protocolBusId": ""
+      }
+    },
+    "app-calibration": {
+      "enabled": false,
+      "runtimeEnabled": false,
+      "parameters": {
+        "procedures": [],
+        "enabledProcedures": [],
+        "electricalZeroSource": "forced",
+        "electricalZeroCurrentA": null,
+        "nonlinearSource": "forced",
+        "nonlinearCurrentA": null,
+        "maxCurrentA": null
+      }
+    },
+    "app-params": {
+      "enabled": true,
+      "runtimeEnabled": true,
+      "parameters": {
+        "zeroing": [],
+        "zeroSamples": 1,
+        "motionCalibrationKiB": null,
+        "parametersKiB": null,
+        "runtimeRecordsKiB": null,
+        "commitStrategy": "unselected"
+      }
+    },
+    "app-fault": {
+      "enabled": true,
+      "runtimeEnabled": true,
+      "parameters": {
+        "busVoltageProtectionEnabled": false,
+        "phaseCurrentProtectionEnabled": false,
+        "adcOffsetTolerancePercent": 2.5,
+        "faultAction": "disable"
+      }
+    },
+    "alg-current": {
+      "enabled": true,
+      "runtimeEnabled": true,
+      "parameters": {
+        "bandwidthHz": null,
+        "decoupling": false,
+        "kpD": null,
+        "kiD": null,
+        "kpQ": null,
+        "kiQ": null
+      }
+    },
+    "alg-feedback": {
+      "enabled": true,
+      "runtimeEnabled": true,
+      "parameters": {
+        "angleSource": "forced",
+        "forcedAngleRad": 0
+      }
+    },
+    "alg-modulation": {
+      "enabled": true,
+      "runtimeEnabled": true,
+      "parameters": {
+        "method": "unselected",
+        "dutyMin": null,
+        "dutyMax": null
+      }
+    },
+    "alg-observer": {
+      "enabled": false,
+      "runtimeEnabled": false,
+      "parameters": {
+        "children": [],
+        "angleOutput": "none",
+        "speedOutput": "none",
+        "motorAngleOutput": "none",
+        "outputAngleOutput": "none",
+        "outputSpeedOutput": "none",
+        "torqueOutput": "none",
+        "startupStrategy": "unselected"
+      }
+    },
+    "alg-filter": {
+      "enabled": false,
+      "runtimeEnabled": false,
+      "parameters": {
+        "children": []
+      }
+    },
+    "alg-compensator": {
+      "enabled": false,
+      "runtimeEnabled": false,
+      "parameters": {
+        "children": [],
+        "frictionModel": "unselected",
+        "frictionSource": "unselected",
+        "viscousNmPerRadS": null,
+        "coulombNm": null,
+        "transitionRadS": null,
+        "maxCompensationNm": null
+      }
+    },
+    "alg-lifecycle": {
+      "enabled": true,
+      "runtimeEnabled": true,
+      "parameters": {
+        "protectionPaths": []
+      }
+    },
+    "bsp-platform": {
+      "enabled": true,
+      "runtimeEnabled": true,
+      "parameters": {
+        "architecture": "unselected",
+        "clockSource": "unselected",
+        "oscillatorHz": null,
+        "busClockHz": null,
+        "timerClockHz": null,
+        "coreConfigs": {},
+        "flashKiB": null,
+        "eraseKiB": null,
+        "firmwareReserveKiB": null
+      }
+    },
+    "bsp-peripherals": {
+      "enabled": true,
+      "runtimeEnabled": true,
+      "parameters": {
+        "resources": [
+          {
+            "id": "common-phase-current",
+            "name": "$i18n:reference.empty.instances.bsp-peripherals.parameters.resources.0.name",
+            "kind": "adc",
+            "instance": "",
+            "pins": {},
+            "settings": {
+              "adcBits": null,
+              "sampleCycles": null,
+              "trigger": "",
+              "currentGain": null,
+              "ntcModel": ""
+            },
+            "preset": "phase-current"
+          },
+          {
+            "id": "common-phase-current-2",
+            "name": "$i18n:reference.empty.instances.bsp-peripherals.parameters.resources.1.name",
+            "kind": "adc",
+            "instance": "",
+            "pins": {},
+            "settings": {
+              "adcBits": null,
+              "sampleCycles": null,
+              "trigger": "",
+              "currentGain": null,
+              "ntcModel": ""
+            },
+            "preset": "phase-current"
+          },
+          {
+            "id": "common-phase-current-3",
+            "name": "$i18n:reference.empty.instances.bsp-peripherals.parameters.resources.2.name",
+            "kind": "adc",
+            "instance": "",
+            "pins": {},
+            "settings": {
+              "adcBits": null,
+              "sampleCycles": null,
+              "trigger": "",
+              "currentGain": null,
+              "ntcModel": ""
+            },
+            "preset": "phase-current"
+          },
+          {
+            "id": "common-bus-voltage",
+            "name": "$i18n:reference.empty.instances.bsp-peripherals.parameters.resources.3.name",
+            "kind": "adc",
+            "instance": "",
+            "pins": {},
+            "settings": {
+              "adcBits": null,
+              "sampleCycles": null,
+              "trigger": "",
+              "currentGain": null,
+              "ntcModel": ""
+            },
+            "preset": "bus-voltage"
+          },
+          {
+            "id": "common-temperature",
+            "name": "$i18n:reference.empty.instances.bsp-peripherals.parameters.resources.4.name",
+            "kind": "adc",
+            "instance": "",
+            "pins": {},
+            "settings": {
+              "adcBits": null,
+              "sampleCycles": null,
+              "trigger": "",
+              "currentGain": null,
+              "ntcModel": ""
+            },
+            "preset": "temperature"
+          },
+          {
+            "id": "common-pwm",
+            "name": "PWM",
+            "kind": "pwm",
+            "instance": "",
+            "pins": {},
+            "settings": {
+              "mode": "pwm",
+              "alignment": "",
+              "polarity": ""
+            },
+            "preset": "pwm"
+          }
+        ],
+        "currentTopology": "three_shunt",
+        "busVoltageV": null,
+        "currentGain": null,
+        "adcOffsetDurationMs": 51.2,
+        "adcReferenceV": null,
+        "pwmHz": null,
+        "currentLoopDivider": null,
+        "adcBits": null,
+        "adcClockHz": null,
+        "deadtimeNs": null
+      }
+    },
+    "bsp-drivers": {
+      "enabled": true,
+      "runtimeEnabled": true,
+      "parameters": {
+        "encoderCapability": "absent",
+        "motorEncoderType": "unselected",
+        "motorEncoderVendor": "unselected",
+        "motorEncoderHallMode": "unselected",
+        "motorEncoderModel": "",
+        "motorEncoderInterface": "unselected",
+        "motorEncoderResource": "",
+        "motorEncoderCommands": [],
+        "motorEncoderAngleDomain": "unselected",
+        "encoderBits": null,
+        "motorEncoderCountsPerRev": null,
+        "motorEncoderDirection": "calibration",
+        "motorEncoderTiming": "unselected",
+        "motorEncoderRateHz": null,
+        "motorEncoderTimeoutUs": null,
+        "motorEncoderBitrate": null,
+        "motorEncoderSinResource": "",
+        "motorEncoderCosResource": "",
+        "motorEncoderAmplitudeMin": null,
+        "motorEncoderAmplitudeMax": null,
+        "outputEncoderCapability": "absent",
+        "outputEncoderType": "unselected",
+        "outputEncoderVendor": "unselected",
+        "outputEncoderHallMode": "unselected",
+        "outputEncoderModel": "",
+        "outputEncoderInterface": "unselected",
+        "outputEncoderResource": "",
+        "outputEncoderCommands": [],
+        "outputEncoderAngleDomain": "unselected",
+        "outputEncoderBits": null,
+        "outputEncoderCountsPerRev": null,
+        "outputEncoderDirection": "calibration",
+        "outputEncoderTiming": "unselected",
+        "outputEncoderRateHz": null,
+        "outputEncoderTimeoutUs": null,
+        "outputEncoderBitrate": null,
+        "outputEncoderSinResource": "",
+        "outputEncoderCosResource": "",
+        "outputEncoderAmplitudeMin": null,
+        "outputEncoderAmplitudeMax": null,
+        "torqueCapability": "absent",
+        "torqueSensorModel": "",
+        "torqueSensorInterface": "unselected",
+        "torqueSensorResource": "",
+        "torqueSensorCommands": [],
+        "torqueSensorUnit": "unselected",
+        "torqueSensorRangeNm": null,
+        "torqueSensorScale": null,
+        "torqueSensorDirection": "calibration",
+        "torqueSensorTiming": "unselected",
+        "torqueSensorRateHz": null,
+        "torqueSensorTimeoutUs": null,
+        "torqueSensorBitrate": null,
+        "gateDriverCapability": "absent",
+        "gateDriverModel": "",
+        "gateDriverEnablePin": "",
+        "gateDriverEnableLevel": "unselected",
+        "gateDriverSourceHighMa": "unselected",
+        "gateDriverSinkHighMa": "unselected",
+        "gateDriverSourceLowMa": "unselected",
+        "gateDriverSinkLowMa": "unselected",
+        "gateDriverInterface": "unselected",
+        "gateDriverResource": "",
+        "gateDriverCommands": [],
+        "gateDriverTimeoutUs": null,
+        "gateDriverBitrate": null,
+        "hallCapability": "unconfirmed",
+        "customDrivers": []
+      }
+    },
+    "bsp-safety": {
+      "enabled": true,
+      "runtimeEnabled": true,
+      "parameters": {
+        "cm7FaultAction": "halt",
+        "cm7FaultSnapshot": true,
+        "cm4FaultAction": "halt",
+        "cm4FaultSnapshot": true,
+        "rv32FaultAction": "halt",
+        "rv32FaultSnapshot": true,
+        "hardwareTripCapability": "unconfirmed",
+        "tripPaths": [],
+        "resetOutputDisabled": true
+      }
+    }
+  },
+  "provenance": {},
+  "performance": {
+    "records": []
+  },
+  "build": {
+    "compiler": "unselected",
+    "version": "",
+    "toolchainId": "",
+    "environment": "local",
+    "optimization": "unselected",
+    "lto": false,
+    "encryptFirmware": false,
+    "moduleOptimizations": {},
+    "firmwareTarget": "foc-v1"
+  },
+  "design": {
+    "structures": [
+      {
+        "id": "sample-frame",
+        "name": "SampleFrame",
+        "owner": "bsp-peripherals",
+        "consumers": [
+          "alg-feedback",
+          "alg-current"
+        ],
+        "rate": "fast",
+        "description": "$i18n:reference.empty.design.structures.0.description",
+        "fields": [
+          {
+            "id": "sample-frame-sequence",
+            "name": "sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.0.fields.0.meaning"
+          },
+          {
+            "id": "sample-frame-sample_time_us",
+            "name": "sample_time_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.0.fields.1.meaning"
+          },
+          {
+            "id": "sample-frame-phase_current",
+            "name": "phase_current",
+            "type": "f32",
+            "count": 3,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.0.fields.2.meaning"
+          },
+          {
+            "id": "sample-frame-bus_voltage",
+            "name": "bus_voltage",
+            "type": "f32",
+            "count": 1,
+            "unit": "V",
+            "meaning": "$i18n:reference.empty.design.structures.0.fields.3.meaning"
+          },
+          {
+            "id": "sample-frame-motor_angle",
+            "name": "motor_angle",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.0.fields.4.meaning"
+          },
+          {
+            "id": "sample-frame-output_angle",
+            "name": "output_angle",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.0.fields.5.meaning"
+          },
+          {
+            "id": "sample-frame-valid_flags",
+            "name": "valid_flags",
+            "type": "u16",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.0.fields.6.meaning"
+          }
+        ]
+      },
+      {
+        "id": "drive-feedback",
+        "name": "DriveFeedback",
+        "owner": "bsp-peripherals",
+        "consumers": [
+          "alg-feedback",
+          "alg-observer",
+          "alg-current"
+        ],
+        "rate": "fast",
+        "description": "$i18n:reference.empty.design.structures.1.description",
+        "fields": [
+          {
+            "id": "drive-feedback-applied_sequence",
+            "name": "applied_sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.1.fields.0.meaning"
+          },
+          {
+            "id": "drive-feedback-applied_time_us",
+            "name": "applied_time_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.1.fields.1.meaning"
+          },
+          {
+            "id": "drive-feedback-duty",
+            "name": "duty",
+            "type": "f32",
+            "count": 3,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.1.fields.2.meaning"
+          },
+          {
+            "id": "drive-feedback-gate_enabled",
+            "name": "gate_enabled",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.1.fields.3.meaning"
+          },
+          {
+            "id": "drive-feedback-bus_voltage",
+            "name": "bus_voltage",
+            "type": "f32",
+            "count": 1,
+            "unit": "V",
+            "meaning": "$i18n:reference.empty.design.structures.1.fields.4.meaning"
+          },
+          {
+            "id": "drive-feedback-valid",
+            "name": "valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.1.fields.5.meaning"
+          }
+        ]
+      },
+      {
+        "id": "observer-input",
+        "name": "ObserverSamples",
+        "owner": "alg-feedback",
+        "consumers": [
+          "alg-observer"
+        ],
+        "rate": "fast",
+        "description": "$i18n:reference.empty.design.structures.2.description",
+        "fields": [
+          {
+            "id": "observer-input-sample_sequence",
+            "name": "sample_sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.2.fields.0.meaning"
+          },
+          {
+            "id": "observer-input-sample_time_us",
+            "name": "sample_time_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.2.fields.1.meaning"
+          },
+          {
+            "id": "observer-input-current_ab",
+            "name": "current_ab",
+            "type": "f32",
+            "count": 2,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.2.fields.2.meaning"
+          },
+          {
+            "id": "observer-input-applied_voltage_ab",
+            "name": "applied_voltage_ab",
+            "type": "f32",
+            "count": 2,
+            "unit": "V",
+            "meaning": "$i18n:reference.empty.design.structures.2.fields.3.meaning"
+          },
+          {
+            "id": "observer-input-applied_sequence",
+            "name": "applied_sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.2.fields.4.meaning"
+          },
+          {
+            "id": "observer-input-voltage_time_us",
+            "name": "voltage_time_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.2.fields.5.meaning"
+          },
+          {
+            "id": "observer-input-dt",
+            "name": "dt",
+            "type": "f32",
+            "count": 1,
+            "unit": "s",
+            "meaning": "$i18n:reference.empty.design.structures.2.fields.6.meaning"
+          },
+          {
+            "id": "observer-input-valid",
+            "name": "valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.2.fields.7.meaning"
+          }
+        ]
+      },
+      {
+        "id": "observer-state",
+        "name": "ObserverEstimate",
+        "owner": "alg-observer",
+        "consumers": [
+          "alg-feedback",
+          "app-control"
+        ],
+        "rate": "fast",
+        "description": "$i18n:reference.empty.design.structures.3.description",
+        "fields": [
+          {
+            "id": "observer-state-sequence",
+            "name": "sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.3.fields.0.meaning"
+          },
+          {
+            "id": "observer-state-electrical_angle",
+            "name": "electrical_angle",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.3.fields.1.meaning"
+          },
+          {
+            "id": "observer-state-electrical_speed",
+            "name": "electrical_speed",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.3.fields.2.meaning"
+          },
+          {
+            "id": "observer-state-confidence",
+            "name": "confidence",
+            "type": "f32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.3.fields.3.meaning"
+          },
+          {
+            "id": "observer-state-valid",
+            "name": "valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.3.fields.4.meaning"
+          }
+        ]
+      },
+      {
+        "id": "control-ref",
+        "name": "ControlRef",
+        "owner": "app-control",
+        "consumers": [
+          "alg-lifecycle",
+          "alg-current"
+        ],
+        "rate": "control",
+        "description": "$i18n:reference.empty.design.structures.4.description",
+        "fields": [
+          {
+            "id": "control-ref-sequence",
+            "name": "sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.4.fields.0.meaning"
+          },
+          {
+            "id": "control-ref-valid_until_us",
+            "name": "valid_until_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.4.fields.1.meaning"
+          },
+          {
+            "id": "control-ref-id_ref",
+            "name": "id_ref",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.4.fields.2.meaning"
+          },
+          {
+            "id": "control-ref-iq_ref",
+            "name": "iq_ref",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.4.fields.3.meaning"
+          },
+          {
+            "id": "control-ref-current_limit",
+            "name": "current_limit",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.4.fields.4.meaning"
+          },
+          {
+            "id": "control-ref-mode",
+            "name": "mode",
+            "type": "u8",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.4.fields.5.meaning"
+          }
+        ]
+      },
+      {
+        "id": "control-status",
+        "name": "ControlStatus",
+        "owner": "alg-lifecycle",
+        "consumers": [
+          "app-control",
+          "app-fault",
+          "app-communication"
+        ],
+        "rate": "control",
+        "description": "$i18n:reference.empty.design.structures.5.description",
+        "fields": [
+          {
+            "id": "control-status-sequence",
+            "name": "sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.5.fields.0.meaning"
+          },
+          {
+            "id": "control-status-state",
+            "name": "state",
+            "type": "u8",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.5.fields.1.meaning"
+          },
+          {
+            "id": "control-status-id_measured",
+            "name": "id_measured",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.5.fields.2.meaning"
+          },
+          {
+            "id": "control-status-iq_measured",
+            "name": "iq_measured",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.5.fields.3.meaning"
+          },
+          {
+            "id": "control-status-motor_speed",
+            "name": "motor_speed",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.5.fields.4.meaning"
+          },
+          {
+            "id": "control-status-fault_flags",
+            "name": "fault_flags",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.5.fields.5.meaning"
+          }
+        ]
+      },
+      {
+        "id": "fault-event",
+        "name": "FaultEvent",
+        "owner": "app-fault",
+        "consumers": [
+          "app-params",
+          "app-communication"
+        ],
+        "rate": "event",
+        "description": "$i18n:reference.empty.design.structures.6.description",
+        "fields": [
+          {
+            "id": "fault-event-code",
+            "name": "code",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.6.fields.0.meaning"
+          },
+          {
+            "id": "fault-event-time_us",
+            "name": "time_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.6.fields.1.meaning"
+          },
+          {
+            "id": "fault-event-severity",
+            "name": "severity",
+            "type": "u8",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.6.fields.2.meaning"
+          },
+          {
+            "id": "fault-event-latched",
+            "name": "latched",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.6.fields.3.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-scheduler-input",
+        "name": "SchedulerInput",
+        "owner": "app-scheduler",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.7.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-scheduler-input-now_us",
+            "name": "now_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.7.fields.0.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-scheduler-output",
+        "name": "SchedulerOutput",
+        "owner": "app-scheduler",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.8.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-scheduler-output-release_mask",
+            "name": "release_mask",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.8.fields.0.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-scheduler-state",
+        "name": "SchedulerState",
+        "owner": "app-scheduler",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.9.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-scheduler-state-next_release_us",
+            "name": "next_release_us",
+            "type": "u32",
+            "count": 16,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.9.fields.0.meaning"
+          },
+          {
+            "id": "app-scheduler-state-missed_deadlines",
+            "name": "missed_deadlines",
+            "type": "u32",
+            "count": 16,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.9.fields.1.meaning"
+          },
+          {
+            "id": "app-scheduler-state-initialized",
+            "name": "initialized",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.9.fields.2.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-state-input",
+        "name": "StateMachineInput",
+        "owner": "app-state",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.10.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-state-input-controlword",
+            "name": "controlword",
+            "type": "u16",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.10.fields.0.meaning"
+          },
+          {
+            "id": "app-state-input-enable_request",
+            "name": "enable_request",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.10.fields.1.meaning"
+          },
+          {
+            "id": "app-state-input-ready",
+            "name": "ready",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.10.fields.2.meaning"
+          },
+          {
+            "id": "app-state-input-fault",
+            "name": "fault",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.10.fields.3.meaning"
+          },
+          {
+            "id": "app-state-input-reset_request",
+            "name": "reset_request",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.10.fields.4.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-state-output",
+        "name": "StateMachineOutput",
+        "owner": "app-state",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.11.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-state-output-statusword",
+            "name": "statusword",
+            "type": "u16",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.11.fields.0.meaning"
+          },
+          {
+            "id": "app-state-output-run_permitted",
+            "name": "run_permitted",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.11.fields.1.meaning"
+          },
+          {
+            "id": "app-state-output-fault_latched",
+            "name": "fault_latched",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.11.fields.2.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-state-state",
+        "name": "StateMachineState",
+        "owner": "app-state",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.12.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-state-state-drive_state",
+            "name": "drive_state",
+            "type": "u8",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.12.fields.0.meaning"
+          },
+          {
+            "id": "app-state-state-reset_previous",
+            "name": "reset_previous",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.12.fields.1.meaning"
+          },
+          {
+            "id": "app-state-state-fault_latched",
+            "name": "fault_latched",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.12.fields.2.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-control-input",
+        "name": "MotionInput",
+        "owner": "app-control",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.13.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-control-input-dynamic_pid",
+            "name": "dynamic_pid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.0.meaning"
+          },
+          {
+            "id": "app-control-input-speed_kp",
+            "name": "speed_kp",
+            "type": "f32",
+            "count": 1,
+            "unit": "A/(rad/s)",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.1.meaning"
+          },
+          {
+            "id": "app-control-input-speed_ki",
+            "name": "speed_ki",
+            "type": "f32",
+            "count": 1,
+            "unit": "A/rad",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.2.meaning"
+          },
+          {
+            "id": "app-control-input-speed_kd",
+            "name": "speed_kd",
+            "type": "f32",
+            "count": 1,
+            "unit": "A/(rad/s²)",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.3.meaning"
+          },
+          {
+            "id": "app-control-input-position_kp",
+            "name": "position_kp",
+            "type": "f32",
+            "count": 1,
+            "unit": "1/s",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.4.meaning"
+          },
+          {
+            "id": "app-control-input-position_ki",
+            "name": "position_ki",
+            "type": "f32",
+            "count": 1,
+            "unit": "1/s²",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.5.meaning"
+          },
+          {
+            "id": "app-control-input-position_kd",
+            "name": "position_kd",
+            "type": "f32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.6.meaning"
+          },
+          {
+            "id": "app-control-input-torque_kp",
+            "name": "torque_kp",
+            "type": "f32",
+            "count": 1,
+            "unit": "A/(N·m)",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.7.meaning"
+          },
+          {
+            "id": "app-control-input-torque_ki",
+            "name": "torque_ki",
+            "type": "f32",
+            "count": 1,
+            "unit": "A/(N·m·s)",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.8.meaning"
+          },
+          {
+            "id": "app-control-input-torque_kd",
+            "name": "torque_kd",
+            "type": "f32",
+            "count": 1,
+            "unit": "A·s/(N·m)",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.9.meaning"
+          },
+          {
+            "id": "app-control-input-dynamic_pd",
+            "name": "dynamic_pd",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.10.meaning"
+          },
+          {
+            "id": "app-control-input-pd_kp",
+            "name": "pd_kp",
+            "type": "f32",
+            "count": 1,
+            "unit": "N·m/rad",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.11.meaning"
+          },
+          {
+            "id": "app-control-input-pd_kd",
+            "name": "pd_kd",
+            "type": "f32",
+            "count": 1,
+            "unit": "N·m·s/rad",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.12.meaning"
+          },
+          {
+            "id": "app-control-input-mode",
+            "name": "mode",
+            "type": "u8",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.13.meaning"
+          },
+          {
+            "id": "app-control-input-requested_position",
+            "name": "requested_position",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.14.meaning"
+          },
+          {
+            "id": "app-control-input-joint_position",
+            "name": "joint_position",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.15.meaning"
+          },
+          {
+            "id": "app-control-input-requested_torque",
+            "name": "requested_torque",
+            "type": "f32",
+            "count": 1,
+            "unit": "N·m",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.16.meaning"
+          },
+          {
+            "id": "app-control-input-load_torque",
+            "name": "load_torque",
+            "type": "f32",
+            "count": 1,
+            "unit": "N·m",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.17.meaning"
+          },
+          {
+            "id": "app-control-input-torque_valid",
+            "name": "torque_valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.18.meaning"
+          },
+          {
+            "id": "app-control-input-requested_velocity",
+            "name": "requested_velocity",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.19.meaning"
+          },
+          {
+            "id": "app-control-input-motor_velocity",
+            "name": "motor_velocity",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.20.meaning"
+          },
+          {
+            "id": "app-control-input-dt",
+            "name": "dt",
+            "type": "f32",
+            "count": 1,
+            "unit": "s",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.21.meaning"
+          },
+          {
+            "id": "app-control-input-speed_mode",
+            "name": "speed_mode",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.22.meaning"
+          },
+          {
+            "id": "app-control-input-feedback_valid",
+            "name": "feedback_valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.23.meaning"
+          },
+          {
+            "id": "app-control-input-requested_iq",
+            "name": "requested_iq",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.24.meaning"
+          },
+          {
+            "id": "app-control-input-dynamic_limit",
+            "name": "dynamic_limit",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.25.meaning"
+          },
+          {
+            "id": "app-control-input-enabled",
+            "name": "enabled",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.26.meaning"
+          },
+          {
+            "id": "app-control-input-command_valid",
+            "name": "command_valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.13.fields.27.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-control-output",
+        "name": "MotionOutput",
+        "owner": "app-control",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.14.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-control-output-reference_dq",
+            "name": "reference_dq",
+            "type": "f32",
+            "count": 2,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.14.fields.0.meaning"
+          },
+          {
+            "id": "app-control-output-valid",
+            "name": "valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.14.fields.1.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-control-state",
+        "name": "MotionState",
+        "owner": "app-control",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.15.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-control-state-previous_mode",
+            "name": "previous_mode",
+            "type": "u8",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.15.fields.0.meaning"
+          },
+          {
+            "id": "app-control-state-position_integral",
+            "name": "position_integral",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.15.fields.1.meaning"
+          },
+          {
+            "id": "app-control-state-torque_integral",
+            "name": "torque_integral",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.15.fields.2.meaning"
+          },
+          {
+            "id": "app-control-state-filtered_position",
+            "name": "filtered_position",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.15.fields.3.meaning"
+          },
+          {
+            "id": "app-control-state-filtered_torque",
+            "name": "filtered_torque",
+            "type": "f32",
+            "count": 1,
+            "unit": "N·m",
+            "meaning": "$i18n:reference.empty.design.structures.15.fields.4.meaning"
+          },
+          {
+            "id": "app-control-state-position_active",
+            "name": "position_active",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.15.fields.5.meaning"
+          },
+          {
+            "id": "app-control-state-torque_active",
+            "name": "torque_active",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.15.fields.6.meaning"
+          },
+          {
+            "id": "app-control-state-velocity_reference",
+            "name": "velocity_reference",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.15.fields.7.meaning"
+          },
+          {
+            "id": "app-control-state-filtered_velocity",
+            "name": "filtered_velocity",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.15.fields.8.meaning"
+          },
+          {
+            "id": "app-control-state-integral",
+            "name": "integral",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.15.fields.9.meaning"
+          },
+          {
+            "id": "app-control-state-speed_active",
+            "name": "speed_active",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.15.fields.10.meaning"
+          },
+          {
+            "id": "app-control-state-last_iq",
+            "name": "last_iq",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.15.fields.11.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-communication-input",
+        "name": "CommandsInput",
+        "owner": "app-communication",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.16.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-communication-input-sequence",
+            "name": "sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.16.fields.0.meaning"
+          },
+          {
+            "id": "app-communication-input-receive_time_us",
+            "name": "receive_time_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.16.fields.1.meaning"
+          },
+          {
+            "id": "app-communication-input-now_us",
+            "name": "now_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.16.fields.2.meaning"
+          },
+          {
+            "id": "app-communication-input-iq",
+            "name": "iq",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.16.fields.3.meaning"
+          },
+          {
+            "id": "app-communication-input-received",
+            "name": "received",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.16.fields.4.meaning"
+          },
+          {
+            "id": "app-communication-input-frame_valid",
+            "name": "frame_valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.16.fields.5.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-communication-output",
+        "name": "CommandsOutput",
+        "owner": "app-communication",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.17.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-communication-output-iq",
+            "name": "iq",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.17.fields.0.meaning"
+          },
+          {
+            "id": "app-communication-output-valid",
+            "name": "valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.17.fields.1.meaning"
+          },
+          {
+            "id": "app-communication-output-sequence",
+            "name": "sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.17.fields.2.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-communication-state",
+        "name": "CommandsState",
+        "owner": "app-communication",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.18.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-communication-state-last_sequence",
+            "name": "last_sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.18.fields.0.meaning"
+          },
+          {
+            "id": "app-communication-state-last_receive_us",
+            "name": "last_receive_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.18.fields.1.meaning"
+          },
+          {
+            "id": "app-communication-state-received",
+            "name": "received",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.18.fields.2.meaning"
+          },
+          {
+            "id": "app-communication-state-rejected_count",
+            "name": "rejected_count",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.18.fields.3.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-calibration-input",
+        "name": "ZeroingInput",
+        "owner": "app-calibration",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.19.description",
+        "rate": "control",
+        "fields": [
+          {
+            "id": "app-calibration-input-motor_angle",
+            "name": "motor_angle",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.19.fields.0.meaning"
+          },
+          {
+            "id": "app-calibration-input-dt",
+            "name": "dt",
+            "type": "f32",
+            "count": 1,
+            "unit": "s",
+            "meaning": "$i18n:reference.empty.design.structures.19.fields.1.meaning"
+          },
+          {
+            "id": "app-calibration-input-sample_valid",
+            "name": "sample_valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.19.fields.2.meaning"
+          },
+          {
+            "id": "app-calibration-input-start",
+            "name": "start",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.19.fields.3.meaning"
+          },
+          {
+            "id": "app-calibration-input-cancel",
+            "name": "cancel",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.19.fields.4.meaning"
+          },
+          {
+            "id": "app-calibration-input-permitted",
+            "name": "permitted",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.19.fields.5.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-calibration-output",
+        "name": "ZeroingOutput",
+        "owner": "app-calibration",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.20.description",
+        "rate": "control",
+        "fields": [
+          {
+            "id": "app-calibration-output-forced_angle",
+            "name": "forced_angle",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.20.fields.0.meaning"
+          },
+          {
+            "id": "app-calibration-output-reference_id",
+            "name": "reference_id",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.20.fields.1.meaning"
+          },
+          {
+            "id": "app-calibration-output-direction",
+            "name": "direction",
+            "type": "i32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.20.fields.2.meaning"
+          },
+          {
+            "id": "app-calibration-output-offset",
+            "name": "offset",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.20.fields.3.meaning"
+          },
+          {
+            "id": "app-calibration-output-complete",
+            "name": "complete",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.20.fields.4.meaning"
+          },
+          {
+            "id": "app-calibration-output-busy",
+            "name": "busy",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.20.fields.5.meaning"
+          },
+          {
+            "id": "app-calibration-output-error",
+            "name": "error",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.20.fields.6.meaning"
+          },
+          {
+            "id": "app-calibration-output-phase",
+            "name": "phase",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.20.fields.7.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-calibration-state",
+        "name": "ZeroingState",
+        "owner": "app-calibration",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.21.description",
+        "rate": "control",
+        "fields": [
+          {
+            "id": "app-calibration-state-phase",
+            "name": "phase",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.21.fields.0.meaning"
+          },
+          {
+            "id": "app-calibration-state-elapsed",
+            "name": "elapsed",
+            "type": "f32",
+            "count": 1,
+            "unit": "s",
+            "meaning": "$i18n:reference.empty.design.structures.21.fields.1.meaning"
+          },
+          {
+            "id": "app-calibration-state-total",
+            "name": "total",
+            "type": "f32",
+            "count": 1,
+            "unit": "s",
+            "meaning": "$i18n:reference.empty.design.structures.21.fields.2.meaning"
+          },
+          {
+            "id": "app-calibration-state-angle",
+            "name": "angle",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.21.fields.3.meaning"
+          },
+          {
+            "id": "app-calibration-state-last_raw",
+            "name": "last_raw",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.21.fields.4.meaning"
+          },
+          {
+            "id": "app-calibration-state-travel",
+            "name": "travel",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.21.fields.5.meaning"
+          },
+          {
+            "id": "app-calibration-state-forward_travel",
+            "name": "forward_travel",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.21.fields.6.meaning"
+          },
+          {
+            "id": "app-calibration-state-sum_sin",
+            "name": "sum_sin",
+            "type": "f32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.21.fields.7.meaning"
+          },
+          {
+            "id": "app-calibration-state-sum_cos",
+            "name": "sum_cos",
+            "type": "f32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.21.fields.8.meaning"
+          },
+          {
+            "id": "app-calibration-state-count",
+            "name": "count",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.21.fields.9.meaning"
+          },
+          {
+            "id": "app-calibration-state-candidate_direction",
+            "name": "candidate_direction",
+            "type": "i32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.21.fields.10.meaning"
+          },
+          {
+            "id": "app-calibration-state-start_previous",
+            "name": "start_previous",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.21.fields.11.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-params-input",
+        "name": "RecordsInput",
+        "owner": "app-params",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.22.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-params-input-sequence",
+            "name": "sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.22.fields.0.meaning"
+          },
+          {
+            "id": "app-params-input-payload",
+            "name": "payload",
+            "type": "u8",
+            "count": 256,
+            "unit": "byte",
+            "meaning": "$i18n:reference.empty.design.structures.22.fields.1.meaning"
+          },
+          {
+            "id": "app-params-input-length",
+            "name": "length",
+            "type": "u16",
+            "count": 1,
+            "unit": "byte",
+            "meaning": "$i18n:reference.empty.design.structures.22.fields.2.meaning"
+          },
+          {
+            "id": "app-params-input-commit",
+            "name": "commit",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.22.fields.3.meaning"
+          },
+          {
+            "id": "app-params-input-storage_done",
+            "name": "storage_done",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.22.fields.4.meaning"
+          },
+          {
+            "id": "app-params-input-storage_ok",
+            "name": "storage_ok",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.22.fields.5.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-params-output",
+        "name": "RecordsOutput",
+        "owner": "app-params",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.23.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-params-output-payload",
+            "name": "payload",
+            "type": "u8",
+            "count": 256,
+            "unit": "byte",
+            "meaning": "$i18n:reference.empty.design.structures.23.fields.0.meaning"
+          },
+          {
+            "id": "app-params-output-length",
+            "name": "length",
+            "type": "u16",
+            "count": 1,
+            "unit": "byte",
+            "meaning": "$i18n:reference.empty.design.structures.23.fields.1.meaning"
+          },
+          {
+            "id": "app-params-output-sequence",
+            "name": "sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.23.fields.2.meaning"
+          },
+          {
+            "id": "app-params-output-crc32",
+            "name": "crc32",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.23.fields.3.meaning"
+          },
+          {
+            "id": "app-params-output-write_request",
+            "name": "write_request",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.23.fields.4.meaning"
+          },
+          {
+            "id": "app-params-output-committed",
+            "name": "committed",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.23.fields.5.meaning"
+          },
+          {
+            "id": "app-params-output-error",
+            "name": "error",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.23.fields.6.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-params-state",
+        "name": "RecordsState",
+        "owner": "app-params",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.24.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-params-state-busy",
+            "name": "busy",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.24.fields.0.meaning"
+          },
+          {
+            "id": "app-params-state-committed_sequence",
+            "name": "committed_sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.24.fields.1.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-fault-input",
+        "name": "DiagnosticsInput",
+        "owner": "app-fault",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.25.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-fault-input-hardware_faults",
+            "name": "hardware_faults",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.25.fields.0.meaning"
+          },
+          {
+            "id": "app-fault-input-algorithm_faults",
+            "name": "algorithm_faults",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.25.fields.1.meaning"
+          },
+          {
+            "id": "app-fault-input-command_valid",
+            "name": "command_valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.25.fields.2.meaning"
+          },
+          {
+            "id": "app-fault-input-enabled",
+            "name": "enabled",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.25.fields.3.meaning"
+          },
+          {
+            "id": "app-fault-input-output_disabled",
+            "name": "output_disabled",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.25.fields.4.meaning"
+          },
+          {
+            "id": "app-fault-input-reset_request",
+            "name": "reset_request",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.25.fields.5.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-fault-output",
+        "name": "DiagnosticsOutput",
+        "owner": "app-fault",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.26.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-fault-output-stop_request",
+            "name": "stop_request",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.26.fields.0.meaning"
+          },
+          {
+            "id": "app-fault-output-fault_flags",
+            "name": "fault_flags",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.26.fields.1.meaning"
+          },
+          {
+            "id": "app-fault-output-new_event",
+            "name": "new_event",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.26.fields.2.meaning"
+          }
+        ]
+      },
+      {
+        "id": "app-fault-state",
+        "name": "DiagnosticsState",
+        "owner": "app-fault",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.27.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "app-fault-state-latched_faults",
+            "name": "latched_faults",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.27.fields.0.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-current-input",
+        "name": "CurrentInput",
+        "owner": "alg-current",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.28.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-current-input-current_dq",
+            "name": "current_dq",
+            "type": "f32",
+            "count": 2,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.28.fields.0.meaning"
+          },
+          {
+            "id": "alg-current-input-reference_dq",
+            "name": "reference_dq",
+            "type": "f32",
+            "count": 2,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.28.fields.1.meaning"
+          },
+          {
+            "id": "alg-current-input-voltage_limit",
+            "name": "voltage_limit",
+            "type": "f32",
+            "count": 1,
+            "unit": "V",
+            "meaning": "$i18n:reference.empty.design.structures.28.fields.2.meaning"
+          },
+          {
+            "id": "alg-current-input-dt",
+            "name": "dt",
+            "type": "f32",
+            "count": 1,
+            "unit": "s",
+            "meaning": "$i18n:reference.empty.design.structures.28.fields.3.meaning"
+          },
+          {
+            "id": "alg-current-input-now_us",
+            "name": "now_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.28.fields.4.meaning"
+          },
+          {
+            "id": "alg-current-input-reference_time_us",
+            "name": "reference_time_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.28.fields.5.meaning"
+          },
+          {
+            "id": "alg-current-input-feedback_valid",
+            "name": "feedback_valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.28.fields.6.meaning"
+          },
+          {
+            "id": "alg-current-input-enable",
+            "name": "enable",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.28.fields.7.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-current-output",
+        "name": "CurrentOutput",
+        "owner": "alg-current",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.29.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-current-output-voltage_dq",
+            "name": "voltage_dq",
+            "type": "f32",
+            "count": 2,
+            "unit": "V",
+            "meaning": "$i18n:reference.empty.design.structures.29.fields.0.meaning"
+          },
+          {
+            "id": "alg-current-output-fault_flags",
+            "name": "fault_flags",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.29.fields.1.meaning"
+          },
+          {
+            "id": "alg-current-output-saturated",
+            "name": "saturated",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.29.fields.2.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-current-state",
+        "name": "CurrentState",
+        "owner": "alg-current",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.30.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-current-state-integral_dq",
+            "name": "integral_dq",
+            "type": "f32",
+            "count": 2,
+            "unit": "V",
+            "meaning": "$i18n:reference.empty.design.structures.30.fields.0.meaning"
+          },
+          {
+            "id": "alg-current-state-latched_faults",
+            "name": "latched_faults",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.30.fields.1.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-feedback-input",
+        "name": "FeedbackInput",
+        "owner": "alg-feedback",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.31.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-feedback-input-motor_angle",
+            "name": "motor_angle",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.31.fields.0.meaning"
+          },
+          {
+            "id": "alg-feedback-input-output_angle",
+            "name": "output_angle",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.31.fields.1.meaning"
+          },
+          {
+            "id": "alg-feedback-input-sample_time_us",
+            "name": "sample_time_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.31.fields.2.meaning"
+          },
+          {
+            "id": "alg-feedback-input-motor_valid",
+            "name": "motor_valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.31.fields.3.meaning"
+          },
+          {
+            "id": "alg-feedback-input-output_valid",
+            "name": "output_valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.31.fields.4.meaning"
+          },
+          {
+            "id": "alg-feedback-input-electrical_offset",
+            "name": "electrical_offset",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.31.fields.5.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-feedback-output",
+        "name": "FeedbackOutput",
+        "owner": "alg-feedback",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.32.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-feedback-output-electrical_angle",
+            "name": "electrical_angle",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.32.fields.0.meaning"
+          },
+          {
+            "id": "alg-feedback-output-motor_velocity",
+            "name": "motor_velocity",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.32.fields.1.meaning"
+          },
+          {
+            "id": "alg-feedback-output-joint_position",
+            "name": "joint_position",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.32.fields.2.meaning"
+          },
+          {
+            "id": "alg-feedback-output-valid",
+            "name": "valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.32.fields.3.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-feedback-state",
+        "name": "FeedbackState",
+        "owner": "alg-feedback",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.33.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-feedback-state-last_angle",
+            "name": "last_angle",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.33.fields.0.meaning"
+          },
+          {
+            "id": "alg-feedback-state-unwrapped_angle",
+            "name": "unwrapped_angle",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.33.fields.1.meaning"
+          },
+          {
+            "id": "alg-feedback-state-last_time_us",
+            "name": "last_time_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.33.fields.2.meaning"
+          },
+          {
+            "id": "alg-feedback-state-initialized",
+            "name": "initialized",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.33.fields.3.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-modulation-input",
+        "name": "ModulationInput",
+        "owner": "alg-modulation",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.34.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-modulation-input-phase_current",
+            "name": "phase_current",
+            "type": "f32",
+            "count": 3,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.34.fields.0.meaning"
+          },
+          {
+            "id": "alg-modulation-input-electrical_angle",
+            "name": "electrical_angle",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.34.fields.1.meaning"
+          },
+          {
+            "id": "alg-modulation-input-voltage_dq",
+            "name": "voltage_dq",
+            "type": "f32",
+            "count": 2,
+            "unit": "V",
+            "meaning": "$i18n:reference.empty.design.structures.34.fields.2.meaning"
+          },
+          {
+            "id": "alg-modulation-input-bus_voltage",
+            "name": "bus_voltage",
+            "type": "f32",
+            "count": 1,
+            "unit": "V",
+            "meaning": "$i18n:reference.empty.design.structures.34.fields.3.meaning"
+          },
+          {
+            "id": "alg-modulation-input-enable",
+            "name": "enable",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.34.fields.4.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-modulation-output",
+        "name": "ModulationOutput",
+        "owner": "alg-modulation",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.35.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-modulation-output-current_dq",
+            "name": "current_dq",
+            "type": "f32",
+            "count": 2,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.35.fields.0.meaning"
+          },
+          {
+            "id": "alg-modulation-output-duty",
+            "name": "duty",
+            "type": "f32",
+            "count": 3,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.35.fields.1.meaning"
+          },
+          {
+            "id": "alg-modulation-output-valid",
+            "name": "valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.35.fields.2.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-modulation-state",
+        "name": "ModulationState",
+        "owner": "alg-modulation",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.36.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-modulation-state-saturation_count",
+            "name": "saturation_count",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.36.fields.0.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-observer-input",
+        "name": "ObserverInput",
+        "owner": "alg-observer",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.37.description",
+        "rate": "fast",
+        "fields": [
+          {
+            "id": "alg-observer-input-encoder_motor_angle",
+            "name": "encoder_motor_angle",
+            "type": "f32",
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.0.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-encoder_output_angle",
+            "name": "encoder_output_angle",
+            "type": "f32",
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.1.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-measured_angle",
+            "name": "measured_angle",
+            "type": "f32",
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.2.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-encoder_motor_time_us",
+            "name": "encoder_motor_time_us",
+            "type": "u32",
+            "unit": "μs",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.3.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-encoder_output_time_us",
+            "name": "encoder_output_time_us",
+            "type": "u32",
+            "unit": "μs",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.4.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-encoder_motor_valid",
+            "name": "encoder_motor_valid",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.5.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-encoder_output_valid",
+            "name": "encoder_output_valid",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.6.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-valid",
+            "name": "valid",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.7.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-current_alpha_beta",
+            "name": "current_alpha_beta",
+            "type": "f32",
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.8.meaning",
+            "count": 2
+          },
+          {
+            "id": "alg-observer-input-applied_voltage_alpha_beta",
+            "name": "applied_voltage_alpha_beta",
+            "type": "f32",
+            "unit": "V",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.9.meaning",
+            "count": 2
+          },
+          {
+            "id": "alg-observer-input-electrical_input_valid",
+            "name": "electrical_input_valid",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.10.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-voltage_interval_us",
+            "name": "voltage_interval_us",
+            "type": "u32",
+            "unit": "μs",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.11.meaning",
+            "count": 2
+          },
+          {
+            "id": "alg-observer-input-motor_velocity",
+            "name": "motor_velocity",
+            "type": "f32",
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.12.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-electromagnetic_torque",
+            "name": "electromagnetic_torque",
+            "type": "f32",
+            "unit": "N·m",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.13.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-mechanical_input_valid",
+            "name": "mechanical_input_valid",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.14.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-sample_time_us",
+            "name": "sample_time_us",
+            "type": "u32",
+            "unit": "μs",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.15.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-dt",
+            "name": "dt",
+            "type": "f32",
+            "unit": "s",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.16.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-input-enable",
+            "name": "enable",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.37.fields.17.meaning",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "id": "alg-observer-output",
+        "name": "ObserverOutput",
+        "owner": "alg-observer",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.38.description",
+        "rate": "fast",
+        "fields": [
+          {
+            "id": "alg-observer-output-angle",
+            "name": "angle",
+            "type": "f32",
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.0.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-motor_velocity",
+            "name": "motor_velocity",
+            "type": "f32",
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.1.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-motor_angle",
+            "name": "motor_angle",
+            "type": "f32",
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.2.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-output_angle",
+            "name": "output_angle",
+            "type": "f32",
+            "unit": "rad",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.3.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-output_velocity",
+            "name": "output_velocity",
+            "type": "f32",
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.4.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-motor_angle_valid",
+            "name": "motor_angle_valid",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.5.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-output_angle_valid",
+            "name": "output_angle_valid",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.6.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-output_speed_valid",
+            "name": "output_speed_valid",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.7.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-disturbance_torque",
+            "name": "disturbance_torque",
+            "type": "f32",
+            "unit": "N·m",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.8.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-angle_valid",
+            "name": "angle_valid",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.9.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-speed_valid",
+            "name": "speed_valid",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.10.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-torque_valid",
+            "name": "torque_valid",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.11.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-sample_time_us",
+            "name": "sample_time_us",
+            "type": "u32",
+            "unit": "μs",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.12.meaning",
+            "count": 6
+          },
+          {
+            "id": "alg-observer-output-source_id",
+            "name": "source_id",
+            "type": "u8",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.13.meaning",
+            "count": 6
+          },
+          {
+            "id": "alg-observer-output-electrical_velocity",
+            "name": "electrical_velocity",
+            "type": "f32",
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.14.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-electrical_speed_valid",
+            "name": "electrical_speed_valid",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.15.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-electrical_speed_time_us",
+            "name": "electrical_speed_time_us",
+            "type": "u32",
+            "unit": "μs",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.16.meaning",
+            "count": 1
+          },
+          {
+            "id": "alg-observer-output-electrical_speed_source_id",
+            "name": "electrical_speed_source_id",
+            "type": "u8",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.38.fields.17.meaning",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "id": "alg-observer-state",
+        "name": "ObserverState",
+        "owner": "alg-observer",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.39.description",
+        "rate": "fast",
+        "fields": [
+          {
+            "id": "alg-observer-state-chain_initialized",
+            "name": "chain_initialized",
+            "type": "bool",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.39.fields.0.meaning",
+            "count": 6
+          },
+          {
+            "id": "alg-observer-state-valid_since_us",
+            "name": "valid_since_us",
+            "type": "u32",
+            "unit": "μs",
+            "meaning": "$i18n:reference.empty.design.structures.39.fields.1.meaning",
+            "count": 6
+          },
+          {
+            "id": "alg-observer-state-published_source",
+            "name": "published_source",
+            "type": "u8",
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.39.fields.2.meaning",
+            "count": 6
+          }
+        ]
+      },
+      {
+        "id": "alg-filter-input",
+        "name": "FilterInput",
+        "owner": "alg-filter",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.40.description",
+        "rate": "fast",
+        "fields": [
+          {
+            "id": "alg-filter-input-dt",
+            "name": "dt",
+            "type": "f32",
+            "count": 1,
+            "unit": "s",
+            "meaning": "$i18n:reference.empty.design.structures.40.fields.0.meaning"
+          },
+          {
+            "id": "alg-filter-input-enable",
+            "name": "enable",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.40.fields.1.meaning"
+          },
+          {
+            "id": "alg-filter-input-sample_time_us",
+            "name": "sample_time_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "μs",
+            "meaning": "$i18n:reference.empty.design.structures.40.fields.2.meaning"
+          },
+          {
+            "id": "alg-filter-input-valid",
+            "name": "valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.40.fields.3.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-filter-output",
+        "name": "FilterOutput",
+        "owner": "alg-filter",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.41.description",
+        "rate": "fast",
+        "fields": [
+          {
+            "id": "alg-filter-output-motor_velocity",
+            "name": "motor_velocity",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.41.fields.0.meaning"
+          },
+          {
+            "id": "alg-filter-output-output_velocity",
+            "name": "output_velocity",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.41.fields.1.meaning"
+          },
+          {
+            "id": "alg-filter-output-bus_voltage",
+            "name": "bus_voltage",
+            "type": "f32",
+            "count": 1,
+            "unit": "V",
+            "meaning": "$i18n:reference.empty.design.structures.41.fields.2.meaning"
+          },
+          {
+            "id": "alg-filter-output-torque",
+            "name": "torque",
+            "type": "f32",
+            "count": 1,
+            "unit": "N·m",
+            "meaning": "$i18n:reference.empty.design.structures.41.fields.3.meaning"
+          },
+          {
+            "id": "alg-filter-output-phase_current_u",
+            "name": "phase_current_u",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.41.fields.4.meaning"
+          },
+          {
+            "id": "alg-filter-output-phase_current_v",
+            "name": "phase_current_v",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.41.fields.5.meaning"
+          },
+          {
+            "id": "alg-filter-output-phase_current_w",
+            "name": "phase_current_w",
+            "type": "f32",
+            "count": 1,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.41.fields.6.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-filter-state",
+        "name": "FilterState",
+        "owner": "alg-filter",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.42.description",
+        "rate": "fast",
+        "fields": []
+      },
+      {
+        "id": "alg-compensator-input",
+        "name": "FrictionInput",
+        "owner": "alg-compensator",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.43.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-compensator-input-joint_velocity",
+            "name": "joint_velocity",
+            "type": "f32",
+            "count": 1,
+            "unit": "rad/s",
+            "meaning": "$i18n:reference.empty.design.structures.43.fields.0.meaning"
+          },
+          {
+            "id": "alg-compensator-input-valid",
+            "name": "valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.43.fields.1.meaning"
+          },
+          {
+            "id": "alg-compensator-input-enable",
+            "name": "enable",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.43.fields.2.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-compensator-output",
+        "name": "FrictionOutput",
+        "owner": "alg-compensator",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.44.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-compensator-output-torque",
+            "name": "torque",
+            "type": "f32",
+            "count": 1,
+            "unit": "N.m",
+            "meaning": "$i18n:reference.empty.design.structures.44.fields.0.meaning"
+          },
+          {
+            "id": "alg-compensator-output-valid",
+            "name": "valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.44.fields.1.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-compensator-state",
+        "name": "FrictionState",
+        "owner": "alg-compensator",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.45.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-compensator-state-last_torque",
+            "name": "last_torque",
+            "type": "f32",
+            "count": 1,
+            "unit": "N.m",
+            "meaning": "$i18n:reference.empty.design.structures.45.fields.0.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-lifecycle-input",
+        "name": "ControlInput",
+        "owner": "alg-lifecycle",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.46.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-lifecycle-input-enable_request",
+            "name": "enable_request",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.46.fields.0.meaning"
+          },
+          {
+            "id": "alg-lifecycle-input-reset_request",
+            "name": "reset_request",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.46.fields.1.meaning"
+          },
+          {
+            "id": "alg-lifecycle-input-hardware_ready",
+            "name": "hardware_ready",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.46.fields.2.meaning"
+          },
+          {
+            "id": "alg-lifecycle-input-calibration_valid",
+            "name": "calibration_valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.46.fields.3.meaning"
+          },
+          {
+            "id": "alg-lifecycle-input-feedback_valid",
+            "name": "feedback_valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.46.fields.4.meaning"
+          },
+          {
+            "id": "alg-lifecycle-input-fault_flags",
+            "name": "fault_flags",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.46.fields.5.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-lifecycle-output",
+        "name": "ControlOutput",
+        "owner": "alg-lifecycle",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.47.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-lifecycle-output-enabled",
+            "name": "enabled",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.47.fields.0.meaning"
+          },
+          {
+            "id": "alg-lifecycle-output-state",
+            "name": "state",
+            "type": "u8",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.47.fields.1.meaning"
+          },
+          {
+            "id": "alg-lifecycle-output-fault_flags",
+            "name": "fault_flags",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.47.fields.2.meaning"
+          }
+        ]
+      },
+      {
+        "id": "alg-lifecycle-state",
+        "name": "ControlState",
+        "owner": "alg-lifecycle",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.48.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "alg-lifecycle-state-latched_faults",
+            "name": "latched_faults",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.48.fields.0.meaning"
+          },
+          {
+            "id": "alg-lifecycle-state-previous_enable",
+            "name": "previous_enable",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.48.fields.1.meaning"
+          }
+        ]
+      },
+      {
+        "id": "bsp-platform-input",
+        "name": "CoreInput",
+        "owner": "bsp-platform",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.49.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "bsp-platform-input-now_us",
+            "name": "now_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.49.fields.0.meaning"
+          },
+          {
+            "id": "bsp-platform-input-boot_ready",
+            "name": "boot_ready",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.49.fields.1.meaning"
+          },
+          {
+            "id": "bsp-platform-input-reset_reason",
+            "name": "reset_reason",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.49.fields.2.meaning"
+          },
+          {
+            "id": "bsp-platform-input-clock_fault",
+            "name": "clock_fault",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.49.fields.3.meaning"
+          }
+        ]
+      },
+      {
+        "id": "bsp-platform-output",
+        "name": "CoreOutput",
+        "owner": "bsp-platform",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.50.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "bsp-platform-output-ready",
+            "name": "ready",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.50.fields.0.meaning"
+          },
+          {
+            "id": "bsp-platform-output-elapsed_us",
+            "name": "elapsed_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.50.fields.1.meaning"
+          },
+          {
+            "id": "bsp-platform-output-reset_reason",
+            "name": "reset_reason",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.50.fields.2.meaning"
+          },
+          {
+            "id": "bsp-platform-output-fault",
+            "name": "fault",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.50.fields.3.meaning"
+          }
+        ]
+      },
+      {
+        "id": "bsp-platform-state",
+        "name": "CoreState",
+        "owner": "bsp-platform",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.51.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "bsp-platform-state-last_us",
+            "name": "last_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.51.fields.0.meaning"
+          },
+          {
+            "id": "bsp-platform-state-initialized",
+            "name": "initialized",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.51.fields.1.meaning"
+          }
+        ]
+      },
+      {
+        "id": "bsp-peripherals-input",
+        "name": "PeripheralsInput",
+        "owner": "bsp-peripherals",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.52.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "bsp-peripherals-input-phase_current",
+            "name": "phase_current",
+            "type": "f32",
+            "count": 3,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.52.fields.0.meaning"
+          },
+          {
+            "id": "bsp-peripherals-input-bus_voltage",
+            "name": "bus_voltage",
+            "type": "f32",
+            "count": 1,
+            "unit": "V",
+            "meaning": "$i18n:reference.empty.design.structures.52.fields.1.meaning"
+          },
+          {
+            "id": "bsp-peripherals-input-sample_time_us",
+            "name": "sample_time_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.52.fields.2.meaning"
+          },
+          {
+            "id": "bsp-peripherals-input-sample_valid",
+            "name": "sample_valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.52.fields.3.meaning"
+          },
+          {
+            "id": "bsp-peripherals-input-duty_request",
+            "name": "duty_request",
+            "type": "f32",
+            "count": 3,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.52.fields.4.meaning"
+          },
+          {
+            "id": "bsp-peripherals-input-gate_request",
+            "name": "gate_request",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.52.fields.5.meaning"
+          },
+          {
+            "id": "bsp-peripherals-input-trip",
+            "name": "trip",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.52.fields.6.meaning"
+          }
+        ]
+      },
+      {
+        "id": "bsp-peripherals-output",
+        "name": "PeripheralsOutput",
+        "owner": "bsp-peripherals",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.53.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "bsp-peripherals-output-phase_current",
+            "name": "phase_current",
+            "type": "f32",
+            "count": 3,
+            "unit": "A",
+            "meaning": "$i18n:reference.empty.design.structures.53.fields.0.meaning"
+          },
+          {
+            "id": "bsp-peripherals-output-bus_voltage",
+            "name": "bus_voltage",
+            "type": "f32",
+            "count": 1,
+            "unit": "V",
+            "meaning": "$i18n:reference.empty.design.structures.53.fields.1.meaning"
+          },
+          {
+            "id": "bsp-peripherals-output-sample_time_us",
+            "name": "sample_time_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.53.fields.2.meaning"
+          },
+          {
+            "id": "bsp-peripherals-output-sequence",
+            "name": "sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.53.fields.3.meaning"
+          },
+          {
+            "id": "bsp-peripherals-output-valid",
+            "name": "valid",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.53.fields.4.meaning"
+          },
+          {
+            "id": "bsp-peripherals-output-duty",
+            "name": "duty",
+            "type": "f32",
+            "count": 3,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.53.fields.5.meaning"
+          },
+          {
+            "id": "bsp-peripherals-output-gate_enable",
+            "name": "gate_enable",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.53.fields.6.meaning"
+          }
+        ]
+      },
+      {
+        "id": "bsp-peripherals-state",
+        "name": "PeripheralsState",
+        "owner": "bsp-peripherals",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.54.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "bsp-peripherals-state-sample_sequence",
+            "name": "sample_sequence",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.54.fields.0.meaning"
+          },
+          {
+            "id": "bsp-peripherals-state-rejected_samples",
+            "name": "rejected_samples",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.54.fields.1.meaning"
+          }
+        ]
+      },
+      {
+        "id": "bsp-drivers-input",
+        "name": "DriversInput",
+        "owner": "bsp-drivers",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.55.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "bsp-drivers-input-channel",
+            "name": "channel",
+            "type": "u8",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.55.fields.0.meaning"
+          },
+          {
+            "id": "bsp-drivers-input-now_us",
+            "name": "now_us",
+            "type": "u32",
+            "count": 1,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.55.fields.1.meaning"
+          },
+          {
+            "id": "bsp-drivers-input-rx_data",
+            "name": "rx_data",
+            "type": "u8",
+            "count": 64,
+            "unit": "byte",
+            "meaning": "$i18n:reference.empty.design.structures.55.fields.2.meaning"
+          },
+          {
+            "id": "bsp-drivers-input-rx_length",
+            "name": "rx_length",
+            "type": "u16",
+            "count": 1,
+            "unit": "byte",
+            "meaning": "$i18n:reference.empty.design.structures.55.fields.3.meaning"
+          },
+          {
+            "id": "bsp-drivers-input-request",
+            "name": "request",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.55.fields.4.meaning"
+          },
+          {
+            "id": "bsp-drivers-input-tx_complete",
+            "name": "tx_complete",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.55.fields.5.meaning"
+          },
+          {
+            "id": "bsp-drivers-input-transport_status",
+            "name": "transport_status",
+            "type": "i32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.55.fields.6.meaning"
+          },
+          {
+            "id": "bsp-drivers-input-reset",
+            "name": "reset",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.55.fields.7.meaning"
+          }
+        ]
+      },
+      {
+        "id": "bsp-drivers-output",
+        "name": "DriversOutput",
+        "owner": "bsp-drivers",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.56.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "bsp-drivers-output-value",
+            "name": "value",
+            "type": "f32",
+            "count": 4,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.56.fields.0.meaning"
+          },
+          {
+            "id": "bsp-drivers-output-raw",
+            "name": "raw",
+            "type": "u32",
+            "count": 4,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.56.fields.1.meaning"
+          },
+          {
+            "id": "bsp-drivers-output-sample_time_us",
+            "name": "sample_time_us",
+            "type": "u32",
+            "count": 4,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.56.fields.2.meaning"
+          },
+          {
+            "id": "bsp-drivers-output-sequence",
+            "name": "sequence",
+            "type": "u32",
+            "count": 4,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.56.fields.3.meaning"
+          },
+          {
+            "id": "bsp-drivers-output-valid",
+            "name": "valid",
+            "type": "bool",
+            "count": 4,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.56.fields.4.meaning"
+          },
+          {
+            "id": "bsp-drivers-output-error",
+            "name": "error",
+            "type": "u32",
+            "count": 4,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.56.fields.5.meaning"
+          },
+          {
+            "id": "bsp-drivers-output-device_status",
+            "name": "device_status",
+            "type": "u32",
+            "count": 4,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.56.fields.6.meaning"
+          },
+          {
+            "id": "bsp-drivers-output-tx_data",
+            "name": "tx_data",
+            "type": "u8",
+            "count": 32,
+            "unit": "byte",
+            "meaning": "$i18n:reference.empty.design.structures.56.fields.7.meaning"
+          },
+          {
+            "id": "bsp-drivers-output-tx_length",
+            "name": "tx_length",
+            "type": "u16",
+            "count": 1,
+            "unit": "byte",
+            "meaning": "$i18n:reference.empty.design.structures.56.fields.8.meaning"
+          },
+          {
+            "id": "bsp-drivers-output-tx_channel",
+            "name": "tx_channel",
+            "type": "u8",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.56.fields.9.meaning"
+          },
+          {
+            "id": "bsp-drivers-output-tx_request",
+            "name": "tx_request",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.56.fields.10.meaning"
+          }
+        ]
+      },
+      {
+        "id": "bsp-drivers-state",
+        "name": "DriversState",
+        "owner": "bsp-drivers",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.57.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "bsp-drivers-state-rx_buffer",
+            "name": "rx_buffer",
+            "type": "u8",
+            "count": 256,
+            "unit": "byte",
+            "meaning": "$i18n:reference.empty.design.structures.57.fields.0.meaning"
+          },
+          {
+            "id": "bsp-drivers-state-rx_size",
+            "name": "rx_size",
+            "type": "u16",
+            "count": 4,
+            "unit": "byte",
+            "meaning": "$i18n:reference.empty.design.structures.57.fields.1.meaning"
+          },
+          {
+            "id": "bsp-drivers-state-last_tx_us",
+            "name": "last_tx_us",
+            "type": "u32",
+            "count": 4,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.57.fields.2.meaning"
+          },
+          {
+            "id": "bsp-drivers-state-start_us",
+            "name": "start_us",
+            "type": "u32",
+            "count": 4,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.57.fields.3.meaning"
+          },
+          {
+            "id": "bsp-drivers-state-tx_pending",
+            "name": "tx_pending",
+            "type": "bool",
+            "count": 4,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.57.fields.4.meaning"
+          },
+          {
+            "id": "bsp-drivers-state-waiting_response",
+            "name": "waiting_response",
+            "type": "bool",
+            "count": 4,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.57.fields.5.meaning"
+          },
+          {
+            "id": "bsp-drivers-state-command_started",
+            "name": "command_started",
+            "type": "bool",
+            "count": 16,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.57.fields.6.meaning"
+          },
+          {
+            "id": "bsp-drivers-state-received",
+            "name": "received",
+            "type": "bool",
+            "count": 4,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.57.fields.7.meaning"
+          },
+          {
+            "id": "bsp-drivers-state-rejected_frames",
+            "name": "rejected_frames",
+            "type": "u32",
+            "count": 4,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.57.fields.8.meaning"
+          },
+          {
+            "id": "bsp-drivers-state-dropped_bytes",
+            "name": "dropped_bytes",
+            "type": "u32",
+            "count": 4,
+            "unit": "byte",
+            "meaning": "$i18n:reference.empty.design.structures.57.fields.9.meaning"
+          },
+          {
+            "id": "bsp-drivers-state-active_command",
+            "name": "active_command",
+            "type": "i8",
+            "count": 4,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.57.fields.10.meaning"
+          },
+          {
+            "id": "bsp-drivers-state-last_status_us",
+            "name": "last_status_us",
+            "type": "u32",
+            "count": 4,
+            "unit": "us",
+            "meaning": "$i18n:reference.empty.design.structures.57.fields.11.meaning"
+          }
+        ]
+      },
+      {
+        "id": "bsp-safety-input",
+        "name": "ProtectionInput",
+        "owner": "bsp-safety",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.58.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "bsp-safety-input-trip_flags",
+            "name": "trip_flags",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.58.fields.0.meaning"
+          },
+          {
+            "id": "bsp-safety-input-reset_request",
+            "name": "reset_request",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.58.fields.1.meaning"
+          },
+          {
+            "id": "bsp-safety-input-output_disabled",
+            "name": "output_disabled",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.58.fields.2.meaning"
+          }
+        ]
+      },
+      {
+        "id": "bsp-safety-output",
+        "name": "ProtectionOutput",
+        "owner": "bsp-safety",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.59.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "bsp-safety-output-trip_latched",
+            "name": "trip_latched",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.59.fields.0.meaning"
+          },
+          {
+            "id": "bsp-safety-output-gate_permitted",
+            "name": "gate_permitted",
+            "type": "bool",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.59.fields.1.meaning"
+          },
+          {
+            "id": "bsp-safety-output-fault_flags",
+            "name": "fault_flags",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.59.fields.2.meaning"
+          }
+        ]
+      },
+      {
+        "id": "bsp-safety-state",
+        "name": "ProtectionState",
+        "owner": "bsp-safety",
+        "consumers": [],
+        "description": "$i18n:reference.empty.design.structures.60.description",
+        "rate": "event",
+        "fields": [
+          {
+            "id": "bsp-safety-state-latched_flags",
+            "name": "latched_flags",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.60.fields.0.meaning"
+          },
+          {
+            "id": "bsp-safety-state-trip_count",
+            "name": "trip_count",
+            "type": "u32",
+            "count": 1,
+            "unit": "",
+            "meaning": "$i18n:reference.empty.design.structures.60.fields.1.meaning"
+          }
+        ]
+      }
+    ],
+    "faults": [],
+    "protocol": {
+      "transport": "unselected",
+      "version": 1,
+      "byteOrder": "little",
+      "nodeId": null,
+      "bitrate": null,
+      "timeoutMs": null,
+      "integrity": "unselected",
+      "messages": [
+        {
+          "id": "control-command",
+          "opcode": 1,
+          "name": "SetControl",
+          "direction": "command",
+          "payload": "control-ref",
+          "periodMs": null,
+          "ack": true,
+          "description": "$i18n:reference.empty.design.protocol.messages.0.description"
+        },
+        {
+          "id": "status-report",
+          "opcode": 2,
+          "name": "ControlTelemetry",
+          "direction": "telemetry",
+          "payload": "control-status",
+          "periodMs": null,
+          "ack": false,
+          "description": "$i18n:reference.empty.design.protocol.messages.1.description"
+        },
+        {
+          "id": "fault-report",
+          "opcode": 3,
+          "name": "FaultReport",
+          "direction": "telemetry",
+          "payload": "fault-event",
+          "periodMs": null,
+          "ack": false,
+          "description": "$i18n:reference.empty.design.protocol.messages.2.description"
+        }
+      ]
+    },
+    "moduleContracts": {
+      "app-scheduler": {
+        "input": "app-scheduler-input",
+        "output": "app-scheduler-output",
+        "state": "app-scheduler-state"
+      },
+      "app-state": {
+        "input": "app-state-input",
+        "output": "app-state-output",
+        "state": "app-state-state"
+      },
+      "app-control": {
+        "input": "app-control-input",
+        "output": "app-control-output",
+        "state": "app-control-state"
+      },
+      "app-communication": {
+        "input": "app-communication-input",
+        "output": "app-communication-output",
+        "state": "app-communication-state"
+      },
+      "app-calibration": {
+        "input": "app-calibration-input",
+        "output": "app-calibration-output",
+        "state": "app-calibration-state"
+      },
+      "app-params": {
+        "input": "app-params-input",
+        "output": "app-params-output",
+        "state": "app-params-state"
+      },
+      "app-fault": {
+        "input": "app-fault-input",
+        "output": "app-fault-output",
+        "state": "app-fault-state"
+      },
+      "alg-current": {
+        "input": "alg-current-input",
+        "output": "alg-current-output",
+        "state": "alg-current-state"
+      },
+      "alg-feedback": {
+        "input": "alg-feedback-input",
+        "output": "alg-feedback-output",
+        "state": "alg-feedback-state"
+      },
+      "alg-modulation": {
+        "input": "alg-modulation-input",
+        "output": "alg-modulation-output",
+        "state": "alg-modulation-state"
+      },
+      "alg-observer": {
+        "input": "alg-observer-input",
+        "output": "alg-observer-output",
+        "state": "alg-observer-state"
+      },
+      "alg-filter": {
+        "input": "alg-filter-input",
+        "output": "alg-filter-output",
+        "state": "alg-filter-state"
+      },
+      "alg-compensator": {
+        "input": "alg-compensator-input",
+        "output": "alg-compensator-output",
+        "state": "alg-compensator-state"
+      },
+      "alg-lifecycle": {
+        "input": "alg-lifecycle-input",
+        "output": "alg-lifecycle-output",
+        "state": "alg-lifecycle-state"
+      },
+      "bsp-platform": {
+        "input": "bsp-platform-input",
+        "output": "bsp-platform-output",
+        "state": "bsp-platform-state"
+      },
+      "bsp-peripherals": {
+        "input": "bsp-peripherals-input",
+        "output": "bsp-peripherals-output",
+        "state": "bsp-peripherals-state"
+      },
+      "bsp-drivers": {
+        "input": "bsp-drivers-input",
+        "output": "bsp-drivers-output",
+        "state": "bsp-drivers-state"
+      },
+      "bsp-safety": {
+        "input": "bsp-safety-input",
+        "output": "bsp-safety-output",
+        "state": "bsp-safety-state"
+      }
+    },
+    "layerInterfaces": [
+      {
+        "id": "link-samples",
+        "name": "$i18n:reference.empty.design.layerInterfaces.0.name",
+        "fromModule": "bsp-peripherals",
+        "toModule": "alg-modulation",
+        "sourceStructure": "bsp-peripherals-output",
+        "targetStructure": "alg-modulation-input",
+        "handoff": "call",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.0.notes",
+        "fieldMap": [
+          {
+            "id": "samples-0",
+            "sourceField": "bsp-peripherals-output-phase_current",
+            "targetField": "alg-modulation-input-phase_current"
+          },
+          {
+            "id": "samples-1",
+            "sourceField": "bsp-peripherals-output-bus_voltage",
+            "targetField": "alg-modulation-input-bus_voltage"
+          }
+        ]
+      },
+      {
+        "id": "link-angle",
+        "name": "$i18n:reference.empty.design.layerInterfaces.1.name",
+        "fromModule": "alg-feedback",
+        "toModule": "alg-modulation",
+        "sourceStructure": "alg-feedback-output",
+        "targetStructure": "alg-modulation-input",
+        "handoff": "call",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.1.notes",
+        "fieldMap": [
+          {
+            "id": "angle-0",
+            "sourceField": "alg-feedback-output-electrical_angle",
+            "targetField": "alg-modulation-input-electrical_angle"
+          }
+        ]
+      },
+      {
+        "id": "link-current-feedback",
+        "name": "$i18n:reference.empty.design.layerInterfaces.2.name",
+        "fromModule": "alg-modulation",
+        "toModule": "alg-current",
+        "sourceStructure": "alg-modulation-output",
+        "targetStructure": "alg-current-input",
+        "handoff": "call",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.2.notes",
+        "fieldMap": [
+          {
+            "id": "current-feedback-0",
+            "sourceField": "alg-modulation-output-current_dq",
+            "targetField": "alg-current-input-current_dq"
+          },
+          {
+            "id": "current-feedback-1",
+            "sourceField": "alg-modulation-output-valid",
+            "targetField": "alg-current-input-feedback_valid"
+          }
+        ]
+      },
+      {
+        "id": "link-current-permit",
+        "name": "$i18n:reference.empty.design.layerInterfaces.3.name",
+        "fromModule": "alg-lifecycle",
+        "toModule": "alg-current",
+        "sourceStructure": "alg-lifecycle-output",
+        "targetStructure": "alg-current-input",
+        "handoff": "call",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.3.notes",
+        "fieldMap": [
+          {
+            "id": "current-permit-0",
+            "sourceField": "alg-lifecycle-output-enabled",
+            "targetField": "alg-current-input-enable"
+          }
+        ]
+      },
+      {
+        "id": "link-reference",
+        "name": "$i18n:reference.empty.design.layerInterfaces.4.name",
+        "fromModule": "app-control",
+        "toModule": "alg-current",
+        "sourceStructure": "app-control-output",
+        "targetStructure": "alg-current-input",
+        "handoff": "snapshot",
+        "rate": "control",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.4.notes",
+        "fieldMap": [
+          {
+            "id": "reference-0",
+            "sourceField": "app-control-output-reference_dq",
+            "targetField": "alg-current-input-reference_dq"
+          }
+        ]
+      },
+      {
+        "id": "link-voltage",
+        "name": "$i18n:reference.empty.design.layerInterfaces.5.name",
+        "fromModule": "alg-current",
+        "toModule": "alg-modulation",
+        "sourceStructure": "alg-current-output",
+        "targetStructure": "alg-modulation-input",
+        "handoff": "call",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.5.notes",
+        "fieldMap": [
+          {
+            "id": "voltage-0",
+            "sourceField": "alg-current-output-voltage_dq",
+            "targetField": "alg-modulation-input-voltage_dq"
+          }
+        ]
+      },
+      {
+        "id": "link-modulation-permit",
+        "name": "$i18n:reference.empty.design.layerInterfaces.6.name",
+        "fromModule": "alg-lifecycle",
+        "toModule": "alg-modulation",
+        "sourceStructure": "alg-lifecycle-output",
+        "targetStructure": "alg-modulation-input",
+        "handoff": "call",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.6.notes",
+        "fieldMap": [
+          {
+            "id": "modulation-permit-0",
+            "sourceField": "alg-lifecycle-output-enabled",
+            "targetField": "alg-modulation-input-enable"
+          }
+        ]
+      },
+      {
+        "id": "link-pwm",
+        "name": "$i18n:reference.empty.design.layerInterfaces.7.name",
+        "fromModule": "alg-modulation",
+        "toModule": "bsp-peripherals",
+        "sourceStructure": "alg-modulation-output",
+        "targetStructure": "bsp-peripherals-input",
+        "handoff": "call",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.7.notes",
+        "fieldMap": [
+          {
+            "id": "pwm-0",
+            "sourceField": "alg-modulation-output-duty",
+            "targetField": "bsp-peripherals-input-duty_request"
+          }
+        ]
+      },
+      {
+        "id": "link-gate",
+        "name": "$i18n:reference.empty.design.layerInterfaces.8.name",
+        "fromModule": "alg-lifecycle",
+        "toModule": "bsp-peripherals",
+        "sourceStructure": "alg-lifecycle-output",
+        "targetStructure": "bsp-peripherals-input",
+        "handoff": "call",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.8.notes",
+        "fieldMap": [
+          {
+            "id": "gate-0",
+            "sourceField": "alg-lifecycle-output-enabled",
+            "targetField": "bsp-peripherals-input-gate_request"
+          }
+        ]
+      },
+      {
+        "id": "link-trip",
+        "name": "$i18n:reference.empty.design.layerInterfaces.9.name",
+        "fromModule": "bsp-safety",
+        "toModule": "bsp-peripherals",
+        "sourceStructure": "bsp-safety-output",
+        "targetStructure": "bsp-peripherals-input",
+        "handoff": "snapshot",
+        "rate": "event",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.9.notes",
+        "fieldMap": [
+          {
+            "id": "trip-0",
+            "sourceField": "bsp-safety-output-trip_latched",
+            "targetField": "bsp-peripherals-input-trip"
+          }
+        ]
+      },
+      {
+        "id": "link-feedback-valid",
+        "name": "$i18n:reference.empty.design.layerInterfaces.10.name",
+        "fromModule": "alg-feedback",
+        "toModule": "alg-lifecycle",
+        "sourceStructure": "alg-feedback-output",
+        "targetStructure": "alg-lifecycle-input",
+        "handoff": "call",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.10.notes",
+        "fieldMap": [
+          {
+            "id": "feedback-valid-0",
+            "sourceField": "alg-feedback-output-valid",
+            "targetField": "alg-lifecycle-input-feedback_valid"
+          }
+        ]
+      },
+      {
+        "id": "link-run-permit",
+        "name": "$i18n:reference.empty.design.layerInterfaces.11.name",
+        "fromModule": "app-state",
+        "toModule": "alg-lifecycle",
+        "sourceStructure": "app-state-output",
+        "targetStructure": "alg-lifecycle-input",
+        "handoff": "snapshot",
+        "rate": "control",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.11.notes",
+        "fieldMap": [
+          {
+            "id": "run-permit-0",
+            "sourceField": "app-state-output-run_permitted",
+            "targetField": "alg-lifecycle-input-enable_request"
+          }
+        ]
+      },
+      {
+        "id": "link-algorithm-faults",
+        "name": "$i18n:reference.empty.design.layerInterfaces.12.name",
+        "fromModule": "alg-current",
+        "toModule": "app-fault",
+        "sourceStructure": "alg-current-output",
+        "targetStructure": "app-fault-input",
+        "handoff": "snapshot",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.12.notes",
+        "fieldMap": [
+          {
+            "id": "algorithm-faults-0",
+            "sourceField": "alg-current-output-fault_flags",
+            "targetField": "app-fault-input-algorithm_faults"
+          }
+        ]
+      },
+      {
+        "id": "link-hardware-faults",
+        "name": "$i18n:reference.empty.design.layerInterfaces.13.name",
+        "fromModule": "bsp-safety",
+        "toModule": "app-fault",
+        "sourceStructure": "bsp-safety-output",
+        "targetStructure": "app-fault-input",
+        "handoff": "snapshot",
+        "rate": "event",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.13.notes",
+        "fieldMap": [
+          {
+            "id": "hardware-faults-0",
+            "sourceField": "bsp-safety-output-fault_flags",
+            "targetField": "app-fault-input-hardware_faults"
+          }
+        ]
+      },
+      {
+        "id": "link-command",
+        "name": "$i18n:reference.empty.design.layerInterfaces.14.name",
+        "fromModule": "app-communication",
+        "toModule": "app-control",
+        "sourceStructure": "app-communication-output",
+        "targetStructure": "app-control-input",
+        "handoff": "snapshot",
+        "rate": "control",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.14.notes",
+        "fieldMap": [
+          {
+            "id": "command-0",
+            "sourceField": "app-communication-output-iq",
+            "targetField": "app-control-input-requested_iq"
+          },
+          {
+            "id": "command-1",
+            "sourceField": "app-communication-output-valid",
+            "targetField": "app-control-input-command_valid"
+          }
+        ]
+      },
+      {
+        "id": "link-command-valid",
+        "name": "$i18n:reference.empty.design.layerInterfaces.15.name",
+        "fromModule": "app-communication",
+        "toModule": "app-fault",
+        "sourceStructure": "app-communication-output",
+        "targetStructure": "app-fault-input",
+        "handoff": "snapshot",
+        "rate": "control",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.15.notes",
+        "fieldMap": [
+          {
+            "id": "command-valid-0",
+            "sourceField": "app-communication-output-valid",
+            "targetField": "app-fault-input-command_valid"
+          }
+        ]
+      },
+      {
+        "id": "link-running",
+        "name": "$i18n:reference.empty.design.layerInterfaces.16.name",
+        "fromModule": "app-state",
+        "toModule": "app-fault",
+        "sourceStructure": "app-state-output",
+        "targetStructure": "app-fault-input",
+        "handoff": "snapshot",
+        "rate": "control",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.16.notes",
+        "fieldMap": [
+          {
+            "id": "running-0",
+            "sourceField": "app-state-output-run_permitted",
+            "targetField": "app-fault-input-enabled"
+          }
+        ]
+      },
+      {
+        "id": "link-stop",
+        "name": "$i18n:reference.empty.design.layerInterfaces.17.name",
+        "fromModule": "app-fault",
+        "toModule": "app-state",
+        "sourceStructure": "app-fault-output",
+        "targetStructure": "app-state-input",
+        "handoff": "snapshot",
+        "rate": "control",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.17.notes",
+        "fieldMap": [
+          {
+            "id": "stop-0",
+            "sourceField": "app-fault-output-stop_request",
+            "targetField": "app-state-input-fault"
+          }
+        ]
+      },
+      {
+        "id": "link-tracking-motor",
+        "name": "$i18n:reference.empty.design.layerInterfaces.18.name",
+        "fromModule": "bsp-drivers",
+        "toModule": "alg-observer",
+        "sourceStructure": "bsp-drivers-output",
+        "targetStructure": "alg-observer-input",
+        "handoff": "snapshot",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.18.notes",
+        "fieldMap": [
+          {
+            "id": "tracking-motor-0",
+            "sourceField": "bsp-drivers-output-value[0]",
+            "targetField": "alg-observer-input-encoder_motor_angle"
+          },
+          {
+            "id": "tracking-motor-1",
+            "sourceField": "bsp-drivers-output-valid[0]",
+            "targetField": "alg-observer-input-encoder_motor_valid"
+          },
+          {
+            "id": "tracking-motor-2",
+            "sourceField": "bsp-drivers-output-sample_time_us[0]",
+            "targetField": "alg-observer-input-encoder_motor_time_us"
+          }
+        ]
+      },
+      {
+        "id": "link-tracking-output",
+        "name": "$i18n:reference.empty.design.layerInterfaces.19.name",
+        "fromModule": "bsp-drivers",
+        "toModule": "alg-observer",
+        "sourceStructure": "bsp-drivers-output",
+        "targetStructure": "alg-observer-input",
+        "handoff": "snapshot",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.19.notes",
+        "fieldMap": [
+          {
+            "id": "tracking-output-0",
+            "sourceField": "bsp-drivers-output-value[1]",
+            "targetField": "alg-observer-input-encoder_output_angle"
+          },
+          {
+            "id": "tracking-output-1",
+            "sourceField": "bsp-drivers-output-valid[1]",
+            "targetField": "alg-observer-input-encoder_output_valid"
+          },
+          {
+            "id": "tracking-output-2",
+            "sourceField": "bsp-drivers-output-sample_time_us[1]",
+            "targetField": "alg-observer-input-encoder_output_time_us"
+          }
+        ]
+      },
+      {
+        "id": "link-observer",
+        "name": "$i18n:reference.empty.design.layerInterfaces.20.name",
+        "fromModule": "alg-feedback",
+        "toModule": "alg-observer",
+        "sourceStructure": "alg-feedback-output",
+        "targetStructure": "alg-observer-input",
+        "handoff": "call",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.20.notes",
+        "fieldMap": [
+          {
+            "id": "observer-0",
+            "sourceField": "alg-feedback-output-electrical_angle",
+            "targetField": "alg-observer-input-measured_angle"
+          },
+          {
+            "id": "observer-1",
+            "sourceField": "alg-feedback-output-valid",
+            "targetField": "alg-observer-input-valid"
+          }
+        ]
+      },
+      {
+        "id": "link-encoders",
+        "name": "$i18n:reference.empty.design.layerInterfaces.21.name",
+        "fromModule": "bsp-drivers",
+        "toModule": "alg-feedback",
+        "sourceStructure": "bsp-drivers-output",
+        "targetStructure": "alg-feedback-input",
+        "handoff": "snapshot",
+        "rate": "fast",
+        "version": "1",
+        "notes": "$i18n:reference.empty.design.layerInterfaces.21.notes",
+        "fieldMap": [
+          {
+            "id": "encoders-0",
+            "sourceField": "bsp-drivers-output-value[0]",
+            "targetField": "alg-feedback-input-motor_angle"
+          },
+          {
+            "id": "encoders-1",
+            "sourceField": "bsp-drivers-output-value[1]",
+            "targetField": "alg-feedback-input-output_angle"
+          },
+          {
+            "id": "encoders-2",
+            "sourceField": "bsp-drivers-output-valid[0]",
+            "targetField": "alg-feedback-input-motor_valid"
+          },
+          {
+            "id": "encoders-3",
+            "sourceField": "bsp-drivers-output-valid[1]",
+            "targetField": "alg-feedback-input-output_valid"
+          },
+          {
+            "id": "encoders-4",
+            "sourceField": "bsp-drivers-output-sample_time_us[0]",
+            "targetField": "alg-feedback-input-sample_time_us"
+          }
+        ]
+      }
+    ],
+    "privateStructures": [],
+    "schedule": {
+      "tasks": [
+        {
+          "id": "current",
+          "name": "$i18n:reference.empty.design.schedule.tasks.0.name",
+          "trigger": "current",
+          "frequencyHz": null,
+          "priority": 0,
+          "budgetUs": null,
+          "entries": [
+            "peripherals.sample",
+            "feedback.step",
+            "modulation.transform",
+            "observer.step",
+            "friction.step",
+            "control.step",
+            "current.step",
+            "modulation.update",
+            "peripherals.apply"
+          ]
+        },
+        {
+          "id": "control",
+          "name": "$i18n:reference.empty.design.schedule.tasks.1.name",
+          "trigger": "control",
+          "frequencyHz": null,
+          "priority": 2,
+          "budgetUs": null,
+          "entries": [
+            "state_machine.step",
+            "motion.step"
+          ]
+        },
+        {
+          "id": "communication",
+          "name": "$i18n:reference.empty.design.schedule.tasks.2.name",
+          "trigger": "periodic",
+          "frequencyHz": 1000,
+          "priority": 3,
+          "budgetUs": null,
+          "entries": [
+            "commands.step"
+          ]
+        },
+        {
+          "id": "calibration",
+          "name": "$i18n:reference.empty.design.schedule.tasks.3.name",
+          "trigger": "periodic",
+          "frequencyHz": 1000,
+          "priority": 4,
+          "budgetUs": null,
+          "entries": [
+            "zeroing.step"
+          ]
+        },
+        {
+          "id": "diagnostics",
+          "name": "$i18n:reference.empty.design.schedule.tasks.4.name",
+          "trigger": "diagnostics",
+          "frequencyHz": null,
+          "priority": 1,
+          "budgetUs": null,
+          "entries": [
+            "diagnostics.step"
+          ]
+        },
+        {
+          "id": "maintenance",
+          "name": "$i18n:reference.empty.design.schedule.tasks.5.name",
+          "trigger": "periodic",
+          "frequencyHz": 100,
+          "priority": 5,
+          "budgetUs": null,
+          "entries": [
+            "records.step"
+          ]
+        }
+      ]
+    }
+  },
+  "commissioning": {
+    "checks": {}
+  },
+  "catalog": {
+    "actuators": [],
+    "actuatorInstances": [],
+    "drivers": [],
+    "assemblies": [],
+    "assemblyReports": [],
+    "benches": [],
+    "activeBenchId": "",
+    "activeAssemblyId": "",
+    "activeActuatorId": "",
+    "activeDriverId": "",
+    "appliedFingerprint": ""
+  },
+  "layerVersions": {
+    "selected": {
+      "hardware": "",
+      "foc": "",
+      "app": ""
+    },
+    "releases": []
+  },
+  "operation": {
+    "transport": "unselected",
+    "adapter": "",
+    "address": "",
+    "nodeId": null,
+    "periodMs": null,
+    "speedKHz": 4000,
+    "mode": "csv",
+    "positionRad": null,
+    "speedRadS": null,
+    "currentA": null,
+    "torqueNm": null,
+    "kp": null,
+    "kd": null,
+    "enableRequest": "disabled",
+    "bench": {
+      "modelId": "",
+      "transport": "unselected",
+      "adapter": "",
+      "address": "",
+      "nodeId": null,
+      "periodMs": null,
+      "serial": {
+        "port": "",
+        "protocol": "modbus",
+        "baudRate": 9600,
+        "stopBits": 1,
+        "timeoutMs": 200,
+        "torqueDecimals": 1,
+        "speedDecimals": 0
+      }
+    },
+    "scopes": [],
+    "pid": {}
+  },
+  "memory": {
+    "layout": {
+      "mcu": "",
+      "board": "",
+      "banks": []
+    },
+    "placements": {
+      "hardware": {
+        "bankId": "",
+        "sectorIds": [],
+        "budgetKiB": null
+      },
+      "foc": {
+        "bankId": "",
+        "sectorIds": [],
+        "budgetKiB": null
+      },
+      "app": {
+        "bankId": "",
+        "sectorIds": [],
+        "budgetKiB": null
+      },
+      "motion-calibration": {
+        "bankId": "",
+        "sectorIds": [],
+        "budgetKiB": null
+      },
+      "parameters": {
+        "bankId": "",
+        "sectorIds": [],
+        "budgetKiB": null
+      },
+      "fault-records": {
+        "bankId": "",
+        "sectorIds": [],
+        "budgetKiB": null
+      }
+    }
+  },
+  "execution": {
+    "mcu": "",
+    "bootCore": "",
+    "assignments": {
+      "app-scheduler": "",
+      "app-state": "",
+      "app-control": "",
+      "app-communication": "",
+      "app-calibration": "",
+      "app-params": "",
+      "app-fault": "",
+      "alg-current": "",
+      "alg-feedback": "",
+      "alg-modulation": "",
+      "alg-observer": "",
+      "alg-filter": "",
+      "alg-compensator": "",
+      "alg-lifecycle": "",
+      "bsp-platform": "",
+      "bsp-peripherals": "",
+      "bsp-drivers": "",
+      "bsp-safety": ""
+    },
+    "ipc": {
+      "transport": "unselected",
+      "notification": "unselected",
+      "cachePolicy": "unselected",
+      "sharedAddress": null,
+      "sharedSizeKiB": null
+    }
+  },
+  "compatibility": {}
+}

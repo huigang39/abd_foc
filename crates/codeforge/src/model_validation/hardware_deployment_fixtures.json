@@ -1,0 +1,4803 @@
+[
+  {
+    "group": "hardware",
+    "name": "valid",
+    "patches": [],
+    "expected": []
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/settings/adcBits=8",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/settings/adcBits",
+        8
+      ]
+    ],
+    "expected": [
+      "error:pcba-ADC1-shared-adcBits",
+      "error:pcba-ADC1-terminal-voltage-shared-adcBits"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/settings/adcBits=12",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/settings/adcBits",
+        12
+      ]
+    ],
+    "expected": [
+      "error:pcba-ADC1-shared-adcBits",
+      "error:pcba-ADC1-terminal-voltage-shared-adcBits"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/settings/adcBits=15",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/settings/adcBits",
+        15
+      ]
+    ],
+    "expected": [
+      "error:pcba-ADC1-adcBits-choice",
+      "error:pcba-ADC1-shared-adcBits",
+      "error:pcba-ADC1-terminal-voltage-shared-adcBits"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/settings/adcBits=null",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/settings/adcBits",
+        null
+      ]
+    ],
+    "expected": [
+      "pending:pcba-ADC1-adcBits-empty"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/settings/sampleCycles=0",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/settings/sampleCycles",
+        0
+      ]
+    ],
+    "expected": [
+      "error:pcba-ADC1-sampleCycles",
+      "error:pcba-ADC1-sampleCycles-choice"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/settings/sampleCycles=8.5",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/settings/sampleCycles",
+        8.5
+      ]
+    ],
+    "expected": []
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/settings/sampleCycles=100",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/settings/sampleCycles",
+        100
+      ]
+    ],
+    "expected": [
+      "error:pcba-ADC1-sampleCycles-choice"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/settings/currentGain=-1",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/settings/currentGain",
+        -1
+      ]
+    ],
+    "expected": [
+      "error:pcba-ADC1-currentGain"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/settings/currentGain=0",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/settings/currentGain",
+        0
+      ]
+    ],
+    "expected": [
+      "error:pcba-ADC1-currentGain"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/settings/trigger=\"software\"",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/settings/trigger",
+        "software"
+      ]
+    ],
+    "expected": [
+      "error:pcba-ADC1-terminal-voltage-shared-trigger"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/settings/trigger=\"\"",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/settings/trigger",
+        ""
+      ]
+    ],
+    "expected": []
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/pins={\"INN0\":\"PA0_C\"}",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/pins",
+        {
+          "INN0": "PA0_C"
+        }
+      ]
+    ],
+    "expected": [
+      "error:pcba-ADC1-INN0"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/pins={\"INP99\":\"PA0_C\"}",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/pins",
+        {
+          "INP99": "PA0_C"
+        }
+      ]
+    ],
+    "expected": [
+      "error:pcba-ADC1-INP99"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/1/pins={}",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/1/pins",
+        {}
+      ]
+    ],
+    "expected": [
+      "pending:pcba-ADC1-pins"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/4/pins={\"INP0\":\"PA0_C\"}",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/4/pins",
+        {
+          "INP0": "PA0_C"
+        }
+      ]
+    ],
+    "expected": [
+      "error:pcba-ADC1-terminal-voltage-INP0-channel-conflict",
+      "error:pcba-ADC1-terminal-voltage-INP0-conflict"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/4/pins={\"INN0\":\"PA0_C\"}",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/4/pins",
+        {
+          "INN0": "PA0_C"
+        }
+      ]
+    ],
+    "expected": [
+      "error:pcba-ADC1-terminal-voltage-INN0",
+      "error:pcba-ADC1-terminal-voltage-INN0-channel-conflict",
+      "error:pcba-ADC1-terminal-voltage-INN0-conflict"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/8/settings/physical=\"ttl\"",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/8/settings/physical",
+        "ttl"
+      ]
+    ],
+    "expected": [
+      "error:hardware-motor-interface",
+      "error:hardware-output-interface"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/8/pins/RX=\"\"",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/8/pins/RX",
+        ""
+      ]
+    ],
+    "expected": [
+      "pending:pcba-USART2-rx"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/8/pins/RX=\"PC6\"",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/8/pins/RX",
+        "PC6"
+      ]
+    ],
+    "expected": [
+      "error:pcba-USART2-RX",
+      "error:pcba-USART2-RX-conflict"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/8/pins/DE=\"\"",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/8/pins/DE",
+        ""
+      ]
+    ],
+    "expected": [
+      "pending:pcba-USART2-de"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-board/parameters/resources/10/settings/adcBits=16",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/10/settings/adcBits",
+        16
+      ]
+    ],
+    "expected": [
+      "pending:pcba-common-temperature-instance"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-platform/parameters/oscillatorHz=0",
+    "patches": [
+      [
+        "/instances/hw-platform/parameters/oscillatorHz",
+        0
+      ]
+    ],
+    "expected": [
+      "error:clock-oscillator-range"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-platform/parameters/oscillatorHz=3000000",
+    "patches": [
+      [
+        "/instances/hw-platform/parameters/oscillatorHz",
+        3000000
+      ]
+    ],
+    "expected": [
+      "error:clock-oscillator-range"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-platform/parameters/oscillatorHz=49000000",
+    "patches": [
+      [
+        "/instances/hw-platform/parameters/oscillatorHz",
+        49000000
+      ]
+    ],
+    "expected": [
+      "error:clock-oscillator-range"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-platform/parameters/coreConfigs/cm7/clockHz=0",
+    "patches": [
+      [
+        "/instances/hw-platform/parameters/coreConfigs/cm7/clockHz",
+        0
+      ]
+    ],
+    "expected": [
+      "error:core-cm7-clockHz-range",
+      "pending:hardware-adc-clock-source"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-platform/parameters/coreConfigs/cm7/clockHz=500000000",
+    "patches": [
+      [
+        "/instances/hw-platform/parameters/coreConfigs/cm7/clockHz",
+        500000000
+      ]
+    ],
+    "expected": [
+      "error:core-cm4-clock-divider",
+      "error:core-cm7-clockHz-range"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-platform/parameters/coreConfigs/cm7/clockHz=null",
+    "patches": [
+      [
+        "/instances/hw-platform/parameters/coreConfigs/cm7/clockHz",
+        null
+      ]
+    ],
+    "expected": [
+      "pending:core-cm7-clockHz-empty",
+      "pending:hardware-adc-clock-source"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-platform/parameters/coreConfigs/cm4/clockHz=250000000",
+    "patches": [
+      [
+        "/instances/hw-platform/parameters/coreConfigs/cm4/clockHz",
+        250000000
+      ]
+    ],
+    "expected": [
+      "error:core-cm4-clock-divider",
+      "error:core-cm4-clock-link",
+      "error:core-cm4-clockHz-range"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-platform/parameters/coreConfigs/cm4/clockHz=150000000",
+    "patches": [
+      [
+        "/instances/hw-platform/parameters/coreConfigs/cm4/clockHz",
+        150000000
+      ]
+    ],
+    "expected": [
+      "error:core-cm4-clock-divider",
+      "error:core-cm4-clock-link"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-platform/parameters/coreConfigs/cm4/clockHz=null",
+    "patches": [
+      [
+        "/instances/hw-platform/parameters/coreConfigs/cm4/clockHz",
+        null
+      ]
+    ],
+    "expected": [
+      "pending:core-cm4-clockHz-empty"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-platform/parameters/coreConfigs/cm4/instructionCache=\"enabled\"",
+    "patches": [
+      [
+        "/instances/hw-platform/parameters/coreConfigs/cm4/instructionCache",
+        "enabled"
+      ]
+    ],
+    "expected": [
+      "error:core-cm4-cache"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-platform/parameters/coreConfigs/cm7/systemTickHz=0",
+    "patches": [
+      [
+        "/instances/hw-platform/parameters/coreConfigs/cm7/systemTickHz",
+        0
+      ]
+    ],
+    "expected": [
+      "error:core-cm7-systemTickHz-range"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-platform/parameters/coreConfigs/cm7/systemTickHz=null",
+    "patches": [
+      [
+        "/instances/hw-platform/parameters/coreConfigs/cm7/systemTickHz",
+        null
+      ]
+    ],
+    "expected": [
+      "pending:core-cm7-systemTickHz-empty"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-platform/parameters/busClockHz=500000000",
+    "patches": [
+      [
+        "/instances/hw-platform/parameters/busClockHz",
+        500000000
+      ]
+    ],
+    "expected": [
+      "error:core-cm4-clock-link",
+      "error:core-cm7-clock-order"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/outputEncoderAngleDomain=\"electrical\"",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/outputEncoderAngleDomain",
+        "electrical"
+      ]
+    ],
+    "expected": [
+      "error:sensor-output-domain"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/motorEncoderResource=\"absent\"",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderResource",
+        "absent"
+      ]
+    ],
+    "expected": [
+      "error:hardware-motor-resource"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/motorEncoderResource=\"USART3\"",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderResource",
+        "USART3"
+      ]
+    ],
+    "expected": [
+      "error:hardware-motor-bitrate",
+      "error:hardware-motorEncoder-resource-choice",
+      "error:hardware-torqueSensor-resource-choice"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/motorEncoderBitrate=100",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderBitrate",
+        100
+      ]
+    ],
+    "expected": [
+      "error:hardware-motor-bitrate"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/torqueSensorTimeoutUs=1",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/torqueSensorTimeoutUs",
+        1
+      ]
+    ],
+    "expected": [
+      "error:sensor-torqueSensorfreshness"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/torqueSensorTimeoutUs=null",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/torqueSensorTimeoutUs",
+        null
+      ]
+    ],
+    "expected": [
+      "pending:sensor-torqueSensorTimeoutUs"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/gateDriverEnablePin=\"PA99\"",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/gateDriverEnablePin",
+        "PA99"
+      ]
+    ],
+    "expected": [
+      "error:hardware-gate-enable-pin"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/gateDriverEnablePin=\"PC6\"",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/gateDriverEnablePin",
+        "PC6"
+      ]
+    ],
+    "expected": [
+      "error:hardware-gate-enable-pin-conflict"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataOffset=0",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataOffset",
+        0
+      ]
+    ],
+    "expected": [
+      "error:sensor-frame-motorEncoder-dataOffset"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataOffset=7",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataOffset",
+        7
+      ]
+    ],
+    "expected": [
+      "error:sensor-frame-motorEncoder-frameBytes"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataBits=9",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataBits",
+        9
+      ]
+    ],
+    "expected": [
+      "error:sensor-frame-motorEncoder-dataBits"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataBits=32",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataBits",
+        32
+      ]
+    ],
+    "expected": []
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/checksumStart=9",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderCommands/0/checksumStart",
+        9
+      ]
+    ],
+    "expected": [
+      "error:sensor-frame-motorEncoder-checksumStart"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/statusOffset=0",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderCommands/0/statusOffset",
+        0
+      ]
+    ],
+    "expected": [
+      "error:sensor-frame-motorEncoder-statusOffset"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/statusOffset=8",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderCommands/0/statusOffset",
+        8
+      ]
+    ],
+    "expected": [
+      "error:sensor-frame-motorEncoder-statusOffset"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/statusExpected=1",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderCommands/0/statusExpected",
+        1
+      ]
+    ],
+    "expected": [
+      "error:sensor-frame-motorEncoder-statusExpected"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/requestHex=\"\"",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderCommands/0/requestHex",
+        ""
+      ]
+    ],
+    "expected": [
+      "pending:sensor-command-motorEncoder-requestHex"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "/instances/hw-drivers/parameters/motorEncoderCommands=[]",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderCommands",
+        []
+      ]
+    ],
+    "expected": [
+      "pending:sensor-command-motorEncoder-data"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "trip {}",
+    "patches": [
+      [
+        "/instances/hw-safety/parameters/tripPaths",
+        [
+          {
+            "id": "trip",
+            "source": "external",
+            "inputResource": "",
+            "pwmResource": "",
+            "route": "interrupt",
+            "activeLevel": "low",
+            "filterCycles": 0,
+            "priority": "emergency",
+            "latch": true,
+            "compiled": true,
+            "enabled": true
+          }
+        ]
+      ]
+    ],
+    "expected": [
+      "pending:hardware-trip-trip-input",
+      "pending:hardware-trip-trip-pwm"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "trip {\"activeLevel\":\"high\",\"latch\":false,\"filterCycles\":1}",
+    "patches": [
+      [
+        "/instances/hw-safety/parameters/tripPaths",
+        [
+          {
+            "id": "trip",
+            "source": "external",
+            "inputResource": "",
+            "pwmResource": "",
+            "route": "interrupt",
+            "activeLevel": "high",
+            "filterCycles": 1,
+            "priority": "emergency",
+            "latch": false,
+            "compiled": true,
+            "enabled": true
+          }
+        ]
+      ]
+    ],
+    "expected": [
+      "error:hardware-trip-trip-filter",
+      "error:hardware-trip-trip-latch",
+      "error:hardware-trip-trip-polarity",
+      "pending:hardware-trip-trip-input",
+      "pending:hardware-trip-trip-pwm"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "trip {\"inputResource\":\"GATE_DISABLE\",\"pwmResource\":\"ADC1\"}",
+    "patches": [
+      [
+        "/instances/hw-safety/parameters/tripPaths",
+        [
+          {
+            "id": "trip",
+            "source": "external",
+            "inputResource": "GATE_DISABLE",
+            "pwmResource": "ADC1",
+            "route": "interrupt",
+            "activeLevel": "low",
+            "filterCycles": 0,
+            "priority": "emergency",
+            "latch": true,
+            "compiled": true,
+            "enabled": true
+          }
+        ]
+      ]
+    ],
+    "expected": [
+      "error:hardware-trip-trip-input-type",
+      "error:hardware-trip-trip-pwm"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "trip {\"route\":\"break\"}",
+    "patches": [
+      [
+        "/instances/hw-safety/parameters/tripPaths",
+        [
+          {
+            "id": "trip",
+            "source": "external",
+            "inputResource": "",
+            "pwmResource": "",
+            "route": "break",
+            "activeLevel": "low",
+            "filterCycles": 0,
+            "priority": "emergency",
+            "latch": true,
+            "compiled": true,
+            "enabled": true
+          }
+        ]
+      ]
+    ],
+    "expected": [
+      "pending:hardware-trip-trip-input",
+      "pending:hardware-trip-trip-pwm",
+      "pending:hardware-trip-trip-routing"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "trip {\"compiled\":false}",
+    "patches": [
+      [
+        "/instances/hw-safety/parameters/tripPaths",
+        [
+          {
+            "id": "trip",
+            "source": "external",
+            "inputResource": "",
+            "pwmResource": "",
+            "route": "interrupt",
+            "activeLevel": "low",
+            "filterCycles": 0,
+            "priority": "emergency",
+            "latch": true,
+            "compiled": false,
+            "enabled": true
+          }
+        ]
+      ]
+    ],
+    "expected": []
+  },
+  {
+    "group": "hardware",
+    "name": "duplicate peripheral",
+    "patches": [
+      [
+        "/instances/hw-board/parameters/resources/9/instance",
+        "USART2"
+      ]
+    ],
+    "expected": [
+      "error:hardware-motorEncoder-resource-choice",
+      "error:hardware-torqueSensor-resource-choice",
+      "error:pcba-USART3-DE",
+      "error:pcba-USART3-RX",
+      "error:pcba-USART3-TX",
+      "error:pcba-USART3-duplicate"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "custom driver conflict",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/customDrivers",
+        [
+          {
+            "id": "custom",
+            "name": "other",
+            "model": "device",
+            "interface": "rs485",
+            "resource": "USART2",
+            "enabled": true,
+            "bitrate": 100
+          }
+        ]
+      ]
+    ],
+    "expected": [
+      "error:hardware-custom-driver-custom-resource-choice",
+      "error:hardware-motorEncoder-resource-choice",
+      "pending:custom-driver-custom-adapter"
+    ]
+  },
+  {
+    "group": "hardware",
+    "name": "linear hall",
+    "patches": [
+      [
+        "/instances/hw-drivers/parameters/motorEncoderType",
+        "hall"
+      ],
+      [
+        "/instances/hw-drivers/parameters/motorEncoderHallMode",
+        "linear"
+      ],
+      [
+        "/instances/hw-drivers/parameters/motorEncoderSinResource",
+        "ADC1"
+      ],
+      [
+        "/instances/hw-drivers/parameters/motorEncoderCosResource",
+        "ADC1"
+      ],
+      [
+        "/instances/hw-drivers/parameters/motorEncoderAmplitudeMin",
+        2
+      ],
+      [
+        "/instances/hw-drivers/parameters/motorEncoderAmplitudeMax",
+        1
+      ]
+    ],
+    "expected": [
+      "error:sensor-motorEncoderamplitude",
+      "error:sensor-motorEncoderchannels"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "valid",
+    "patches": [],
+    "expected": []
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/mcu=\"STM32G474\"",
+    "patches": [
+      [
+        "/execution/mcu",
+        "STM32G474"
+      ]
+    ],
+    "expected": [
+      "error:execution-target-changed"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/mcu=\"\"",
+    "patches": [
+      [
+        "/execution/mcu",
+        ""
+      ]
+    ],
+    "expected": [
+      "pending:execution-target-unbound"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/bootCore=\"invalid\"",
+    "patches": [
+      [
+        "/execution/bootCore",
+        "invalid"
+      ]
+    ],
+    "expected": [
+      "error:execution-boot-core"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/bootCore=\"\"",
+    "patches": [
+      [
+        "/execution/bootCore",
+        ""
+      ]
+    ],
+    "expected": [
+      "pending:execution-boot-unselected"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/assignments/hw-drivers=\"cm4\"",
+    "patches": [
+      [
+        "/execution/assignments/hw-drivers",
+        "cm4"
+      ]
+    ],
+    "expected": [
+      "error:execution-fast-loop-split"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/assignments/hw-drivers=\"invalid\"",
+    "patches": [
+      [
+        "/execution/assignments/hw-drivers",
+        "invalid"
+      ]
+    ],
+    "expected": [
+      "error:execution-core-hw-drivers"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/assignments/hw-drivers=\"\"",
+    "patches": [
+      [
+        "/execution/assignments/hw-drivers",
+        ""
+      ]
+    ],
+    "expected": [
+      "pending:execution-modules-unassigned"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/ipc/sharedAddress=-1",
+    "patches": [
+      [
+        "/execution/ipc/sharedAddress",
+        -1
+      ]
+    ],
+    "expected": [
+      "error:execution-shared-address"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/ipc/sharedAddress=536870912",
+    "patches": [
+      [
+        "/execution/ipc/sharedAddress",
+        536870912
+      ]
+    ],
+    "expected": [
+      "error:execution-shared-range"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/ipc/sharedAddress=805437424",
+    "patches": [
+      [
+        "/execution/ipc/sharedAddress",
+        805437424
+      ]
+    ],
+    "expected": [
+      "error:execution-shared-alignment",
+      "error:execution-shared-range"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/ipc/sharedAddress=805568513",
+    "patches": [
+      [
+        "/execution/ipc/sharedAddress",
+        805568513
+      ]
+    ],
+    "expected": [
+      "error:execution-shared-alignment",
+      "error:execution-shared-range"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/ipc/sharedAddress=9007199254740991",
+    "patches": [
+      [
+        "/execution/ipc/sharedAddress",
+        9007199254740991
+      ]
+    ],
+    "expected": [
+      "error:execution-shared-alignment",
+      "error:execution-shared-overflow"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/ipc/sharedSizeKiB=0",
+    "patches": [
+      [
+        "/execution/ipc/sharedSizeKiB",
+        0
+      ]
+    ],
+    "expected": [
+      "error:execution-shared-size"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/ipc/sharedSizeKiB=0.0001",
+    "patches": [
+      [
+        "/execution/ipc/sharedSizeKiB",
+        0.0001
+      ]
+    ],
+    "expected": [
+      "error:execution-shared-size"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/ipc/sharedSizeKiB=129",
+    "patches": [
+      [
+        "/execution/ipc/sharedSizeKiB",
+        129
+      ]
+    ],
+    "expected": [
+      "error:execution-shared-range"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/execution/ipc/cachePolicy=\"unselected\"",
+    "patches": [
+      [
+        "/execution/ipc/cachePolicy",
+        "unselected"
+      ]
+    ],
+    "expected": [
+      "pending:execution-ipc-incomplete"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/mcu=\"other\"",
+    "patches": [
+      [
+        "/memory/layout/mcu",
+        "other"
+      ]
+    ],
+    "expected": [
+      "error:memory-target-mismatch"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/mcu=\"\"",
+    "patches": [
+      [
+        "/memory/layout/mcu",
+        ""
+      ]
+    ],
+    "expected": [
+      "error:memory-target-mismatch"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/board=\"other\"",
+    "patches": [
+      [
+        "/memory/layout/board",
+        "other"
+      ]
+    ],
+    "expected": [
+      "error:memory-target-mismatch"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/board=\"\"",
+    "patches": [
+      [
+        "/memory/layout/board",
+        ""
+      ]
+    ],
+    "expected": [
+      "error:memory-target-mismatch"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/banks/0/baseAddress=-1",
+    "patches": [
+      [
+        "/memory/layout/banks/0/baseAddress",
+        -1
+      ]
+    ],
+    "expected": [
+      "error:memory-bank-neo-bank-1-geometry"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/banks/0/baseAddress=9007199254740991",
+    "patches": [
+      [
+        "/memory/layout/banks/0/baseAddress",
+        9007199254740991
+      ]
+    ],
+    "expected": [
+      "error:memory-bank-neo-bank-1-geometry"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/banks/1/baseAddress=134217728",
+    "patches": [
+      [
+        "/memory/layout/banks/1/baseAddress",
+        134217728
+      ]
+    ],
+    "expected": [
+      "error:memory-banks-overlap-neo-bank-2"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/banks/0/sizeKiB=0",
+    "patches": [
+      [
+        "/memory/layout/banks/0/sizeKiB",
+        0
+      ]
+    ],
+    "expected": [
+      "error:memory-bank-neo-bank-1-geometry"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/banks/0/sizeKiB=0.0001",
+    "patches": [
+      [
+        "/memory/layout/banks/0/sizeKiB",
+        0.0001
+      ]
+    ],
+    "expected": [
+      "error:memory-bank-neo-bank-1-geometry"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/banks/0/sizeKiB=100",
+    "patches": [
+      [
+        "/memory/layout/banks/0/sizeKiB",
+        100
+      ]
+    ],
+    "expected": [
+      "error:memory-bank-neo-bank-1-sector-neo-bank-1-sector-0-bounds",
+      "error:memory-bank-neo-bank-1-sector-neo-bank-1-sector-1-bounds",
+      "error:memory-bank-neo-bank-1-sector-neo-bank-1-sector-2-bounds",
+      "error:memory-bank-neo-bank-1-sector-neo-bank-1-sector-3-bounds",
+      "error:memory-bank-neo-bank-1-sector-neo-bank-1-sector-4-bounds",
+      "error:memory-bank-neo-bank-1-sector-neo-bank-1-sector-5-bounds",
+      "error:memory-bank-neo-bank-1-sector-neo-bank-1-sector-6-bounds",
+      "error:memory-bank-neo-bank-1-sector-neo-bank-1-sector-7-bounds"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/banks/0/executable=false",
+    "patches": [
+      [
+        "/memory/layout/banks/0/executable",
+        false
+      ]
+    ],
+    "expected": [
+      "error:memory-region-app-not-executable",
+      "error:memory-region-foc-not-executable",
+      "error:memory-region-hardware-not-executable"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/banks/0/sectors/0/sizeKiB=0",
+    "patches": [
+      [
+        "/memory/layout/banks/0/sectors/0/sizeKiB",
+        0
+      ]
+    ],
+    "expected": [
+      "error:memory-bank-neo-bank-1-sector-neo-bank-1-sector-0-geometry"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/banks/0/sectors/0/sizeKiB=0.0001",
+    "patches": [
+      [
+        "/memory/layout/banks/0/sectors/0/sizeKiB",
+        0.0001
+      ]
+    ],
+    "expected": [
+      "error:memory-bank-neo-bank-1-sector-neo-bank-1-sector-0-geometry"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/banks/0/sectors/0/sizeKiB=300",
+    "patches": [
+      [
+        "/memory/layout/banks/0/sectors/0/sizeKiB",
+        300
+      ]
+    ],
+    "expected": [
+      "error:memory-bank-neo-bank-1-overlap-neo-bank-1-sector-1",
+      "error:memory-bank-neo-bank-1-overlap-neo-bank-1-sector-2"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/banks/0/sectors/0/offsetKiB=-1",
+    "patches": [
+      [
+        "/memory/layout/banks/0/sectors/0/offsetKiB",
+        -1
+      ]
+    ],
+    "expected": [
+      "error:memory-bank-neo-bank-1-sector-neo-bank-1-sector-0-geometry"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/banks/0/sectors/0/offsetKiB=1000",
+    "patches": [
+      [
+        "/memory/layout/banks/0/sectors/0/offsetKiB",
+        1000
+      ]
+    ],
+    "expected": [
+      "error:memory-bank-neo-bank-1-overlap-neo-bank-1-sector-0",
+      "error:memory-bank-neo-bank-1-sector-neo-bank-1-sector-0-bounds"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/layout/banks/0/sectors/0/reserved=true",
+    "patches": [
+      [
+        "/memory/layout/banks/0/sectors/0/reserved",
+        true
+      ]
+    ],
+    "expected": [
+      "error:memory-region-hardware-reserved-neo-bank-1-sector-0"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/placements/hardware/bankId=\"missing\"",
+    "patches": [
+      [
+        "/memory/placements/hardware/bankId",
+        "missing"
+      ]
+    ],
+    "expected": [
+      "error:memory-region-hardware-bank-dangling"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/placements/hardware/bankId=\"\"",
+    "patches": [
+      [
+        "/memory/placements/hardware/bankId",
+        ""
+      ]
+    ],
+    "expected": [
+      "error:memory-region-hardware-bank-missing"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/placements/hardware/sectorIds=[]",
+    "patches": [
+      [
+        "/memory/placements/hardware/sectorIds",
+        []
+      ]
+    ],
+    "expected": [
+      "pending:memory-region-hardware-sectors-missing"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/placements/hardware/sectorIds=[\"missing\"]",
+    "patches": [
+      [
+        "/memory/placements/hardware/sectorIds",
+        [
+          "missing"
+        ]
+      ]
+    ],
+    "expected": [
+      "error:memory-region-hardware-sector-dangling-missing"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/placements/hardware/sectorIds=[\"neo-bank-1-sector-0\",\"neo-bank-1-sector-2\"]",
+    "patches": [
+      [
+        "/memory/placements/hardware/sectorIds",
+        [
+          "neo-bank-1-sector-0",
+          "neo-bank-1-sector-2"
+        ]
+      ]
+    ],
+    "expected": [
+      "error:memory-region-app-conflict-neo-bank-1-sector-2",
+      "error:memory-region-hardware-discontinuous"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/placements/hardware/budgetKiB=129",
+    "patches": [
+      [
+        "/memory/placements/hardware/budgetKiB",
+        129
+      ]
+    ],
+    "expected": [
+      "error:memory-region-hardware-capacity"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/placements/hardware/budgetKiB=null",
+    "patches": [
+      [
+        "/memory/placements/hardware/budgetKiB",
+        null
+      ]
+    ],
+    "expected": [
+      "pending:memory-region-hardware-budget-missing"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/placements/hardware/budgetKiB=-1",
+    "patches": [
+      [
+        "/memory/placements/hardware/budgetKiB",
+        -1
+      ]
+    ],
+    "expected": [
+      "error:memory-region-hardware-budget",
+      "pending:memory-region-hardware-budget-missing"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/placements/foc/sectorIds=[\"neo-bank-1-sector-0\"]",
+    "patches": [
+      [
+        "/memory/placements/foc/sectorIds",
+        [
+          "neo-bank-1-sector-0"
+        ]
+      ]
+    ],
+    "expected": [
+      "error:memory-region-foc-conflict-neo-bank-1-sector-0"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/instances/app-params/parameters/commitStrategy=\"dual_copy\"",
+    "patches": [
+      [
+        "/instances/app-params/parameters/commitStrategy",
+        "dual_copy"
+      ]
+    ],
+    "expected": [
+      "error:memory-region-fault-records-dual-copy",
+      "error:memory-region-motion-calibration-dual-copy",
+      "error:memory-region-parameters-dual-copy"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "ram declared",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ]
+    ],
+    "expected": [
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/mcu=\"\"",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/mcu",
+        ""
+      ]
+    ],
+    "expected": [
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-target-unbound",
+      "pending:ram-target-unbound"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/mcu=\"other\"",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/mcu",
+        "other"
+      ]
+    ],
+    "expected": [
+      "error:ram-target-mismatch",
+      "error:ram-target-mismatch",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/banks/0/baseAddress=-1",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/banks/0/baseAddress",
+        -1
+      ]
+    ],
+    "expected": [
+      "error:ram-bank-ram-instruction-geometry",
+      "error:ram-bank-ram-instruction-geometry",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/banks/0/baseAddress=9007199254740991",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/banks/0/baseAddress",
+        9007199254740991
+      ]
+    ],
+    "expected": [
+      "error:ram-bank-ram-instruction-geometry",
+      "error:ram-bank-ram-instruction-geometry",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/banks/0/sizeKiB=0",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/banks/0/sizeKiB",
+        0
+      ]
+    ],
+    "expected": [
+      "error:ram-bank-ram-instruction-geometry",
+      "error:ram-bank-ram-instruction-geometry",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/banks/0/sizeKiB=0.0001",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/banks/0/sizeKiB",
+        0.0001
+      ]
+    ],
+    "expected": [
+      "error:ram-bank-ram-instruction-geometry",
+      "error:ram-bank-ram-instruction-geometry",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/banks/0/cores=[]",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/banks/0/cores",
+        []
+      ]
+    ],
+    "expected": [
+      "pending:ram-bank-ram-instruction-cores-missing",
+      "pending:ram-bank-ram-instruction-cores-missing",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/banks/0/cores=[\"invalid\"]",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/banks/0/cores",
+        [
+          "invalid"
+        ]
+      ]
+    ],
+    "expected": [
+      "error:ram-bank-ram-instruction-cores-invalid",
+      "error:ram-bank-ram-instruction-cores-invalid",
+      "error:ram-placement-code-core-access",
+      "error:ram-placement-code-core-access",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/banks/0/executable=false",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/banks/0/executable",
+        false
+      ]
+    ],
+    "expected": [
+      "error:ram-placement-code-not-executable",
+      "error:ram-placement-code-not-executable",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/coreId=\"\"",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/coreId",
+        ""
+      ]
+    ],
+    "expected": [
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-placement-code-core-missing",
+      "pending:ram-placement-code-core-missing"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/coreId=\"cm4\"",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/coreId",
+        "cm4"
+      ]
+    ],
+    "expected": [
+      "error:ram-placement-code-core-access",
+      "error:ram-placement-code-core-access",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/coreId=\"invalid\"",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/coreId",
+        "invalid"
+      ]
+    ],
+    "expected": [
+      "error:ram-placement-code-core-access",
+      "error:ram-placement-code-core-access",
+      "error:ram-placement-code-core-invalid",
+      "error:ram-placement-code-core-invalid",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/bankId=\"\"",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/bankId",
+        ""
+      ]
+    ],
+    "expected": [
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-placement-code-bank-missing",
+      "pending:ram-placement-code-bank-missing"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/bankId=\"missing\"",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/bankId",
+        "missing"
+      ]
+    ],
+    "expected": [
+      "error:ram-placement-code-bank-dangling",
+      "error:ram-placement-code-bank-dangling",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/offsetKiB=-1",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/offsetKiB",
+        -1
+      ]
+    ],
+    "expected": [
+      "error:ram-placement-code-geometry",
+      "error:ram-placement-code-geometry",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/offsetKiB=0.0001",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/offsetKiB",
+        0.0001
+      ]
+    ],
+    "expected": [
+      "error:ram-placement-code-geometry",
+      "error:ram-placement-code-geometry",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/offsetKiB=64",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/offsetKiB",
+        64
+      ]
+    ],
+    "expected": [
+      "error:ram-placement-code-bounds",
+      "error:ram-placement-code-bounds",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/offsetKiB=null",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/offsetKiB",
+        null
+      ]
+    ],
+    "expected": [
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-placement-code-geometry-missing",
+      "pending:ram-placement-code-geometry-missing"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/sizeKiB=0",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/sizeKiB",
+        0
+      ]
+    ],
+    "expected": [
+      "error:ram-placement-code-geometry",
+      "error:ram-placement-code-geometry"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/sizeKiB=0.0001",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/sizeKiB",
+        0.0001
+      ]
+    ],
+    "expected": [
+      "error:ram-placement-code-geometry",
+      "error:ram-placement-code-geometry"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/sizeKiB=65",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/sizeKiB",
+        65
+      ]
+    ],
+    "expected": [
+      "error:ram-bank-ram-instruction-capacity",
+      "error:ram-bank-ram-instruction-capacity",
+      "error:ram-placement-code-bounds",
+      "error:ram-placement-code-bounds",
+      "pending:ram-load-neo-bank-1-link-unverified",
+      "pending:ram-load-neo-bank-1-link-unverified"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/sizeKiB=null",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/sizeKiB",
+        null
+      ]
+    ],
+    "expected": [
+      "pending:ram-placement-code-geometry-missing",
+      "pending:ram-placement-code-geometry-missing"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/kind=\"dma\"",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/kind",
+        "dma"
+      ]
+    ],
+    "expected": [
+      "error:ram-placement-code-dma-access",
+      "error:ram-placement-code-dma-access",
+      "error:ram-placement-code-load-kind",
+      "error:ram-placement-code-load-kind"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/kind=\"shared\"",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/kind",
+        "shared"
+      ]
+    ],
+    "expected": [
+      "error:ram-placement-code-load-kind",
+      "error:ram-placement-code-load-kind",
+      "error:ram-placement-code-shared-access",
+      "error:ram-placement-code-shared-access"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/loadBankId=\"\"",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/loadBankId",
+        ""
+      ]
+    ],
+    "expected": [
+      "pending:ram-placement-code-load-missing",
+      "pending:ram-placement-code-load-missing"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "/memory/ram/placements/0/loadBankId=\"missing\"",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "code",
+              "name": "code",
+              "kind": "code",
+              "coreId": "cm7",
+              "bankId": "ram-instruction",
+              "offsetKiB": 0,
+              "sizeKiB": 32,
+              "loadBankId": "neo-bank-1"
+            }
+          ]
+        }
+      ],
+      [
+        "/memory/ram/placements/0/loadBankId",
+        "missing"
+      ]
+    ],
+    "expected": [
+      "error:ram-placement-code-load-dangling",
+      "error:ram-placement-code-load-dangling"
+    ]
+  },
+  {
+    "group": "deployment",
+    "name": "ram ipc overlap",
+    "patches": [
+      [
+        "/memory/ram",
+        {
+          "mcu": "STM32H745IIK6",
+          "banks": [
+            {
+              "id": "ram-instruction",
+              "name": "指令 RAM (ITCM)",
+              "baseAddress": 0,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-data",
+              "name": "数据 RAM (DTCM)",
+              "baseAddress": 536870912,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7"
+              ],
+              "executable": true,
+              "dma": false
+            },
+            {
+              "id": "ram-axi",
+              "name": "通用 RAM (AXI SRAM)",
+              "baseAddress": 603979776,
+              "sizeKiB": 512,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram1",
+              "name": "SRAM1",
+              "baseAddress": 805306368,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram2",
+              "name": "SRAM2",
+              "baseAddress": 805437440,
+              "sizeKiB": 128,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram3",
+              "name": "SRAM3",
+              "baseAddress": 805568512,
+              "sizeKiB": 32,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            },
+            {
+              "id": "ram-sram4",
+              "name": "SRAM4",
+              "baseAddress": 939524096,
+              "sizeKiB": 64,
+              "cores": [
+                "cm7",
+                "cm4"
+              ],
+              "executable": true,
+              "dma": true
+            }
+          ],
+          "placements": [
+            {
+              "id": "ipc",
+              "name": "code",
+              "kind": "data",
+              "coreId": "cm7",
+              "bankId": "ram-sram4",
+              "offsetKiB": 0,
+              "sizeKiB": 4,
+              "loadBankId": ""
+            }
+          ]
+        }
+      ]
+    ],
+    "expected": [
+      "error:ram-placement-ipc-ipc-overlap",
+      "error:ram-placement-ipc-ipc-overlap"
+    ]
+  }
+]
