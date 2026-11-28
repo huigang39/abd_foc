@@ -56,7 +56,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
         for module in modules {
             let id = text(&module["id"]);
             let Some(instance) = snapshot["instances"].get(id) else {
-                if matches!(id, "foc-compensation" | "foc-filter") {
+                if matches!(id, "alg-compensator" | "alg-filter") {
                     continue;
                 }
                 return Err("层快照缺少模块。".into());

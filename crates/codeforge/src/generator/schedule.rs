@@ -15,8 +15,10 @@ pub fn period_microseconds(hz: f64) -> f64 {
 fn frequency(project: &Value, task: &Value) -> Value {
     match text(&task["trigger"]) {
         "current" => {
-            let pwm = at(project, "hw-board", "pwmHz").as_f64().unwrap_or(0.0);
-            let divider = at(project, "hw-board", "currentLoopDivider")
+            let pwm = at(project, "bsp-peripherals", "pwmHz")
+                .as_f64()
+                .unwrap_or(0.0);
+            let divider = at(project, "bsp-peripherals", "currentLoopDivider")
                 .as_f64()
                 .unwrap_or(0.0);
             if pwm > 0.0 && divider > 0.0 {
@@ -25,9 +27,9 @@ fn frequency(project: &Value, task: &Value) -> Value {
                 Value::Null
             }
         }
-        "control" => at(project, "app-motion", "outerHz").clone(),
+        "control" => at(project, "app-control", "outerHz").clone(),
         "diagnostics" if task["frequencyHz"].is_null() => {
-            at(project, "app-motion", "outerHz").clone()
+            at(project, "app-control", "outerHz").clone()
         }
         _ => task["frequencyHz"].clone(),
     }
@@ -42,7 +44,7 @@ pub fn module_core(project: &Value, id: &str) -> String {
     if !explicit.is_empty() {
         return explicit.into();
     }
-    let cores = project["instances"]["hw-platform"]["parameters"]["coreConfigs"].as_object();
+    let cores = project["instances"]["bsp-platform"]["parameters"]["coreConfigs"].as_object();
     cores
         .filter(|cores| cores.len() == 1)
         .and_then(|cores| cores.keys().next())
@@ -91,7 +93,7 @@ fn effective(project: &Value) -> Result<Vec<Value>, String> {
         }
     }
     let mut tasks = tasks.clone();
-    if at(project, "app-runtime", "schedulingAlgorithm") == "rate_monotonic" {
+    if at(project, "app-scheduler", "schedulingAlgorithm") == "rate_monotonic" {
         let mut order: Vec<usize> = (0..tasks.len())
             .filter(|index| tasks[*index]["trigger"] != "current")
             .collect();
@@ -147,7 +149,7 @@ pub fn scheduled_tasks(project: &Value) -> Result<Vec<Value>, String> {
         .collect()
 }
 pub fn scheduler_tasks(project: &Value) -> Result<Vec<Value>, String> {
-    let core = module_core(project, "app-runtime");
+    let core = module_core(project, "app-scheduler");
     let mut tasks: Vec<_> = scheduled_tasks(project)?
         .into_iter()
         .filter(|task| {
@@ -162,7 +164,7 @@ pub fn scheduler_tasks(project: &Value) -> Result<Vec<Value>, String> {
 }
 fn field_entry(module: &str, role: &str, name: &str) -> String {
     match module {
-        "hw-board" => format!(
+        "bsp-peripherals" => format!(
             "peripherals.{}",
             if if role == "output" {
                 ["duty", "gate_enable"].contains(&name)
@@ -174,7 +176,7 @@ fn field_entry(module: &str, role: &str, name: &str) -> String {
                 "sample"
             }
         ),
-        "foc-modulation" => format!(
+        "alg-modulation" => format!(
             "modulation.{}",
             if if role == "output" {
                 ["current_dq", "valid"].contains(&name)

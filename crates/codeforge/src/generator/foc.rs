@@ -1,9 +1,9 @@
+use super::foc_library::Library;
 use super::{array, text, write, write_json};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 pub const TARGET: &str = "foc-v1";
@@ -26,95 +26,11 @@ pub fn locate(workspace: &Path, assets: &Path) -> PathBuf {
         .filter(|root| root.join("library.json").is_file())
         .unwrap_or(local)
 }
-struct Library {
-    root: PathBuf,
-    manifest: Value,
-    identity: Value,
-}
-impl Library {
-    fn path(&self, relative: &str) -> Result<PathBuf, String> {
-        if relative.is_empty()
-            || Path::new(relative)
-                .components()
-                .any(|part| !matches!(part, Component::Normal(_)))
-        {
-            return Err("新代码库文件必须使用库内相对路径。".into());
-        }
-        let path = self
-            .root
-            .join(relative)
-            .canonicalize()
-            .map_err(|error| format!("新代码库文件 {relative} 无法读取：{error}"))?;
-        if !path.starts_with(&self.root) || !path.is_file() {
-            return Err("新代码库文件越出库目录。".into());
-        }
-        Ok(path)
-    }
-    fn open(root: &Path) -> Result<Self, String> {
-        let root = root
-            .canonicalize()
-            .map_err(|error| format!("最小 FOC 新代码库不存在：{error}"))?;
-        let bytes = std::fs::read(root.join("library.json"))
-            .map_err(|error| format!("最小 FOC 清单无法读取：{error}"))?;
-        if bytes.len() > 1024 * 1024 {
-            return Err("最小 FOC 代码库清单过大。".into());
-        }
-        let manifest: Value = serde_json::from_slice(&bytes)
-            .map_err(|error| format!("最小 FOC 清单无效：{error}"))?;
-        if text(&manifest["id"]).is_empty()
-            || text(&manifest["version"]).is_empty()
-            || manifest["files"]
-                .as_array()
-                .is_none_or(|files| files.is_empty() || files.len() > 128)
-        {
-            return Err("最小 FOC 清单缺少版本或文件。".into());
-        }
-        let mut library = Self {
-            root,
-            manifest,
-            identity: Value::Null,
-        };
-        let mut paths = BTreeSet::new();
-        for file in array(&library.manifest["files"]) {
-            let path = text(&file["path"]);
-            if !paths.insert(path.to_owned())
-                || !matches!(
-                    Path::new(path).extension().and_then(|s| s.to_str()),
-                    Some("c" | "h" | "ld" | "sct" | "s")
-                )
-                || text(&file["moduleId"]).is_empty()
-                || matches!(
-                    text(&file["moduleId"]),
-                    "foc-feedback" | "foc-lifecycle" | "hw-safety"
-                )
-                || !matches!(
-                    text(&file["layer"]),
-                    "hardware" | "algorithm" | "application" | "foc" | "app"
-                )
-                || !matches!(
-                    text(&file["feature"]),
-                    "" | "speed" | "stm32h745-neo" | "ethercat"
-                )
-            {
-                return Err(format!("最小 FOC 文件归属或条件无效：{path}"));
-            }
-        }
-        let mut digest = Sha256::new();
-        digest.update(&bytes);
-        for path in paths {
-            digest.update(path.as_bytes());
-            digest.update([0]);
-            digest.update(std::fs::read(library.path(&path)?).map_err(|error| error.to_string())?);
-            digest.update([0]);
-        }
-        library.identity = json!({"id":library.manifest["id"],"version":library.manifest["version"],"sha256":format!("{:x}",digest.finalize()),"pipeline":TARGET});
-        Ok(library)
-    }
-}
 pub fn library_identity(root: &Path) -> Result<Value, String> {
     Ok(Library::open(root)?.identity)
 }
 pub fn module_source(root: &Path, id: &str) -> Result<Value, String> {
+    let id = rtcore::configuration::canonical_module_id(id);
     let library = Library::open(root)?;
     let files: Vec<_> = array(&library.manifest["files"])
         .iter()
@@ -197,54 +113,75 @@ fn boolean(value: &Value, path: &str, errors: &mut Vec<Value>) -> bool {
 }
 pub fn direct_fault_supported(project: &Value, fault: &Value) -> bool {
     is_target(project)
-        && matches!(
-            text(&fault["detection"]["kind"]),
-            "phase_current"
-                | "bus_voltage"
-                | "phase_current_offset"
-                | "phase_loss"
-                | "encoder_electrical_offset"
-        )
+        && rtcore::firmware_policy::fault_mask(text(&fault["detection"]["kind"])).is_some()
+        && rtcore::firmware_policy::fault_unavailable_reason(text(&fault["detection"]["kind"]))
+            .is_none()
         && text(&fault["action"]) == "stop"
         && fault["latched"].is_boolean()
-        && (fault["detection"]["kind"] != "phase_loss" || fault["latched"] == true)
+        && (!rtcore::firmware_policy::manual_recovery_required(text(&fault["detection"]["kind"]))
+            || fault["latched"] == true)
+        && ((fault["latched"] == true && fault["recovery"] == "command")
+            || (fault["latched"] == false && fault["recovery"] == "automatic"))
 }
 fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     let mut errors = Vec::new();
     let params = |id: &str| &project["instances"][id]["parameters"];
 
     for (index, fault) in array(&project["design"]["faults"]).iter().enumerate() {
-        if !direct_fault_supported(project, fault)
-            && (!fault["detection"].is_null()
-                || matches!(
-                    text(&fault["action"]),
-                    "brake" | "none" | "report" | "derate"
-                )
-                || fault["latched"] == false
-                || fault["recovery"] == "automatic")
-        {
-            errors.push(problem(
-                &format!("design.faults.{index}"),
-                "逐项故障检测、动作与自动恢复尚未接入最小固件，不能忽略工程配置后生成成功固件。",
-            ));
+        if !direct_fault_supported(project, fault) {
+            let kind = text(&fault["detection"]["kind"]);
+            let message =
+                if let Some(reason) = rtcore::firmware_policy::fault_unavailable_reason(kind) {
+                    reason
+                } else if rtcore::firmware_policy::manual_recovery_required(kind)
+                    && (fault["recovery"] != "command" || fault["latched"] != true)
+                {
+                    "此故障仅支持锁存后手动清除。"
+                } else {
+                    "故障设置无效，请检查类型、失能动作和恢复方式。"
+                };
+            errors.push(problem(&format!("design.faults.{index}"), message));
         }
     }
     let capabilities = crate::model_validation::foc_capabilities(project);
     errors.extend(array(&capabilities["issues"]).to_vec());
     let speed = capabilities["speed"]["required"] == true;
-    let control_modules: Vec<_> = ["app-runtime", "foc-current", "foc-modulation"]
-        .into_iter()
-        .chain(if speed {
-            vec!["foc-observer", "app-motion"]
-        } else {
-            vec![]
-        })
-        .collect();
+    let control_modules: Vec<_> = [
+        "app-scheduler",
+        "alg-current",
+        "alg-modulation",
+        "app-calibration",
+        "app-fault",
+        "app-state",
+    ]
+    .into_iter()
+    .chain(if speed {
+        vec!["alg-observer", "app-control"]
+    } else {
+        vec![]
+    })
+    .collect();
     let assigned: BTreeSet<_> = control_modules
         .iter()
         .map(|id| text(&project["execution"]["assignments"][*id]))
         .filter(|core| !core.is_empty())
         .collect();
+    if let Some(core) = assigned.first() {
+        for module in [
+            "alg-feedback",
+            "alg-lifecycle",
+            "alg-compensator",
+            "app-params",
+        ] {
+            let owner = text(&project["execution"]["assignments"][module]);
+            if !owner.is_empty() && owner != *core {
+                errors.push(problem(
+                    &format!("execution.assignments.{module}"),
+                    "此模块被控制链直接调用，必须与控制链位于同一内核。",
+                ));
+            }
+        }
+    }
     if assigned.len() > 1 {
         errors.push(problem("execution.assignments","新最小 FOC 运行、调制、电流环及已启用的 PLL/速度环必须位于同一个控制核；尚未实现跨核控制链。"));
     }
@@ -259,11 +196,11 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         ));
     }
     for module in [
-        "hw-board",
-        "foc-current",
-        "foc-modulation",
-        "app-runtime",
-        "app-safety",
+        "bsp-peripherals",
+        "alg-current",
+        "alg-modulation",
+        "app-scheduler",
+        "app-fault",
     ] {
         if project["instances"][module]["enabled"] != true
             || project["instances"][module]["runtimeEnabled"] != true
@@ -274,16 +211,16 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             ));
         }
     }
-    let board = params("hw-board");
-    let current = params("foc-current");
-    let modulation = params("foc-modulation");
-    let safety = params("app-safety");
+    let board = params("bsp-peripherals");
+    let current = params("alg-current");
+    let modulation = params("alg-modulation");
+    let safety = params("app-fault");
     let actuator = crate::model::active_equipment(project, "actuators");
     let driver = crate::model::active_equipment(project, "drivers");
     let motor = &actuator["motor"];
     let pwm = number(
         &board["pwmHz"],
-        "hw-board.pwmHz",
+        "bsp-peripherals.pwmHz",
         0.0,
         1e6,
         true,
@@ -291,13 +228,13 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     );
     let sample_period = integer(
         super::schedule::period_microseconds(pwm),
-        "hw-board.pwmHz",
+        "bsp-peripherals.pwmHz",
         1e6,
         &mut errors,
     );
     let divider = integer(
         board["currentLoopDivider"].as_f64().unwrap_or(0.0),
-        "hw-board.currentLoopDivider",
+        "bsp-peripherals.currentLoopDivider",
         65536.0,
         &mut errors,
     );
@@ -308,7 +245,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     };
     let bandwidth = number(
         &current["bandwidthHz"],
-        "foc-current.bandwidthHz",
+        "alg-current.bandwidthHz",
         0.0,
         f32::MAX as f64,
         true,
@@ -316,7 +253,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     );
     if bandwidth >= current_hz / 2.0 {
         errors.push(problem(
-            "foc-current.bandwidthHz",
+            "alg-current.bandwidthHz",
             "电流环带宽必须低于实际电流环采样频率的一半。",
         ));
     }
@@ -363,7 +300,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     let omega = 2.0 * std::f64::consts::PI * bandwidth;
     let kp_d = number(
         &json!(omega * ld),
-        "foc-current.bandwidthHz",
+        "alg-current.bandwidthHz",
         0.0,
         f32::MAX as f64,
         true,
@@ -371,7 +308,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     );
     let kp_q = number(
         &json!(omega * lq),
-        "foc-current.bandwidthHz",
+        "alg-current.bandwidthHz",
         0.0,
         f32::MAX as f64,
         true,
@@ -379,7 +316,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     );
     let ki = number(
         &json!(omega * resistance),
-        "foc-current.bandwidthHz",
+        "alg-current.bandwidthHz",
         0.0,
         f32::MAX as f64,
         true,
@@ -387,7 +324,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     );
     let tolerance = number(
         &safety["adcOffsetTolerancePercent"],
-        "app-safety.adcOffsetTolerancePercent",
+        "app-fault.adcOffsetTolerancePercent",
         0.0,
         49.0,
         false,
@@ -395,7 +332,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     ) / 100.0;
     let adc_reference = number(
         &board["adcReferenceV"],
-        "hw-board.adcReferenceV",
+        "bsp-peripherals.adcReferenceV",
         0.0,
         f32::MAX as f64,
         true,
@@ -410,14 +347,14 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     }
     if currents.len() != 3 {
         errors.push(problem(
-            "hw-board.resources",
+            "bsp-peripherals.resources",
             "最小 FOC 当前需要明确配置三个同时采集的相电流通道；其他重构拓扑尚未接入。",
         ));
     }
     let mut scales = Vec::new();
     for resource in currents {
         let path = format!(
-            "hw-board.resources.{}.settings.currentGain",
+            "bsp-peripherals.resources.{}.settings.currentGain",
             text(&resource["id"])
         );
         let gain = number(
@@ -458,9 +395,20 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         true,
         &mut errors,
     );
+    let rail = rtcore::firmware_policy::resolve(project)
+        .ok()
+        .and_then(|p| p["adcRailPercent"].as_f64())
+        .unwrap_or(0.2)
+        * 0.01;
+    if tolerance >= 0.5 - rail {
+        errors.push(problem(
+            "firmwarePolicy.adcRailPercent",
+            "ADC 量程边界与零偏容差没有留下有效测量范围。",
+        ));
+    }
     let measured_limit = scales
         .iter()
-        .map(|scale| scale * (0.5 - tolerance - 0.002))
+        .map(|scale| scale * (0.5 - tolerance - rail))
         .fold(f64::INFINITY, f64::min);
     let limit = number(
         &json!(motor_limit.min(driver_limit).min(measured_limit)),
@@ -528,10 +476,10 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             "校准电流不能超过当前电机、驱动器与 ADC 测量范围的共同边界。",
         ));
     }
-    let source = text(&params("foc-feedback")["angleSource"]);
+    let source = text(&params("alg-feedback")["angleSource"]);
     if !matches!(source, "forced" | "encoder") {
         errors.push(problem(
-            "foc-current.angleSource",
+            "alg-current.angleSource",
             "请选择明确的强拖或编码器换相角度；滑模、磁链与其他角度观测器尚未接入最小 FOC。",
         ));
     }
@@ -539,13 +487,13 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         && !crate::model_validation::algorithm_signal_available(project, "sensor.motor_angle")
     {
         errors.push(problem(
-            "foc-feedback.angleSource",
+            "alg-feedback.angleSource",
             "编码器换相需要已配置并运行的电机机械角编码器输入。",
         ));
     }
     let duty_min = number(
         &modulation["dutyMin"],
-        "foc-modulation.dutyMin",
+        "alg-modulation.dutyMin",
         0.0,
         1.0,
         false,
@@ -553,7 +501,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     );
     let max_duty = number(
         &modulation["dutyMax"],
-        "foc-modulation.dutyMax",
+        "alg-modulation.dutyMax",
         0.0,
         1.0,
         false,
@@ -561,25 +509,35 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     );
     if duty_min as f32 >= max_duty as f32 {
         errors.push(problem(
-            "foc-modulation.dutyMax",
+            "alg-modulation.dutyMax",
             "最大占空比必须在固件数值精度下大于最小占空比。",
         ));
     }
     if !matches!(text(&modulation["method"]), "svpwm" | "spwm") {
         errors.push(problem(
-            "foc-modulation.method",
+            "alg-modulation.method",
             "请选择已实现的 SVPWM 或 SPWM 调制。",
         ));
     }
     let offset_samples = match super::timing::adc_offset_samples(project) {
         Ok(count) => count,
         Err(error) => {
-            errors.push(problem("hw-board.adcOffsetDurationMs", error));
+            errors.push(problem("bsp-peripherals.adcOffsetDurationMs", error));
             0
         }
     };
-    let mut config = json!({"current":{"kp_d":kp_d,"kp_q":kp_q,"ki":ki,"current_limit_a":limit,"feedforward":feedforward,"resistance_ohm":resistance,"inductance_d_h":ld,"inductance_q_h":lq,"flux_wb":flux},"modulation":{"duty_min":duty_min,"duty_max":max_duty},"adc_current_scale_a":scales,"adc_offset_tolerance":tolerance,"offset_samples":offset_samples,"sample_period_us":sample_period,"current_divider":divider,"bus_min_v":bus_min,"bus_max_v":bus_max,"pole_pairs":pole_pairs,"ratio":ratio,"calibration_current_a":calibration_current,"bus_protection_enabled":boolean(&safety["busVoltageProtectionEnabled"],"app-safety.busVoltageProtectionEnabled",&mut errors),"phase_current_protection_enabled":boolean(&safety["phaseCurrentProtectionEnabled"],"app-safety.phaseCurrentProtectionEnabled",&mut errors),"angle_source":if source=="encoder"{1}else{0}});
+    let mut config = json!({"current":{"kp_d":kp_d,"kp_q":kp_q,"ki":ki,"current_limit_a":limit,"feedforward":feedforward,"resistance_ohm":resistance,"inductance_d_h":ld,"inductance_q_h":lq,"flux_wb":flux},"modulation":{"duty_min":duty_min,"duty_max":max_duty},"adc_current_scale_a":scales,"adc_offset_tolerance":tolerance,"offset_samples":offset_samples,"sample_period_us":sample_period,"current_divider":divider,"bus_min_v":bus_min,"bus_max_v":bus_max,"pole_pairs":pole_pairs,"ratio":ratio,"calibration_current_a":calibration_current,"bus_protection_enabled":boolean(&safety["busVoltageProtectionEnabled"],"app-fault.busVoltageProtectionEnabled",&mut errors),"phase_current_protection_enabled":boolean(&safety["phaseCurrentProtectionEnabled"],"app-fault.phaseCurrentProtectionEnabled",&mut errors),"angle_source":if source=="encoder"{1}else{0}});
     let faults = array(&project["design"]["faults"]);
+    let mut fault_mask = 0u32;
+    for fault in faults {
+        if let Some(mask) = rtcore::firmware_policy::fault_mask(text(&fault["detection"]["kind"])) {
+            if fault_mask & mask != 0 {
+                errors.push(problem("design.faults", "同一种故障不能重复添加。"));
+            }
+            fault_mask |= mask;
+        }
+    }
+    config["fault_enabled_mask"] = json!(fault_mask);
     let selected = faults.iter().all(|f| !f["detection"].is_null());
     config["selected_fault_policies"] = json!(selected);
     config["offset_fault_enabled"] = json!(false);
@@ -642,24 +600,29 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         ));
     }
     let current_period = f64::from(sample_period) * f64::from(divider);
-    let mut longest_period = current_period;
+
     if speed {
-        let motion = params("app-motion");
+        let motion = params("app-control");
         let outer = number(
             &motion["outerHz"],
-            "app-motion.outerHz",
+            "app-control.outerHz",
             0.0,
             f32::MAX as f64,
             true,
             &mut errors,
         );
-        let speed_divider = integer(
-            if outer > 0.0 { current_hz / outer } else { 0.0 },
-            "app-motion.outerHz",
-            65536.0,
-            &mut errors,
-        );
-        longest_period = current_period * f64::from(speed_divider);
+        if outer >= current_hz {
+            errors.push(problem("app-control.outerHz", "控制环频率必须低于电流环。"));
+        }
+        if capabilities["speed"]["bandwidthHz"]
+            .as_f64()
+            .is_some_and(|hz| hz >= outer * 0.5)
+        {
+            errors.push(problem(
+                "app-control.outerHz",
+                "控制环频率应大于速度观测带宽的两倍。",
+            ));
+        }
         let output_axis = capabilities["speed"]["axis"] == "output";
         let timeout_key = if output_axis {
             "outputEncoderTimeoutUs"
@@ -667,8 +630,8 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             "motorEncoderTimeoutUs"
         };
         let sensor_timeout = number(
-            &params("hw-drivers")[timeout_key],
-            &format!("hw-drivers.{timeout_key}"),
+            &params("bsp-drivers")[timeout_key],
+            &format!("bsp-drivers.{timeout_key}"),
             0.0,
             2147483647.0,
             true,
@@ -676,11 +639,11 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         );
         if sensor_timeout < current_period {
             errors.push(problem(
-                &format!("hw-drivers.{timeout_key}"),
+                &format!("bsp-drivers.{timeout_key}"),
                 "编码器有效期必须覆盖至少一次电流环采样间隔。",
             ));
         }
-        let speed_limit = match crate::model::max_output_speed_rad_s(project) {
+        let speed_limit = match crate::model::speed_loop_limit_rad_s(project, output_axis) {
             Ok(limit) => number(
                 &json!(limit),
                 "actuator.motor.maxSpeedRpm",
@@ -694,43 +657,19 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 0.0
             }
         };
-        config["speed_observer"] = json!({"bandwidth_hz":capabilities["speed"]["bandwidthHz"],"max_sample_interval_s":sensor_timeout*1e-6,"direction":1});
-        config["speed"] = json!({"kp":number(&motion["speedKp"],"app-motion.speedKp",0.0,f32::MAX as f64,false,&mut errors),"ki":number(&motion["speedKi"],"app-motion.speedKi",0.0,f32::MAX as f64,false,&mut errors),"kd":number(&motion["speedKd"],"app-motion.speedKd",0.0,f32::MAX as f64,false,&mut errors),"current_limit_a":limit,"speed_limit_rad_s":speed_limit});
+        config["speed_observer"] = json!({"bandwidth_hz":capabilities["speed"]["bandwidthHz"],"max_sample_interval_s":sensor_timeout.max(if outer > 0.0 { 2.0 * (1_000_000.0 / outer).ceil() } else { 0.0 })*1e-6,"direction":1});
+        config["speed"] = json!({"kp":number(&motion["speedKp"],"app-control.speedKp",0.0,f32::MAX as f64,false,&mut errors),"ki":number(&motion["speedKi"],"app-control.speedKi",0.0,f32::MAX as f64,false,&mut errors),"kd":number(&motion["speedKd"],"app-control.speedKd",0.0,f32::MAX as f64,false,&mut errors),"current_limit_a":limit,"speed_limit_rad_s":speed_limit});
         config["speed_output_axis"] = json!(output_axis);
-        config["speed_divider"] = json!(speed_divider);
     }
-    let timeout = if params("app-motion")["commandSource"] == "communication" {
-        if project["instances"]["app-comms"]["enabled"] != true
-            || project["instances"]["app-comms"]["runtimeEnabled"] != true
-        {
-            errors.push(problem(
-                "app-comms.enabled",
-                "通信命令来源需要明确启用通信模块。",
-            ));
+    let policy = match super::foc_policy::configure(project, &mut config) {
+        Ok(policy) => policy,
+        Err(error) => {
+            errors.push(problem("firmwarePolicy", error));
+            Value::Null
         }
-        number(
-            &params("app-comms")["timeoutMs"],
-            "app-comms.timeoutMs",
-            0.0,
-            2147483.647,
-            true,
-            &mut errors,
-        ) * 1000.0
-    } else {
-        2.0 * longest_period + f64::from(sample_period)
     };
-    config["command_timeout_us"] = json!(integer(
-        timeout,
-        if params("app-motion")["commandSource"] == "communication" {
-            "app-comms.timeoutMs"
-        } else {
-            "hw-board.pwmHz"
-        },
-        2147483647.0,
-        &mut errors
-    ));
     config["current"]["angle_delay_cycles"] = json!(0.0);
-    for (module, key) in [("foc-filter", "children"), ("foc-compensation", "children")] {
+    for (module, key) in [("alg-filter", "children"), ("alg-compensator", "children")] {
         if project["instances"][module]["enabled"] != true {
             continue;
         }
@@ -739,7 +678,10 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             .iter()
             .filter(|child| child["compiled"] == true)
         {
-            if module == "foc-compensation" && child["type"] == "angle_delay" {
+            if rtcore::configuration::function_available(project, module, text(&child["type"]))
+                && module == "alg-compensator"
+                && child["type"] == "angle_delay"
+            {
                 delay_count += 1;
                 let path = format!("{module}.children.{}.delayCycles", text(&child["id"]));
                 let cycles = number(
@@ -769,32 +711,33 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             }
         }
     }
-    if project["instances"]["foc-observer"]["enabled"] == true {
-        for child in array(&params("foc-observer")["children"])
+    if project["instances"]["alg-observer"]["enabled"] == true {
+        for child in array(&params("alg-observer")["children"])
             .iter()
             .filter(|child| child["compiled"] == true)
         {
             if !speed || child["type"] != capabilities["speed"]["functionId"] {
                 errors.push(problem(
-                    &format!("foc-observer.children.{}", text(&child["id"])),
+                    &format!("alg-observer.children.{}", text(&child["id"])),
                     "当前新代码库只执行速度环明确依赖的单个机械角锁相环；其他已选观测器尚未接入。",
                 ));
             }
         }
     }
     if errors.is_empty() {
-        Ok(json!({"speedEnabled":speed,"config":config,"capabilities":capabilities}))
+        Ok(
+            json!({"speedEnabled":speed,"config":config,"capabilities":capabilities,"policy":super::foc_policy::report(project,&config,&policy)}),
+        )
     } else {
         Err(errors)
     }
 }
 pub fn inspect(root: &Path, project: &Value) -> Value {
-    eprintln!("STAGE inspect-start root={}", root.display());
     let mut source: Vec<Value> = crate::model_validation::validate_project(project)
         .into_iter()
         .filter(|issue| issue["level"] == "error")
         .collect();
-    eprintln!("STAGE inspect-library root={}", root.display());
+
     let identity = match library_identity(root) {
         Ok(identity) => identity,
         Err(error) => {
@@ -802,7 +745,7 @@ pub fn inspect(root: &Path, project: &Value) -> Value {
             Value::Null
         }
     };
-    eprintln!("STAGE inspect-config");
+
     let values = match configuration(project) {
         Ok(values) => values,
         Err(errors) => {
@@ -812,7 +755,7 @@ pub fn inspect(root: &Path, project: &Value) -> Value {
     };
     let mut seen = BTreeSet::new();
     source.retain(|issue| seen.insert(format!("{}:{}", text(&issue["id"]), text(&issue["path"]))));
-    eprintln!("STAGE inspect-board");
+
     let adapter = super::foc_board::inspect(project);
     let mut integration = array(&adapter["issues"]).to_vec();
     if !project["build"]["lto"].is_boolean() {
@@ -822,7 +765,7 @@ pub fn inspect(root: &Path, project: &Value) -> Value {
     let supported = source.is_empty() && integration.is_empty();
     json!({"template":TARGET,"sourceReady":source.is_empty(),"supported":supported,"firmwareReady":supported,"sourceIssues":source,"integrationIssues":integration,"issues":issues,"unsupported":issues.iter().map(|issue|issue["message"].clone()).collect::<Vec<_>>(),"parameters":values,"adapter":adapter,"codeLibrary":identity,"applied":[],"notes":["源码仅由当前工程配置与最小 FOC 新实现生成。只有当前接线通过新板级适配校验时才允许构建可烧录镜像。"]})
 }
-fn c_value(value: &Value, key: &str) -> Result<String, String> {
+pub(super) fn c_value(value: &Value, key: &str) -> Result<String, String> {
     match value {
         Value::Bool(value) => Ok(if *value { "true" } else { "false" }.into()),
         Value::Number(value) => {
@@ -852,10 +795,13 @@ fn c_value(value: &Value, key: &str) -> Result<String, String> {
                     | "retry_us"
                     | "fresh_us"
                     | "temperature_models"
+                    | "control_interval_limit_us"
+                    | "control_budget_us"
                     | "sample_period_us"
+                    | "fault_enabled_mask"
                     | "current_divider"
                     | "command_timeout_us"
-                    | "speed_divider"
+                    | "task_period_us"
                     | "direction"
                     | "pwm_hz"
                     | "deadtime_ns"
@@ -874,7 +820,8 @@ fn c_value(value: &Value, key: &str) -> Result<String, String> {
                     | "output_counts_per_rev"
                     | "request_period_us"
                     | "response_timeout_us"
-                    | "fresh_timeout_us"
+                    | "motor_fresh_timeout_us"
+                    | "output_fresh_timeout_us"
                     | "startup_delay_us"
             ) {
                 Ok(format!("{}", value as u32))
@@ -916,11 +863,13 @@ pub fn write_project(
             .join("\n")
     })?;
     let speed = values["speedEnabled"] == true;
-    eprintln!("STAGE inspect-board");
+
     let adapter = super::foc_board::inspect(project);
     let board_ready = adapter["ready"] == true;
-    let ethercat = true;
-    let drivers = &project["instances"]["hw-drivers"]["parameters"];
+    let hpm = super::hpm_board::is_target(project);
+    let board_core = if hpm { "rv32" } else { "cm7" };
+    let ethercat = super::foc_policy::ethercat_enabled(project);
+    let drivers = &project["instances"]["bsp-drivers"]["parameters"];
     let encoder_vendor = match text(&drivers["motorEncoderVendor"]) {
         "gongwang" => "gw",
         "jingang" => "jg",
@@ -938,7 +887,7 @@ pub fn write_project(
     } else {
         ""
     };
-    let modulation_vendor = text(&project["instances"]["foc-modulation"]["parameters"]["method"]);
+    let modulation_vendor = text(&project["instances"]["alg-modulation"]["parameters"]["method"]);
     let mut files = Vec::new();
     let mut units = Vec::new();
     let mut include_dirs = BTreeSet::from(["firmware/include".to_owned()]);
@@ -947,9 +896,11 @@ pub fn write_project(
         .filter(|file| match text(&file["feature"]) {
             "speed" => speed,
             "stm32h745-neo" => {
-                board_ready && !(ethercat && text(&file["path"]).ends_with("/park.c"))
+                board_ready && !hpm && !(ethercat && text(&file["path"]).ends_with("/park.c"))
             }
-            "ethercat" => board_ready && ethercat,
+            "ethercat" => board_ready && !hpm && ethercat,
+            "hpm5e3y-ytd" => board_ready && hpm,
+            "board-common" => board_ready,
             _ => true,
         })
         .filter(|file| match text(&file["vendor"]) {
@@ -995,12 +946,24 @@ pub fn write_project(
                 parent.to_string_lossy().replace('\\', "/")
             ));
         }
-        let core = file
-            .get("core")
-            .unwrap_or(&project["execution"]["assignments"][id]);
+        let settings_id = if matches!(id, "runtime" | "common") {
+            "app-scheduler"
+        } else {
+            id
+        };
+        let assignment = project["execution"]["assignments"][settings_id]
+            .as_str()
+            .unwrap_or(text(&project["execution"]["assignments"]["app-scheduler"]));
+        let core = if hpm {
+            board_core
+        } else {
+            file.get("core")
+                .and_then(Value::as_str)
+                .unwrap_or(assignment)
+        };
         files.push(json!({"moduleId":id,"title":file["title"],"layer":file["layer"],"core":core,"kind":kind,"path":output,"primary":true,"libraryVersion":library.identity["version"]}));
         if kind == "c" {
-            units.push(json!({"moduleId":id,"source":format!("firmware/{relative}"),"core":core,"optimization":project["build"]["moduleOptimizations"].get(id).unwrap_or(&project["build"]["optimization"])}));
+            units.push(json!({"moduleId":id,"source":format!("firmware/{relative}"),"core":core,"optimization":project["build"]["moduleOptimizations"].get(settings_id).unwrap_or(&project["build"]["optimization"])}));
         }
     }
     if board_ready {
@@ -1010,37 +973,63 @@ pub fn write_project(
             &root.join("build/reports/flash-layout.json"),
             &adapter["flash"],
         )?;
-        files.push(json!({"moduleId":"hw-platform","title":"FLASH 扇区分配","layer":"hardware","kind":"h","path":path,"primary":false}));
+        files.push(json!({"moduleId":"bsp-platform","title":"FLASH 扇区分配","layer":"hardware","kind":"h","path":path,"primary":false}));
     }
+    write_json(
+        &root.join("build/reports/firmware-policy.json"),
+        &values["policy"],
+    )?;
+    let cores = super::foc_board::effective_core_configs(project);
+    let temperature_period = values["policy"]["temperaturePeriodUs"].as_u64().unwrap();
+    write(
+        &root.join("firmware/include/board_policy.h"),
+        format!(
+            "#ifndef BOARD_POLICY_H\n#define BOARD_POLICY_H\n#define BOARD_ICACHE {}\n#define BOARD_DCACHE {}\n#define BOARD_FRAME_TIMEOUT_US {}u\n#define BOARD_FAULT_MASK {}u\n#define TEMPERATURE_PERIOD_US {}u\n#define TEMPERATURE_FRESH_US (2u * TEMPERATURE_PERIOD_US)\n#endif\n",
+            u8::from(cores[board_core]["instructionCache"] == "enabled"),
+            u8::from(cores[board_core]["dataCache"] == "enabled"),
+            values["config"]["control_interval_limit_us"]
+                .as_u64()
+                .unwrap(),
+            values["config"]["fault_enabled_mask"].as_u64().unwrap(),
+            temperature_period
+        ),
+    )?;
+    files.push(json!({"moduleId":"bsp-platform","title":"固件策略","layer":"hardware","kind":"h","path":root.join("firmware/include/board_policy.h"),"primary":false}));
     let feature_path = root.join("firmware/include/features.h");
     write(
         &feature_path,
         format!(
-            "#ifndef FEATURES_H\n#define FEATURES_H\n#define ABD_ENABLE_SPEED {}\n#define ABD_ENABLE_ETHERCAT {}\n#endif\n",
+            "#ifndef FEATURES_H\n#define FEATURES_H\n#define ABD_ENABLE_SPEED {}\n#define ABD_ENABLE_ETHERCAT {}\n#define ABD_ENABLE_CALIBRATION_BACKUP {}\n#endif\n",
             u8::from(speed),
-            u8::from(ethercat)
+            u8::from(ethercat),
+            u8::from(!super::hpm_board::is_target(project))
         ),
     )?;
     let config_relative = "firmware/application/runtime/project_config.c";
     let config_path = root.join(config_relative);
-    write(
-        &config_path,
-        format!(
-            "#include \"drive.h\"\n\nconst DriveConfig project_config = {};\n",
-            c_value(&values["config"], "")?
-        ),
+    let (source, configuration_files) = super::configuration_map::write_configuration(
+        root,
+        project,
+        &values["config"],
+        &library.manifest,
     )?;
+    write(&config_path, source)?;
+    files.extend(configuration_files);
     for (kind, path) in [("h", feature_path), ("c", config_path)] {
-        files.push(json!({"moduleId":"app-runtime","title":"运行","layer":"application","core":project["execution"]["assignments"]["app-runtime"],"kind":kind,"path":path,"primary":true,"libraryVersion":library.identity["version"]}));
+        files.push(json!({"moduleId":"runtime","title":"运行","layer":"application","core":project["execution"]["assignments"]["app-scheduler"],"kind":kind,"path":path,"primary":true,"libraryVersion":library.identity["version"]}));
     }
-    units.push(json!({"moduleId":"app-runtime","source":config_relative,"core":project["execution"]["assignments"]["app-runtime"],"optimization":project["build"]["moduleOptimizations"].get("app-runtime").unwrap_or(&project["build"]["optimization"])}));
+    units.push(json!({"moduleId":"runtime","source":config_relative,"core":project["execution"]["assignments"]["app-scheduler"],"optimization":project["build"]["moduleOptimizations"].get("app-scheduler").unwrap_or(&project["build"]["optimization"])}));
     if board_ready {
-        let relative = "firmware/hardware/platform/stm32h745/board_project_config.c";
+        let relative = if hpm {
+            "firmware/hardware/platform/hpm5e3y/board_project_config.c"
+        } else {
+            "firmware/hardware/platform/stm32h745/board_project_config.c"
+        };
         let path = root.join(relative);
-        let drivers = &project["instances"]["hw-drivers"]["parameters"];
+        let drivers = &project["instances"]["bsp-drivers"]["parameters"];
         let resource_id = text(&drivers["motorEncoderResource"]);
         let bitrate = drivers["motorEncoderBitrate"].as_u64().unwrap_or(0);
-        let resource = project["instances"]["hw-board"]["parameters"]["resources"]
+        let resource = project["instances"]["bsp-peripherals"]["parameters"]["resources"]
             .as_array()
             .and_then(|list| list.iter().find(|row| text(&row["id"]) == resource_id));
         let encoder_uart = match (resource, bitrate > 0) {
@@ -1105,14 +1094,14 @@ pub fn write_project(
                 predrv
             ),
         )?;
-        files.push(json!({"moduleId":"hw-board","title":"外设","layer":"hardware","core":"cm7","kind":"c","path":path,"primary":true,"libraryVersion":library.identity["version"]}));
-        units.push(json!({"moduleId":"hw-board","source":relative,"core":"cm7","optimization":project["build"]["moduleOptimizations"].get("hw-board").unwrap_or(&project["build"]["optimization"])}));
+        files.push(json!({"moduleId":"bsp-peripherals","title":"外设","layer":"hardware","core":board_core,"kind":"c","path":path,"primary":true,"libraryVersion":library.identity["version"]}));
+        units.push(json!({"moduleId":"bsp-peripherals","source":relative,"core":board_core,"optimization":project["build"]["moduleOptimizations"].get("bsp-peripherals").unwrap_or(&project["build"]["optimization"])}));
         write_json(&root.join("build/reports/board-config.json"), &adapter)?;
     }
     write_json(&root.join("build/reports/runtime-config.json"), &values)?;
     write_json(
         &root.join("build/reports/execution-plan.json"),
-        &json!({"entrypoint":"drive_step","trigger":"phase-current-adc-frame","samplePeriodUs":values["config"]["sample_period_us"],"currentDivider":values["config"]["current_divider"],"speedDivider":values["config"]["speed_divider"],"requiresBoardAdapter":!board_ready,"adapter":if board_ready{json!(super::foc_board::ADAPTER)}else{Value::Null}}),
+        &json!({"entrypoint":"drive_current_step","trigger":"phase-current-adc-frame","samplePeriodUs":values["config"]["sample_period_us"],"currentDivider":values["config"]["current_divider"],"backgroundTasks":values["policy"]["backgroundTasks"],"temperatureTask":values["policy"]["temperatureTask"],"requiresBoardAdapter":!board_ready,"adapter":if board_ready{adapter["id"].clone()}else{Value::Null}}),
     )?;
     write_json(
         &root.join("build/reports/code-library.json"),
@@ -1124,14 +1113,14 @@ pub fn write_project(
 
 This source was generated only from the supplied project and the firmware source library. A board adapter is still required; this is not a flashable firmware image.
 
-Call drive_step once per simultaneous ADC phase-current frame, with measured monotonic microseconds. Motor encoder direction is established by the explicit calibration procedure. The board adapter must normalize output_angle_rad to the same positive mechanical output-axis direction as speed commands before setting output_valid. No previous board wiring, offsets, motor parameters, or calibration are assumed.
+Call drive_current_step from the phase-current ADC interrupt. Run communication, diagnostics, calibration and outer control from the background scheduler at their configured periods. Publish setpoints through double buffering and copy feedback within a short critical section. Motor encoder direction is established by calibration. The board adapter must normalize output_angle_rad before setting output_valid.
 
 All selected control units must execute on one core. The generated build-manifest.json lists every source and required include directory.
 ",
     )?;
     write_json(
         &root.join("build/reports/build-manifest.json"),
-        &json!({"schemaVersion":1,"artifactKind":if board_ready{"firmware"}else{"module-library"},"firmwareReady":false,"template":TARGET,"adapter":adapter,"projectFingerprint":crate::model::configuration_fingerprint(project),"codeLibrary":library.identity,"mcu":project["target"]["mcu"],"modules":units,"includeDirs":include_dirs,"coreConfigs":if board_ready{super::foc_board::effective_core_configs(project)}else{project["instances"]["hw-platform"]["parameters"]["coreConfigs"].clone()},"memoryPolicy":if board_ready{super::foc_board::memory_policy()}else{Value::Null},"compiler":project["build"]["compiler"],"version":project["build"]["version"],"lto":project["build"]["lto"],"optimization":project["build"]["optimization"]}),
+        &json!({"schemaVersion":1,"artifactKind":if board_ready{"firmware"}else{"module-library"},"firmwareReady":false,"template":TARGET,"adapter":adapter,"projectFingerprint":crate::model::configuration_fingerprint(project),"codeLibrary":library.identity,"mcu":project["target"]["mcu"],"modules":units,"includeDirs":include_dirs,"coreConfigs":if board_ready{super::foc_board::effective_core_configs(project)}else{project["instances"]["bsp-platform"]["parameters"]["coreConfigs"].clone()},"memoryPolicy":if board_ready{super::foc_board::effective_memory_policy(project)}else{Value::Null},"compiler":project["build"]["compiler"],"version":project["build"]["version"],"lto":project["build"]["lto"],"optimization":project["build"]["optimization"]}),
     )?;
     Ok(files)
 }
@@ -1162,21 +1151,21 @@ mod tests {
     #[test]
     fn angle_delay_is_generated_and_other_compensations_remain_rejected() {
         let mut project = crate::example_document();
-        project["instances"]["foc-compensation"] = json!({"enabled":true,"runtimeEnabled":true,"parameters":{"children":[{"id":"delay","type":"angle_delay","compiled":true,"enabled":true,"routing":{"source":"feedback.angle"},"parameters":{"delayCycles":1.5}}]}});
+        project["instances"]["alg-compensator"] = json!({"enabled":true,"runtimeEnabled":true,"parameters":{"children":[{"id":"delay","type":"angle_delay","compiled":true,"enabled":true,"routing":{"source":"feedback.angle"},"parameters":{"delayCycles":1.5}}]}});
         assert_eq!(
             configuration(&project).unwrap()["config"]["current"]["angle_delay_cycles"],
             1.5
         );
-        project["instances"]["foc-compensation"]["parameters"]["children"][0]["enabled"] =
+        project["instances"]["alg-compensator"]["parameters"]["children"][0]["enabled"] =
             json!(false);
         assert_eq!(
             configuration(&project).unwrap()["config"]["current"]["angle_delay_cycles"],
             0.0
         );
-        project["instances"]["foc-compensation"]["parameters"]["children"][0]["parameters"]["delayCycles"] =
+        project["instances"]["alg-compensator"]["parameters"]["children"][0]["parameters"]["delayCycles"] =
             Value::Null;
         assert!(configuration(&project).is_err());
-        project["instances"]["foc-compensation"]["parameters"]["children"][0]["type"] =
+        project["instances"]["alg-compensator"]["parameters"]["children"][0]["type"] =
             json!("friction");
         assert!(configuration(&project).is_err());
     }
@@ -1184,7 +1173,12 @@ mod tests {
     fn missing_explicit_values_and_wrong_dependencies_never_fall_back() {
         let fixtures = fixtures();
         for path in [
-            vec!["instances", "hw-board", "parameters", "adcReferenceV"],
+            vec![
+                "instances",
+                "bsp-peripherals",
+                "parameters",
+                "adcReferenceV",
+            ],
             vec![
                 "instances",
                 "app-calibration",
@@ -1201,7 +1195,7 @@ mod tests {
             assert!(configuration(&project).is_err());
         }
         let mut project = fixtures[1].clone();
-        project["instances"]["foc-observer"]["parameters"]["children"] = json!([]);
+        project["instances"]["alg-observer"]["parameters"]["children"] = json!([]);
         assert!(
             configuration(&project)
                 .unwrap_err()
@@ -1209,7 +1203,7 @@ mod tests {
                 .any(|issue| issue["id"] == "foc-speed-pll-required")
         );
         let mut project = fixtures[1].clone();
-        project["instances"]["foc-feedback"]["parameters"]["angleSource"] = json!("forced");
+        project["instances"]["alg-feedback"]["parameters"]["angleSource"] = json!("forced");
         assert!(
             configuration(&project)
                 .unwrap_err()

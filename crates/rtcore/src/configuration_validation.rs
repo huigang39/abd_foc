@@ -85,6 +85,24 @@ fn check_field(
 pub fn validate(project: &Project) -> Vec<Issue> {
     let config = project.configuration.as_ref().unwrap();
     let mut result = Vec::new();
+    if let Err(error) = crate::firmware_policy::resolve(&config.0) {
+        issue(&mut result, "app-fault", error);
+    }
+    if let Some(period) = crate::control_timing::period_us(&config.0)
+        && let Err(error) = crate::control_timing::resolve(&config.0, period)
+    {
+        issue(&mut result, "app-fault", error.message);
+    }
+    if config.0["build"]["firmwareTarget"] == "foc-v1"
+        && let Err(error) = crate::schedule::temperature_frequency_hz(&config.0)
+    {
+        issue(&mut result, "app-scheduler", error);
+    }
+    if config.0["build"]["firmwareTarget"] == "foc-v1"
+        && let Err(error) = crate::schedule::background_periods_us(&config.0)
+    {
+        issue(&mut result, "app-scheduler", error);
+    }
     if project.name.trim().is_empty() {
         issue(
             &mut result,
@@ -366,16 +384,23 @@ pub fn validate(project: &Project) -> Vec<Issue> {
             );
         }
     }
-    for bus in items(&config.parameters("app-communication")["buses"]) {
-        check_field(
-            &mut result,
-            "app-communication",
-            &json!({"label":crate::tr!("configuration.command_timeout"),"type":"number","min":0,"exclusiveMin":true}),
-            &bus["timeoutMs"],
-            true,
-        );
+    if config.0["build"]["firmwareTarget"] == "foc-v1"
+        && let Err(error) = crate::firmware_policy::command_timeout_us(&config.0)
+    {
+        issue(&mut result, "app-fault", error);
     }
     for fault in items(&config.0["design"]["faults"]) {
+        let kind = string(&fault["detection"]["kind"]);
+        if crate::temperature::KINDS.contains(&kind)
+            && let Err(error) = crate::temperature::limits(&config.0, kind)
+        {
+            issue(&mut result, "app-fault", error);
+        }
+        if let Some(reason) =
+            crate::firmware_policy::fault_unavailable_reason(string(&fault["detection"]["kind"]))
+        {
+            issue(&mut result, "app-fault", reason.into());
+        }
         if let Some(preset) = items(&catalog()["faults"])
             .iter()
             .find(|p| p["id"] == fault["detection"]["kind"])
@@ -391,11 +416,5 @@ pub fn validate(project: &Project) -> Vec<Issue> {
             }
         }
     }
-    result.push(Issue {
-        section: Section::Build,
-        field: "build",
-        severity: Severity::Warning,
-        message: crate::tr!("configuration.schema_checks").into(),
-    });
     result
 }

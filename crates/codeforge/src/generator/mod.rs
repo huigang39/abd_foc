@@ -1,10 +1,14 @@
+mod configuration_map;
 pub mod contracts;
 pub mod drivers;
 pub mod ethercat;
 pub mod flash;
 pub mod foc;
 pub mod foc_board;
+mod foc_library;
+pub mod foc_policy;
 pub mod foc_torque;
+pub mod hpm_board;
 pub mod library;
 pub mod modules;
 pub mod neo;
@@ -16,15 +20,12 @@ pub mod timing;
 use chrono::{SecondsFormat, Utc};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use uuid::Uuid;
 
 pub fn catalog() -> &'static Value {
-    static DATA: OnceLock<Value> = OnceLock::new();
-    DATA.get_or_init(|| {
-        serde_json::from_str(include_str!("catalog.json")).expect("built-in generator catalog")
-    })
+    crate::runtime_configuration::catalog()
 }
+
 pub fn array(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or(&[])
 }
@@ -41,7 +42,7 @@ pub fn issue(code: &str, message: &str, path: &str) -> Value {
     let module = if path.starts_with("design.moduleContracts.") {
         path.split('.').nth(2).unwrap_or("")
     } else if path == "target" {
-        "hw-platform"
+        "bsp-platform"
     } else {
         path.split('.').next().unwrap_or("")
     };
@@ -201,7 +202,7 @@ impl Generator {
                     &format!("design.moduleContracts.{id}"),
                 ));
             }
-            if id == "hw-drivers"
+            if id == "bsp-drivers"
                 && let Err(error) = drivers::descriptors(project)
             {
                 source.push(issue("driver-config", &error, id));
@@ -260,11 +261,11 @@ impl Generator {
                 ),
             ]
         };
-        if !neo::is_target(project) && enabled(project, "app-comms") {
+        if !neo::is_target(project) && enabled(project, "app-communication") {
             integration.push(issue(
                 "transport-port",
                 "总线适配与线协议尚未接入新运行结构。",
-                "app-comms",
+                "app-communication",
             ));
         }
         let issues: Vec<_> = source.iter().chain(&integration).cloned().collect();
@@ -303,7 +304,7 @@ impl Generator {
                     library.read(text(header))?,
                 )?;
             }
-            let (mut header, source) = if id == "hw-drivers" {
+            let (mut header, source) = if id == "bsp-drivers" {
                 drivers::render_from_sources(project, header_source, primary_source)?
             } else {
                 let mut source = primary_source;
@@ -359,8 +360,8 @@ impl Generator {
             } else {
                 format!(
                     "#ifndef ABD_RUNTIME_CONFIG_H\n#define ABD_RUNTIME_CONFIG_H\n#define ABD_RUNTIME_PROFILING_ENABLED {}\n#define ABD_RUNTIME_EVENT_LOG_ENABLED {}\n#define ABD_RUNTIME_EVENT_CAPACITY 64u\n#endif\n",
-                    u8::from(at(project, "app-runtime", "profilingEnabled") == true),
-                    u8::from(at(project, "app-runtime", "eventLogEnabled") == true),
+                    u8::from(at(project, "app-scheduler", "profilingEnabled") == true),
+                    u8::from(at(project, "app-scheduler", "eventLogEnabled") == true),
                 )
             },
         )?;
@@ -377,7 +378,7 @@ impl Generator {
             Value::Null
         };
         let mut cores = json!({});
-        if let Some(configs) = at(project, "hw-platform", "coreConfigs").as_object() {
+        if let Some(configs) = at(project, "bsp-platform", "coreConfigs").as_object() {
             for (id, config) in configs {
                 cores[id] = json!({"control":mapping["levels"][text(&config["controlIrqPriority"])],"communication":mapping["levels"][text(&config["communicationIrqPriority"])]});
             }
@@ -385,7 +386,7 @@ impl Generator {
         let scheduler=schedule::scheduler_tasks(project)?.iter().enumerate().map(|(index,task)|json!({"id":task["id"],"releaseBit":index,"periodUs":schedule::period_microseconds(task["frequencyHz"].as_f64().unwrap_or(0.0))})).collect::<Vec<_>>();
         write_json(
             &root.join("execution-plan.json"),
-            &json!({"firmwareReady":false,"interruptPriorities":{"mapping":mapping,"cores":cores},"tasks":schedule::scheduled_tasks(project)?,"scheduler":{"moduleId":"app-runtime","tasks":scheduler},"interfaces":project["design"]["layerInterfaces"]}),
+            &json!({"firmwareReady":false,"interruptPriorities":{"mapping":mapping,"cores":cores},"tasks":schedule::scheduled_tasks(project)?,"scheduler":{"moduleId":"app-scheduler","tasks":scheduler},"interfaces":project["design"]["layerInterfaces"]}),
         )?;
         write_json(
             &root.join("runtime-config.json"),
@@ -394,7 +395,7 @@ impl Generator {
         write_json(&root.join("module-contracts.json"), &json!(contracts))?;
         write_json(
             &root.join("build-manifest.json"),
-            &json!({"schemaVersion":1,"artifactKind":"module-library","firmwareReady":false,"projectFingerprint":crate::model::configuration_fingerprint(project),"codeLibrary":library.identity,"mcu":project["target"]["mcu"],"modules":units,"coreConfigs":at(project,"hw-platform","coreConfigs"),"compiler":project["build"]["compiler"],"version":project["build"]["version"],"lto":project["build"]["lto"],"optimization":project["build"]["optimization"]}),
+            &json!({"schemaVersion":1,"artifactKind":"module-library","firmwareReady":false,"projectFingerprint":crate::model::configuration_fingerprint(project),"codeLibrary":library.identity,"mcu":project["target"]["mcu"],"modules":units,"coreConfigs":at(project,"bsp-platform","coreConfigs"),"compiler":project["build"]["compiler"],"version":project["build"]["version"],"lto":project["build"]["lto"],"optimization":project["build"]["optimization"]}),
         )?;
         write(
             &root.join("README.txt"),
@@ -444,7 +445,7 @@ impl Generator {
                 "abd_ecat.h",
                 "abd_ssc_port.h",
             ] {
-                files.push(json!({"moduleId":"app-comms","title":format!("EtherCAT {name}"),"layer":"app","core":"cm4","kind":if name.ends_with(".c"){"c"}else{"h"},"path":root.join("target").join(name),"primary":false}));
+                files.push(json!({"moduleId":"app-communication","title":format!("EtherCAT {name}"),"layer":"app","core":"cm4","kind":if name.ends_with(".c"){"c"}else{"h"},"path":root.join("target").join(name),"primary":false}));
             }
         }
         manifest["generatedFiles"] = json!(files);

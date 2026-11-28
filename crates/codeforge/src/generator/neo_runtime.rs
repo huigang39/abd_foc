@@ -22,21 +22,25 @@ pub fn configuration(project: &Value) -> Result<Value, String> {
         return Err("驱动器最高母线电压必须大于最低母线电压。".into());
     }
     let samples = super::timing::adc_offset_samples(project)?;
-    let irq_budget = bounded(project, "app-runtime", "controlIrqBudgetUs", 1.0, 50.0)?;
-    let irq_interval = bounded(
-        project,
-        "app-runtime",
-        "controlIrqIntervalLimitUs",
-        50.0,
-        100.0,
-    )?;
-    for (key, value) in [
-        ("controlIrqBudgetUs", irq_budget),
-        ("controlIrqIntervalLimitUs", irq_interval),
-    ] {
-        if value.fract() != 0.0 {
-            return Err(format!("app-runtime.{key} 必须为整数。"));
-        }
+    let limits = rtcore::control_timing::resolve(project, 50.0)
+        .map_err(|e| format!("app-scheduler.{} {}", e.key, e.message))?;
+    let irq_budget = limits.budget_us;
+    let irq_interval = limits.interval_us;
+    if irq_interval > 100 {
+        let key = if at(
+            project,
+            "app-scheduler",
+            rtcore::control_timing::INTERVAL_PERCENT,
+        )
+        .is_null()
+        {
+            "controlIrqIntervalLimitUs"
+        } else {
+            rtcore::control_timing::INTERVAL_PERCENT
+        };
+        return Err(format!(
+            "app-scheduler.{key} NEO 固定目标的最大间隔不能超过 200%（100 μs）。"
+        ));
     }
     let zeroing = at(project, "app-params", "zeroing")
         .as_array()
@@ -62,13 +66,8 @@ pub fn configuration(project: &Value) -> Result<Value, String> {
     let driver_limit = positive_limit(&driver["maxCurrentA"], "驱动器配置电流上限")?;
     let protection_limit = driver_limit;
 
-    let offset_tolerance = bounded(
-        project,
-        "app-safety",
-        "adcOffsetTolerancePercent",
-        0.0,
-        49.0,
-    )? / 100.0;
+    let offset_tolerance =
+        bounded(project, "app-fault", "adcOffsetTolerancePercent", 0.0, 49.0)? / 100.0;
     let rail_margin = 0.002;
     let measurement_limit = (0.5 - offset_tolerance - rail_margin) * 3.3 / 0.025;
     if measurement_limit <= 0.0 {
@@ -119,16 +118,16 @@ pub fn configuration(project: &Value) -> Result<Value, String> {
         return Err("app-state.cia402Modes 未选择已实现且具有控制环的运行模式。".into());
     }
     Ok(json!({
-        "profilingEnabled":flag(project,"app-runtime","profilingEnabled")?,
-        "eventLogEnabled":flag(project,"app-runtime","eventLogEnabled")?,
+        "profilingEnabled":flag(project,"app-scheduler","profilingEnabled")?,
+        "eventLogEnabled":flag(project,"app-scheduler","eventLogEnabled")?,
         "controlIrqBudgetUs":irq_budget as u32,"controlIrqIntervalLimitUs":irq_interval as u32,
-        "busVoltageProtectionEnabled":flag(project,"app-safety","busVoltageProtectionEnabled")?,
-        "phaseCurrentProtectionEnabled":flag(project,"app-safety","phaseCurrentProtectionEnabled")?,
+        "busVoltageProtectionEnabled":flag(project,"app-fault","busVoltageProtectionEnabled")?,
+        "phaseCurrentProtectionEnabled":flag(project,"app-fault","phaseCurrentProtectionEnabled")?,
         "outputZeroEnabled":zeroing.contains(&json!("output_zero")),"torqueZeroEnabled":zeroing.contains(&json!("torque_zero")),
         "busVoltageMinV":min,"busVoltageMaxV":max,"adcOffsetSamples":samples,
         "adcOffsetTolerance":offset_tolerance,
         "adcRailMargin":rail_margin,
-        "controlDeadlineUs":(bounded(project,"app-comms","timeoutMs",1.0,1000.0)?*1000.0).round() as u32,
+        "controlDeadlineUs":(bounded(project,"app-communication","timeoutMs",1.0,1000.0)?*1000.0).round() as u32,
         "currentLimitA":current_limit,"currentLimitCeilingA":current_ceiling,
         "currentLimitBounds":{"motorA":motor_limit,"driverA":driver_limit,"protectionA":protection_limit,"measurementA":measurement_limit},
         "torqueConstantNmA":kt,"allowedModes":modes

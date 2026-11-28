@@ -220,7 +220,11 @@ fn check_buses(value: &Value) -> Result<(), String> {
             &["unselected", "can", "canfd", "uart", "ethercat", "ethernet"],
             "通信总线类型",
         )?;
-        contracts::choice(&bus["protocol"], &["raw", "canopen"], "通信总线协议")?;
+        contracts::choice(
+            &bus["protocol"],
+            &["raw", "canopen", "ethercat"],
+            "通信总线协议",
+        )?;
         if !bus["timeoutMs"].is_null() && bus["timeoutMs"].as_f64().is_none() {
             return Err("通信命令超时必须是有限数字或 null。".into());
         }
@@ -281,6 +285,7 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
         project,
         &[
             "schemaVersion",
+            "firmwarePolicy",
             "id",
             "name",
             "revision",
@@ -356,11 +361,37 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
             return Err(format!("模块 {id} 的启用开关必须是布尔值。"));
         }
         let fields = array(&module["params"]);
+        // Import-only fields are accepted for old projects, never exposed as
+        // another set of configurable parameters in the shared catalog.
+        let legacy: &[&str] = match id {
+            "app-scheduler" => &[
+                "controlIrqBudgetUs",
+                "controlIrqIntervalLimitUs",
+                "controlIrqBudgetPercent",
+                "controlIrqIntervalLimitPercent",
+            ],
+            "app-fault" => &["controlIrqBudgetUs", "controlIrqIntervalLimitUs"],
+            "app-communication" => &["timeoutMs"],
+            "bsp-drivers" => &["motorEncoderCapability"],
+            _ => &[],
+        };
+        let mut allowed: Vec<_> = fields.iter().map(|p| text(&p["key"])).collect();
+        allowed.extend(legacy);
         exact(
             &instance["parameters"],
-            &fields.iter().map(|p| text(&p["key"])).collect::<Vec<_>>(),
+            &allowed,
             &format!("{id}.parameters"),
         )?;
+        for key in legacy {
+            if let Some(value) = instance["parameters"].get(key) {
+                let field = if *key == "motorEncoderCapability" {
+                    json!({"type":"select","options":[{"value":"unconfirmed"},{"value":"present"},{"value":"absent"}]})
+                } else {
+                    json!({"type":"number"})
+                };
+                parameter(value, &field, &format!("{id}.{key}"))?;
+            }
+        }
         for field in fields {
             let key = text(&field["key"]);
             if let Some(value) = instance["parameters"].get(key) {
@@ -375,7 +406,17 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
         let parts = path.split('.').collect::<Vec<_>>();
         if parts.len() != 2
             || !modules.iter().any(|m| {
-                m["id"] == parts[0] && array(&m["params"]).iter().any(|p| p["key"] == parts[1])
+                m["id"] == parts[0]
+                    && (array(&m["params"]).iter().any(|p| p["key"] == parts[1])
+                        || matches!(
+                            (parts[0], parts[1]),
+                            ("app-communication", "timeoutMs")
+                                | (
+                                    "app-scheduler",
+                                    "controlIrqBudgetUs" | "controlIrqIntervalLimitUs"
+                                )
+                                | ("bsp-drivers", "motorEncoderCapability")
+                        ))
             })
         {
             return Err(format!("provenance 含未知参数路径：{path}"));
@@ -428,6 +469,7 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
         }
     }
     contracts::check_shape(project)?;
+    rtcore::firmware_policy::resolve(project)?;
     deployment::check_shape(project)?;
     hardware::check_shape(project)?;
     host::check(project)?;

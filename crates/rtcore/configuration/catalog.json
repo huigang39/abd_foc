@@ -96,32 +96,6 @@
           "description": "$i18n:reference.catalog.modules.0.params.1.description"
         },
         {
-          "key": "controlIrqBudgetUs",
-          "label": "$i18n:reference.catalog.modules.0.params.2.label",
-          "type": "number",
-          "unit": "µs",
-          "phase": "compile",
-          "description": "$i18n:reference.catalog.modules.0.params.2.description",
-          "required": true,
-          "defaultValue": 40,
-          "min": 1,
-          "max": 50,
-          "step": 1
-        },
-        {
-          "key": "controlIrqIntervalLimitUs",
-          "label": "$i18n:reference.catalog.modules.0.params.3.label",
-          "type": "number",
-          "unit": "µs",
-          "phase": "compile",
-          "description": "$i18n:reference.catalog.modules.0.params.3.description",
-          "required": true,
-          "defaultValue": 75,
-          "min": 50,
-          "max": 100,
-          "step": 1
-        },
-        {
           "key": "scheduler",
           "label": "$i18n:reference.catalog.modules.0.params.4.label",
           "type": "select",
@@ -197,7 +171,13 @@
           "defaultValue": "custom",
           "hidden": true
         }
-      ]
+      ],
+      "legacyId": "app-runtime",
+      "firmware": {
+        "sourceRoots": [
+          "application/scheduler"
+        ]
+      }
     },
     {
       "id": "app-state",
@@ -735,7 +715,26 @@
             "pt"
           ]
         }
-      ]
+      ],
+      "firmware": {
+        "sourceRoots": [
+          "application/state"
+        ],
+        "options": {
+          "stateMachine": [
+            "cia402"
+          ],
+          "cia402Modes": [
+            "csc",
+            "csv"
+          ],
+          "cia402DefaultMode": [
+            "none",
+            "csc",
+            "csv"
+          ]
+        }
+      }
     },
     {
       "id": "app-control",
@@ -1391,7 +1390,16 @@
           "min": 0,
           "hidden": true
         }
-      ]
+      ],
+      "legacyId": "app-motion",
+      "firmware": {
+        "sourceRoots": [
+          "application/control"
+        ],
+        "functions": [
+          "speed"
+        ]
+      }
     },
     {
       "id": "app-communication",
@@ -1582,24 +1590,16 @@
             {
               "value": "canopen",
               "label": "CANopen"
+            },
+            {
+              "value": "ethercat",
+              "label": "EtherCAT"
             }
           ],
           "phase": "compile",
           "description": "$i18n:reference.catalog.modules.3.params.1.description",
           "required": true,
           "defaultValue": "raw",
-          "hidden": true
-        },
-        {
-          "key": "timeoutMs",
-          "label": "$i18n:reference.catalog.modules.3.params.2.label",
-          "type": "number",
-          "unit": "ms",
-          "phase": "runtime",
-          "description": "$i18n:reference.catalog.modules.3.params.2.description",
-          "required": true,
-          "defaultValue": null,
-          "min": 0,
           "hidden": true
         },
         {
@@ -1622,7 +1622,13 @@
           "phase": "compile",
           "description": "$i18n:reference.catalog.modules.3.params.4.description"
         }
-      ]
+      ],
+      "legacyId": "app-comms",
+      "firmware": {
+        "sourceRoots": [
+          "application/communication"
+        ]
+      }
     },
     {
       "id": "app-calibration",
@@ -1991,7 +1997,15 @@
           "min": 0,
           "hidden": true
         }
-      ]
+      ],
+      "firmware": {
+        "sourceRoots": [
+          "application/calibration"
+        ],
+        "functions": [
+          "electrical_zero"
+        ]
+      }
     },
     {
       "id": "app-params",
@@ -2238,7 +2252,12 @@
           "required": true,
           "defaultValue": "unselected"
         }
-      ]
+      ],
+      "firmware": {
+        "sourceRoots": [
+          "application/parameters"
+        ]
+      }
     },
     {
       "id": "app-fault",
@@ -2387,7 +2406,8 @@
           "defaultValue": 2.5,
           "min": 0,
           "max": 49,
-          "hidden": true
+          "hidden": true,
+          "validateHidden": true
         },
         {
           "key": "faultAction",
@@ -2408,8 +2428,40 @@
           "required": true,
           "defaultValue": "disable",
           "hidden": true
+        },
+        {
+          "key": "controlIrqBudgetPercent",
+          "label": "控制中断执行预算",
+          "type": "number",
+          "unit": "%",
+          "phase": "compile",
+          "description": "单次控制中断处理耗时上限，以正常采样中断周期为 100%。",
+          "required": true,
+          "defaultValue": 80,
+          "min": 0,
+          "hidden": true,
+          "max": 100,
+          "exclusiveMin": true
+        },
+        {
+          "key": "controlIrqIntervalLimitPercent",
+          "label": "控制中断最大间隔",
+          "type": "number",
+          "unit": "%",
+          "phase": "compile",
+          "description": "相邻两次控制中断间隔上限，以正常采样中断周期为 100%。",
+          "required": true,
+          "defaultValue": 150,
+          "min": 100,
+          "hidden": true
         }
-      ]
+      ],
+      "legacyId": "app-safety",
+      "firmware": {
+        "sourceRoots": [
+          "application/fault"
+        ]
+      }
     },
     {
       "id": "alg-current",
@@ -2621,7 +2673,13 @@
           "hidden": true,
           "min": 0
         }
-      ]
+      ],
+      "legacyId": "foc-current",
+      "firmware": {
+        "sourceRoots": [
+          "algorithms/current"
+        ]
+      }
     },
     {
       "id": "alg-feedback",
@@ -2821,7 +2879,19 @@
           "max": 6.283185307179586,
           "hidden": true
         }
-      ]
+      ],
+      "legacyId": "foc-feedback",
+      "firmware": {
+        "sourceRoots": [
+          "algorithms/feedback"
+        ],
+        "options": {
+          "angleSource": [
+            "forced",
+            "encoder"
+          ]
+        }
+      }
     },
     {
       "id": "alg-modulation",
@@ -2982,7 +3052,19 @@
           "max": 1,
           "step": 0.001
         }
-      ]
+      ],
+      "legacyId": "foc-modulation",
+      "firmware": {
+        "sourceRoots": [
+          "algorithms/modulation"
+        ],
+        "options": {
+          "method": [
+            "svpwm",
+            "spwm"
+          ]
+        }
+      }
     },
     {
       "id": "alg-observer",
@@ -3521,7 +3603,17 @@
           "required": false,
           "defaultValue": "unselected"
         }
-      ]
+      ],
+      "legacyId": "foc-observer",
+      "firmware": {
+        "sourceRoots": [
+          "algorithms/observer"
+        ],
+        "functions": [
+          "motor_pll",
+          "output_pll"
+        ]
+      }
     },
     {
       "id": "alg-filter",
@@ -3655,7 +3747,12 @@
           "phase": "compile",
           "description": "$i18n:reference.catalog.modules.11.params.0.description"
         }
-      ]
+      ],
+      "legacyId": "foc-filter",
+      "firmware": {
+        "sourceRoots": [],
+        "functions": []
+      }
     },
     {
       "id": "alg-compensator",
@@ -3839,7 +3936,16 @@
           "defaultValue": null,
           "min": 0
         }
-      ]
+      ],
+      "legacyId": "foc-compensation",
+      "firmware": {
+        "sourceRoots": [
+          "algorithms/compensator"
+        ],
+        "functions": [
+          "angle_delay"
+        ]
+      }
     },
     {
       "id": "alg-lifecycle",
@@ -3979,7 +4085,13 @@
           "defaultValue": [],
           "description": "$i18n:reference.catalog.modules.13.params.0.description"
         }
-      ]
+      ],
+      "legacyId": "foc-lifecycle",
+      "firmware": {
+        "sourceRoots": [
+          "algorithms/lifecycle"
+        ]
+      }
     },
     {
       "id": "bsp-platform",
@@ -4234,7 +4346,13 @@
           "min": 0,
           "group": "memory"
         }
-      ]
+      ],
+      "legacyId": "hw-platform",
+      "firmware": {
+        "sourceRoots": [
+          "hardware/platform"
+        ]
+      }
     },
     {
       "id": "bsp-peripherals",
@@ -4489,7 +4607,8 @@
           "defaultValue": null,
           "min": 0,
           "group": "current-sampling",
-          "hidden": true
+          "hidden": true,
+          "validateHidden": true
         },
         {
           "key": "pwmHz",
@@ -4554,7 +4673,13 @@
           "min": 0,
           "group": "timing"
         }
-      ]
+      ],
+      "legacyId": "hw-board",
+      "firmware": {
+        "sourceRoots": [
+          "hardware/board"
+        ]
+      }
     },
     {
       "id": "bsp-drivers",
@@ -6464,7 +6589,13 @@
           "hidden": true,
           "defaultValue": []
         }
-      ]
+      ],
+      "legacyId": "hw-drivers",
+      "firmware": {
+        "sourceRoots": [
+          "hardware/drivers"
+        ]
+      }
     },
     {
       "id": "bsp-safety",
@@ -6702,7 +6833,13 @@
           "required": true,
           "defaultValue": true
         }
-      ]
+      ],
+      "legacyId": "hw-safety",
+      "firmware": {
+        "sourceRoots": [
+          "hardware/protection"
+        ]
+      }
     }
   ],
   "mcus": [
@@ -14230,6 +14367,459 @@
             "signalFloor": null
           }
         }
+      },
+      {
+        "id": "pll",
+        "title": "锁相环",
+        "repeatable": true,
+        "fields": [
+          {
+            "key": "bandwidthHz",
+            "label": "带宽",
+            "unit": "Hz",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "exclusiveMin": true,
+            "rateLimited": true
+          }
+        ],
+        "template": {
+          "id": "pll",
+          "type": "pll",
+          "name": "锁相环",
+          "compiled": true,
+          "enabled": true,
+          "routing": {
+            "source": "",
+            "angleOutput": "none",
+            "speedOutput": "none"
+          },
+          "parameters": {
+            "bandwidthHz": null
+          }
+        }
+      },
+      {
+        "id": "encoder_tracking_motor",
+        "title": "电机侧编码器跟踪",
+        "fields": [
+          {
+            "key": "extraction",
+            "label": "提取方式",
+            "unit": "",
+            "type": "select",
+            "defaultValue": "pll",
+            "choices": [
+              [
+                "pll",
+                "锁相环跟踪"
+              ],
+              [
+                "difference",
+                "角度差分 + 速度滤波"
+              ]
+            ],
+            "group": "角度与速度提取",
+            "description": "输入固定为电机侧编码器的单圈机械角度，按 2π 处理回绕；在该机械角度域内跟踪，无需反正切。输出角速度与输入同域；不隐式换算极对数。",
+            "options": [
+              {
+                "value": "pll",
+                "label": "锁相环跟踪"
+              },
+              {
+                "value": "difference",
+                "label": "角度差分 + 速度滤波"
+              }
+            ]
+          },
+          {
+            "key": "pllBandwidthHz",
+            "label": "锁相环带宽",
+            "unit": "Hz",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "exclusiveMin": true,
+            "rateLimited": true,
+            "group": "角度与速度提取",
+            "when": [
+              "extraction",
+              "pll"
+            ]
+          },
+          {
+            "key": "speedFilterHz",
+            "label": "速度滤波截止频率",
+            "unit": "Hz",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "exclusiveMin": true,
+            "rateLimited": true,
+            "group": "角度与速度提取",
+            "when": [
+              "extraction",
+              "difference"
+            ]
+          }
+        ],
+        "template": {
+          "id": "encoder_tracking_motor",
+          "type": "encoder_tracking_motor",
+          "name": "电机侧编码器跟踪",
+          "compiled": true,
+          "enabled": true,
+          "routing": {
+            "source": "sensor.motor_angle"
+          },
+          "parameters": {
+            "extraction": "pll",
+            "pllBandwidthHz": null,
+            "speedFilterHz": null
+          }
+        }
+      },
+      {
+        "id": "encoder_tracking_output",
+        "title": "出轴侧编码器跟踪",
+        "fields": [
+          {
+            "key": "extraction",
+            "label": "提取方式",
+            "unit": "",
+            "type": "select",
+            "defaultValue": "pll",
+            "choices": [
+              [
+                "pll",
+                "锁相环跟踪"
+              ],
+              [
+                "difference",
+                "角度差分 + 速度滤波"
+              ]
+            ],
+            "group": "角度与速度提取",
+            "description": "输入固定为出轴侧编码器的单圈机械角度，按 2π 处理回绕；在该机械角度域内跟踪，无需反正切。输出角速度与输入同域；不隐式换算减速比。",
+            "options": [
+              {
+                "value": "pll",
+                "label": "锁相环跟踪"
+              },
+              {
+                "value": "difference",
+                "label": "角度差分 + 速度滤波"
+              }
+            ]
+          },
+          {
+            "key": "pllBandwidthHz",
+            "label": "锁相环带宽",
+            "unit": "Hz",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "exclusiveMin": true,
+            "rateLimited": true,
+            "group": "角度与速度提取",
+            "when": [
+              "extraction",
+              "pll"
+            ]
+          },
+          {
+            "key": "speedFilterHz",
+            "label": "速度滤波截止频率",
+            "unit": "Hz",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "exclusiveMin": true,
+            "rateLimited": true,
+            "group": "角度与速度提取",
+            "when": [
+              "extraction",
+              "difference"
+            ]
+          }
+        ],
+        "template": {
+          "id": "encoder_tracking_output",
+          "type": "encoder_tracking_output",
+          "name": "出轴侧编码器跟踪",
+          "compiled": true,
+          "enabled": true,
+          "routing": {
+            "source": "sensor.output_angle"
+          },
+          "parameters": {
+            "extraction": "pll",
+            "pllBandwidthHz": null,
+            "speedFilterHz": null
+          }
+        }
+      },
+      {
+        "id": "load_torque",
+        "title": "扰动转矩观测",
+        "fields": [
+          {
+            "key": "inertia",
+            "label": "电机侧等效惯量",
+            "unit": "kg·m²",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "exclusiveMin": true,
+            "group": "机械模型"
+          },
+          {
+            "key": "bandwidthHz",
+            "label": "观测带宽",
+            "unit": "Hz",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "exclusiveMin": true,
+            "rateLimited": true,
+            "group": "机械模型",
+            "description": "基于机械模型估计总扰动，不直接对含噪速度做裸差分。未扣除摩擦与模型误差，不能等同出轴负载转矩。"
+          }
+        ],
+        "template": {
+          "id": "load_torque",
+          "type": "load_torque",
+          "name": "扰动转矩观测",
+          "compiled": true,
+          "enabled": true,
+          "routing": {
+            "source": "feedback.speed"
+          },
+          "parameters": {
+            "inertia": null,
+            "bandwidthHz": null
+          }
+        }
+      },
+      {
+        "id": "angle_fusion",
+        "title": "电角度选择与融合",
+        "fields": [
+          {
+            "key": "weight",
+            "label": "主来源权重",
+            "unit": "",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "max": 1,
+            "group": "融合",
+            "whenRoute": [
+              "method",
+              "weighted"
+            ]
+          },
+          {
+            "key": "transitionMs",
+            "label": "切换过渡时间",
+            "unit": "ms",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "group": "融合"
+          },
+          {
+            "key": "maxDisagreementRad",
+            "label": "来源角度差上限",
+            "unit": "rad",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "exclusiveMin": true,
+            "max": 3.141592653589793,
+            "group": "有效性",
+            "description": "按最短圆弧计算差值。来源不一致超过限值时撤销融合有效性，禁止把相差半圈的两个方向直接平均。"
+          }
+        ],
+        "template": {
+          "id": "angle_fusion",
+          "type": "angle_fusion",
+          "name": "电角度选择与融合",
+          "compiled": true,
+          "enabled": true,
+          "routing": {
+            "source": "feedback.angle",
+            "secondary": "smo.angle",
+            "method": "weighted"
+          },
+          "parameters": {
+            "weight": null,
+            "transitionMs": null,
+            "maxDisagreementRad": null
+          }
+        }
+      },
+      {
+        "id": "speed_fusion",
+        "title": "速度选择与融合",
+        "fields": [
+          {
+            "key": "weight",
+            "label": "主来源权重",
+            "unit": "",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "max": 1,
+            "group": "融合",
+            "whenRoute": [
+              "method",
+              "weighted"
+            ]
+          },
+          {
+            "key": "transitionMs",
+            "label": "切换过渡时间",
+            "unit": "ms",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "group": "融合"
+          }
+        ],
+        "template": {
+          "id": "speed_fusion",
+          "type": "speed_fusion",
+          "name": "速度选择与融合",
+          "compiled": true,
+          "enabled": true,
+          "routing": {
+            "source": "feedback.speed",
+            "secondary": "encoder_tracking_motor.speed",
+            "method": "weighted"
+          },
+          "parameters": {
+            "weight": null,
+            "transitionMs": null
+          }
+        }
+      },
+      {
+        "id": "motor_pll",
+        "moduleId": "alg-observer",
+        "title": "电机速度锁相环",
+        "source": "sensor.motor_angle",
+        "inputs": [
+          {
+            "key": "source",
+            "reference": "sensor.motor_angle",
+            "quantity": "motor-angle",
+            "unit": "rad"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "motor_pll.angle",
+            "port": "angle",
+            "label": "电机速度锁相环 · 角度",
+            "quantity": "motor-angle",
+            "unit": "rad",
+            "type": "f32",
+            "count": 1
+          },
+          {
+            "id": "motor_pll.speed",
+            "port": "speed",
+            "label": "电机速度锁相环 · 速度",
+            "quantity": "motor-speed",
+            "unit": "rad/s",
+            "type": "f32",
+            "count": 1
+          }
+        ],
+        "fixedFunction": true,
+        "fields": [
+          {
+            "key": "bandwidthHz",
+            "label": "带宽",
+            "unit": "Hz",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "exclusiveMin": true,
+            "rateLimited": true
+          }
+        ],
+        "template": {
+          "id": "motor_pll",
+          "type": "motor_pll",
+          "name": "电机速度锁相环",
+          "compiled": true,
+          "enabled": true,
+          "routing": {},
+          "parameters": {
+            "bandwidthHz": null
+          }
+        }
+      },
+      {
+        "id": "output_pll",
+        "moduleId": "alg-observer",
+        "title": "出轴速度锁相环",
+        "source": "sensor.output_angle",
+        "inputs": [
+          {
+            "key": "source",
+            "reference": "sensor.output_angle",
+            "quantity": "output-angle",
+            "unit": "rad"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "output_pll.angle",
+            "port": "angle",
+            "label": "出轴速度锁相环 · 角度",
+            "quantity": "output-angle",
+            "unit": "rad",
+            "type": "f32",
+            "count": 1
+          },
+          {
+            "id": "output_pll.speed",
+            "port": "speed",
+            "label": "出轴速度锁相环 · 速度",
+            "quantity": "output-speed",
+            "unit": "rad/s",
+            "type": "f32",
+            "count": 1
+          }
+        ],
+        "fixedFunction": true,
+        "fields": [
+          {
+            "key": "bandwidthHz",
+            "label": "带宽",
+            "unit": "Hz",
+            "type": "number",
+            "defaultValue": null,
+            "min": 0,
+            "exclusiveMin": true,
+            "rateLimited": true
+          }
+        ],
+        "template": {
+          "id": "output_pll",
+          "type": "output_pll",
+          "name": "出轴速度锁相环",
+          "compiled": true,
+          "enabled": true,
+          "routing": {},
+          "parameters": {
+            "bandwidthHz": null
+          }
+        }
       }
     ],
     "alg-filter": [
@@ -14850,7 +15440,7 @@
         "motorEncoderHallMode": "unselected",
         "motorEncoderModel": "MC_ENCODER_GW_OUTER",
         "motorEncoderInterface": "uart",
-        "motorEncoderResource": "USART2",
+        "motorEncoderResource": "gw-uart",
         "motorEncoderCommands": [
           {
             "id": "motor-data",
@@ -14894,7 +15484,7 @@
         "outputEncoderHallMode": "unselected",
         "outputEncoderModel": "MC_ENCODER_GW_INNER",
         "outputEncoderInterface": "uart",
-        "outputEncoderResource": "USART2",
+        "outputEncoderResource": "gw-uart",
         "outputEncoderCommands": [
           {
             "id": "output-data",
@@ -15418,22 +16008,6 @@
       "controller": "PID",
       "fields": [
         {
-          "key": "speedFeedback",
-          "label": "速度提取",
-          "type": "select",
-          "defaultValue": "pll",
-          "options": [
-            {
-              "value": "pll",
-              "label": "锁相环"
-            },
-            {
-              "value": "atan2",
-              "label": "反正切"
-            }
-          ]
-        },
-        {
           "key": "speedKp",
           "label": "Kp",
           "type": "number",
@@ -15724,6 +16298,361 @@
         }
       ],
       "template": null
+    },
+    {
+      "id": "adc",
+      "title": "电流采样异常",
+      "source": "bsp-peripherals",
+      "icon": "shield",
+      "fields": [],
+      "template": {
+        "id": "fault-adc",
+        "code": 16385,
+        "name": "ADC",
+        "source": "bsp-peripherals",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "adc"
+        }
+      }
+    },
+    {
+      "id": "encoder_timeout",
+      "title": "编码器通信超时",
+      "source": "bsp-drivers",
+      "icon": "shield",
+      "fields": [],
+      "template": {
+        "id": "fault-encoder_timeout",
+        "code": 16385,
+        "name": "ENCODER_TIMEOUT",
+        "source": "bsp-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "encoder_timeout"
+        }
+      }
+    },
+    {
+      "id": "encoder_checksum",
+      "title": "编码器数据校验失败",
+      "source": "bsp-drivers",
+      "icon": "shield",
+      "fields": [],
+      "template": {
+        "id": "fault-encoder_checksum",
+        "code": 16385,
+        "name": "ENCODER_CHECKSUM",
+        "source": "bsp-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "encoder_checksum"
+        }
+      }
+    },
+    {
+      "id": "command",
+      "title": "控制指令超时或无效",
+      "source": "app-communication",
+      "icon": "shield",
+      "fields": [
+        {
+          "key": "timeoutMs",
+          "label": "超时时间",
+          "type": "number",
+          "unit": "ms",
+          "integer": true,
+          "min": 20,
+          "max": 1000,
+          "defaultValue": 100
+        }
+      ],
+      "template": {
+        "id": "fault-command",
+        "code": 16385,
+        "name": "COMMAND",
+        "source": "app-communication",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "command",
+          "timeoutMs": 100
+        }
+      }
+    },
+    {
+      "id": "numeric",
+      "title": "控制数值异常",
+      "source": "app-scheduler",
+      "icon": "shield",
+      "fields": [],
+      "template": {
+        "id": "fault-numeric",
+        "code": 16385,
+        "name": "NUMERIC",
+        "source": "app-scheduler",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "numeric"
+        }
+      }
+    },
+    {
+      "id": "timing",
+      "title": "控制周期异常",
+      "source": "app-scheduler",
+      "icon": "shield",
+      "fields": [],
+      "template": {
+        "id": "fault-timing",
+        "code": 16385,
+        "name": "TIMING",
+        "source": "app-scheduler",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "timing"
+        }
+      }
+    },
+    {
+      "id": "calibration_travel",
+      "title": "校准转动行程异常",
+      "source": "app-calibration",
+      "icon": "shield",
+      "fields": [],
+      "template": {
+        "id": "fault-calibration_travel",
+        "code": 16385,
+        "name": "CALIBRATION_TRAVEL",
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "calibration_travel"
+        }
+      }
+    },
+    {
+      "id": "calibration_direction",
+      "title": "校准编码器方向不一致",
+      "source": "app-calibration",
+      "icon": "shield",
+      "fields": [],
+      "template": {
+        "id": "fault-calibration_direction",
+        "code": 16385,
+        "name": "CALIBRATION_DIRECTION",
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "calibration_direction"
+        }
+      }
+    },
+    {
+      "id": "calibration_angle",
+      "title": "校准电角度偏差超限",
+      "source": "app-calibration",
+      "icon": "shield",
+      "fields": [],
+      "template": {
+        "id": "fault-calibration_angle",
+        "code": 16385,
+        "name": "CALIBRATION_ANGLE",
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "calibration_angle"
+        }
+      }
+    },
+    {
+      "id": "calibration_output",
+      "title": "校准出轴运动不匹配",
+      "source": "app-calibration",
+      "icon": "shield",
+      "fields": [],
+      "template": {
+        "id": "fault-calibration_output",
+        "code": 16385,
+        "name": "CALIBRATION_OUTPUT",
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "calibration_output"
+        }
+      }
+    },
+    {
+      "id": "calibration_coherence",
+      "title": "校准测量结果过于分散",
+      "source": "app-calibration",
+      "icon": "shield",
+      "fields": [],
+      "template": {
+        "id": "fault-calibration_coherence",
+        "code": 16385,
+        "name": "CALIBRATION_COHERENCE",
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "calibration_coherence"
+        }
+      }
+    },
+    {
+      "id": "hardware",
+      "title": "未接入的硬件保护（旧条目）",
+      "source": "bsp-safety",
+      "icon": "shield",
+      "fields": [],
+      "template": null
+    },
+    {
+      "id": "motor_overtemperature",
+      "title": "电机过温",
+      "source": "bsp-peripherals",
+      "icon": "shield",
+      "fields": [
+        {
+          "key": "warningC",
+          "label": "警告阈值",
+          "type": "number",
+          "unit": "°C",
+          "min": -50,
+          "max": 300,
+          "defaultValue": null
+        },
+        {
+          "key": "tripC",
+          "label": "过温阈值",
+          "type": "number",
+          "unit": "°C",
+          "min": -50,
+          "max": 300,
+          "defaultValue": null
+        },
+        {
+          "key": "recoveryC",
+          "label": "恢复温度",
+          "type": "number",
+          "unit": "°C",
+          "min": -50,
+          "max": 300,
+          "defaultValue": null
+        }
+      ],
+      "template": {
+        "id": "fault-motor_overtemperature",
+        "code": 16385,
+        "name": "MOTOR_OVERTEMPERATURE",
+        "source": "bsp-peripherals",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "motor_overtemperature",
+          "warningC": null,
+          "tripC": null,
+          "recoveryC": null
+        }
+      }
+    },
+    {
+      "id": "inverter_overtemperature",
+      "title": "逆变器过温",
+      "source": "bsp-peripherals",
+      "icon": "shield",
+      "fields": [
+        {
+          "key": "warningC",
+          "label": "警告阈值",
+          "type": "number",
+          "unit": "°C",
+          "min": -50,
+          "max": 300,
+          "defaultValue": null
+        },
+        {
+          "key": "tripC",
+          "label": "过温阈值",
+          "type": "number",
+          "unit": "°C",
+          "min": -50,
+          "max": 300,
+          "defaultValue": null
+        },
+        {
+          "key": "recoveryC",
+          "label": "恢复温度",
+          "type": "number",
+          "unit": "°C",
+          "min": -50,
+          "max": 300,
+          "defaultValue": null
+        }
+      ],
+      "template": {
+        "id": "fault-inverter_overtemperature",
+        "code": 16385,
+        "name": "INVERTER_OVERTEMPERATURE",
+        "source": "bsp-peripherals",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "inverter_overtemperature",
+          "warningC": null,
+          "tripC": null,
+          "recoveryC": null
+        }
+      }
     }
   ],
   "commsFamilies": [

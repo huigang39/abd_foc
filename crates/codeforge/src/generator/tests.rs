@@ -4,7 +4,7 @@ fn fixture() -> Value {
 }
 fn reference_project() -> Value {
     let mut project = neo::expected().clone();
-    project["instances"]["foc-feedback"]["parameters"]["velocityEstimation"] = "difference".into();
+    project["instances"]["alg-feedback"]["parameters"]["velocityEstimation"] = "difference".into();
     project
 }
 fn equivalent(actual: &Value, expected: &Value, path: &str) {
@@ -113,24 +113,24 @@ fn neo_speed_limit_is_derived_from_the_output_shaft_peak() {
     let mut project = reference_project();
     let peak = crate::model::max_output_speed_rad_s(&project).unwrap();
     assert!(
-        project["instances"]["app-motion"]["parameters"]
+        project["instances"]["app-control"]["parameters"]
             .get("profileVelocityRadS")
             .is_none()
     );
     assert_eq!(
-        modules::values(&project, "app-motion").unwrap()["speed_limit"],
+        modules::values(&project, "app-control").unwrap()["speed_limit"],
         peak
     );
-    project["instances"]["app-motion"]["parameters"]["profileVelocityRadS"] = json!(0.1);
+    project["instances"]["app-control"]["parameters"]["profileVelocityRadS"] = json!(0.1);
     assert_eq!(
-        modules::values(&project, "app-motion").unwrap()["speed_limit"],
+        modules::values(&project, "app-control").unwrap()["speed_limit"],
         peak
     );
 }
 #[test]
 fn neo_board_diagnostics_ignore_labels_and_order_but_identify_a_changed_pin() {
     let mut project = neo::expected().clone();
-    let resources = project["instances"]["hw-board"]["parameters"]["resources"]
+    let resources = project["instances"]["bsp-peripherals"]["parameters"]["resources"]
         .as_array_mut()
         .unwrap();
     resources.reverse();
@@ -139,14 +139,14 @@ fn neo_board_diagnostics_ignore_labels_and_order_but_identify_a_changed_pin() {
         .find(|r| r["id"] == "GATE_DISABLE")
         .unwrap();
     gate["name"] = "预驱禁止".into();
-    project["instances"]["app-motion"]["parameters"]["speedKp"] = 6.25.into();
-    project["instances"]["foc-modulation"]["parameters"]["dutyMax"] = 0.9.into();
+    project["instances"]["app-control"]["parameters"]["speedKp"] = 6.25.into();
+    project["instances"]["alg-modulation"]["parameters"]["dutyMax"] = 0.9.into();
     assert!(neo::inspect(&project).is_empty());
     assert_eq!(
-        modules::values(&project, "foc-modulation").unwrap()["duty_max"],
+        modules::values(&project, "alg-modulation").unwrap()["duty_max"],
         0.9
     );
-    let gate = project["instances"]["hw-board"]["parameters"]["resources"]
+    let gate = project["instances"]["bsp-peripherals"]["parameters"]["resources"]
         .as_array_mut()
         .unwrap()
         .iter_mut()
@@ -160,7 +160,7 @@ fn neo_board_diagnostics_ignore_labels_and_order_but_identify_a_changed_pin() {
         json!(["resources", "GATE_DISABLE", "pins", "IO"])
     );
     assert!(text(&issues[0]["message"]).contains("PE1"));
-    project["instances"]["hw-platform"]["parameters"]["coreConfigs"]["cm7"]["dataCache"] =
+    project["instances"]["bsp-platform"]["parameters"]["coreConfigs"]["cm7"]["dataCache"] =
         "enabled".into();
     assert!(
         neo::inspect(&project)
@@ -175,9 +175,10 @@ fn neo_display_edits_and_omitted_assignments_do_not_change_target_compatibility(
     project["design"]["schedule"]["tasks"][0]["name"] = "电流任务".into();
     project["memory"]["layout"]["banks"][0]["name"] = "应用代码".into();
     project["memory"]["layout"]["banks"][0]["sectors"][0]["name"] = "硬件驱动".into();
-    project["execution"]["assignments"]["foc-filter"] = "cm4".into();
-    project["instances"]["app-comms"]["parameters"]["buses"][0]["name"] = "台架 EtherCAT".into();
-    project["instances"]["app-runtime"]["parameters"]["hardwareProfile"] = "custom".into();
+    project["execution"]["assignments"]["alg-filter"] = "cm4".into();
+    project["instances"]["app-communication"]["parameters"]["buses"][0]["name"] =
+        "台架 EtherCAT".into();
+    project["instances"]["app-scheduler"]["parameters"]["hardwareProfile"] = "custom".into();
     project["instances"]["app-state"]["parameters"]["cia402Modes"]
         .as_array_mut()
         .unwrap()
@@ -190,23 +191,23 @@ fn neo_display_edits_and_omitted_assignments_do_not_change_target_compatibility(
         .as_array_mut()
         .unwrap()
         .reverse();
-    project["instances"]["app-motion"]["parameters"]["speedKp"] = 6.25.into();
+    project["instances"]["app-control"]["parameters"]["speedKp"] = 6.25.into();
     assert!(
         neo::inspect(&project).is_empty(),
         "{:?}",
         neo::inspect(&project)
     );
     assert_eq!(
-        modules::values(&project, "app-motion").unwrap()["speed_kp"],
+        modules::values(&project, "app-control").unwrap()["speed_kp"],
         6.25
     );
-    project["execution"]["assignments"]["app-comms"] = "cm7".into();
+    project["execution"]["assignments"]["app-communication"] = "cm7".into();
     assert!(
         neo::inspect(&project)
             .iter()
-            .any(|issue| issue["path"] == "execution.assignments.app-comms")
+            .any(|issue| issue["path"] == "execution.assignments.app-communication")
     );
-    project["execution"]["assignments"]["app-comms"] = "cm4".into();
+    project["execution"]["assignments"]["app-communication"] = "cm4".into();
     project["design"]["schedule"]["tasks"][0]["priority"] = 1.into();
     assert!(
         neo::inspect(&project)
@@ -225,60 +226,56 @@ fn neo_display_edits_and_omitted_assignments_do_not_change_target_compatibility(
 #[test]
 fn neo_consumed_runtime_settings_are_editable_and_unsupported_settings_remain_precise() {
     let mut project = neo::expected().clone();
-    project["instances"]["foc-feedback"]["parameters"]["velocityEstimation"] = "none".into();
-    project["instances"]["app-runtime"]["parameters"]["profilingEnabled"] = false.into();
-    project["instances"]["app-runtime"]["parameters"]["eventLogEnabled"] = false.into();
-    project["instances"]["app-runtime"]["parameters"]["controlIrqBudgetUs"] = 35.into();
-    project["instances"]["app-runtime"]["parameters"]["controlIrqIntervalLimitUs"] = 70.into();
-    project["instances"]["hw-board"]["parameters"]["adcOffsetDurationMs"] = 10.into();
-    project["instances"]["app-comms"]["parameters"]["timeoutMs"] = 50.into();
-    project["instances"]["app-comms"]["parameters"]["buses"][0]["timeoutMs"] = 50.into();
+    project["instances"]["alg-feedback"]["parameters"]["velocityEstimation"] = "none".into();
+    project["instances"]["app-scheduler"]["parameters"]["profilingEnabled"] = false.into();
+    project["instances"]["app-scheduler"]["parameters"]["eventLogEnabled"] = false.into();
+    project["instances"]["app-scheduler"]["parameters"]["controlIrqBudgetUs"] = 35.into();
+    project["instances"]["app-scheduler"]["parameters"]["controlIrqIntervalLimitUs"] = 70.into();
+    project["instances"]["bsp-peripherals"]["parameters"]["adcOffsetDurationMs"] = 10.into();
+    project["instances"]["app-communication"]["parameters"]["timeoutMs"] = 50.into();
+    project["instances"]["app-communication"]["parameters"]["buses"][0]["timeoutMs"] = 50.into();
     assert!(
         neo::inspect(&project).is_empty(),
         "{:?}",
         neo::inspect(&project)
     );
     assert_eq!(
-        modules::values(&project, "app-comms").unwrap()["timeout_us"],
+        modules::values(&project, "app-communication").unwrap()["timeout_us"],
         50000.0
     );
-    project["instances"]["foc-feedback"]["parameters"]["angleSource"] = "forced".into();
+    project["instances"]["alg-feedback"]["parameters"]["angleSource"] = "forced".into();
     let issue = neo::inspect(&project)
         .into_iter()
-        .find(|issue| issue["path"] == "foc-feedback.angleSource")
+        .find(|issue| issue["path"] == "alg-feedback.angleSource")
         .unwrap();
-    assert_eq!(issue["moduleId"], "foc-feedback");
+    assert_eq!(issue["moduleId"], "alg-feedback");
     assert_eq!(issue["paramKey"], "angleSource");
     assert!(text(&issue["message"]).contains("forced"));
     assert!(text(&issue["message"]).contains("encoder"));
-    project["instances"]["app-comms"]["parameters"]["timeoutMs"] = 1001.into();
+    project["instances"]["app-communication"]["parameters"]["timeoutMs"] = 1001.into();
     assert!(
         neo::inspect(&project)
             .iter()
-            .any(|issue| issue["path"] == "app-comms.timeoutMs")
+            .any(|issue| issue["path"] == "app-communication.timeoutMs")
     );
 }
 
 #[test]
 fn neo_runtime_policy_invalid_values_fail_inspection_at_their_parameter() {
     for (id, key, value) in [
-        ("hw-board", "adcOffsetDurationMs", json!(0)),
-        ("hw-board", "adcOffsetDurationMs", json!(4000)),
-        ("hw-board", "adcOffsetDurationMs", Value::Null),
-        ("app-safety", "adcOffsetTolerancePercent", json!(50)),
-        ("app-runtime", "profilingEnabled", Value::Null),
-        ("app-runtime", "controlIrqBudgetUs", Value::Null),
-        ("app-runtime", "controlIrqBudgetUs", json!(0)),
-        ("app-runtime", "controlIrqBudgetUs", json!(51)),
-        ("app-runtime", "controlIrqBudgetUs", json!(39.5)),
-        ("app-runtime", "controlIrqIntervalLimitUs", json!(49)),
-        ("app-runtime", "controlIrqIntervalLimitUs", json!(101)),
-        ("app-runtime", "controlIrqIntervalLimitUs", json!(75.5)),
-        (
-            "app-safety",
-            "phaseCurrentProtectionEnabled",
-            json!("false"),
-        ),
+        ("bsp-peripherals", "adcOffsetDurationMs", json!(0)),
+        ("bsp-peripherals", "adcOffsetDurationMs", json!(4000)),
+        ("bsp-peripherals", "adcOffsetDurationMs", Value::Null),
+        ("app-fault", "adcOffsetTolerancePercent", json!(50)),
+        ("app-scheduler", "profilingEnabled", Value::Null),
+        ("app-scheduler", "controlIrqBudgetUs", Value::Null),
+        ("app-scheduler", "controlIrqBudgetUs", json!(0)),
+        ("app-scheduler", "controlIrqBudgetUs", json!(51)),
+        ("app-scheduler", "controlIrqBudgetUs", json!(39.5)),
+        ("app-scheduler", "controlIrqIntervalLimitUs", json!(49)),
+        ("app-scheduler", "controlIrqIntervalLimitUs", json!(101)),
+        ("app-scheduler", "controlIrqIntervalLimitUs", json!(75.5)),
+        ("app-fault", "phaseCurrentProtectionEnabled", json!("false")),
     ] {
         let mut project = neo::expected().clone();
         project["instances"][id]["parameters"][key] = value;
@@ -306,20 +303,20 @@ fn neo_current_limit_uses_component_and_adc_bounds_without_duplicate_settings() 
         6.0
     );
     assert_eq!(
-        modules::values(&project, "foc-current").unwrap()["max_current"],
+        modules::values(&project, "alg-current").unwrap()["max_current"],
         6.0
     );
-    project["instances"]["app-motion"]["parameters"]["currentLimitA"] = 999.into();
-    project["instances"]["foc-lifecycle"]["parameters"]["maxCurrentA"] = 999.into();
+    project["instances"]["app-control"]["parameters"]["currentLimitA"] = 999.into();
+    project["instances"]["alg-lifecycle"]["parameters"]["maxCurrentA"] = 999.into();
     assert_eq!(
         neo_runtime::configuration(&project).unwrap()["currentLimitA"],
         6.0
     );
     assert_eq!(
-        modules::values(&project, "foc-current").unwrap()["max_current"],
+        modules::values(&project, "alg-current").unwrap()["max_current"],
         6.0
     );
-    project["instances"]["app-safety"]["parameters"]["adcOffsetTolerancePercent"] = 49.into();
+    project["instances"]["app-fault"]["parameters"]["adcOffsetTolerancePercent"] = 49.into();
     let bounded = neo_runtime::configuration(&project).unwrap();
     assert!(bounded["currentLimitA"].as_f64().unwrap() < 6.0);
     let driver = project["catalog"]["drivers"]
@@ -347,15 +344,15 @@ fn neo_current_limit_uses_component_and_adc_bounds_without_duplicate_settings() 
 fn invalid_frames_control_gains_adc_and_scheduling_cannot_silently_generate() {
     let project = neo::expected();
     let mut p = project.clone();
-    p["instances"]["hw-drivers"]["parameters"]["motorEncoderCommands"][0]["frameBytes"] = 1.into();
+    p["instances"]["bsp-drivers"]["parameters"]["motorEncoderCommands"][0]["frameBytes"] = 1.into();
     assert!(drivers::descriptors(&p).is_err());
     let mut p = project.clone();
-    p["instances"]["hw-drivers"]["parameters"]["motorEncoderCommands"][0]["requestHex"] =
+    p["instances"]["bsp-drivers"]["parameters"]["motorEncoderCommands"][0]["requestHex"] =
         "C0 0".into();
     assert!(drivers::descriptors(&p).is_err());
     let mut p = project.clone();
-    p["instances"]["app-motion"]["parameters"]["speedKp"] = (-1).into();
-    assert!(modules::config(&p, "app-motion").is_err());
+    p["instances"]["app-control"]["parameters"]["speedKp"] = (-1).into();
+    assert!(modules::config(&p, "app-control").is_err());
     let mut p = project.clone();
     p["instances"]["app-calibration"]["parameters"]["electricalZeroCurrentA"] = 100.into();
     assert!(modules::config(&p, "app-calibration").is_err());
@@ -366,11 +363,11 @@ fn invalid_frames_control_gains_adc_and_scheduling_cannot_silently_generate() {
         .push(json!("current.step"));
     assert!(!schedule::validate(&p).is_empty());
     let mut p = project.clone();
-    p["instances"]["app-runtime"]["parameters"]["schedulingAlgorithm"] = "fixed_priority".into();
+    p["instances"]["app-scheduler"]["parameters"]["schedulingAlgorithm"] = "fixed_priority".into();
     p["design"]["schedule"]["tasks"][1]["priority"] = 0.into();
     assert!(!schedule::validate(&p).is_empty());
     let mut p = project.clone();
-    for resource in p["instances"]["hw-board"]["parameters"]["resources"]
+    for resource in p["instances"]["bsp-peripherals"]["parameters"]["resources"]
         .as_array_mut()
         .unwrap()
     {
@@ -381,7 +378,7 @@ fn invalid_frames_control_gains_adc_and_scheduling_cannot_silently_generate() {
     }
     assert!(neo::adc_configuration(&p).is_err());
     let mut p = project.clone();
-    p["instances"]["hw-board"]["parameters"]["adcOffsetDurationMs"] = 4000.into();
+    p["instances"]["bsp-peripherals"]["parameters"]["adcOffsetDurationMs"] = 4000.into();
     assert!(!neo::inspect(&p).is_empty());
     assert_eq!(schedule::period_microseconds(1e6 / 49.0), 49.0);
     assert_ne!(schedule::period_microseconds(3000.0).fract(), 0.0);

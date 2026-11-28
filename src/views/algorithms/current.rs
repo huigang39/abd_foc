@@ -9,7 +9,11 @@ pub(super) fn view(ui: &mut egui::Ui, config: &mut Configuration) {
     module_fields(ui, config, "bsp-peripherals", &["currentLoopDivider"]);
     fixed_fields(ui, config, "angle_delay");
 
-    let mut angle_source = c::field("alg-feedback", "angleSource").clone();
+    let mut angle_source = c::firmware_field(
+        &config.0,
+        "alg-feedback",
+        c::field("alg-feedback", "angleSource"),
+    );
     let children = config.parameters("alg-observer")["children"].clone();
     let compiled = |kind: &str| {
         items(&children)

@@ -179,7 +179,7 @@ pub(crate) fn compile(
         || spec["compiler"] != project["build"]["compiler"]
         || spec["version"] != project["build"]["version"]
         || spec["lto"] != project["build"]["lto"]
-        || spec["coreConfigs"] != project["instances"]["hw-platform"]["parameters"]["coreConfigs"]
+        || spec["coreConfigs"] != project["instances"]["bsp-platform"]["parameters"]["coreConfigs"]
     {
         return Err("模块构建清单与已保存配置不一致。".into());
     }
@@ -435,7 +435,7 @@ mod tests {
             .expect("installed toolchain");
         let mut project = crate::generator::neo::expected().clone();
 
-        project["instances"]["foc-feedback"]["parameters"]["velocityEstimation"] =
+        project["instances"]["alg-feedback"]["parameters"]["velocityEstimation"] =
             "difference".into();
         for key in ["compiler", "version", "toolchainId"] {
             project["build"][key] = selected[if key == "toolchainId" { "id" } else { key }].clone();

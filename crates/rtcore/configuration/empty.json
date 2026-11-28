@@ -16,8 +16,6 @@
       "parameters": {
         "profilingEnabled": false,
         "eventLogEnabled": false,
-        "controlIrqBudgetUs": 40,
-        "controlIrqIntervalLimitUs": 75,
         "scheduler": "cooperative",
         "schedulingAlgorithm": "fixed_priority",
         "hardwareProfile": "custom"
@@ -70,7 +68,6 @@
       "parameters": {
         "bus": "unselected",
         "protocol": "raw",
-        "timeoutMs": null,
         "buses": [],
         "protocolBusId": ""
       }
@@ -107,7 +104,9 @@
         "busVoltageProtectionEnabled": false,
         "phaseCurrentProtectionEnabled": false,
         "adcOffsetTolerancePercent": 2.5,
-        "faultAction": "disable"
+        "faultAction": "disable",
+        "controlIrqBudgetPercent": 80,
+        "controlIrqIntervalLimitPercent": 150
       }
     },
     "alg-current": {
@@ -4370,7 +4369,7 @@
           "id": "diagnostics",
           "name": "$i18n:reference.empty.design.schedule.tasks.4.name",
           "trigger": "diagnostics",
-          "frequencyHz": null,
+          "frequencyHz": 1000,
           "priority": 1,
           "budgetUs": null,
           "entries": [
@@ -4378,15 +4377,13 @@
           ]
         },
         {
-          "id": "maintenance",
-          "name": "$i18n:reference.empty.design.schedule.tasks.5.name",
+          "id": "temperature",
+          "name": "温度采样",
           "trigger": "periodic",
-          "frequencyHz": 100,
-          "priority": 5,
+          "frequencyHz": 50,
+          "priority": 6,
           "budgetUs": null,
-          "entries": [
-            "records.step"
-          ]
+          "entries": []
         }
       ]
     }

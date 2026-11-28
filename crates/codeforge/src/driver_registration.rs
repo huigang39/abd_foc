@@ -46,7 +46,7 @@ pub fn validate(
         "原模块注册来源无效。",
     )?;
     let id = text(&manifest["id"]);
-    let drivers = project["instances"]["hw-drivers"]["parameters"]["customDrivers"]
+    let drivers = project["instances"]["bsp-drivers"]["parameters"]["customDrivers"]
         .as_array()
         .ok_or("工程没有自定义驱动数组。")?;
     let configured = drivers
@@ -210,7 +210,7 @@ pub fn validate(
         }
     }
     let mut isolated = project.clone();
-    isolated["instances"]["hw-drivers"]["parameters"]["customDrivers"] = json!([configured]);
+    isolated["instances"]["bsp-drivers"]["parameters"]["customDrivers"] = json!([configured]);
     let mut parameters = package["parameters"].clone();
     parameters["bitrate"] = configured["bitrate"].clone();
     let package_json = serde_json::to_string(package).map_err(|error| error.to_string())?;

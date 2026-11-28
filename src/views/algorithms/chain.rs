@@ -79,7 +79,15 @@ pub(in crate::views) fn editor(ui: &mut egui::Ui, config: &mut Configuration, mo
                 children
                     .iter()
                     .any(|c| c["compiled"] == true && c["type"] == m["id"])
-            }) && ui.button(label(&group["title"])).clicked()
+            }) && ui
+                .add_enabled(
+                    items(&group["members"])
+                        .iter()
+                        .all(|m| c::function_available(&config.0, module, string(&m["id"]))),
+                    egui::Button::new(label(&group["title"])),
+                )
+                .on_disabled_hover_text("当前固件尚未接入此滤波器")
+                .clicked()
             {
                 for member in items(&group["members"]) {
                     let kind = string(&member["id"]);
@@ -88,19 +96,29 @@ pub(in crate::views) fn editor(ui: &mut egui::Ui, config: &mut Configuration, mo
                 ui.close();
             }
         }
-        let available = if module == "alg-observer" {
-            &["smo", "flux"][..]
+        let available: Vec<_> = if config.0["build"]["firmwareTarget"] == "foc-v1" {
+            items(&c::module(module)["firmware"]["functions"])
+                .iter()
+                .map(string)
+                .filter(|kind| !matches!(*kind, "angle_delay" | "current_calibration"))
+                .collect()
+        } else if module == "alg-observer" {
+            vec!["motor_pll", "output_pll", "smo", "flux"]
         } else if module == "alg-compensator" {
-            &["friction"][..]
+            vec!["friction"]
         } else {
-            &[]
+            vec![]
         };
         for kind in available {
             if !children
                 .iter()
-                .any(|c| c["type"] == *kind && c["compiled"] == true)
+                .any(|c| c["type"] == kind && c["compiled"] == true)
                 && ui
-                    .button(label(&c::child_definition(module, kind)["title"]))
+                    .add_enabled(
+                        c::function_available(&config.0, module, kind),
+                        egui::Button::new(label(&c::child_definition(module, kind)["title"])),
+                    )
+                    .on_disabled_hover_text("当前固件尚未接入此算法")
                     .clicked()
             {
                 add_child(&mut children, module, kind);
@@ -150,7 +168,13 @@ pub(in crate::views) fn editor(ui: &mut egui::Ui, config: &mut Configuration, mo
                 } else {
                     ui.horizontal(|ui| {
                         ui.label(label(&member["title"]));
-                        if ui.button(rtcore::tr!("configuration.add")).clicked() {
+                        if ui
+                            .add_enabled(
+                                c::function_available(&config.0, module, kind),
+                                egui::Button::new(rtcore::tr!("configuration.add")),
+                            )
+                            .clicked()
+                        {
                             add_child(&mut children, module, kind);
                         }
                     });

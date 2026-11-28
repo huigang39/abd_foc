@@ -164,8 +164,8 @@ fn command(c: &Value) -> Result<Value, String> {
     )
 }
 pub fn descriptors(project: &Value) -> Result<Vec<Value>, String> {
-    let p = &project["instances"]["hw-drivers"]["parameters"];
-    let resources = array(at(project, "hw-board", "resources"));
+    let p = &project["instances"]["bsp-drivers"]["parameters"];
+    let resources = array(at(project, "bsp-peripherals", "resources"));
     let target = text(&project["build"]["firmwareTarget"]);
     let shared = shared(p, resources);
     if shared && !wire_equal(p) {
@@ -290,7 +290,7 @@ pub fn render_from_sources(
     mut source: String,
 ) -> Result<(String, String), String> {
     let descriptors = descriptors(project)?;
-    let structures = contracts::structures(project, "hw-drivers")?
+    let structures = contracts::structures(project, "bsp-drivers")?
         .into_iter()
         .map(contracts::render)
         .collect::<Result<Vec<_>, _>>()?

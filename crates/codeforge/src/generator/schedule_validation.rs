@@ -13,7 +13,13 @@ fn report(
 fn builtin(task: &Value) -> bool {
     matches!(
         text(&task["id"]),
-        "current" | "control" | "communication" | "calibration" | "diagnostics" | "maintenance"
+        "current"
+            | "control"
+            | "communication"
+            | "calibration"
+            | "diagnostics"
+            | "maintenance"
+            | rtcore::schedule::TEMPERATURE_TASK
     ) || task["trigger"] != "periodic"
         || array(&task["entries"]).iter().any(|id| {
             matches!(
@@ -47,12 +53,46 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "error",
                 "任务表格式不合法",
                 error,
-                "app-runtime",
+                "app-scheduler",
             );
             return issues;
         }
     };
     let scheduled = scheduled_tasks(project).unwrap_or_default();
+    if super::super::foc::is_target(project) {
+        if let Err(error) = rtcore::schedule::background_periods_us(project) {
+            report(
+                &mut issues,
+                "background",
+                "error",
+                "任务频率无效",
+                error,
+                "app-scheduler",
+            );
+        }
+        if let Err(error) = rtcore::schedule::temperature_frequency_hz(project) {
+            report(
+                &mut issues,
+                "temperature",
+                "error",
+                "温度采样任务配置无效",
+                error,
+                "app-scheduler",
+            );
+        }
+    } else if tasks
+        .iter()
+        .any(|task| task["id"] == rtcore::schedule::TEMPERATURE_TASK)
+    {
+        report(
+            &mut issues,
+            "temperature",
+            "error",
+            "温度采样任务尚未接入此固件",
+            "请选择支持温度采样的固件。",
+            "app-scheduler",
+        );
+    }
     let mut ids = HashSet::new();
     let mut locations = HashMap::<String, (usize, usize)>::new();
     let mut priorities = HashSet::new();
@@ -65,7 +105,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 level,
                 title,
                 message,
-                "app-runtime",
+                "app-scheduler",
             )
         };
         if id.trim().is_empty() || !ids.insert(id) {
@@ -122,6 +162,8 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                     "设置有效频率后计算任务周期。",
                 );
             } else if task["trigger"] != "current"
+                && !(super::super::foc::is_target(project)
+                    && rtcore::schedule::BACKGROUND_TASKS.contains(&id))
                 && (period.fract() != 0.0 || !(1.0..2_147_483_648.0).contains(&period))
             {
                 add(
@@ -170,7 +212,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                     "error",
                     "任务含无效调用入口",
                     "硬件事件和调度器入口不能重复派发。",
-                    "app-runtime",
+                    "app-scheduler",
                 );
                 continue;
             };
@@ -181,12 +223,12 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                     "error",
                     "调用入口被重复安排",
                     "调用入口只能安排在一个任务中。",
-                    "app-runtime",
+                    "app-scheduler",
                 );
             }
             let module = text(&e["moduleId"]);
             if enabled(project, module)
-                && (module.starts_with("foc-") || module == "hw-board")
+                && (module.starts_with("foc-") || module == "bsp-peripherals")
                 && task["trigger"] != "current"
             {
                 report(
@@ -198,14 +240,14 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                     module,
                 );
             }
-            if module == "app-motion" && task["trigger"] != "control" {
+            if module == "app-control" && task["trigger"] != "control" {
                 report(
                     &mut issues,
                     "motion-domain",
                     "error",
                     "控制环入口需要控制环任务",
                     "控制环周期由调度器统一配置。",
-                    "app-motion",
+                    "app-control",
                 );
             }
         }
@@ -218,7 +260,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "error",
                 "缺少或重复的控制任务",
                 "电流环和控制环任务各保留一个。",
-                "app-runtime",
+                "app-scheduler",
             );
         }
     }
@@ -249,7 +291,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "error",
                 "任务内执行顺序冲突",
                 format!("{a} 必须先于 {b}。"),
-                "app-runtime",
+                "app-scheduler",
             );
         }
     };
@@ -327,7 +369,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                     "error",
                     "控制环应先于普通应用任务派发",
                     "同核通信、校准、存储应低于控制环优先级；故障诊断可先执行。",
-                    "app-runtime",
+                    "app-scheduler",
                 );
             }
         }

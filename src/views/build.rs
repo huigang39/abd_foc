@@ -1,208 +1,155 @@
+mod flash;
+mod history;
+mod toolchains;
+mod usage;
+
 use crate::{app::Workbench, theme::*, widgets as w};
 use eframe::egui::{self, RichText};
-use rtcore::*;
+use rtcore::{
+    configuration::{catalog, items},
+    *,
+};
+use serde_json::json;
+
 impl Workbench {
     pub fn build_view(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         super::form::begin_form(ui);
-        let errors = self.error_count();
-        w::card(
-            ui,
-            rtcore::tr!("build.preparation"),
-            rtcore::tr!("build.configuration_revision_hint"),
-            |ui| {
-                egui::Grid::new("build-stages")
-                    .num_columns(3)
-                    .spacing([12.0, 8.0])
-                    .min_row_height(36.0)
-                    .show(ui, |ui| {
-                        for (number, title, status, color) in [
-                            (
-                                "01",
-                                rtcore::tr!("build.configuration_checks"),
-                                if errors == 0 {
-                                    rtcore::tr!("build.basic_checks_passed")
-                                } else {
-                                    rtcore::tr!("build.configuration_errors")
-                                },
-                                if errors == 0 {
-                                    accent(ui.ctx())
-                                } else {
-                                    error(ui.ctx())
-                                },
-                            ),
-                            (
-                                "02",
-                                rtcore::tr!("build.export_bundle_title"),
-                                rtcore::tr!("build.available"),
-                                accent(ui.ctx()),
-                            ),
-                            (
-                                "03",
-                                rtcore::tr!("build.board_codegen"),
-                                rtcore::tr!("build.generator_unavailable"),
-                                muted(ui.ctx()),
-                            ),
-                            (
-                                "04",
-                                rtcore::tr!("build.compile_and_verify"),
-                                rtcore::tr!("build.not_run"),
-                                muted(ui.ctx()),
-                            ),
-                            (
-                                "05",
-                                rtcore::tr!("build.connect_and_flash"),
-                                rtcore::tr!("build.awaiting_firmware"),
-                                muted(ui.ctx()),
-                            ),
-                        ] {
-                            ui.label(RichText::new(number).monospace().color(muted(ui.ctx())));
-                            ui.label(title);
-                            w::tag(ui, status, color);
-                            ui.end_row();
-                        }
-                    });
-                ui.add_space(16.0);
-                ui.horizontal(|ui| {
-                    if ui.button(rtcore::tr!("build.recheck")).clicked() {
-                        self.issues = validate(&self.project);
-                        self.message(
-                            rtcore::tr!("build.checks_completed", errors = self.error_count()),
-                            self.error_count() > 0,
-                        );
-                    }
-                    if ui
-                        .add_enabled(
-                            errors == 0 && !self.busy,
-                            egui::Button::new(
-                                RichText::new(rtcore::tr!("build.export_bundle"))
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(SELECTED),
-                        )
-                        .clicked()
-                    {
-                        self.export_bundle(ctx);
-                    }
-                    if ui
-                        .button(RichText::new(rtcore::tr!("build.generate_firmware")).size(12.0))
-                        .clicked()
-                    {
-                        self.start_firmware_build(ctx, true);
-                    }
-                    if ui
-                        .button(RichText::new(rtcore::tr!("build.compile_firmware")).size(12.0))
-                        .clicked()
-                    {
-                        self.start_firmware_build(ctx, false);
-                    }
-                });
-            },
-        );
-        if errors > 0 {
-            let issues = self.issues.clone();
-            w::card(
-                ui,
-                rtcore::tr!("build.required_configuration"),
-                rtcore::tr!("build.issue_navigation_hint"),
-                |ui| {
-                    for issue in issues.iter().filter(|i| i.severity == Severity::Error) {
-                        if ui
-                            .button(
-                                RichText::new(format!(
-                                    "{} · {}",
-                                    issue.section.title(),
-                                    issue.message
-                                ))
-                                .color(error(ui.ctx())),
-                            )
-                            .clicked()
-                        {
-                            self.goto_issue(issue);
-                        }
-                    }
-                },
-            );
+        if !self.environment_scan_started && !self.busy() {
+            self.check_build_environment(ctx);
         }
-        w::card(
-            ui,
-            rtcore::tr!("build.toolchain_settings"),
-            rtcore::tr!("build.toolchain_paths_hint"),
-            |ui| {
-                ui.add_enabled_ui(!self.connected() && !self.busy, |ui| {
-                    self.project.ensure_configuration();
-                    let configuration = self.project.configuration.as_mut().unwrap();
-                    let definitions = serde_json::json!([
-                        super::form::select_field(
-                            "compiler",
-                            rtcore::tr!("build.compiler"),
-                            super::form::options(&[
-                                ("unselected", rtcore::tr!("configuration.select")),
-                                ("gcc", "GCC"),
-                                ("armclang", "Arm Compiler")
-                            ])
-                        ),
-                        super::form::select_field(
-                            "optimization",
-                            rtcore::tr!("build.optimization"),
-                            serde_json::json!(
-                                rtcore::configuration::items(
-                                    &rtcore::configuration::catalog()["optimization"]
-                                )
-                                .iter()
-                                .map(|level| serde_json::json!({"value":level,"label":level}))
-                                .collect::<Vec<_>>()
-                            )
-                        ),
-                        super::form::bool_field("lto", rtcore::tr!("build.link_optimization")),
-                        super::form::bool_field(
-                            "encryptFirmware",
-                            rtcore::tr!("configuration.encrypt_firmware")
-                        )
-                    ]);
-                    super::form::fields(
-                        ui,
-                        "compiler-options",
-                        &definitions,
-                        &mut configuration.0["build"],
-                    );
-                });
-            },
-        );
-        w::card(
-            ui,
-            rtcore::tr!("build.export_preview"),
-            rtcore::tr!("build.bundle_description"),
-            |ui| {
-                ui.horizontal(|ui| {
-                    for (i, label) in [
-                        rtcore::tr!("build.build_plan"),
-                        rtcore::tr!("build.project_configuration"),
-                        rtcore::tr!("build.pin_map"),
-                    ]
-                    .iter()
-                    .enumerate()
-                    {
-                        ui.selectable_value(&mut self.selected_preview, i, *label);
-                    }
-                });
-                ui.add_space(10.0);
-                let contents = match codeforge::configuration_bundle(&self.project) {
-                    Ok(files) => files[match self.selected_preview {
-                        0 => 1,
-                        1 => 0,
-                        _ => 2,
-                    }]
-                    .contents
-                    .clone(),
-                    Err(_) => serde_json::to_string_pretty(&self.project).unwrap_or_default(),
-                };
-                egui::ScrollArea::both()
-                    .max_height(245.0)
-                    .id_salt("build-preview")
-                    .show(ui, |ui| {
-                        ui.label(RichText::new(contents).monospace().size(13.0));
+        let idle = !self.busy();
+        w::card(ui, "检查环境", "", |ui| {
+            ui.add_enabled_ui(idle, |ui| {
+                if w::secondary(ui, "检查本机环境").clicked() {
+                    self.check_build_environment(ctx);
+                }
+            });
+            if let Some(checks) = &self.environment_checks {
+                for (name, ready, detail) in checks {
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        w::dot(ui, if *ready { success(ctx) } else { warn(ctx) });
+                        ui.label(RichText::new(name).strong()).on_hover_text(detail);
+                        w::pill(
+                            ui,
+                            if *ready { "就绪" } else { "缺少" },
+                            if *ready { success(ctx) } else { warn(ctx) },
+                        );
                     });
-            },
-        );
+                    if !ready {
+                        ui.add(egui::Label::new(detail).wrap().selectable(true));
+                    }
+                }
+            }
+        });
+        ui.add_space(12.0);
+        if let Some(progress) = self.jobs.progress() {
+            let title = progress.title;
+            w::card(ui, title, "", |ui| {
+                ui.label(&progress.label);
+                ui.add(
+                    egui::ProgressBar::new(progress.fraction().clamp(0.0, 1.0)).show_percentage(),
+                );
+                if let Some((done, total)) = progress.counter() {
+                    ui.label(
+                        RichText::new(format!("{} {done}/{total}", progress.active))
+                            .monospace()
+                            .size(12.0)
+                            .color(muted(ctx)),
+                    );
+                }
+            });
+            ui.add_space(12.0);
+        }
+        let errors = self.error_count();
+        let compiler_ready = self.selected_toolchain_ready();
+        let hex = self.firmware_hex.clone();
+        w::card(ui, "编译固件", "编译时自动生成源码。", |ui| {
+            self.compiler_setup(ui, ctx);
+            ui.add_space(SPACE_MD);
+            ui.add_enabled_ui(idle && !self.connected(), |ui| {
+                self.project.ensure_configuration();
+                let configuration = self.project.configuration.as_mut().unwrap();
+                let definitions = json!([
+                    super::form::select_field(
+                        "optimization",
+                        rtcore::tr!("build.optimization"),
+                        json!(
+                            items(&catalog()["optimization"])
+                                .iter()
+                                .map(|level| json!({"value":level,"label":level}))
+                                .collect::<Vec<_>>()
+                        )
+                    ),
+                    super::form::bool_field("lto", rtcore::tr!("build.link_optimization")),
+                    super::form::bool_field(
+                        "encryptFirmware",
+                        rtcore::tr!("configuration.encrypt_firmware")
+                    )
+                ]);
+                super::form::fields(
+                    ui,
+                    "compiler-options",
+                    &definitions,
+                    &mut configuration.0["build"],
+                );
+            });
+            ui.add_space(SPACE_SM);
+            ui.separator();
+            ui.add_space(SPACE_SM);
+            if errors > 0 {
+                w::pill(ui, &format!("{errors} 项待修正"), error(ctx));
+            } else if hex.is_some() {
+                w::pill(ui, "已编译", success(ctx));
+            } else {
+                w::pill(ui, if idle { "可以编译" } else { "处理中" }, accent(ctx));
+            }
+            ui.add_space(10.0);
+            w::toolbar(ui, 640.0, |ui, region| match region {
+                w::ToolbarRegion::Controls => {
+                    ui.add_enabled_ui(idle && errors == 0, |ui| {
+                        if w::secondary(ui, "仅生成源码").clicked() {
+                            self.start_firmware_build(ctx, true);
+                        }
+                        if w::secondary(ui, "导出配置备份").clicked() {
+                            self.export_bundle(ctx);
+                        }
+                    });
+                    if w::secondary(ui, "重新检查").clicked() {
+                        self.issues = validate(&self.project);
+                    }
+                }
+                w::ToolbarRegion::Actions => {
+                    ui.add_enabled_ui(idle && errors == 0 && compiler_ready, |ui| {
+                        if w::primary(ui, "编译固件").clicked() {
+                            self.start_firmware_build(ctx, false);
+                        }
+                    });
+                }
+            });
+            ui.add_space(10.0);
+            if let Some(usage) = &self.firmware_usage {
+                usage::show(ui, usage);
+                ui.add_space(SPACE_MD);
+            }
+            let directory = self.build_directory();
+            crate::widgets::Disclosure::new("文件位置").show(ui, |ui| {
+                ui.label(directory.display().to_string());
+                if let Some(hex) = &hex {
+                    ui.label(format!("固件：{}", hex.display()));
+                }
+                ui.label(format!(
+                    "生效配置：{}",
+                    directory
+                        .join("build/reports/firmware-policy.json")
+                        .display()
+                ));
+                if w::small(ui, "复制目录", crate::widgets::Tone::Secondary).clicked() {
+                    ctx.copy_text(directory.display().to_string());
+                }
+            });
+        });
+        ui.add_space(12.0);
+        self.flash_setup(ui, ctx);
     }
 }

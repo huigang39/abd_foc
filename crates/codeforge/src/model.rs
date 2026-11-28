@@ -9,22 +9,28 @@ pub fn with_legacy_neo_irq_timing(project: &Value) -> Cow<'_, Value> {
     {
         return Cow::Borrowed(project);
     }
-    let Some(parameters) = project["instances"]["app-runtime"]["parameters"].as_object() else {
+    let Some(parameters) = project["instances"]["app-scheduler"]["parameters"].as_object() else {
         return Cow::Borrowed(project);
     };
-    if parameters.contains_key("controlIrqBudgetUs")
-        && parameters.contains_key("controlIrqIntervalLimitUs")
+    if (parameters.contains_key("controlIrqBudgetUs")
+        || parameters.contains_key(rtcore::control_timing::BUDGET_PERCENT))
+        && (parameters.contains_key("controlIrqIntervalLimitUs")
+            || parameters.contains_key(rtcore::control_timing::INTERVAL_PERCENT))
     {
         return Cow::Borrowed(project);
     }
     let mut migrated = project.clone();
-    let parameters = migrated["instances"]["app-runtime"]["parameters"]
+    let parameters = migrated["instances"]["app-scheduler"]["parameters"]
         .as_object_mut()
         .unwrap();
-    parameters.entry("controlIrqBudgetUs").or_insert(json!(40));
-    parameters
-        .entry("controlIrqIntervalLimitUs")
-        .or_insert(json!(75));
+    if !parameters.contains_key(rtcore::control_timing::BUDGET_PERCENT) {
+        parameters.entry("controlIrqBudgetUs").or_insert(json!(40));
+    }
+    if !parameters.contains_key(rtcore::control_timing::INTERVAL_PERCENT) {
+        parameters
+            .entry("controlIrqIntervalLimitUs")
+            .or_insert(json!(75));
+    }
     Cow::Owned(migrated)
 }
 
@@ -60,6 +66,22 @@ pub fn max_output_speed_rad_s(project: &Value) -> Result<f64, String> {
     let limit = (rpm / ratio) * (std::f64::consts::PI / 30.0);
     if !limit.is_finite() || limit <= 0.0 || limit > f32::MAX as f64 || (limit as f32) == 0.0 {
         return Err("当前关节模组的输出轴速度上限无效。".into());
+    }
+    Ok(limit)
+}
+
+pub fn speed_loop_limit_rad_s(project: &Value, output_axis: bool) -> Result<f64, String> {
+    if output_axis {
+        return max_output_speed_rad_s(project);
+    }
+    let actuator = active_equipment(project, "actuators");
+    let limit = actuator["motor"]["maxSpeedRpm"]
+        .as_f64()
+        .filter(|rpm| rpm.is_finite() && *rpm > 0.0)
+        .ok_or("请填写当前执行器的电机最高转速。")?
+        * (std::f64::consts::PI / 30.0);
+    if !limit.is_finite() || limit <= 0.0 || limit > f32::MAX as f64 || (limit as f32) == 0.0 {
+        return Err("当前关节模组的电机速度上限无效。".into());
     }
     Ok(limit)
 }
@@ -118,6 +140,7 @@ pub fn configuration_fingerprint(project: &Value) -> String {
     }
     let mut value = json!({"layerVersions":layers});
     for field in [
+        "firmwarePolicy",
         "schemaVersion",
         "target",
         "instances",
@@ -176,23 +199,23 @@ mod tests {
         let original = json!({
             "build":{"firmwareTarget":"neo75h-kw-v1"},
             "target":{"mcu":"STM32H745IIK6","board":"NEO"},
-            "instances":{"app-runtime":{"parameters":{"profilingEnabled":true,"eventLogEnabled":false}}}
+            "instances":{"app-scheduler":{"parameters":{"profilingEnabled":true,"eventLogEnabled":false}}}
         });
         let migrated = with_legacy_neo_irq_timing(&original).into_owned();
         assert_eq!(
-            migrated["instances"]["app-runtime"]["parameters"]["controlIrqBudgetUs"],
+            migrated["instances"]["app-scheduler"]["parameters"]["controlIrqBudgetUs"],
             40
         );
         assert_eq!(
-            migrated["instances"]["app-runtime"]["parameters"]["controlIrqIntervalLimitUs"],
+            migrated["instances"]["app-scheduler"]["parameters"]["controlIrqIntervalLimitUs"],
             75
         );
         assert_eq!(
-            migrated["instances"]["app-runtime"]["parameters"]["eventLogEnabled"],
+            migrated["instances"]["app-scheduler"]["parameters"]["eventLogEnabled"],
             false
         );
         assert!(
-            original["instances"]["app-runtime"]["parameters"]
+            original["instances"]["app-scheduler"]["parameters"]
                 .get("controlIrqBudgetUs")
                 .is_none()
         );
@@ -206,15 +229,15 @@ mod tests {
         ));
         for explicit in [Value::Null, json!("40"), json!(0), json!(35)] {
             let mut project = original.clone();
-            project["instances"]["app-runtime"]["parameters"]["controlIrqBudgetUs"] =
+            project["instances"]["app-scheduler"]["parameters"]["controlIrqBudgetUs"] =
                 explicit.clone();
             let actual = with_legacy_neo_irq_timing(&project);
             assert_eq!(
-                actual["instances"]["app-runtime"]["parameters"]["controlIrqBudgetUs"],
+                actual["instances"]["app-scheduler"]["parameters"]["controlIrqBudgetUs"],
                 explicit
             );
             assert_eq!(
-                actual["instances"]["app-runtime"]["parameters"]["controlIrqIntervalLimitUs"],
+                actual["instances"]["app-scheduler"]["parameters"]["controlIrqIntervalLimitUs"],
                 75
             );
         }
@@ -231,7 +254,7 @@ mod tests {
             ));
         }
         let mut malformed = original.clone();
-        malformed["instances"]["app-runtime"]["parameters"] = Value::Null;
+        malformed["instances"]["app-scheduler"]["parameters"] = Value::Null;
         assert!(matches!(
             with_legacy_neo_irq_timing(&malformed),
             Cow::Borrowed(_)

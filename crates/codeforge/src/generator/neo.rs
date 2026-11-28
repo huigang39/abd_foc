@@ -71,25 +71,27 @@ fn fixed_layout(project: &Value, key: &str) -> Value {
 fn adjustable_parameter(id: &str, key: &str) -> bool {
     matches!(
         (id, key),
-        ("foc-modulation", "method" | "dutyMin" | "dutyMax")
-            | ("hw-board", "adcOffsetDurationMs")
+        ("alg-modulation", "method" | "dutyMin" | "dutyMax")
+            | ("bsp-peripherals", "adcOffsetDurationMs")
             | ("app-state", "cia402Modes")
-            | ("foc-feedback", "velocityEstimation")
+            | ("alg-feedback", "velocityEstimation")
             | (
-                "app-runtime",
+                "app-scheduler",
                 "profilingEnabled"
                     | "eventLogEnabled"
                     | "controlIrqBudgetUs"
                     | "controlIrqIntervalLimitUs"
+                    | "controlIrqBudgetPercent"
+                    | "controlIrqIntervalLimitPercent"
                     | "hardwareProfile"
             )
             | (
-                "app-safety",
+                "app-fault",
                 "adcOffsetTolerancePercent"
                     | "busVoltageProtectionEnabled"
                     | "phaseCurrentProtectionEnabled"
             )
-            | ("app-comms", "timeoutMs")
+            | ("app-communication", "timeoutMs")
     ) || matches!((id, key), ("app-params", "zeroing" | "zeroSamples"))
 }
 fn fixed_module_parameter(id: &str, key: &str, value: &Value) -> Value {
@@ -101,7 +103,7 @@ fn fixed_module_parameter(id: &str, key: &str, value: &Value) -> Value {
     {
         items.sort_by(|a, b| text(a).cmp(text(b)));
     }
-    if (id, key) == ("app-comms", "buses")
+    if (id, key) == ("app-communication", "buses")
         && let Some(buses) = value.as_array_mut()
     {
         for bus in buses {
@@ -115,7 +117,7 @@ fn fixed_module_parameter(id: &str, key: &str, value: &Value) -> Value {
 }
 fn fixed_hardware(id: &str, value: &Value, resources: &[Value]) -> Value {
     let mut result = value.clone();
-    if id == "hw-board" {
+    if id == "bsp-peripherals" {
         if let Some(map) = result.as_object_mut() {
             map.remove("adcBits");
             map.remove("adcClockHz");
@@ -142,7 +144,7 @@ fn fixed_hardware(id: &str, value: &Value, resources: &[Value]) -> Value {
             }
         }
     }
-    if id == "hw-drivers" {
+    if id == "bsp-drivers" {
         for prefix in ["motorEncoder", "outputEncoder"] {
             let key = format!("{prefix}Model");
             let normalized = match text(&result[&key]) {
@@ -238,12 +240,17 @@ fn setting_value(value: &Value) -> String {
 
 fn hardware_issues(project: &Value, expected: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
-    for id in ["hw-platform", "hw-board", "hw-drivers", "hw-safety"] {
+    for id in [
+        "bsp-platform",
+        "bsp-peripherals",
+        "bsp-drivers",
+        "bsp-safety",
+    ] {
         let parameters = |p: &Value| {
             fixed_hardware(
                 id,
                 &p["instances"][id]["parameters"],
-                array(at(p, "hw-board", "resources")),
+                array(at(p, "bsp-peripherals", "resources")),
             )
         };
         let actual = parameters(project);
@@ -292,8 +299,8 @@ fn hardware_issues(project: &Value, expected: &Value) -> Vec<Value> {
     issues
 }
 pub fn adc_configuration(project: &Value) -> Result<Value, String> {
-    let board = &project["instances"]["hw-board"]["parameters"];
-    let platform = &project["instances"]["hw-platform"]["parameters"];
+    let board = &project["instances"]["bsp-peripherals"]["parameters"];
+    let platform = &project["instances"]["bsp-platform"]["parameters"];
     let mcu = text(&project["target"]["mcu"]).to_ascii_uppercase();
     if !mcu.starts_with("STM32H745") || !mcu.bytes().all(|c| c.is_ascii_alphanumeric()) {
         return Err("当前 MCU 的 ADC 自动时钟尚未适配。".into());
@@ -441,13 +448,13 @@ pub fn inspect(project: &Value) -> Vec<Value> {
         if actual["enabled"] == true
             && instance["enabled"] == true
             && ![
-                "app-motion",
-                "foc-current",
+                "app-control",
+                "alg-current",
                 "app-calibration",
-                "hw-platform",
-                "hw-board",
-                "hw-drivers",
-                "hw-safety",
+                "bsp-platform",
+                "bsp-peripherals",
+                "bsp-drivers",
+                "bsp-safety",
             ]
             .contains(&id.as_str())
         {
@@ -472,10 +479,10 @@ pub fn inspect(project: &Value) -> Vec<Value> {
             }
         }
     }
-    let motion = &project["instances"]["app-motion"]["parameters"];
+    let motion = &project["instances"]["app-control"]["parameters"];
     if motion["positionFeedback"] != "motor_reduction" {
         reject(
-            "app-motion.positionFeedback",
+            "app-control.positionFeedback",
             "本目标的位置控制使用电机编码器展开角度 / 减速比。",
         );
     }
@@ -483,7 +490,7 @@ pub fn inspect(project: &Value) -> Vec<Value> {
         reject("actuator.motor.maxSpeedRpm", &error);
     }
     if let Err(error) = adc_configuration(project) {
-        reject("hw-board.adc", &error);
+        reject("bsp-peripherals.adc", &error);
     }
     if let Err(error) = super::neo_runtime::configuration(project) {
         let path: String = error
@@ -494,19 +501,19 @@ pub fn inspect(project: &Value) -> Vec<Value> {
             if path.contains('.') {
                 &path
             } else {
-                "app-runtime"
+                "app-scheduler"
             },
             &error,
         );
     }
-    for id in ["foc-observer", "foc-compensation", "foc-filter"] {
+    for id in ["alg-observer", "alg-compensator", "alg-filter"] {
         if enabled(project, id) {
             reject(id, "此算法模块尚未装配到 NEO_75H_KW 目标。");
         }
     }
     for (id, key) in [
-        ("app-motion", "outerHz"),
-        ("app-motion", "commandSource"),
+        ("app-control", "outerHz"),
+        ("app-control", "commandSource"),
         ("app-calibration", "procedures"),
         ("app-calibration", "enabledProcedures"),
         ("app-state", "stateMachine"),
@@ -523,17 +530,17 @@ pub fn inspect(project: &Value) -> Vec<Value> {
         }
     }
     for (key, low, high) in [("dutyMin", 0.05, 0.5), ("dutyMax", 0.5, 0.95)] {
-        if !at(project, "foc-modulation", key)
+        if !at(project, "alg-modulation", key)
             .as_f64()
             .is_some_and(|v| (low..=high).contains(&v))
         {
             reject(
-                &format!("foc-modulation.{key}"),
+                &format!("alg-modulation.{key}"),
                 &format!("NEO_75H_KW 的 {key} 必须在 {low}–{high} 之间。"),
             );
         }
     }
-    for id in ["app-comms", "app-calibration"] {
+    for id in ["app-communication", "app-calibration"] {
         if !enabled(project, id) || project["instances"][id]["runtimeEnabled"] != true {
             reject(id, "本目标通信与校准模块必须编译并启用。");
         }

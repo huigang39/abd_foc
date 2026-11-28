@@ -16,6 +16,8 @@ typedef struct {
     float previous_measurement_rad_s;
     bool initialized;
     bool measurement_ready;
+    float previous_kp, previous_kd;
+    bool have_gains;
 } SpeedState;
 
 bool speed_init(const SpeedConfig *config, SpeedState *state);

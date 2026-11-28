@@ -2,6 +2,7 @@ mod calibration;
 mod communication;
 mod control;
 mod fault;
+mod policy;
 mod scheduler;
 mod state;
 

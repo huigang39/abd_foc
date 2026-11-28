@@ -2,9 +2,9 @@
   "magic": 1094861873,
   "vendorId": 1179208006,
   "productCode": 1094861873,
-  "revision": 6,
+  "revision": 7,
   "rxBytes": 68,
-  "txBytes": 100,
+  "txBytes": 132,
   "rx": [
     [
       24640,
@@ -106,137 +106,224 @@
     [
       24641,
       "statusword",
-      "u16"
+      "u16",
+      "feedback.statusword"
     ],
     [
       24673,
       "mode",
-      "i8"
+      "i8",
+      "feedback.mode"
     ],
     [
       8704,
       "valid",
-      "u8"
+      "u8",
+      "feedback.valid"
     ],
     [
       8705,
       "faults",
-      "u32"
+      "u32",
+      "feedback.faults"
     ],
     [
       8706,
       "sequence",
-      "u32"
+      "u32",
+      "feedback.sequence"
     ],
     [
       8707,
       "sample_us",
-      "u32"
+      "u32",
+      "feedback.sample_us"
     ],
     [
       8708,
       "motor_position",
-      "f32"
+      "f32",
+      "feedback.motor_position"
     ],
     [
       8709,
       "motor_velocity",
-      "f32"
+      "f32",
+      "feedback.motor_velocity"
     ],
     [
       8710,
       "position",
-      "f32"
+      "f32",
+      "feedback.position"
     ],
     [
       8711,
       "velocity",
-      "f32"
+      "f32",
+      "feedback.velocity"
     ],
     [
       8712,
       "iq",
-      "f32"
+      "f32",
+      "feedback.iq"
     ],
     [
       8713,
       "electromagnetic_torque",
-      "f32"
+      "f32",
+      "feedback.electromagnetic_torque"
     ],
     [
       8714,
       "load_torque",
-      "f32"
+      "f32",
+      "feedback.load_torque"
     ],
     [
       8715,
       "bus_voltage",
-      "f32"
+      "f32",
+      "feedback.bus_voltage"
     ],
     [
       8716,
       "inverter_temperature",
-      "f32"
+      "f32",
+      "feedback.inverter_temperature"
     ],
     [
       8717,
       "motor_temperature",
-      "f32"
+      "f32",
+      "feedback.motor_temperature"
     ],
     [
       8718,
       "calibration_progress",
-      "u32"
+      "u32",
+      "feedback.calibration_progress"
     ],
     [
       8719,
       "parameter_sequence",
-      "u32"
+      "u32",
+      "feedback.parameter_sequence"
     ],
     [
       8720,
       "parameter_status",
-      "u32"
+      "u32",
+      "feedback.parameter_status"
     ],
     [
       8721,
       "parameter_value_0",
-      "f32"
+      "f32",
+      "feedback.parameter_value_0"
     ],
     [
       8722,
       "parameter_value_1",
-      "f32"
+      "f32",
+      "feedback.parameter_value_1"
     ],
     [
       8723,
       "parameter_value_2",
-      "f32"
+      "f32",
+      "feedback.parameter_value_2"
     ],
     [
       8724,
       "parameter_value_3",
-      "f32"
+      "f32",
+      "feedback.parameter_value_3"
     ],
     [
       8725,
       "parameter_value_4",
-      "f32"
+      "f32",
+      "feedback.parameter_value_4"
     ],
     [
       8726,
       "parameter_value_5",
-      "f32"
+      "f32",
+      "feedback.parameter_value_5"
     ],
     [
       8727,
       "parameter_value_6",
-      "f32"
+      "f32",
+      "feedback.parameter_value_6"
     ],
     [
       8728,
       "parameter_value_7",
-      "f32"
+      "f32",
+      "feedback.parameter_value_7"
+    ],
+    [
+      8960,
+      "command_magic",
+      "u32",
+      "command_echo.magic"
+    ],
+    [
+      8961,
+      "command_sequence",
+      "u32",
+      "command_echo.commit"
+    ],
+    [
+      8962,
+      "command_session",
+      "u32",
+      "command_echo.session"
+    ],
+    [
+      8963,
+      "command_flags",
+      "u32",
+      "command_echo.flags"
+    ],
+    [
+      8964,
+      "command_speed",
+      "f32",
+      "command_echo.speed_rad_s"
+    ],
+    [
+      8965,
+      "command_current",
+      "f32",
+      "command_echo.iq_a"
+    ],
+    [
+      8966,
+      "command_controlword",
+      "u16",
+      "command_echo.controlword"
+    ],
+    [
+      8967,
+      "command_mode",
+      "i8",
+      "command_echo.mode"
+    ],
+    [
+      8968,
+      "command_reserved",
+      "u8",
+      "command_echo.reserved"
+    ],
+    [
+      8969,
+      "command_capabilities",
+      "u32",
+      "command_echo.reserved_word"
     ]
   ],
   "flags": {

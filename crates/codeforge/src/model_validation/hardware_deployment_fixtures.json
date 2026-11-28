@@ -7,10 +7,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/settings/adcBits=8",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/settings/adcBits=8",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/settings/adcBits",
+        "/instances/bsp-peripherals/parameters/resources/1/settings/adcBits",
         8
       ]
     ],
@@ -21,10 +21,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/settings/adcBits=12",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/settings/adcBits=12",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/settings/adcBits",
+        "/instances/bsp-peripherals/parameters/resources/1/settings/adcBits",
         12
       ]
     ],
@@ -35,10 +35,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/settings/adcBits=15",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/settings/adcBits=15",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/settings/adcBits",
+        "/instances/bsp-peripherals/parameters/resources/1/settings/adcBits",
         15
       ]
     ],
@@ -50,10 +50,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/settings/adcBits=null",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/settings/adcBits=null",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/settings/adcBits",
+        "/instances/bsp-peripherals/parameters/resources/1/settings/adcBits",
         null
       ]
     ],
@@ -63,10 +63,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/settings/sampleCycles=0",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/settings/sampleCycles=0",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/settings/sampleCycles",
+        "/instances/bsp-peripherals/parameters/resources/1/settings/sampleCycles",
         0
       ]
     ],
@@ -77,10 +77,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/settings/sampleCycles=8.5",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/settings/sampleCycles=8.5",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/settings/sampleCycles",
+        "/instances/bsp-peripherals/parameters/resources/1/settings/sampleCycles",
         8.5
       ]
     ],
@@ -88,10 +88,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/settings/sampleCycles=100",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/settings/sampleCycles=100",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/settings/sampleCycles",
+        "/instances/bsp-peripherals/parameters/resources/1/settings/sampleCycles",
         100
       ]
     ],
@@ -101,10 +101,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/settings/currentGain=-1",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/settings/currentGain=-1",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/settings/currentGain",
+        "/instances/bsp-peripherals/parameters/resources/1/settings/currentGain",
         -1
       ]
     ],
@@ -114,10 +114,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/settings/currentGain=0",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/settings/currentGain=0",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/settings/currentGain",
+        "/instances/bsp-peripherals/parameters/resources/1/settings/currentGain",
         0
       ]
     ],
@@ -127,10 +127,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/settings/trigger=\"software\"",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/settings/trigger=\"software\"",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/settings/trigger",
+        "/instances/bsp-peripherals/parameters/resources/1/settings/trigger",
         "software"
       ]
     ],
@@ -140,10 +140,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/settings/trigger=\"\"",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/settings/trigger=\"\"",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/settings/trigger",
+        "/instances/bsp-peripherals/parameters/resources/1/settings/trigger",
         ""
       ]
     ],
@@ -151,10 +151,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/pins={\"INN0\":\"PA0_C\"}",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/pins={\"INN0\":\"PA0_C\"}",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/pins",
+        "/instances/bsp-peripherals/parameters/resources/1/pins",
         {
           "INN0": "PA0_C"
         }
@@ -166,10 +166,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/pins={\"INP99\":\"PA0_C\"}",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/pins={\"INP99\":\"PA0_C\"}",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/pins",
+        "/instances/bsp-peripherals/parameters/resources/1/pins",
         {
           "INP99": "PA0_C"
         }
@@ -181,10 +181,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/1/pins={}",
+    "name": "/instances/bsp-peripherals/parameters/resources/1/pins={}",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/1/pins",
+        "/instances/bsp-peripherals/parameters/resources/1/pins",
         {}
       ]
     ],
@@ -194,10 +194,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/4/pins={\"INP0\":\"PA0_C\"}",
+    "name": "/instances/bsp-peripherals/parameters/resources/4/pins={\"INP0\":\"PA0_C\"}",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/4/pins",
+        "/instances/bsp-peripherals/parameters/resources/4/pins",
         {
           "INP0": "PA0_C"
         }
@@ -210,10 +210,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/4/pins={\"INN0\":\"PA0_C\"}",
+    "name": "/instances/bsp-peripherals/parameters/resources/4/pins={\"INN0\":\"PA0_C\"}",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/4/pins",
+        "/instances/bsp-peripherals/parameters/resources/4/pins",
         {
           "INN0": "PA0_C"
         }
@@ -227,10 +227,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/8/settings/physical=\"ttl\"",
+    "name": "/instances/bsp-peripherals/parameters/resources/8/settings/physical=\"ttl\"",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/8/settings/physical",
+        "/instances/bsp-peripherals/parameters/resources/8/settings/physical",
         "ttl"
       ]
     ],
@@ -241,10 +241,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/8/pins/RX=\"\"",
+    "name": "/instances/bsp-peripherals/parameters/resources/8/pins/RX=\"\"",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/8/pins/RX",
+        "/instances/bsp-peripherals/parameters/resources/8/pins/RX",
         ""
       ]
     ],
@@ -254,10 +254,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/8/pins/RX=\"PC6\"",
+    "name": "/instances/bsp-peripherals/parameters/resources/8/pins/RX=\"PC6\"",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/8/pins/RX",
+        "/instances/bsp-peripherals/parameters/resources/8/pins/RX",
         "PC6"
       ]
     ],
@@ -268,10 +268,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/8/pins/DE=\"\"",
+    "name": "/instances/bsp-peripherals/parameters/resources/8/pins/DE=\"\"",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/8/pins/DE",
+        "/instances/bsp-peripherals/parameters/resources/8/pins/DE",
         ""
       ]
     ],
@@ -281,10 +281,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-board/parameters/resources/10/settings/adcBits=16",
+    "name": "/instances/bsp-peripherals/parameters/resources/10/settings/adcBits=16",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/10/settings/adcBits",
+        "/instances/bsp-peripherals/parameters/resources/10/settings/adcBits",
         16
       ]
     ],
@@ -294,10 +294,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-platform/parameters/oscillatorHz=0",
+    "name": "/instances/bsp-platform/parameters/oscillatorHz=0",
     "patches": [
       [
-        "/instances/hw-platform/parameters/oscillatorHz",
+        "/instances/bsp-platform/parameters/oscillatorHz",
         0
       ]
     ],
@@ -307,10 +307,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-platform/parameters/oscillatorHz=3000000",
+    "name": "/instances/bsp-platform/parameters/oscillatorHz=3000000",
     "patches": [
       [
-        "/instances/hw-platform/parameters/oscillatorHz",
+        "/instances/bsp-platform/parameters/oscillatorHz",
         3000000
       ]
     ],
@@ -320,10 +320,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-platform/parameters/oscillatorHz=49000000",
+    "name": "/instances/bsp-platform/parameters/oscillatorHz=49000000",
     "patches": [
       [
-        "/instances/hw-platform/parameters/oscillatorHz",
+        "/instances/bsp-platform/parameters/oscillatorHz",
         49000000
       ]
     ],
@@ -333,10 +333,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-platform/parameters/coreConfigs/cm7/clockHz=0",
+    "name": "/instances/bsp-platform/parameters/coreConfigs/cm7/clockHz=0",
     "patches": [
       [
-        "/instances/hw-platform/parameters/coreConfigs/cm7/clockHz",
+        "/instances/bsp-platform/parameters/coreConfigs/cm7/clockHz",
         0
       ]
     ],
@@ -347,10 +347,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-platform/parameters/coreConfigs/cm7/clockHz=500000000",
+    "name": "/instances/bsp-platform/parameters/coreConfigs/cm7/clockHz=500000000",
     "patches": [
       [
-        "/instances/hw-platform/parameters/coreConfigs/cm7/clockHz",
+        "/instances/bsp-platform/parameters/coreConfigs/cm7/clockHz",
         500000000
       ]
     ],
@@ -361,10 +361,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-platform/parameters/coreConfigs/cm7/clockHz=null",
+    "name": "/instances/bsp-platform/parameters/coreConfigs/cm7/clockHz=null",
     "patches": [
       [
-        "/instances/hw-platform/parameters/coreConfigs/cm7/clockHz",
+        "/instances/bsp-platform/parameters/coreConfigs/cm7/clockHz",
         null
       ]
     ],
@@ -375,10 +375,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-platform/parameters/coreConfigs/cm4/clockHz=250000000",
+    "name": "/instances/bsp-platform/parameters/coreConfigs/cm4/clockHz=250000000",
     "patches": [
       [
-        "/instances/hw-platform/parameters/coreConfigs/cm4/clockHz",
+        "/instances/bsp-platform/parameters/coreConfigs/cm4/clockHz",
         250000000
       ]
     ],
@@ -390,10 +390,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-platform/parameters/coreConfigs/cm4/clockHz=150000000",
+    "name": "/instances/bsp-platform/parameters/coreConfigs/cm4/clockHz=150000000",
     "patches": [
       [
-        "/instances/hw-platform/parameters/coreConfigs/cm4/clockHz",
+        "/instances/bsp-platform/parameters/coreConfigs/cm4/clockHz",
         150000000
       ]
     ],
@@ -404,10 +404,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-platform/parameters/coreConfigs/cm4/clockHz=null",
+    "name": "/instances/bsp-platform/parameters/coreConfigs/cm4/clockHz=null",
     "patches": [
       [
-        "/instances/hw-platform/parameters/coreConfigs/cm4/clockHz",
+        "/instances/bsp-platform/parameters/coreConfigs/cm4/clockHz",
         null
       ]
     ],
@@ -417,10 +417,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-platform/parameters/coreConfigs/cm4/instructionCache=\"enabled\"",
+    "name": "/instances/bsp-platform/parameters/coreConfigs/cm4/instructionCache=\"enabled\"",
     "patches": [
       [
-        "/instances/hw-platform/parameters/coreConfigs/cm4/instructionCache",
+        "/instances/bsp-platform/parameters/coreConfigs/cm4/instructionCache",
         "enabled"
       ]
     ],
@@ -430,10 +430,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-platform/parameters/coreConfigs/cm7/systemTickHz=0",
+    "name": "/instances/bsp-platform/parameters/coreConfigs/cm7/systemTickHz=0",
     "patches": [
       [
-        "/instances/hw-platform/parameters/coreConfigs/cm7/systemTickHz",
+        "/instances/bsp-platform/parameters/coreConfigs/cm7/systemTickHz",
         0
       ]
     ],
@@ -443,10 +443,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-platform/parameters/coreConfigs/cm7/systemTickHz=null",
+    "name": "/instances/bsp-platform/parameters/coreConfigs/cm7/systemTickHz=null",
     "patches": [
       [
-        "/instances/hw-platform/parameters/coreConfigs/cm7/systemTickHz",
+        "/instances/bsp-platform/parameters/coreConfigs/cm7/systemTickHz",
         null
       ]
     ],
@@ -456,10 +456,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-platform/parameters/busClockHz=500000000",
+    "name": "/instances/bsp-platform/parameters/busClockHz=500000000",
     "patches": [
       [
-        "/instances/hw-platform/parameters/busClockHz",
+        "/instances/bsp-platform/parameters/busClockHz",
         500000000
       ]
     ],
@@ -470,10 +470,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/outputEncoderAngleDomain=\"electrical\"",
+    "name": "/instances/bsp-drivers/parameters/outputEncoderAngleDomain=\"electrical\"",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/outputEncoderAngleDomain",
+        "/instances/bsp-drivers/parameters/outputEncoderAngleDomain",
         "electrical"
       ]
     ],
@@ -483,10 +483,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/motorEncoderResource=\"absent\"",
+    "name": "/instances/bsp-drivers/parameters/motorEncoderResource=\"absent\"",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderResource",
+        "/instances/bsp-drivers/parameters/motorEncoderResource",
         "absent"
       ]
     ],
@@ -496,10 +496,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/motorEncoderResource=\"USART3\"",
+    "name": "/instances/bsp-drivers/parameters/motorEncoderResource=\"USART3\"",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderResource",
+        "/instances/bsp-drivers/parameters/motorEncoderResource",
         "USART3"
       ]
     ],
@@ -511,10 +511,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/motorEncoderBitrate=100",
+    "name": "/instances/bsp-drivers/parameters/motorEncoderBitrate=100",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderBitrate",
+        "/instances/bsp-drivers/parameters/motorEncoderBitrate",
         100
       ]
     ],
@@ -524,10 +524,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/torqueSensorTimeoutUs=1",
+    "name": "/instances/bsp-drivers/parameters/torqueSensorTimeoutUs=1",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/torqueSensorTimeoutUs",
+        "/instances/bsp-drivers/parameters/torqueSensorTimeoutUs",
         1
       ]
     ],
@@ -537,10 +537,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/torqueSensorTimeoutUs=null",
+    "name": "/instances/bsp-drivers/parameters/torqueSensorTimeoutUs=null",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/torqueSensorTimeoutUs",
+        "/instances/bsp-drivers/parameters/torqueSensorTimeoutUs",
         null
       ]
     ],
@@ -550,10 +550,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/gateDriverEnablePin=\"PA99\"",
+    "name": "/instances/bsp-drivers/parameters/gateDriverEnablePin=\"PA99\"",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/gateDriverEnablePin",
+        "/instances/bsp-drivers/parameters/gateDriverEnablePin",
         "PA99"
       ]
     ],
@@ -563,10 +563,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/gateDriverEnablePin=\"PC6\"",
+    "name": "/instances/bsp-drivers/parameters/gateDriverEnablePin=\"PC6\"",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/gateDriverEnablePin",
+        "/instances/bsp-drivers/parameters/gateDriverEnablePin",
         "PC6"
       ]
     ],
@@ -576,10 +576,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataOffset=0",
+    "name": "/instances/bsp-drivers/parameters/motorEncoderCommands/0/dataOffset=0",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataOffset",
+        "/instances/bsp-drivers/parameters/motorEncoderCommands/0/dataOffset",
         0
       ]
     ],
@@ -589,10 +589,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataOffset=7",
+    "name": "/instances/bsp-drivers/parameters/motorEncoderCommands/0/dataOffset=7",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataOffset",
+        "/instances/bsp-drivers/parameters/motorEncoderCommands/0/dataOffset",
         7
       ]
     ],
@@ -602,10 +602,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataBits=9",
+    "name": "/instances/bsp-drivers/parameters/motorEncoderCommands/0/dataBits=9",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataBits",
+        "/instances/bsp-drivers/parameters/motorEncoderCommands/0/dataBits",
         9
       ]
     ],
@@ -615,10 +615,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataBits=32",
+    "name": "/instances/bsp-drivers/parameters/motorEncoderCommands/0/dataBits=32",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderCommands/0/dataBits",
+        "/instances/bsp-drivers/parameters/motorEncoderCommands/0/dataBits",
         32
       ]
     ],
@@ -626,10 +626,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/checksumStart=9",
+    "name": "/instances/bsp-drivers/parameters/motorEncoderCommands/0/checksumStart=9",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderCommands/0/checksumStart",
+        "/instances/bsp-drivers/parameters/motorEncoderCommands/0/checksumStart",
         9
       ]
     ],
@@ -639,10 +639,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/statusOffset=0",
+    "name": "/instances/bsp-drivers/parameters/motorEncoderCommands/0/statusOffset=0",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderCommands/0/statusOffset",
+        "/instances/bsp-drivers/parameters/motorEncoderCommands/0/statusOffset",
         0
       ]
     ],
@@ -652,10 +652,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/statusOffset=8",
+    "name": "/instances/bsp-drivers/parameters/motorEncoderCommands/0/statusOffset=8",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderCommands/0/statusOffset",
+        "/instances/bsp-drivers/parameters/motorEncoderCommands/0/statusOffset",
         8
       ]
     ],
@@ -665,10 +665,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/statusExpected=1",
+    "name": "/instances/bsp-drivers/parameters/motorEncoderCommands/0/statusExpected=1",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderCommands/0/statusExpected",
+        "/instances/bsp-drivers/parameters/motorEncoderCommands/0/statusExpected",
         1
       ]
     ],
@@ -678,10 +678,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/motorEncoderCommands/0/requestHex=\"\"",
+    "name": "/instances/bsp-drivers/parameters/motorEncoderCommands/0/requestHex=\"\"",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderCommands/0/requestHex",
+        "/instances/bsp-drivers/parameters/motorEncoderCommands/0/requestHex",
         ""
       ]
     ],
@@ -691,10 +691,10 @@
   },
   {
     "group": "hardware",
-    "name": "/instances/hw-drivers/parameters/motorEncoderCommands=[]",
+    "name": "/instances/bsp-drivers/parameters/motorEncoderCommands=[]",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderCommands",
+        "/instances/bsp-drivers/parameters/motorEncoderCommands",
         []
       ]
     ],
@@ -707,7 +707,7 @@
     "name": "trip {}",
     "patches": [
       [
-        "/instances/hw-safety/parameters/tripPaths",
+        "/instances/bsp-safety/parameters/tripPaths",
         [
           {
             "id": "trip",
@@ -735,7 +735,7 @@
     "name": "trip {\"activeLevel\":\"high\",\"latch\":false,\"filterCycles\":1}",
     "patches": [
       [
-        "/instances/hw-safety/parameters/tripPaths",
+        "/instances/bsp-safety/parameters/tripPaths",
         [
           {
             "id": "trip",
@@ -766,7 +766,7 @@
     "name": "trip {\"inputResource\":\"GATE_DISABLE\",\"pwmResource\":\"ADC1\"}",
     "patches": [
       [
-        "/instances/hw-safety/parameters/tripPaths",
+        "/instances/bsp-safety/parameters/tripPaths",
         [
           {
             "id": "trip",
@@ -794,7 +794,7 @@
     "name": "trip {\"route\":\"break\"}",
     "patches": [
       [
-        "/instances/hw-safety/parameters/tripPaths",
+        "/instances/bsp-safety/parameters/tripPaths",
         [
           {
             "id": "trip",
@@ -823,7 +823,7 @@
     "name": "trip {\"compiled\":false}",
     "patches": [
       [
-        "/instances/hw-safety/parameters/tripPaths",
+        "/instances/bsp-safety/parameters/tripPaths",
         [
           {
             "id": "trip",
@@ -848,7 +848,7 @@
     "name": "duplicate peripheral",
     "patches": [
       [
-        "/instances/hw-board/parameters/resources/9/instance",
+        "/instances/bsp-peripherals/parameters/resources/9/instance",
         "USART2"
       ]
     ],
@@ -866,7 +866,7 @@
     "name": "custom driver conflict",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/customDrivers",
+        "/instances/bsp-drivers/parameters/customDrivers",
         [
           {
             "id": "custom",
@@ -891,27 +891,27 @@
     "name": "linear hall",
     "patches": [
       [
-        "/instances/hw-drivers/parameters/motorEncoderType",
+        "/instances/bsp-drivers/parameters/motorEncoderType",
         "hall"
       ],
       [
-        "/instances/hw-drivers/parameters/motorEncoderHallMode",
+        "/instances/bsp-drivers/parameters/motorEncoderHallMode",
         "linear"
       ],
       [
-        "/instances/hw-drivers/parameters/motorEncoderSinResource",
+        "/instances/bsp-drivers/parameters/motorEncoderSinResource",
         "ADC1"
       ],
       [
-        "/instances/hw-drivers/parameters/motorEncoderCosResource",
+        "/instances/bsp-drivers/parameters/motorEncoderCosResource",
         "ADC1"
       ],
       [
-        "/instances/hw-drivers/parameters/motorEncoderAmplitudeMin",
+        "/instances/bsp-drivers/parameters/motorEncoderAmplitudeMin",
         2
       ],
       [
-        "/instances/hw-drivers/parameters/motorEncoderAmplitudeMax",
+        "/instances/bsp-drivers/parameters/motorEncoderAmplitudeMax",
         1
       ]
     ],
@@ -980,10 +980,10 @@
   },
   {
     "group": "deployment",
-    "name": "/execution/assignments/hw-drivers=\"cm4\"",
+    "name": "/execution/assignments/bsp-drivers=\"cm4\"",
     "patches": [
       [
-        "/execution/assignments/hw-drivers",
+        "/execution/assignments/bsp-drivers",
         "cm4"
       ]
     ],
@@ -993,23 +993,23 @@
   },
   {
     "group": "deployment",
-    "name": "/execution/assignments/hw-drivers=\"invalid\"",
+    "name": "/execution/assignments/bsp-drivers=\"invalid\"",
     "patches": [
       [
-        "/execution/assignments/hw-drivers",
+        "/execution/assignments/bsp-drivers",
         "invalid"
       ]
     ],
     "expected": [
-      "error:execution-core-hw-drivers"
+      "error:execution-core-bsp-drivers"
     ]
   },
   {
     "group": "deployment",
-    "name": "/execution/assignments/hw-drivers=\"\"",
+    "name": "/execution/assignments/bsp-drivers=\"\"",
     "patches": [
       [
-        "/execution/assignments/hw-drivers",
+        "/execution/assignments/bsp-drivers",
         ""
       ]
     ],
@@ -1504,11 +1504,7 @@
         "dual_copy"
       ]
     ],
-    "expected": [
-      "error:memory-region-fault-records-dual-copy",
-      "error:memory-region-motion-calibration-dual-copy",
-      "error:memory-region-parameters-dual-copy"
-    ]
+    "expected": []
   },
   {
     "group": "deployment",

@@ -5,7 +5,6 @@ use crate::views::form::{
     self, fields, module_fields, section, select_field, text_field, unique_id,
 };
 use crate::views::hardware::drivers::bind_custom_driver;
-use crate::widgets as w;
 use eframe::egui::{self, RichText};
 use rtcore::configuration::{self as c, Configuration, catalog, items, label, string};
 use serde_json::{Value, json};
@@ -84,6 +83,9 @@ impl Workbench {
             }
         });
         resources_panel(ui, config);
+        section(ui, "bsp-drivers", rtcore::tr!("hardware.drivers"), |ui| {
+            crate::views::hardware::drivers(ui, config)
+        });
     }
 }
 
@@ -160,7 +162,7 @@ pub(in crate::views) fn resources_panel(ui: &mut egui::Ui, config: &mut Configur
                 return;
             }
             if group == "flash" {
-                flash(ui, config);
+                super::flash::show(ui, config);
                 return;
             }
             if group == "phase-current" {
@@ -245,6 +247,11 @@ pub(in crate::views) fn resources_panel(ui: &mut egui::Ui, config: &mut Configur
                             } else if ui.button(name).clicked() {
                                 let r = add_preset(list, "temperature");
                                 r["name"] = json!(name);
+                                r["settings"]["dividerOhm"] = json!(if name == default_location {
+                                    3300
+                                } else {
+                                    10000
+                                });
                                 ui.close();
                             }
                         }
@@ -408,6 +415,7 @@ fn resource_group<'a>(resource: &'a Value, gate: &str) -> &'a str {
         }
     }
 }
+
 fn resource_title(resource: &Value) -> String {
     if !string(&resource["name"]).is_empty() {
         return string(&resource["name"]).to_owned();
@@ -462,29 +470,30 @@ fn resource_editor_body(
         };
         let mut location = json!({"name":name});
         let before_location = location.clone();
-        fields(
-            ui,
-            "temperature-name",
-            &json!([select_field(
-                "name",
-                rtcore::tr!("configuration.measurement_location"),
-                json!(
-                    items(&catalog()["temperatureLocations"])
-                        .iter()
-                        .map(|name| json!({"value":label(name),"label":name}))
-                        .collect::<Vec<_>>()
-                )
-            )]),
-            &mut location,
-        );
+        let mut definitions = vec![select_field(
+            "name",
+            rtcore::tr!("configuration.measurement_location"),
+            json!(
+                items(&catalog()["temperatureLocations"])
+                    .iter()
+                    .map(|name| json!({"value":label(name),"label":name}))
+                    .collect::<Vec<_>>()
+            ),
+        )];
+        let motor_channel = is_motor_temperature(resource);
+        if motor_channel && !motor_ntc_model.is_empty() {
+            definitions.push(json!({
+                "key": "ntcModel",
+                "label": rtcore::tr!("configuration.ntc_model"),
+                "type": "readonly",
+                "defaultValue": motor_ntc_model
+            }));
+        }
+        fields(ui, "temperature-name", &json!(definitions), &mut location);
         if location != before_location {
             resource["name"] = location["name"].clone();
         }
-        if is_motor_temperature(resource) {
-            if !motor_ntc_model.is_empty() {
-                w::readonly(ui, rtcore::tr!("configuration.ntc_model"), motor_ntc_model);
-            }
-        } else {
+        if !motor_channel {
             fields(
                 ui,
                 "ntc",
@@ -496,17 +505,38 @@ fn resource_editor_body(
                 &mut resource["settings"],
             );
         }
+        fields(
+            ui,
+            "temperature-divider",
+            &json!([{"key":"dividerOhm","label":"分压电阻","type":"number","unit":"Ω","min":1,"max":1000000}]),
+            &mut resource["settings"],
+        );
     }
     let opts = json!(
         routes
             .iter()
             .filter(|r| r["kind"] == kind)
             .map(|route| {
-                let occupied = !matches!(kind.as_str(), "adc" | "gpio")
-                    && all.iter().any(|other| {
-                        other["id"] != resource["id"] && other["instance"] == route["instance"]
-                    });
-                json!({"value":route["instance"],"label":route["instance"],"disabled":occupied})
+                let owner = all.iter().find(|other| {
+                    other["id"] != resource["id"] && other["instance"] == route["instance"]
+                });
+                let occupied = !matches!(kind.as_str(), "adc" | "gpio") && owner.is_some();
+                let text = match owner {
+                    Some(other) if occupied => {
+                        let name = if string(&other["name"]).is_empty() {
+                            string(&other["id"])
+                        } else {
+                            string(&other["name"])
+                        };
+                        rtcore::tr!(
+                            "configuration.instance_in_use",
+                            instance = string(&route["instance"]),
+                            owner = name
+                        )
+                    }
+                    _ => string(&route["instance"]).to_owned(),
+                };
+                json!({"value":route["instance"],"label":text,"disabled":occupied})
             })
             .collect::<Vec<_>>()
     );
@@ -623,7 +653,7 @@ fn resource_editor_body(
     let settings = json!(
         items(definitions)
             .iter()
-            .filter(|field| !matches!(string(&field["key"]), "parity" | "stopBits"))
+            .filter(|field| !matches!(string(&field["key"]), "parity" | "stopBits" | "physical"))
             .map(|field| {
                 let mut field = field.clone();
                 let options = &route["settings"][string(&field["key"])];
@@ -663,70 +693,4 @@ fn pin_field(
         &json!([select_field(signal, title, json!(options))]),
         &mut resource["pins"],
     );
-}
-
-fn flash(ui: &mut egui::Ui, config: &mut Configuration) {
-    let mcu = string(&config.0["target"]["mcu"]);
-    let use_defaults =
-        config.0["target"]["board"] == "NEO" && config.0["build"]["firmwareTarget"] == "foc-v1";
-    let memory = if use_defaults && items(&config.0["memory"]["layout"]["banks"]).is_empty() {
-        c::localized(c::mcu_definition(mcu)["memory"].clone())
-    } else {
-        config.0["memory"].clone()
-    };
-    let banks = items(&memory["layout"]["banks"]);
-    if banks.is_empty() {
-        ui.label(rtcore::tr!("configuration.flash_unavailable"));
-        return;
-    }
-    let mut next = memory.clone();
-    for region in items(&catalog()["memoryRegions"]) {
-        let id = string(&region["id"]);
-        let placement = &memory["placements"][id];
-        let selected = if items(&placement["sectorIds"]).len() == 1 {
-            json!([placement["bankId"], placement["sectorIds"][0]])
-        } else {
-            Value::Null
-        };
-        let mut state = json!({"sector":selected});
-        let mut opts = vec![json!({"value":null,"label":rtcore::tr!("configuration.select")})];
-        if items(&placement["sectorIds"]).len() > 1 {
-            state["sector"] = json!("multiple");
-            opts.push(
-                json!({"value":"multiple","label":rtcore::tr!("configuration.multiple_sectors")}),
-            );
-        }
-        let before = state.clone();
-        for bank in banks {
-            for sector in items(&bank["sectors"]) {
-                let occupied = memory["placements"].as_object().is_some_and(|p| {
-                    p.iter().any(|(owner, v)| {
-                        owner != id
-                            && v["bankId"] == bank["id"]
-                            && items(&v["sectorIds"]).contains(&sector["id"])
-                    })
-                });
-                opts.push(json!({"value":[bank["id"],sector["id"]],"label":format!("{} {}",string(&bank["name"]).replace(' ',""),string(&sector["name"]).replace(' ',"")),"disabled":sector["reserved"]==true||(use_defaults&&bank["baseAddress"].as_u64().zip(sector["offsetKiB"].as_u64()).is_some_and(|(base,offset)|base+offset*1024==0x08100000))||occupied||(region["kind"]=="firmware"&&bank["executable"]!=true)}));
-            }
-        }
-        fields(
-            ui,
-            id,
-            &json!([select_field("sector", label(&region["label"]), json!(opts))]),
-            &mut state,
-        );
-        if state != before {
-            let selected = &state["sector"];
-            if selected.is_null() {
-                next["placements"][id]["bankId"] = json!("");
-                next["placements"][id]["sectorIds"] = json!([]);
-            } else if selected.is_array() {
-                next["placements"][id]["bankId"] = selected[0].clone();
-                next["placements"][id]["sectorIds"] = json!([selected[1]]);
-            }
-        }
-    }
-    if next != memory {
-        config.0["memory"] = next;
-    }
 }

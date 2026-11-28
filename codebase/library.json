@@ -1,400 +1,549 @@
 {
   "id": "abd-foc",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "files": [
     {
       "path": "application/runtime/drive.h",
-      "moduleId": "app-runtime",
+      "moduleId": "runtime",
       "layer": "application"
     },
     {
       "path": "application/runtime/drive.c",
-      "moduleId": "app-runtime",
+      "moduleId": "runtime",
       "layer": "application"
     },
     {
       "path": "application/fault/faults.h",
-      "moduleId": "app-safety",
+      "moduleId": "app-fault",
       "layer": "application"
     },
     {
       "path": "algorithms/current/current.h",
-      "moduleId": "foc-current",
+      "moduleId": "alg-current",
       "layer": "algorithm"
     },
     {
       "path": "algorithms/current/current.c",
-      "moduleId": "foc-current",
+      "moduleId": "alg-current",
       "layer": "algorithm"
     },
     {
       "path": "algorithms/modulation/modulation.h",
-      "moduleId": "foc-modulation",
+      "moduleId": "alg-modulation",
       "layer": "algorithm"
     },
     {
       "path": "algorithms/observer/observer.h",
-      "moduleId": "foc-observer",
+      "moduleId": "alg-observer",
       "layer": "algorithm",
       "feature": ""
     },
     {
       "path": "algorithms/observer/observer.c",
-      "moduleId": "foc-observer",
+      "moduleId": "alg-observer",
       "layer": "algorithm",
       "feature": "speed"
     },
     {
       "path": "application/control/speed.h",
-      "moduleId": "app-motion",
+      "moduleId": "app-control",
       "layer": "application",
       "feature": "speed"
     },
     {
       "path": "application/control/speed.c",
-      "moduleId": "app-motion",
+      "moduleId": "app-control",
       "layer": "application",
       "feature": "speed"
     },
     {
       "path": "hardware/board/peripherals.h",
-      "moduleId": "hw-board",
+      "moduleId": "bsp-peripherals",
       "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "board-common"
     },
     {
       "path": "hardware/platform/stm32h745/memory.c",
-      "moduleId": "hw-platform",
+      "moduleId": "bsp-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "hardware/board/board.c",
-      "moduleId": "hw-board",
+      "moduleId": "bsp-peripherals",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "hardware/platform/stm32h745/stm32h7xx_hal_conf.h",
-      "moduleId": "hw-platform",
+      "moduleId": "bsp-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "hardware/drivers/encoder/encoder.h",
-      "moduleId": "hw-drivers",
+      "moduleId": "bsp-drivers",
       "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "board-common"
     },
     {
       "path": "hardware/drivers/encoder/encoder.c",
-      "moduleId": "hw-drivers",
+      "moduleId": "bsp-drivers",
       "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "board-common"
     },
     {
       "path": "application/communication/host.h",
-      "moduleId": "app-comms",
+      "moduleId": "app-communication",
       "layer": "application",
-      "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "board-common"
     },
     {
       "path": "application/communication/host.c",
-      "moduleId": "app-comms",
+      "moduleId": "app-communication",
       "layer": "application",
-      "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "board-common"
     },
     {
       "path": "application/runtime/main.c",
-      "moduleId": "app-runtime",
+      "moduleId": "runtime",
       "layer": "application",
-      "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "board-common"
     },
     {
-      "path": "application/runtime/park.c",
-      "moduleId": "hw-platform",
+      "path": "hardware/platform/stm32h745/park.c",
+      "moduleId": "bsp-platform",
       "layer": "hardware",
       "core": "cm4",
       "feature": "stm32h745-neo"
     },
     {
       "path": "application/runtime/arm_runtime.c",
-      "moduleId": "app-runtime",
+      "moduleId": "runtime",
       "layer": "application",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "hardware/platform/stm32h745/cm7.ld",
-      "moduleId": "hw-platform",
+      "moduleId": "bsp-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "hardware/platform/stm32h745/cm7.sct",
-      "moduleId": "hw-platform",
+      "moduleId": "bsp-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "hardware/platform/stm32h745/cm4.ld",
-      "moduleId": "hw-platform",
+      "moduleId": "bsp-platform",
       "layer": "hardware",
       "core": "cm4",
       "feature": "stm32h745-neo"
     },
     {
       "path": "hardware/platform/stm32h745/cm4.sct",
-      "moduleId": "hw-platform",
+      "moduleId": "bsp-platform",
       "layer": "hardware",
       "core": "cm4",
       "feature": "stm32h745-neo"
     },
     {
       "path": "hardware/board/board_config.c",
-      "moduleId": "hw-board",
+      "moduleId": "bsp-peripherals",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "application/communication/abd_ecat.h",
-      "moduleId": "app-comms",
+      "moduleId": "app-communication",
       "layer": "application",
       "core": "cm4",
       "feature": "ethercat"
     },
     {
       "path": "application/communication/abd_ssc_port.h",
-      "moduleId": "app-comms",
+      "moduleId": "app-communication",
       "layer": "application",
       "core": "cm4",
       "feature": "ethercat"
     },
     {
       "path": "application/communication/ethercat_poll.h",
-      "moduleId": "app-comms",
+      "moduleId": "app-communication",
       "layer": "application",
       "core": "cm4",
       "feature": "ethercat"
     },
     {
       "path": "application/communication/ethercat_port.c",
-      "moduleId": "app-comms",
+      "moduleId": "app-communication",
       "layer": "application",
       "core": "cm4",
       "feature": "ethercat"
     },
     {
       "path": "application/communication/ecat.c",
-      "moduleId": "app-comms",
+      "moduleId": "app-communication",
       "layer": "application",
       "core": "cm4",
       "feature": "ethercat"
     },
     {
       "path": "application/communication/ecat_shared.h",
-      "moduleId": "app-comms",
+      "moduleId": "app-communication",
       "layer": "application",
       "core": "cm4",
       "feature": "ethercat"
     },
     {
       "path": "application/communication/protocol.h",
-      "moduleId": "app-comms",
+      "moduleId": "app-communication",
       "layer": "application",
       "core": "cm4",
       "feature": "ethercat"
     },
     {
       "path": "application/communication/ecat_bridge.h",
-      "moduleId": "app-comms",
+      "moduleId": "app-communication",
       "layer": "application",
       "core": "cm4",
       "feature": "ethercat"
     },
     {
       "path": "hardware/board/ntc.c",
-      "moduleId": "hw-board",
+      "moduleId": "bsp-peripherals",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "core": "cm7"
+      "feature": "board-common"
     },
     {
       "path": "hardware/board/ntc.h",
-      "moduleId": "hw-board",
+      "moduleId": "bsp-peripherals",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "core": "cm7"
+      "feature": "board-common"
     },
     {
       "path": "hardware/drivers/torque/torque.h",
-      "moduleId": "hw-drivers",
+      "moduleId": "bsp-drivers",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "core": "cm7"
+      "feature": "board-common"
     },
     {
       "path": "hardware/drivers/torque/torque.c",
-      "moduleId": "hw-drivers",
+      "moduleId": "bsp-drivers",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "core": "cm7"
+      "feature": "board-common"
     },
     {
       "path": "hardware/platform/stm32h745/uart.c",
-      "moduleId": "hw-platform",
+      "moduleId": "bsp-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
-      "path": "hardware/platform/stm32h745/uart.h",
-      "moduleId": "hw-platform",
+      "path": "hardware/platform/uart.h",
+      "moduleId": "bsp-platform",
       "layer": "hardware",
-      "core": "cm7",
-      "feature": ""
+      "feature": "board-common"
     },
     {
       "path": "hardware/drivers/encoder/gw.c",
-      "moduleId": "hw-drivers",
+      "moduleId": "bsp-drivers",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "core": "cm7",
+      "feature": "board-common",
       "vendor": "gw"
     },
     {
       "path": "hardware/drivers/encoder/jg.c",
-      "moduleId": "hw-drivers",
+      "moduleId": "bsp-drivers",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "core": "cm7",
+      "feature": "board-common",
       "vendor": "jg"
     },
     {
       "path": "hardware/drivers/torque/kw.c",
-      "moduleId": "hw-drivers",
+      "moduleId": "bsp-drivers",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "core": "cm7",
+      "feature": "board-common",
       "vendor": "kw"
     },
     {
       "path": "hardware/drivers/torque/smh.c",
-      "moduleId": "hw-drivers",
+      "moduleId": "bsp-drivers",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "core": "cm7",
+      "feature": "board-common",
       "vendor": "smh"
     },
     {
       "path": "hardware/drivers/torque/ld.c",
-      "moduleId": "hw-drivers",
+      "moduleId": "bsp-drivers",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "core": "cm7",
+      "feature": "board-common",
       "vendor": "ld"
     },
     {
       "path": "hardware/drivers/torque/xh.c",
-      "moduleId": "hw-drivers",
+      "moduleId": "bsp-drivers",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "core": "cm7",
+      "feature": "board-common",
       "vendor": "xh"
     },
     {
       "path": "hardware/platform/stm32h745/gpio.c",
-      "moduleId": "hw-platform",
+      "moduleId": "bsp-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "hardware/drivers/predrv/predrv.h",
-      "moduleId": "hw-drivers",
+      "moduleId": "bsp-drivers",
       "layer": "hardware",
-      "core": "cm7",
-      "feature": ""
+      "feature": "board-common"
     },
     {
       "path": "hardware/drivers/predrv/drv8353.c",
-      "moduleId": "hw-drivers",
+      "moduleId": "bsp-drivers",
       "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "board-common"
     },
     {
-      "path": "hardware/platform/stm32h745/gpio.h",
-      "moduleId": "hw-platform",
+      "path": "hardware/platform/gpio.h",
+      "moduleId": "bsp-platform",
       "layer": "hardware",
-      "core": "cm7",
-      "feature": ""
+      "feature": "board-common"
     },
     {
       "path": "algorithms/modulation/svpwm.c",
-      "moduleId": "foc-modulation",
+      "moduleId": "alg-modulation",
       "layer": "algorithm",
       "vendor": "svpwm"
     },
     {
       "path": "algorithms/modulation/spwm.c",
-      "moduleId": "foc-modulation",
+      "moduleId": "alg-modulation",
       "layer": "algorithm",
       "vendor": "spwm"
     },
     {
-      "moduleId": "foc-common",
+      "moduleId": "common",
       "layer": "foc",
       "core": "cm7",
       "feature": "",
       "path": "common/math_util.h"
     },
     {
-      "moduleId": "foc-common",
+      "moduleId": "common",
       "layer": "foc",
       "core": "cm7",
       "feature": "",
       "path": "common/math_util.c"
     },
     {
-      "moduleId": "foc-common",
+      "moduleId": "common",
       "layer": "foc",
       "core": "cm7",
       "feature": "",
       "path": "common/checksum.h"
     },
     {
-      "moduleId": "foc-common",
+      "moduleId": "common",
       "layer": "foc",
       "core": "cm7",
       "feature": "",
       "path": "common/checksum.c"
     },
     {
-      "moduleId": "foc-common",
-      "layer": "foc",
-      "core": "cm7",
-      "feature": "",
-      "path": "common/angle_tracker.h"
+      "path": "application/scheduler/scheduler.h",
+      "moduleId": "app-scheduler",
+      "layer": "application"
     },
     {
-      "moduleId": "foc-common",
-      "layer": "foc",
+      "path": "application/scheduler/scheduler.c",
+      "moduleId": "app-scheduler",
+      "layer": "application"
+    },
+    {
+      "path": "application/runtime/drive_internal.h",
+      "moduleId": "runtime",
+      "layer": "application"
+    },
+    {
+      "path": "algorithms/current/current_loop.c",
+      "moduleId": "alg-current",
+      "layer": "application"
+    },
+    {
+      "path": "application/calibration/calibration.c",
+      "moduleId": "app-calibration",
+      "layer": "application"
+    },
+    {
+      "path": "application/fault/fault.c",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "application/parameters/parameters.c",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "application/parameters/parameters.h",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "application/parameters/parameter_store.c",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "application/parameters/parameter_store.h",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "hardware/platform/stm32h745/parameter_flash.c",
+      "moduleId": "bsp-platform",
+      "layer": "hardware",
       "core": "cm7",
-      "feature": "",
-      "path": "common/angle_tracker.c"
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "hardware/platform/parameter_flash.h",
+      "moduleId": "bsp-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "application/control/control.c",
+      "moduleId": "app-control",
+      "layer": "application"
+    },
+    {
+      "path": "algorithms/lifecycle/lifecycle.c",
+      "moduleId": "alg-lifecycle",
+      "layer": "algorithm"
+    },
+    {
+      "path": "application/state/cia402.c",
+      "moduleId": "app-state",
+      "layer": "application"
+    },
+    {
+      "path": "application/state/cia402.h",
+      "moduleId": "app-state",
+      "layer": "application"
+    },
+    {
+      "path": "application/calibration/calibration.h",
+      "moduleId": "app-calibration",
+      "layer": "application"
+    },
+    {
+      "path": "application/fault/temperature.c",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "application/fault/temperature.h",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "algorithms/compensator/angle_delay.c",
+      "moduleId": "alg-compensator",
+      "layer": "algorithm"
+    },
+    {
+      "path": "algorithms/compensator/angle_delay.h",
+      "moduleId": "alg-compensator",
+      "layer": "algorithm"
+    },
+    {
+      "path": "algorithms/feedback/feedback.c",
+      "moduleId": "alg-feedback",
+      "layer": "algorithm"
+    },
+    {
+      "path": "algorithms/feedback/feedback.h",
+      "moduleId": "alg-feedback",
+      "layer": "algorithm"
+    },
+    {
+      "path": "hardware/protection/protection.c",
+      "moduleId": "bsp-safety",
+      "layer": "hardware",
+      "core": "cm7",
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "hardware/protection/protection.h",
+      "moduleId": "bsp-safety",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "hardware/platform/platform.h",
+      "moduleId": "bsp-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "hardware/platform/stm32h745/runtime.c",
+      "moduleId": "bsp-platform",
+      "layer": "hardware",
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "hardware/platform/hpm5e3y/runtime.c",
+      "moduleId": "bsp-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "hardware/platform/hpm5e3y/memory.c",
+      "moduleId": "bsp-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "hardware/platform/hpm5e3y/uart.c",
+      "moduleId": "bsp-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "hardware/platform/hpm5e3y/gpio.c",
+      "moduleId": "bsp-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "hardware/board/hpm5e3y.c",
+      "moduleId": "bsp-peripherals",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "hardware/platform/hpm5e3y/rv32.ld",
+      "moduleId": "bsp-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
     }
   ]
 }

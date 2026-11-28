@@ -23,8 +23,8 @@ fn info(kind: &str) -> (u8, &'static str, &'static str, u8) {
         _ => unreachable!("built-in schema"),
     }
 }
-fn input_address() -> u32 {
-    0x1100 + (number(&protocol()["rxBytes"]) * 3).div_ceil(128) * 128
+fn input_address(p: &Value) -> u32 {
+    0x1100 + (number(&p["rxBytes"]) * 3).div_ceil(128) * 128
 }
 fn word(value: u32) -> Vec<u8> {
     (value as u16).to_le_bytes().to_vec()
@@ -40,7 +40,9 @@ fn category(data: &mut [u8], offset: &mut usize, id: u32, mut bytes: Vec<u8>) {
     *offset += output.len();
 }
 pub fn sii() -> Vec<u8> {
-    let p = protocol();
+    sii_for(protocol())
+}
+fn sii_for(p: &Value) -> Vec<u8> {
     let mut data = vec![255u8; 2048];
     data[..128].fill(0);
     data[..14].copy_from_slice(&[0x82, 2, 4, 0x44, 5, 0, 0xff, 0, 0, 0, 0x40, 0xc0, 0, 0]);
@@ -86,7 +88,7 @@ pub fn sii() -> Vec<u8> {
         (0x1000, 128, 0x26, 1),
         (0x1080, 128, 0x22, 2),
         (0x1100, number(&p["rxBytes"]), 0x64, 3),
-        (input_address(), number(&p["txBytes"]), 0x20, 4),
+        (input_address(p), number(&p["txBytes"]), 0x20, 4),
     ] {
         sm.extend(word(address));
         sm.extend(word(length));
@@ -108,7 +110,16 @@ pub fn sii() -> Vec<u8> {
     data
 }
 pub fn esi() -> String {
-    let p = protocol();
+    esi_for(protocol())
+}
+pub fn compatible_esi() -> Vec<String> {
+    let mut legacy = protocol().clone();
+    legacy["revision"] = 6.into();
+    legacy["txBytes"] = 100.into();
+    legacy["tx"].as_array_mut().unwrap().truncate(27);
+    vec![esi(), esi_for(&legacy)]
+}
+fn esi_for(p: &Value) -> String {
     let pdo = |tag: &str, index: u32, sm: u8, key: &str| {
         let mut result = format!(
             "<{tag} Fixed=\"1\" Mandatory=\"1\" Sm=\"{sm}\"><Index>#x{index:X}</Index><Name>{tag}</Name>"
@@ -120,7 +131,7 @@ pub fn esi() -> String {
         result.push_str(&format!("</{tag}>"));
         result
     };
-    let config = sii()[..14]
+    let config = sii_for(p)[..14]
         .iter()
         .map(|byte| format!("{byte:02X}"))
         .collect::<String>();
@@ -131,7 +142,7 @@ pub fn esi() -> String {
         number(&p["revision"]),
         number(&p["rxBytes"]),
         number(&p["txBytes"]),
-        input_address(),
+        input_address(p),
         pdo("RxPdo", 0x1600, 2, "rx"),
         pdo("TxPdo", 0x1a00, 3, "tx")
     )
@@ -254,6 +265,7 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str) -> Result<(), String> {
     for (row, dir) in entries {
         let idx = number(&row[0]);
         let name = text(&row[1]);
+        let member = row.get(3).and_then(Value::as_str).unwrap_or(name);
         let (bits, kind, _, _) = info(text(&row[2]));
         let key = format!("od_{idx:x}");
         let access = if dir == "rx" {
@@ -264,7 +276,7 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str) -> Result<(), String> {
         source.push_str(&format!(
             "static const TSDOINFOENTRYDESC {key}={{DEFTYPE_{kind},{bits},ACCESS_READ{access}}};\n"
         ));
-        objects.push((idx,format!("{{NULL,NULL,0x{idx:x},{{DEFTYPE_{kind},OBJCODE_VAR<<8}},&{key},(const unsigned char *)\"{name}\\0\\xff\",&abd_{dir}.{name},NULL,NULL,0}}")));
+        objects.push((idx,format!("{{NULL,NULL,0x{idx:x},{{DEFTYPE_{kind},OBJCODE_VAR<<8}},&{key},(const unsigned char *)\"{name}\\0\\xff\",&abd_{dir}.{member},NULL,NULL,0}}")));
     }
     for (index, key) in [(0x1600, "rx"), (0x1a00, "tx")] {
         let list = array(&protocol()[key]);

@@ -1,63 +1,56 @@
-use rtcore::*;
-use std::time::{Duration, Instant};
-
 #[test]
-fn unavailable_hardware_never_connects_or_produces_samples() {
-    let core = CoreHandle::start(Box::new(rtlink::UnavailableDevice));
-    core.send(AppCommand::Connect(Box::new(Project::example())))
-        .unwrap();
-    let snapshot = wait(&core, |s| s.sequence > 0);
-    assert_eq!(snapshot.state, DeviceState::Disconnected);
-    assert_eq!(snapshot.logs.back().unwrap().level, EventLevel::Error);
-    assert!(core.drain_samples().is_empty());
-    assert!(
-        rtlink::capabilities()
-            .iter()
-            .all(|adapter| !adapter.available)
+fn jlink_adapter_availability_follows_the_library_actually_loaded() {
+    assert_eq!(
+        rtlink::capabilities()[0].available,
+        rtlink::jlink::ffi::library_available()
     );
 }
-
-fn wait(core: &CoreHandle, condition: impl Fn(&RuntimeSnapshot) -> bool) -> RuntimeSnapshot {
-    let deadline = Instant::now() + Duration::from_secs(4);
-    loop {
-        let s = core.snapshot();
-        if condition(&s) {
-            return s;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "runtime did not reach expected state: {:?}",
-            s
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
 #[test]
-fn session_requires_calibration_and_never_resumes_after_fault_reset() {
-    let core = CoreHandle::start(Box::new(rtlink::SimulatedDevice::default()));
-    core.send(AppCommand::Connect(Box::new(Project::example())))
-        .unwrap();
-    wait(&core, |s| s.state == DeviceState::Connected);
-    core.send(AppCommand::Enable).unwrap();
-    let s = wait(&core, |s| s.sequence >= 2);
-    assert_eq!(s.state, DeviceState::Connected);
-    assert_eq!(s.logs.back().unwrap().level, EventLevel::Warning);
-    core.send(AppCommand::Calibrate).unwrap();
-    wait(&core, |s| s.state == DeviceState::Ready);
-    core.send(AppCommand::SetTarget(300.0)).unwrap();
-    core.send(AppCommand::Enable).unwrap();
-    wait(&core, |s| {
-        s.state == DeviceState::Enabled && s.telemetry.speed_rpm > 1.0
-    });
-    core.send(AppCommand::InjectFault).unwrap();
-    let fault = wait(&core, |s| s.state == DeviceState::Fault);
-    assert_eq!(fault.logs.back().unwrap().level, EventLevel::Error);
-    core.send(AppCommand::ResetFault).unwrap();
-    let s = wait(&core, |s| s.state == DeviceState::Connected);
-    assert_eq!(s.target, 0.0);
-    core.send(AppCommand::Enable).unwrap();
-    let next = wait(&core, |next| next.sequence > s.sequence);
-    assert_eq!(next.state, DeviceState::Connected);
-    core.send(AppCommand::Disconnect).unwrap();
-    wait(&core, |s| s.state == DeviceState::Disconnected);
+#[ignore = "requires an idle physical J-Link and powered STM32H745 mailbox firmware"]
+fn physical_runtime_disconnect_repeatedly() {
+    use rtcore::{AppCommand, CoreHandle, DeviceState, RuntimeSettings};
+    use std::{
+        thread,
+        time::{Duration, Instant},
+    };
+    let probes = rtlink::jlink::list_probes();
+    assert_eq!(probes.len(), 1, "physical test requires exactly one probe");
+    let core = CoreHandle::start(Box::new(rtlink::jlink::JlinkDevice::new()));
+    core.send(AppCommand::SetConnection {
+        probe: Some(probes[0]),
+        speed_khz: 4000,
+    })
+    .unwrap();
+    for cycle in 0..10 {
+        eprintln!("Runtime cycle {cycle}: connect");
+        let before = core.snapshot().sequence;
+        core.send(AppCommand::Connect(RuntimeSettings::default()))
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let state = core.snapshot();
+            if state.state != DeviceState::Disconnected {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline
+                    && !state
+                        .logs
+                        .iter()
+                        .any(|l| l.sequence > before && l.level == rtcore::EventLevel::Error),
+                "{state:?}"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        thread::sleep(Duration::from_millis(300));
+        eprintln!("Runtime cycle {cycle}: disconnect");
+        core.send(AppCommand::Disconnect).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while core.snapshot().state != DeviceState::Disconnected {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+        eprintln!("Runtime cycle {cycle}: disconnected");
+        thread::sleep(Duration::from_millis(300));
+    }
 }

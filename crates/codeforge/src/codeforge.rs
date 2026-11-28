@@ -8,8 +8,8 @@ fn sha256(bytes: &[u8]) -> String {
 
 pub fn rule_provenance(_workspace: &Path) -> Result<Value, String> {
     Ok(json!({
-        "rulesVersion":"adb-foc-local",
-        "baseRulesVersion":"adb-foc-local",
+        "rulesVersion":"abd-foc-local",
+        "baseRulesVersion":"abd-foc-local",
         "localChangesSha256":"",
         "commit":"local",
         "snapshotSha256":"",
@@ -54,6 +54,7 @@ pub fn seal(
     {
         return Err("缺少有效的规则来源清单。".into());
     }
+    let project: Value = serde_json::from_slice(input).map_err(|e| e.to_string())?;
     let artifacts = result["artifacts"].as_array_mut().ok_or("缺少产物列表。")?;
     let mut names = BTreeSet::new();
     for artifact in artifacts.iter_mut() {
@@ -72,14 +73,18 @@ pub fn seal(
         artifact["name"] = name.into();
     }
     if !generate_only {
-        for core in ["cm7", "cm4"] {
+        for core in if crate::generator::hpm_board::is_target(&project) {
+            &["rv32"][..]
+        } else {
+            &["cm7", "cm4"][..]
+        } {
             if artifacts
                 .iter()
-                .filter(|artifact| artifact["core"] == core && artifact["kind"] == "bin")
+                .filter(|artifact| artifact["core"] == *core && artifact["kind"] == "bin")
                 .count()
                 != 1
             {
-                return Err("缺少唯一的 CM7/CM4 BIN。".into());
+                return Err("缺少目标内核唯一的 BIN。".into());
             }
         }
         if artifacts

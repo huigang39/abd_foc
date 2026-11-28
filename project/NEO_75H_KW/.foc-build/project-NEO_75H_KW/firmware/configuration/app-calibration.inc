@@ -1,0 +1,15 @@
+    .calibration_current_a = 1.000000000e0f,
+    .calibration = {
+    .start_s = 1.200000000e0f,
+    .ramp_s = 1.000000000e0f,
+    .sweep_s = 1.000000000e0f,
+    .hold_s = 1.000000000e0f,
+    .travel_min_rad = 3.141592654e0f,
+    .travel_max_rad = 9.424777961e0f,
+    .repeat_tolerance_rad = 5.235987756e-1f,
+    .reverse_tolerance_rad = 1.570796327e0f,
+    .output_min_ratio = 2.500000000e-1f,
+    .output_max_ratio = 4.000000000e0f,
+    .coherence_min = 5.000000000e-1f
+},
+    .calibration_enabled = true,

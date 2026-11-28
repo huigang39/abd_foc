@@ -1,6 +1,8 @@
+#include "board_policy.h"
 #include "peripherals.h"
 #include "predrv.h"
 #include "ntc.h"
+#include "faults.h"
 #include "stm32h7xx_hal.h"
 #include <math.h>
 #include <stddef.h>
@@ -16,7 +18,8 @@ static HRTIM_HandleTypeDef pwm;
 static ADC_HandleTypeDef adc[3];
 static uint32_t period_ticks, adc_resolution, adc_full_scale;
 static volatile uint32_t last_frame_us, sequence;
-static volatile bool ready, running, board_fault, gate_on;
+static volatile bool ready, running, gate_on;
+static volatile uint32_t board_fault;
 static volatile float temperatures[2];
 static volatile uint32_t temperature_updated[2];
 static volatile bool temperature_valid[2];
@@ -234,11 +237,12 @@ bool board_start(void) {
     if (!ready || running || board_fault) return false;
     for (unsigned i = 0; i < 3; ++i) {
         adc[i].Instance->ISR = ADC_ISR_JEOS | ADC_ISR_JEOC | ADC_ISR_JQOVF | ADC_ISR_OVR;
-        if (HAL_ADCEx_InjectedStart(&adc[i]) != HAL_OK) { board_fault = true; return false; }
+        if (HAL_ADCEx_InjectedStart(&adc[i]) != HAL_OK) { board_fault = FAULT_ADC; return false; }
     }
     ADC3->IER |= ADC_IER_JEOSIE | ADC_IER_JQOVFIE | ADC_IER_OVRIE;
     last_frame_us = board_now_us(); running = true;
-    if (HAL_HRTIM_WaveformCounterStart(&pwm, PWM_TIMERS) != HAL_OK) { running = false; board_fault = true; return false; }
+    /* A HAL handle-lock failure is a startup error, not a detected hardware trip. */
+    if (HAL_HRTIM_WaveformCounterStart(&pwm, PWM_TIMERS) != HAL_OK) { running = false; return false; }
     return true;
 }
 
@@ -247,10 +251,10 @@ uint32_t board_uart_clock_hz(void) { return BOARD_UART_HZ; }
 
 void board_apply(const float duty[3], bool gate_enable) {
     if (!gate_enable) { board_gate_off(); return; }
-    if (!ready || !running || !sequence || board_fault || !duty) { board_gate_off(); return; }
+    if (!ready || !running || !sequence || (board_fault & BOARD_FAULT_MASK) || !duty) { board_gate_off(); return; }
     uint32_t rise[3], fall[3];
     for (unsigned i = 0; i < 3; ++i) {
-        if (!isfinite(duty[i]) || duty[i] < configuration.duty_min || duty[i] > configuration.duty_max) { board_fault = true; board_gate_off(); return; }
+        if (!isfinite(duty[i]) || duty[i] < configuration.duty_min || duty[i] > configuration.duty_max) { board_fault = FAULT_NUMERIC; board_gate_off(); return; }
         const uint32_t width = (uint32_t)(duty[i] * (float)period_ticks + 0.5f);
         rise[i] = (period_ticks - width) / 2U; fall[i] = rise[i] + width;
     }
@@ -276,12 +280,12 @@ static void temperature_poll(uint32_t now) {
             const float fraction=(float)HAL_ADC_GetValue(sensor)/(float)adc_full_scale;
             sensor->Instance->ISR=ADC_ISR_EOS|ADC_ISR_EOC;
             float value=0.0f;
-            const bool valid=ntc_temperature(configuration.temperature_models[i],fraction,i==0U?3300.0f:10000.0f,&value);
+            const bool valid=ntc_temperature(configuration.temperature_models[i],fraction,configuration.temperature_divider_ohm[i],&value);
             const uint32_t interrupt_state=__get_PRIMASK();__disable_irq();
             temperatures[i]=value;temperature_updated[i]=now;temperature_valid[i]=valid;
             __set_PRIMASK(interrupt_state);temperature_pending[i]=false;
         }
-        if (!temperature_pending[i] && (uint32_t)(now-temperature_started[i])>=20000U) {
+        if (!temperature_pending[i] && (uint32_t)(now-temperature_started[i])>=TEMPERATURE_PERIOD_US) {
             temperature_started[i]=now;
             if (HAL_ADC_Start(sensor)==HAL_OK) temperature_pending[i]=true;
             else temperature_valid[i]=false;
@@ -290,7 +294,7 @@ static void temperature_poll(uint32_t now) {
 }
 void board_poll(void) {
     const uint32_t interrupt_state = __get_PRIMASK(); __disable_irq();
-    if (running && (uint32_t)(board_now_us() - last_frame_us) > 2U * (1000000U / configuration.pwm_hz) + 2U) { board_fault = true; board_gate_off(); }
+    if (running && (BOARD_FAULT_MASK & FAULT_TIMING) && (uint32_t)(board_now_us() - last_frame_us) > BOARD_FRAME_TIMEOUT_US) { board_fault |= FAULT_TIMING; board_gate_off(); }
     __set_PRIMASK(interrupt_state);
     temperature_poll(board_now_us());
 }
@@ -299,17 +303,19 @@ void ADC3_IRQHandler(void) {
     const uint32_t status[3] = {ADC1->ISR, ADC2->ISR, ADC3->ISR};
     if (!(status[2] & (ADC_ISR_JEOS | ADC_ISR_JQOVF | ADC_ISR_OVR))) return;
     BoardFrame frame = {0};
+    frame.source_faults = board_fault & BOARD_FAULT_MASK;
+    board_fault = 0;
     frame.now_us = board_now_us(); frame.sequence = ++sequence;
     for (unsigned i = 0; i < 3; ++i) {
-        if (!(status[i] & ADC_ISR_JEOS) || (status[i] & (ADC_ISR_JQOVF | ADC_ISR_OVR))) board_fault = true;
+        if (!(status[i] & ADC_ISR_JEOS) || (status[i] & (ADC_ISR_JQOVF | ADC_ISR_OVR))) board_fault |= FAULT_ADC & BOARD_FAULT_MASK;
         frame.phase_adc[i] = (float)adc[i].Instance->JDR1 / (float)adc_full_scale;
         adc[i].Instance->ISR = ADC_ISR_JEOS | ADC_ISR_JEOC | ADC_ISR_JQOVF | ADC_ISR_OVR;
     }
     frame.bus_v = (float)ADC3->JDR2 / (float)adc_full_scale * configuration.adc_reference_v * configuration.bus_voltage_scale;
     frame.inverter_temperature_c=temperatures[0];frame.motor_temperature_c=temperatures[1];
-    frame.inverter_temperature_valid=temperature_valid[0]&&(uint32_t)(frame.now_us-temperature_updated[0])<=500000U;
-    frame.motor_temperature_valid=temperature_valid[1]&&(uint32_t)(frame.now_us-temperature_updated[1])<=500000U;
-    last_frame_us = frame.now_us; frame.hardware_fault = board_fault;
+    frame.inverter_temperature_valid=temperature_valid[0]&&(uint32_t)(frame.now_us-temperature_updated[0])<=TEMPERATURE_FRESH_US;
+    frame.motor_temperature_valid=temperature_valid[1]&&(uint32_t)(frame.now_us-temperature_updated[1])<=TEMPERATURE_FRESH_US;
+    last_frame_us = frame.now_us; frame.source_faults |= board_fault;
     if (board_fault) board_gate_off();
     if (running) board_control_frame(&frame);
 }

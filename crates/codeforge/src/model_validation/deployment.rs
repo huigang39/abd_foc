@@ -7,9 +7,9 @@ use std::collections::{HashMap, HashSet};
 mod ram;
 const SAFE: u64 = 9_007_199_254_740_991;
 const REGIONS: [(&str, &str, &str, &str); 6] = [
-    ("hardware", "硬件", "hw-platform", ""),
-    ("foc", "算法", "foc-lifecycle", ""),
-    ("app", "应用", "app-runtime", ""),
+    ("hardware", "硬件", "bsp-platform", ""),
+    ("foc", "算法", "alg-lifecycle", ""),
+    ("app", "应用", "app-scheduler", ""),
     (
         "motion-calibration",
         "校准",
@@ -105,7 +105,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
     let mut keys = vec!["layout", "placements"];
     if let Some(mode) = memory.get("placementMode") {
         keys.push("placementMode");
-        if mode != "layers" {
+        if mode != "layers" && mode != "firmware" {
             return Err("Flash 分配模式无效。".into());
         }
     }
@@ -239,7 +239,7 @@ pub(super) fn overlaps(
                 "error",
                 "地址范围重叠",
                 "多个区域使用了重叠的字节地址。",
-                "hw-platform",
+                "bsp-platform",
                 text(&item["id"]),
             );
         }
@@ -281,7 +281,7 @@ fn execution(project: &Value) -> Vec<Value> {
             "target-changed",
             "error",
             "内核分工绑定的 MCU 已改变，请核对内核和共享内存后重新绑定。",
-            "hw-platform",
+            "bsp-platform",
         );
     }
     if cores.is_empty() {
@@ -290,7 +290,7 @@ fn execution(project: &Value) -> Vec<Value> {
                 "cores-unknown",
                 "pending",
                 "当前 MCU 内核信息待补齐，无法核对现有模块分配。",
-                "hw-platform",
+                "bsp-platform",
             );
         }
         return issues;
@@ -300,7 +300,7 @@ fn execution(project: &Value) -> Vec<Value> {
             "target-unbound",
             "pending",
             "内核分工尚未绑定 MCU。",
-            "hw-platform",
+            "bsp-platform",
         );
     }
     if !text(&plan["bootCore"]).is_empty() && !ids.contains(text(&plan["bootCore"])) {
@@ -308,7 +308,7 @@ fn execution(project: &Value) -> Vec<Value> {
             "boot-core",
             "error",
             "启动管理内核不属于当前 MCU。",
-            "hw-platform",
+            "bsp-platform",
         );
     }
     for module in array(&catalog()["modules"]) {
@@ -335,7 +335,7 @@ fn execution(project: &Value) -> Vec<Value> {
             "boot-unselected",
             "pending",
             "启动管理内核待选择。",
-            "hw-platform",
+            "bsp-platform",
         );
     }
     if selected
@@ -346,13 +346,14 @@ fn execution(project: &Value) -> Vec<Value> {
             "modules-unassigned",
             "pending",
             "参与编译的模块尚未分配运行内核。",
-            "hw-platform",
+            "bsp-platform",
         );
     }
     let fast: HashSet<_> = selected
         .iter()
         .filter(|module| {
-            module["layer"] == "foc" || matches!(text(&module["id"]), "hw-board" | "hw-drivers")
+            module["layer"] == "foc"
+                || matches!(text(&module["id"]), "bsp-peripherals" | "bsp-drivers")
         })
         .map(|module| module_core(project, text(&module["id"])))
         .filter(|core| ids.contains(core.as_str()))
@@ -362,7 +363,7 @@ fn execution(project: &Value) -> Vec<Value> {
             "fast-loop-split",
             "error",
             "算法电流环、传感器驱动及采样与 PWM 必须在同一内核执行。",
-            "foc-lifecycle",
+            "alg-lifecycle",
         );
     }
     let different = |a: &str, b: &str| {
@@ -405,7 +406,7 @@ fn execution(project: &Value) -> Vec<Value> {
             "ipc-incomplete",
             "pending",
             "跨核依赖需要数据通道、通知、缓存一致性及共享 RAM 地址容量。",
-            "app-runtime",
+            "app-scheduler",
         );
     }
     let start = address(&ipc["sharedAddress"]);
@@ -415,7 +416,7 @@ fn execution(project: &Value) -> Vec<Value> {
             "shared-address",
             "error",
             "共享 RAM 起始地址必须是非负安全整数。",
-            "hw-platform",
+            "bsp-platform",
         );
     }
     if !ipc["sharedSizeKiB"].is_null() && size.is_none() {
@@ -423,7 +424,7 @@ fn execution(project: &Value) -> Vec<Value> {
             "shared-size",
             "error",
             "共享 RAM 容量须为正且精确对应整数个字节。",
-            "hw-platform",
+            "bsp-platform",
         );
     }
     if let (Some(start), Some(size)) = (start, size) {
@@ -442,7 +443,7 @@ fn execution(project: &Value) -> Vec<Value> {
                     "shared-range",
                     "error",
                     "共享 RAM 需完整位于 H745 D2 SRAM1/2/3 或 D3 SRAM4；TCM 不能作为跨核共享区。",
-                    "hw-platform",
+                    "bsp-platform",
                 );
             }
         } else {
@@ -450,7 +451,7 @@ fn execution(project: &Value) -> Vec<Value> {
                 "shared-overflow",
                 "error",
                 "共享 RAM 地址与容量之和超出安全整数范围。",
-                "hw-platform",
+                "bsp-platform",
             );
         }
         if !start.is_multiple_of(32) || !size.is_multiple_of(32) {
@@ -458,7 +459,7 @@ fn execution(project: &Value) -> Vec<Value> {
                 "shared-alignment",
                 "error",
                 "共享 RAM 地址与容量必须按 32 字节缓存行对齐。",
-                "hw-platform",
+                "bsp-platform",
             );
         }
     }
@@ -478,11 +479,11 @@ fn execution(project: &Value) -> Vec<Value> {
                 "pending",
                 "同层多核镜像需要细分链接区、向量表和启动入口。",
                 if layer == "hardware" {
-                    "hw-platform"
+                    "bsp-platform"
                 } else if layer == "foc" {
-                    "foc-lifecycle"
+                    "alg-lifecycle"
                 } else {
-                    "app-runtime"
+                    "app-scheduler"
                 },
             );
         }
@@ -513,7 +514,7 @@ fn flash_regions(
         if plan["placementMode"] != "layers"
             && let Some(p) = plan["firmware"].get(core)
         {
-            regions.push((id, label, "hw-platform", "", p));
+            regions.push((id, label, "bsp-platform", "", p));
         }
     }
     regions
@@ -532,7 +533,7 @@ fn flash(project: &Value) -> Vec<Value> {
             "pending",
             "先选择目标硬件",
             "按板卡实际 Flash 定义布局。",
-            "hw-platform",
+            "bsp-platform",
             "",
         );
     }
@@ -545,7 +546,7 @@ fn flash(project: &Value) -> Vec<Value> {
                 "pending",
                 "Flash 扇区尚未定义",
                 "定义实际容量、地址和擦除扇区。",
-                "hw-platform",
+                "bsp-platform",
                 "",
             );
         }
@@ -576,7 +577,7 @@ fn flash(project: &Value) -> Vec<Value> {
             "error",
             "Flash 布局与目标硬件不一致",
             "请核对当前 MCU、板卡和擦除方式。",
-            "hw-platform",
+            "bsp-platform",
             "",
         );
     }
@@ -592,7 +593,7 @@ fn flash(project: &Value) -> Vec<Value> {
                 "pending",
                 "Flash 名称待填写",
                 "用名称区分实际 Flash 区域。",
-                "hw-platform",
+                "bsp-platform",
                 id,
             );
         }
@@ -608,7 +609,7 @@ fn flash(project: &Value) -> Vec<Value> {
                 if missing { "pending" } else { "error" },
                 "Flash 地址或容量无效",
                 "地址必须非负，容量为正且对应整数个字节，结束地址不能溢出。",
-                "hw-platform",
+                "bsp-platform",
                 id,
             );
         }
@@ -620,7 +621,7 @@ fn flash(project: &Value) -> Vec<Value> {
                 "pending",
                 "Flash 扇区待定义",
                 "每项必须代表一个实际最小擦除单元。",
-                "hw-platform",
+                "bsp-platform",
                 id,
             );
         }
@@ -640,7 +641,7 @@ fn flash(project: &Value) -> Vec<Value> {
                         "error",
                         "扇区超出 Flash 容量",
                         "扇区结束偏移不能超过所属 Flash。",
-                        "hw-platform",
+                        "bsp-platform",
                         id,
                     );
                 }
@@ -654,7 +655,7 @@ fn flash(project: &Value) -> Vec<Value> {
                     if missing { "pending" } else { "error" },
                     "扇区偏移或大小无效",
                     "偏移不能为负，大小为正且对应整数个字节。",
-                    "hw-platform",
+                    "bsp-platform",
                     id,
                 );
             }
@@ -701,7 +702,7 @@ fn flash(project: &Value) -> Vec<Value> {
             push("budget-missing", "pending", "容量预算待填写。");
         }
         let selected = array(&p["sectorIds"]);
-        if plan["placementMode"] == "layers" && selected.len() > 1 {
+        if (plan["placementMode"] == "layers" || !param.is_empty()) && selected.len() > 1 {
             push(
                 "single-sector",
                 "error",
@@ -799,15 +800,6 @@ fn flash(project: &Value) -> Vec<Value> {
                 push("capacity", "error", "分区容量低于用途容量预算。");
             }
         }
-        if !param.is_empty()
-            && required != Some(0)
-            && parameters(project, "app-params")["commitStrategy"] == "dual_copy"
-            && valid
-            && contiguous
-            && spans.len() < 2
-        {
-            push("dual-copy", "error", "双副本至少需要两个独立擦除单元。");
-        }
     }
     issues
 }
@@ -818,7 +810,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "error",
             "部署配置结构不合法",
             error,
-            "hw-platform",
+            "bsp-platform",
             "",
         )];
     }

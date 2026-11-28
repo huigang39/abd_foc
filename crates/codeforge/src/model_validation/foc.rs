@@ -22,9 +22,9 @@ fn add(
 }
 pub(crate) fn capabilities(project: &Value) -> Value {
     let mut issues = Vec::new();
-    let motion = parameters(project, "app-motion");
+    let motion = parameters(project, "app-control");
 
-    let loops: Vec<String> = if enabled(project, "app-motion") {
+    let loops: Vec<String> = if enabled(project, "app-control") {
         array(&catalog()["motionLoops"])
             .iter()
             .filter(|definition| {
@@ -49,19 +49,22 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     } else {
         &[]
     };
-    for id in loops.iter().filter(|id| id.as_str() != "speed") {
+    for id in loops.iter().filter(|id| {
+        id.as_str() != "speed"
+            || !rtcore::configuration::function_available(project, "app-control", id)
+    }) {
         add(
             &mut issues,
             &format!("loop-{id}"),
             "控制环尚未接入最小固件",
             format!("当前新代码库仅支持电流控制与可选速度环；{id} 控制环配置可保留，但不能生成。"),
-            &format!("app-motion.controlLoops.{id}"),
-            "app-motion",
+            &format!("app-control.controlLoops.{id}"),
+            "app-control",
             "controlLoops",
             None,
         );
     }
-    let mode = if enabled(project, "app-motion") {
+    let mode = if enabled(project, "app-control") {
         text(&motion["activeMode"])
     } else {
         ""
@@ -72,8 +75,8 @@ pub(crate) fn capabilities(project: &Value) -> Value {
             "active-mode",
             "设计模式尚未接入最小固件",
             format!("当前新代码库不支持 {mode} 设计模式；仅支持 current 与 speed。"),
-            "app-motion.activeMode",
-            "app-motion",
+            "app-control.activeMode",
+            "app-control",
             "activeMode",
             None,
         );
@@ -101,14 +104,14 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     if !required {
         return json!({"ready":issues.is_empty(),"speed":speed,"issues":issues});
     }
-    if !running(project, "app-motion") {
+    if !running(project, "app-control") {
         add(
             &mut issues,
             "speed-motion-runtime",
             "速度环未启用运行",
             "速度控制需要控制环模块同时编译并启用运行。",
-            "app-motion.runtimeEnabled",
-            "app-motion",
+            "app-control.runtimeEnabled",
+            "app-control",
             "controlLoops",
             None,
         );
@@ -119,8 +122,8 @@ pub(crate) fn capabilities(project: &Value) -> Value {
             "speed-loop-missing",
             "速度模式缺少速度环",
             "请显式添加速度环后再生成速度模式。",
-            "app-motion.controlLoops.speed",
-            "app-motion",
+            "app-control.controlLoops.speed",
+            "app-control",
             "controlLoops",
             None,
         );
@@ -141,8 +144,8 @@ pub(crate) fn capabilities(project: &Value) -> Value {
                 "speed-axis",
                 "速度反馈轴待选择",
                 "请明确选择电机轴减速换算或出轴编码器，再配置对应的速度锁相环。",
-                "app-motion.positionFeedback",
-                "app-motion",
+                "app-control.positionFeedback",
+                "app-control",
                 "positionFeedback",
                 None,
             );
@@ -151,33 +154,33 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     };
     speed["axis"] = json!(axis);
     speed["functionId"] = json!(function);
-    let base = format!("foc-observer.children.{function}");
+    let base = format!("alg-observer.children.{function}");
     let before = issues.len();
-    if parameters(project, "foc-feedback")["angleSource"] != "encoder" {
+    if parameters(project, "alg-feedback")["angleSource"] != "encoder" {
         add(
             &mut issues,
             "speed-angle-source",
             "速度环需要编码器换相角度",
             "速度闭环需要编码器换相角度；强拖仅用于电流控制与受限校准，滑模和磁链换相尚未接入。",
-            "foc-feedback.angleSource",
-            "foc-feedback",
+            "alg-feedback.angleSource",
+            "alg-feedback",
             "angleSource",
             None,
         );
     }
-    if !running(project, "foc-observer") {
+    if !running(project, "alg-observer") {
         add(
             &mut issues,
             "speed-observer-runtime",
             "速度观测器未启用运行",
             "速度控制需要观测器模块同时编译并启用运行。",
-            "foc-observer.runtimeEnabled",
-            "foc-observer",
+            "alg-observer.runtimeEnabled",
+            "alg-observer",
             "children",
             None,
         );
     }
-    let children: Vec<_> = array(&parameters(project, "foc-observer")["children"])
+    let children: Vec<_> = array(&parameters(project, "alg-observer")["children"])
         .iter()
         .filter(|child| child["type"] == function)
         .collect();
@@ -195,7 +198,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
                 "请在观测器中显式配置并运行 {title}；仅添加模块或保留差分速度设置不能满足速度反馈依赖。"
             ),
             &base,
-            "foc-observer",
+            "alg-observer",
             "children",
             Some(function),
         );
@@ -203,10 +206,15 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     if let Some(child) = child {
         speed["childId"] = child["id"].clone();
         speed["bandwidthHz"] = child["parameters"]["bandwidthHz"].clone();
-        let board = parameters(project, "hw-board");
+        let board = parameters(project, "bsp-peripherals");
         let pwm = board["pwmHz"].as_f64().unwrap_or(0.0);
         let divider = board["currentLoopDivider"].as_f64().unwrap_or(0.0);
-        let rate = if pwm.is_finite()
+        let background = crate::generator::foc::is_target(project);
+        let rate = if background {
+            parameters(project, "app-control")["outerHz"]
+                .as_f64()
+                .unwrap_or(0.0)
+        } else if pwm.is_finite()
             && pwm > 0.0
             && divider >= 1.0
             && divider.fract() == 0.0
@@ -223,10 +231,18 @@ pub(crate) fn capabilities(project: &Value) -> Value {
                 &mut issues,
                 "speed-pll-rate",
                 "锁相环采样频率未配置",
-                "需要有效 PWM 频率与电流环分频，才能检查锁相环带宽。",
-                "hw-board.pwmHz",
-                "hw-board",
-                "pwmHz",
+                "请配置有效的观测任务频率。",
+                if background {
+                    "app-control.outerHz"
+                } else {
+                    "bsp-peripherals.pwmHz"
+                },
+                if background {
+                    "app-scheduler"
+                } else {
+                    "bsp-peripherals"
+                },
+                if background { "" } else { "pwmHz" },
                 None,
             );
         }
@@ -241,9 +257,9 @@ pub(crate) fn capabilities(project: &Value) -> Value {
                 &mut issues,
                 "speed-pll-bandwidth",
                 "锁相环带宽无效",
-                "锁相环带宽必须为有限正数，并低于电流环采样频率的一半。",
+                "锁相环带宽必须为有限正数，并低于观测任务频率的一半。",
                 &format!("{base}.parameters.bandwidthHz"),
-                "foc-observer",
+                "alg-observer",
                 "children",
                 Some(function),
             );
@@ -255,7 +271,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
                 "锁相环角度输入不可用",
                 format!("{title}需要已配置并运行的对应机械轴编码器输入。"),
                 &format!("{base}.source"),
-                "foc-observer",
+                "alg-observer",
                 "children",
                 Some(function),
             );
@@ -263,7 +279,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     }
     speed["ready"] = json!(
         issues.len() == before
-            && running(project, "app-motion")
+            && running(project, "app-control")
             && loops.iter().any(|id| id == "speed")
     );
     if speed["ready"] != true {
@@ -272,8 +288,8 @@ pub(crate) fn capabilities(project: &Value) -> Value {
             "speed-feedback",
             "速度环反馈依赖未满足",
             format!("速度环需要已配置并运行的{title}；请先处理对应观测器或编码器输入问题。"),
-            "app-motion.controlLoops.speed",
-            "app-motion",
+            "app-control.controlLoops.speed",
+            "app-control",
             "controlLoops",
             None,
         );

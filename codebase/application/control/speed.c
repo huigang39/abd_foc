@@ -25,6 +25,7 @@ void speed_reset(SpeedState *state)
     state->integral_a = 0.0f;
     state->previous_measurement_rad_s = 0.0f;
     state->measurement_ready = false;
+    state->have_gains = false;
 }
 
 bool speed_init(const SpeedConfig *config, SpeedState *state)
@@ -55,6 +56,13 @@ bool speed_step(const SpeedConfig *config, SpeedState *state,
         derivative = -config->kd * ((measured_rad_s - state->previous_measurement_rad_s) / dt_s);
     }
     const float increment = config->ki * error * dt_s;
+    if (state->have_gains) {
+        const float slope = state->measurement_ready ?
+            (measured_rad_s-state->previous_measurement_rad_s)/dt_s : 0.0f;
+        state->integral_a += (state->previous_kp-config->kp)*error
+                           - (state->previous_kd-config->kd)*slope;
+    }
+    state->previous_kp=config->kp; state->previous_kd=config->kd; state->have_gains=true;
     const float previous_integral = clamp(state->integral_a, config->current_limit_a);
     const float accumulated = previous_integral + increment;
     const float candidate_integral = clamp(accumulated, config->current_limit_a);

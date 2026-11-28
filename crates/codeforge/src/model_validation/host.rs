@@ -517,7 +517,7 @@ fn performance(value: &Value) -> Result<(), String> {
             )?;
             for m in modules {
                 let id = text(&m["id"]);
-                if id == "foc-filter" && entry["configuration"].get(id).is_none() {
+                if id == "alg-filter" && entry["configuration"].get(id).is_none() {
                     continue;
                 }
                 let instance = &entry["configuration"][id];

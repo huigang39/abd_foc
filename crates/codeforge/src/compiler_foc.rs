@@ -31,31 +31,15 @@ fn arm_lto_level(optimization: &str) -> Result<&str, String> {
         _ => Err(format!("不支持的 LTO 优化等级：{optimization}")),
     }
 }
-#[cfg(test)]
-mod lto_tests {
-    #[test]
-    fn arm_linker_levels_cover_all_selectable_optimizations() {
-        for (input, expected) in [
-            ("O0", "O0"),
-            ("Og", "O1"),
-            ("O1", "O1"),
-            ("O2", "O2"),
-            ("O3", "O3"),
-            ("Os", "O2"),
-            ("Oz", "O2"),
-        ] {
-            assert_eq!(super::arm_lto_level(input).unwrap(), expected);
-        }
-        assert!(super::arm_lto_level("Ofast").is_err());
-    }
-}
 fn read(path: &Path) -> Result<Value, String> {
     serde_json::from_slice(&fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?)
         .map_err(|e| e.to_string())
 }
+
 fn write(path: &Path, value: &Value) -> Result<(), String> {
     fs::write(path, serde_json::to_vec_pretty(value).unwrap()).map_err(|e| e.to_string())
 }
+
 fn contained(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if relative.is_empty()
         || Path::new(relative)
@@ -73,6 +57,7 @@ fn contained(root: &Path, relative: &str) -> Result<PathBuf, String> {
     }
     Ok(path)
 }
+
 fn neofsa_root() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     let candidate = PathBuf::from(home).join("Downloads/neofsa");
@@ -80,6 +65,10 @@ fn neofsa_root() -> Option<PathBuf> {
         .join("Drivers/STM32H7xx_HAL_Driver")
         .is_dir()
         .then_some(candidate)
+}
+
+pub fn hpm_sdk(workspace: &Path) -> Result<PathBuf, String> {
+    crate::compiler_hpm::sdk(workspace)
 }
 
 pub fn cube_sdk() -> Result<PathBuf, String> {
@@ -114,14 +103,16 @@ pub fn cube_sdk() -> Result<PathBuf, String> {
     }
     candidate.canonicalize().map_err(|e| e.to_string())
 }
-struct Runner<'a> {
-    root: &'a Path,
-    commands: Mutex<Vec<Value>>,
-    environment: Vec<(String, String)>,
-    progress: &'a (dyn Fn(&str) + Sync),
+
+pub(crate) struct Runner<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) commands: Mutex<Vec<Value>>,
+    pub(crate) environment: Vec<(String, String)>,
+    pub(crate) progress: &'a (dyn Fn(&str) + Sync),
 }
+
 impl Runner<'_> {
-    fn run(&self, exe: &Path, args: Vec<String>) -> Result<String, String> {
+    pub(crate) fn run(&self, exe: &Path, args: Vec<String>) -> Result<String, String> {
         {
             let mut commands = self.commands.lock().unwrap();
             commands.push(json!({"executable":external(exe),"arguments":args}));
@@ -186,12 +177,17 @@ pub fn compile(
     }
     let spec = read(&root.join("build/reports/build-manifest.json"))?;
     let flash_layout = crate::generator::flash::resolve(project)?;
-    let ethercat = true;
+    let ethercat = crate::generator::foc_policy::ethercat_enabled(project);
     if spec["projectFingerprint"] != manifest["projectFingerprint"]
         || spec["codeLibrary"] != manifest["codeLibrary"]
         || spec["adapter"]["ready"] != true
     {
         return Err("新固件构建清单与当前工程不一致。".into());
+    }
+    if crate::generator::hpm_board::is_target(project) {
+        return crate::compiler_hpm::compile(
+            workspace, &root, manifest, project, &spec, &report, progress,
+        );
     }
     let selected = toolchains::resolve(workspace, project)?;
     let driver = text(&selected["driver"]);
@@ -219,9 +215,9 @@ pub fn compile(
     }
     let layered = flash_layout.get("layers").is_some();
     let compiler = PathBuf::from(text(&selected["executable"]));
-    eprintln!("STAGE-2 cube-sdk");
+
     let cube = cube_sdk()?;
-    eprintln!("STAGE-2 cube-ok");
+
     let cmsis = cube.join("Drivers/CMSIS");
     let device = cmsis.join("Device/ST/STM32H7xx");
     let hal = cube.join("Drivers/STM32H7xx_HAL_Driver");
@@ -249,7 +245,20 @@ pub fn compile(
         progress,
     };
     let description = runner.run(&compiler, vec!["--version".into()])?;
-    let mut identity_inputs = json!({"configuration":manifest["projectFingerprint"],"library":manifest["codeLibrary"],"compiler":selected,"sdk":external(&cube),"schema":"foc-build-v1"});
+    let mut generated = std::collections::BTreeMap::new();
+    for file in array(&manifest["generatedFiles"]) {
+        let path = PathBuf::from(text(&file["path"]))
+            .canonicalize()
+            .map_err(|e| e.to_string())?;
+        let relative = path
+            .strip_prefix(&root)
+            .map_err(|_| "生成文件不在当前构建目录内。")?;
+        generated.insert(
+            relative.to_string_lossy().replace('\\', "/"),
+            sha256(&fs::read(&path).map_err(|e| e.to_string())?),
+        );
+    }
+    let mut identity_inputs = json!({"configuration":manifest["projectFingerprint"],"library":manifest["codeLibrary"],"generatedSources":generated,"compiler":selected,"sdk":external(&cube),"schema":"foc-build-v2"});
     if has_generated_drivers {
         identity_inputs["driverModules"] = spec["driverModules"].clone();
         identity_inputs["driverInputSha256"] = manifest["driverInputSha256"].clone();
@@ -272,12 +281,6 @@ pub fn compile(
     } else {
         None
     };
-    eprintln!(
-        "STAGE-2 ssc={}",
-        ssc.as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default()
-    );
     if let Some(ssc) = &ssc {
         let mut paths = fs::read_dir(ssc)
             .map_err(|e| format!("SSC read_dir {ssc:?}: {e}"))?
@@ -364,7 +367,6 @@ pub fn compile(
             })
             .enumerate()
         {
-            eprintln!("STAGE-2 unit source={}", text(&unit["source"]));
             units.push(Unit {
                 source: contained(&root, text(&unit["source"]))?,
                 name: format!(
@@ -544,7 +546,12 @@ pub fn compile(
             "新最小FOC {core}：编译{}个独立源码单元。",
             units.len()
         ));
+        let total_units = units.len();
+        progress(&format!(
+            "[{core} 0/{total_units}] 准备编译 {total_units} 个源码单元"
+        ));
         let mut objects = Vec::new();
+        let mut built = 0usize;
         for batch in units.chunks(4) {
             let results = std::thread::scope(|scope| {
                 let handles: Vec<_> = batch
@@ -560,6 +567,10 @@ pub fn compile(
                     })
                     .collect::<Vec<_>>()
             });
+            built += batch.len();
+            progress(&format!(
+                "[{core} {built}/{total_units}] 已编译 {built}/{total_units} 个源码单元"
+            ));
             for result in results {
                 objects.push(result?);
             }
@@ -620,6 +631,7 @@ pub fn compile(
         }
         let elf = output.join(format!("{core}.elf"));
         let binary = output.join(format!("{core}.bin"));
+        progress(&format!("[{core} 链接] 链接 {core} 镜像"));
         if arm {
             let mut args = vec![
                 "--entry=Reset_Handler".into(),
@@ -831,7 +843,7 @@ pub fn compile(
     }
     for (name, address, size) in [
         ("identity", 0x2001ffc0u64, 64u64),
-        ("host_mailbox", 0x38000100u64, 224u64),
+        ("host_mailbox", 0x38000100u64, 256u64),
     ] {
         let symbol = &symbols[format!("cm7.{name}")];
         if symbol["address"] != address || symbol["size"] != size {
@@ -883,10 +895,11 @@ pub fn compile(
     let values = &report["parameters"];
     let speed = values["speedEnabled"] == true;
     let config = &values["config"];
-    let mut updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"toolchain":result["compiler"],"toolchainId":selected["id"],"flashaddresses":{"cm7":0x08000000u32,"cm4":0x08100000u32},"images":result["images"],"identity":{"buildId":build_id,"mailboxAddress":0x2001ffc0u32,"imageAddress":0x08000000u32,"resetHandler":result["images"][0]["resetVector"]},"operationJlink":{"version":2,"address":0x38000100u32,"size":224},"operationParameters":{"revision":1,"groups":if speed{31}else{19}},"operationPolicy":{"controlDeadlineUs":100000,"currentLimitA":config["current"]["current_limit_a"],"allowedModes":if speed{35}else{33},"requiredSensorMask":if speed&&config["speed_output_axis"]==true{3}else{1},"outputZeroEnabled":false,"torqueZeroEnabled":false,"encoderNonlinearityEnabled":false,"speedFeedbackEnabled":speed,"dynamicPidEnabled":false,"electricalOffsetRecovery":true},"trace":{},"target":{"adapter":"stm32h745-neo","protocol":"min-foc-jlink-v2"},"compiledAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"unsupported":[],"hardwareVerified":false});
+    let mut updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"toolchain":result["compiler"],"toolchainId":selected["id"],"flashaddresses":{"cm7":0x08000000u32,"cm4":0x08100000u32},"images":result["images"],"identity":{"buildId":build_id,"mailboxAddress":0x2001ffc0u32,"imageAddress":0x08000000u32,"resetHandler":result["images"][0]["resetVector"]},"operationJlink":{"version":4,"address":0x38000100u32,"size":256},"operationParameters":{"revision":2,"groups":if speed{63}else{51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":if speed{35}else{33},"requiredSensorMask":if speed&&config["speed_output_axis"]==true{3}else{1},"outputZeroEnabled":false,"torqueZeroEnabled":false,"encoderNonlinearityEnabled":false,"speedFeedbackEnabled":speed,"dynamicPidEnabled":false,"electricalOffsetRecovery":true},"trace":{},"target":{"adapter":"stm32h745-neo","protocol":"min-foc-jlink-v4"},"compiledAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"unsupported":[],"hardwareVerified":false});
     updates["operationTransports"] =
-        json!({"jlink":true,"ethercat":true,"exclusiveControl":true,"revision":1});
+        json!({"jlink":true,"ethercat":ethercat,"exclusiveControl":true,"revision":1});
     updates["flashLayout"] = flash_layout;
+    updates["firmwarePolicy"] = values["policy"].clone();
     if ethercat {
         let protocol = crate::generator::ethercat::protocol();
         updates["operationEthercat"] = json!({"revision":protocol["revision"],"rxBytes":protocol["rxBytes"],"txBytes":protocol["txBytes"],"synchronization":"SM2","singleSlave":true});
@@ -902,4 +915,23 @@ pub fn compile(
     Ok(
         json!({"id":manifest["id"],"root":root,"status":"built","artifacts":artifacts,"manifest":manifest}),
     )
+}
+
+#[cfg(test)]
+mod lto_tests {
+    #[test]
+    fn arm_linker_levels_cover_all_selectable_optimizations() {
+        for (input, expected) in [
+            ("O0", "O0"),
+            ("Og", "O1"),
+            ("O1", "O1"),
+            ("O2", "O2"),
+            ("O3", "O3"),
+            ("Os", "O2"),
+            ("Oz", "O2"),
+        ] {
+            assert_eq!(super::arm_lto_level(input).unwrap(), expected);
+        }
+        assert!(super::arm_lto_level("Ofast").is_err());
+    }
 }

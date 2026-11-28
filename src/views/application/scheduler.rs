@@ -7,13 +7,19 @@ use rtcore::configuration::{Configuration, catalog, items, label, string};
 use serde_json::{Value, json};
 
 pub(in crate::views) fn scheduler(ui: &mut egui::Ui, config: &mut Configuration) {
+    let fixed = config.0["build"]["firmwareTarget"] == "foc-v1";
     let mut tasks = items(&config.0["design"]["schedule"]["tasks"]).to_vec();
     let before = tasks.clone();
     if ui
         .add_enabled(
-            tasks.len() < 16,
+            !fixed && tasks.len() < 16,
             egui::Button::new(rtcore::tr!("configuration.add_task")),
         )
+        .on_disabled_hover_text(if fixed {
+            "自定义任务暂未接入"
+        } else {
+            "最多 16 个任务"
+        })
         .clicked()
     {
         let id = unique_id(&tasks, "user-task");
@@ -25,23 +31,30 @@ pub(in crate::views) fn scheduler(ui: &mut egui::Ui, config: &mut Configuration)
     let mut remove = None;
     for task in &mut tasks {
         let id = string(&task["id"]).to_owned();
-        if matches!(id.as_str(), "current" | "maintenance") {
+        if !fixed && id == "current" {
             continue;
         }
         let control = task["trigger"] == "control";
-        let custom = items(&task["entries"]).is_empty() && task["trigger"] == "periodic";
+        let temperature = id == rtcore::schedule::TEMPERATURE_TASK;
+        let background = rtcore::schedule::BACKGROUND_TASKS.contains(&id.as_str());
+        let custom =
+            !temperature && items(&task["entries"]).is_empty() && task["trigger"] == "periodic";
+        let (actual_frequency, execution) = execution(config, &id);
         let frequency = if control {
             config.parameters("app-control")["outerHz"].as_f64()
+        } else if background || temperature {
+            task["frequencyHz"].as_f64()
+        } else if fixed {
+            actual_frequency
         } else {
             task["frequencyHz"].as_f64()
         };
-        let frequency = if task["trigger"] == "diagnostics" && frequency.is_none() {
+        let frequency = if !fixed && task["trigger"] == "diagnostics" && frequency.is_none() {
             config.parameters("app-control")["outerHz"].as_f64()
         } else {
             frequency
         };
-        let mut values =
-            json!({"frequencyHz":frequency,"periodUs":frequency.filter(|f|*f>0.0).map(|f|1e6/f)});
+        let mut values = json!({"frequencyHz": frequency});
         let before_values = values.clone();
         let mut remove_task = false;
         let mut body = |ui: &mut egui::Ui, remove: bool, task: &mut Value| {
@@ -56,16 +69,39 @@ pub(in crate::views) fn scheduler(ui: &mut egui::Ui, config: &mut Configuration)
                     task,
                 );
             }
-            let field = if control {
-                number_field(
-                    "frequencyHz",
-                    rtcore::tr!("configuration.schedule_frequency"),
-                    "Hz",
-                )
-            } else {
-                json!({"key":"periodUs","label":rtcore::tr!("configuration.schedule_period"),"unit":"μs","type":"integer","min":1,"max":2147483647})
-            };
+            if fixed && !background && !temperature {
+                ui.add_enabled_ui(false, |ui| {
+                    fields(
+                        ui,
+                        "rate",
+                        &json!([number_field(
+                            "frequencyHz",
+                            rtcore::tr!("configuration.schedule_frequency"),
+                            "Hz"
+                        )]),
+                        &mut values,
+                    );
+                })
+                .response
+                .on_hover_text(execution);
+                return;
+            }
+            let mut field = number_field(
+                "frequencyHz",
+                rtcore::tr!("configuration.schedule_frequency"),
+                "Hz",
+            );
+            if temperature {
+                field["min"] = json!(rtcore::schedule::TEMPERATURE_MIN_HZ);
+                field["max"] = json!(rtcore::schedule::TEMPERATURE_MAX_HZ);
+            } else if background {
+                field["min"] = json!(1);
+                field["max"] = json!(rtcore::schedule::BACKGROUND_MAX_HZ);
+            }
             fields(ui, "rate", &json!([field]), &mut values);
+            if fixed {
+                return;
+            }
             let priority = task["priority"].as_u64().unwrap_or(0);
             let level = if priority <= 3 {
                 "high"
@@ -103,7 +139,7 @@ pub(in crate::views) fn scheduler(ui: &mut egui::Ui, config: &mut Configuration)
             }
         };
         let task_id = id.clone();
-        let task_title = string(&task["name"]).to_owned();
+        let task_title = label(&task["name"]).to_owned();
         if custom {
             w::removable_section(
                 ui,
@@ -121,15 +157,11 @@ pub(in crate::views) fn scheduler(ui: &mut egui::Ui, config: &mut Configuration)
                 body(ui, false, task)
             });
         }
-        if values != before_values {
+        if values != before_values && (!fixed || background || temperature) {
             if control {
                 config.set_parameter("app-control", "outerHz", values["frequencyHz"].clone());
             } else {
-                task["frequencyHz"] = values["periodUs"]
-                    .as_f64()
-                    .filter(|p| *p > 0.0)
-                    .map(|p| json!(1e6 / p))
-                    .unwrap_or(Value::Null);
+                task["frequencyHz"] = values["frequencyHz"].clone();
             }
         }
     }
@@ -139,10 +171,27 @@ pub(in crate::views) fn scheduler(ui: &mut egui::Ui, config: &mut Configuration)
     if tasks != before {
         config.0["design"]["schedule"]["tasks"] = json!(tasks);
     }
+    if fixed {
+        return;
+    }
     section(
         ui,
         "performance",
         rtcore::tr!("configuration.performance_logs"),
         |ui| module_fields(ui, config, "app-scheduler", &[]),
     );
+}
+
+fn execution(config: &Configuration, id: &str) -> (Option<f64>, &'static str) {
+    let positive = |value: &Value| value.as_f64().filter(|v| v.is_finite() && *v > 0.0);
+    let board = config.parameters("bsp-peripherals");
+    let sampling = positive(&board["pwmHz"]);
+    let current = sampling
+        .zip(positive(&board["currentLoopDivider"]))
+        .map(|(hz, divider)| hz / divider);
+    match id {
+        "current" => (current, "由 PWM 和分频确定"),
+        "control" => (positive(&config.parameters("app-control")["outerHz"]), ""),
+        _ => (None, "未接入"),
+    }
 }

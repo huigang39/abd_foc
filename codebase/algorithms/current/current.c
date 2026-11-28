@@ -1,4 +1,5 @@
 #include "current.h"
+#include "angle_delay.h"
 #include <math.h>
 #include <stddef.h>
 
@@ -31,7 +32,7 @@ bool current_step(const CurrentConfig *c, CurrentState *s,
 
     const float omega = s->have_angle ? remainderf(angle - s->previous_angle, 6.28318530717958647692f) / dt : 0.0f;
     s->previous_angle = angle; s->have_angle = true;
-    const float predicted=angle+omega*dt*c->angle_delay_cycles;
+    const float predicted=angle_delay_predict(angle, omega, dt, c->angle_delay_cycles);
     if(!isfinite(predicted)) {current_reset(s);return false;}
     const float sn=sinf(remainderf(predicted,6.28318530717958647692f)),cs=cosf(remainderf(predicted,6.28318530717958647692f));
     const float id=cs*alpha+sn*beta,iq=-sn*alpha+cs*beta;
@@ -39,6 +40,11 @@ bool current_step(const CurrentConfig *c, CurrentState *s,
     const float ff_q = c->feedforward ? c->resistance_ohm * rq + omega * (c->inductance_d_h * id + c->flux_wb) : 0.0f;
     const float ed = rd - id, eq = rq - iq;
     const float pd = c->kp_d * ed, pq = c->kp_q * eq;
+    if (s->have_gains) {
+        s->integral_d += (s->previous_kp_d-c->kp_d)*ed;
+        s->integral_q += (s->previous_kp_q-c->kp_q)*eq;
+    }
+    s->previous_kp_d=c->kp_d; s->previous_kp_q=c->kp_q; s->have_gains=true;
     const float candidate_d = s->integral_d + c->ki * dt * ed;
     const float candidate_q = s->integral_q + c->ki * dt * eq;
     float vd = pd + candidate_d + ff_d, vq = pq + candidate_q + ff_q;

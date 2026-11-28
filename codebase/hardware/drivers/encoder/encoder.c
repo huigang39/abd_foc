@@ -25,7 +25,7 @@ static bool includes(uint8_t start, uint8_t index)
 
 static bool config_valid(const EncoderConfig *c)
 {
-    if (c->output_offset != 0u && !encoder_driver.dual_axis) return false;
+    if (c != NULL && c->output_offset != 0u && !encoder_driver.dual_axis) return false;
     if (c == NULL || c->frame_bytes < 9u || c->frame_bytes > ENCODER_MAX_FRAME_BYTES ||
         c->motor_offset == 0u || c->output_offset == 0u ||
         (unsigned)c->motor_offset + 3u >= c->frame_bytes ||
@@ -40,7 +40,7 @@ static bool config_valid(const EncoderConfig *c)
         !isfinite(c->output_scale_rad) || c->output_scale_rad == 0.0f ||
         !isfinite(c->motor_offset_rad) || !isfinite(c->output_offset_rad) ||
         !interval_valid(c->request_period_us) || !interval_valid(c->response_timeout_us) ||
-        !interval_valid(c->fresh_timeout_us) || c->startup_delay_us >= ENCODER_TIME_HALF) return false;
+        !interval_valid(c->motor_fresh_timeout_us) || !interval_valid(c->output_fresh_timeout_us) || c->startup_delay_us >= ENCODER_TIME_HALF) return false;
     return isfinite((float)(c->motor_counts_per_rev - 1u) * c->motor_scale_rad + c->motor_offset_rad) &&
         isfinite((float)(c->output_counts_per_rev - 1u) * c->output_scale_rad + c->output_offset_rad);
 }
@@ -52,6 +52,7 @@ bool encoder_init(EncoderState *s, const EncoderConfig *config, uint32_t now_us)
     if (config != NULL) requested = *config;
     memset(s, 0, sizeof(*s));
     atomic_init(&s->published_index, 0u);
+    atomic_init(&s->pending_errors, 0u);
     if (!config_valid(&requested)) return false;
     s->config = requested;
     s->boot_us = now_us;
@@ -66,12 +67,26 @@ static void publish(EncoderState *s, EncoderSnapshot value)
     atomic_store_explicit(&s->published_index, index, memory_order_release);
 }
 
-void encoder_transport_error(EncoderState *s)
+static void invalidate(EncoderState *s, uint32_t error)
 {
     if (s == NULL || !s->configured) return;
     EncoderSnapshot value = s->published[atomic_load_explicit(&s->published_index, memory_order_relaxed)];
     value.motor_valid = value.output_valid = false;
+    value.motor_errors = value.output_errors = error;
     publish(s, value);
+    atomic_fetch_or_explicit(&s->pending_errors, error, memory_order_release);
+}
+
+static void receive_error(EncoderState *s)
+{
+    invalidate(s, ENCODER_CHECKSUM);
+    s->response_invalid = true;
+}
+
+void encoder_transport_error(EncoderState *s)
+{
+    if (s == NULL || !s->configured) return;
+    invalidate(s, s->response_invalid ? ENCODER_CHECKSUM : ENCODER_TIMEOUT);
     s->waiting = false;
     s->used = 0u;
 }
@@ -82,8 +97,13 @@ EncoderSnapshot encoder_snapshot(const EncoderState *s, uint32_t now_us)
     EncoderSnapshot value = s->published[atomic_load_explicit(&s->published_index, memory_order_acquire)];
 
     const uint32_t age = now_us - value.sample_us;
-    if (age > s->config.fresh_timeout_us || age >= ENCODER_TIME_HALF) {
-        value.motor_valid = value.output_valid = false;
+    if (age > s->config.motor_fresh_timeout_us || age >= ENCODER_TIME_HALF) {
+        value.motor_valid = false;
+        if (!value.motor_errors) value.motor_errors = ENCODER_TIMEOUT;
+    }
+    if (age > s->config.output_fresh_timeout_us || age >= ENCODER_TIME_HALF) {
+        value.output_valid = false;
+        if (!value.output_errors) value.output_errors = ENCODER_TIMEOUT;
     }
     return value;
 }
@@ -108,6 +128,7 @@ bool encoder_poll(EncoderState *s, uint32_t now_us, uint8_t *request)
     }
     s->request_us = now_us;
     s->requested = s->waiting = true;
+    s->response_invalid = false;
     s->used = 0u;
     *request = s->config.request_byte;
     return true;
@@ -137,7 +158,7 @@ void encoder_receive(EncoderState *s, uint8_t byte, uint32_t now_us)
     uint8_t checksum = 0u;
     for (unsigned i = s->config.checksum_start; i < s->config.frame_bytes; ++i) checksum ^= s->frame[i];
     if (s->frame[0] != s->config.header_byte || checksum != 0u) {
-
+        receive_error(s);
         --s->used;
         memmove(s->frame, s->frame + 1, s->used);
         return;
@@ -146,7 +167,9 @@ void encoder_receive(EncoderState *s, uint8_t byte, uint32_t now_us)
     const uint32_t output = read_le24(s->frame + s->config.output_offset);
     if ((s->frame[s->config.status_offset] & s->config.status_mask) != s->config.status_expected ||
         motor >= s->config.motor_counts_per_rev || output >= s->config.output_counts_per_rev) {
-        encoder_transport_error(s);
+        receive_error(s);
+        s->waiting = false;
+        s->used = 0u;
         return;
     }
     const unsigned index = atomic_load_explicit(&s->published_index, memory_order_relaxed);
@@ -159,7 +182,9 @@ void encoder_receive(EncoderState *s, uint8_t byte, uint32_t now_us)
         .motor_valid = true, .output_valid = true,
     };
     if (!isfinite(value.motor_angle_rad) || !isfinite(value.output_angle_rad)) {
-        encoder_transport_error(s);
+        receive_error(s);
+        s->waiting = false;
+        s->used = 0u;
         return;
     }
     publish(s, value);
@@ -189,7 +214,9 @@ void encoder_service(uint32_t now_us)
     uint8_t bytes[16u];
     for (;;) {
         if (uart_failed(uart_instance)) {
-            encoder_transport_error(&cell);
+            receive_error(&cell);
+            cell.waiting = false;
+            cell.used = 0u;
             uart_recover(uart_instance);
             return;
         }
@@ -198,13 +225,19 @@ void encoder_service(uint32_t now_us)
         if (received < sizeof bytes) break;
     }
     if (uart_failed(uart_instance)) {
-        encoder_transport_error(&cell);
+        receive_error(&cell);
+        cell.waiting = false;
+        cell.used = 0u;
         uart_recover(uart_instance);
         return;
     }
+    uart_service(uart_instance);
     if (uart_busy(uart_instance)) return;
     uint8_t request;
-    if (encoder_poll(&cell, now_us, &request)) uart_send(uart_instance, &request, 1u);
+    if (encoder_poll(&cell, now_us, &request)) {
+        if (!uart_send(uart_instance, &request, 1u)) encoder_transport_error(&cell);
+        uart_service(uart_instance);
+    }
 }
 
 EncoderSnapshot encoder_sample(uint32_t now_us)
@@ -212,6 +245,13 @@ EncoderSnapshot encoder_sample(uint32_t now_us)
     if (!uart_ready) return (EncoderSnapshot){0};
     EncoderSnapshot snapshot = encoder_snapshot(&cell, now_us);
 
-    if (uart_failed(uart_instance)) snapshot.motor_valid = snapshot.output_valid = false;
+    const uint32_t pending = atomic_exchange_explicit(&cell.pending_errors, 0u, memory_order_acquire);
+    snapshot.motor_errors |= pending;
+    snapshot.output_errors |= pending;
+    if (uart_failed(uart_instance)) {
+        snapshot.motor_valid = snapshot.output_valid = false;
+        snapshot.motor_errors |= ENCODER_CHECKSUM;
+        snapshot.output_errors |= ENCODER_CHECKSUM;
+    }
     return snapshot;
 }

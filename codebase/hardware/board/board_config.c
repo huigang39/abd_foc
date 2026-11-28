@@ -19,7 +19,8 @@ bool board_validate_config(const BoardConfig *config) {
         if (!valid_sample_time(config->phase_sample_cycles[i]) || config->phase_sample_cycles[i] != config->phase_sample_cycles[0]) return false;
     }
     for (unsigned i=0;i<2;++i) if (config->temperature_models[i]>NTC_CA_NTC24C018 ||
-        (config->temperature_models[i] && !valid_sample_time(config->temperature_sample_cycles[i]))) return false;
+        (config->temperature_models[i] && (!valid_sample_time(config->temperature_sample_cycles[i]) ||
+         !isfinite(config->temperature_divider_ohm[i]) || config->temperature_divider_ohm[i]<1.0f || config->temperature_divider_ohm[i]>1000000.0f))) return false;
     if (config->adc_bits != 8U && config->adc_bits != 10U && config->adc_bits != 12U && config->adc_bits != 14U && config->adc_bits != 16U) return false;
     const float period_ns = 1.0e9f / (float)config->pwm_hz;
     const float acquisition_ns = (config->phase_sample_cycles[0] + 2.0f) * (1.0e9f / (float)BOARD_ADC_HZ);

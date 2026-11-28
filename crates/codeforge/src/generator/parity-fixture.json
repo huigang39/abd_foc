@@ -1,6 +1,6 @@
 {
   "values": {
-    "app-runtime": {
+    "app-scheduler": {
       "task_count": 4,
       "period_us": [
         1000,
@@ -12,7 +12,7 @@
     "app-state": {
       "cia402": true
     },
-    "app-motion": {
+    "app-control": {
       "current_limit": 33.234,
       "speed_supported": true,
       "speed_kp": 5,
@@ -32,7 +32,7 @@
       "torque_supported": true,
       "pd_supported": true
     },
-    "app-comms": {
+    "app-communication": {
       "timeout_us": 20000
     },
     "app-calibration": {
@@ -41,8 +41,8 @@
       "pole_pairs": 10
     },
     "app-params": {},
-    "app-safety": {},
-    "foc-current": {
+    "app-fault": {},
+    "alg-current": {
       "kp": [
         1.10269905525,
         1.1875220595
@@ -51,25 +51,25 @@
       "max_current": 33.234,
       "reference_timeout_us": 2050
     },
-    "foc-feedback": {
+    "alg-feedback": {
       "pole_pairs": 10,
       "ratio": 51,
       "use_output_encoder": false,
       "velocity_difference": true
     },
-    "foc-modulation": {
+    "alg-modulation": {
       "duty_min": 0.05,
       "duty_max": 0.95,
       "svpwm": true
     },
-    "foc-lifecycle": {},
-    "hw-platform": {},
-    "hw-board": {},
-    "hw-drivers": {},
-    "hw-safety": {}
+    "alg-lifecycle": {},
+    "bsp-platform": {},
+    "bsp-peripherals": {},
+    "bsp-drivers": {},
+    "bsp-safety": {}
   },
   "structs": {
-    "app-runtime": [
+    "app-scheduler": [
       "typedef struct {\n    uint32_t now_us;\n} SchedulerInput;\n",
       "typedef struct {\n    uint32_t release_mask;\n} SchedulerOutput;\n",
       "typedef struct {\n    uint32_t next_release_us[16];\n    uint32_t missed_deadlines[16];\n    bool initialized;\n} SchedulerState;\n"
@@ -79,12 +79,12 @@
       "typedef struct {\n    uint16_t statusword;\n    bool run_permitted;\n    bool fault_latched;\n} StateMachineOutput;\n",
       "typedef struct {\n    uint8_t drive_state;\n    bool reset_previous;\n    bool fault_latched;\n} StateMachineState;\n"
     ],
-    "app-motion": [
+    "app-control": [
       "typedef struct {\n    bool dynamic_pid;\n    float speed_kp;\n    float speed_ki;\n    float speed_kd;\n    float position_kp;\n    float position_ki;\n    float position_kd;\n    float torque_kp;\n    float torque_ki;\n    float torque_kd;\n    bool dynamic_pd;\n    float pd_kp;\n    float pd_kd;\n    uint8_t mode;\n    float requested_position;\n    float joint_position;\n    float requested_torque;\n    float load_torque;\n    bool torque_valid;\n    float requested_velocity;\n    float motor_velocity;\n    float dt;\n    bool speed_mode;\n    bool feedback_valid;\n    float requested_iq;\n    float dynamic_limit;\n    bool enabled;\n    bool command_valid;\n} MotionInput;\n",
       "typedef struct {\n    float reference_dq[2];\n    bool valid;\n} MotionOutput;\n",
       "typedef struct {\n    uint8_t previous_mode;\n    float position_integral;\n    float torque_integral;\n    float filtered_position;\n    float filtered_torque;\n    bool position_active;\n    bool torque_active;\n    float velocity_reference;\n    float filtered_velocity;\n    float integral;\n    bool speed_active;\n    float last_iq;\n} MotionState;\n"
     ],
-    "app-comms": [
+    "app-communication": [
       "typedef struct {\n    uint32_t sequence;\n    uint32_t receive_time_us;\n    uint32_t now_us;\n    float iq;\n    bool received;\n    bool frame_valid;\n} CommandsInput;\n",
       "typedef struct {\n    float iq;\n    bool valid;\n    uint32_t sequence;\n} CommandsOutput;\n",
       "typedef struct {\n    uint32_t last_sequence;\n    uint32_t last_receive_us;\n    bool received;\n    uint32_t rejected_count;\n} CommandsState;\n"
@@ -99,47 +99,47 @@
       "typedef struct {\n    uint8_t payload[256];\n    uint16_t length;\n    uint32_t sequence;\n    uint32_t crc32;\n    bool write_request;\n    bool committed;\n    uint32_t error;\n} RecordsOutput;\n",
       "typedef struct {\n    bool busy;\n    uint32_t committed_sequence;\n} RecordsState;\n"
     ],
-    "app-safety": [
+    "app-fault": [
       "typedef struct {\n    uint32_t hardware_faults;\n    uint32_t algorithm_faults;\n    bool command_valid;\n    bool enabled;\n    bool output_disabled;\n    bool reset_request;\n} DiagnosticsInput;\n",
       "typedef struct {\n    bool stop_request;\n    uint32_t fault_flags;\n    bool new_event;\n} DiagnosticsOutput;\n",
       "typedef struct {\n    uint32_t latched_faults;\n} DiagnosticsState;\n"
     ],
-    "foc-current": [
+    "alg-current": [
       "typedef struct {\n    float current_dq[2];\n    float reference_dq[2];\n    float voltage_limit;\n    float dt;\n    uint32_t now_us;\n    uint32_t reference_time_us;\n    bool feedback_valid;\n    bool enable;\n} CurrentInput;\n",
       "typedef struct {\n    float voltage_dq[2];\n    uint32_t fault_flags;\n    bool saturated;\n} CurrentOutput;\n",
       "typedef struct {\n    float integral_dq[2];\n    uint32_t latched_faults;\n} CurrentState;\n"
     ],
-    "foc-feedback": [
+    "alg-feedback": [
       "typedef struct {\n    float motor_angle;\n    float output_angle;\n    uint32_t sample_time_us;\n    bool motor_valid;\n    bool output_valid;\n    float electrical_offset;\n} FeedbackInput;\n",
       "typedef struct {\n    float electrical_angle;\n    float motor_velocity;\n    float joint_position;\n    bool valid;\n} FeedbackOutput;\n",
       "typedef struct {\n    float last_angle;\n    float unwrapped_angle;\n    uint32_t last_time_us;\n    bool initialized;\n} FeedbackState;\n"
     ],
-    "foc-modulation": [
+    "alg-modulation": [
       "typedef struct {\n    float phase_current[3];\n    float electrical_angle;\n    float voltage_dq[2];\n    float bus_voltage;\n    bool enable;\n} ModulationInput;\n",
       "typedef struct {\n    float current_dq[2];\n    float duty[3];\n    bool valid;\n} ModulationOutput;\n",
       "typedef struct {\n    uint32_t saturation_count;\n} ModulationState;\n"
     ],
-    "foc-lifecycle": [
+    "alg-lifecycle": [
       "typedef struct {\n    bool enable_request;\n    bool reset_request;\n    bool hardware_ready;\n    bool calibration_valid;\n    bool feedback_valid;\n    uint32_t fault_flags;\n} ControlInput;\n",
       "typedef struct {\n    bool enabled;\n    uint8_t state;\n    uint32_t fault_flags;\n} ControlOutput;\n",
       "typedef struct {\n    uint32_t latched_faults;\n    bool previous_enable;\n} ControlState;\n"
     ],
-    "hw-platform": [
+    "bsp-platform": [
       "typedef struct {\n    uint32_t now_us;\n    bool boot_ready;\n    uint32_t reset_reason;\n    bool clock_fault;\n} CoreInput;\n",
       "typedef struct {\n    bool ready;\n    uint32_t elapsed_us;\n    uint32_t reset_reason;\n    uint32_t fault;\n} CoreOutput;\n",
       "typedef struct {\n    uint32_t last_us;\n    bool initialized;\n} CoreState;\n"
     ],
-    "hw-board": [
+    "bsp-peripherals": [
       "typedef struct {\n    float phase_current[3];\n    float bus_voltage;\n    uint32_t sample_time_us;\n    bool sample_valid;\n    float duty_request[3];\n    bool gate_request;\n    bool trip;\n} PeripheralsInput;\n",
       "typedef struct {\n    float phase_current[3];\n    float bus_voltage;\n    uint32_t sample_time_us;\n    uint32_t sequence;\n    bool valid;\n    float duty[3];\n    bool gate_enable;\n} PeripheralsOutput;\n",
       "typedef struct {\n    uint32_t sample_sequence;\n    uint32_t rejected_samples;\n} PeripheralsState;\n"
     ],
-    "hw-drivers": [
+    "bsp-drivers": [
       "typedef struct {\n    uint8_t channel;\n    uint32_t now_us;\n    uint8_t rx_data[64];\n    uint16_t rx_length;\n    bool request;\n    bool tx_complete;\n    int32_t transport_status;\n    bool reset;\n} DriversInput;\n",
       "typedef struct {\n    float value[4];\n    uint32_t raw[4];\n    uint32_t sample_time_us[4];\n    uint32_t sequence[4];\n    bool valid[4];\n    uint32_t error[4];\n    uint32_t device_status[4];\n    uint8_t tx_data[32];\n    uint16_t tx_length;\n    uint8_t tx_channel;\n    bool tx_request;\n} DriversOutput;\n",
       "typedef struct {\n    uint8_t rx_buffer[256];\n    uint16_t rx_size[4];\n    uint32_t last_tx_us[4];\n    uint32_t start_us[4];\n    bool tx_pending[4];\n    bool waiting_response[4];\n    bool command_started[16];\n    bool received[4];\n    uint32_t rejected_frames[4];\n    uint32_t dropped_bytes[4];\n    int8_t active_command[4];\n    uint32_t last_status_us[4];\n} DriversState;\n"
     ],
-    "hw-safety": [
+    "bsp-safety": [
       "typedef struct {\n    uint32_t trip_flags;\n    bool reset_request;\n    bool output_disabled;\n} ProtectionInput;\n",
       "typedef struct {\n    bool trip_latched;\n    bool gate_permitted;\n    uint32_t fault_flags;\n} ProtectionOutput;\n",
       "typedef struct {\n    uint32_t latched_flags;\n    uint32_t trip_count;\n} ProtectionState;\n"
@@ -267,7 +267,7 @@
       "entries": [
         {
           "id": "peripherals.sample",
-          "moduleId": "hw-board",
+          "moduleId": "bsp-peripherals",
           "symbol": "peripherals_sample",
           "title": "ADC 采样",
           "trigger": "task",
@@ -275,7 +275,7 @@
         },
         {
           "id": "feedback.step",
-          "moduleId": "foc-feedback",
+          "moduleId": "alg-feedback",
           "symbol": "feedback_step",
           "title": "反馈解算",
           "trigger": "task",
@@ -283,7 +283,7 @@
         },
         {
           "id": "modulation.transform",
-          "moduleId": "foc-modulation",
+          "moduleId": "alg-modulation",
           "symbol": "modulation_transform",
           "title": "电流坐标变换",
           "trigger": "task",
@@ -291,7 +291,7 @@
         },
         {
           "id": "control.step",
-          "moduleId": "foc-lifecycle",
+          "moduleId": "alg-lifecycle",
           "symbol": "control_step",
           "title": "输出许可",
           "trigger": "task",
@@ -299,7 +299,7 @@
         },
         {
           "id": "current.step",
-          "moduleId": "foc-current",
+          "moduleId": "alg-current",
           "symbol": "current_step",
           "title": "电流环",
           "trigger": "task",
@@ -307,7 +307,7 @@
         },
         {
           "id": "modulation.update",
-          "moduleId": "foc-modulation",
+          "moduleId": "alg-modulation",
           "symbol": "modulation_update",
           "title": "电压调制",
           "trigger": "task",
@@ -315,7 +315,7 @@
         },
         {
           "id": "peripherals.apply",
-          "moduleId": "hw-board",
+          "moduleId": "bsp-peripherals",
           "symbol": "peripherals_apply",
           "title": "PWM 发波",
           "trigger": "task",
@@ -344,7 +344,7 @@
         },
         {
           "id": "motion.step",
-          "moduleId": "app-motion",
+          "moduleId": "app-control",
           "symbol": "motion_step",
           "title": "运动控制",
           "trigger": "task",
@@ -365,7 +365,7 @@
       "entries": [
         {
           "id": "commands.step",
-          "moduleId": "app-comms",
+          "moduleId": "app-communication",
           "symbol": "commands_step",
           "title": "命令处理",
           "trigger": "task",
@@ -407,7 +407,7 @@
       "entries": [
         {
           "id": "diagnostics.step",
-          "moduleId": "app-safety",
+          "moduleId": "app-fault",
           "symbol": "diagnostics_step",
           "title": "保护与诊断",
           "trigger": "task",
@@ -451,7 +451,7 @@
       "entries": [
         {
           "id": "diagnostics.step",
-          "moduleId": "app-safety",
+          "moduleId": "app-fault",
           "symbol": "diagnostics_step",
           "title": "保护与诊断",
           "trigger": "task",
@@ -480,7 +480,7 @@
         },
         {
           "id": "motion.step",
-          "moduleId": "app-motion",
+          "moduleId": "app-control",
           "symbol": "motion_step",
           "title": "运动控制",
           "trigger": "task",
@@ -555,8 +555,8 @@
   },
   "adcHeader": "#ifndef ABD_ADC_CONFIG_H\n#define ABD_ADC_CONFIG_H\n#define ABD_ADC1_BITS 14u\n#define ABD_ADC1_LEVELS (1u << ABD_ADC1_BITS)\n#define ABD_ADC1_RESOLUTION ADC_RESOLUTION_14B\n#define ABD_ADC2_BITS 14u\n#define ABD_ADC2_LEVELS (1u << ABD_ADC2_BITS)\n#define ABD_ADC2_RESOLUTION ADC_RESOLUTION_14B\n#define ABD_ADC3_BITS 14u\n#define ABD_ADC3_LEVELS (1u << ABD_ADC3_BITS)\n#define ABD_ADC3_RESOLUTION ADC_RESOLUTION_14B\n#define ABD_ADC_CLOCK_HZ 50000000u\n#define ABD_ADC_CLOCK_PRESCALER ADC_CLOCK_SYNC_PCLK_DIV2\n#define ABD_ADC_CLOCK_USE_PLL2 0\n#define ABD_ADC_SILICON_REVISION 8195u\n#endif\n",
   "targetIssues": [],
-  "sii": "820204440500ff00000040c00000d3004649494631444241060000000000000000000000000000000000000000000000001080008010800004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f0001000a000a0002074142442d464f430a4e454f5f3735485f4b571e0010000100020200030000000000001100000000000000000000000000000000000000280002000102030029001000001080002600010180108000220001020011440064000103001264002000010432007000001a1b03000000004160000006100000616000000208000000220000050800000122000007200000022200000720000003220000072000000422000008200000052200000820000006220000082000000722000008200000082200000820000009220000082000000a220000082000000b220000082000000c220000082000000d220000082000000e220000072000000f220000072000001022000007200000112200000820000012220000082000001322000008200000142200000820000015220000082000001622000008200000172200000820000018220000082000003300500000161302000000004060000006100000606000000208000000210000050800000121000007200000022100000820000003210000082000000421000008200000052100000820000006210000082000000721000008200000082100000820000009210000082000000a210000082000000b210000082000000c210000082000000d210000082000000e210000082000000f210000082000001021000008200000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-  "esi": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<EtherCATInfo Version=\"1.6\"><Vendor><Id>#x46494946</Id><Name>FFTAI</Name></Vendor><Descriptions><Groups><Group><Type>ABD-FOC</Type><Name>ABD-FOC</Name></Group></Groups><Devices><Device Physics=\"YY\"><Type ProductCode=\"#x41424431\" RevisionNo=\"#x6\">NEO_75H_KW</Type><Name>NEO_75H_KW</Name><GroupType>ABD-FOC</GroupType><Profile><ProfileNo>402</ProfileNo></Profile><Fmmu>Outputs</Fmmu><Fmmu>Inputs</Fmmu><Fmmu>MBoxState</Fmmu><Sm DefaultSize=\"128\" StartAddress=\"#x1000\" ControlByte=\"#x26\" Enable=\"1\">MBoxOut</Sm><Sm DefaultSize=\"128\" StartAddress=\"#x1080\" ControlByte=\"#x22\" Enable=\"1\">MBoxIn</Sm><Sm DefaultSize=\"68\" StartAddress=\"#x1100\" ControlByte=\"#x64\" Enable=\"1\">Outputs</Sm><Sm DefaultSize=\"100\" StartAddress=\"#x1200\" ControlByte=\"#x20\" Enable=\"1\">Inputs</Sm><RxPdo Fixed=\"1\" Mandatory=\"1\" Sm=\"2\"><Index>#x1600</Index><Name>RxPdo</Name><Entry><Index>#x6040</Index><SubIndex>0</SubIndex><BitLen>16</BitLen><Name>controlword</Name><DataType>UINT</DataType></Entry><Entry><Index>#x6060</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>mode</Name><DataType>SINT</DataType></Entry><Entry><Index>#x2100</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>flags</Name><DataType>USINT</DataType></Entry><Entry><Index>#x2101</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>sequence</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2102</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2103</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>velocity</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2104</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>torque</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2105</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>iq</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2106</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>kp</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2107</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>kd</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2108</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>speed_kp</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2109</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>speed_ki</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210A</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>speed_kd</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210B</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position_kp</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210C</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position_ki</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210D</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position_kd</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210E</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>torque_kp</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210F</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>torque_ki</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2110</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>torque_kd</Name><DataType>REAL</DataType></Entry></RxPdo><TxPdo Fixed=\"1\" Mandatory=\"1\" Sm=\"3\"><Index>#x1A00</Index><Name>TxPdo</Name><Entry><Index>#x6041</Index><SubIndex>0</SubIndex><BitLen>16</BitLen><Name>statusword</Name><DataType>UINT</DataType></Entry><Entry><Index>#x6061</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>mode</Name><DataType>SINT</DataType></Entry><Entry><Index>#x2200</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>valid</Name><DataType>USINT</DataType></Entry><Entry><Index>#x2201</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>faults</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2202</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>sequence</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2203</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>sample_us</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2204</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>motor_position</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2205</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>motor_velocity</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2206</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2207</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>velocity</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2208</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>iq</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2209</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>electromagnetic_torque</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220A</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>load_torque</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220B</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>bus_voltage</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220C</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>inverter_temperature</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220D</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>motor_temperature</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220E</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>calibration_progress</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x220F</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_sequence</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2210</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_status</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2211</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_0</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2212</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_1</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2213</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_2</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2214</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_3</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2215</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_4</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2216</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_5</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2217</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_6</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2218</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_7</Name><DataType>REAL</DataType></Entry></TxPdo><Mailbox DataLinkLayer=\"1\"><CoE SdoInfo=\"1\" PdoAssign=\"0\" PdoConfig=\"0\" CompleteAccess=\"0\"/></Mailbox><Eeprom><ByteSize>2048</ByteSize><ConfigData>820204440500FF00000040C00000</ConfigData></Eeprom></Device></Devices></Descriptions></EtherCATInfo>\n",
+  "sii": "820204440500ff00000040c00000d3004649494631444241070000000000000000000000000000000000000000000000001080008010800004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f0001000a000a0002074142442d464f430a4e454f5f3735485f4b571e0010000100020200030000000000001100000000000000000000000000000000000000280002000102030029001000001080002600010180108000220001020011440064000103001284002000010432009800001a2503000000004160000006100000616000000208000000220000050800000122000007200000022200000720000003220000072000000422000008200000052200000820000006220000082000000722000008200000082200000820000009220000082000000a220000082000000b220000082000000c220000082000000d220000082000000e220000072000000f2200000720000010220000072000001122000008200000122200000820000013220000082000001422000008200000152200000820000016220000082000001722000008200000182200000820000000230000072000000123000007200000022300000720000003230000072000000423000008200000052300000820000006230000061000000723000002080000082300000508000009230000072000003300500000161302000000004060000006100000606000000208000000210000050800000121000007200000022100000820000003210000082000000421000008200000052100000820000006210000082000000721000008200000082100000820000009210000082000000a210000082000000b210000082000000c210000082000000d210000082000000e210000082000000f210000082000001021000008200000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "esi": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<EtherCATInfo Version=\"1.6\"><Vendor><Id>#x46494946</Id><Name>FFTAI</Name></Vendor><Descriptions><Groups><Group><Type>ABD-FOC</Type><Name>ABD-FOC</Name></Group></Groups><Devices><Device Physics=\"YY\"><Type ProductCode=\"#x41424431\" RevisionNo=\"#x7\">NEO_75H_KW</Type><Name>NEO_75H_KW</Name><GroupType>ABD-FOC</GroupType><Profile><ProfileNo>402</ProfileNo></Profile><Fmmu>Outputs</Fmmu><Fmmu>Inputs</Fmmu><Fmmu>MBoxState</Fmmu><Sm DefaultSize=\"128\" StartAddress=\"#x1000\" ControlByte=\"#x26\" Enable=\"1\">MBoxOut</Sm><Sm DefaultSize=\"128\" StartAddress=\"#x1080\" ControlByte=\"#x22\" Enable=\"1\">MBoxIn</Sm><Sm DefaultSize=\"68\" StartAddress=\"#x1100\" ControlByte=\"#x64\" Enable=\"1\">Outputs</Sm><Sm DefaultSize=\"132\" StartAddress=\"#x1200\" ControlByte=\"#x20\" Enable=\"1\">Inputs</Sm><RxPdo Fixed=\"1\" Mandatory=\"1\" Sm=\"2\"><Index>#x1600</Index><Name>RxPdo</Name><Entry><Index>#x6040</Index><SubIndex>0</SubIndex><BitLen>16</BitLen><Name>controlword</Name><DataType>UINT</DataType></Entry><Entry><Index>#x6060</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>mode</Name><DataType>SINT</DataType></Entry><Entry><Index>#x2100</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>flags</Name><DataType>USINT</DataType></Entry><Entry><Index>#x2101</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>sequence</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2102</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2103</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>velocity</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2104</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>torque</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2105</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>iq</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2106</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>kp</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2107</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>kd</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2108</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>speed_kp</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2109</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>speed_ki</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210A</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>speed_kd</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210B</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position_kp</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210C</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position_ki</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210D</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position_kd</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210E</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>torque_kp</Name><DataType>REAL</DataType></Entry><Entry><Index>#x210F</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>torque_ki</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2110</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>torque_kd</Name><DataType>REAL</DataType></Entry></RxPdo><TxPdo Fixed=\"1\" Mandatory=\"1\" Sm=\"3\"><Index>#x1A00</Index><Name>TxPdo</Name><Entry><Index>#x6041</Index><SubIndex>0</SubIndex><BitLen>16</BitLen><Name>statusword</Name><DataType>UINT</DataType></Entry><Entry><Index>#x6061</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>mode</Name><DataType>SINT</DataType></Entry><Entry><Index>#x2200</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>valid</Name><DataType>USINT</DataType></Entry><Entry><Index>#x2201</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>faults</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2202</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>sequence</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2203</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>sample_us</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2204</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>motor_position</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2205</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>motor_velocity</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2206</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>position</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2207</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>velocity</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2208</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>iq</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2209</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>electromagnetic_torque</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220A</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>load_torque</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220B</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>bus_voltage</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220C</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>inverter_temperature</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220D</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>motor_temperature</Name><DataType>REAL</DataType></Entry><Entry><Index>#x220E</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>calibration_progress</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x220F</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_sequence</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2210</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_status</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2211</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_0</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2212</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_1</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2213</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_2</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2214</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_3</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2215</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_4</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2216</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_5</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2217</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_6</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2218</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>parameter_value_7</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2300</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>command_magic</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2301</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>command_sequence</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2302</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>command_session</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2303</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>command_flags</Name><DataType>UDINT</DataType></Entry><Entry><Index>#x2304</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>command_speed</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2305</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>command_current</Name><DataType>REAL</DataType></Entry><Entry><Index>#x2306</Index><SubIndex>0</SubIndex><BitLen>16</BitLen><Name>command_controlword</Name><DataType>UINT</DataType></Entry><Entry><Index>#x2307</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>command_mode</Name><DataType>SINT</DataType></Entry><Entry><Index>#x2308</Index><SubIndex>0</SubIndex><BitLen>8</BitLen><Name>command_reserved</Name><DataType>USINT</DataType></Entry><Entry><Index>#x2309</Index><SubIndex>0</SubIndex><BitLen>32</BitLen><Name>command_capabilities</Name><DataType>UDINT</DataType></Entry></TxPdo><Mailbox DataLinkLayer=\"1\"><CoE SdoInfo=\"1\" PdoAssign=\"0\" PdoConfig=\"0\" CompleteAccess=\"0\"/></Mailbox><Eeprom><ByteSize>2048</ByteSize><ConfigData>820204440500FF00000040C00000</ConfigData></Eeprom></Device></Devices></Descriptions></EtherCATInfo>\n",
   "runtimePolicy": {
     "profilingEnabled": true,
     "eventLogEnabled": true,

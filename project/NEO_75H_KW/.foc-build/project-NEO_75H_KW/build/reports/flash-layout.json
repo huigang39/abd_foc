@@ -1,0 +1,38 @@
+{
+  "backup": {
+    "parameters": {
+      "address": 134742016,
+      "maxBytes": 131072
+    },
+    "motion-calibration": {
+      "address": 134610944,
+      "maxBytes": 131072
+    },
+    "fault-records": {
+      "address": 134873088,
+      "maxBytes": 131072
+    }
+  },
+  "layers": {
+    "hardware": {
+      "address": 134217728,
+      "maxBytes": 131072
+    },
+    "foc": {
+      "address": 134348800,
+      "maxBytes": 131072
+    },
+    "app": {
+      "address": 134479872,
+      "maxBytes": 131072
+    }
+  },
+  "cm7": {
+    "address": 134217728,
+    "maxBytes": 393216
+  },
+  "cm4": {
+    "address": 135266304,
+    "maxBytes": 131072
+  }
+}

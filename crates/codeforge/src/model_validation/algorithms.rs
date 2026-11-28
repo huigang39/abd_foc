@@ -3,7 +3,7 @@ use crate::runtime_configuration::{
     child_visible, fixed_children, fixed_function, legacy_child, legacy_consumers,
 };
 use std::collections::{HashMap, HashSet};
-const MODULES: &[&str] = &["foc-observer", "foc-filter", "foc-compensation"];
+const MODULES: &[&str] = &["alg-observer", "alg-filter", "alg-compensator"];
 fn repeatable(child: &Value) -> bool {
     matches!(text(&child["type"]), "pll" | "low_pass" | "notch")
 }
@@ -56,7 +56,7 @@ fn resolve(project: &Value, reference: &str, visited: &mut HashSet<String>) -> O
         signal["type"] = "f32".into();
         signal["count"] = s.get("count").cloned().unwrap_or(1.into());
         if signal.get("module").is_none() && !signal["child"].is_null() {
-            signal["module"] = "foc-observer".into();
+            signal["module"] = "alg-observer".into();
         }
         signal["childId"] = if let Some(function) = s["fixedFunction"].as_str() {
             saved(project)
@@ -179,7 +179,7 @@ fn receiving(resource: &Value) -> bool {
     !keys.is_empty() && keys.iter().all(|key| configured(&pins[*key]))
 }
 fn sensor_configured(project: &Value, role: &str) -> bool {
-    if !running(project, "hw-drivers") || !enabled(project, "hw-board") {
+    if !running(project, "bsp-drivers") || !enabled(project, "bsp-peripherals") {
         return false;
     }
     let (prefix, capability) = match role {
@@ -188,7 +188,7 @@ fn sensor_configured(project: &Value, role: &str) -> bool {
         "torque" => ("torqueSensor", "torqueCapability"),
         _ => return false,
     };
-    let p = parameters(project, "hw-drivers");
+    let p = parameters(project, "bsp-drivers");
     if p[capability] != "present"
         || !known(&p[format!("{prefix}Model")])
         || role != "torque" && p[format!("{prefix}AngleDomain")] == "electrical"
@@ -202,7 +202,7 @@ fn sensor_configured(project: &Value, role: &str) -> bool {
     } else {
         &builtin
     };
-    array(&parameters(project, "hw-board")["resources"])
+    array(&parameters(project, "bsp-peripherals")["resources"])
         .iter()
         .any(|r| {
             r["id"] == p[format!("{prefix}Resource")]
@@ -215,10 +215,10 @@ fn sensor_configured(project: &Value, role: &str) -> bool {
         })
 }
 fn sampling_configured(project: &Value, preset: &str) -> bool {
-    if !running(project, "hw-board") {
+    if !running(project, "bsp-peripherals") {
         return false;
     }
-    let resources = array(&parameters(project, "hw-board")["resources"])
+    let resources = array(&parameters(project, "bsp-peripherals")["resources"])
         .iter()
         .filter(|r| r["kind"] == "adc" && r["preset"] == preset)
         .collect::<Vec<_>>();
@@ -266,9 +266,9 @@ pub(super) fn available(project: &Value, reference: &str, visited: &mut HashSet<
             "sampling.bus_voltage" => sampling_configured(project, "bus-voltage"),
             "sampling.current" | "sampling.current_u" | "sampling.current_v"
             | "sampling.current_w" => sampling_configured(project, "phase-current"),
-            "feedback.angle" => match text(&parameters(project, "foc-feedback")["angleSource"]) {
+            "feedback.angle" => match text(&parameters(project, "alg-feedback")["angleSource"]) {
                 "encoder" => sensor_configured(project, "motor"),
-                "forced" => parameters(project, "foc-feedback")["forcedAngleRad"].is_number(),
+                "forced" => parameters(project, "alg-feedback")["forcedAngleRad"].is_number(),
                 "observer" => writers(project)
                     .iter()
                     .filter(|w| is_angle_writer(project, w))
@@ -332,18 +332,18 @@ fn output_field(project: &Value, module: &str, reference: &str) -> Option<Value>
         .unwrap_or_else(|| text(&f["name"]));
     let quantity = if own {
         match (module, semantic) {
-            ("foc-observer", "angle") => "electrical-angle",
-            ("foc-observer", "electrical_velocity") => "electrical-speed",
-            ("foc-observer", "motor_angle") => "motor-angle",
-            ("foc-observer", "output_angle") => "output-angle",
+            ("alg-observer", "angle") => "electrical-angle",
+            ("alg-observer", "electrical_velocity") => "electrical-speed",
+            ("alg-observer", "motor_angle") => "motor-angle",
+            ("alg-observer", "output_angle") => "output-angle",
             (_, "motor_velocity") => "motor-speed",
             (_, "output_velocity") => "output-speed",
-            ("foc-observer", "disturbance_torque") => "motor-disturbance-torque",
-            ("foc-filter", "bus_voltage") => "bus-voltage",
-            ("foc-filter", "torque") => "sensor-torque",
-            ("foc-filter", "phase_current_u") => "phase-current-u",
-            ("foc-filter", "phase_current_v") => "phase-current-v",
-            ("foc-filter", "phase_current_w") => "phase-current-w",
+            ("alg-observer", "disturbance_torque") => "motor-disturbance-torque",
+            ("alg-filter", "bus_voltage") => "bus-voltage",
+            ("alg-filter", "torque") => "sensor-torque",
+            ("alg-filter", "phase_current_u") => "phase-current-u",
+            ("alg-filter", "phase_current_v") => "phase-current-v",
+            ("alg-filter", "phase_current_w") => "phase-current-w",
             _ => "",
         }
     } else {
@@ -389,9 +389,9 @@ fn writers(project: &Value) -> Vec<Value> {
             }
         }
     }
-    if enabled(project, "foc-observer") {
-        let p = parameters(project, "foc-observer");
-        let sid = &project["design"]["moduleContracts"]["foc-observer"]["output"];
+    if enabled(project, "alg-observer") {
+        let p = parameters(project, "alg-observer");
+        let sid = &project["design"]["moduleContracts"]["alg-observer"]["output"];
         if let Some(s) = array(&project["design"]["structures"])
             .iter()
             .find(|s| s["id"] == *sid)
@@ -409,11 +409,11 @@ fn writers(project: &Value) -> Vec<Value> {
                 }
                 if let Some(f) = array(&s["fields"])
                     .iter()
-                    .find(|f| f["id"] == format!("foc-observer-output-{name}"))
+                    .find(|f| f["id"] == format!("alg-observer-output-{name}"))
                     .or_else(|| array(&s["fields"]).iter().find(|f| f["name"] == name))
                 {
                     let target = json!({"structureId":sid,"fieldId":f["id"]});
-                    result.push(json!({"moduleId":"foc-observer","childId":null,"key":key,"target":target,"signal":signal(project,text(&p[key]))}));
+                    result.push(json!({"moduleId":"alg-observer","childId":null,"key":key,"target":target,"signal":signal(project,text(&p[key]))}));
                 }
             }
         }
@@ -421,7 +421,7 @@ fn writers(project: &Value) -> Vec<Value> {
     result
 }
 fn is_angle_writer(project: &Value, writer: &Value) -> bool {
-    let sid = &project["design"]["moduleContracts"]["foc-observer"]["output"];
+    let sid = &project["design"]["moduleContracts"]["alg-observer"]["output"];
     let Some(s) = array(&project["design"]["structures"])
         .iter()
         .find(|s| s["id"] == *sid)
@@ -430,7 +430,7 @@ fn is_angle_writer(project: &Value, writer: &Value) -> bool {
     };
     let field = array(&s["fields"])
         .iter()
-        .find(|f| f["id"] == "foc-observer-output-angle")
+        .find(|f| f["id"] == "alg-observer-output-angle")
         .or_else(|| array(&s["fields"]).iter().find(|f| f["name"] == "angle"));
     writer["target"]["structureId"] == *sid
         && field.is_some_and(|f| writer["target"]["fieldId"] == f["id"])
@@ -445,8 +445,8 @@ fn child_issue(
     child: &Value,
 ) {
     let (module, key) = match text(&child["type"]) {
-        "current_calibration" => ("hw-board", "resources"),
-        "angle_delay" => ("foc-current", "children"),
+        "current_calibration" => ("bsp-peripherals", "resources"),
+        "angle_delay" => ("alg-current", "children"),
         _ => (module, "children"),
     };
     let mut value = issue(id, level, title, message, module, key);
@@ -463,7 +463,7 @@ fn child_issues(project: &Value) -> Vec<Value> {
     }
     for (module, child) in &all {
         let id = text(&child["id"]);
-        if child["compiled"] == true && matches!(*module, "foc-observer" | "foc-filter") {
+        if child["compiled"] == true && matches!(*module, "alg-observer" | "alg-filter") {
             if let Some(definition) = fixed_function(child) {
                 if !fixed_roles.insert(text(&definition["id"])) {
                     child_issue(
@@ -488,7 +488,7 @@ fn child_issues(project: &Value) -> Vec<Value> {
                 );
             }
         }
-        if *module == "foc-compensation" && child["compiled"] == true && legacy_child(child) {
+        if *module == "alg-compensator" && child["compiled"] == true && legacy_child(child) {
             child_issue(
                 &mut issues,
                 &format!("algorithm-legacy-compensation-{id}"),
@@ -512,7 +512,7 @@ fn child_issues(project: &Value) -> Vec<Value> {
         }
         if !enabled(project, module)
             || child["compiled"] != true
-            || *module == "foc-compensation"
+            || *module == "alg-compensator"
                 && array(&parameters(project, module)["children"]).is_empty()
         {
             continue;
@@ -562,7 +562,7 @@ fn child_issues(project: &Value) -> Vec<Value> {
                     "output" => "outputEncoderCapability",
                     _ => "torqueCapability",
                 };
-                if parameters(project, "hw-drivers")[capability] != "present" {
+                if parameters(project, "bsp-drivers")[capability] != "present" {
                     report(
                         &format!(
                             "{key}-{}",
@@ -614,7 +614,7 @@ fn child_issues(project: &Value) -> Vec<Value> {
             for field in array(&kind["fields"]) {
                 if !child_visible(child, field)
                     || matches!(text(&field[3]["type"]), "boolean" | "select")
-                    || *module == "foc-compensation" && child["type"] == "friction"
+                    || *module == "alg-compensator" && child["type"] == "friction"
                 {
                     continue;
                 }
@@ -746,16 +746,16 @@ fn child_issues(project: &Value) -> Vec<Value> {
             issues.push(value);
         }
     }
-    if enabled(project, "foc-observer") {
-        let children = fixed_children(project, "foc-observer");
-        let p = parameters(project, "foc-observer");
+    if enabled(project, "alg-observer") {
+        let children = fixed_children(project, "alg-observer");
+        let p = parameters(project, "alg-observer");
         let mut report = |key: &str, message: &str| {
             issues.push(issue(
                 &format!("observer-output-{key}"),
                 "error",
                 "观测结果检查",
                 message,
-                "foc-observer",
+                "alg-observer",
                 key,
             ))
         };
@@ -777,11 +777,11 @@ fn child_issues(project: &Value) -> Vec<Value> {
                 || c.is_none_or(|c| c["compiled"] != true)
             {
                 report(key, "所选结果与当前角度域、轴侧或编译链路不匹配。");
-            } else if running(project, "foc-observer") && c.is_some_and(|c| c["enabled"] != true) {
+            } else if running(project, "alg-observer") && c.is_some_and(|c| c["enabled"] != true) {
                 report(key, "所选观测结果的链路未启用运行。");
             }
         }
-        if parameters(project, "foc-feedback")["angleSource"] == "observer" {
+        if parameters(project, "alg-feedback")["angleSource"] == "observer" {
             let publishers = writers
                 .iter()
                 .filter(|w| is_angle_writer(project, w))
@@ -798,7 +798,7 @@ fn child_issues(project: &Value) -> Vec<Value> {
                     "angleOutput",
                     "电角度源使用观测器时必须选择写入电角度字段的链路。",
                 );
-            } else if running(project, "foc-observer")
+            } else if running(project, "alg-observer")
                 && publishers.iter().any(|c| c["enabled"] != true)
             {
                 report("angleOutput", "发布电角度的链路未启用运行。");
@@ -832,7 +832,7 @@ fn child_issues(project: &Value) -> Vec<Value> {
                 return true;
             }
             if reference == "feedback.angle"
-                && parameters(project, "foc-feedback")["angleSource"] == "observer"
+                && parameters(project, "alg-feedback")["angleSource"] == "observer"
             {
                 for w in writers.iter().filter(|w| is_angle_writer(project, w)) {
                     let producer = w["childId"]
@@ -871,7 +871,7 @@ fn child_issues(project: &Value) -> Vec<Value> {
             "error",
             "观测连接形成循环",
             "当前周期的数据连接存在循环，请更换输入来源。",
-            "foc-observer",
+            "alg-observer",
             "children",
         ));
     }
@@ -888,7 +888,7 @@ pub(super) fn calibration_source_available(project: &Value, source: &str) -> boo
     let Some(s) = signal(project, &reference) else {
         return false;
     };
-    if s["module"] != "foc-observer"
+    if s["module"] != "alg-observer"
         || s["quantity"] != "electrical-angle"
         || s["childId"] != child_id
         || !available(project, &reference, &mut HashSet::new())
@@ -914,7 +914,7 @@ pub(super) fn calibration_source_available(project: &Value, source: &str) -> boo
             return false;
         };
         let Some((_, c)) = saved(project).into_iter().find(|(m, c)| {
-            *m == "foc-observer" && (c["id"] == s["childId"] || c["type"] == s["childId"])
+            *m == "alg-observer" && (c["id"] == s["childId"] || c["type"] == s["childId"])
         }) else {
             return false;
         };
@@ -944,7 +944,7 @@ pub(super) fn calibration_source_available(project: &Value, source: &str) -> boo
 }
 fn paths(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
-    let paths = array(&parameters(project, "foc-lifecycle")["protectionPaths"]);
+    let paths = array(&parameters(project, "alg-lifecycle")["protectionPaths"]);
     let mut fields = HashMap::new();
     for s in array(&project["design"]["structures"])
         .iter()
@@ -962,7 +962,7 @@ fn paths(project: &Value) -> Vec<Value> {
             level,
             "算法保护路径",
             message,
-            "foc-lifecycle",
+            "alg-lifecycle",
             "protectionPaths",
         ))
     };
@@ -1065,9 +1065,9 @@ mod tests {
     #[test]
     fn current_offset_duration_is_positive_without_a_user_sampling_interval() {
         let mut project = crate::generator::neo::expected().clone();
-        project["instances"]["foc-compensation"]["enabled"] = json!(true);
-        project["instances"]["foc-compensation"]["runtimeEnabled"] = json!(true);
-        project["instances"]["foc-compensation"]["parameters"]["children"] = json!([{
+        project["instances"]["alg-compensator"]["enabled"] = json!(true);
+        project["instances"]["alg-compensator"]["runtimeEnabled"] = json!(true);
+        project["instances"]["alg-compensator"]["parameters"]["children"] = json!([{
             "id":"offset-test","type":"current_calibration","name":"电流零偏","compiled":true,"enabled":true,
             "parameters":{"captureOnEnable":false,"durationMs":0.01,"pwmEnabled":false,"pwmDutyPercent":null}
         }]);
@@ -1084,7 +1084,7 @@ mod tests {
             "{issues:?}"
         );
         for value in [json!(0), json!(-1)] {
-            project["instances"]["foc-compensation"]["parameters"]["children"][0]["parameters"]["durationMs"] =
+            project["instances"]["alg-compensator"]["parameters"]["children"][0]["parameters"]["durationMs"] =
                 value;
             assert!(
                 child_issues(&project)
@@ -1094,7 +1094,7 @@ mod tests {
         }
         for key in ["sampleIntervalUs", "settlingMs"] {
             let mut legacy = project.clone();
-            legacy["instances"]["foc-compensation"]["parameters"]["children"][0]["parameters"]
+            legacy["instances"]["alg-compensator"]["parameters"]["children"][0]["parameters"]
                 [key] = json!(10);
             assert!(
                 super::super::validate_project(&legacy)

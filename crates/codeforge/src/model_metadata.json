@@ -1,1220 +1,4 @@
 {
-  "childTypes": {
-    "foc-observer": [
-      {
-        "id": "pll",
-        "title": "锁相环",
-        "repeatable": true,
-        "fields": [
-          [
-            "bandwidthHz",
-            "带宽",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true
-            }
-          ]
-        ]
-      },
-      {
-        "id": "encoder_tracking_motor",
-        "title": "电机侧编码器跟踪",
-        "fields": [
-          [
-            "extraction",
-            "提取方式",
-            "",
-            {
-              "type": "select",
-              "defaultValue": "pll",
-              "choices": [
-                [
-                  "pll",
-                  "锁相环跟踪"
-                ],
-                [
-                  "difference",
-                  "角度差分 + 速度滤波"
-                ]
-              ],
-              "group": "角度与速度提取",
-              "description": "输入固定为电机侧编码器的单圈机械角度，按 2π 处理回绕；在该机械角度域内跟踪，无需反正切。输出角速度与输入同域；不隐式换算极对数。"
-            }
-          ],
-          [
-            "pllBandwidthHz",
-            "锁相环带宽",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true,
-              "group": "角度与速度提取",
-              "when": [
-                "extraction",
-                "pll"
-              ]
-            }
-          ],
-          [
-            "speedFilterHz",
-            "速度滤波截止频率",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true,
-              "group": "角度与速度提取",
-              "when": [
-                "extraction",
-                "difference"
-              ]
-            }
-          ]
-        ]
-      },
-      {
-        "id": "encoder_tracking_output",
-        "title": "出轴侧编码器跟踪",
-        "fields": [
-          [
-            "extraction",
-            "提取方式",
-            "",
-            {
-              "type": "select",
-              "defaultValue": "pll",
-              "choices": [
-                [
-                  "pll",
-                  "锁相环跟踪"
-                ],
-                [
-                  "difference",
-                  "角度差分 + 速度滤波"
-                ]
-              ],
-              "group": "角度与速度提取",
-              "description": "输入固定为出轴侧编码器的单圈机械角度，按 2π 处理回绕；在该机械角度域内跟踪，无需反正切。输出角速度与输入同域；不隐式换算减速比。"
-            }
-          ],
-          [
-            "pllBandwidthHz",
-            "锁相环带宽",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true,
-              "group": "角度与速度提取",
-              "when": [
-                "extraction",
-                "pll"
-              ]
-            }
-          ],
-          [
-            "speedFilterHz",
-            "速度滤波截止频率",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true,
-              "group": "角度与速度提取",
-              "when": [
-                "extraction",
-                "difference"
-              ]
-            }
-          ]
-        ]
-      },
-      {
-        "id": "smo",
-        "title": "滑模观测链路",
-        "fields": [
-          [
-            "gain",
-            "滑模注入幅值",
-            "V",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "group": "反电动势估算",
-              "description": "按电压注入形式定义滑模项，增益单位为 V；具体离散实现须与此定义一致。"
-            }
-          ],
-          [
-            "boundary",
-            "电流误差边界",
-            "A",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "group": "反电动势估算"
-            }
-          ],
-          [
-            "emfFilterHz",
-            "反电动势滤波截止频率",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true,
-              "group": "反电动势估算",
-              "description": "滤波带来相位延迟，提取转子相位时需要一致的延迟处理。"
-            }
-          ],
-          [
-            "extraction",
-            "提取方式",
-            "",
-            {
-              "type": "select",
-              "defaultValue": "pll",
-              "choices": [
-                [
-                  "pll",
-                  "锁相环跟踪"
-                ],
-                [
-                  "atan2",
-                  "反正切 + 速度滤波"
-                ]
-              ],
-              "group": "角度与速度提取",
-              "description": "PLL 跟踪转子相位并输出速度；反正切先求角度，再对展开后的角度差分并滤波。反电动势须先转换为转子相位，不能直接把向量相位当作转子角度。"
-            }
-          ],
-          [
-            "pllBandwidthHz",
-            "锁相环带宽",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true,
-              "group": "角度与速度提取",
-              "when": [
-                "extraction",
-                "pll"
-              ]
-            }
-          ],
-          [
-            "speedFilterHz",
-            "速度滤波截止频率",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true,
-              "group": "角度与速度提取",
-              "when": [
-                "extraction",
-                "atan2"
-              ]
-            }
-          ],
-          [
-            "validTimeMs",
-            "有效确认时间",
-            "ms",
-            {
-              "min": 0,
-              "group": "有效性",
-              "description": "输入、向量幅值与跟踪状态持续有效达到此时间后发布有效结果。输入失效立即撤销有效标志，不保持旧值冒充新反馈。"
-            }
-          ],
-          [
-            "signalFloor",
-            "有效反电动势下限",
-            "V",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "group": "有效性",
-              "description": "反电动势不足时输出无效；不能据此保证零速或低速闭环。阈值需结合电压重构误差和噪声确定。"
-            }
-          ]
-        ]
-      },
-      {
-        "id": "flux",
-        "title": "磁链观测链路",
-        "fields": [
-          [
-            "driftCutoffHz",
-            "漂移抑制截止频率",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true,
-              "group": "转子磁链估算",
-              "description": "电压模型积分需抑制偏置漂移；必须从定子磁链中分离电感磁链得到转子方向。凸极电机需适配对应模型，不能把定子磁链角直接用于换相。"
-            }
-          ],
-          [
-            "extraction",
-            "提取方式",
-            "",
-            {
-              "type": "select",
-              "defaultValue": "pll",
-              "choices": [
-                [
-                  "pll",
-                  "锁相环跟踪"
-                ],
-                [
-                  "atan2",
-                  "反正切 + 速度滤波"
-                ]
-              ],
-              "group": "角度与速度提取",
-              "description": "PLL 跟踪转子相位并输出速度；反正切先求角度，再对展开后的角度差分并滤波。反电动势须先转换为转子相位，不能直接把向量相位当作转子角度。"
-            }
-          ],
-          [
-            "pllBandwidthHz",
-            "锁相环带宽",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true,
-              "group": "角度与速度提取",
-              "when": [
-                "extraction",
-                "pll"
-              ]
-            }
-          ],
-          [
-            "speedFilterHz",
-            "速度滤波截止频率",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true,
-              "group": "角度与速度提取",
-              "when": [
-                "extraction",
-                "atan2"
-              ]
-            }
-          ],
-          [
-            "validTimeMs",
-            "有效确认时间",
-            "ms",
-            {
-              "min": 0,
-              "group": "有效性",
-              "description": "输入、向量幅值与跟踪状态持续有效达到此时间后发布有效结果。输入失效立即撤销有效标志，不保持旧值冒充新反馈。"
-            }
-          ],
-          [
-            "signalFloor",
-            "有效转子磁链下限",
-            "Wb",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "group": "有效性",
-              "description": "只有转子磁链估计及模型有效时才发布角度；低速时电阻误差、偏置和漂移可能占主导。"
-            }
-          ]
-        ]
-      },
-      {
-        "id": "load_torque",
-        "title": "扰动转矩观测",
-        "fields": [
-          [
-            "inertia",
-            "电机侧等效惯量",
-            "kg·m²",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "group": "机械模型"
-            }
-          ],
-          [
-            "bandwidthHz",
-            "观测带宽",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true,
-              "group": "机械模型",
-              "description": "基于机械模型估计总扰动，不直接对含噪速度做裸差分。未扣除摩擦与模型误差，不能等同出轴负载转矩。"
-            }
-          ]
-        ]
-      },
-      {
-        "id": "angle_fusion",
-        "title": "电角度选择与融合",
-        "fields": [
-          [
-            "weight",
-            "主来源权重",
-            "",
-            {
-              "min": 0,
-              "max": 1,
-              "group": "融合",
-              "whenRoute": [
-                "method",
-                "weighted"
-              ]
-            }
-          ],
-          [
-            "transitionMs",
-            "切换过渡时间",
-            "ms",
-            {
-              "min": 0,
-              "group": "融合"
-            }
-          ],
-          [
-            "maxDisagreementRad",
-            "来源角度差上限",
-            "rad",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "max": 3.141592653589793,
-              "group": "有效性",
-              "description": "按最短圆弧计算差值。来源不一致超过限值时撤销融合有效性，禁止把相差半圈的两个方向直接平均。"
-            }
-          ]
-        ]
-      },
-      {
-        "id": "speed_fusion",
-        "title": "速度选择与融合",
-        "fields": [
-          [
-            "weight",
-            "主来源权重",
-            "",
-            {
-              "min": 0,
-              "max": 1,
-              "group": "融合",
-              "whenRoute": [
-                "method",
-                "weighted"
-              ]
-            }
-          ],
-          [
-            "transitionMs",
-            "切换过渡时间",
-            "ms",
-            {
-              "min": 0,
-              "group": "融合"
-            }
-          ]
-        ]
-      },
-      {
-        "id": "motor_pll",
-        "moduleId": "foc-observer",
-        "title": "电机速度锁相环",
-        "source": "sensor.motor_angle",
-        "inputs": [
-          {
-            "key": "source",
-            "reference": "sensor.motor_angle",
-            "quantity": "motor-angle",
-            "unit": "rad"
-          }
-        ],
-        "fields": [
-          [
-            "bandwidthHz",
-            "带宽",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true
-            }
-          ]
-        ],
-        "outputs": [
-          {
-            "id": "motor_pll.angle",
-            "port": "angle",
-            "label": "电机速度锁相环 · 角度",
-            "quantity": "motor-angle",
-            "unit": "rad",
-            "type": "f32",
-            "count": 1
-          },
-          {
-            "id": "motor_pll.speed",
-            "port": "speed",
-            "label": "电机速度锁相环 · 速度",
-            "quantity": "motor-speed",
-            "unit": "rad/s",
-            "type": "f32",
-            "count": 1
-          }
-        ],
-        "fixedFunction": true
-      },
-      {
-        "id": "output_pll",
-        "moduleId": "foc-observer",
-        "title": "出轴速度锁相环",
-        "source": "sensor.output_angle",
-        "inputs": [
-          {
-            "key": "source",
-            "reference": "sensor.output_angle",
-            "quantity": "output-angle",
-            "unit": "rad"
-          }
-        ],
-        "fields": [
-          [
-            "bandwidthHz",
-            "带宽",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true
-            }
-          ]
-        ],
-        "outputs": [
-          {
-            "id": "output_pll.angle",
-            "port": "angle",
-            "label": "出轴速度锁相环 · 角度",
-            "quantity": "output-angle",
-            "unit": "rad",
-            "type": "f32",
-            "count": 1
-          },
-          {
-            "id": "output_pll.speed",
-            "port": "speed",
-            "label": "出轴速度锁相环 · 速度",
-            "quantity": "output-speed",
-            "unit": "rad/s",
-            "type": "f32",
-            "count": 1
-          }
-        ],
-        "fixedFunction": true
-      }
-    ],
-    "foc-filter": [
-      {
-        "id": "low_pass",
-        "title": "低通",
-        "repeatable": true,
-        "fields": [
-          [
-            "cutoffHz",
-            "截止频率",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true
-            }
-          ]
-        ]
-      },
-      {
-        "id": "notch",
-        "title": "陷波",
-        "repeatable": true,
-        "fields": [
-          [
-            "frequencyHz",
-            "中心频率",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true
-            }
-          ],
-          [
-            "q",
-            "Q 值",
-            "",
-            {
-              "min": 0,
-              "exclusiveMin": true
-            }
-          ]
-        ]
-      },
-      {
-        "id": "load_torque_low_pass",
-        "moduleId": "foc-filter",
-        "title": "负载力矩低通滤波器",
-        "source": "sensor.torque",
-        "inputs": [
-          {
-            "key": "source",
-            "reference": "sensor.torque",
-            "quantity": "sensor-torque",
-            "unit": "N·m"
-          }
-        ],
-        "fields": [
-          [
-            "cutoffHz",
-            "截止频率",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true
-            }
-          ]
-        ],
-        "outputs": [
-          {
-            "id": "load_torque_low_pass.output",
-            "port": "output",
-            "label": "低通后的负载力矩",
-            "quantity": "sensor-torque",
-            "unit": "N·m",
-            "type": "f32",
-            "count": 1
-          }
-        ],
-        "fixedFunction": true
-      },
-      {
-        "id": "load_torque_notch",
-        "moduleId": "foc-filter",
-        "title": "负载力矩静态陷波器（旧）",
-        "retired": true,
-        "source": "sensor.torque",
-        "inputs": [
-          {
-            "key": "source",
-            "reference": "sensor.torque",
-            "quantity": "sensor-torque",
-            "unit": "N·m"
-          }
-        ],
-        "fields": [
-          [
-            "frequencyHz",
-            "中心频率",
-            "Hz",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "rateLimited": true
-            }
-          ],
-          [
-            "q",
-            "Q 值",
-            "",
-            {
-              "min": 0,
-              "exclusiveMin": true
-            }
-          ]
-        ],
-        "outputs": [
-          {
-            "id": "load_torque_notch.output",
-            "port": "output",
-            "label": "陷波后的负载力矩",
-            "quantity": "sensor-torque",
-            "unit": "N·m",
-            "type": "f32",
-            "count": 1
-          }
-        ],
-        "fixedFunction": true
-      },
-      {
-        "id": "load_torque_motor_speed_notch",
-        "moduleId": "foc-filter",
-        "title": "负载力矩电机速度动态陷波器",
-        "source": "sensor.torque",
-        "inputs": [
-          {
-            "key": "source",
-            "reference": "sensor.torque",
-            "quantity": "sensor-torque",
-            "unit": "N·m"
-          },
-          {
-            "key": "motorSpeed",
-            "reference": "motor_pll.speed",
-            "quantity": "motor-speed",
-            "unit": "rad/s"
-          }
-        ],
-        "fields": [
-          [
-            "multiplier1",
-            "倍频系数 1",
-            "倍",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "optional": true
-            }
-          ],
-          [
-            "multiplier2",
-            "倍频系数 2",
-            "倍",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "optional": true
-            }
-          ],
-          [
-            "multiplier3",
-            "倍频系数 3",
-            "倍",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "optional": true
-            }
-          ],
-          [
-            "multiplier4",
-            "倍频系数 4",
-            "倍",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "optional": true
-            }
-          ],
-          [
-            "multiplier5",
-            "倍频系数 5",
-            "倍",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "optional": true
-            }
-          ],
-          [
-            "multiplier6",
-            "倍频系数 6",
-            "倍",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "optional": true
-            }
-          ],
-          [
-            "multiplier7",
-            "倍频系数 7",
-            "倍",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "optional": true
-            }
-          ],
-          [
-            "multiplier8",
-            "倍频系数 8",
-            "倍",
-            {
-              "min": 0,
-              "exclusiveMin": true,
-              "optional": true
-            }
-          ],
-          [
-            "q",
-            "Q 值",
-            "",
-            {
-              "min": 0,
-              "exclusiveMin": true
-            }
-          ]
-        ],
-        "frequencyTracking": {
-          "topology": "series",
-          "maxStages": 8,
-          "multiplierKeys": [
-            "multiplier1",
-            "multiplier2",
-            "multiplier3",
-            "multiplier4",
-            "multiplier5",
-            "multiplier6",
-            "multiplier7",
-            "multiplier8"
-          ],
-          "sharedQKey": "q",
-          "speedInput": "motorSpeed",
-          "formula": "abs(motorSpeed) / (2 * pi) * multiplier",
-          "unit": "Hz"
-        },
-        "outputs": [
-          {
-            "id": "load_torque_motor_speed_notch.output",
-            "port": "output",
-            "label": "动态陷波后的负载力矩",
-            "quantity": "sensor-torque",
-            "unit": "N·m",
-            "type": "f32",
-            "count": 1
-          }
-        ],
-        "fixedFunction": true
-      }
-    ],
-    "foc-compensation": [
-      {
-        "id": "angle_delay",
-        "title": "角度延迟补偿",
-        "fields": [
-          [
-            "delayCycles",
-            "补偿延迟",
-            "周期",
-            {
-              "min": 0
-            }
-          ],
-          [
-            "delayUs",
-            "旧采样延迟",
-            "μs",
-            {
-              "min": 0,
-              "hidden": true
-            }
-          ]
-        ]
-      },
-      {
-        "id": "current_calibration",
-        "title": "电流零偏",
-        "fields": [
-          [
-            "captureOnEnable",
-            "每次使能前采集零偏",
-            "",
-            {
-              "type": "boolean",
-              "defaultValue": false,
-              "description": "每次从未使能进入使能流程时采集一次，复用采样与 PWM 设置；采集成功后才允许正常驱动输出。失败或取消保持输出关闭，不覆盖原零偏。"
-            }
-          ],
-          [
-            "durationMs",
-            "采集时长",
-            "ms",
-            {
-              "min": 0
-            }
-          ],
-          [
-            "pwmEnabled",
-            "采集时开启 PWM",
-            "",
-            {
-              "type": "boolean",
-              "defaultValue": false
-            }
-          ],
-          [
-            "pwmDutyPercent",
-            "PWM 占空比",
-            "%",
-            {
-              "min": 0,
-              "max": 100
-            }
-          ]
-        ]
-      },
-      {
-        "id": "friction",
-        "title": "摩擦",
-        "fields": [
-          [
-            "coulombNm",
-            "库仑摩擦力矩",
-            "N·m"
-          ],
-          [
-            "viscous",
-            "黏性摩擦系数",
-            "N·m/(rad/s)"
-          ],
-          [
-            "transitionRadS",
-            "过零平滑速度",
-            "rad/s"
-          ],
-          [
-            "limitNm",
-            "补偿上限",
-            "N·m"
-          ]
-        ]
-      }
-    ]
-  },
-  "fixedFunctions": [
-    {
-      "id": "motor_pll",
-      "moduleId": "foc-observer",
-      "title": "电机速度锁相环",
-      "source": "sensor.motor_angle",
-      "inputs": [
-        {
-          "key": "source",
-          "reference": "sensor.motor_angle",
-          "quantity": "motor-angle",
-          "unit": "rad"
-        }
-      ],
-      "fields": [
-        [
-          "bandwidthHz",
-          "带宽",
-          "Hz",
-          {
-            "min": 0,
-            "exclusiveMin": true,
-            "rateLimited": true
-          }
-        ]
-      ],
-      "outputs": [
-        {
-          "id": "motor_pll.angle",
-          "port": "angle",
-          "label": "电机速度锁相环 · 角度",
-          "quantity": "motor-angle",
-          "unit": "rad",
-          "type": "f32",
-          "count": 1
-        },
-        {
-          "id": "motor_pll.speed",
-          "port": "speed",
-          "label": "电机速度锁相环 · 速度",
-          "quantity": "motor-speed",
-          "unit": "rad/s",
-          "type": "f32",
-          "count": 1
-        }
-      ],
-      "fixedFunction": true
-    },
-    {
-      "id": "output_pll",
-      "moduleId": "foc-observer",
-      "title": "出轴速度锁相环",
-      "source": "sensor.output_angle",
-      "inputs": [
-        {
-          "key": "source",
-          "reference": "sensor.output_angle",
-          "quantity": "output-angle",
-          "unit": "rad"
-        }
-      ],
-      "fields": [
-        [
-          "bandwidthHz",
-          "带宽",
-          "Hz",
-          {
-            "min": 0,
-            "exclusiveMin": true,
-            "rateLimited": true
-          }
-        ]
-      ],
-      "outputs": [
-        {
-          "id": "output_pll.angle",
-          "port": "angle",
-          "label": "出轴速度锁相环 · 角度",
-          "quantity": "output-angle",
-          "unit": "rad",
-          "type": "f32",
-          "count": 1
-        },
-        {
-          "id": "output_pll.speed",
-          "port": "speed",
-          "label": "出轴速度锁相环 · 速度",
-          "quantity": "output-speed",
-          "unit": "rad/s",
-          "type": "f32",
-          "count": 1
-        }
-      ],
-      "fixedFunction": true
-    },
-    {
-      "id": "load_torque_low_pass",
-      "moduleId": "foc-filter",
-      "title": "负载力矩低通滤波器",
-      "source": "sensor.torque",
-      "inputs": [
-        {
-          "key": "source",
-          "reference": "sensor.torque",
-          "quantity": "sensor-torque",
-          "unit": "N·m"
-        }
-      ],
-      "fields": [
-        [
-          "cutoffHz",
-          "截止频率",
-          "Hz",
-          {
-            "min": 0,
-            "exclusiveMin": true,
-            "rateLimited": true
-          }
-        ]
-      ],
-      "outputs": [
-        {
-          "id": "load_torque_low_pass.output",
-          "port": "output",
-          "label": "低通后的负载力矩",
-          "quantity": "sensor-torque",
-          "unit": "N·m",
-          "type": "f32",
-          "count": 1
-        }
-      ],
-      "fixedFunction": true
-    },
-    {
-      "id": "load_torque_notch",
-      "moduleId": "foc-filter",
-      "title": "负载力矩静态陷波器（旧）",
-      "retired": true,
-      "source": "sensor.torque",
-      "inputs": [
-        {
-          "key": "source",
-          "reference": "sensor.torque",
-          "quantity": "sensor-torque",
-          "unit": "N·m"
-        }
-      ],
-      "fields": [
-        [
-          "frequencyHz",
-          "中心频率",
-          "Hz",
-          {
-            "min": 0,
-            "exclusiveMin": true,
-            "rateLimited": true
-          }
-        ],
-        [
-          "q",
-          "Q 值",
-          "",
-          {
-            "min": 0,
-            "exclusiveMin": true
-          }
-        ]
-      ],
-      "outputs": [
-        {
-          "id": "load_torque_notch.output",
-          "port": "output",
-          "label": "陷波后的负载力矩",
-          "quantity": "sensor-torque",
-          "unit": "N·m",
-          "type": "f32",
-          "count": 1
-        }
-      ],
-      "fixedFunction": true
-    },
-    {
-      "id": "load_torque_motor_speed_notch",
-      "moduleId": "foc-filter",
-      "title": "负载力矩电机速度动态陷波器",
-      "source": "sensor.torque",
-      "inputs": [
-        {
-          "key": "source",
-          "reference": "sensor.torque",
-          "quantity": "sensor-torque",
-          "unit": "N·m"
-        },
-        {
-          "key": "motorSpeed",
-          "reference": "motor_pll.speed",
-          "quantity": "motor-speed",
-          "unit": "rad/s"
-        }
-      ],
-      "fields": [
-        [
-          "multiplier1",
-          "倍频系数 1",
-          "倍",
-          {
-            "min": 0,
-            "exclusiveMin": true,
-            "optional": true
-          }
-        ],
-        [
-          "multiplier2",
-          "倍频系数 2",
-          "倍",
-          {
-            "min": 0,
-            "exclusiveMin": true,
-            "optional": true
-          }
-        ],
-        [
-          "multiplier3",
-          "倍频系数 3",
-          "倍",
-          {
-            "min": 0,
-            "exclusiveMin": true,
-            "optional": true
-          }
-        ],
-        [
-          "multiplier4",
-          "倍频系数 4",
-          "倍",
-          {
-            "min": 0,
-            "exclusiveMin": true,
-            "optional": true
-          }
-        ],
-        [
-          "multiplier5",
-          "倍频系数 5",
-          "倍",
-          {
-            "min": 0,
-            "exclusiveMin": true,
-            "optional": true
-          }
-        ],
-        [
-          "multiplier6",
-          "倍频系数 6",
-          "倍",
-          {
-            "min": 0,
-            "exclusiveMin": true,
-            "optional": true
-          }
-        ],
-        [
-          "multiplier7",
-          "倍频系数 7",
-          "倍",
-          {
-            "min": 0,
-            "exclusiveMin": true,
-            "optional": true
-          }
-        ],
-        [
-          "multiplier8",
-          "倍频系数 8",
-          "倍",
-          {
-            "min": 0,
-            "exclusiveMin": true,
-            "optional": true
-          }
-        ],
-        [
-          "q",
-          "Q 值",
-          "",
-          {
-            "min": 0,
-            "exclusiveMin": true
-          }
-        ]
-      ],
-      "frequencyTracking": {
-        "topology": "series",
-        "maxStages": 8,
-        "multiplierKeys": [
-          "multiplier1",
-          "multiplier2",
-          "multiplier3",
-          "multiplier4",
-          "multiplier5",
-          "multiplier6",
-          "multiplier7",
-          "multiplier8"
-        ],
-        "sharedQKey": "q",
-        "speedInput": "motorSpeed",
-        "formula": "abs(motorSpeed) / (2 * pi) * multiplier",
-        "unit": "Hz"
-      },
-      "outputs": [
-        {
-          "id": "load_torque_motor_speed_notch.output",
-          "port": "output",
-          "label": "动态陷波后的负载力矩",
-          "quantity": "sensor-torque",
-          "unit": "N·m",
-          "type": "f32",
-          "count": 1
-        }
-      ],
-      "fixedFunction": true
-    }
-  ],
   "childDesigns": {
     "motor_pll": {
       "group": "固定功能",
@@ -1450,7 +234,7 @@
       "unit": "rad",
       "type": "f32",
       "count": 1,
-      "module": "foc-observer",
+      "module": "alg-observer",
       "child": "motor_pll",
       "fixedFunction": "motor_pll"
     },
@@ -1462,7 +246,7 @@
       "unit": "rad/s",
       "type": "f32",
       "count": 1,
-      "module": "foc-observer",
+      "module": "alg-observer",
       "child": "motor_pll",
       "fixedFunction": "motor_pll"
     },
@@ -1474,7 +258,7 @@
       "unit": "rad",
       "type": "f32",
       "count": 1,
-      "module": "foc-observer",
+      "module": "alg-observer",
       "child": "output_pll",
       "fixedFunction": "output_pll"
     },
@@ -1486,7 +270,7 @@
       "unit": "rad/s",
       "type": "f32",
       "count": 1,
-      "module": "foc-observer",
+      "module": "alg-observer",
       "child": "output_pll",
       "fixedFunction": "output_pll"
     },
@@ -1498,7 +282,7 @@
       "unit": "N·m",
       "type": "f32",
       "count": 1,
-      "module": "foc-filter",
+      "module": "alg-filter",
       "child": "load_torque_low_pass",
       "fixedFunction": "load_torque_low_pass"
     },
@@ -1510,7 +294,7 @@
       "unit": "N·m",
       "type": "f32",
       "count": 1,
-      "module": "foc-filter",
+      "module": "alg-filter",
       "child": "load_torque_notch",
       "fixedFunction": "load_torque_notch"
     },
@@ -1522,7 +306,7 @@
       "unit": "N·m",
       "type": "f32",
       "count": 1,
-      "module": "foc-filter",
+      "module": "alg-filter",
       "child": "load_torque_motor_speed_notch",
       "fixedFunction": "load_torque_motor_speed_notch"
     },
@@ -1531,7 +315,7 @@
       "label": "电机轴编码器角度",
       "quantity": "motor-angle",
       "unit": "rad",
-      "module": "hw-drivers",
+      "module": "bsp-drivers",
       "sensorRole": "motor"
     },
     {
@@ -1539,7 +323,7 @@
       "label": "出轴编码器角度",
       "quantity": "output-angle",
       "unit": "rad",
-      "module": "hw-drivers",
+      "module": "bsp-drivers",
       "sensorRole": "output"
     },
     {
@@ -1547,7 +331,7 @@
       "label": "已换算的电角度",
       "quantity": "electrical-angle",
       "unit": "rad",
-      "module": "foc-feedback",
+      "module": "alg-feedback",
       "sensorRole": "motor"
     },
     {
@@ -1555,7 +339,7 @@
       "label": "电机侧机械速度",
       "quantity": "motor-speed",
       "unit": "rad/s",
-      "module": "foc-feedback",
+      "module": "alg-feedback",
       "sensorRole": "motor"
     },
     {
@@ -1571,42 +355,42 @@
       "quantity": "phase-current",
       "unit": "A",
       "count": 3,
-      "module": "hw-board"
+      "module": "bsp-peripherals"
     },
     {
       "id": "sampling.bus_voltage",
       "label": "母线电压",
       "quantity": "bus-voltage",
       "unit": "V",
-      "module": "hw-board"
+      "module": "bsp-peripherals"
     },
     {
       "id": "sampling.current_u",
       "label": "U 相电流",
       "quantity": "phase-current-u",
       "unit": "A",
-      "module": "hw-board"
+      "module": "bsp-peripherals"
     },
     {
       "id": "sampling.current_v",
       "label": "V 相电流",
       "quantity": "phase-current-v",
       "unit": "A",
-      "module": "hw-board"
+      "module": "bsp-peripherals"
     },
     {
       "id": "sampling.current_w",
       "label": "W 相电流",
       "quantity": "phase-current-w",
       "unit": "A",
-      "module": "hw-board"
+      "module": "bsp-peripherals"
     },
     {
       "id": "sensor.torque",
       "label": "负载力矩",
       "quantity": "sensor-torque",
       "unit": "N·m",
-      "module": "hw-drivers",
+      "module": "bsp-drivers",
       "sensorRole": "torque",
       "representation": "normalized"
     },
@@ -1715,7 +499,7 @@
   ],
   "consumerSignals": [
     {
-      "moduleId": "app-motion",
+      "moduleId": "app-control",
       "paramKey": "positionFeedbackSignal",
       "label": "位置反馈",
       "quantities": [
@@ -1729,7 +513,7 @@
       "description": "电机侧机械角度按执行器减速比、方向及零位换算；出轴侧机械角度直接使用。电角度不能作为机械位置。"
     },
     {
-      "moduleId": "app-motion",
+      "moduleId": "app-control",
       "paramKey": "speedFeedbackSignal",
       "label": "速度反馈",
       "quantities": [
@@ -1744,7 +528,7 @@
       "description": "电机侧机械速度按执行器减速比与方向换算为出轴速度；出轴侧机械速度直接使用。"
     },
     {
-      "moduleId": "app-motion",
+      "moduleId": "app-control",
       "paramKey": "torqueFeedbackSignal",
       "label": "力矩反馈",
       "quantities": [
@@ -4849,6 +3633,11 @@
         "NTC 型号",
         "text",
         ""
+      ],
+      [
+        "dividerOhm",
+        "分压电阻",
+        "number"
       ]
     ],
     "comparator": [
@@ -5145,76 +3934,6 @@
     "torqueSensor": {},
     "gateDriver": {}
   },
-  "calibrationDrives": [
-    {
-      "id": "electrical_zero",
-      "title": "电角度零位",
-      "sourceKey": "electricalZeroSource",
-      "currentKey": "electricalZeroCurrentA"
-    },
-    {
-      "id": "motor_encoder_nonlinear",
-      "title": "非线性校准",
-      "sourceKey": "nonlinearSource",
-      "currentKey": "nonlinearCurrentA"
-    }
-  ],
-  "faultPresets": [
-    {
-      "id": "phase_current",
-      "title": "过流",
-      "source": "hw-drivers",
-      "icon": "current",
-      "fields": []
-    },
-    {
-      "id": "bus_voltage",
-      "title": "过压",
-      "source": "hw-drivers",
-      "icon": "voltage",
-      "fields": []
-    },
-    {
-      "id": "phase_loss",
-      "title": "缺相",
-      "source": "hw-drivers",
-      "icon": "wave",
-      "fields": [
-        {
-          "key": "durationMs",
-          "label": "判定时间",
-          "unit": "ms"
-        }
-      ]
-    },
-    {
-      "id": "encoder_electrical_offset",
-      "title": "电角度偏置",
-      "source": "app-calibration",
-      "icon": "target",
-      "fields": []
-    },
-    {
-      "id": "phase_current_offset",
-      "title": "相电流偏置",
-      "source": "hw-drivers",
-      "icon": "current",
-      "fields": []
-    },
-    {
-      "id": "predriver",
-      "title": "预驱",
-      "source": "hw-safety",
-      "icon": "shield",
-      "fields": [
-        {
-          "key": "tripPathId",
-          "label": "故障输入路径",
-          "type": "select"
-        }
-      ]
-    }
-  ],
   "cia402Modes": [
     {
       "value": "pp",
@@ -5404,19 +4123,19 @@
     }
   ],
   "externalInputs": {
-    "hw-platform": {
+    "bsp-platform": {
       "now_us": "平台单调时钟",
       "boot_ready": "启动结果",
       "reset_reason": "复位寄存器",
       "clock_fault": "时钟监控"
     },
-    "hw-board": {
+    "bsp-peripherals": {
       "phase_current": "ADC 换算结果",
       "bus_voltage": "ADC 换算结果",
       "sample_time_us": "ADC 触发时间戳",
       "sample_valid": "DMA 完整采样标志"
     },
-    "hw-drivers": {
+    "bsp-drivers": {
       "channel": "通道派发",
       "now_us": "平台单调时钟",
       "rx_data": "UART / SPI 接收缓冲",
@@ -5426,42 +4145,42 @@
       "transport_status": "发送适配器状态",
       "reset": "应用复位命令"
     },
-    "hw-safety": {
+    "bsp-safety": {
       "trip_flags": "比较器 / nFAULT / 刹车事件",
       "reset_request": "应用复位命令",
       "output_disabled": "实际 PWM 关断确认"
     },
-    "foc-feedback": {
+    "alg-feedback": {
       "electrical_offset": "编码器校准记录"
     },
-    "foc-lifecycle": {
+    "alg-lifecycle": {
       "reset_request": "应用复位命令",
       "hardware_ready": "内核与外设就绪聚合",
       "calibration_valid": "必要校准记录校验",
       "fault_flags": "硬件与电流环故障按位聚合"
     },
-    "foc-current": {
+    "alg-current": {
       "voltage_limit": "母线电压与调制余量计算",
       "dt": "电流环实际控制间隔",
       "now_us": "平台单调时钟",
       "reference_time_us": "给定快照的生成时间"
     },
-    "foc-filter": {
+    "alg-filter": {
       "dt": "电流环实际控制间隔",
       "enable": "模块运行开关",
       "sample_time_us": "所选输入数据时间戳",
       "valid": "所选输入数据有效性"
     },
-    "foc-observer": {
+    "alg-observer": {
       "dt": "电流环实际控制间隔",
       "enable": "模块运行开关"
     },
-    "foc-compensation": {
+    "alg-compensator": {
       "joint_velocity": "电机速度 / 减速比，或出轴速度",
       "valid": "所选速度来源有效性",
       "enable": "模块运行开关"
     },
-    "app-runtime": {
+    "app-scheduler": {
       "now_us": "平台单调时钟"
     },
     "app-state": {
@@ -5469,7 +4188,7 @@
       "ready": "配置、平台和校准就绪聚合",
       "reset_request": "应用复位命令"
     },
-    "app-motion": {
+    "app-control": {
       "dynamic_limit": "配置限值与降额结果",
       "enabled": "应用许可与算法许可取交集",
       "requested_velocity": "本地或通信输出轴转速给定",
@@ -5478,7 +4197,7 @@
       "speed_mode": "运行模式仲裁",
       "feedback_valid": "编码器速度有效性"
     },
-    "app-comms": {
+    "app-communication": {
       "sequence": "通信解析结果",
       "receive_time_us": "通信接收时间戳",
       "now_us": "平台单调时钟",
@@ -5502,9 +4221,18 @@
       "cancel": "取消校准命令",
       "permitted": "采样和保护许可"
     },
-    "app-safety": {
+    "app-fault": {
       "output_disabled": "实际 PWM 关断确认",
       "reset_request": "应用复位命令"
     }
-  }
+  },
+  "legacyFaultPresets": [
+    {
+      "id": "calibration",
+      "title": "校准检查（旧工程）",
+      "source": "app-calibration",
+      "icon": "shield",
+      "fields": []
+    }
+  ]
 }

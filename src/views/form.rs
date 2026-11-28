@@ -1,4 +1,4 @@
-use crate::theme::heading_font;
+use crate::theme::{CONTROL_HEIGHT, FORM_MAX_WIDTH, SPACE_MD, SPACE_SM, SPACE_XL, heading_font};
 use crate::widgets as w;
 use eframe::egui::{self, RichText};
 use rtcore::configuration::{self as c, Configuration, items, label, string};
@@ -10,25 +10,38 @@ pub(super) fn section(
     title: &str,
     body: impl FnOnce(&mut egui::Ui),
 ) {
-    egui::CollapsingHeader::new(RichText::new(title).font(heading_font(15.0)).strong())
-        .id_salt(id)
-        .default_open(true)
-        .show(ui, body);
-    ui.add_space(4.0);
+    let anchor = w::outline_entry(ui, &id, title);
+    let frame = egui::Frame::new().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        crate::widgets::Disclosure::new(RichText::new(title).font(heading_font(14.0)).strong())
+            .id_salt(id)
+            .default_open(true)
+            .open(w::outline_targeted(ui, anchor).then_some(true))
+            .show(ui, |ui| {
+                ui.add_space(SPACE_SM);
+                body(ui);
+            });
+    });
+    w::scroll_if_targeted(ui, anchor, frame.response.rect);
+    ui.add_space(SPACE_XL - ui.spacing().item_spacing.y);
 }
 
 pub(super) fn text_field(key: &str, title: &str) -> Value {
     json!({"key":key,"label":title,"type":"text"})
 }
+
 pub(super) fn number_field(key: &str, title: &str, unit: &str) -> Value {
     json!({"key":key,"label":title,"type":"number","unit":unit})
 }
+
 pub(super) fn select_field(key: &str, title: &str, options: Value) -> Value {
     json!({"key":key,"label":title,"type":"select","options":options})
 }
+
 pub(super) fn bool_field(key: &str, title: &str) -> Value {
     json!({"key":key,"label":title,"type":"boolean"})
 }
+
 pub(super) fn options(values: &[(&str, &str)]) -> Value {
     json!(
         values
@@ -57,10 +70,10 @@ const UNIT_FAMILIES: &[UnitFamily] = &[
         ("rad", 57.29577951308232),
     ],
     &[("mWb", 1e-3), ("Wb", 1.0)],
-    &[("rpm", 1.0), ("rad/s", 9.54929658551372)],
+    &[("RPM", 1.0), ("rad/s", 9.54929658551372)],
 ];
 
-const UNIT_ALIASES: &[(&str, &str)] = &[("us", "μs"), ("N.m", "N·m"), ("Ohm", "Ω"), ("RPM", "rpm")];
+const UNIT_ALIASES: &[(&str, &str)] = &[("us", "μs"), ("N.m", "N·m"), ("Ohm", "Ω"), ("rpm", "RPM")];
 
 fn unit_family(unit: &str) -> Option<(UnitFamily, &'static str, f64)> {
     for family in UNIT_FAMILIES {
@@ -96,7 +109,7 @@ struct FormColumns {
     unit_width: f32,
 }
 
-const DEFAULT_LABEL_FRACTION: f32 = 0.40;
+const DEFAULT_LABEL_FRACTION: f32 = 0.24;
 
 fn label_fraction(ui: &egui::Ui, layout_id: egui::Id) -> f32 {
     ui.data(|data| {
@@ -106,15 +119,17 @@ fn label_fraction(ui: &egui::Ui, layout_id: egui::Id) -> f32 {
 }
 
 pub(super) fn begin_form(ui: &egui::Ui) {
-    let width = ui.available_width();
+    let width = ui.available_width().min(FORM_MAX_WIDTH);
     let layout_id = ui.layer_id().id.with("form-columns");
+    let unit_width = (width * 0.2).clamp(88.0, 104.0);
+    let label_max = (width - unit_width - 100.0 - 2.0 * SPACE_MD).clamp(60.0, 240.0);
     let label_width =
-        (width * label_fraction(ui, layout_id)).clamp(60.0, (width - 176.0).max(60.0));
+        (width * label_fraction(ui, layout_id)).clamp(140.0_f32.min(label_max), label_max);
     let columns = FormColumns {
         form_width: width,
-        control_x: ui.available_rect_before_wrap().left() + label_width + 8.0,
-        control_width: (width - label_width - 92.0).clamp(70.0, 320.0),
-        unit_width: 76.0,
+        control_x: ui.available_rect_before_wrap().left() + label_width + SPACE_MD,
+        control_width: (width - label_width - unit_width - 2.0 * SPACE_MD).clamp(40.0, 320.0),
+        unit_width,
     };
     ui.data_mut(|data| data.insert_temp(layout_id, columns));
 }
@@ -123,8 +138,8 @@ pub(super) fn fields(ui: &mut egui::Ui, id: &str, definitions: &Value, values: &
     ui.push_id(id, |ui| {
         egui::Grid::new(id)
             .num_columns(3)
-            .spacing([8.0, 4.0])
-            .min_row_height(20.0)
+            .spacing([SPACE_MD, SPACE_SM])
+            .min_row_height(CONTROL_HEIGHT)
             .show(ui, |ui| {
                 for field in items(definitions) {
                     if c::field_visible(field, values) {
@@ -146,7 +161,8 @@ fn field_row(ui: &mut egui::Ui, field: &Value, values: &mut Value) -> egui::Rect
     let columns = ui
         .data(|data| data.get_temp::<FormColumns>(layout_id))
         .unwrap();
-    let label_width = (columns.control_x - ui.available_rect_before_wrap().left() - 8.0).max(36.0);
+    let label_width =
+        (columns.control_x - ui.available_rect_before_wrap().left() - SPACE_MD).max(36.0);
     let key = string(&field["key"]);
     let mut value = values
         .get(key)
@@ -155,7 +171,7 @@ fn field_row(ui: &mut egui::Ui, field: &Value, values: &mut Value) -> egui::Rect
     let before = value.clone();
     let divider_rect = egui::Rect::from_min_size(
         egui::pos2(columns.control_x - 8.0, ui.cursor().top()),
-        egui::vec2(6.0, 20.0),
+        egui::vec2(6.0, CONTROL_HEIGHT),
     );
     let divider = ui.interact(
         divider_rect,
@@ -209,16 +225,21 @@ fn field_row(ui: &mut egui::Ui, field: &Value, values: &mut Value) -> egui::Rect
             _ => 1.0,
         };
     ui.allocate_ui_with_layout(
-        egui::vec2(label_width, 20.0),
+        egui::vec2(label_width, CONTROL_HEIGHT),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
-            ui.set_min_size(egui::vec2(label_width, 20.0));
-            ui.add(egui::Label::new(label(&field["label"])).wrap());
+            ui.set_min_size(egui::vec2(label_width, CONTROL_HEIGHT));
+            ui.add(
+                egui::Label::new(
+                    RichText::new(label(&field["label"])).color(crate::theme::muted(ui.ctx())),
+                )
+                .wrap(),
+            );
         },
     );
     let response = ui
         .allocate_ui_with_layout(
-            egui::vec2(columns.control_width, 20.0),
+            egui::vec2(columns.control_width, CONTROL_HEIGHT),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.push_id(key, |ui| match string(&field["type"]) {
@@ -231,26 +252,43 @@ fn field_row(ui: &mut egui::Ui, field: &Value, values: &mut Value) -> egui::Rect
                         response
                     }
                     "select" => choice(ui, key, &mut value, &field["options"]),
+                    "readonly" => {
+                        let text = string(&value);
+                        let text = if text.is_empty() { "—" } else { text };
+                        ui.add(egui::Label::new(text).truncate())
+                    }
                     "multiselect" => {
                         let mut selected = items(&value).to_vec();
-                        let response = egui::CollapsingHeader::new(rtcore::tr!(
-                            "configuration.selected_count",
-                            count = selected.len()
-                        ))
-                        .id_salt(key)
-                        .show(ui, |ui| {
-                            for option in items(&field["options"]) {
-                                let mut checked = selected.contains(&option["value"]);
-                                if ui.checkbox(&mut checked, label(&option["label"])).changed() {
-                                    if checked {
-                                        selected.push(option["value"].clone());
-                                    } else {
-                                        selected.retain(|v| v != &option["value"]);
+                        let response = w::combo(key)
+                            .width(ui.available_width())
+                            .truncate()
+                            .selected_text(rtcore::tr!(
+                                "configuration.selected_count",
+                                count = selected.len()
+                            ))
+                            .show_ui(ui, |ui| {
+                                for option in items(&field["options"]) {
+                                    let mut checked = selected.contains(&option["value"]);
+                                    if ui
+                                        .add_enabled(
+                                            checked || option["disabled"] != true,
+                                            egui::Checkbox::new(
+                                                &mut checked,
+                                                label(&option["label"]),
+                                            ),
+                                        )
+                                        .on_disabled_hover_text("当前固件尚未接入此模式")
+                                        .changed()
+                                    {
+                                        if checked {
+                                            selected.push(option["value"].clone());
+                                        } else {
+                                            selected.retain(|v| v != &option["value"]);
+                                        }
                                     }
                                 }
-                            }
-                        })
-                        .header_response;
+                            })
+                            .response;
                         if selected != items(&value) {
                             value = json!(selected);
                         }
@@ -263,8 +301,11 @@ fn field_row(ui: &mut egui::Ui, field: &Value, values: &mut Value) -> egui::Rect
                         let hint = string(&field["placeholder"]);
                         let hint = if hint.is_empty() { "—" } else { hint };
                         let response = ui.add_sized(
-                            [ui.available_width(), 20.0],
-                            egui::TextEdit::singleline(&mut text).hint_text(hint),
+                            [ui.available_width(), CONTROL_HEIGHT],
+                            egui::TextEdit::singleline(&mut text)
+                                .margin(egui::vec2(10.0, 7.0))
+                                .vertical_align(egui::Align::Center)
+                                .hint_text(hint),
                         );
                         if response.changed() {
                             value = json!(text);
@@ -281,13 +322,15 @@ fn field_row(ui: &mut egui::Ui, field: &Value, values: &mut Value) -> egui::Rect
         response.on_hover_text(label(&field["description"]));
     }
     ui.allocate_ui_with_layout(
-        egui::vec2(columns.unit_width, 20.0),
+        egui::vec2(columns.unit_width, CONTROL_HEIGHT),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
-            ui.set_min_size(egui::vec2(columns.unit_width, 20.0));
+            ui.set_min_size(egui::vec2(columns.unit_width, CONTROL_HEIGHT));
             match (numeric_unit, &mut chosen_unit) {
                 (Some((family, _, _)), Some(chosen)) => {
                     let before = *chosen;
+                    ui.spacing_mut().button_padding.x = 8.0;
+                    ui.spacing_mut().icon_spacing = 4.0;
                     w::combo(unit_id)
                         .width(columns.unit_width)
                         .truncate()
@@ -302,7 +345,14 @@ fn field_row(ui: &mut egui::Ui, field: &Value, values: &mut Value) -> egui::Rect
                     }
                 }
                 _ => {
-                    ui.add(egui::Label::new(label(&field["unit"])).wrap());
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(label(&field["unit"]))
+                                .size(crate::theme::SMALL_SIZE)
+                                .color(crate::theme::muted(ui.ctx())),
+                        )
+                        .wrap(),
+                    );
                 }
             }
         },
@@ -346,20 +396,28 @@ fn range_input(ui: &mut egui::Ui, key: &str, value: &mut Value, scale: f64) -> e
     } else {
         display(stored_max)
     };
-    let width = (ui.available_width() - 16.0) / 2.0;
+    let width = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x - 10.0) / 2.0;
     let (min_response, max_response) = ui
         .horizontal(|ui| {
             let min_response = ui.add_sized(
-                [width, 20.0],
+                [width, CONTROL_HEIGHT],
                 egui::TextEdit::singleline(&mut min_draft)
                     .id(id.with("min"))
+                    .font(egui::TextStyle::Monospace)
+                    .horizontal_align(egui::Align::RIGHT)
+                    .vertical_align(egui::Align::Center)
+                    .margin(egui::vec2(8.0, 7.0))
                     .hint_text("—"),
             );
             ui.label("-");
             let max_response = ui.add_sized(
-                [width, 20.0],
+                [width, CONTROL_HEIGHT],
                 egui::TextEdit::singleline(&mut max_draft)
                     .id(id.with("max"))
+                    .font(egui::TextStyle::Monospace)
+                    .horizontal_align(egui::Align::RIGHT)
+                    .vertical_align(egui::Align::Center)
+                    .margin(egui::vec2(8.0, 7.0))
                     .hint_text("—"),
             );
             (min_response, max_response)
@@ -403,10 +461,14 @@ pub(super) fn choice(
                     .unwrap_or_else(|| value.to_string())
             }
         });
+    let collapsed = selected
+        .split_once(" · ")
+        .filter(|(short, _)| short.is_ascii() && short.chars().any(|c| c.is_ascii_alphabetic()))
+        .map_or(selected.clone(), |(short, _)| short.to_owned());
     w::combo(id)
         .width(ui.available_width())
         .truncate()
-        .selected_text(selected)
+        .selected_text(collapsed)
         .show_ui(ui, |ui| {
             for option in items(options) {
                 if option["value"].is_null()
@@ -453,8 +515,14 @@ fn numeric(
         display
     };
     let response = ui.add_sized(
-        [ui.available_width(), 20.0],
-        egui::TextEdit::singleline(&mut draft).id(id).hint_text("—"),
+        [ui.available_width(), CONTROL_HEIGHT],
+        egui::TextEdit::singleline(&mut draft)
+            .id(id)
+            .font(egui::TextStyle::Monospace)
+            .horizontal_align(egui::Align::RIGHT)
+            .vertical_align(egui::Align::Center)
+            .margin(egui::vec2(10.0, 7.0))
+            .hint_text("—"),
     );
     if response.changed() {
         let parsed = if let Some(hex) = draft.trim().strip_prefix("0x") {
@@ -490,7 +558,7 @@ pub(super) fn module_fields(
             }
         })
         .map(|field| {
-            let mut field = field.clone();
+            let mut field = c::firmware_field(&config.0, module_id, field);
             if !keys.is_empty() {
                 field["hidden"] = json!(false);
             }
@@ -545,7 +613,7 @@ mod tests {
             }
             if (2..8).contains(&frame) {
                 raw.events.push(egui::Event::PointerMoved(egui::pos2(
-                    143.0 + (frame as f32 - 1.0) * 20.0,
+                    143.0 + (frame as f32 - 1.0) * CONTROL_HEIGHT,
                     10.0,
                 )));
             }
@@ -583,7 +651,7 @@ mod tests {
         assert!((family_factor(family, "mN·m") - 1e-3).abs() < 1e-12);
         assert!(unit_family("Ohm").is_some());
         let (family, default, factor) = unit_family("rpm").expect("speed family");
-        assert_eq!(default, "rpm");
+        assert_eq!(default, "RPM");
         assert!((family_factor(family, "rad/s") / factor - 9.54929658551372).abs() < 1e-9);
         let (_, default, _) = unit_family("deg").expect("angle family");
         assert_eq!(default, "deg");

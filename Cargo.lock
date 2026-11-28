@@ -19,10 +19,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 
 [[package]]
+name = "abd_foc"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "codeforge",
+ "eframe",
+ "egui_dock",
+ "egui_extras",
+ "egui_plot",
+ "objc2 0.5.3",
+ "raw-window-handle",
+ "rfd",
+ "rtcore",
+ "rtflash",
+ "rtlink",
+ "rtscope",
+ "rtsim",
+ "rtstore",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "accesskit"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf203f9d3bd8f29f98833d1fbef628df18f759248a547e7e01cfbf63cda36a99"
+dependencies = [
+ "enumn",
+ "serde",
+]
 
 [[package]]
 name = "accesskit_atspi_common"
@@ -109,25 +136,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "adb_foc"
-version = "0.1.0"
-dependencies = [
- "codeforge",
- "eframe",
- "egui_extras",
- "egui_plot",
- "objc2 0.5.3",
- "raw-window-handle",
- "rfd",
- "rtcore",
- "rtflash",
- "rtlink",
- "rtscope",
- "rtstore",
- "serde_json",
-]
-
-[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -142,6 +150,7 @@ dependencies = [
  "cfg-if",
  "getrandom 0.3.4",
  "once_cell",
+ "serde",
  "version_check",
  "zerocopy",
 ]
@@ -883,6 +892,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "duplicate"
+version = "2.0.0"
+
+[[package]]
 name = "ecolor"
 version = "0.33.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -890,6 +903,7 @@ checksum = "71ddb8ac7643d1dba1bb02110e804406dd459a838efcb14011ced10556711a8e"
 dependencies = [
  "bytemuck",
  "emath",
+ "serde",
 ]
 
 [[package]]
@@ -941,6 +955,7 @@ dependencies = [
  "log",
  "nohash-hasher",
  "profiling",
+ "serde",
  "smallvec",
  "unicode-segmentation",
 ]
@@ -985,6 +1000,16 @@ dependencies = [
  "web-time",
  "webbrowser",
  "winit",
+]
+
+[[package]]
+name = "egui_dock"
+version = "0.18.0"
+dependencies = [
+ "duplicate",
+ "egui",
+ "paste",
+ "serde",
 ]
 
 [[package]]
@@ -1036,6 +1061,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "491bdf728bf25ddd9ad60d4cf1c48588fa82c013a2440b91aa7fc43e34a07c32"
 dependencies = [
  "bytemuck",
+ "serde",
 ]
 
 [[package]]
@@ -1086,6 +1112,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "enumn"
+version = "0.1.14"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "epaint"
 version = "0.33.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1101,6 +1136,7 @@ dependencies = [
  "nohash-hasher",
  "parking_lot",
  "profiling",
+ "serde",
 ]
 
 [[package]]
@@ -1359,6 +1395,15 @@ dependencies = [
  "cfg-if",
  "libc",
  "r-efi 6.0.0",
+]
+
+[[package]]
+name = "gimli"
+version = "0.34.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10"
+dependencies = [
+ "stable_deref_trait",
 ]
 
 [[package]]
@@ -2332,6 +2377,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "paste"
+version = "1.0.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2701,13 +2752,24 @@ name = "rtflash"
 version = "0.1.0"
 dependencies = [
  "rtcore",
+ "rtlink",
 ]
 
 [[package]]
 name = "rtlink"
 version = "0.1.0"
 dependencies = [
+ "cc",
+ "codeforge",
+ "crc32fast",
+ "gimli",
+ "libloading",
+ "object",
+ "roxmltree",
  "rtcore",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -2718,11 +2780,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtsim"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "libloading",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "rtstore"
 version = "0.1.0"
 dependencies = [
  "rtcore",
+ "rtscope",
+ "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

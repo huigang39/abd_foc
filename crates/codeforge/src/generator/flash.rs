@@ -43,6 +43,9 @@ fn span(project: &Value, placement: &Value, label: &str) -> Result<(u64, u64), S
 }
 
 pub fn resolve(project: &Value) -> Result<Value, String> {
+    if super::hpm_board::is_target(project) {
+        return super::hpm_board::flash(project);
+    }
     let memory = &project["memory"];
     let layered = memory["placementMode"] == "layers";
     let custom = !layered && memory.get("firmware").is_some();
@@ -126,9 +129,6 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
         if text(&p["bankId"]).is_empty() && array(&p["sectorIds"]).is_empty() {
             continue;
         }
-        if layered && array(&p["sectorIds"]).len() != 1 {
-            return Err(format!("{id} 备份请选择一个扇区。"));
-        }
         let (address, bytes) = span(project, p, id)?;
         if project["instances"]["app-params"]["parameters"][param]
             .as_f64()
@@ -136,10 +136,8 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
         {
             return Err(format!("{id} 备份分区容量不足。"));
         }
-        if project["instances"]["app-params"]["parameters"]["commitStrategy"] == "dual_copy"
-            && bytes < 2 * SECTOR
-        {
-            return Err(format!("{id} 双副本至少需要两个独立擦除扇区。"));
+        if bytes != SECTOR {
+            return Err(format!("{id} 请选择一个完整擦除扇区。"));
         }
         occupied.push((address, address + bytes, id.to_owned()));
         result["backup"][id] = json!({"address":address,"maxBytes":bytes});
@@ -233,6 +231,7 @@ pub fn arm_lto_linker(source: &str) -> String {
 pub fn header(layout: &Value) -> String {
     let mut result = "#ifndef FLASH_LAYOUT_H\n#define FLASH_LAYOUT_H\n".to_owned();
     for (name, value) in [
+        ("RV32", &layout["rv32"]),
         ("CM7", &layout["cm7"]),
         ("CM4", &layout["cm4"]),
         ("PARAMETERS", &layout["backup"]["parameters"]),
@@ -263,6 +262,16 @@ mod tests {
     use std::path::Path;
     fn project() -> Value {
         let mut p: Value = crate::example_document();
+        p["memory"].as_object_mut().unwrap().remove("placementMode");
+        p["memory"].as_object_mut().unwrap().remove("ram");
+        for placement in p["memory"]["placements"]
+            .as_object_mut()
+            .unwrap()
+            .values_mut()
+        {
+            *placement = json!({"bankId":"", "sectorIds":[], "budgetKiB":null});
+        }
+        p["instances"]["app-params"]["parameters"]["commitStrategy"] = "unselected".into();
         let banks = (0..2).map(|b| json!({"id":format!("bank{b}"),"name":format!("Bank {}",b+1),"baseAddress":BASE+b*BANK,"sizeKiB":1024,"executable":true,"sectors":(0..8).map(|s|json!({"id":format!("s{s}"),"name":format!("扇区 {s}"),"offsetKiB":s*128,"sizeKiB":128,"reserved":false})).collect::<Vec<_>>()})).collect::<Vec<_>>();
         p["memory"]["layout"] = json!({"mcu":"STM32H745IIK6","board":"NEO","banks":banks});
         p["memory"]["firmware"] = json!({"cm7":{"bankId":"bank0","sectorIds":["s0","s1"],"budgetKiB":null},"cm4":{"bankId":"bank1","sectorIds":["s0"],"budgetKiB":null}});
@@ -333,7 +342,8 @@ mod tests {
     }
     #[test]
     fn unconfigured_projects_keep_existing_boot_bounds() {
-        let p: Value = crate::example_document();
+        let mut p: Value = crate::example_document();
+        p["memory"] = json!({});
         let layout = resolve(&p).unwrap();
         assert_eq!(layout["cm7"]["maxBytes"], 1048576);
         assert_eq!(layout["cm4"]["maxBytes"], 131072);
@@ -378,6 +388,25 @@ mod tests {
         p["memory"]["placements"]["parameters"]["sectorIds"] = json!(["s2"]);
         assert!(resolve(&p).unwrap_err().contains("重叠"));
         p["memory"]["placements"]["parameters"]["sectorIds"] = json!(["s3", "s4"]);
-        assert!(resolve(&p).unwrap_err().contains("一个扇区"));
+        assert!(resolve(&p).unwrap_err().contains("一个完整擦除扇区"));
+    }
+
+    #[test]
+    fn configured_storage_uses_three_independent_sectors_without_hidden_reservations() {
+        let mut p = project();
+        p["memory"]["placements"]["motion-calibration"] =
+            json!({"bankId":"bank1","sectorIds":["s5"]});
+        p["memory"]["placements"]["fault-records"] = json!({"bankId":"bank1","sectorIds":["s7"]});
+        p["instances"]["app-params"]["parameters"]["commitStrategy"] = "dual_copy".into(); // Legacy choice no longer changes layout.
+        p["memory"]["firmware"]["cm4"]["sectorIds"] = json!(["s0", "s1", "s2", "s3"]);
+        let layout = resolve(&p).unwrap();
+        assert!(layout.get("onlineParameters").is_none());
+        assert_eq!(layout["backup"]["parameters"]["address"], 0x0804_0000u32);
+        assert_eq!(layout["backup"]["motion-calibration"]["maxBytes"], SECTOR);
+        assert_eq!(layout["backup"]["fault-records"]["maxBytes"], SECTOR);
+        assert!(!header(&layout).contains("FLASH_ONLINE"));
+        p["memory"]["placements"]["parameters"] =
+            p["memory"]["placements"]["fault-records"].clone();
+        assert!(resolve(&p).unwrap_err().contains("重叠"));
     }
 }

@@ -69,7 +69,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "pending",
             "RAM 尚未确定目标芯片",
             "先选择 MCU，再核对 RAM 地址容量。",
-            "hw-platform",
+            "bsp-platform",
             "",
         );
     }
@@ -81,7 +81,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "pending",
             "RAM 尚未绑定 MCU",
             "确认 RAM 布局对应的目标芯片。",
-            "hw-platform",
+            "bsp-platform",
             "",
         );
     } else if text(&plan["mcu"]).trim().to_ascii_uppercase() != target {
@@ -92,7 +92,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "error",
             "RAM 与目标 MCU 不一致",
             "原有 RAM 分配保留，请核对实际芯片后重新绑定。",
-            "hw-platform",
+            "bsp-platform",
             "",
         );
     }
@@ -106,7 +106,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "pending",
             "RAM 区域待定义",
             "添加实际 RAM 区域、容量、内核访问和执行能力。",
-            "hw-platform",
+            "bsp-platform",
             "",
         );
     }
@@ -121,7 +121,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "pending",
             "内核信息待核对",
             "当前 MCU 没有已维护的内核信息。",
-            "hw-platform",
+            "bsp-platform",
             "",
         );
     }
@@ -137,7 +137,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 level,
                 "RAM 区域配置",
                 message,
-                "hw-platform",
+                "bsp-platform",
                 id,
             )
         };
@@ -184,7 +184,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 level,
                 "RAM 用途配置",
                 message,
-                "hw-platform",
+                "bsp-platform",
                 id,
             )
         };
@@ -306,7 +306,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "error",
                 "RAM 预算超出容量",
                 "此 RAM 区域各用途预算合计超过物理容量。",
-                "hw-platform",
+                "bsp-platform",
                 id,
             );
         }
@@ -324,7 +324,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "error",
                 "Flash 加载镜像预算超出容量",
                 "RAM 初始镜像预算超过 Flash 区域容量。",
-                "hw-platform",
+                "bsp-platform",
                 id,
             );
         }
@@ -335,7 +335,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "pending",
             "Flash 加载镜像位置仍需链接分配",
             "需核对 LMA、对齐、擦除范围及已有固件保留区。",
-            "hw-platform",
+            "bsp-platform",
             id,
         );
     }
@@ -355,7 +355,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "pending",
                 "跨核共享区尚未纳入 RAM 声明",
                 "共享地址未完整包含在 RAM 区域内。",
-                "hw-platform",
+                "bsp-platform",
                 "",
             );
         } else if let Some((_, _, bank)) = shared
@@ -368,7 +368,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "error",
                 "跨核共享范围位于单核内存",
                 "共享地址需要至少两个内核共同访问。",
-                "hw-platform",
+                "bsp-platform",
                 text(&bank["id"]),
             );
         }
@@ -381,7 +381,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                     "error",
                     "内存用途占用了跨核共享范围",
                     "execution.ipc 范围内仅可明确登记 shared 用途。",
-                    "hw-platform",
+                    "bsp-platform",
                     text(&p["id"]),
                 );
             }

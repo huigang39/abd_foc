@@ -43,12 +43,12 @@ pub(crate) fn positive(value: &Value) -> bool {
 }
 pub(crate) fn fast_hz(project: &Value) -> Option<f64> {
     if ![
-        "hw-safety",
-        "foc-lifecycle",
-        "foc-feedback",
-        "foc-modulation",
-        "hw-board",
-        "foc-current",
+        "bsp-safety",
+        "alg-lifecycle",
+        "alg-feedback",
+        "alg-modulation",
+        "bsp-peripherals",
+        "alg-current",
     ]
     .iter()
     .all(|id| running(project, id))
@@ -58,7 +58,7 @@ pub(crate) fn fast_hz(project: &Value) -> Option<f64> {
     sample_hz(project)
 }
 pub(crate) fn sample_hz(project: &Value) -> Option<f64> {
-    let params = parameters(project, "hw-board");
+    let params = parameters(project, "bsp-peripherals");
     let pwm = params["pwmHz"].as_f64().filter(|v| *v > 0.0)?;
     let divider = params["currentLoopDivider"]
         .as_u64()
@@ -87,7 +87,7 @@ pub fn validate_project(project: &Value) -> Vec<Value> {
         .iter()
         .any(|record| !array(&record["conflicts"]).is_empty())
     {
-        issues.push(issue("safety-merge-review","warning","旧保护配置合并后待核对","旧电流环保护与电流环已有配置不一致，已保留电流环设置；原保护配置随项目保留，可核对后调整。","foc-current",""));
+        issues.push(issue("safety-merge-review","warning","旧保护配置合并后待核对","旧电流环保护与电流环已有配置不一致，已保留电流环设置；原保护配置随项目保留，可核对后调整。","alg-current",""));
     }
     for field in array(&metadata()["targetFields"]) {
         let key = text(&field["key"]);
@@ -98,15 +98,15 @@ pub fn validate_project(project: &Value) -> Vec<Value> {
                 &format!("{}待确定", text(&field["label"])),
                 text(&field["description"]),
                 if key == "board" {
-                    "hw-board"
+                    "bsp-peripherals"
                 } else {
-                    "hw-platform"
+                    "bsp-platform"
                 },
                 "",
             ));
         }
     }
-    match mcu(project){None=>issues.push(issue("mcu-architecture-unknown","pending","MCU 架构待识别","当前型号尚未命中已维护的 MCU 元数据；填写受支持的完整型号后识别架构，外设与时序能力仍需另行确认。","hw-platform","architecture")),Some(mcu)=>if parameters(project,"hw-platform")["architecture"]!=mcu["architecture"]||project["target"]["vendor"]!=mcu["vendor"]{issues.push(issue("mcu-metadata-mismatch","error","MCU 型号与架构信息不一致","重新选择或确认 MCU 型号，以同步已维护的厂商和架构信息。","hw-platform","architecture"));}}
+    match mcu(project){None=>issues.push(issue("mcu-architecture-unknown","pending","MCU 架构待识别","当前型号尚未命中已维护的 MCU 元数据；填写受支持的完整型号后识别架构，外设与时序能力仍需另行确认。","bsp-platform","architecture")),Some(mcu)=>if parameters(project,"bsp-platform")["architecture"]!=mcu["architecture"]||project["target"]["vendor"]!=mcu["vendor"]{issues.push(issue("mcu-metadata-mismatch","error","MCU 型号与架构信息不一致","重新选择或确认 MCU 型号，以同步已维护的厂商和架构信息。","bsp-platform","architecture"));}}
     for module in array(&catalog()["modules"]) {
         let id = text(&module["id"]);
         let title = text(&module["title"]);
@@ -175,16 +175,17 @@ pub fn validate_project(project: &Value) -> Vec<Value> {
             let key = text(&field["key"]);
             let label = text(&field["label"]);
             let value = &instance["parameters"][key];
-            if !parameter_visible(project, id, field)
-                || id == "foc-compensation"
-                || id == "hw-platform"
+            // Some fields are edited by specialized forms, not the generic form.
+            if (!parameter_visible(project, id, field) && field["validateHidden"] != true)
+                || id == "alg-compensator"
+                || id == "bsp-platform"
                     && field["group"] == "memory"
                     && !array(&project["memory"]["layout"]["banks"]).is_empty()
             {
                 continue;
             }
             if field["required"] == true
-                && !(id == "hw-platform" && key == "architecture")
+                && !(id == "bsp-platform" && key == "architecture")
                 && (!known(value) || value.as_array().is_some_and(Vec::is_empty))
             {
                 let gap = if label

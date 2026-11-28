@@ -623,9 +623,9 @@ fn design(project: &Value) -> Vec<Value> {
             );
         }
     }
-    let comms = parameters(project, "app-comms");
+    let comms = parameters(project, "app-communication");
     if native(project)
-        || !enabled(project, "app-comms")
+        || !enabled(project, "app-communication")
         || !array(&comms["buses"])
             .iter()
             .any(|bus| bus["id"] == comms["protocolBusId"])
@@ -863,7 +863,7 @@ fn field_reference(structure: &Value, reference: &str) -> Option<Value> {
         field["id"] = reference.into();
         field["name"] = format!("{}[{index}]", text(&field["name"])).into();
         field["count"] = 1.into();
-        if structure["owner"] == "hw-drivers" && matches[0]["name"] == "value" && index < 2 {
+        if structure["owner"] == "bsp-drivers" && matches[0]["name"] == "value" && index < 2 {
             field["unit"] = "rad".into();
         }
     }
@@ -871,12 +871,12 @@ fn field_reference(structure: &Value, reference: &str) -> Option<Value> {
 }
 fn external_input(project: &Value, module: &str, field: &str) -> bool {
     metadata()["externalInputs"][module].get(field).is_some()
-        || matches!(module, "app-motion" | "app-safety")
-            && parameters(project, "app-motion")["commandSource"] == "local"
+        || matches!(module, "app-control" | "app-fault")
+            && parameters(project, "app-control")["commandSource"] == "local"
             && matches!(field, "requested_iq" | "command_valid")
         || native(project)
             && (module == "app-state" && field == "controlword"
-                || module == "app-motion"
+                || module == "app-control"
                     && (matches!(
                         field,
                         "dynamic_pid"

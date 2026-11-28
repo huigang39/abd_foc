@@ -1,10 +1,12 @@
+#include "cia402.h"
 #include "host.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdatomic.h>
 #include <string.h>
 
-_Static_assert(sizeof(HostMailbox) == 224, "host mailbox size");
+_Static_assert(sizeof(HostMailbox) == 256, "host mailbox size");
+_Static_assert(offsetof(HostMailbox, command_echo) == 224, "host command echo offset");
 _Static_assert(offsetof(HostMailbox, publication) == 100, "host publication offset");
 _Static_assert(offsetof(HostMailbox, feedback) == 124, "host feedback offset");
 static bool next_commit(uint32_t next, uint32_t previous) {
@@ -25,15 +27,35 @@ static float mechanical_angle(float value, float direction) {
     const float angle = fmodf(value * direction, tau);
     return angle < 0.0f ? angle + tau : angle;
 }
-void host_init(HostState *s, volatile HostMailbox *m) {
+static uint32_t checksum_bytes(uint32_t crc, const volatile uint8_t *data, size_t size) {
+    for (size_t i = 0; i < size; ++i) {
+        crc ^= data[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((0u - (crc & 1u)) & 0xedb88320u);
+    }
+    return crc;
+}
+uint32_t host_request_checksum(const volatile HostMailbox *m) {
+    const volatile uint8_t *bytes = (const volatile uint8_t *)m;
+    uint32_t crc = checksum_bytes(UINT32_MAX, bytes + 12, 16);
+    return ~checksum_bytes(crc, bytes + 32, 68);
+}
+uint32_t host_feedback_checksum(const volatile HostMailbox *m) {
+    const volatile uint8_t *bytes = (const volatile uint8_t *)m;
+    uint32_t crc = checksum_bytes(UINT32_MAX, bytes + 104, 16);
+    return ~checksum_bytes(crc, bytes + 124, 132);
+}
+static void init(HostState *s, volatile HostMailbox *m, uint32_t version) {
     memset(s, 0, sizeof(*s));
     const HostMailbox empty = {0};
     *m = empty;
     s->statusword = 0x40u; s->mode = -10;
-    m->version = 2; m->size = sizeof(*m);
+    m->version = version; m->size = sizeof(*m);
     atomic_thread_fence(memory_order_seq_cst);
     m->magic = 0x4a4c4e4bu;
 }
+void host_init(HostState *s, volatile HostMailbox *m) { init(s, m, 3); }
+void host_init_checked(HostState *s, volatile HostMailbox *m) { init(s, m, 4); }
 static void accept(HostState *s, volatile HostMailbox *m, uint32_t now,
     const DriveConfig *c, const DriveOutput *previous) {
     const uint32_t commit = m->commit;
@@ -42,10 +64,17 @@ static void accept(HostState *s, volatile HostMailbox *m, uint32_t now,
     const uint16_t word = m->controlword;
     const int8_t mode = m->mode;
     const uint8_t flags = m->flags;
+    const uint32_t checksum = m->reserved, sequence = m->sequence;
     float values[15];
     for (unsigned i = 0; i < 15; ++i) values[i] = m->values[i];
     atomic_thread_fence(memory_order_seq_cst);
     if (commit != m->commit) return;
+    if (m->version >= 4u) {
+        HostMailbox snapshot = {.commit=commit,.session=session,.lease_us=lease,
+            .request=request,.controlword=word,.mode=mode,.flags=flags,.sequence=sequence};
+        for (unsigned i = 0; i < 15; ++i) snapshot.values[i] = values[i];
+        if (checksum != host_request_checksum(&snapshot)) return;
+    }
     s->last_commit = commit;
     s->accepted_session = session;
     if (request == 0u && (s->owner == 0u || session == s->owner)) {
@@ -53,8 +82,9 @@ static void accept(HostState *s, volatile HostMailbox *m, uint32_t now,
         s->statusword = previous->faults ? 8u : 0x40u; s->feedback_status = 0; s->feedback_source = 0;
         return;
     }
-    bool valid = session != 0u && request == 1u && lease >= 20000u && lease <= 100000u &&
+    bool valid = session != 0u && request == 1u && lease >= 20000u && lease <= 1000000u &&
         mode_supported(mode) && (flags & ~67u) == 0u;
+    if((flags&1u) && !c->calibration_enabled) valid=false;
     for (unsigned i = 0; i < 15; ++i) valid = valid && isfinite(values[i]);
     valid = valid && fabsf(values[3]) <= c->current.current_limit_a;
 #if ABD_ENABLE_SPEED
@@ -67,13 +97,14 @@ static void accept(HostState *s, volatile HostMailbox *m, uint32_t now,
         return;
     }
     if (!s->owner) { s->parameter_request=0;s->parameter_sequence=0;s->parameter_status=0; s->enable_requested=false; s->calibration_requested=false; s->previous_flags=0; }
-    s->owner = session; s->lease_us = lease; s->last_command_us = now;
+    s->owner = session; s->last_command_us = now;
     s->timed_out = false; s->command_bad = false;
     s->feedback_status = 1; s->feedback_source = 2;
     s->mode = mode; s->iq_a = values[3]; s->speed_rad_s = values[1];
+    s->command_commit = commit; s->command_session = session; s->command_controlword = word;
     if ((flags & 64u) && !(flags & 3u) && !(word & 0x80u) && values[4] >= 1.0f && values[4] <= 16777215.0f &&
         floorf(values[4]) == values[4] && (values[5] == 1.0f || values[5] == 2.0f) &&
-        values[6] >= 1.0f && values[6] <= 5.0f && floorf(values[6]) == values[6]) {
+        values[6] >= 1.0f && values[6] <= 6.0f && floorf(values[6]) == values[6]) {
         s->parameter_request=(uint32_t)values[4];
         s->parameter_operation=(uint32_t)values[5];s->parameter_group=(uint32_t)values[6];
         for(unsigned i=0;i<8;i++)s->parameter_input[i]=values[7+i];
@@ -89,25 +120,21 @@ static void accept(HostState *s, volatile HostMailbox *m, uint32_t now,
 
         if(previous->faults==FAULT_ELECTRICAL_OFFSET && (flags&1u)!=0u &&
            (s->previous_flags&1u)==0u && previous->offset_ready) {
-            s->calibration_requested=true;s->calibration_started=false;
+            s->calibration_requested=c->calibration_enabled;s->calibration_started=false;
         }
     } else {
-        const uint16_t control = word & 0x8fu;
-        if (control == 6u) { s->statusword = 0x21u; s->enable_requested = false; }
-        else if (control == 7u && (s->statusword == 0x21u || s->statusword == 0x23u || s->statusword == 0x27u)) {
-            s->statusword = 0x23u; s->enable_requested = false;
-        } else if (control == 15u && (s->statusword == 0x23u || s->statusword == 0x27u)) {
-            s->enable_requested = previous->offset_ready && previous->alignment_ready && !s->calibration_requested;
-            s->statusword = s->enable_requested ? 0x27u : 0x23u;
-        } else { s->statusword = 0x40u; s->enable_requested = false; }
+        s->statusword = cia402_transition(s->statusword, word,
+            previous->offset_ready && previous->alignment_ready && !s->calibration_requested);
+        s->enable_requested = s->statusword == 0x27u;
         if ((flags & 1u) != 0u && (s->previous_flags & 1u) == 0u && !s->enable_requested && previous->offset_ready) {
-            s->calibration_requested = true; s->calibration_started = false;
+            s->calibration_requested = c->calibration_enabled; s->calibration_started = false;
         }
     }
     s->previous_flags = flags;
 }
 DriveCommand host_command(HostState *s, volatile HostMailbox *m,
     uint32_t now, const DriveConfig *c, const DriveOutput *previous) {
+    if(!s->last_commit && !s->owner) s->mode=c->default_speed_mode?9:-10;
     accept(s, m, now, c, previous);
 
     if (previous->faults) {
@@ -115,7 +142,8 @@ DriveCommand host_command(HostState *s, volatile HostMailbox *m,
     } else if (s->statusword == 8u) {
         s->statusword=0x40u; s->enable_requested=false;
     }
-    if (s->owner != 0u && now - s->last_command_us > s->lease_us) {
+    if (s->owner != 0u && c->command_timeout_us &&
+        now - s->last_command_us > c->command_timeout_us) {
         s->timed_out = true; s->owner = 0; s->feedback_status = 4; s->feedback_source = 0;
     }
     if (s->calibration_requested && previous->calibrating) s->calibration_started = true;
@@ -125,7 +153,7 @@ DriveCommand host_command(HostState *s, volatile HostMailbox *m,
     DriveCommand command = { .valid = live, .enable = s->enable_requested,
         .calibrate = s->calibration_requested, .reset_fault = live && s->reset_pending,
         .mode = s->mode == 9 ? MODE_SPEED : MODE_CURRENT,
-        .iq_a = s->iq_a, .speed_rad_s = s->speed_rad_s, .issued_us = now };
+        .iq_a = s->iq_a, .speed_rad_s = s->speed_rad_s, .issued_us = s->last_command_us };
     s->reset_pending = false;
     if (previous->faults) { command.enable = false;
         if(previous->faults!=FAULT_ELECTRICAL_OFFSET)command.calibrate = false;
@@ -159,12 +187,28 @@ DriveCommand host_dual_command(HostState *a, volatile HostMailbox *ma,
     if (a->owner) { reject_busy(b,mb); return command; }
     return host_command(b,mb,now,config,previous);
 }
+void host_feedback_on_request(HostState *s, volatile HostMailbox *m,
+    const DriveFrame *f, const DriveConfig *c, const DriveOutput *out) {
+    if (!s->owner || !s->feedback_sequence || m->accepted_commit != s->last_commit)
+        host_feedback(s, m, f, c, out);
+}
 void host_feedback(HostState *s, volatile HostMailbox *m,
     const DriveFrame *f, const DriveConfig *c, const DriveOutput *out) {
     HostFeedback feedback = {0};
     const bool motor_valid = f->motor_valid && isfinite(f->motor_angle_rad);
     const bool output_valid = f->output_valid && isfinite(f->output_angle_rad) && out->output_direction_ready;
-    feedback.statusword = out->faults ? 8u : s->statusword;
+    const bool temperature_ready =
+        (!(c->fault_enabled_mask & FAULT_MOTOR_TEMPERATURE) ||
+            (f->motor_temperature_valid && isfinite(f->motor_temperature_c))) &&
+        (!(c->fault_enabled_mask & FAULT_INVERTER_TEMPERATURE) ||
+            (f->inverter_temperature_valid && isfinite(f->inverter_temperature_c)));
+    feedback.statusword = out->faults ? 8u :
+        (!temperature_ready && s->statusword == 0x27u ? 0x23u : s->statusword);
+    /* Warning bit 7, with channel indicators in manufacturer bits 14 and 15. */
+    if (out->warnings & c->fault_enabled_mask & FAULT_MOTOR_TEMPERATURE)
+        feedback.statusword |= 0x4080u;
+    if (out->warnings & c->fault_enabled_mask & FAULT_INVERTER_TEMPERATURE)
+        feedback.statusword |= 0x8080u;
     feedback.mode = s->mode;
     feedback.valid = (uint8_t)((motor_valid ? 1u : 0u) | (output_valid ? 2u : 0u) |
         (f->load_torque_valid && isfinite(f->load_torque_nm) ? 4u : 0u) |
@@ -175,18 +219,22 @@ void host_feedback(HostState *s, volatile HostMailbox *m,
     feedback.calibration_progress = out->calibration_progress;
     feedback.parameter_sequence=s->parameter_sequence;feedback.parameter_status=s->parameter_status;
     for(unsigned i=0;i<8;i++)feedback.parameter_values[i]=s->parameter_values[i];
-    const bool changed = s->last_commit != m->accepted_commit || s->accepted_session != m->accepted_session ||
-        s->feedback_status != m->status || s->feedback_source != m->source ||
-        feedback.parameter_sequence != m->feedback.parameter_sequence ||
-        feedback.statusword != m->feedback.statusword || feedback.mode != m->feedback.mode ||
-        feedback.faults != m->feedback.faults || ((feedback.valid ^ m->feedback.valid) & 24u) != 0u;
-    if (s->feedback_published && !changed && (uint32_t)(f->now_us - s->feedback_us) < 5000u) return;
     feedback.sequence = ++s->feedback_sequence; feedback.sample_us = f->now_us;
     feedback.motor_position = mechanical_angle(f->motor_angle_rad, out->motor_direction);
     feedback.motor_velocity = finite_or_zero(out->speed_rad_s * c->ratio);
     feedback.position = output_valid ? mechanical_angle(f->output_angle_rad, out->output_direction) : feedback.motor_position / c->ratio;
     feedback.velocity = finite_or_zero(out->speed_rad_s); feedback.iq = finite_or_zero(out->iq_a);
     feedback.load_torque = f->load_torque_valid ? finite_or_zero(f->load_torque_nm) : 0.0f;
+    if (!out->faults && out->gate_enabled && out->alignment_ready && out->offset_ready &&
+        isfinite(c->current.flux_wb) && c->current.flux_wb > 0.0f &&
+        isfinite(c->current.inductance_d_h) && isfinite(c->current.inductance_q_h)) {
+        const float torque = 1.5f * c->pole_pairs *
+            (c->current.flux_wb + (c->current.inductance_d_h - c->current.inductance_q_h) * out->id_a) * out->iq_a;
+        if (isfinite(torque)) {
+            feedback.electromagnetic_torque = torque;
+            feedback.valid |= 128u;
+        }
+    }
     feedback.bus_voltage = finite_or_zero(f->bus_v);
     feedback.inverter_temperature=finite_or_zero(f->inverter_temperature_c);
     feedback.motor_temperature=finite_or_zero(f->motor_temperature_c);
@@ -196,9 +244,20 @@ void host_feedback(HostState *s, volatile HostMailbox *m,
     m->status = s->feedback_status; m->source = s->feedback_source;
     m->accepted_commit = s->last_commit; m->accepted_session = s->accepted_session;
     m->feedback = feedback;
+    m->command_echo = (HostCommandEcho){.magic=0x31444d43u,
+        .commit=s->command_commit,.session=s->command_session,
+        .flags=(s->command_commit ? 1u : 0u) |
+            (s->owner && !s->timed_out && !s->command_bad ? 2u : 0u),
+        .speed_rad_s=s->speed_rad_s,.iq_a=s->iq_a,
+        .controlword=s->command_controlword,.mode=s->mode,
+        .reserved_word=HOST_CAPABILITIES_V1 | (ABD_ENABLE_CALIBRATION_BACKUP ? HOST_CAPABILITY_CALIBRATION_BACKUP : 0u) | HOST_CAPABILITY_CURRENT | HOST_CAPABILITY_PARAMETERS |
+            (mode_supported(9) ? HOST_CAPABILITY_SPEED : 0u) |
+            (c->calibration_enabled ? HOST_CAPABILITY_ELECTRICAL_ZERO : 0u) |
+            ((c->fault_enabled_mask & FAULT_MOTOR_TEMPERATURE) ? HOST_CAPABILITY_MOTOR_TEMPERATURE : 0u) |
+            ((c->fault_enabled_mask & FAULT_INVERTER_TEMPERATURE) ? HOST_CAPABILITY_INVERTER_TEMPERATURE : 0u)};
+    if (m->version >= 4u) m->reserved_out = host_feedback_checksum(m);
     atomic_thread_fence(memory_order_seq_cst);
     m->publication = publication + 2u;
-    s->feedback_us = f->now_us; s->feedback_published = true;
 }
 
 void host_parameters(HostState *s, DriveState *drive, const DriveConfig *limits) {
@@ -235,7 +294,7 @@ void host_parameters(HostState *s, DriveState *drive, const DriveConfig *limits)
 #if ABD_ENABLE_SPEED
     case 3:
         if(write) {
-            const float hz=1000000.0f/(float)c.sample_period_us;
+            const float hz=1000000.0f/(float)c.task_period_us[TASK_CONTROL];
             ObserverState checked;
             if(!isfinite(v[0]) || v[0]<=0.0f || v[0]>=hz*0.5f){status=3u;break;}
             c.speed_observer.bandwidth_hz=v[0];
@@ -256,6 +315,21 @@ void host_parameters(HostState *s, DriveState *drive, const DriveConfig *limits)
             c.calibration_current_a=v[0];
         }
         s->parameter_values[0]=c.calibration_current_a;break;
+    case 6:
+        if(!ABD_ENABLE_CALIBRATION_BACKUP) {status=2u;break;}
+        if(write) {
+            if(s->enable_requested || drive->previous_output.gate_enabled ||
+                v[4]!=c.pole_pairs || v[5]!=c.ratio || v[6]!=1.0f || v[7]!=1.0f ||
+                !drive_restore_alignment(drive,v[0],v[1],v[2],v[3])) {status=3u;break;}
+        }
+        if(!drive->aligned || drive->calibrating) {status=5u;break;}
+        s->parameter_values[0]=drive->electrical_offset_rad;
+        s->parameter_values[1]=drive->encoder_direction;
+        s->parameter_values[2]=drive->output_encoder_direction;
+        s->parameter_values[3]=drive->output_direction_ready?1.0f:0.0f;
+        s->parameter_values[4]=c.pole_pairs;s->parameter_values[5]=c.ratio;
+        s->parameter_values[6]=1.0f;s->parameter_values[7]=1.0f;
+        break;
     default: status=2u;break;
     }
     if(status==1u && write) {

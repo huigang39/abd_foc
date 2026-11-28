@@ -143,7 +143,7 @@ fn command_issues(p: &Value, role: &Value) -> Vec<Value> {
             "pending",
             "传感器指令待填写",
             "补充当前传感器方案所需的指令配置。",
-            "hw-drivers",
+            "bsp-drivers",
             &commands_key,
         ))
     };
@@ -176,7 +176,7 @@ fn command_issues(p: &Value, role: &Value) -> Vec<Value> {
             "error",
             "传感器帧格式无效",
             message,
-            "hw-drivers",
+            "bsp-drivers",
             &commands_key,
         ))
     };
@@ -232,8 +232,8 @@ fn command_issues(p: &Value, role: &Value) -> Vec<Value> {
 }
 pub(super) fn validate(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
-    let p = parameters(project, "hw-drivers");
-    let resources = array(&parameters(project, "hw-board")["resources"]);
+    let p = parameters(project, "bsp-drivers");
+    let resources = array(&parameters(project, "bsp-peripherals")["resources"]);
     let shared = crate::generator::drivers::shared(p, resources);
     let mut users = Vec::<(String, String, &Value, String)>::new();
     for role in array(&catalog()["sensorRoles"]) {
@@ -249,7 +249,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 level,
                 "传感器配置",
                 message,
-                "hw-drivers",
+                "bsp-drivers",
                 key,
             ))
         };
@@ -341,7 +341,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "error",
                 "传感器外设绑定",
                 message,
-                "hw-drivers",
+                "bsp-drivers",
                 &key,
             ))
         };
@@ -392,7 +392,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 level,
                 "门极使能引脚",
                 message,
-                "hw-drivers",
+                "bsp-drivers",
                 "gateDriverEnablePin",
             ))
         };
@@ -427,7 +427,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 level,
                 "其他驱动配置",
                 message,
-                "hw-drivers",
+                "bsp-drivers",
                 "customDrivers",
             );
             value["itemId"] = id.into();
@@ -504,7 +504,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "error",
                 "外设重复占用",
                 "多个驱动占用同一物理外设实例，请选择独立接口。",
-                "hw-drivers",
+                "bsp-drivers",
                 key,
             );
             value["code"] = "driver-resource-conflict".into();

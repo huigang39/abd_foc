@@ -13,7 +13,13 @@ pub(in crate::views) fn calibration(ui: &mut egui::Ui, config: &mut Configuratio
             if !items(&item["procedures"])
                 .iter()
                 .any(|p| selected.contains(p))
-                && ui.button(label(&item["title"])).clicked()
+                && ui
+                    .add_enabled(
+                        c::function_available(&config.0, "app-calibration", string(&item["id"])),
+                        egui::Button::new(label(&item["title"])),
+                    )
+                    .on_disabled_hover_text("当前固件尚未接入此校准流程")
+                    .clicked()
             {
                 let procedure = item["procedures"][0].clone();
                 selected.push(procedure.clone());

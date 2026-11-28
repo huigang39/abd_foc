@@ -1,0 +1,33 @@
+{
+  "packages": [
+    {
+      "name": "egui_dock",
+      "version": "0.18.0",
+      "source": "https://static.crates.io/crates/egui_dock/egui_dock-0.18.0.crate",
+      "sha256": "2fd0f689738efbd4afb811433b873379c6a8f3af48f2d296d9849fe70ee021d6",
+      "changes": [
+        "Remove development dependencies for offline application builds.",
+        "Disable duplicate optional default features.",
+        "Use explicit f32 literals for Stroke constructors on current Rust.",
+        "Scope floating window IDs to the owning DockArea.",
+        "Record floating window rectangles and content sizes for workspace persistence.",
+        "Reserve complete dock padding so restored floating windows do not shrink.",
+        "Keep the context-menu close action available when tab close icons are hidden."
+      ]
+    },
+    {
+      "name": "duplicate",
+      "version": "2.0.0",
+      "source": "https://static.crates.io/crates/duplicate/duplicate-2.0.0.crate",
+      "sha256": "97af9b5f014e228b33e77d75ee0e6e87960124f0f4b16337b586a6bec91867b1",
+      "changes": ["Remove development dependencies for offline application builds."]
+    },
+    {
+      "name": "enumn",
+      "version": "0.1.14",
+      "source": "https://static.crates.io/crates/enumn/enumn-0.1.14.crate",
+      "sha256": "2f9ed6b3789237c8a0c1c505af1c7eb2c560df6186f01b098c3a1064ea532f38",
+      "changes": ["Remove development dependencies for offline application builds."]
+    }
+  ]
+}

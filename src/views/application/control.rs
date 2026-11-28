@@ -1,7 +1,7 @@
 use crate::views::form::fields;
 use crate::widgets as w;
 use eframe::egui;
-use rtcore::configuration::{Configuration, catalog, items, label, string};
+use rtcore::configuration::{self as c, Configuration, catalog, items, label, string};
 use serde_json::json;
 
 pub(in crate::views) fn control(ui: &mut egui::Ui, config: &mut Configuration) {
@@ -10,7 +10,13 @@ pub(in crate::views) fn control(ui: &mut egui::Ui, config: &mut Configuration) {
     ui.menu_button(rtcore::tr!("configuration.add_loop"), |ui| {
         for definition in items(&catalog()["motionLoops"]) {
             if !selected.contains(&definition["id"])
-                && ui.button(label(&definition["title"])).clicked()
+                && ui
+                    .add_enabled(
+                        c::function_available(&config.0, "app-control", string(&definition["id"])),
+                        egui::Button::new(label(&definition["title"])),
+                    )
+                    .on_disabled_hover_text("当前固件尚未接入此控制环")
+                    .clicked()
             {
                 selected.push(definition["id"].clone());
                 ui.close();
@@ -31,6 +37,17 @@ pub(in crate::views) fn control(ui: &mut egui::Ui, config: &mut Configuration) {
             |ui, remove| {
                 if remove {
                     return;
+                }
+                if definition["id"] == "speed" {
+                    let mut field = c::field("app-control", "positionFeedback").clone();
+                    field["hidden"] = json!(false);
+                    field["label"] = json!("速度反馈来源");
+                    fields(
+                        ui,
+                        "feedback",
+                        &json!([field]),
+                        config.parameters_mut("app-control"),
+                    );
                 }
                 fields(
                     ui,

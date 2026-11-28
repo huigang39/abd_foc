@@ -9,28 +9,31 @@
 
 #define ENCODER_MAX_FRAME_BYTES 32u
 
+enum { ENCODER_TIMEOUT = 1u, ENCODER_CHECKSUM = 2u };
+
 typedef struct {
     uint8_t request_byte, header_byte, frame_bytes;
     uint8_t motor_offset, output_offset;
     uint8_t status_offset, status_mask, status_expected, checksum_start;
     uint32_t motor_counts_per_rev, output_counts_per_rev;
     float motor_scale_rad, output_scale_rad, motor_offset_rad, output_offset_rad;
-    uint32_t request_period_us, response_timeout_us, fresh_timeout_us, startup_delay_us;
+    uint32_t request_period_us, response_timeout_us, motor_fresh_timeout_us, output_fresh_timeout_us, startup_delay_us;
 } EncoderConfig;
 
 typedef struct {
     float motor_angle_rad, output_angle_rad;
     uint32_t motor_count, output_count, sample_us, received_us, sequence;
+    uint32_t motor_errors, output_errors;
     bool motor_valid, output_valid;
 } EncoderSnapshot;
 
 typedef struct {
     EncoderConfig config;
     EncoderSnapshot published[2];
-    atomic_uint published_index;
+    atomic_uint published_index, pending_errors;
     uint32_t boot_us, request_us;
     uint8_t frame[ENCODER_MAX_FRAME_BYTES], used;
-    bool configured, started, waiting, requested;
+    bool configured, started, waiting, requested, response_invalid;
 } EncoderState;
 
 bool encoder_init(EncoderState *state, const EncoderConfig *config, uint32_t now_us);

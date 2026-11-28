@@ -36,14 +36,12 @@ pub(in crate::views) fn drivers(ui: &mut egui::Ui, config: &mut Configuration) {
                         .iter()
                         .find(|r| r["prefix"] == prefix)
                         .unwrap();
-                    let shared = c::shared_encoder(&params, list);
                     let occupied = params[string(&role["capability"])] == "present"
-                        && !(prefix == "outputEncoder" && shared)
                         && !(prefix == "gateDriver" && params["gateDriverModel"] == "discrete");
-                    if ui
+                    let response = ui
                         .add_enabled(!occupied, egui::Button::new(label(&device["title"])))
-                        .clicked()
-                    {
+                        .on_disabled_hover_text(rtcore::tr!("configuration.role_occupied"));
+                    if response.clicked() {
                         add_device(&mut params, list, device, prefix);
                         ui.close();
                     }
@@ -86,9 +84,6 @@ pub(in crate::views) fn drivers(ui: &mut egui::Ui, config: &mut Configuration) {
                     ui, resource, &mcu, &snapshot, &motor_ntc,
                 );
             }
-            if shared && prefix == "motorEncoder" {
-                ui.label(rtcore::tr!("configuration.shared_encoder"));
-            }
             if prefix == "gateDriver" && model.starts_with("DRV8353") {
                 let defs = json!(
                     ["SourceHighMa", "SinkHighMa", "SourceLowMa", "SinkLowMa"]
@@ -100,6 +95,10 @@ pub(in crate::views) fn drivers(ui: &mut egui::Ui, config: &mut Configuration) {
             }
         });
         if remove {
+            let released: Vec<String> = ["Resource", "SinResource", "CosResource"]
+                .iter()
+                .map(|suffix| string(&params[format!("{prefix}{suffix}")]).to_owned())
+                .collect();
             params[capability] = json!("absent");
             if prefix == "motorEncoder" {
                 if shared {
@@ -107,6 +106,7 @@ pub(in crate::views) fn drivers(ui: &mut egui::Ui, config: &mut Configuration) {
                 }
                 config.parameters_mut("alg-feedback")["angleSource"] = json!("forced");
             }
+            release_resources(&params, list, &released);
         }
     }
     let shared_now = c::shared_encoder(&params, list);
@@ -116,6 +116,7 @@ pub(in crate::views) fn drivers(ui: &mut egui::Ui, config: &mut Configuration) {
         params["outputEncoderBitrate"] = params["motorEncoderBitrate"].clone();
     }
     let mut remove = None;
+    let mut released_custom = None;
     if let Some(custom) = params["customDrivers"].as_array_mut() {
         for driver in custom.iter_mut() {
             let id = string(&driver["id"]).to_owned();
@@ -159,8 +160,15 @@ pub(in crate::views) fn drivers(ui: &mut egui::Ui, config: &mut Configuration) {
             }
         }
         if let Some(id) = remove {
+            released_custom = custom
+                .iter()
+                .find(|driver| driver["id"] == id)
+                .map(|driver| string(&driver["resource"]).to_owned());
             custom.retain(|driver| driver["id"] != id);
         }
+    }
+    if let Some(resource) = released_custom {
+        release_resources(&params, list, &[resource]);
     }
     if &params != config.parameters("bsp-drivers") {
         for role in items(&catalog()["sensorRoles"]) {
@@ -242,8 +250,76 @@ pub(in crate::views) fn bind_custom_driver(driver: &mut Value, resource: Option<
         .unwrap_or(Value::Null);
 }
 
+fn release_resources(params: &Value, list: &mut Vec<Value>, released: &[String]) {
+    let mut bound: Vec<&str> = Vec::new();
+    for role in items(&catalog()["sensorRoles"]) {
+        let prefix = string(&role["prefix"]);
+        if params[string(&role["capability"])] == "present" {
+            for suffix in ["Resource", "SinResource", "CosResource"] {
+                bound.push(string(&params[format!("{prefix}{suffix}")]));
+            }
+        }
+    }
+    for driver in items(&params["customDrivers"]) {
+        bound.push(string(&driver["resource"]));
+    }
+    list.retain(|resource| {
+        let id = string(&resource["id"]);
+        id.is_empty() || !released.iter().any(|r| r.as_str() == id) || bound.contains(&id)
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtcore::configuration::Configuration;
+
+    fn ids(list: &[Value]) -> Vec<&str> {
+        list.iter().map(|r| r["id"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn shared_bus_is_kept_while_the_other_encoder_still_uses_it() {
+        let params = json!({
+            "encoderCapability": "absent",
+            "motorEncoderResource": "USART2",
+            "outputEncoderCapability": "present",
+            "outputEncoderResource": "USART2",
+            "customDrivers": []
+        });
+        let mut list = vec![json!({"id": "USART2"}), json!({"id": "current-0"})];
+        release_resources(&params, &mut list, &["USART2".to_owned()]);
+        assert_eq!(ids(&list), ["USART2", "current-0"]);
+    }
+
+    #[test]
+    fn dual_encoder_device_puts_both_shafts_on_its_port() {
+        let mut params =
+            json!({"encoderCapability": "absent", "outputEncoderCapability": "absent"});
+        let mut list = Vec::new();
+        let device = items(&catalog()["devices"])
+            .iter()
+            .find(|d| d["id"] == "gw")
+            .unwrap();
+        add_device(&mut params, &mut list, device, "motorEncoder");
+        assert_eq!(list.len(), 1);
+        assert_eq!(
+            params["outputEncoderResource"],
+            params["motorEncoderResource"]
+        );
+        assert!(c::shared_encoder(&params, &list));
+    }
+
+    #[test]
+    fn bus_is_released_once_no_remaining_driver_binds_it() {
+        let params = json!({
+            "encoderCapability": "absent",
+            "motorEncoderResource": "USART2",
+            "outputEncoderCapability": "absent",
+            "outputEncoderResource": "USART2",
+            "customDrivers": [{"id": "custom-1", "resource": "UART5"}]
+        });
+        let mut list = vec![json!({"id": "USART2"}), json!({"id": "UART5"})];
+        release_resources(&params, &mut list, &["USART2".to_owned()]);
+        assert_eq!(ids(&list), ["UART5"]);
+    }
 }

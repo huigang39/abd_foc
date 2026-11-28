@@ -10,7 +10,7 @@
     "board": "NEO"
   },
   "instances": {
-    "app-runtime": {
+    "app-scheduler": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
@@ -45,7 +45,7 @@
         "profileTargetTimeMs": 20
       }
     },
-    "app-motion": {
+    "app-control": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
@@ -75,7 +75,7 @@
         "outerHz": 1000
       }
     },
-    "app-comms": {
+    "app-communication": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
@@ -128,7 +128,7 @@
         "commitStrategy": "journal"
       }
     },
-    "app-safety": {
+    "app-fault": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
@@ -138,7 +138,7 @@
         "adcOffsetTolerancePercent": 2.5
       }
     },
-    "foc-current": {
+    "alg-current": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
@@ -150,7 +150,7 @@
         "kiQ": null
       }
     },
-    "foc-feedback": {
+    "alg-feedback": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
@@ -158,7 +158,7 @@
         "forcedAngleRad": 0
       }
     },
-    "foc-modulation": {
+    "alg-modulation": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
@@ -167,7 +167,7 @@
         "dutyMax": 0.95
       }
     },
-    "foc-observer": {
+    "alg-observer": {
       "enabled": false,
       "runtimeEnabled": false,
       "parameters": {
@@ -181,14 +181,14 @@
         "startupStrategy": "unselected"
       }
     },
-    "foc-filter": {
+    "alg-filter": {
       "enabled": false,
       "runtimeEnabled": false,
       "parameters": {
         "children": []
       }
     },
-    "foc-compensation": {
+    "alg-compensator": {
       "enabled": false,
       "runtimeEnabled": false,
       "parameters": {
@@ -201,14 +201,14 @@
         "maxCompensationNm": null
       }
     },
-    "foc-lifecycle": {
+    "alg-lifecycle": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
         "protectionPaths": []
       }
     },
-    "hw-platform": {
+    "bsp-platform": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
@@ -244,7 +244,7 @@
         "firmwareReserveKiB": 896
       }
     },
-    "hw-board": {
+    "bsp-peripherals": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
@@ -456,7 +456,7 @@
         "adcReferenceV": null
       }
     },
-    "hw-drivers": {
+    "bsp-drivers": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
@@ -602,7 +602,7 @@
         "customDrivers": []
       }
     },
-    "hw-safety": {
+    "bsp-safety": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
@@ -619,18 +619,18 @@
     }
   },
   "provenance": {
-    "app-runtime.scheduler": "example",
-    "app-runtime.hardwareProfile": "example",
+    "app-scheduler.scheduler": "example",
+    "app-scheduler.hardwareProfile": "example",
     "app-state.stateMachine": "example",
     "app-state.cia402Modes": "example",
     "app-state.cia402DefaultMode": "example",
-    "app-comms.bus": "example",
-    "app-comms.protocolBusId": "example",
-    "app-comms.buses": "example",
-    "app-motion.controlLoops": "example",
-    "app-motion.positionFeedback": "example",
-    "app-motion.commandSource": "example",
-    "app-motion.outerHz": "example",
+    "app-communication.bus": "example",
+    "app-communication.protocolBusId": "example",
+    "app-communication.buses": "example",
+    "app-control.controlLoops": "example",
+    "app-control.positionFeedback": "example",
+    "app-control.commandSource": "example",
+    "app-control.outerHz": "example",
     "app-params.motionCalibrationKiB": "example",
     "app-params.parametersKiB": "example",
     "app-params.runtimeRecordsKiB": "example",
@@ -642,123 +642,123 @@
     "app-calibration.electricalZeroCurrentA": "example",
     "app-calibration.nonlinearSource": "example",
     "app-calibration.nonlinearCurrentA": "example",
-    "foc-feedback.angleSource": "example",
-    "foc-observer.children": "example",
-    "foc-observer.angleOutput": "example",
-    "foc-observer.speedOutput": "example",
-    "foc-observer.torqueOutput": "example",
-    "foc-current.bandwidthHz": "example",
-    "foc-modulation.method": "example",
-    "hw-board.pwmHz": "user",
-    "hw-board.deadtimeNs": "user",
-    "foc-modulation.dutyMin": "example",
-    "foc-modulation.dutyMax": "example",
-    "hw-drivers.torqueSensorBitrate": "user",
-    "hw-platform.architecture": "user",
-    "hw-platform.clockSource": "user",
-    "hw-platform.oscillatorHz": "user",
-    "hw-platform.busClockHz": "user",
-    "hw-platform.timerClockHz": "user",
-    "hw-platform.coreConfigs": "user",
-    "hw-board.currentTopology": "user",
-    "hw-board.busVoltageV": "user",
-    "hw-board.currentLoopDivider": "user",
-    "hw-board.adcBits": "user",
-    "hw-platform.flashKiB": "user",
-    "hw-platform.eraseKiB": "user",
-    "hw-platform.firmwareReserveKiB": "user",
-    "hw-drivers.motorEncoderCommands": "user",
-    "hw-drivers.outputEncoderCommands": "user",
-    "hw-drivers.torqueSensorCommands": "user",
-    "hw-drivers.encoderBits": "user",
-    "hw-drivers.outputEncoderBits": "user",
-    "hw-drivers.encoderCapability": "user",
-    "hw-drivers.motorEncoderType": "user",
-    "hw-drivers.motorEncoderVendor": "user",
-    "hw-drivers.motorEncoderModel": "user",
-    "hw-drivers.motorEncoderInterface": "user",
-    "hw-drivers.motorEncoderResource": "user",
-    "hw-drivers.motorEncoderAngleDomain": "user",
-    "hw-drivers.motorEncoderBitrate": "user",
-    "hw-drivers.motorEncoderTiming": "user",
-    "hw-drivers.outputEncoderCapability": "user",
-    "hw-drivers.outputEncoderType": "user",
-    "hw-drivers.outputEncoderVendor": "user",
-    "hw-drivers.outputEncoderModel": "user",
-    "hw-drivers.outputEncoderInterface": "user",
-    "hw-drivers.outputEncoderResource": "user",
-    "hw-drivers.outputEncoderAngleDomain": "user",
-    "hw-drivers.outputEncoderBitrate": "user",
-    "hw-drivers.outputEncoderTiming": "user",
-    "hw-drivers.torqueCapability": "user",
-    "hw-drivers.torqueSensorModel": "user",
-    "hw-drivers.torqueSensorInterface": "user",
-    "hw-drivers.torqueSensorResource": "user",
-    "hw-drivers.torqueSensorUnit": "user",
-    "hw-drivers.torqueSensorTiming": "user",
-    "hw-drivers.torqueSensorRateHz": "user",
-    "hw-board.resources": "user",
-    "hw-board.currentGain": "user",
-    "hw-board.adcClockHz": "user",
-    "hw-drivers.motorEncoderHallMode": "user",
-    "hw-drivers.motorEncoderCountsPerRev": "user",
-    "hw-drivers.motorEncoderDirection": "user",
-    "hw-drivers.motorEncoderRateHz": "user",
-    "hw-drivers.motorEncoderTimeoutUs": "user",
-    "hw-drivers.motorEncoderSinResource": "user",
-    "hw-drivers.motorEncoderCosResource": "user",
-    "hw-drivers.motorEncoderAmplitudeMin": "user",
-    "hw-drivers.motorEncoderAmplitudeMax": "user",
-    "hw-drivers.outputEncoderHallMode": "user",
-    "hw-drivers.outputEncoderCountsPerRev": "user",
-    "hw-drivers.outputEncoderDirection": "user",
-    "hw-drivers.outputEncoderRateHz": "user",
-    "hw-drivers.outputEncoderTimeoutUs": "user",
-    "hw-drivers.outputEncoderSinResource": "user",
-    "hw-drivers.outputEncoderCosResource": "user",
-    "hw-drivers.outputEncoderAmplitudeMin": "user",
-    "hw-drivers.outputEncoderAmplitudeMax": "user",
-    "hw-drivers.torqueSensorRangeNm": "user",
-    "hw-drivers.torqueSensorScale": "user",
-    "hw-drivers.torqueSensorDirection": "user",
-    "hw-drivers.torqueSensorTimeoutUs": "user",
-    "hw-drivers.gateDriverCapability": "user",
-    "hw-drivers.gateDriverModel": "user",
-    "hw-drivers.gateDriverEnablePin": "user",
-    "hw-drivers.gateDriverEnableLevel": "user",
-    "hw-drivers.gateDriverSourceHighMa": "user",
-    "hw-drivers.gateDriverSinkHighMa": "user",
-    "hw-drivers.gateDriverSourceLowMa": "user",
-    "hw-drivers.gateDriverSinkLowMa": "user",
-    "hw-drivers.gateDriverInterface": "user",
-    "hw-drivers.gateDriverResource": "user",
-    "hw-drivers.gateDriverCommands": "user",
-    "hw-drivers.gateDriverTimeoutUs": "user",
-    "hw-drivers.gateDriverBitrate": "user",
-    "hw-drivers.hallCapability": "user",
-    "hw-drivers.customDrivers": "user",
-    "hw-safety.cm7FaultAction": "user",
-    "hw-safety.cm7FaultSnapshot": "user",
-    "hw-safety.cm4FaultAction": "user",
-    "hw-safety.cm4FaultSnapshot": "user",
-    "hw-safety.rv32FaultAction": "user",
-    "hw-safety.rv32FaultSnapshot": "user",
-    "hw-safety.hardwareTripCapability": "user",
-    "hw-safety.tripPaths": "user",
-    "hw-safety.resetOutputDisabled": "user",
-    "app-motion.activeMode": "example",
-    "app-motion.speedKp": "example",
-    "app-motion.speedKi": "example",
-    "app-motion.speedKd": "example",
-    "app-motion.positionKp": "example",
-    "app-motion.positionKi": "example",
-    "app-motion.positionKd": "example",
-    "app-motion.torqueKp": "example",
-    "app-motion.torqueKi": "example",
-    "app-motion.torqueKd": "example",
-    "app-motion.pdKp": "example",
-    "app-motion.pdKd": "example",
-    "app-comms.timeoutMs": "example",
+    "alg-feedback.angleSource": "example",
+    "alg-observer.children": "example",
+    "alg-observer.angleOutput": "example",
+    "alg-observer.speedOutput": "example",
+    "alg-observer.torqueOutput": "example",
+    "alg-current.bandwidthHz": "example",
+    "alg-modulation.method": "example",
+    "bsp-peripherals.pwmHz": "user",
+    "bsp-peripherals.deadtimeNs": "user",
+    "alg-modulation.dutyMin": "example",
+    "alg-modulation.dutyMax": "example",
+    "bsp-drivers.torqueSensorBitrate": "user",
+    "bsp-platform.architecture": "user",
+    "bsp-platform.clockSource": "user",
+    "bsp-platform.oscillatorHz": "user",
+    "bsp-platform.busClockHz": "user",
+    "bsp-platform.timerClockHz": "user",
+    "bsp-platform.coreConfigs": "user",
+    "bsp-peripherals.currentTopology": "user",
+    "bsp-peripherals.busVoltageV": "user",
+    "bsp-peripherals.currentLoopDivider": "user",
+    "bsp-peripherals.adcBits": "user",
+    "bsp-platform.flashKiB": "user",
+    "bsp-platform.eraseKiB": "user",
+    "bsp-platform.firmwareReserveKiB": "user",
+    "bsp-drivers.motorEncoderCommands": "user",
+    "bsp-drivers.outputEncoderCommands": "user",
+    "bsp-drivers.torqueSensorCommands": "user",
+    "bsp-drivers.encoderBits": "user",
+    "bsp-drivers.outputEncoderBits": "user",
+    "bsp-drivers.encoderCapability": "user",
+    "bsp-drivers.motorEncoderType": "user",
+    "bsp-drivers.motorEncoderVendor": "user",
+    "bsp-drivers.motorEncoderModel": "user",
+    "bsp-drivers.motorEncoderInterface": "user",
+    "bsp-drivers.motorEncoderResource": "user",
+    "bsp-drivers.motorEncoderAngleDomain": "user",
+    "bsp-drivers.motorEncoderBitrate": "user",
+    "bsp-drivers.motorEncoderTiming": "user",
+    "bsp-drivers.outputEncoderCapability": "user",
+    "bsp-drivers.outputEncoderType": "user",
+    "bsp-drivers.outputEncoderVendor": "user",
+    "bsp-drivers.outputEncoderModel": "user",
+    "bsp-drivers.outputEncoderInterface": "user",
+    "bsp-drivers.outputEncoderResource": "user",
+    "bsp-drivers.outputEncoderAngleDomain": "user",
+    "bsp-drivers.outputEncoderBitrate": "user",
+    "bsp-drivers.outputEncoderTiming": "user",
+    "bsp-drivers.torqueCapability": "user",
+    "bsp-drivers.torqueSensorModel": "user",
+    "bsp-drivers.torqueSensorInterface": "user",
+    "bsp-drivers.torqueSensorResource": "user",
+    "bsp-drivers.torqueSensorUnit": "user",
+    "bsp-drivers.torqueSensorTiming": "user",
+    "bsp-drivers.torqueSensorRateHz": "user",
+    "bsp-peripherals.resources": "user",
+    "bsp-peripherals.currentGain": "user",
+    "bsp-peripherals.adcClockHz": "user",
+    "bsp-drivers.motorEncoderHallMode": "user",
+    "bsp-drivers.motorEncoderCountsPerRev": "user",
+    "bsp-drivers.motorEncoderDirection": "user",
+    "bsp-drivers.motorEncoderRateHz": "user",
+    "bsp-drivers.motorEncoderTimeoutUs": "user",
+    "bsp-drivers.motorEncoderSinResource": "user",
+    "bsp-drivers.motorEncoderCosResource": "user",
+    "bsp-drivers.motorEncoderAmplitudeMin": "user",
+    "bsp-drivers.motorEncoderAmplitudeMax": "user",
+    "bsp-drivers.outputEncoderHallMode": "user",
+    "bsp-drivers.outputEncoderCountsPerRev": "user",
+    "bsp-drivers.outputEncoderDirection": "user",
+    "bsp-drivers.outputEncoderRateHz": "user",
+    "bsp-drivers.outputEncoderTimeoutUs": "user",
+    "bsp-drivers.outputEncoderSinResource": "user",
+    "bsp-drivers.outputEncoderCosResource": "user",
+    "bsp-drivers.outputEncoderAmplitudeMin": "user",
+    "bsp-drivers.outputEncoderAmplitudeMax": "user",
+    "bsp-drivers.torqueSensorRangeNm": "user",
+    "bsp-drivers.torqueSensorScale": "user",
+    "bsp-drivers.torqueSensorDirection": "user",
+    "bsp-drivers.torqueSensorTimeoutUs": "user",
+    "bsp-drivers.gateDriverCapability": "user",
+    "bsp-drivers.gateDriverModel": "user",
+    "bsp-drivers.gateDriverEnablePin": "user",
+    "bsp-drivers.gateDriverEnableLevel": "user",
+    "bsp-drivers.gateDriverSourceHighMa": "user",
+    "bsp-drivers.gateDriverSinkHighMa": "user",
+    "bsp-drivers.gateDriverSourceLowMa": "user",
+    "bsp-drivers.gateDriverSinkLowMa": "user",
+    "bsp-drivers.gateDriverInterface": "user",
+    "bsp-drivers.gateDriverResource": "user",
+    "bsp-drivers.gateDriverCommands": "user",
+    "bsp-drivers.gateDriverTimeoutUs": "user",
+    "bsp-drivers.gateDriverBitrate": "user",
+    "bsp-drivers.hallCapability": "user",
+    "bsp-drivers.customDrivers": "user",
+    "bsp-safety.cm7FaultAction": "user",
+    "bsp-safety.cm7FaultSnapshot": "user",
+    "bsp-safety.cm4FaultAction": "user",
+    "bsp-safety.cm4FaultSnapshot": "user",
+    "bsp-safety.rv32FaultAction": "user",
+    "bsp-safety.rv32FaultSnapshot": "user",
+    "bsp-safety.hardwareTripCapability": "user",
+    "bsp-safety.tripPaths": "user",
+    "bsp-safety.resetOutputDisabled": "user",
+    "app-control.activeMode": "example",
+    "app-control.speedKp": "example",
+    "app-control.speedKi": "example",
+    "app-control.speedKd": "example",
+    "app-control.positionKp": "example",
+    "app-control.positionKi": "example",
+    "app-control.positionKd": "example",
+    "app-control.torqueKp": "example",
+    "app-control.torqueKi": "example",
+    "app-control.torqueKd": "example",
+    "app-control.pdKp": "example",
+    "app-control.pdKd": "example",
+    "app-communication.timeoutMs": "example",
     "app-state.profileAccelerationRadS2": "example",
     "app-state.profileDecelerationRadS2": "example",
     "app-state.profileTorqueSlopeNmS": "example",
@@ -786,10 +786,10 @@
       {
         "id": "sample-frame",
         "name": "SampleFrame",
-        "owner": "hw-board",
+        "owner": "bsp-peripherals",
         "consumers": [
-          "foc-feedback",
-          "foc-current"
+          "alg-feedback",
+          "alg-current"
         ],
         "rate": "fast",
         "description": "统一时序域交付的采样快照提案；有效通道与布局需按采样拓扑调整。电机侧角度与输出轴角度分别表达。",
@@ -855,11 +855,11 @@
       {
         "id": "drive-feedback",
         "name": "DriveFeedback",
-        "owner": "hw-board",
+        "owner": "bsp-peripherals",
         "consumers": [
-          "foc-feedback",
-          "foc-observer",
-          "foc-current"
+          "alg-feedback",
+          "alg-observer",
+          "alg-current"
         ],
         "rate": "fast",
         "description": "记录实际已生效的 PWM 与门极状态。记录来自定时器生效结果，不能回传尚未锁存的下一周期给定，也不等于实测端电压。",
@@ -917,9 +917,9 @@
       {
         "id": "observer-input",
         "name": "ObserverSamples",
-        "owner": "foc-feedback",
+        "owner": "alg-feedback",
         "consumers": [
-          "foc-observer"
+          "alg-observer"
         ],
         "rate": "fast",
         "description": "电压/电流模型观测器的输入提案，按所选算法裁剪，并非所有观测器的必需字段。电压必须对应实际已生效输出与采样时间；可由有效 PWM、母线和门极状态估算，不能使用待发送的电压指令。",
@@ -993,10 +993,10 @@
       {
         "id": "observer-state",
         "name": "ObserverEstimate",
-        "owner": "foc-observer",
+        "owner": "alg-observer",
         "consumers": [
-          "foc-feedback",
-          "app-motion"
+          "alg-feedback",
+          "app-control"
         ],
         "rate": "fast",
         "description": "统一估算状态提案；置信度与锁定判据按算法定义，失效时不能静默继续使用旧角度。",
@@ -1046,10 +1046,10 @@
       {
         "id": "control-ref",
         "name": "ControlRef",
-        "owner": "app-motion",
+        "owner": "app-control",
         "consumers": [
-          "foc-lifecycle",
-          "foc-current"
+          "alg-lifecycle",
+          "alg-current"
         ],
         "rate": "control",
         "description": "应用命令仲裁后的统一给定提案；正常控制与校准互斥，所有来源共用限值与有效期。",
@@ -1107,11 +1107,11 @@
       {
         "id": "control-status",
         "name": "ControlStatus",
-        "owner": "foc-lifecycle",
+        "owner": "alg-lifecycle",
         "consumers": [
-          "app-motion",
-          "app-safety",
-          "app-comms"
+          "app-control",
+          "app-fault",
+          "app-communication"
         ],
         "rate": "control",
         "description": "算法层向应用发布的一致性快照；不要求算法读取应用内部状态。",
@@ -1169,10 +1169,10 @@
       {
         "id": "fault-event",
         "name": "FaultEvent",
-        "owner": "app-safety",
+        "owner": "app-fault",
         "consumers": [
           "app-params",
-          "app-comms"
+          "app-communication"
         ],
         "rate": "event",
         "description": "聚合故障记录提案；硬件关断先执行，日志和上报异步完成，不能让 Flash 写入阻塞电流环。",
@@ -1212,15 +1212,15 @@
         ]
       },
       {
-        "id": "app-runtime-input",
+        "id": "app-scheduler-input",
         "name": "SchedulerInput",
-        "owner": "app-runtime",
+        "owner": "app-scheduler",
         "consumers": [],
         "description": "调度器的输入结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "app-runtime-input-now_us",
+            "id": "app-scheduler-input-now_us",
             "name": "now_us",
             "type": "u32",
             "count": 1,
@@ -1230,15 +1230,15 @@
         ]
       },
       {
-        "id": "app-runtime-output",
+        "id": "app-scheduler-output",
         "name": "SchedulerOutput",
-        "owner": "app-runtime",
+        "owner": "app-scheduler",
         "consumers": [],
         "description": "调度器的输出结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "app-runtime-output-release_mask",
+            "id": "app-scheduler-output-release_mask",
             "name": "release_mask",
             "type": "u32",
             "count": 1,
@@ -1248,15 +1248,15 @@
         ]
       },
       {
-        "id": "app-runtime-state",
+        "id": "app-scheduler-state",
         "name": "SchedulerState",
-        "owner": "app-runtime",
+        "owner": "app-scheduler",
         "consumers": [],
         "description": "调度器的状态结构，仅供本模块内部使用。",
         "rate": "event",
         "fields": [
           {
-            "id": "app-runtime-state-next_release_us",
+            "id": "app-scheduler-state-next_release_us",
             "name": "next_release_us",
             "type": "u32",
             "count": 16,
@@ -1264,7 +1264,7 @@
             "meaning": "各任务下一次释放时间"
           },
           {
-            "id": "app-runtime-state-missed_deadlines",
+            "id": "app-scheduler-state-missed_deadlines",
             "name": "missed_deadlines",
             "type": "u32",
             "count": 16,
@@ -1272,7 +1272,7 @@
             "meaning": "各任务错过周期的累计次数"
           },
           {
-            "id": "app-runtime-state-initialized",
+            "id": "app-scheduler-state-initialized",
             "name": "initialized",
             "type": "bool",
             "count": 1,
@@ -1400,15 +1400,15 @@
         ]
       },
       {
-        "id": "app-motion-input",
+        "id": "app-control-input",
         "name": "MotionInput",
-        "owner": "app-motion",
+        "owner": "app-control",
         "consumers": [],
         "description": "控制环的输入结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "app-motion-input-dynamic_pid",
+            "id": "app-control-input-dynamic_pid",
             "name": "dynamic_pid",
             "type": "bool",
             "count": 1,
@@ -1416,7 +1416,7 @@
             "meaning": "使用通信 PID 增益"
           },
           {
-            "id": "app-motion-input-speed_kp",
+            "id": "app-control-input-speed_kp",
             "name": "speed_kp",
             "type": "f32",
             "count": 1,
@@ -1424,7 +1424,7 @@
             "meaning": "通信速度比例增益"
           },
           {
-            "id": "app-motion-input-speed_ki",
+            "id": "app-control-input-speed_ki",
             "name": "speed_ki",
             "type": "f32",
             "count": 1,
@@ -1432,7 +1432,7 @@
             "meaning": "通信速度积分增益"
           },
           {
-            "id": "app-motion-input-speed_kd",
+            "id": "app-control-input-speed_kd",
             "name": "speed_kd",
             "type": "f32",
             "count": 1,
@@ -1440,7 +1440,7 @@
             "meaning": "通信速度微分增益"
           },
           {
-            "id": "app-motion-input-position_kp",
+            "id": "app-control-input-position_kp",
             "name": "position_kp",
             "type": "f32",
             "count": 1,
@@ -1448,7 +1448,7 @@
             "meaning": "通信位置比例增益"
           },
           {
-            "id": "app-motion-input-position_ki",
+            "id": "app-control-input-position_ki",
             "name": "position_ki",
             "type": "f32",
             "count": 1,
@@ -1456,7 +1456,7 @@
             "meaning": "通信位置积分增益"
           },
           {
-            "id": "app-motion-input-position_kd",
+            "id": "app-control-input-position_kd",
             "name": "position_kd",
             "type": "f32",
             "count": 1,
@@ -1464,7 +1464,7 @@
             "meaning": "通信位置微分增益"
           },
           {
-            "id": "app-motion-input-torque_kp",
+            "id": "app-control-input-torque_kp",
             "name": "torque_kp",
             "type": "f32",
             "count": 1,
@@ -1472,7 +1472,7 @@
             "meaning": "通信力矩比例增益"
           },
           {
-            "id": "app-motion-input-torque_ki",
+            "id": "app-control-input-torque_ki",
             "name": "torque_ki",
             "type": "f32",
             "count": 1,
@@ -1480,7 +1480,7 @@
             "meaning": "通信力矩积分增益"
           },
           {
-            "id": "app-motion-input-torque_kd",
+            "id": "app-control-input-torque_kd",
             "name": "torque_kd",
             "type": "f32",
             "count": 1,
@@ -1488,7 +1488,7 @@
             "meaning": "通信力矩微分增益"
           },
           {
-            "id": "app-motion-input-dynamic_pd",
+            "id": "app-control-input-dynamic_pd",
             "name": "dynamic_pd",
             "type": "bool",
             "count": 1,
@@ -1496,7 +1496,7 @@
             "meaning": "使用通信 PD 增益"
           },
           {
-            "id": "app-motion-input-pd_kp",
+            "id": "app-control-input-pd_kp",
             "name": "pd_kp",
             "type": "f32",
             "count": 1,
@@ -1504,7 +1504,7 @@
             "meaning": "通信位置增益"
           },
           {
-            "id": "app-motion-input-pd_kd",
+            "id": "app-control-input-pd_kd",
             "name": "pd_kd",
             "type": "f32",
             "count": 1,
@@ -1512,7 +1512,7 @@
             "meaning": "通信速度增益"
           },
           {
-            "id": "app-motion-input-mode",
+            "id": "app-control-input-mode",
             "name": "mode",
             "type": "u8",
             "count": 1,
@@ -1520,7 +1520,7 @@
             "meaning": "0 电流 / 1 速度 / 2 位置 / 3 力矩 / 4 PD"
           },
           {
-            "id": "app-motion-input-requested_position",
+            "id": "app-control-input-requested_position",
             "name": "requested_position",
             "type": "f32",
             "count": 1,
@@ -1528,7 +1528,7 @@
             "meaning": "输出轴目标位置"
           },
           {
-            "id": "app-motion-input-joint_position",
+            "id": "app-control-input-joint_position",
             "name": "joint_position",
             "type": "f32",
             "count": 1,
@@ -1536,7 +1536,7 @@
             "meaning": "输出轴位置反馈"
           },
           {
-            "id": "app-motion-input-requested_torque",
+            "id": "app-control-input-requested_torque",
             "name": "requested_torque",
             "type": "f32",
             "count": 1,
@@ -1544,7 +1544,7 @@
             "meaning": "负载力矩给定"
           },
           {
-            "id": "app-motion-input-load_torque",
+            "id": "app-control-input-load_torque",
             "name": "load_torque",
             "type": "f32",
             "count": 1,
@@ -1552,7 +1552,7 @@
             "meaning": "独立传感器负载力矩"
           },
           {
-            "id": "app-motion-input-torque_valid",
+            "id": "app-control-input-torque_valid",
             "name": "torque_valid",
             "type": "bool",
             "count": 1,
@@ -1560,7 +1560,7 @@
             "meaning": "力矩反馈有效"
           },
           {
-            "id": "app-motion-input-requested_velocity",
+            "id": "app-control-input-requested_velocity",
             "name": "requested_velocity",
             "type": "f32",
             "count": 1,
@@ -1568,7 +1568,7 @@
             "meaning": "输出轴目标速度"
           },
           {
-            "id": "app-motion-input-motor_velocity",
+            "id": "app-control-input-motor_velocity",
             "name": "motor_velocity",
             "type": "f32",
             "count": 1,
@@ -1576,7 +1576,7 @@
             "meaning": "电机编码器速度"
           },
           {
-            "id": "app-motion-input-dt",
+            "id": "app-control-input-dt",
             "name": "dt",
             "type": "f32",
             "count": 1,
@@ -1584,7 +1584,7 @@
             "meaning": "外环周期"
           },
           {
-            "id": "app-motion-input-speed_mode",
+            "id": "app-control-input-speed_mode",
             "name": "speed_mode",
             "type": "bool",
             "count": 1,
@@ -1592,7 +1592,7 @@
             "meaning": "选择速度模式"
           },
           {
-            "id": "app-motion-input-feedback_valid",
+            "id": "app-control-input-feedback_valid",
             "name": "feedback_valid",
             "type": "bool",
             "count": 1,
@@ -1600,7 +1600,7 @@
             "meaning": "速度反馈有效"
           },
           {
-            "id": "app-motion-input-requested_iq",
+            "id": "app-control-input-requested_iq",
             "name": "requested_iq",
             "type": "f32",
             "count": 1,
@@ -1608,7 +1608,7 @@
             "meaning": "通过应用命令仲裁后的 q 轴给定"
           },
           {
-            "id": "app-motion-input-dynamic_limit",
+            "id": "app-control-input-dynamic_limit",
             "name": "dynamic_limit",
             "type": "f32",
             "count": 1,
@@ -1616,7 +1616,7 @@
             "meaning": "上层动态电流边界"
           },
           {
-            "id": "app-motion-input-enabled",
+            "id": "app-control-input-enabled",
             "name": "enabled",
             "type": "bool",
             "count": 1,
@@ -1624,7 +1624,7 @@
             "meaning": "应用与生命周期允许运行"
           },
           {
-            "id": "app-motion-input-command_valid",
+            "id": "app-control-input-command_valid",
             "name": "command_valid",
             "type": "bool",
             "count": 1,
@@ -1634,15 +1634,15 @@
         ]
       },
       {
-        "id": "app-motion-output",
+        "id": "app-control-output",
         "name": "MotionOutput",
-        "owner": "app-motion",
+        "owner": "app-control",
         "consumers": [],
         "description": "控制环的输出结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "app-motion-output-reference_dq",
+            "id": "app-control-output-reference_dq",
             "name": "reference_dq",
             "type": "f32",
             "count": 2,
@@ -1650,7 +1650,7 @@
             "meaning": "受限的 d/q 轴给定"
           },
           {
-            "id": "app-motion-output-valid",
+            "id": "app-control-output-valid",
             "name": "valid",
             "type": "bool",
             "count": 1,
@@ -1660,15 +1660,15 @@
         ]
       },
       {
-        "id": "app-motion-state",
+        "id": "app-control-state",
         "name": "MotionState",
-        "owner": "app-motion",
+        "owner": "app-control",
         "consumers": [],
         "description": "控制环的状态结构，仅供本模块内部使用。",
         "rate": "event",
         "fields": [
           {
-            "id": "app-motion-state-previous_mode",
+            "id": "app-control-state-previous_mode",
             "name": "previous_mode",
             "type": "u8",
             "count": 1,
@@ -1676,7 +1676,7 @@
             "meaning": "控制模式切换复位"
           },
           {
-            "id": "app-motion-state-position_integral",
+            "id": "app-control-state-position_integral",
             "name": "position_integral",
             "type": "f32",
             "count": 1,
@@ -1684,7 +1684,7 @@
             "meaning": "位置积分"
           },
           {
-            "id": "app-motion-state-torque_integral",
+            "id": "app-control-state-torque_integral",
             "name": "torque_integral",
             "type": "f32",
             "count": 1,
@@ -1692,7 +1692,7 @@
             "meaning": "力矩积分"
           },
           {
-            "id": "app-motion-state-filtered_position",
+            "id": "app-control-state-filtered_position",
             "name": "filtered_position",
             "type": "f32",
             "count": 1,
@@ -1700,7 +1700,7 @@
             "meaning": "位置微分使用的低通反馈"
           },
           {
-            "id": "app-motion-state-filtered_torque",
+            "id": "app-control-state-filtered_torque",
             "name": "filtered_torque",
             "type": "f32",
             "count": 1,
@@ -1708,7 +1708,7 @@
             "meaning": "力矩微分使用的低通反馈"
           },
           {
-            "id": "app-motion-state-position_active",
+            "id": "app-control-state-position_active",
             "name": "position_active",
             "type": "bool",
             "count": 1,
@@ -1716,7 +1716,7 @@
             "meaning": "位置滤波状态有效"
           },
           {
-            "id": "app-motion-state-torque_active",
+            "id": "app-control-state-torque_active",
             "name": "torque_active",
             "type": "bool",
             "count": 1,
@@ -1724,7 +1724,7 @@
             "meaning": "力矩滤波状态有效"
           },
           {
-            "id": "app-motion-state-velocity_reference",
+            "id": "app-control-state-velocity_reference",
             "name": "velocity_reference",
             "type": "f32",
             "count": 1,
@@ -1732,7 +1732,7 @@
             "meaning": "斜坡后的输出轴目标"
           },
           {
-            "id": "app-motion-state-filtered_velocity",
+            "id": "app-control-state-filtered_velocity",
             "name": "filtered_velocity",
             "type": "f32",
             "count": 1,
@@ -1740,7 +1740,7 @@
             "meaning": "低通后的输出轴速度"
           },
           {
-            "id": "app-motion-state-integral",
+            "id": "app-control-state-integral",
             "name": "integral",
             "type": "f32",
             "count": 1,
@@ -1748,7 +1748,7 @@
             "meaning": "速度积分电流"
           },
           {
-            "id": "app-motion-state-speed_active",
+            "id": "app-control-state-speed_active",
             "name": "speed_active",
             "type": "bool",
             "count": 1,
@@ -1756,7 +1756,7 @@
             "meaning": "用于切换与重新使能时复位"
           },
           {
-            "id": "app-motion-state-last_iq",
+            "id": "app-control-state-last_iq",
             "name": "last_iq",
             "type": "f32",
             "count": 1,
@@ -1766,15 +1766,15 @@
         ]
       },
       {
-        "id": "app-comms-input",
+        "id": "app-communication-input",
         "name": "CommandsInput",
-        "owner": "app-comms",
+        "owner": "app-communication",
         "consumers": [],
         "description": "通信的输入结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "app-comms-input-sequence",
+            "id": "app-communication-input-sequence",
             "name": "sequence",
             "type": "u32",
             "count": 1,
@@ -1782,7 +1782,7 @@
             "meaning": "总线适配器解码后的命令序号"
           },
           {
-            "id": "app-comms-input-receive_time_us",
+            "id": "app-communication-input-receive_time_us",
             "name": "receive_time_us",
             "type": "u32",
             "count": 1,
@@ -1790,7 +1790,7 @@
             "meaning": "命令接收时刻"
           },
           {
-            "id": "app-comms-input-now_us",
+            "id": "app-communication-input-now_us",
             "name": "now_us",
             "type": "u32",
             "count": 1,
@@ -1798,7 +1798,7 @@
             "meaning": "当前时刻"
           },
           {
-            "id": "app-comms-input-iq",
+            "id": "app-communication-input-iq",
             "name": "iq",
             "type": "f32",
             "count": 1,
@@ -1806,7 +1806,7 @@
             "meaning": "总线适配器解码的电流给定"
           },
           {
-            "id": "app-comms-input-received",
+            "id": "app-communication-input-received",
             "name": "received",
             "type": "bool",
             "count": 1,
@@ -1814,7 +1814,7 @@
             "meaning": "本次有新命令"
           },
           {
-            "id": "app-comms-input-frame_valid",
+            "id": "app-communication-input-frame_valid",
             "name": "frame_valid",
             "type": "bool",
             "count": 1,
@@ -1824,15 +1824,15 @@
         ]
       },
       {
-        "id": "app-comms-output",
+        "id": "app-communication-output",
         "name": "CommandsOutput",
-        "owner": "app-comms",
+        "owner": "app-communication",
         "consumers": [],
         "description": "通信的输出结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "app-comms-output-iq",
+            "id": "app-communication-output-iq",
             "name": "iq",
             "type": "f32",
             "count": 1,
@@ -1840,7 +1840,7 @@
             "meaning": "最近有效命令"
           },
           {
-            "id": "app-comms-output-valid",
+            "id": "app-communication-output-valid",
             "name": "valid",
             "type": "bool",
             "count": 1,
@@ -1848,7 +1848,7 @@
             "meaning": "命令通过检查且未超时"
           },
           {
-            "id": "app-comms-output-sequence",
+            "id": "app-communication-output-sequence",
             "name": "sequence",
             "type": "u32",
             "count": 1,
@@ -1858,15 +1858,15 @@
         ]
       },
       {
-        "id": "app-comms-state",
+        "id": "app-communication-state",
         "name": "CommandsState",
-        "owner": "app-comms",
+        "owner": "app-communication",
         "consumers": [],
         "description": "通信的状态结构，仅供本模块内部使用。",
         "rate": "event",
         "fields": [
           {
-            "id": "app-comms-state-last_sequence",
+            "id": "app-communication-state-last_sequence",
             "name": "last_sequence",
             "type": "u32",
             "count": 1,
@@ -1874,7 +1874,7 @@
             "meaning": "用于丢弃重复和乱序命令"
           },
           {
-            "id": "app-comms-state-last_receive_us",
+            "id": "app-communication-state-last_receive_us",
             "name": "last_receive_us",
             "type": "u32",
             "count": 1,
@@ -1882,7 +1882,7 @@
             "meaning": "最近一次接受命令的时间"
           },
           {
-            "id": "app-comms-state-received",
+            "id": "app-communication-state-received",
             "name": "received",
             "type": "bool",
             "count": 1,
@@ -1890,7 +1890,7 @@
             "meaning": "至少接受过一次命令"
           },
           {
-            "id": "app-comms-state-rejected_count",
+            "id": "app-communication-state-rejected_count",
             "name": "rejected_count",
             "type": "u32",
             "count": 1,
@@ -2288,15 +2288,15 @@
         ]
       },
       {
-        "id": "app-safety-input",
+        "id": "app-fault-input",
         "name": "DiagnosticsInput",
-        "owner": "app-safety",
+        "owner": "app-fault",
         "consumers": [],
         "description": "故障的输入结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "app-safety-input-hardware_faults",
+            "id": "app-fault-input-hardware_faults",
             "name": "hardware_faults",
             "type": "u32",
             "count": 1,
@@ -2304,7 +2304,7 @@
             "meaning": "硬件快速故障"
           },
           {
-            "id": "app-safety-input-algorithm_faults",
+            "id": "app-fault-input-algorithm_faults",
             "name": "algorithm_faults",
             "type": "u32",
             "count": 1,
@@ -2312,7 +2312,7 @@
             "meaning": "算法保护故障"
           },
           {
-            "id": "app-safety-input-command_valid",
+            "id": "app-fault-input-command_valid",
             "name": "command_valid",
             "type": "bool",
             "count": 1,
@@ -2320,7 +2320,7 @@
             "meaning": "通信命令有效"
           },
           {
-            "id": "app-safety-input-enabled",
+            "id": "app-fault-input-enabled",
             "name": "enabled",
             "type": "bool",
             "count": 1,
@@ -2328,7 +2328,7 @@
             "meaning": "当前运行状态"
           },
           {
-            "id": "app-safety-input-output_disabled",
+            "id": "app-fault-input-output_disabled",
             "name": "output_disabled",
             "type": "bool",
             "count": 1,
@@ -2336,7 +2336,7 @@
             "meaning": "功率输出已确认关闭"
           },
           {
-            "id": "app-safety-input-reset_request",
+            "id": "app-fault-input-reset_request",
             "name": "reset_request",
             "type": "bool",
             "count": 1,
@@ -2346,15 +2346,15 @@
         ]
       },
       {
-        "id": "app-safety-output",
+        "id": "app-fault-output",
         "name": "DiagnosticsOutput",
-        "owner": "app-safety",
+        "owner": "app-fault",
         "consumers": [],
         "description": "故障的输出结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "app-safety-output-stop_request",
+            "id": "app-fault-output-stop_request",
             "name": "stop_request",
             "type": "bool",
             "count": 1,
@@ -2362,7 +2362,7 @@
             "meaning": "请求停止输出"
           },
           {
-            "id": "app-safety-output-fault_flags",
+            "id": "app-fault-output-fault_flags",
             "name": "fault_flags",
             "type": "u32",
             "count": 1,
@@ -2370,7 +2370,7 @@
             "meaning": "聚合并锁存的故障"
           },
           {
-            "id": "app-safety-output-new_event",
+            "id": "app-fault-output-new_event",
             "name": "new_event",
             "type": "bool",
             "count": 1,
@@ -2380,15 +2380,15 @@
         ]
       },
       {
-        "id": "app-safety-state",
+        "id": "app-fault-state",
         "name": "DiagnosticsState",
-        "owner": "app-safety",
+        "owner": "app-fault",
         "consumers": [],
         "description": "故障的状态结构，仅供本模块内部使用。",
         "rate": "event",
         "fields": [
           {
-            "id": "app-safety-state-latched_faults",
+            "id": "app-fault-state-latched_faults",
             "name": "latched_faults",
             "type": "u32",
             "count": 1,
@@ -2398,15 +2398,15 @@
         ]
       },
       {
-        "id": "foc-current-input",
+        "id": "alg-current-input",
         "name": "CurrentInput",
-        "owner": "foc-current",
+        "owner": "alg-current",
         "consumers": [],
         "description": "电流环的输入结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-current-input-current_dq",
+            "id": "alg-current-input-current_dq",
             "name": "current_dq",
             "type": "f32",
             "count": 2,
@@ -2414,7 +2414,7 @@
             "meaning": "同步坐标系反馈电流"
           },
           {
-            "id": "foc-current-input-reference_dq",
+            "id": "alg-current-input-reference_dq",
             "name": "reference_dq",
             "type": "f32",
             "count": 2,
@@ -2422,7 +2422,7 @@
             "meaning": "d/q 轴电流给定"
           },
           {
-            "id": "foc-current-input-voltage_limit",
+            "id": "alg-current-input-voltage_limit",
             "name": "voltage_limit",
             "type": "f32",
             "count": 1,
@@ -2430,7 +2430,7 @@
             "meaning": "调制允许的电压矢量幅值"
           },
           {
-            "id": "foc-current-input-dt",
+            "id": "alg-current-input-dt",
             "name": "dt",
             "type": "f32",
             "count": 1,
@@ -2438,7 +2438,7 @@
             "meaning": "电流环实际控制间隔"
           },
           {
-            "id": "foc-current-input-now_us",
+            "id": "alg-current-input-now_us",
             "name": "now_us",
             "type": "u32",
             "count": 1,
@@ -2446,7 +2446,7 @@
             "meaning": "当前时刻"
           },
           {
-            "id": "foc-current-input-reference_time_us",
+            "id": "alg-current-input-reference_time_us",
             "name": "reference_time_us",
             "type": "u32",
             "count": 1,
@@ -2454,7 +2454,7 @@
             "meaning": "给定生成时刻"
           },
           {
-            "id": "foc-current-input-feedback_valid",
+            "id": "alg-current-input-feedback_valid",
             "name": "feedback_valid",
             "type": "bool",
             "count": 1,
@@ -2462,7 +2462,7 @@
             "meaning": "当前电流反馈有效"
           },
           {
-            "id": "foc-current-input-enable",
+            "id": "alg-current-input-enable",
             "name": "enable",
             "type": "bool",
             "count": 1,
@@ -2472,15 +2472,15 @@
         ]
       },
       {
-        "id": "foc-current-output",
+        "id": "alg-current-output",
         "name": "CurrentOutput",
-        "owner": "foc-current",
+        "owner": "alg-current",
         "consumers": [],
         "description": "电流环的输出结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-current-output-voltage_dq",
+            "id": "alg-current-output-voltage_dq",
             "name": "voltage_dq",
             "type": "f32",
             "count": 2,
@@ -2488,7 +2488,7 @@
             "meaning": "限幅后的 d/q 轴电压指令"
           },
           {
-            "id": "foc-current-output-fault_flags",
+            "id": "alg-current-output-fault_flags",
             "name": "fault_flags",
             "type": "u32",
             "count": 1,
@@ -2496,7 +2496,7 @@
             "meaning": "1 非法输入，2 过流，4 给定超时"
           },
           {
-            "id": "foc-current-output-saturated",
+            "id": "alg-current-output-saturated",
             "name": "saturated",
             "type": "bool",
             "count": 1,
@@ -2506,15 +2506,15 @@
         ]
       },
       {
-        "id": "foc-current-state",
+        "id": "alg-current-state",
         "name": "CurrentState",
-        "owner": "foc-current",
+        "owner": "alg-current",
         "consumers": [],
         "description": "电流环的状态结构，仅供本模块内部使用。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-current-state-integral_dq",
+            "id": "alg-current-state-integral_dq",
             "name": "integral_dq",
             "type": "f32",
             "count": 2,
@@ -2522,7 +2522,7 @@
             "meaning": "电流 PI 的两轴积分状态"
           },
           {
-            "id": "foc-current-state-latched_faults",
+            "id": "alg-current-state-latched_faults",
             "name": "latched_faults",
             "type": "u32",
             "count": 1,
@@ -2532,15 +2532,15 @@
         ]
       },
       {
-        "id": "foc-feedback-input",
+        "id": "alg-feedback-input",
         "name": "FeedbackInput",
-        "owner": "foc-feedback",
+        "owner": "alg-feedback",
         "consumers": [],
         "description": "电角度源的输入结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-feedback-input-motor_angle",
+            "id": "alg-feedback-input-motor_angle",
             "name": "motor_angle",
             "type": "f32",
             "count": 1,
@@ -2548,7 +2548,7 @@
             "meaning": "电机侧单圈机械角"
           },
           {
-            "id": "foc-feedback-input-output_angle",
+            "id": "alg-feedback-input-output_angle",
             "name": "output_angle",
             "type": "f32",
             "count": 1,
@@ -2556,7 +2556,7 @@
             "meaning": "输出轴侧机械角"
           },
           {
-            "id": "foc-feedback-input-sample_time_us",
+            "id": "alg-feedback-input-sample_time_us",
             "name": "sample_time_us",
             "type": "u32",
             "count": 1,
@@ -2564,7 +2564,7 @@
             "meaning": "角度采样时刻"
           },
           {
-            "id": "foc-feedback-input-motor_valid",
+            "id": "alg-feedback-input-motor_valid",
             "name": "motor_valid",
             "type": "bool",
             "count": 1,
@@ -2572,7 +2572,7 @@
             "meaning": "电机侧角度有效"
           },
           {
-            "id": "foc-feedback-input-output_valid",
+            "id": "alg-feedback-input-output_valid",
             "name": "output_valid",
             "type": "bool",
             "count": 1,
@@ -2580,7 +2580,7 @@
             "meaning": "输出轴角度有效"
           },
           {
-            "id": "foc-feedback-input-electrical_offset",
+            "id": "alg-feedback-input-electrical_offset",
             "name": "electrical_offset",
             "type": "f32",
             "count": 1,
@@ -2590,15 +2590,15 @@
         ]
       },
       {
-        "id": "foc-feedback-output",
+        "id": "alg-feedback-output",
         "name": "FeedbackOutput",
-        "owner": "foc-feedback",
+        "owner": "alg-feedback",
         "consumers": [],
         "description": "电角度源的输出结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-feedback-output-electrical_angle",
+            "id": "alg-feedback-output-electrical_angle",
             "name": "electrical_angle",
             "type": "f32",
             "count": 1,
@@ -2606,7 +2606,7 @@
             "meaning": "归一化电角度"
           },
           {
-            "id": "foc-feedback-output-motor_velocity",
+            "id": "alg-feedback-output-motor_velocity",
             "name": "motor_velocity",
             "type": "f32",
             "count": 1,
@@ -2614,7 +2614,7 @@
             "meaning": "电机机械角速度"
           },
           {
-            "id": "foc-feedback-output-joint_position",
+            "id": "alg-feedback-output-joint_position",
             "name": "joint_position",
             "type": "f32",
             "count": 1,
@@ -2622,7 +2622,7 @@
             "meaning": "连续输出位置"
           },
           {
-            "id": "foc-feedback-output-valid",
+            "id": "alg-feedback-output-valid",
             "name": "valid",
             "type": "bool",
             "count": 1,
@@ -2632,15 +2632,15 @@
         ]
       },
       {
-        "id": "foc-feedback-state",
+        "id": "alg-feedback-state",
         "name": "FeedbackState",
-        "owner": "foc-feedback",
+        "owner": "alg-feedback",
         "consumers": [],
         "description": "电角度源的状态结构，仅供本模块内部使用。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-feedback-state-last_angle",
+            "id": "alg-feedback-state-last_angle",
             "name": "last_angle",
             "type": "f32",
             "count": 1,
@@ -2648,7 +2648,7 @@
             "meaning": "上一次电机机械角"
           },
           {
-            "id": "foc-feedback-state-unwrapped_angle",
+            "id": "alg-feedback-state-unwrapped_angle",
             "name": "unwrapped_angle",
             "type": "f32",
             "count": 1,
@@ -2656,7 +2656,7 @@
             "meaning": "电机展开角"
           },
           {
-            "id": "foc-feedback-state-last_time_us",
+            "id": "alg-feedback-state-last_time_us",
             "name": "last_time_us",
             "type": "u32",
             "count": 1,
@@ -2664,7 +2664,7 @@
             "meaning": "上次有效采样时刻"
           },
           {
-            "id": "foc-feedback-state-initialized",
+            "id": "alg-feedback-state-initialized",
             "name": "initialized",
             "type": "bool",
             "count": 1,
@@ -2674,15 +2674,15 @@
         ]
       },
       {
-        "id": "foc-modulation-input",
+        "id": "alg-modulation-input",
         "name": "ModulationInput",
-        "owner": "foc-modulation",
+        "owner": "alg-modulation",
         "consumers": [],
         "description": "调制器的输入结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-modulation-input-phase_current",
+            "id": "alg-modulation-input-phase_current",
             "name": "phase_current",
             "type": "f32",
             "count": 3,
@@ -2690,7 +2690,7 @@
             "meaning": "三相电流快照"
           },
           {
-            "id": "foc-modulation-input-electrical_angle",
+            "id": "alg-modulation-input-electrical_angle",
             "name": "electrical_angle",
             "type": "f32",
             "count": 1,
@@ -2698,7 +2698,7 @@
             "meaning": "同步坐标变换使用的电角度"
           },
           {
-            "id": "foc-modulation-input-voltage_dq",
+            "id": "alg-modulation-input-voltage_dq",
             "name": "voltage_dq",
             "type": "f32",
             "count": 2,
@@ -2706,7 +2706,7 @@
             "meaning": "电流环电压指令"
           },
           {
-            "id": "foc-modulation-input-bus_voltage",
+            "id": "alg-modulation-input-bus_voltage",
             "name": "bus_voltage",
             "type": "f32",
             "count": 1,
@@ -2714,7 +2714,7 @@
             "meaning": "采样对应的母线电压"
           },
           {
-            "id": "foc-modulation-input-enable",
+            "id": "alg-modulation-input-enable",
             "name": "enable",
             "type": "bool",
             "count": 1,
@@ -2724,15 +2724,15 @@
         ]
       },
       {
-        "id": "foc-modulation-output",
+        "id": "alg-modulation-output",
         "name": "ModulationOutput",
-        "owner": "foc-modulation",
+        "owner": "alg-modulation",
         "consumers": [],
         "description": "调制器的输出结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-modulation-output-current_dq",
+            "id": "alg-modulation-output-current_dq",
             "name": "current_dq",
             "type": "f32",
             "count": 2,
@@ -2740,7 +2740,7 @@
             "meaning": "Clarke/Park 变换的电流反馈"
           },
           {
-            "id": "foc-modulation-output-duty",
+            "id": "alg-modulation-output-duty",
             "name": "duty",
             "type": "f32",
             "count": 3,
@@ -2748,7 +2748,7 @@
             "meaning": "三相占空比"
           },
           {
-            "id": "foc-modulation-output-valid",
+            "id": "alg-modulation-output-valid",
             "name": "valid",
             "type": "bool",
             "count": 1,
@@ -2758,15 +2758,15 @@
         ]
       },
       {
-        "id": "foc-modulation-state",
+        "id": "alg-modulation-state",
         "name": "ModulationState",
-        "owner": "foc-modulation",
+        "owner": "alg-modulation",
         "consumers": [],
         "description": "调制器的状态结构，仅供本模块内部使用。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-modulation-state-saturation_count",
+            "id": "alg-modulation-state-saturation_count",
             "name": "saturation_count",
             "type": "u32",
             "count": 1,
@@ -2776,15 +2776,15 @@
         ]
       },
       {
-        "id": "foc-observer-input",
+        "id": "alg-observer-input",
         "name": "ObserverInput",
-        "owner": "foc-observer",
+        "owner": "alg-observer",
         "consumers": [],
         "description": "观测器的输入结构。",
         "rate": "fast",
         "fields": [
           {
-            "id": "foc-observer-input-encoder_motor_angle",
+            "id": "alg-observer-input-encoder_motor_angle",
             "name": "encoder_motor_angle",
             "type": "f32",
             "unit": "rad",
@@ -2792,7 +2792,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-encoder_output_angle",
+            "id": "alg-observer-input-encoder_output_angle",
             "name": "encoder_output_angle",
             "type": "f32",
             "unit": "rad",
@@ -2800,7 +2800,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-measured_angle",
+            "id": "alg-observer-input-measured_angle",
             "name": "measured_angle",
             "type": "f32",
             "unit": "rad",
@@ -2808,7 +2808,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-encoder_motor_time_us",
+            "id": "alg-observer-input-encoder_motor_time_us",
             "name": "encoder_motor_time_us",
             "type": "u32",
             "unit": "μs",
@@ -2816,7 +2816,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-encoder_output_time_us",
+            "id": "alg-observer-input-encoder_output_time_us",
             "name": "encoder_output_time_us",
             "type": "u32",
             "unit": "μs",
@@ -2824,7 +2824,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-encoder_motor_valid",
+            "id": "alg-observer-input-encoder_motor_valid",
             "name": "encoder_motor_valid",
             "type": "bool",
             "unit": "",
@@ -2832,7 +2832,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-encoder_output_valid",
+            "id": "alg-observer-input-encoder_output_valid",
             "name": "encoder_output_valid",
             "type": "bool",
             "unit": "",
@@ -2840,7 +2840,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-valid",
+            "id": "alg-observer-input-valid",
             "name": "valid",
             "type": "bool",
             "unit": "",
@@ -2848,7 +2848,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-current_alpha_beta",
+            "id": "alg-observer-input-current_alpha_beta",
             "name": "current_alpha_beta",
             "type": "f32",
             "unit": "A",
@@ -2856,7 +2856,7 @@
             "count": 2
           },
           {
-            "id": "foc-observer-input-applied_voltage_alpha_beta",
+            "id": "alg-observer-input-applied_voltage_alpha_beta",
             "name": "applied_voltage_alpha_beta",
             "type": "f32",
             "unit": "V",
@@ -2864,7 +2864,7 @@
             "count": 2
           },
           {
-            "id": "foc-observer-input-electrical_input_valid",
+            "id": "alg-observer-input-electrical_input_valid",
             "name": "electrical_input_valid",
             "type": "bool",
             "unit": "",
@@ -2872,7 +2872,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-voltage_interval_us",
+            "id": "alg-observer-input-voltage_interval_us",
             "name": "voltage_interval_us",
             "type": "u32",
             "unit": "μs",
@@ -2880,7 +2880,7 @@
             "count": 2
           },
           {
-            "id": "foc-observer-input-motor_velocity",
+            "id": "alg-observer-input-motor_velocity",
             "name": "motor_velocity",
             "type": "f32",
             "unit": "rad/s",
@@ -2888,7 +2888,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-electromagnetic_torque",
+            "id": "alg-observer-input-electromagnetic_torque",
             "name": "electromagnetic_torque",
             "type": "f32",
             "unit": "N·m",
@@ -2896,7 +2896,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-mechanical_input_valid",
+            "id": "alg-observer-input-mechanical_input_valid",
             "name": "mechanical_input_valid",
             "type": "bool",
             "unit": "",
@@ -2904,7 +2904,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-sample_time_us",
+            "id": "alg-observer-input-sample_time_us",
             "name": "sample_time_us",
             "type": "u32",
             "unit": "μs",
@@ -2912,7 +2912,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-dt",
+            "id": "alg-observer-input-dt",
             "name": "dt",
             "type": "f32",
             "unit": "s",
@@ -2920,7 +2920,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-input-enable",
+            "id": "alg-observer-input-enable",
             "name": "enable",
             "type": "bool",
             "unit": "",
@@ -2930,15 +2930,15 @@
         ]
       },
       {
-        "id": "foc-observer-output",
+        "id": "alg-observer-output",
         "name": "ObserverOutput",
-        "owner": "foc-observer",
+        "owner": "alg-observer",
         "consumers": [],
         "description": "观测器的输出结构。",
         "rate": "fast",
         "fields": [
           {
-            "id": "foc-observer-output-angle",
+            "id": "alg-observer-output-angle",
             "name": "angle",
             "type": "f32",
             "unit": "rad",
@@ -2946,7 +2946,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-motor_velocity",
+            "id": "alg-observer-output-motor_velocity",
             "name": "motor_velocity",
             "type": "f32",
             "unit": "rad/s",
@@ -2954,7 +2954,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-motor_angle",
+            "id": "alg-observer-output-motor_angle",
             "name": "motor_angle",
             "type": "f32",
             "unit": "rad",
@@ -2962,7 +2962,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-output_angle",
+            "id": "alg-observer-output-output_angle",
             "name": "output_angle",
             "type": "f32",
             "unit": "rad",
@@ -2970,7 +2970,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-output_velocity",
+            "id": "alg-observer-output-output_velocity",
             "name": "output_velocity",
             "type": "f32",
             "unit": "rad/s",
@@ -2978,7 +2978,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-motor_angle_valid",
+            "id": "alg-observer-output-motor_angle_valid",
             "name": "motor_angle_valid",
             "type": "bool",
             "unit": "",
@@ -2986,7 +2986,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-output_angle_valid",
+            "id": "alg-observer-output-output_angle_valid",
             "name": "output_angle_valid",
             "type": "bool",
             "unit": "",
@@ -2994,7 +2994,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-output_speed_valid",
+            "id": "alg-observer-output-output_speed_valid",
             "name": "output_speed_valid",
             "type": "bool",
             "unit": "",
@@ -3002,7 +3002,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-disturbance_torque",
+            "id": "alg-observer-output-disturbance_torque",
             "name": "disturbance_torque",
             "type": "f32",
             "unit": "N·m",
@@ -3010,7 +3010,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-angle_valid",
+            "id": "alg-observer-output-angle_valid",
             "name": "angle_valid",
             "type": "bool",
             "unit": "",
@@ -3018,7 +3018,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-speed_valid",
+            "id": "alg-observer-output-speed_valid",
             "name": "speed_valid",
             "type": "bool",
             "unit": "",
@@ -3026,7 +3026,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-torque_valid",
+            "id": "alg-observer-output-torque_valid",
             "name": "torque_valid",
             "type": "bool",
             "unit": "",
@@ -3034,7 +3034,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-sample_time_us",
+            "id": "alg-observer-output-sample_time_us",
             "name": "sample_time_us",
             "type": "u32",
             "unit": "μs",
@@ -3042,7 +3042,7 @@
             "count": 6
           },
           {
-            "id": "foc-observer-output-source_id",
+            "id": "alg-observer-output-source_id",
             "name": "source_id",
             "type": "u8",
             "unit": "",
@@ -3050,7 +3050,7 @@
             "count": 6
           },
           {
-            "id": "foc-observer-output-electrical_velocity",
+            "id": "alg-observer-output-electrical_velocity",
             "name": "electrical_velocity",
             "type": "f32",
             "unit": "rad/s",
@@ -3058,7 +3058,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-electrical_speed_valid",
+            "id": "alg-observer-output-electrical_speed_valid",
             "name": "electrical_speed_valid",
             "type": "bool",
             "unit": "",
@@ -3066,7 +3066,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-electrical_speed_time_us",
+            "id": "alg-observer-output-electrical_speed_time_us",
             "name": "electrical_speed_time_us",
             "type": "u32",
             "unit": "μs",
@@ -3074,7 +3074,7 @@
             "count": 1
           },
           {
-            "id": "foc-observer-output-electrical_speed_source_id",
+            "id": "alg-observer-output-electrical_speed_source_id",
             "name": "electrical_speed_source_id",
             "type": "u8",
             "unit": "",
@@ -3084,15 +3084,15 @@
         ]
       },
       {
-        "id": "foc-observer-state",
+        "id": "alg-observer-state",
         "name": "ObserverState",
-        "owner": "foc-observer",
+        "owner": "alg-observer",
         "consumers": [],
         "description": "观测器的状态结构，仅供本模块内部使用。",
         "rate": "fast",
         "fields": [
           {
-            "id": "foc-observer-state-chain_initialized",
+            "id": "alg-observer-state-chain_initialized",
             "name": "chain_initialized",
             "type": "bool",
             "unit": "",
@@ -3100,7 +3100,7 @@
             "count": 6
           },
           {
-            "id": "foc-observer-state-valid_since_us",
+            "id": "alg-observer-state-valid_since_us",
             "name": "valid_since_us",
             "type": "u32",
             "unit": "μs",
@@ -3108,7 +3108,7 @@
             "count": 6
           },
           {
-            "id": "foc-observer-state-published_source",
+            "id": "alg-observer-state-published_source",
             "name": "published_source",
             "type": "u8",
             "unit": "",
@@ -3118,15 +3118,15 @@
         ]
       },
       {
-        "id": "foc-filter-input",
+        "id": "alg-filter-input",
         "name": "FilterInput",
-        "owner": "foc-filter",
+        "owner": "alg-filter",
         "consumers": [],
         "description": "滤波器的输入结构。",
         "rate": "fast",
         "fields": [
           {
-            "id": "foc-filter-input-dt",
+            "id": "alg-filter-input-dt",
             "name": "dt",
             "type": "f32",
             "count": 1,
@@ -3134,7 +3134,7 @@
             "meaning": "滤波计算周期"
           },
           {
-            "id": "foc-filter-input-enable",
+            "id": "alg-filter-input-enable",
             "name": "enable",
             "type": "bool",
             "count": 1,
@@ -3142,7 +3142,7 @@
             "meaning": "滤波模块运行开关"
           },
           {
-            "id": "foc-filter-input-sample_time_us",
+            "id": "alg-filter-input-sample_time_us",
             "name": "sample_time_us",
             "type": "u32",
             "count": 1,
@@ -3150,7 +3150,7 @@
             "meaning": "输入信号采样时间戳"
           },
           {
-            "id": "foc-filter-input-valid",
+            "id": "alg-filter-input-valid",
             "name": "valid",
             "type": "bool",
             "count": 1,
@@ -3160,15 +3160,15 @@
         ]
       },
       {
-        "id": "foc-filter-output",
+        "id": "alg-filter-output",
         "name": "FilterOutput",
-        "owner": "foc-filter",
+        "owner": "alg-filter",
         "consumers": [],
         "description": "滤波器的输出结构。",
         "rate": "fast",
         "fields": [
           {
-            "id": "foc-filter-output-motor_velocity",
+            "id": "alg-filter-output-motor_velocity",
             "name": "motor_velocity",
             "type": "f32",
             "count": 1,
@@ -3176,7 +3176,7 @@
             "meaning": "滤波后的电机侧机械角速度"
           },
           {
-            "id": "foc-filter-output-output_velocity",
+            "id": "alg-filter-output-output_velocity",
             "name": "output_velocity",
             "type": "f32",
             "count": 1,
@@ -3184,7 +3184,7 @@
             "meaning": "滤波后的出轴侧机械角速度"
           },
           {
-            "id": "foc-filter-output-bus_voltage",
+            "id": "alg-filter-output-bus_voltage",
             "name": "bus_voltage",
             "type": "f32",
             "count": 1,
@@ -3192,7 +3192,7 @@
             "meaning": "滤波后的母线电压"
           },
           {
-            "id": "foc-filter-output-torque",
+            "id": "alg-filter-output-torque",
             "name": "torque",
             "type": "f32",
             "count": 1,
@@ -3200,7 +3200,7 @@
             "meaning": "滤波后的力矩传感器力矩"
           },
           {
-            "id": "foc-filter-output-phase_current_u",
+            "id": "alg-filter-output-phase_current_u",
             "name": "phase_current_u",
             "type": "f32",
             "count": 1,
@@ -3208,7 +3208,7 @@
             "meaning": "滤波后的 U 相电流"
           },
           {
-            "id": "foc-filter-output-phase_current_v",
+            "id": "alg-filter-output-phase_current_v",
             "name": "phase_current_v",
             "type": "f32",
             "count": 1,
@@ -3216,7 +3216,7 @@
             "meaning": "滤波后的 V 相电流"
           },
           {
-            "id": "foc-filter-output-phase_current_w",
+            "id": "alg-filter-output-phase_current_w",
             "name": "phase_current_w",
             "type": "f32",
             "count": 1,
@@ -3226,24 +3226,24 @@
         ]
       },
       {
-        "id": "foc-filter-state",
+        "id": "alg-filter-state",
         "name": "FilterState",
-        "owner": "foc-filter",
+        "owner": "alg-filter",
         "consumers": [],
         "description": "滤波器的状态结构，仅供本模块内部使用。",
         "rate": "fast",
         "fields": []
       },
       {
-        "id": "foc-compensation-input",
+        "id": "alg-compensator-input",
         "name": "FrictionInput",
-        "owner": "foc-compensation",
+        "owner": "alg-compensator",
         "consumers": [],
         "description": "补偿器的输入结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-compensation-input-joint_velocity",
+            "id": "alg-compensator-input-joint_velocity",
             "name": "joint_velocity",
             "type": "f32",
             "count": 1,
@@ -3251,7 +3251,7 @@
             "meaning": "输出轴机械角速度"
           },
           {
-            "id": "foc-compensation-input-valid",
+            "id": "alg-compensator-input-valid",
             "name": "valid",
             "type": "bool",
             "count": 1,
@@ -3259,7 +3259,7 @@
             "meaning": "速度反馈有效"
           },
           {
-            "id": "foc-compensation-input-enable",
+            "id": "alg-compensator-input-enable",
             "name": "enable",
             "type": "bool",
             "count": 1,
@@ -3269,15 +3269,15 @@
         ]
       },
       {
-        "id": "foc-compensation-output",
+        "id": "alg-compensator-output",
         "name": "FrictionOutput",
-        "owner": "foc-compensation",
+        "owner": "alg-compensator",
         "consumers": [],
         "description": "补偿器的输出结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-compensation-output-torque",
+            "id": "alg-compensator-output-torque",
             "name": "torque",
             "type": "f32",
             "count": 1,
@@ -3285,7 +3285,7 @@
             "meaning": "限幅后的摩擦补偿力矩"
           },
           {
-            "id": "foc-compensation-output-valid",
+            "id": "alg-compensator-output-valid",
             "name": "valid",
             "type": "bool",
             "count": 1,
@@ -3295,15 +3295,15 @@
         ]
       },
       {
-        "id": "foc-compensation-state",
+        "id": "alg-compensator-state",
         "name": "FrictionState",
-        "owner": "foc-compensation",
+        "owner": "alg-compensator",
         "consumers": [],
         "description": "补偿器的状态结构，仅供本模块内部使用。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-compensation-state-last_torque",
+            "id": "alg-compensator-state-last_torque",
             "name": "last_torque",
             "type": "f32",
             "count": 1,
@@ -3313,15 +3313,15 @@
         ]
       },
       {
-        "id": "foc-lifecycle-input",
+        "id": "alg-lifecycle-input",
         "name": "ControlInput",
-        "owner": "foc-lifecycle",
+        "owner": "alg-lifecycle",
         "consumers": [],
         "description": "故障的输入结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-lifecycle-input-enable_request",
+            "id": "alg-lifecycle-input-enable_request",
             "name": "enable_request",
             "type": "bool",
             "count": 1,
@@ -3329,7 +3329,7 @@
             "meaning": "应用请求使能"
           },
           {
-            "id": "foc-lifecycle-input-reset_request",
+            "id": "alg-lifecycle-input-reset_request",
             "name": "reset_request",
             "type": "bool",
             "count": 1,
@@ -3337,7 +3337,7 @@
             "meaning": "显式清除故障请求"
           },
           {
-            "id": "foc-lifecycle-input-hardware_ready",
+            "id": "alg-lifecycle-input-hardware_ready",
             "name": "hardware_ready",
             "type": "bool",
             "count": 1,
@@ -3345,7 +3345,7 @@
             "meaning": "平台和外设已就绪"
           },
           {
-            "id": "foc-lifecycle-input-calibration_valid",
+            "id": "alg-lifecycle-input-calibration_valid",
             "name": "calibration_valid",
             "type": "bool",
             "count": 1,
@@ -3353,7 +3353,7 @@
             "meaning": "所需校准记录完整"
           },
           {
-            "id": "foc-lifecycle-input-feedback_valid",
+            "id": "alg-lifecycle-input-feedback_valid",
             "name": "feedback_valid",
             "type": "bool",
             "count": 1,
@@ -3361,7 +3361,7 @@
             "meaning": "本周期反馈有效"
           },
           {
-            "id": "foc-lifecycle-input-fault_flags",
+            "id": "alg-lifecycle-input-fault_flags",
             "name": "fault_flags",
             "type": "u32",
             "count": 1,
@@ -3371,15 +3371,15 @@
         ]
       },
       {
-        "id": "foc-lifecycle-output",
+        "id": "alg-lifecycle-output",
         "name": "ControlOutput",
-        "owner": "foc-lifecycle",
+        "owner": "alg-lifecycle",
         "consumers": [],
         "description": "故障的输出结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-lifecycle-output-enabled",
+            "id": "alg-lifecycle-output-enabled",
             "name": "enabled",
             "type": "bool",
             "count": 1,
@@ -3387,7 +3387,7 @@
             "meaning": "本周期允许控制输出"
           },
           {
-            "id": "foc-lifecycle-output-state",
+            "id": "alg-lifecycle-output-state",
             "name": "state",
             "type": "u8",
             "count": 1,
@@ -3395,7 +3395,7 @@
             "meaning": "0 待机，1 运行，2 故障"
           },
           {
-            "id": "foc-lifecycle-output-fault_flags",
+            "id": "alg-lifecycle-output-fault_flags",
             "name": "fault_flags",
             "type": "u32",
             "count": 1,
@@ -3405,15 +3405,15 @@
         ]
       },
       {
-        "id": "foc-lifecycle-state",
+        "id": "alg-lifecycle-state",
         "name": "ControlState",
-        "owner": "foc-lifecycle",
+        "owner": "alg-lifecycle",
         "consumers": [],
         "description": "故障的状态结构，仅供本模块内部使用。",
         "rate": "event",
         "fields": [
           {
-            "id": "foc-lifecycle-state-latched_faults",
+            "id": "alg-lifecycle-state-latched_faults",
             "name": "latched_faults",
             "type": "u32",
             "count": 1,
@@ -3421,7 +3421,7 @@
             "meaning": "停机前故障记录"
           },
           {
-            "id": "foc-lifecycle-state-previous_enable",
+            "id": "alg-lifecycle-state-previous_enable",
             "name": "previous_enable",
             "type": "bool",
             "count": 1,
@@ -3431,15 +3431,15 @@
         ]
       },
       {
-        "id": "hw-platform-input",
+        "id": "bsp-platform-input",
         "name": "CoreInput",
-        "owner": "hw-platform",
+        "owner": "bsp-platform",
         "consumers": [],
         "description": "内核的输入结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "hw-platform-input-now_us",
+            "id": "bsp-platform-input-now_us",
             "name": "now_us",
             "type": "u32",
             "count": 1,
@@ -3447,7 +3447,7 @@
             "meaning": "平台单调时钟，按无符号差处理回绕"
           },
           {
-            "id": "hw-platform-input-boot_ready",
+            "id": "bsp-platform-input-boot_ready",
             "name": "boot_ready",
             "type": "bool",
             "count": 1,
@@ -3455,7 +3455,7 @@
             "meaning": "平台初始化结果"
           },
           {
-            "id": "hw-platform-input-reset_reason",
+            "id": "bsp-platform-input-reset_reason",
             "name": "reset_reason",
             "type": "u32",
             "count": 1,
@@ -3463,7 +3463,7 @@
             "meaning": "硬件复位原因位"
           },
           {
-            "id": "hw-platform-input-clock_fault",
+            "id": "bsp-platform-input-clock_fault",
             "name": "clock_fault",
             "type": "bool",
             "count": 1,
@@ -3473,15 +3473,15 @@
         ]
       },
       {
-        "id": "hw-platform-output",
+        "id": "bsp-platform-output",
         "name": "CoreOutput",
-        "owner": "hw-platform",
+        "owner": "bsp-platform",
         "consumers": [],
         "description": "内核的输出结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "hw-platform-output-ready",
+            "id": "bsp-platform-output-ready",
             "name": "ready",
             "type": "bool",
             "count": 1,
@@ -3489,7 +3489,7 @@
             "meaning": "平台是否可用于控制"
           },
           {
-            "id": "hw-platform-output-elapsed_us",
+            "id": "bsp-platform-output-elapsed_us",
             "name": "elapsed_us",
             "type": "u32",
             "count": 1,
@@ -3497,7 +3497,7 @@
             "meaning": "本次与上次调用的间隔"
           },
           {
-            "id": "hw-platform-output-reset_reason",
+            "id": "bsp-platform-output-reset_reason",
             "name": "reset_reason",
             "type": "u32",
             "count": 1,
@@ -3505,7 +3505,7 @@
             "meaning": "启动复位原因"
           },
           {
-            "id": "hw-platform-output-fault",
+            "id": "bsp-platform-output-fault",
             "name": "fault",
             "type": "u32",
             "count": 1,
@@ -3515,15 +3515,15 @@
         ]
       },
       {
-        "id": "hw-platform-state",
+        "id": "bsp-platform-state",
         "name": "CoreState",
-        "owner": "hw-platform",
+        "owner": "bsp-platform",
         "consumers": [],
         "description": "内核的状态结构，仅供本模块内部使用。",
         "rate": "event",
         "fields": [
           {
-            "id": "hw-platform-state-last_us",
+            "id": "bsp-platform-state-last_us",
             "name": "last_us",
             "type": "u32",
             "count": 1,
@@ -3531,7 +3531,7 @@
             "meaning": "上次调用时刻"
           },
           {
-            "id": "hw-platform-state-initialized",
+            "id": "bsp-platform-state-initialized",
             "name": "initialized",
             "type": "bool",
             "count": 1,
@@ -3541,15 +3541,15 @@
         ]
       },
       {
-        "id": "hw-board-input",
+        "id": "bsp-peripherals-input",
         "name": "PeripheralsInput",
-        "owner": "hw-board",
+        "owner": "bsp-peripherals",
         "consumers": [],
         "description": "外设的输入结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "hw-board-input-phase_current",
+            "id": "bsp-peripherals-input-phase_current",
             "name": "phase_current",
             "type": "f32",
             "count": 3,
@@ -3557,7 +3557,7 @@
             "meaning": "ADC 外设适配完成零偏和增益换算的三相电流"
           },
           {
-            "id": "hw-board-input-bus_voltage",
+            "id": "bsp-peripherals-input-bus_voltage",
             "name": "bus_voltage",
             "type": "f32",
             "count": 1,
@@ -3565,7 +3565,7 @@
             "meaning": "ADC 外设适配后的母线电压"
           },
           {
-            "id": "hw-board-input-sample_time_us",
+            "id": "bsp-peripherals-input-sample_time_us",
             "name": "sample_time_us",
             "type": "u32",
             "count": 1,
@@ -3573,7 +3573,7 @@
             "meaning": "硬件触发采样时间"
           },
           {
-            "id": "hw-board-input-sample_valid",
+            "id": "bsp-peripherals-input-sample_valid",
             "name": "sample_valid",
             "type": "bool",
             "count": 1,
@@ -3581,7 +3581,7 @@
             "meaning": "ADC/DMA 已提交完整采样"
           },
           {
-            "id": "hw-board-input-duty_request",
+            "id": "bsp-peripherals-input-duty_request",
             "name": "duty_request",
             "type": "f32",
             "count": 3,
@@ -3589,7 +3589,7 @@
             "meaning": "本周期请求的三相占空比"
           },
           {
-            "id": "hw-board-input-gate_request",
+            "id": "bsp-peripherals-input-gate_request",
             "name": "gate_request",
             "type": "bool",
             "count": 1,
@@ -3597,7 +3597,7 @@
             "meaning": "上层允许输出"
           },
           {
-            "id": "hw-board-input-trip",
+            "id": "bsp-peripherals-input-trip",
             "name": "trip",
             "type": "bool",
             "count": 1,
@@ -3607,15 +3607,15 @@
         ]
       },
       {
-        "id": "hw-board-output",
+        "id": "bsp-peripherals-output",
         "name": "PeripheralsOutput",
-        "owner": "hw-board",
+        "owner": "bsp-peripherals",
         "consumers": [],
         "description": "外设的输出结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "hw-board-output-phase_current",
+            "id": "bsp-peripherals-output-phase_current",
             "name": "phase_current",
             "type": "f32",
             "count": 3,
@@ -3623,7 +3623,7 @@
             "meaning": "有效采样快照"
           },
           {
-            "id": "hw-board-output-bus_voltage",
+            "id": "bsp-peripherals-output-bus_voltage",
             "name": "bus_voltage",
             "type": "f32",
             "count": 1,
@@ -3631,7 +3631,7 @@
             "meaning": "采样快照的母线电压"
           },
           {
-            "id": "hw-board-output-sample_time_us",
+            "id": "bsp-peripherals-output-sample_time_us",
             "name": "sample_time_us",
             "type": "u32",
             "count": 1,
@@ -3639,7 +3639,7 @@
             "meaning": "采样时刻"
           },
           {
-            "id": "hw-board-output-sequence",
+            "id": "bsp-peripherals-output-sequence",
             "name": "sequence",
             "type": "u32",
             "count": 1,
@@ -3647,7 +3647,7 @@
             "meaning": "有效采样序号"
           },
           {
-            "id": "hw-board-output-valid",
+            "id": "bsp-peripherals-output-valid",
             "name": "valid",
             "type": "bool",
             "count": 1,
@@ -3655,7 +3655,7 @@
             "meaning": "快照有效"
           },
           {
-            "id": "hw-board-output-duty",
+            "id": "bsp-peripherals-output-duty",
             "name": "duty",
             "type": "f32",
             "count": 3,
@@ -3663,7 +3663,7 @@
             "meaning": "经边界检查后交给定时器的占空比"
           },
           {
-            "id": "hw-board-output-gate_enable",
+            "id": "bsp-peripherals-output-gate_enable",
             "name": "gate_enable",
             "type": "bool",
             "count": 1,
@@ -3673,15 +3673,15 @@
         ]
       },
       {
-        "id": "hw-board-state",
+        "id": "bsp-peripherals-state",
         "name": "PeripheralsState",
-        "owner": "hw-board",
+        "owner": "bsp-peripherals",
         "consumers": [],
         "description": "外设的状态结构，仅供本模块内部使用。",
         "rate": "event",
         "fields": [
           {
-            "id": "hw-board-state-sample_sequence",
+            "id": "bsp-peripherals-state-sample_sequence",
             "name": "sample_sequence",
             "type": "u32",
             "count": 1,
@@ -3689,7 +3689,7 @@
             "meaning": "采样发布计数"
           },
           {
-            "id": "hw-board-state-rejected_samples",
+            "id": "bsp-peripherals-state-rejected_samples",
             "name": "rejected_samples",
             "type": "u32",
             "count": 1,
@@ -3699,15 +3699,15 @@
         ]
       },
       {
-        "id": "hw-drivers-input",
+        "id": "bsp-drivers-input",
         "name": "DriversInput",
-        "owner": "hw-drivers",
+        "owner": "bsp-drivers",
         "consumers": [],
         "description": "驱动的输入结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "hw-drivers-input-channel",
+            "id": "bsp-drivers-input-channel",
             "name": "channel",
             "type": "u8",
             "count": 1,
@@ -3715,7 +3715,7 @@
             "meaning": "通道编号：0 电机侧编码器，1 出轴侧编码器，2 力矩传感器，3 预驱（门极驱动）"
           },
           {
-            "id": "hw-drivers-input-now_us",
+            "id": "bsp-drivers-input-now_us",
             "name": "now_us",
             "type": "u32",
             "count": 1,
@@ -3723,7 +3723,7 @@
             "meaning": "单调时钟，按无符号差值处理回绕"
           },
           {
-            "id": "hw-drivers-input-rx_data",
+            "id": "bsp-drivers-input-rx_data",
             "name": "rx_data",
             "type": "u8",
             "count": 64,
@@ -3731,7 +3731,7 @@
             "meaning": "本次交付的接收字节；支持分段和连续多帧"
           },
           {
-            "id": "hw-drivers-input-rx_length",
+            "id": "bsp-drivers-input-rx_length",
             "name": "rx_length",
             "type": "u16",
             "count": 1,
@@ -3739,7 +3739,7 @@
             "meaning": "本次有效接收字节数，最大 64"
           },
           {
-            "id": "hw-drivers-input-request",
+            "id": "bsp-drivers-input-request",
             "name": "request",
             "type": "bool",
             "count": 1,
@@ -3747,7 +3747,7 @@
             "meaning": "调度器请求一次采样或启动上传"
           },
           {
-            "id": "hw-drivers-input-tx_complete",
+            "id": "bsp-drivers-input-tx_complete",
             "name": "tx_complete",
             "type": "bool",
             "count": 1,
@@ -3755,7 +3755,7 @@
             "meaning": "本次携带发送提交结果"
           },
           {
-            "id": "hw-drivers-input-transport_status",
+            "id": "bsp-drivers-input-transport_status",
             "name": "transport_status",
             "type": "i32",
             "count": 1,
@@ -3763,7 +3763,7 @@
             "meaning": "发送提交结果，0 成功，非 0 失败；失败后可重试"
           },
           {
-            "id": "hw-drivers-input-reset",
+            "id": "bsp-drivers-input-reset",
             "name": "reset",
             "type": "bool",
             "count": 1,
@@ -3773,15 +3773,15 @@
         ]
       },
       {
-        "id": "hw-drivers-output",
+        "id": "bsp-drivers-output",
         "name": "DriversOutput",
-        "owner": "hw-drivers",
+        "owner": "bsp-drivers",
         "consumers": [],
         "description": "驱动的输出结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "hw-drivers-output-value",
+            "id": "bsp-drivers-output-value",
             "name": "value",
             "type": "f32",
             "count": 4,
@@ -3789,7 +3789,7 @@
             "meaning": "主数据命令的通道换算值；0/1 为 rad，2 为所配置的力矩接口单位；3 预留给预驱通道，无测量值"
           },
           {
-            "id": "hw-drivers-output-raw",
+            "id": "bsp-drivers-output-raw",
             "name": "raw",
             "type": "u32",
             "count": 4,
@@ -3797,7 +3797,7 @@
             "meaning": "本次有效数值的原始位模式"
           },
           {
-            "id": "hw-drivers-output-sample_time_us",
+            "id": "bsp-drivers-output-sample_time_us",
             "name": "sample_time_us",
             "type": "u32",
             "count": 4,
@@ -3805,7 +3805,7 @@
             "meaning": "最近一次通过校验的主数据接收时刻"
           },
           {
-            "id": "hw-drivers-output-sequence",
+            "id": "bsp-drivers-output-sequence",
             "name": "sequence",
             "type": "u32",
             "count": 4,
@@ -3813,7 +3813,7 @@
             "meaning": "每收到一帧有效主数据递增"
           },
           {
-            "id": "hw-drivers-output-valid",
+            "id": "bsp-drivers-output-valid",
             "name": "valid",
             "type": "bool",
             "count": 4,
@@ -3821,7 +3821,7 @@
             "meaning": "已收到有效主数据帧且未超时；失效后不得继续用于闭环；3 号预驱通道无主数据，valid[3] 由故障状态判定"
           },
           {
-            "id": "hw-drivers-output-error",
+            "id": "bsp-drivers-output-error",
             "name": "error",
             "type": "u32",
             "count": 4,
@@ -3829,7 +3829,7 @@
             "meaning": "位标志：1 配置，2 帧校验，4 数值，8 超时，16 传输，32 器件状态；error[3] 承载预驱故障"
           },
           {
-            "id": "hw-drivers-output-device_status",
+            "id": "bsp-drivers-output-device_status",
             "name": "device_status",
             "type": "u32",
             "count": 4,
@@ -3837,7 +3837,7 @@
             "meaning": "主数据或状态命令帧提取的器件状态字节，不按厂商解释；device_status[3] 承载预驱故障状态"
           },
           {
-            "id": "hw-drivers-output-tx_data",
+            "id": "bsp-drivers-output-tx_data",
             "name": "tx_data",
             "type": "u8",
             "count": 32,
@@ -3845,7 +3845,7 @@
             "meaning": "通用引擎生成的待发送字节，提交给所绑定的外设"
           },
           {
-            "id": "hw-drivers-output-tx_length",
+            "id": "bsp-drivers-output-tx_length",
             "name": "tx_length",
             "type": "u16",
             "count": 1,
@@ -3853,7 +3853,7 @@
             "meaning": "待发送字节数"
           },
           {
-            "id": "hw-drivers-output-tx_channel",
+            "id": "bsp-drivers-output-tx_channel",
             "name": "tx_channel",
             "type": "u8",
             "count": 1,
@@ -3861,7 +3861,7 @@
             "meaning": "发送所属通道"
           },
           {
-            "id": "hw-drivers-output-tx_request",
+            "id": "bsp-drivers-output-tx_request",
             "name": "tx_request",
             "type": "bool",
             "count": 1,
@@ -3871,15 +3871,15 @@
         ]
       },
       {
-        "id": "hw-drivers-state",
+        "id": "bsp-drivers-state",
         "name": "DriversState",
-        "owner": "hw-drivers",
+        "owner": "bsp-drivers",
         "consumers": [],
         "description": "驱动的状态结构，仅供本模块内部使用。",
         "rate": "event",
         "fields": [
           {
-            "id": "hw-drivers-state-rx_buffer",
+            "id": "bsp-drivers-state-rx_buffer",
             "name": "rx_buffer",
             "type": "u8",
             "count": 256,
@@ -3887,7 +3887,7 @@
             "meaning": "四个通道各 64 字节的拼帧缓冲"
           },
           {
-            "id": "hw-drivers-state-rx_size",
+            "id": "bsp-drivers-state-rx_size",
             "name": "rx_size",
             "type": "u16",
             "count": 4,
@@ -3895,7 +3895,7 @@
             "meaning": "各通道已缓存字节数"
           },
           {
-            "id": "hw-drivers-state-last_tx_us",
+            "id": "bsp-drivers-state-last_tx_us",
             "name": "last_tx_us",
             "type": "u32",
             "count": 4,
@@ -3903,7 +3903,7 @@
             "meaning": "最近一次成功提交发送的时刻"
           },
           {
-            "id": "hw-drivers-state-start_us",
+            "id": "bsp-drivers-state-start_us",
             "name": "start_us",
             "type": "u32",
             "count": 4,
@@ -3911,7 +3911,7 @@
             "meaning": "通道复位时刻，用于启动等待"
           },
           {
-            "id": "hw-drivers-state-tx_pending",
+            "id": "bsp-drivers-state-tx_pending",
             "name": "tx_pending",
             "type": "bool",
             "count": 4,
@@ -3919,7 +3919,7 @@
             "meaning": "等待外设反馈发送提交结果"
           },
           {
-            "id": "hw-drivers-state-waiting_response",
+            "id": "bsp-drivers-state-waiting_response",
             "name": "waiting_response",
             "type": "bool",
             "count": 4,
@@ -3927,7 +3927,7 @@
             "meaning": "请求已发送，等待应答或超时"
           },
           {
-            "id": "hw-drivers-state-command_started",
+            "id": "bsp-drivers-state-command_started",
             "name": "command_started",
             "type": "bool",
             "count": 16,
@@ -3935,7 +3935,7 @@
             "meaning": "各命令是否已成功提交；主动上传与其他指令只发一次"
           },
           {
-            "id": "hw-drivers-state-received",
+            "id": "bsp-drivers-state-received",
             "name": "received",
             "type": "bool",
             "count": 4,
@@ -3943,7 +3943,7 @@
             "meaning": "至少收到一帧有效主数据"
           },
           {
-            "id": "hw-drivers-state-rejected_frames",
+            "id": "bsp-drivers-state-rejected_frames",
             "name": "rejected_frames",
             "type": "u32",
             "count": 4,
@@ -3951,7 +3951,7 @@
             "meaning": "校验、数值或器件状态不合格的帧数"
           },
           {
-            "id": "hw-drivers-state-dropped_bytes",
+            "id": "bsp-drivers-state-dropped_bytes",
             "name": "dropped_bytes",
             "type": "u32",
             "count": 4,
@@ -3959,7 +3959,7 @@
             "meaning": "寻找帧头或重同步时丢弃的字节数；空闲无流式命令时全部计入"
           },
           {
-            "id": "hw-drivers-state-active_command",
+            "id": "bsp-drivers-state-active_command",
             "name": "active_command",
             "type": "i8",
             "count": 4,
@@ -3967,7 +3967,7 @@
             "meaning": "各通道在途命令下标；-1 空闲，空闲时按主动上传主数据命令流式解析"
           },
           {
-            "id": "hw-drivers-state-last_status_us",
+            "id": "bsp-drivers-state-last_status_us",
             "name": "last_status_us",
             "type": "u32",
             "count": 4,
@@ -3977,15 +3977,15 @@
         ]
       },
       {
-        "id": "hw-safety-input",
+        "id": "bsp-safety-input",
         "name": "ProtectionInput",
-        "owner": "hw-safety",
+        "owner": "bsp-safety",
         "consumers": [],
         "description": "故障的输入结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "hw-safety-input-trip_flags",
+            "id": "bsp-safety-input-trip_flags",
             "name": "trip_flags",
             "type": "u32",
             "count": 1,
@@ -3993,7 +3993,7 @@
             "meaning": "比较器、制动输入或 nFAULT 触发位"
           },
           {
-            "id": "hw-safety-input-reset_request",
+            "id": "bsp-safety-input-reset_request",
             "name": "reset_request",
             "type": "bool",
             "count": 1,
@@ -4001,7 +4001,7 @@
             "meaning": "显式请求解除锁存"
           },
           {
-            "id": "hw-safety-input-output_disabled",
+            "id": "bsp-safety-input-output_disabled",
             "name": "output_disabled",
             "type": "bool",
             "count": 1,
@@ -4011,15 +4011,15 @@
         ]
       },
       {
-        "id": "hw-safety-output",
+        "id": "bsp-safety-output",
         "name": "ProtectionOutput",
-        "owner": "hw-safety",
+        "owner": "bsp-safety",
         "consumers": [],
         "description": "故障的输出结构。",
         "rate": "event",
         "fields": [
           {
-            "id": "hw-safety-output-trip_latched",
+            "id": "bsp-safety-output-trip_latched",
             "name": "trip_latched",
             "type": "bool",
             "count": 1,
@@ -4027,7 +4027,7 @@
             "meaning": "快速故障锁存"
           },
           {
-            "id": "hw-safety-output-gate_permitted",
+            "id": "bsp-safety-output-gate_permitted",
             "name": "gate_permitted",
             "type": "bool",
             "count": 1,
@@ -4035,7 +4035,7 @@
             "meaning": "快速保护允许输出"
           },
           {
-            "id": "hw-safety-output-fault_flags",
+            "id": "bsp-safety-output-fault_flags",
             "name": "fault_flags",
             "type": "u32",
             "count": 1,
@@ -4045,15 +4045,15 @@
         ]
       },
       {
-        "id": "hw-safety-state",
+        "id": "bsp-safety-state",
         "name": "ProtectionState",
-        "owner": "hw-safety",
+        "owner": "bsp-safety",
         "consumers": [],
         "description": "故障的状态结构，仅供本模块内部使用。",
         "rate": "event",
         "fields": [
           {
-            "id": "hw-safety-state-latched_flags",
+            "id": "bsp-safety-state-latched_flags",
             "name": "latched_flags",
             "type": "u32",
             "count": 1,
@@ -4061,7 +4061,7 @@
             "meaning": "累计锁存位"
           },
           {
-            "id": "hw-safety-state-trip_count",
+            "id": "bsp-safety-state-trip_count",
             "name": "trip_count",
             "type": "u32",
             "count": 1,
@@ -4076,7 +4076,7 @@
         "id": "hardware-overcurrent",
         "code": 4097,
         "name": "HARDWARE_OVERCURRENT",
-        "source": "hw-safety",
+        "source": "bsp-safety",
         "severity": "critical",
         "action": "stop",
         "latched": true,
@@ -4087,7 +4087,7 @@
         "id": "feedback-invalid",
         "code": 8193,
         "name": "FEEDBACK_INVALID",
-        "source": "foc-current",
+        "source": "alg-current",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -4098,7 +4098,7 @@
         "id": "command-timeout",
         "code": 12289,
         "name": "COMMAND_TIMEOUT",
-        "source": "app-safety",
+        "source": "app-fault",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -4117,25 +4117,25 @@
       "messages": []
     },
     "moduleContracts": {
-      "app-runtime": {
-        "input": "app-runtime-input",
-        "output": "app-runtime-output",
-        "state": "app-runtime-state"
+      "app-scheduler": {
+        "input": "app-scheduler-input",
+        "output": "app-scheduler-output",
+        "state": "app-scheduler-state"
       },
       "app-state": {
         "input": "app-state-input",
         "output": "app-state-output",
         "state": "app-state-state"
       },
-      "app-motion": {
-        "input": "app-motion-input",
-        "output": "app-motion-output",
-        "state": "app-motion-state"
+      "app-control": {
+        "input": "app-control-input",
+        "output": "app-control-output",
+        "state": "app-control-state"
       },
-      "app-comms": {
-        "input": "app-comms-input",
-        "output": "app-comms-output",
-        "state": "app-comms-state"
+      "app-communication": {
+        "input": "app-communication-input",
+        "output": "app-communication-output",
+        "state": "app-communication-state"
       },
       "app-calibration": {
         "input": "app-calibration-input",
@@ -4147,75 +4147,75 @@
         "output": "app-params-output",
         "state": "app-params-state"
       },
-      "app-safety": {
-        "input": "app-safety-input",
-        "output": "app-safety-output",
-        "state": "app-safety-state"
+      "app-fault": {
+        "input": "app-fault-input",
+        "output": "app-fault-output",
+        "state": "app-fault-state"
       },
-      "foc-current": {
-        "input": "foc-current-input",
-        "output": "foc-current-output",
-        "state": "foc-current-state"
+      "alg-current": {
+        "input": "alg-current-input",
+        "output": "alg-current-output",
+        "state": "alg-current-state"
       },
-      "foc-feedback": {
-        "input": "foc-feedback-input",
-        "output": "foc-feedback-output",
-        "state": "foc-feedback-state"
+      "alg-feedback": {
+        "input": "alg-feedback-input",
+        "output": "alg-feedback-output",
+        "state": "alg-feedback-state"
       },
-      "foc-modulation": {
-        "input": "foc-modulation-input",
-        "output": "foc-modulation-output",
-        "state": "foc-modulation-state"
+      "alg-modulation": {
+        "input": "alg-modulation-input",
+        "output": "alg-modulation-output",
+        "state": "alg-modulation-state"
       },
-      "foc-observer": {
-        "input": "foc-observer-input",
-        "output": "foc-observer-output",
-        "state": "foc-observer-state"
+      "alg-observer": {
+        "input": "alg-observer-input",
+        "output": "alg-observer-output",
+        "state": "alg-observer-state"
       },
-      "foc-filter": {
-        "input": "foc-filter-input",
-        "output": "foc-filter-output",
-        "state": "foc-filter-state"
+      "alg-filter": {
+        "input": "alg-filter-input",
+        "output": "alg-filter-output",
+        "state": "alg-filter-state"
       },
-      "foc-compensation": {
-        "input": "foc-compensation-input",
-        "output": "foc-compensation-output",
-        "state": "foc-compensation-state"
+      "alg-compensator": {
+        "input": "alg-compensator-input",
+        "output": "alg-compensator-output",
+        "state": "alg-compensator-state"
       },
-      "foc-lifecycle": {
-        "input": "foc-lifecycle-input",
-        "output": "foc-lifecycle-output",
-        "state": "foc-lifecycle-state"
+      "alg-lifecycle": {
+        "input": "alg-lifecycle-input",
+        "output": "alg-lifecycle-output",
+        "state": "alg-lifecycle-state"
       },
-      "hw-platform": {
-        "input": "hw-platform-input",
-        "output": "hw-platform-output",
-        "state": "hw-platform-state"
+      "bsp-platform": {
+        "input": "bsp-platform-input",
+        "output": "bsp-platform-output",
+        "state": "bsp-platform-state"
       },
-      "hw-board": {
-        "input": "hw-board-input",
-        "output": "hw-board-output",
-        "state": "hw-board-state"
+      "bsp-peripherals": {
+        "input": "bsp-peripherals-input",
+        "output": "bsp-peripherals-output",
+        "state": "bsp-peripherals-state"
       },
-      "hw-drivers": {
-        "input": "hw-drivers-input",
-        "output": "hw-drivers-output",
-        "state": "hw-drivers-state"
+      "bsp-drivers": {
+        "input": "bsp-drivers-input",
+        "output": "bsp-drivers-output",
+        "state": "bsp-drivers-state"
       },
-      "hw-safety": {
-        "input": "hw-safety-input",
-        "output": "hw-safety-output",
-        "state": "hw-safety-state"
+      "bsp-safety": {
+        "input": "bsp-safety-input",
+        "output": "bsp-safety-output",
+        "state": "bsp-safety-state"
       }
     },
     "layerInterfaces": [
       {
         "id": "link-samples",
         "name": "采样快照",
-        "fromModule": "hw-board",
-        "toModule": "foc-modulation",
-        "sourceStructure": "hw-board-output",
-        "targetStructure": "foc-modulation-input",
+        "fromModule": "bsp-peripherals",
+        "toModule": "alg-modulation",
+        "sourceStructure": "bsp-peripherals-output",
+        "targetStructure": "alg-modulation-input",
         "handoff": "call",
         "rate": "fast",
         "version": "1",
@@ -4223,23 +4223,23 @@
         "fieldMap": [
           {
             "id": "samples-0",
-            "sourceField": "hw-board-output-phase_current",
-            "targetField": "foc-modulation-input-phase_current"
+            "sourceField": "bsp-peripherals-output-phase_current",
+            "targetField": "alg-modulation-input-phase_current"
           },
           {
             "id": "samples-1",
-            "sourceField": "hw-board-output-bus_voltage",
-            "targetField": "foc-modulation-input-bus_voltage"
+            "sourceField": "bsp-peripherals-output-bus_voltage",
+            "targetField": "alg-modulation-input-bus_voltage"
           }
         ]
       },
       {
         "id": "link-angle",
         "name": "换相角度",
-        "fromModule": "foc-feedback",
-        "toModule": "foc-modulation",
-        "sourceStructure": "foc-feedback-output",
-        "targetStructure": "foc-modulation-input",
+        "fromModule": "alg-feedback",
+        "toModule": "alg-modulation",
+        "sourceStructure": "alg-feedback-output",
+        "targetStructure": "alg-modulation-input",
         "handoff": "call",
         "rate": "fast",
         "version": "1",
@@ -4247,18 +4247,18 @@
         "fieldMap": [
           {
             "id": "angle-0",
-            "sourceField": "foc-feedback-output-electrical_angle",
-            "targetField": "foc-modulation-input-electrical_angle"
+            "sourceField": "alg-feedback-output-electrical_angle",
+            "targetField": "alg-modulation-input-electrical_angle"
           }
         ]
       },
       {
         "id": "link-current-feedback",
         "name": "电流反馈",
-        "fromModule": "foc-modulation",
-        "toModule": "foc-current",
-        "sourceStructure": "foc-modulation-output",
-        "targetStructure": "foc-current-input",
+        "fromModule": "alg-modulation",
+        "toModule": "alg-current",
+        "sourceStructure": "alg-modulation-output",
+        "targetStructure": "alg-current-input",
         "handoff": "call",
         "rate": "fast",
         "version": "1",
@@ -4266,23 +4266,23 @@
         "fieldMap": [
           {
             "id": "current-feedback-0",
-            "sourceField": "foc-modulation-output-current_dq",
-            "targetField": "foc-current-input-current_dq"
+            "sourceField": "alg-modulation-output-current_dq",
+            "targetField": "alg-current-input-current_dq"
           },
           {
             "id": "current-feedback-1",
-            "sourceField": "foc-modulation-output-valid",
-            "targetField": "foc-current-input-feedback_valid"
+            "sourceField": "alg-modulation-output-valid",
+            "targetField": "alg-current-input-feedback_valid"
           }
         ]
       },
       {
         "id": "link-current-permit",
         "name": "电流环许可",
-        "fromModule": "foc-lifecycle",
-        "toModule": "foc-current",
-        "sourceStructure": "foc-lifecycle-output",
-        "targetStructure": "foc-current-input",
+        "fromModule": "alg-lifecycle",
+        "toModule": "alg-current",
+        "sourceStructure": "alg-lifecycle-output",
+        "targetStructure": "alg-current-input",
         "handoff": "call",
         "rate": "fast",
         "version": "1",
@@ -4290,18 +4290,18 @@
         "fieldMap": [
           {
             "id": "current-permit-0",
-            "sourceField": "foc-lifecycle-output-enabled",
-            "targetField": "foc-current-input-enable"
+            "sourceField": "alg-lifecycle-output-enabled",
+            "targetField": "alg-current-input-enable"
           }
         ]
       },
       {
         "id": "link-reference",
         "name": "电流给定",
-        "fromModule": "app-motion",
-        "toModule": "foc-current",
-        "sourceStructure": "app-motion-output",
-        "targetStructure": "foc-current-input",
+        "fromModule": "app-control",
+        "toModule": "alg-current",
+        "sourceStructure": "app-control-output",
+        "targetStructure": "alg-current-input",
         "handoff": "snapshot",
         "rate": "control",
         "version": "1",
@@ -4309,18 +4309,18 @@
         "fieldMap": [
           {
             "id": "reference-0",
-            "sourceField": "app-motion-output-reference_dq",
-            "targetField": "foc-current-input-reference_dq"
+            "sourceField": "app-control-output-reference_dq",
+            "targetField": "alg-current-input-reference_dq"
           }
         ]
       },
       {
         "id": "link-voltage",
         "name": "电压指令",
-        "fromModule": "foc-current",
-        "toModule": "foc-modulation",
-        "sourceStructure": "foc-current-output",
-        "targetStructure": "foc-modulation-input",
+        "fromModule": "alg-current",
+        "toModule": "alg-modulation",
+        "sourceStructure": "alg-current-output",
+        "targetStructure": "alg-modulation-input",
         "handoff": "call",
         "rate": "fast",
         "version": "1",
@@ -4328,18 +4328,18 @@
         "fieldMap": [
           {
             "id": "voltage-0",
-            "sourceField": "foc-current-output-voltage_dq",
-            "targetField": "foc-modulation-input-voltage_dq"
+            "sourceField": "alg-current-output-voltage_dq",
+            "targetField": "alg-modulation-input-voltage_dq"
           }
         ]
       },
       {
         "id": "link-modulation-permit",
         "name": "调制许可",
-        "fromModule": "foc-lifecycle",
-        "toModule": "foc-modulation",
-        "sourceStructure": "foc-lifecycle-output",
-        "targetStructure": "foc-modulation-input",
+        "fromModule": "alg-lifecycle",
+        "toModule": "alg-modulation",
+        "sourceStructure": "alg-lifecycle-output",
+        "targetStructure": "alg-modulation-input",
         "handoff": "call",
         "rate": "fast",
         "version": "1",
@@ -4347,18 +4347,18 @@
         "fieldMap": [
           {
             "id": "modulation-permit-0",
-            "sourceField": "foc-lifecycle-output-enabled",
-            "targetField": "foc-modulation-input-enable"
+            "sourceField": "alg-lifecycle-output-enabled",
+            "targetField": "alg-modulation-input-enable"
           }
         ]
       },
       {
         "id": "link-pwm",
         "name": "PWM 给定",
-        "fromModule": "foc-modulation",
-        "toModule": "hw-board",
-        "sourceStructure": "foc-modulation-output",
-        "targetStructure": "hw-board-input",
+        "fromModule": "alg-modulation",
+        "toModule": "bsp-peripherals",
+        "sourceStructure": "alg-modulation-output",
+        "targetStructure": "bsp-peripherals-input",
         "handoff": "call",
         "rate": "fast",
         "version": "1",
@@ -4366,18 +4366,18 @@
         "fieldMap": [
           {
             "id": "pwm-0",
-            "sourceField": "foc-modulation-output-duty",
-            "targetField": "hw-board-input-duty_request"
+            "sourceField": "alg-modulation-output-duty",
+            "targetField": "bsp-peripherals-input-duty_request"
           }
         ]
       },
       {
         "id": "link-gate",
         "name": "门极许可",
-        "fromModule": "foc-lifecycle",
-        "toModule": "hw-board",
-        "sourceStructure": "foc-lifecycle-output",
-        "targetStructure": "hw-board-input",
+        "fromModule": "alg-lifecycle",
+        "toModule": "bsp-peripherals",
+        "sourceStructure": "alg-lifecycle-output",
+        "targetStructure": "bsp-peripherals-input",
         "handoff": "call",
         "rate": "fast",
         "version": "1",
@@ -4385,18 +4385,18 @@
         "fieldMap": [
           {
             "id": "gate-0",
-            "sourceField": "foc-lifecycle-output-enabled",
-            "targetField": "hw-board-input-gate_request"
+            "sourceField": "alg-lifecycle-output-enabled",
+            "targetField": "bsp-peripherals-input-gate_request"
           }
         ]
       },
       {
         "id": "link-trip",
         "name": "硬件关断锁存",
-        "fromModule": "hw-safety",
-        "toModule": "hw-board",
-        "sourceStructure": "hw-safety-output",
-        "targetStructure": "hw-board-input",
+        "fromModule": "bsp-safety",
+        "toModule": "bsp-peripherals",
+        "sourceStructure": "bsp-safety-output",
+        "targetStructure": "bsp-peripherals-input",
         "handoff": "snapshot",
         "rate": "event",
         "version": "1",
@@ -4404,18 +4404,18 @@
         "fieldMap": [
           {
             "id": "trip-0",
-            "sourceField": "hw-safety-output-trip_latched",
-            "targetField": "hw-board-input-trip"
+            "sourceField": "bsp-safety-output-trip_latched",
+            "targetField": "bsp-peripherals-input-trip"
           }
         ]
       },
       {
         "id": "link-feedback-valid",
         "name": "反馈有效性",
-        "fromModule": "foc-feedback",
-        "toModule": "foc-lifecycle",
-        "sourceStructure": "foc-feedback-output",
-        "targetStructure": "foc-lifecycle-input",
+        "fromModule": "alg-feedback",
+        "toModule": "alg-lifecycle",
+        "sourceStructure": "alg-feedback-output",
+        "targetStructure": "alg-lifecycle-input",
         "handoff": "call",
         "rate": "fast",
         "version": "1",
@@ -4423,8 +4423,8 @@
         "fieldMap": [
           {
             "id": "feedback-valid-0",
-            "sourceField": "foc-feedback-output-valid",
-            "targetField": "foc-lifecycle-input-feedback_valid"
+            "sourceField": "alg-feedback-output-valid",
+            "targetField": "alg-lifecycle-input-feedback_valid"
           }
         ]
       },
@@ -4432,9 +4432,9 @@
         "id": "link-run-permit",
         "name": "应用运行许可",
         "fromModule": "app-state",
-        "toModule": "foc-lifecycle",
+        "toModule": "alg-lifecycle",
         "sourceStructure": "app-state-output",
-        "targetStructure": "foc-lifecycle-input",
+        "targetStructure": "alg-lifecycle-input",
         "handoff": "snapshot",
         "rate": "control",
         "version": "1",
@@ -4443,17 +4443,17 @@
           {
             "id": "run-permit-0",
             "sourceField": "app-state-output-run_permitted",
-            "targetField": "foc-lifecycle-input-enable_request"
+            "targetField": "alg-lifecycle-input-enable_request"
           }
         ]
       },
       {
         "id": "link-algorithm-faults",
         "name": "算法故障",
-        "fromModule": "foc-current",
-        "toModule": "app-safety",
-        "sourceStructure": "foc-current-output",
-        "targetStructure": "app-safety-input",
+        "fromModule": "alg-current",
+        "toModule": "app-fault",
+        "sourceStructure": "alg-current-output",
+        "targetStructure": "app-fault-input",
         "handoff": "snapshot",
         "rate": "fast",
         "version": "1",
@@ -4461,18 +4461,18 @@
         "fieldMap": [
           {
             "id": "algorithm-faults-0",
-            "sourceField": "foc-current-output-fault_flags",
-            "targetField": "app-safety-input-algorithm_faults"
+            "sourceField": "alg-current-output-fault_flags",
+            "targetField": "app-fault-input-algorithm_faults"
           }
         ]
       },
       {
         "id": "link-hardware-faults",
         "name": "硬件故障",
-        "fromModule": "hw-safety",
-        "toModule": "app-safety",
-        "sourceStructure": "hw-safety-output",
-        "targetStructure": "app-safety-input",
+        "fromModule": "bsp-safety",
+        "toModule": "app-fault",
+        "sourceStructure": "bsp-safety-output",
+        "targetStructure": "app-fault-input",
         "handoff": "snapshot",
         "rate": "event",
         "version": "1",
@@ -4480,18 +4480,18 @@
         "fieldMap": [
           {
             "id": "hardware-faults-0",
-            "sourceField": "hw-safety-output-fault_flags",
-            "targetField": "app-safety-input-hardware_faults"
+            "sourceField": "bsp-safety-output-fault_flags",
+            "targetField": "app-fault-input-hardware_faults"
           }
         ]
       },
       {
         "id": "link-command",
         "name": "运动命令",
-        "fromModule": "app-comms",
-        "toModule": "app-motion",
-        "sourceStructure": "app-comms-output",
-        "targetStructure": "app-motion-input",
+        "fromModule": "app-communication",
+        "toModule": "app-control",
+        "sourceStructure": "app-communication-output",
+        "targetStructure": "app-control-input",
         "handoff": "snapshot",
         "rate": "control",
         "version": "1",
@@ -4499,23 +4499,23 @@
         "fieldMap": [
           {
             "id": "command-0",
-            "sourceField": "app-comms-output-iq",
-            "targetField": "app-motion-input-requested_iq"
+            "sourceField": "app-communication-output-iq",
+            "targetField": "app-control-input-requested_iq"
           },
           {
             "id": "command-1",
-            "sourceField": "app-comms-output-valid",
-            "targetField": "app-motion-input-command_valid"
+            "sourceField": "app-communication-output-valid",
+            "targetField": "app-control-input-command_valid"
           }
         ]
       },
       {
         "id": "link-command-valid",
         "name": "命令有效性",
-        "fromModule": "app-comms",
-        "toModule": "app-safety",
-        "sourceStructure": "app-comms-output",
-        "targetStructure": "app-safety-input",
+        "fromModule": "app-communication",
+        "toModule": "app-fault",
+        "sourceStructure": "app-communication-output",
+        "targetStructure": "app-fault-input",
         "handoff": "snapshot",
         "rate": "control",
         "version": "1",
@@ -4523,8 +4523,8 @@
         "fieldMap": [
           {
             "id": "command-valid-0",
-            "sourceField": "app-comms-output-valid",
-            "targetField": "app-safety-input-command_valid"
+            "sourceField": "app-communication-output-valid",
+            "targetField": "app-fault-input-command_valid"
           }
         ]
       },
@@ -4532,9 +4532,9 @@
         "id": "link-running",
         "name": "运行状态",
         "fromModule": "app-state",
-        "toModule": "app-safety",
+        "toModule": "app-fault",
         "sourceStructure": "app-state-output",
-        "targetStructure": "app-safety-input",
+        "targetStructure": "app-fault-input",
         "handoff": "snapshot",
         "rate": "control",
         "version": "1",
@@ -4543,16 +4543,16 @@
           {
             "id": "running-0",
             "sourceField": "app-state-output-run_permitted",
-            "targetField": "app-safety-input-enabled"
+            "targetField": "app-fault-input-enabled"
           }
         ]
       },
       {
         "id": "link-stop",
         "name": "故障停机",
-        "fromModule": "app-safety",
+        "fromModule": "app-fault",
         "toModule": "app-state",
-        "sourceStructure": "app-safety-output",
+        "sourceStructure": "app-fault-output",
         "targetStructure": "app-state-input",
         "handoff": "snapshot",
         "rate": "control",
@@ -4561,7 +4561,7 @@
         "fieldMap": [
           {
             "id": "stop-0",
-            "sourceField": "app-safety-output-stop_request",
+            "sourceField": "app-fault-output-stop_request",
             "targetField": "app-state-input-fault"
           }
         ]
@@ -4569,10 +4569,10 @@
       {
         "id": "link-tracking-motor",
         "name": "电机侧机械角度",
-        "fromModule": "hw-drivers",
-        "toModule": "foc-observer",
-        "sourceStructure": "hw-drivers-output",
-        "targetStructure": "foc-observer-input",
+        "fromModule": "bsp-drivers",
+        "toModule": "alg-observer",
+        "sourceStructure": "bsp-drivers-output",
+        "targetStructure": "alg-observer-input",
         "handoff": "snapshot",
         "rate": "fast",
         "version": "1",
@@ -4580,28 +4580,28 @@
         "fieldMap": [
           {
             "id": "tracking-motor-0",
-            "sourceField": "hw-drivers-output-value[0]",
-            "targetField": "foc-observer-input-encoder_motor_angle"
+            "sourceField": "bsp-drivers-output-value[0]",
+            "targetField": "alg-observer-input-encoder_motor_angle"
           },
           {
             "id": "tracking-motor-1",
-            "sourceField": "hw-drivers-output-valid[0]",
-            "targetField": "foc-observer-input-encoder_motor_valid"
+            "sourceField": "bsp-drivers-output-valid[0]",
+            "targetField": "alg-observer-input-encoder_motor_valid"
           },
           {
             "id": "tracking-motor-2",
-            "sourceField": "hw-drivers-output-sample_time_us[0]",
-            "targetField": "foc-observer-input-encoder_motor_time_us"
+            "sourceField": "bsp-drivers-output-sample_time_us[0]",
+            "targetField": "alg-observer-input-encoder_motor_time_us"
           }
         ]
       },
       {
         "id": "link-tracking-output",
         "name": "出轴侧机械角度",
-        "fromModule": "hw-drivers",
-        "toModule": "foc-observer",
-        "sourceStructure": "hw-drivers-output",
-        "targetStructure": "foc-observer-input",
+        "fromModule": "bsp-drivers",
+        "toModule": "alg-observer",
+        "sourceStructure": "bsp-drivers-output",
+        "targetStructure": "alg-observer-input",
         "handoff": "snapshot",
         "rate": "fast",
         "version": "1",
@@ -4609,28 +4609,28 @@
         "fieldMap": [
           {
             "id": "tracking-output-0",
-            "sourceField": "hw-drivers-output-value[1]",
-            "targetField": "foc-observer-input-encoder_output_angle"
+            "sourceField": "bsp-drivers-output-value[1]",
+            "targetField": "alg-observer-input-encoder_output_angle"
           },
           {
             "id": "tracking-output-1",
-            "sourceField": "hw-drivers-output-valid[1]",
-            "targetField": "foc-observer-input-encoder_output_valid"
+            "sourceField": "bsp-drivers-output-valid[1]",
+            "targetField": "alg-observer-input-encoder_output_valid"
           },
           {
             "id": "tracking-output-2",
-            "sourceField": "hw-drivers-output-sample_time_us[1]",
-            "targetField": "foc-observer-input-encoder_output_time_us"
+            "sourceField": "bsp-drivers-output-sample_time_us[1]",
+            "targetField": "alg-observer-input-encoder_output_time_us"
           }
         ]
       },
       {
         "id": "link-observer",
         "name": "已换算电角度",
-        "fromModule": "foc-feedback",
-        "toModule": "foc-observer",
-        "sourceStructure": "foc-feedback-output",
-        "targetStructure": "foc-observer-input",
+        "fromModule": "alg-feedback",
+        "toModule": "alg-observer",
+        "sourceStructure": "alg-feedback-output",
+        "targetStructure": "alg-observer-input",
         "handoff": "call",
         "rate": "fast",
         "version": "1",
@@ -4638,23 +4638,23 @@
         "fieldMap": [
           {
             "id": "observer-0",
-            "sourceField": "foc-feedback-output-electrical_angle",
-            "targetField": "foc-observer-input-measured_angle"
+            "sourceField": "alg-feedback-output-electrical_angle",
+            "targetField": "alg-observer-input-measured_angle"
           },
           {
             "id": "observer-1",
-            "sourceField": "foc-feedback-output-valid",
-            "targetField": "foc-observer-input-valid"
+            "sourceField": "alg-feedback-output-valid",
+            "targetField": "alg-observer-input-valid"
           }
         ]
       },
       {
         "id": "link-encoders",
         "name": "编码器反馈",
-        "fromModule": "hw-drivers",
-        "toModule": "foc-feedback",
-        "sourceStructure": "hw-drivers-output",
-        "targetStructure": "foc-feedback-input",
+        "fromModule": "bsp-drivers",
+        "toModule": "alg-feedback",
+        "sourceStructure": "bsp-drivers-output",
+        "targetStructure": "alg-feedback-input",
         "handoff": "snapshot",
         "rate": "fast",
         "version": "1",
@@ -4662,28 +4662,28 @@
         "fieldMap": [
           {
             "id": "encoders-0",
-            "sourceField": "hw-drivers-output-value[0]",
-            "targetField": "foc-feedback-input-motor_angle"
+            "sourceField": "bsp-drivers-output-value[0]",
+            "targetField": "alg-feedback-input-motor_angle"
           },
           {
             "id": "encoders-1",
-            "sourceField": "hw-drivers-output-value[1]",
-            "targetField": "foc-feedback-input-output_angle"
+            "sourceField": "bsp-drivers-output-value[1]",
+            "targetField": "alg-feedback-input-output_angle"
           },
           {
             "id": "encoders-2",
-            "sourceField": "hw-drivers-output-valid[0]",
-            "targetField": "foc-feedback-input-motor_valid"
+            "sourceField": "bsp-drivers-output-valid[0]",
+            "targetField": "alg-feedback-input-motor_valid"
           },
           {
             "id": "encoders-3",
-            "sourceField": "hw-drivers-output-valid[1]",
-            "targetField": "foc-feedback-input-output_valid"
+            "sourceField": "bsp-drivers-output-valid[1]",
+            "targetField": "alg-feedback-input-output_valid"
           },
           {
             "id": "encoders-4",
-            "sourceField": "hw-drivers-output-sample_time_us[0]",
-            "targetField": "foc-feedback-input-sample_time_us"
+            "sourceField": "bsp-drivers-output-sample_time_us[0]",
+            "targetField": "alg-feedback-input-sample_time_us"
           }
         ]
       }
@@ -4870,7 +4870,7 @@
           }
         ],
         "hardware": {
-          "hw-platform": {
+          "bsp-platform": {
             "architecture": "arm",
             "clockSource": "external",
             "oscillatorHz": 25000000,
@@ -4902,7 +4902,7 @@
             "eraseKiB": 128,
             "firmwareReserveKiB": 896
           },
-          "hw-board": {
+          "bsp-peripherals": {
             "resources": [
               {
                 "id": "HRTIM1",
@@ -5110,7 +5110,7 @@
             "adcClockHz": null,
             "deadtimeNs": 500
           },
-          "hw-drivers": {
+          "bsp-drivers": {
             "encoderCapability": "present",
             "motorEncoderType": "absolute",
             "motorEncoderVendor": "gongwang",
@@ -5252,7 +5252,7 @@
             "hallCapability": "unconfirmed",
             "customDrivers": []
           },
-          "hw-safety": {
+          "bsp-safety": {
             "cm7FaultAction": "halt",
             "cm7FaultSnapshot": true,
             "cm4FaultAction": "halt",
@@ -5418,7 +5418,7 @@
     "activeAssemblyId": "assembly-e489bbba-52bf-4993-8a43-642867255b2a",
     "activeActuatorId": "actuator-64a56609-47e9-4b9d-8caa-3e0ccdef00ab",
     "activeDriverId": "driver-1f55273f-1fec-4992-b33c-683e5aa47b85",
-    "appliedFingerprint": "assembly-v1:{\"actuator\":{\"id\":\"actuator-64a56609-47e9-4b9d-8caa-3e0ccdef00ab\",\"motor\":{\"fluxWb\":0.007977,\"inductanceDH\":0.0001755,\"inductanceQH\":0.000189,\"maxCurrentA\":33.234,\"maxSpeedRpm\":9549.29658551372,\"polePairs\":10,\"ratedCurrentA\":10.889,\"ratedSpeedRpm\":null,\"resistanceOhm\":0.15,\"statorSlots\":null,\"torqueConstantNmA\":null},\"name\":\"NEO_75H_KW\",\"reducer\":{\"backlashArcmin\":null,\"efficiency\":null,\"maxOutputTorqueNm\":50,\"ratedOutputTorqueNm\":null,\"ratio\":51}},\"assembly\":{\"actuatorId\":\"actuator-64a56609-47e9-4b9d-8caa-3e0ccdef00ab\",\"driverId\":\"driver-1f55273f-1fec-4992-b33c-683e5aa47b85\",\"id\":\"assembly-e489bbba-52bf-4993-8a43-642867255b2a\",\"name\":\"NEO_75H_KW\"},\"driver\":{\"adcBits\":14,\"adcClockHz\":null,\"bindings\":[{\"id\":\"binding-73cfa55c-7185-4fd9-ad1c-5827c2e4aabd\",\"mode\":\"alternate\",\"notes\":\"源工程 neo_v25 启动 / NEO 外设配置，复用 AF7\",\"peripheral\":\"USART2\",\"pin\":\"PD4\",\"signal\":\"编码器 DE\"},{\"id\":\"binding-c407dca9-4c4b-471f-9a3b-7c14d4804fd9\",\"mode\":\"alternate\",\"notes\":\"源工程 neo_v25 启动 / NEO 外设配置，复用 AF7\",\"peripheral\":\"USART2\",\"pin\":\"PD5\",\"signal\":\"编码器 TX\"},{\"id\":\"binding-2ebbd16a-695b-404a-97e8-2b1b73e7223e\",\"mode\":\"alternate\",\"notes\":\"源工程 neo_v25 启动 / NEO 外设配置，复用 AF7\",\"peripheral\":\"USART2\",\"pin\":\"PD6\",\"signal\":\"编码器 RX\"},{\"id\":\"binding-e0cef302-27a5-42b3-90d6-51251f095fac\",\"mode\":\"alternate\",\"notes\":\"源工程 neo_v25 启动 / NEO 外设配置，复用 AF7\",\"peripheral\":\"USART3\",\"pin\":\"PD8\",\"signal\":\"力矩 TX\"},{\"id\":\"binding-8f7baf31-71e9-4c2c-8bc2-e3177c3082af\",\"mode\":\"alternate\",\"notes\":\"源工程 neo_v25 启动 / NEO 外设配置，复用 AF7\",\"peripheral\":\"USART3\",\"pin\":\"PD9\",\"signal\":\"力矩 RX\"},{\"id\":\"binding-7de4a98d-0256-4c71-891c-4407de2ea346\",\"mode\":\"alternate\",\"notes\":\"源工程 neo_v25 启动 / NEO 外设配置，复用 AF7\",\"peripheral\":\"USART3\",\"pin\":\"PD12\",\"signal\":\"力矩 DE\"}],\"board\":\"NEO\",\"busVoltageMaxV\":60,\"busVoltageMinV\":24,\"busVoltageScale\":19.000000015515152,\"busVoltageV\":48,\"deadtimeNs\":500,\"eraseKiB\":128,\"firmwareReserveKiB\":896,\"flashKiB\":2048,\"hardware\":{\"hw-board\":{\"adcBits\":14,\"adcClockHz\":null,\"adcOffsetDurationMs\":51.2,\"busVoltageV\":48,\"currentGain\":null,\"currentLoopDivider\":1,\"currentTopology\":\"three_shunt\",\"deadtimeNs\":500,\"pwmHz\":20000,\"resources\":[{\"id\":\"HRTIM1\",\"instance\":\"HRTIM1\",\"kind\":\"pwm\",\"name\":\"三相功率输出\",\"pins\":{\"A1\":\"PC6\",\"A2\":\"PC7\",\"B1\":\"PC8\",\"B2\":\"PA8\",\"C1\":\"PA9\",\"C2\":\"PA10\"},\"preset\":\"pwm\",\"settings\":{\"alignment\":\"center\",\"mode\":\"pwm\",\"polarity\":\"high\"}},{\"id\":\"ADC1\",\"instance\":\"ADC1\",\"kind\":\"adc\",\"name\":\"U 相电流采样\",\"pins\":{\"INP0\":\"PA0_C\"},\"preset\":\"phase-current\",\"settings\":{\"adcBits\":14,\"currentGain\":0.025,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"ADC2\",\"instance\":\"ADC2\",\"kind\":\"adc\",\"name\":\"V 相电流采样\",\"pins\":{\"INP1\":\"PA1_C\"},\"preset\":\"phase-current\",\"settings\":{\"adcBits\":14,\"currentGain\":0.025,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"ADC3\",\"instance\":\"ADC3\",\"kind\":\"adc\",\"name\":\"W 相电流采样\",\"pins\":{\"INP1\":\"PC3_C\"},\"preset\":\"phase-current\",\"settings\":{\"adcBits\":14,\"currentGain\":0.025,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"ADC1-terminal-voltage\",\"instance\":\"ADC1\",\"kind\":\"adc\",\"name\":\"W 相端电压采样\",\"pins\":{\"INP9\":\"PB0\"},\"preset\":\"terminal-voltage\",\"settings\":{\"adcBits\":14,\"currentGain\":null,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"ADC2-terminal-voltage\",\"instance\":\"ADC2\",\"kind\":\"adc\",\"name\":\"V 相端电压采样\",\"pins\":{\"INP10\":\"PC0\"},\"preset\":\"terminal-voltage\",\"settings\":{\"adcBits\":14,\"currentGain\":null,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"ADC3-terminal-voltage\",\"instance\":\"ADC3\",\"kind\":\"adc\",\"name\":\"U 相端电压采样\",\"pins\":{\"INP8\":\"PF6\"},\"preset\":\"terminal-voltage\",\"settings\":{\"adcBits\":14,\"currentGain\":null,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"ADC3-bus-voltage\",\"instance\":\"ADC3\",\"kind\":\"adc\",\"name\":\"母线电压采样\",\"pins\":{\"INP9\":\"PF4\"},\"preset\":\"bus-voltage\",\"settings\":{\"adcBits\":14,\"currentGain\":null,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"USART2\",\"instance\":\"USART2\",\"kind\":\"uart\",\"name\":\"双编码器接口\",\"pins\":{\"DE\":\"PD4\",\"RX\":\"PD6\",\"TX\":\"PD5\"},\"settings\":{\"bitrate\":6250000,\"parity\":\"none\",\"physical\":\"rs485\",\"stopBits\":\"1\"}},{\"id\":\"USART3\",\"instance\":\"USART3\",\"kind\":\"uart\",\"name\":\"力矩传感器接口\",\"pins\":{\"DE\":\"PD12\",\"RX\":\"PD9\",\"TX\":\"PD8\"},\"settings\":{\"bitrate\":256000,\"parity\":\"none\",\"physical\":\"rs485\",\"stopBits\":\"1\"}},{\"id\":\"common-temperature\",\"instance\":\"\",\"kind\":\"adc\",\"name\":\"温度采样\",\"pins\":{},\"preset\":\"temperature\",\"settings\":{\"adcBits\":null,\"currentGain\":null,\"sampleCycles\":null,\"trigger\":\"\"}},{\"id\":\"GATE_DISABLE\",\"instance\":\"GPIO\",\"kind\":\"gpio\",\"name\":\"NEO 独立预驱禁止（高有效）\",\"pins\":{\"IO\":\"PE1\"},\"settings\":{\"direction\":\"output\",\"initialLevel\":\"high\",\"pull\":\"none\"}}]},\"hw-drivers\":{\"customDrivers\":[],\"encoderBits\":17,\"encoderCapability\":\"present\",\"gateDriverBitrate\":null,\"gateDriverCapability\":\"present\",\"gateDriverCommands\":[],\"gateDriverEnableLevel\":\"low\",\"gateDriverEnablePin\":\"PE1\",\"gateDriverInterface\":\"unselected\",\"gateDriverModel\":\"discrete\",\"gateDriverResource\":\"\",\"gateDriverSinkHighMa\":\"unselected\",\"gateDriverSinkLowMa\":\"unselected\",\"gateDriverSourceHighMa\":\"unselected\",\"gateDriverSourceLowMa\":\"unselected\",\"gateDriverTimeoutUs\":null,\"hallCapability\":\"unconfirmed\",\"motorEncoderAmplitudeMax\":null,\"motorEncoderAmplitudeMin\":null,\"motorEncoderAngleDomain\":\"mechanical\",\"motorEncoderBitrate\":6250000,\"motorEncoderCommands\":[{\"byteOrder\":\"little\",\"checksum\":\"xor8\",\"checksumStart\":0,\"dataBits\":24,\"dataOffset\":1,\"dataType\":\"unsigned\",\"footerHex\":\"\",\"frameBytes\":9,\"headerHex\":\"3B\",\"id\":\"motor-data\",\"mode\":\"request_response\",\"name\":\"主数据\",\"periodUs\":null,\"purpose\":\"data\",\"requestHex\":\"3B\",\"startupDelayUs\":200000,\"statusExpected\":0,\"statusMask\":0,\"statusOffset\":7,\"valueOffset\":0,\"valueScale\":0.000047936899621426287}],\"motorEncoderCosResource\":\"\",\"motorEncoderCountsPerRev\":null,\"motorEncoderDirection\":\"calibration\",\"motorEncoderHallMode\":\"unselected\",\"motorEncoderInterface\":\"uart\",\"motorEncoderModel\":\"GW 外圈\",\"motorEncoderRateHz\":20000,\"motorEncoderResource\":\"USART2\",\"motorEncoderSinResource\":\"\",\"motorEncoderTimeoutUs\":250,\"motorEncoderTiming\":\"fast\",\"motorEncoderType\":\"absolute\",\"motorEncoderVendor\":\"gongwang\",\"outputEncoderAmplitudeMax\":null,\"outputEncoderAmplitudeMin\":null,\"outputEncoderAngleDomain\":\"mechanical\",\"outputEncoderBitrate\":6250000,\"outputEncoderBits\":19,\"outputEncoderCapability\":\"present\",\"outputEncoderCommands\":[{\"byteOrder\":\"little\",\"checksum\":\"xor8\",\"checksumStart\":0,\"dataBits\":24,\"dataOffset\":4,\"dataType\":\"unsigned\",\"footerHex\":\"\",\"frameBytes\":9,\"headerHex\":\"3B\",\"id\":\"output-data\",\"mode\":\"request_response\",\"name\":\"主数据\",\"periodUs\":null,\"purpose\":\"data\",\"requestHex\":\"3B\",\"startupDelayUs\":200000,\"statusExpected\":0,\"statusMask\":0,\"statusOffset\":7,\"valueOffset\":0,\"valueScale\":0.000011984224905356572}],\"outputEncoderCosResource\":\"\",\"outputEncoderCountsPerRev\":null,\"outputEncoderDirection\":\"positive\",\"outputEncoderHallMode\":\"unselected\",\"outputEncoderInterface\":\"uart\",\"outputEncoderModel\":\"GW 内圈\",\"outputEncoderRateHz\":20000,\"outputEncoderResource\":\"USART2\",\"outputEncoderSinResource\":\"\",\"outputEncoderTimeoutUs\":250,\"outputEncoderTiming\":\"fast\",\"outputEncoderType\":\"absolute\",\"outputEncoderVendor\":\"gongwang\",\"torqueCapability\":\"present\",\"torqueSensorBitrate\":256000,\"torqueSensorCommands\":[{\"byteOrder\":\"little\",\"checksum\":\"crc16_modbus\",\"checksumStart\":0,\"dataBits\":32,\"dataOffset\":2,\"dataType\":\"float32\",\"footerHex\":\"\",\"frameBytes\":8,\"headerHex\":\"48 AA\",\"id\":\"torque-data\",\"mode\":\"active_upload\",\"name\":\"主数据\",\"periodUs\":null,\"purpose\":\"data\",\"requestHex\":\"48 AA 85 7F 14 D4\",\"startupDelayUs\":200000,\"statusExpected\":0,\"statusMask\":0,\"statusOffset\":null,\"valueOffset\":0,\"valueScale\":1}],\"torqueSensorDirection\":\"positive\",\"torqueSensorInterface\":\"uart\",\"torqueSensorModel\":\"KW\",\"torqueSensorRangeNm\":null,\"torqueSensorRateHz\":1000,\"torqueSensorResource\":\"USART3\",\"torqueSensorScale\":null,\"torqueSensorTimeoutUs\":5000,\"torqueSensorTiming\":\"periodic\",\"torqueSensorUnit\":\"nm\"},\"hw-platform\":{\"architecture\":\"arm\",\"busClockHz\":200000000,\"clockSource\":\"external\",\"coreConfigs\":{\"cm4\":{\"clockHz\":200000000,\"communicationIrqPriority\":null,\"controlIrqPriority\":\"realtime\",\"dataCache\":\"disabled\",\"floatAbi\":\"hard\",\"instructionCache\":\"disabled\",\"irqPriorityBits\":4,\"systemTickHz\":1000},\"cm7\":{\"clockHz\":400000000,\"communicationIrqPriority\":null,\"controlIrqPriority\":\"realtime\",\"dataCache\":\"disabled\",\"floatAbi\":\"hard\",\"instructionCache\":\"enabled\",\"irqPriorityBits\":4,\"systemTickHz\":1000}},\"eraseKiB\":128,\"firmwareReserveKiB\":896,\"flashKiB\":2048,\"oscillatorHz\":25000000,\"timerClockHz\":200000000},\"hw-safety\":{\"cm4FaultAction\":\"halt\",\"cm4FaultSnapshot\":true,\"cm7FaultAction\":\"halt\",\"cm7FaultSnapshot\":true,\"hardwareTripCapability\":\"absent\",\"resetOutputDisabled\":true,\"rv32FaultAction\":\"halt\",\"rv32FaultSnapshot\":true,\"tripPaths\":[]}},\"id\":\"driver-1f55273f-1fec-4992-b33c-683e5aa47b85\",\"maxCurrentA\":33.234,\"mcu\":\"STM32H745IIK6\",\"memoryLayout\":{\"banks\":[{\"baseAddress\":134217728,\"executable\":true,\"id\":\"neo-bank-1\",\"name\":\"Bank 1\",\"sectors\":[{\"id\":\"neo-bank-1-sector-0\",\"name\":\"Sector 0 · 硬件层\",\"offsetKiB\":0,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-1\",\"name\":\"Sector 1 · 算法层\",\"offsetKiB\":128,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-2\",\"name\":\"Sector 2 · 应用层\",\"offsetKiB\":256,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-3\",\"name\":\"Sector 3\",\"offsetKiB\":384,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-4\",\"name\":\"Sector 4\",\"offsetKiB\":512,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-5\",\"name\":\"Sector 5\",\"offsetKiB\":640,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-6\",\"name\":\"Sector 6\",\"offsetKiB\":768,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-7\",\"name\":\"Sector 7\",\"offsetKiB\":896,\"reserved\":false,\"sizeKiB\":128}],\"sizeKiB\":1024},{\"baseAddress\":135266304,\"executable\":true,\"id\":\"neo-bank-2\",\"name\":\"Bank 2\",\"sectors\":[{\"id\":\"neo-bank-2-sector-0\",\"name\":\"Sector 0 · M4 通信\",\"offsetKiB\":0,\"reserved\":true,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-1\",\"name\":\"Sector 1 · M4 通信\",\"offsetKiB\":128,\"reserved\":true,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-2\",\"name\":\"Sector 2 · M4 通信\",\"offsetKiB\":256,\"reserved\":true,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-3\",\"name\":\"Sector 3 · M4 通信\",\"offsetKiB\":384,\"reserved\":true,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-4\",\"name\":\"Sector 4\",\"offsetKiB\":512,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-5\",\"name\":\"Sector 5 · 校准\",\"offsetKiB\":640,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-6\",\"name\":\"Sector 6 · 参数\",\"offsetKiB\":768,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-7\",\"name\":\"Sector 7 · 日志\",\"offsetKiB\":896,\"reserved\":false,\"sizeKiB\":128}],\"sizeKiB\":1024}],\"board\":\"NEO\",\"mcu\":\"STM32H745IIK6\"},\"name\":\"NEO_75H_KW\",\"phaseCurrentScale\":40,\"pwmHz\":20000,\"terminalVoltageScale\":21.000000853333336,\"vendor\":\"st\"}}",
+    "appliedFingerprint": "assembly-v1:{\"actuator\":{\"id\":\"actuator-64a56609-47e9-4b9d-8caa-3e0ccdef00ab\",\"motor\":{\"fluxWb\":0.007977,\"inductanceDH\":0.0001755,\"inductanceQH\":0.000189,\"maxCurrentA\":33.234,\"maxSpeedRpm\":9549.29658551372,\"polePairs\":10,\"ratedCurrentA\":10.889,\"ratedSpeedRpm\":null,\"resistanceOhm\":0.15,\"statorSlots\":null,\"torqueConstantNmA\":null},\"name\":\"NEO_75H_KW\",\"reducer\":{\"backlashArcmin\":null,\"efficiency\":null,\"maxOutputTorqueNm\":50,\"ratedOutputTorqueNm\":null,\"ratio\":51}},\"assembly\":{\"actuatorId\":\"actuator-64a56609-47e9-4b9d-8caa-3e0ccdef00ab\",\"driverId\":\"driver-1f55273f-1fec-4992-b33c-683e5aa47b85\",\"id\":\"assembly-e489bbba-52bf-4993-8a43-642867255b2a\",\"name\":\"NEO_75H_KW\"},\"driver\":{\"adcBits\":14,\"adcClockHz\":null,\"bindings\":[{\"id\":\"binding-73cfa55c-7185-4fd9-ad1c-5827c2e4aabd\",\"mode\":\"alternate\",\"notes\":\"源工程 neo_v25 启动 / NEO 外设配置，复用 AF7\",\"peripheral\":\"USART2\",\"pin\":\"PD4\",\"signal\":\"编码器 DE\"},{\"id\":\"binding-c407dca9-4c4b-471f-9a3b-7c14d4804fd9\",\"mode\":\"alternate\",\"notes\":\"源工程 neo_v25 启动 / NEO 外设配置，复用 AF7\",\"peripheral\":\"USART2\",\"pin\":\"PD5\",\"signal\":\"编码器 TX\"},{\"id\":\"binding-2ebbd16a-695b-404a-97e8-2b1b73e7223e\",\"mode\":\"alternate\",\"notes\":\"源工程 neo_v25 启动 / NEO 外设配置，复用 AF7\",\"peripheral\":\"USART2\",\"pin\":\"PD6\",\"signal\":\"编码器 RX\"},{\"id\":\"binding-e0cef302-27a5-42b3-90d6-51251f095fac\",\"mode\":\"alternate\",\"notes\":\"源工程 neo_v25 启动 / NEO 外设配置，复用 AF7\",\"peripheral\":\"USART3\",\"pin\":\"PD8\",\"signal\":\"力矩 TX\"},{\"id\":\"binding-8f7baf31-71e9-4c2c-8bc2-e3177c3082af\",\"mode\":\"alternate\",\"notes\":\"源工程 neo_v25 启动 / NEO 外设配置，复用 AF7\",\"peripheral\":\"USART3\",\"pin\":\"PD9\",\"signal\":\"力矩 RX\"},{\"id\":\"binding-7de4a98d-0256-4c71-891c-4407de2ea346\",\"mode\":\"alternate\",\"notes\":\"源工程 neo_v25 启动 / NEO 外设配置，复用 AF7\",\"peripheral\":\"USART3\",\"pin\":\"PD12\",\"signal\":\"力矩 DE\"}],\"board\":\"NEO\",\"busVoltageMaxV\":60,\"busVoltageMinV\":24,\"busVoltageScale\":19.000000015515152,\"busVoltageV\":48,\"deadtimeNs\":500,\"eraseKiB\":128,\"firmwareReserveKiB\":896,\"flashKiB\":2048,\"hardware\":{\"bsp-peripherals\":{\"adcBits\":14,\"adcClockHz\":null,\"adcOffsetDurationMs\":51.2,\"busVoltageV\":48,\"currentGain\":null,\"currentLoopDivider\":1,\"currentTopology\":\"three_shunt\",\"deadtimeNs\":500,\"pwmHz\":20000,\"resources\":[{\"id\":\"HRTIM1\",\"instance\":\"HRTIM1\",\"kind\":\"pwm\",\"name\":\"三相功率输出\",\"pins\":{\"A1\":\"PC6\",\"A2\":\"PC7\",\"B1\":\"PC8\",\"B2\":\"PA8\",\"C1\":\"PA9\",\"C2\":\"PA10\"},\"preset\":\"pwm\",\"settings\":{\"alignment\":\"center\",\"mode\":\"pwm\",\"polarity\":\"high\"}},{\"id\":\"ADC1\",\"instance\":\"ADC1\",\"kind\":\"adc\",\"name\":\"U 相电流采样\",\"pins\":{\"INP0\":\"PA0_C\"},\"preset\":\"phase-current\",\"settings\":{\"adcBits\":14,\"currentGain\":0.025,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"ADC2\",\"instance\":\"ADC2\",\"kind\":\"adc\",\"name\":\"V 相电流采样\",\"pins\":{\"INP1\":\"PA1_C\"},\"preset\":\"phase-current\",\"settings\":{\"adcBits\":14,\"currentGain\":0.025,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"ADC3\",\"instance\":\"ADC3\",\"kind\":\"adc\",\"name\":\"W 相电流采样\",\"pins\":{\"INP1\":\"PC3_C\"},\"preset\":\"phase-current\",\"settings\":{\"adcBits\":14,\"currentGain\":0.025,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"ADC1-terminal-voltage\",\"instance\":\"ADC1\",\"kind\":\"adc\",\"name\":\"W 相端电压采样\",\"pins\":{\"INP9\":\"PB0\"},\"preset\":\"terminal-voltage\",\"settings\":{\"adcBits\":14,\"currentGain\":null,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"ADC2-terminal-voltage\",\"instance\":\"ADC2\",\"kind\":\"adc\",\"name\":\"V 相端电压采样\",\"pins\":{\"INP10\":\"PC0\"},\"preset\":\"terminal-voltage\",\"settings\":{\"adcBits\":14,\"currentGain\":null,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"ADC3-terminal-voltage\",\"instance\":\"ADC3\",\"kind\":\"adc\",\"name\":\"U 相端电压采样\",\"pins\":{\"INP8\":\"PF6\"},\"preset\":\"terminal-voltage\",\"settings\":{\"adcBits\":14,\"currentGain\":null,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"ADC3-bus-voltage\",\"instance\":\"ADC3\",\"kind\":\"adc\",\"name\":\"母线电压采样\",\"pins\":{\"INP9\":\"PF4\"},\"preset\":\"bus-voltage\",\"settings\":{\"adcBits\":14,\"currentGain\":null,\"sampleCycles\":1.5,\"trigger\":\"HRTIM1\"}},{\"id\":\"USART2\",\"instance\":\"USART2\",\"kind\":\"uart\",\"name\":\"双编码器接口\",\"pins\":{\"DE\":\"PD4\",\"RX\":\"PD6\",\"TX\":\"PD5\"},\"settings\":{\"bitrate\":6250000,\"parity\":\"none\",\"physical\":\"rs485\",\"stopBits\":\"1\"}},{\"id\":\"USART3\",\"instance\":\"USART3\",\"kind\":\"uart\",\"name\":\"力矩传感器接口\",\"pins\":{\"DE\":\"PD12\",\"RX\":\"PD9\",\"TX\":\"PD8\"},\"settings\":{\"bitrate\":256000,\"parity\":\"none\",\"physical\":\"rs485\",\"stopBits\":\"1\"}},{\"id\":\"common-temperature\",\"instance\":\"\",\"kind\":\"adc\",\"name\":\"温度采样\",\"pins\":{},\"preset\":\"temperature\",\"settings\":{\"adcBits\":null,\"currentGain\":null,\"sampleCycles\":null,\"trigger\":\"\"}},{\"id\":\"GATE_DISABLE\",\"instance\":\"GPIO\",\"kind\":\"gpio\",\"name\":\"NEO 独立预驱禁止（高有效）\",\"pins\":{\"IO\":\"PE1\"},\"settings\":{\"direction\":\"output\",\"initialLevel\":\"high\",\"pull\":\"none\"}}]},\"bsp-drivers\":{\"customDrivers\":[],\"encoderBits\":17,\"encoderCapability\":\"present\",\"gateDriverBitrate\":null,\"gateDriverCapability\":\"present\",\"gateDriverCommands\":[],\"gateDriverEnableLevel\":\"low\",\"gateDriverEnablePin\":\"PE1\",\"gateDriverInterface\":\"unselected\",\"gateDriverModel\":\"discrete\",\"gateDriverResource\":\"\",\"gateDriverSinkHighMa\":\"unselected\",\"gateDriverSinkLowMa\":\"unselected\",\"gateDriverSourceHighMa\":\"unselected\",\"gateDriverSourceLowMa\":\"unselected\",\"gateDriverTimeoutUs\":null,\"hallCapability\":\"unconfirmed\",\"motorEncoderAmplitudeMax\":null,\"motorEncoderAmplitudeMin\":null,\"motorEncoderAngleDomain\":\"mechanical\",\"motorEncoderBitrate\":6250000,\"motorEncoderCommands\":[{\"byteOrder\":\"little\",\"checksum\":\"xor8\",\"checksumStart\":0,\"dataBits\":24,\"dataOffset\":1,\"dataType\":\"unsigned\",\"footerHex\":\"\",\"frameBytes\":9,\"headerHex\":\"3B\",\"id\":\"motor-data\",\"mode\":\"request_response\",\"name\":\"主数据\",\"periodUs\":null,\"purpose\":\"data\",\"requestHex\":\"3B\",\"startupDelayUs\":200000,\"statusExpected\":0,\"statusMask\":0,\"statusOffset\":7,\"valueOffset\":0,\"valueScale\":0.000047936899621426287}],\"motorEncoderCosResource\":\"\",\"motorEncoderCountsPerRev\":null,\"motorEncoderDirection\":\"calibration\",\"motorEncoderHallMode\":\"unselected\",\"motorEncoderInterface\":\"uart\",\"motorEncoderModel\":\"GW 外圈\",\"motorEncoderRateHz\":20000,\"motorEncoderResource\":\"USART2\",\"motorEncoderSinResource\":\"\",\"motorEncoderTimeoutUs\":250,\"motorEncoderTiming\":\"fast\",\"motorEncoderType\":\"absolute\",\"motorEncoderVendor\":\"gongwang\",\"outputEncoderAmplitudeMax\":null,\"outputEncoderAmplitudeMin\":null,\"outputEncoderAngleDomain\":\"mechanical\",\"outputEncoderBitrate\":6250000,\"outputEncoderBits\":19,\"outputEncoderCapability\":\"present\",\"outputEncoderCommands\":[{\"byteOrder\":\"little\",\"checksum\":\"xor8\",\"checksumStart\":0,\"dataBits\":24,\"dataOffset\":4,\"dataType\":\"unsigned\",\"footerHex\":\"\",\"frameBytes\":9,\"headerHex\":\"3B\",\"id\":\"output-data\",\"mode\":\"request_response\",\"name\":\"主数据\",\"periodUs\":null,\"purpose\":\"data\",\"requestHex\":\"3B\",\"startupDelayUs\":200000,\"statusExpected\":0,\"statusMask\":0,\"statusOffset\":7,\"valueOffset\":0,\"valueScale\":0.000011984224905356572}],\"outputEncoderCosResource\":\"\",\"outputEncoderCountsPerRev\":null,\"outputEncoderDirection\":\"positive\",\"outputEncoderHallMode\":\"unselected\",\"outputEncoderInterface\":\"uart\",\"outputEncoderModel\":\"GW 内圈\",\"outputEncoderRateHz\":20000,\"outputEncoderResource\":\"USART2\",\"outputEncoderSinResource\":\"\",\"outputEncoderTimeoutUs\":250,\"outputEncoderTiming\":\"fast\",\"outputEncoderType\":\"absolute\",\"outputEncoderVendor\":\"gongwang\",\"torqueCapability\":\"present\",\"torqueSensorBitrate\":256000,\"torqueSensorCommands\":[{\"byteOrder\":\"little\",\"checksum\":\"crc16_modbus\",\"checksumStart\":0,\"dataBits\":32,\"dataOffset\":2,\"dataType\":\"float32\",\"footerHex\":\"\",\"frameBytes\":8,\"headerHex\":\"48 AA\",\"id\":\"torque-data\",\"mode\":\"active_upload\",\"name\":\"主数据\",\"periodUs\":null,\"purpose\":\"data\",\"requestHex\":\"48 AA 85 7F 14 D4\",\"startupDelayUs\":200000,\"statusExpected\":0,\"statusMask\":0,\"statusOffset\":null,\"valueOffset\":0,\"valueScale\":1}],\"torqueSensorDirection\":\"positive\",\"torqueSensorInterface\":\"uart\",\"torqueSensorModel\":\"KW\",\"torqueSensorRangeNm\":null,\"torqueSensorRateHz\":1000,\"torqueSensorResource\":\"USART3\",\"torqueSensorScale\":null,\"torqueSensorTimeoutUs\":5000,\"torqueSensorTiming\":\"periodic\",\"torqueSensorUnit\":\"nm\"},\"bsp-platform\":{\"architecture\":\"arm\",\"busClockHz\":200000000,\"clockSource\":\"external\",\"coreConfigs\":{\"cm4\":{\"clockHz\":200000000,\"communicationIrqPriority\":null,\"controlIrqPriority\":\"realtime\",\"dataCache\":\"disabled\",\"floatAbi\":\"hard\",\"instructionCache\":\"disabled\",\"irqPriorityBits\":4,\"systemTickHz\":1000},\"cm7\":{\"clockHz\":400000000,\"communicationIrqPriority\":null,\"controlIrqPriority\":\"realtime\",\"dataCache\":\"disabled\",\"floatAbi\":\"hard\",\"instructionCache\":\"enabled\",\"irqPriorityBits\":4,\"systemTickHz\":1000}},\"eraseKiB\":128,\"firmwareReserveKiB\":896,\"flashKiB\":2048,\"oscillatorHz\":25000000,\"timerClockHz\":200000000},\"bsp-safety\":{\"cm4FaultAction\":\"halt\",\"cm4FaultSnapshot\":true,\"cm7FaultAction\":\"halt\",\"cm7FaultSnapshot\":true,\"hardwareTripCapability\":\"absent\",\"resetOutputDisabled\":true,\"rv32FaultAction\":\"halt\",\"rv32FaultSnapshot\":true,\"tripPaths\":[]}},\"id\":\"driver-1f55273f-1fec-4992-b33c-683e5aa47b85\",\"maxCurrentA\":33.234,\"mcu\":\"STM32H745IIK6\",\"memoryLayout\":{\"banks\":[{\"baseAddress\":134217728,\"executable\":true,\"id\":\"neo-bank-1\",\"name\":\"Bank 1\",\"sectors\":[{\"id\":\"neo-bank-1-sector-0\",\"name\":\"Sector 0 · 硬件层\",\"offsetKiB\":0,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-1\",\"name\":\"Sector 1 · 算法层\",\"offsetKiB\":128,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-2\",\"name\":\"Sector 2 · 应用层\",\"offsetKiB\":256,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-3\",\"name\":\"Sector 3\",\"offsetKiB\":384,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-4\",\"name\":\"Sector 4\",\"offsetKiB\":512,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-5\",\"name\":\"Sector 5\",\"offsetKiB\":640,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-6\",\"name\":\"Sector 6\",\"offsetKiB\":768,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-1-sector-7\",\"name\":\"Sector 7\",\"offsetKiB\":896,\"reserved\":false,\"sizeKiB\":128}],\"sizeKiB\":1024},{\"baseAddress\":135266304,\"executable\":true,\"id\":\"neo-bank-2\",\"name\":\"Bank 2\",\"sectors\":[{\"id\":\"neo-bank-2-sector-0\",\"name\":\"Sector 0 · M4 通信\",\"offsetKiB\":0,\"reserved\":true,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-1\",\"name\":\"Sector 1 · M4 通信\",\"offsetKiB\":128,\"reserved\":true,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-2\",\"name\":\"Sector 2 · M4 通信\",\"offsetKiB\":256,\"reserved\":true,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-3\",\"name\":\"Sector 3 · M4 通信\",\"offsetKiB\":384,\"reserved\":true,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-4\",\"name\":\"Sector 4\",\"offsetKiB\":512,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-5\",\"name\":\"Sector 5 · 校准\",\"offsetKiB\":640,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-6\",\"name\":\"Sector 6 · 参数\",\"offsetKiB\":768,\"reserved\":false,\"sizeKiB\":128},{\"id\":\"neo-bank-2-sector-7\",\"name\":\"Sector 7 · 日志\",\"offsetKiB\":896,\"reserved\":false,\"sizeKiB\":128}],\"sizeKiB\":1024}],\"board\":\"NEO\",\"mcu\":\"STM32H745IIK6\"},\"name\":\"NEO_75H_KW\",\"phaseCurrentScale\":40,\"pwmHz\":20000,\"terminalVoltageScale\":21.000000853333336,\"vendor\":\"st\"}}",
     "assemblyReports": []
   },
   "layerVersions": {
@@ -5650,24 +5650,24 @@
     "mcu": "STM32H745IIK6",
     "bootCore": "cm7",
     "assignments": {
-      "app-runtime": "cm7",
+      "app-scheduler": "cm7",
       "app-state": "cm7",
-      "app-motion": "cm7",
-      "app-comms": "cm4",
+      "app-control": "cm7",
+      "app-communication": "cm4",
       "app-calibration": "cm7",
       "app-params": "cm7",
-      "app-safety": "cm7",
-      "foc-current": "cm7",
-      "foc-feedback": "cm7",
-      "foc-modulation": "cm7",
-      "foc-observer": "cm7",
-      "foc-filter": "cm7",
-      "foc-compensation": "cm7",
-      "foc-lifecycle": "cm7",
-      "hw-platform": "cm7",
-      "hw-board": "cm7",
-      "hw-drivers": "cm7",
-      "hw-safety": "cm7"
+      "app-fault": "cm7",
+      "alg-current": "cm7",
+      "alg-feedback": "cm7",
+      "alg-modulation": "cm7",
+      "alg-observer": "cm7",
+      "alg-filter": "cm7",
+      "alg-compensator": "cm7",
+      "alg-lifecycle": "cm7",
+      "bsp-platform": "cm7",
+      "bsp-peripherals": "cm7",
+      "bsp-drivers": "cm7",
+      "bsp-safety": "cm7"
     },
     "ipc": {
       "transport": "shared_memory",

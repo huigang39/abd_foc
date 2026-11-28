@@ -1,0 +1,3702 @@
+{
+  "schemaVersion": 1,
+  "target": "foc-v1",
+  "modules": [
+    {
+      "moduleId": "app-scheduler",
+      "title": "调度器",
+      "parameters": [
+        {
+          "key": "profilingEnabled",
+          "type": "boolean",
+          "unit": "",
+          "label": "模块耗时测量",
+          "hidden": false,
+          "path": "/instances/app-scheduler/parameters/profilingEnabled",
+          "value": false
+        },
+        {
+          "key": "eventLogEnabled",
+          "type": "boolean",
+          "unit": "",
+          "label": "运行事件记录",
+          "hidden": false,
+          "path": "/instances/app-scheduler/parameters/eventLogEnabled",
+          "value": false
+        },
+        {
+          "key": "scheduler",
+          "type": "select",
+          "unit": "",
+          "label": "调度方式",
+          "hidden": true,
+          "path": "/instances/app-scheduler/parameters/scheduler",
+          "value": "cooperative"
+        },
+        {
+          "key": "schedulingAlgorithm",
+          "type": "select",
+          "unit": "",
+          "label": "调度算法",
+          "hidden": true,
+          "path": "/instances/app-scheduler/parameters/schedulingAlgorithm",
+          "value": "fixed_priority"
+        },
+        {
+          "key": "hardwareProfile",
+          "type": "select",
+          "unit": "",
+          "label": "配置来源",
+          "hidden": true,
+          "path": "/instances/app-scheduler/parameters/hardwareProfile",
+          "value": "custom"
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "application/scheduler"
+        ]
+      },
+      "sources": [
+        "application/scheduler/scheduler.h",
+        "application/scheduler/scheduler.c"
+      ],
+      "referenceSources": [],
+      "generatedMembers": [
+        "sample_period_us",
+        "current_divider",
+        "task_period_us"
+      ]
+    },
+    {
+      "moduleId": "app-state",
+      "title": "状态机",
+      "parameters": [
+        {
+          "key": "stateMachine",
+          "type": "select",
+          "unit": "",
+          "label": "驱动状态机",
+          "hidden": false,
+          "path": "/instances/app-state/parameters/stateMachine",
+          "value": "cia402"
+        },
+        {
+          "key": "cia402Modes",
+          "type": "multiselect",
+          "unit": "",
+          "label": "CiA402 模式",
+          "hidden": false,
+          "path": "/instances/app-state/parameters/cia402Modes",
+          "value": [
+            "csc",
+            "csv"
+          ]
+        },
+        {
+          "key": "cia402DefaultMode",
+          "type": "select",
+          "unit": "",
+          "label": "默认操作模式",
+          "hidden": false,
+          "path": "/instances/app-state/parameters/cia402DefaultMode",
+          "value": "none"
+        },
+        {
+          "key": "profileAccelerationRadS2",
+          "type": "number",
+          "unit": "rad/s²",
+          "label": "轮廓加速度",
+          "hidden": false,
+          "path": "/instances/app-state/parameters/profileAccelerationRadS2",
+          "value": null
+        },
+        {
+          "key": "profileDecelerationRadS2",
+          "type": "number",
+          "unit": "rad/s²",
+          "label": "轮廓减速度",
+          "hidden": false,
+          "path": "/instances/app-state/parameters/profileDecelerationRadS2",
+          "value": null
+        },
+        {
+          "key": "profileTorqueSlopeNmS",
+          "type": "number",
+          "unit": "N·m/s",
+          "label": "轮廓力矩斜率",
+          "hidden": false,
+          "path": "/instances/app-state/parameters/profileTorqueSlopeNmS",
+          "value": null
+        },
+        {
+          "key": "profilePositionWindowRad",
+          "type": "number",
+          "unit": "rad",
+          "label": "位置到达窗口",
+          "hidden": false,
+          "path": "/instances/app-state/parameters/profilePositionWindowRad",
+          "value": null
+        },
+        {
+          "key": "profileVelocityWindowRadS",
+          "type": "number",
+          "unit": "rad/s",
+          "label": "速度到达窗口",
+          "hidden": false,
+          "path": "/instances/app-state/parameters/profileVelocityWindowRadS",
+          "value": null
+        },
+        {
+          "key": "profileTorqueWindowNm",
+          "type": "number",
+          "unit": "N·m",
+          "label": "力矩到达窗口",
+          "hidden": false,
+          "path": "/instances/app-state/parameters/profileTorqueWindowNm",
+          "value": null
+        },
+        {
+          "key": "profileTargetTimeMs",
+          "type": "number",
+          "unit": "ms",
+          "label": "到达稳定时间",
+          "hidden": false,
+          "path": "/instances/app-state/parameters/profileTargetTimeMs",
+          "value": null
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "application/state"
+        ],
+        "options": {
+          "stateMachine": [
+            "cia402"
+          ],
+          "cia402Modes": [
+            "csc",
+            "csv"
+          ],
+          "cia402DefaultMode": [
+            "none",
+            "csc",
+            "csv"
+          ]
+        }
+      },
+      "sources": [
+        "application/state/cia402.c",
+        "application/state/cia402.h"
+      ],
+      "referenceSources": [],
+      "generatedMembers": [
+        "default_speed_mode"
+      ]
+    },
+    {
+      "moduleId": "app-control",
+      "title": "控制环",
+      "parameters": [
+        {
+          "key": "controlLoops",
+          "type": "multiselect",
+          "unit": "",
+          "label": "已添加控制环",
+          "hidden": true,
+          "path": "/instances/app-control/parameters/controlLoops",
+          "value": [
+            "speed"
+          ]
+        },
+        {
+          "key": "torqueKp",
+          "type": "number",
+          "unit": "A/(N·m)",
+          "label": "Kp",
+          "hidden": false,
+          "path": "/instances/app-control/parameters/torqueKp",
+          "value": null
+        },
+        {
+          "key": "torqueKi",
+          "type": "number",
+          "unit": "A/(N·m·s)",
+          "label": "Ki",
+          "hidden": false,
+          "path": "/instances/app-control/parameters/torqueKi",
+          "value": null
+        },
+        {
+          "key": "torqueKd",
+          "type": "number",
+          "unit": "A·s/(N·m)",
+          "label": "Kd",
+          "hidden": false,
+          "path": "/instances/app-control/parameters/torqueKd",
+          "value": null
+        },
+        {
+          "key": "speedKp",
+          "type": "number",
+          "unit": "A/(rad/s)",
+          "label": "Kp",
+          "hidden": false,
+          "path": "/instances/app-control/parameters/speedKp",
+          "value": 5
+        },
+        {
+          "key": "speedKi",
+          "type": "number",
+          "unit": "A/rad",
+          "label": "Ki",
+          "hidden": false,
+          "path": "/instances/app-control/parameters/speedKi",
+          "value": 10
+        },
+        {
+          "key": "speedKd",
+          "type": "number",
+          "unit": "A/(rad/s²)",
+          "label": "Kd",
+          "hidden": false,
+          "path": "/instances/app-control/parameters/speedKd",
+          "value": 0
+        },
+        {
+          "key": "positionKp",
+          "type": "number",
+          "unit": "1/s",
+          "label": "Kp",
+          "hidden": false,
+          "path": "/instances/app-control/parameters/positionKp",
+          "value": null
+        },
+        {
+          "key": "positionKi",
+          "type": "number",
+          "unit": "1/s²",
+          "label": "Ki",
+          "hidden": false,
+          "path": "/instances/app-control/parameters/positionKi",
+          "value": null
+        },
+        {
+          "key": "positionKd",
+          "type": "number",
+          "unit": "",
+          "label": "Kd",
+          "hidden": false,
+          "path": "/instances/app-control/parameters/positionKd",
+          "value": null
+        },
+        {
+          "key": "pdKp",
+          "type": "number",
+          "unit": "N·m/rad",
+          "label": "Kp",
+          "hidden": false,
+          "path": "/instances/app-control/parameters/pdKp",
+          "value": null
+        },
+        {
+          "key": "pdKd",
+          "type": "number",
+          "unit": "N·m/(rad/s)",
+          "label": "Kd",
+          "hidden": false,
+          "path": "/instances/app-control/parameters/pdKd",
+          "value": null
+        },
+        {
+          "key": "positionFeedback",
+          "type": "select",
+          "unit": "",
+          "label": "位置反馈来源",
+          "hidden": true,
+          "path": "/instances/app-control/parameters/positionFeedback",
+          "value": "motor_reduction"
+        },
+        {
+          "key": "positionFeedbackSignal",
+          "type": "signal-reference",
+          "unit": "",
+          "label": "旧位置反馈连接",
+          "hidden": true,
+          "path": "/instances/app-control/parameters/positionFeedbackSignal",
+          "value": "default"
+        },
+        {
+          "key": "speedFeedbackSignal",
+          "type": "signal-reference",
+          "unit": "",
+          "label": "旧速度反馈连接",
+          "hidden": true,
+          "path": "/instances/app-control/parameters/speedFeedbackSignal",
+          "value": "default"
+        },
+        {
+          "key": "torqueFeedbackSignal",
+          "type": "signal-reference",
+          "unit": "",
+          "label": "旧力矩反馈连接",
+          "hidden": true,
+          "path": "/instances/app-control/parameters/torqueFeedbackSignal",
+          "value": "default"
+        },
+        {
+          "key": "activeMode",
+          "type": "select",
+          "unit": "",
+          "label": "当前设计模式",
+          "hidden": true,
+          "path": "/instances/app-control/parameters/activeMode",
+          "value": "speed"
+        },
+        {
+          "key": "commandSource",
+          "type": "select",
+          "unit": "",
+          "label": "命令来源",
+          "hidden": true,
+          "path": "/instances/app-control/parameters/commandSource",
+          "value": "local"
+        },
+        {
+          "key": "outerHz",
+          "type": "number",
+          "unit": "Hz",
+          "label": "控制环频率",
+          "hidden": true,
+          "path": "/instances/app-control/parameters/outerHz",
+          "value": 1000
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "application/control"
+        ],
+        "functions": [
+          "speed"
+        ]
+      },
+      "sources": [
+        "application/control/speed.h",
+        "application/control/speed.c",
+        "application/control/control.c"
+      ],
+      "referenceSources": [],
+      "generatedMembers": [
+        "speed",
+        "speed_output_axis"
+      ]
+    },
+    {
+      "moduleId": "app-communication",
+      "title": "通信",
+      "parameters": [
+        {
+          "key": "bus",
+          "type": "select",
+          "unit": "",
+          "label": "通信总线",
+          "hidden": true,
+          "path": "/instances/app-communication/parameters/bus",
+          "value": "ethercat"
+        },
+        {
+          "key": "protocol",
+          "type": "select",
+          "unit": "",
+          "label": "通信协议",
+          "hidden": true,
+          "path": "/instances/app-communication/parameters/protocol",
+          "value": "ethercat"
+        },
+        {
+          "key": "buses",
+          "type": "comms-buses",
+          "unit": "",
+          "label": "通信总线",
+          "hidden": true,
+          "path": "/instances/app-communication/parameters/buses",
+          "value": [
+            {
+              "id": "ethercat",
+              "name": "EtherCAT",
+              "transport": "ethercat",
+              "protocol": "ethercat",
+              "timeoutMs": 0
+            }
+          ]
+        },
+        {
+          "key": "protocolBusId",
+          "type": "comms-binding",
+          "unit": "",
+          "label": "协议绑定总线",
+          "hidden": true,
+          "path": "/instances/app-communication/parameters/protocolBusId",
+          "value": "ethercat"
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "application/communication"
+        ]
+      },
+      "sources": [
+        "application/communication/host.h",
+        "application/communication/host.c",
+        "application/communication/abd_ecat.h",
+        "application/communication/abd_ssc_port.h",
+        "application/communication/ethercat_poll.h",
+        "application/communication/ethercat_port.c",
+        "application/communication/ecat.c",
+        "application/communication/ecat_shared.h",
+        "application/communication/protocol.h",
+        "application/communication/ecat_bridge.h"
+      ],
+      "referenceSources": [],
+      "generatedMembers": []
+    },
+    {
+      "moduleId": "app-calibration",
+      "title": "校准",
+      "parameters": [
+        {
+          "key": "procedures",
+          "type": "multiselect",
+          "unit": "",
+          "label": "校准项目",
+          "hidden": true,
+          "path": "/instances/app-calibration/parameters/procedures",
+          "value": [
+            "electrical_zero"
+          ]
+        },
+        {
+          "key": "enabledProcedures",
+          "type": "multiselect",
+          "unit": "",
+          "label": "运行允许的校准项目",
+          "hidden": true,
+          "path": "/instances/app-calibration/parameters/enabledProcedures",
+          "value": [
+            "electrical_zero"
+          ]
+        },
+        {
+          "key": "electricalZeroSource",
+          "type": "text",
+          "unit": "",
+          "label": "校准方式",
+          "hidden": true,
+          "path": "/instances/app-calibration/parameters/electricalZeroSource",
+          "value": "forced"
+        },
+        {
+          "key": "electricalZeroCurrentA",
+          "type": "number",
+          "unit": "A",
+          "label": "强拖电流",
+          "hidden": true,
+          "path": "/instances/app-calibration/parameters/electricalZeroCurrentA",
+          "value": 1
+        },
+        {
+          "key": "nonlinearSource",
+          "type": "text",
+          "unit": "",
+          "label": "校准方式",
+          "hidden": true,
+          "path": "/instances/app-calibration/parameters/nonlinearSource",
+          "value": "forced"
+        },
+        {
+          "key": "nonlinearCurrentA",
+          "type": "number",
+          "unit": "A",
+          "label": "强拖电流",
+          "hidden": true,
+          "path": "/instances/app-calibration/parameters/nonlinearCurrentA",
+          "value": null
+        },
+        {
+          "key": "maxCurrentA",
+          "type": "number",
+          "unit": "A",
+          "label": "旧校准电流",
+          "hidden": true,
+          "path": "/instances/app-calibration/parameters/maxCurrentA",
+          "value": null
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "application/calibration"
+        ],
+        "functions": [
+          "electrical_zero"
+        ]
+      },
+      "sources": [
+        "application/calibration/calibration.c",
+        "application/calibration/calibration.h"
+      ],
+      "referenceSources": [],
+      "generatedMembers": [
+        "calibration_current_a",
+        "calibration",
+        "calibration_enabled"
+      ]
+    },
+    {
+      "moduleId": "app-params",
+      "title": "备份",
+      "parameters": [
+        {
+          "key": "zeroing",
+          "type": "multiselect",
+          "unit": "",
+          "label": "标零项目",
+          "hidden": false,
+          "path": "/instances/app-params/parameters/zeroing",
+          "value": []
+        },
+        {
+          "key": "zeroSamples",
+          "type": "number",
+          "unit": "",
+          "label": "标零样本数",
+          "hidden": false,
+          "path": "/instances/app-params/parameters/zeroSamples",
+          "value": 1
+        },
+        {
+          "key": "motionCalibrationKiB",
+          "type": "number",
+          "unit": "KiB",
+          "label": "校准",
+          "hidden": false,
+          "path": "/instances/app-params/parameters/motionCalibrationKiB",
+          "value": null
+        },
+        {
+          "key": "parametersKiB",
+          "type": "number",
+          "unit": "KiB",
+          "label": "参数",
+          "hidden": false,
+          "path": "/instances/app-params/parameters/parametersKiB",
+          "value": null
+        },
+        {
+          "key": "runtimeRecordsKiB",
+          "type": "number",
+          "unit": "KiB",
+          "label": "日志",
+          "hidden": false,
+          "path": "/instances/app-params/parameters/runtimeRecordsKiB",
+          "value": null
+        },
+        {
+          "key": "commitStrategy",
+          "type": "select",
+          "unit": "",
+          "label": "关键数据提交方式",
+          "hidden": false,
+          "path": "/instances/app-params/parameters/commitStrategy",
+          "value": "unselected"
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "application/parameters"
+        ]
+      },
+      "sources": [
+        "application/parameters/parameters.c",
+        "application/parameters/parameters.h",
+        "application/parameters/parameter_store.c",
+        "application/parameters/parameter_store.h"
+      ],
+      "referenceSources": [],
+      "generatedMembers": []
+    },
+    {
+      "moduleId": "app-fault",
+      "title": "故障",
+      "parameters": [
+        {
+          "key": "busVoltageProtectionEnabled",
+          "type": "boolean",
+          "unit": "",
+          "label": "母线电压范围保护",
+          "hidden": true,
+          "path": "/instances/app-fault/parameters/busVoltageProtectionEnabled",
+          "value": true
+        },
+        {
+          "key": "phaseCurrentProtectionEnabled",
+          "type": "boolean",
+          "unit": "",
+          "label": "相电流幅值保护",
+          "hidden": true,
+          "path": "/instances/app-fault/parameters/phaseCurrentProtectionEnabled",
+          "value": true
+        },
+        {
+          "key": "adcOffsetTolerancePercent",
+          "type": "number",
+          "unit": "%",
+          "label": "零偏故障阈值",
+          "hidden": true,
+          "path": "/instances/app-fault/parameters/adcOffsetTolerancePercent",
+          "value": 2.5
+        },
+        {
+          "key": "faultAction",
+          "type": "select",
+          "unit": "",
+          "label": "运行故障动作",
+          "hidden": true,
+          "path": "/instances/app-fault/parameters/faultAction",
+          "value": "disable"
+        },
+        {
+          "key": "controlIrqBudgetPercent",
+          "type": "number",
+          "unit": "%",
+          "label": "控制中断执行预算",
+          "hidden": true,
+          "path": "/instances/app-fault/parameters/controlIrqBudgetPercent",
+          "value": 80.0
+        },
+        {
+          "key": "controlIrqIntervalLimitPercent",
+          "type": "number",
+          "unit": "%",
+          "label": "控制中断最大间隔",
+          "hidden": true,
+          "path": "/instances/app-fault/parameters/controlIrqIntervalLimitPercent",
+          "value": 150.0
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "application/fault"
+        ]
+      },
+      "sources": [
+        "application/fault/faults.h",
+        "application/fault/fault.c",
+        "application/fault/temperature.c",
+        "application/fault/temperature.h"
+      ],
+      "referenceSources": [],
+      "generatedMembers": [
+        "adc_offset_tolerance",
+        "bus_min_v",
+        "bus_max_v",
+        "bus_protection_enabled",
+        "phase_current_protection_enabled",
+        "fault_enabled_mask",
+        "selected_fault_policies",
+        "offset_fault_enabled",
+        "phase_loss_enabled",
+        "electrical_fault_enabled",
+        "phase_loss_duration_us",
+        "current_fault_latched",
+        "bus_fault_latched",
+        "offset_fault_latched",
+        "phase_loss_latched",
+        "electrical_fault_latched",
+        "control_interval_limit_us",
+        "control_budget_us",
+        "adc_rail",
+        "motor_temperature",
+        "inverter_temperature",
+        "command_timeout_us"
+      ]
+    },
+    {
+      "moduleId": "alg-current",
+      "title": "电流环",
+      "parameters": [
+        {
+          "key": "bandwidthHz",
+          "type": "number",
+          "unit": "Hz",
+          "label": "电流环带宽",
+          "hidden": false,
+          "path": "/instances/alg-current/parameters/bandwidthHz",
+          "value": 500
+        },
+        {
+          "key": "decoupling",
+          "type": "boolean",
+          "unit": "",
+          "label": "电压前馈",
+          "hidden": false,
+          "path": "/instances/alg-current/parameters/decoupling",
+          "value": false
+        },
+        {
+          "key": "kpD",
+          "type": "number",
+          "unit": "V/A",
+          "label": "d 轴 Kp",
+          "hidden": true,
+          "path": "/instances/alg-current/parameters/kpD",
+          "value": null
+        },
+        {
+          "key": "kiD",
+          "type": "number",
+          "unit": "V/(A·s)",
+          "label": "d 轴 Ki",
+          "hidden": true,
+          "path": "/instances/alg-current/parameters/kiD",
+          "value": null
+        },
+        {
+          "key": "kpQ",
+          "type": "number",
+          "unit": "V/A",
+          "label": "q 轴 Kp",
+          "hidden": true,
+          "path": "/instances/alg-current/parameters/kpQ",
+          "value": null
+        },
+        {
+          "key": "kiQ",
+          "type": "number",
+          "unit": "V/(A·s)",
+          "label": "q 轴 Ki",
+          "hidden": true,
+          "path": "/instances/alg-current/parameters/kiQ",
+          "value": null
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "algorithms/current"
+        ]
+      },
+      "sources": [
+        "algorithms/current/current.h",
+        "algorithms/current/current.c",
+        "algorithms/current/current_loop.c"
+      ],
+      "referenceSources": [],
+      "generatedMembers": [
+        "current.kp_d",
+        "current.kp_q",
+        "current.ki",
+        "current.current_limit_a",
+        "current.feedforward",
+        "current.resistance_ohm",
+        "current.inductance_d_h",
+        "current.inductance_q_h",
+        "current.flux_wb"
+      ]
+    },
+    {
+      "moduleId": "alg-feedback",
+      "title": "电角度源",
+      "parameters": [
+        {
+          "key": "angleSource",
+          "type": "select",
+          "unit": "",
+          "label": "电角度源",
+          "hidden": false,
+          "path": "/instances/alg-feedback/parameters/angleSource",
+          "value": "encoder"
+        },
+        {
+          "key": "forcedAngleRad",
+          "type": "number",
+          "unit": "rad",
+          "label": "强拖角度",
+          "hidden": true,
+          "path": "/instances/alg-feedback/parameters/forcedAngleRad",
+          "value": 0
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "algorithms/feedback"
+        ],
+        "options": {
+          "angleSource": [
+            "forced",
+            "encoder"
+          ]
+        }
+      },
+      "sources": [
+        "algorithms/feedback/feedback.c",
+        "algorithms/feedback/feedback.h"
+      ],
+      "referenceSources": [],
+      "generatedMembers": [
+        "pole_pairs",
+        "ratio",
+        "angle_source"
+      ]
+    },
+    {
+      "moduleId": "alg-modulation",
+      "title": "调制器",
+      "parameters": [
+        {
+          "key": "method",
+          "type": "select",
+          "unit": "",
+          "label": "调制方式",
+          "hidden": false,
+          "path": "/instances/alg-modulation/parameters/method",
+          "value": "svpwm"
+        },
+        {
+          "key": "dutyMin",
+          "type": "number",
+          "unit": "",
+          "label": "最小占空比",
+          "hidden": true,
+          "path": "/instances/alg-modulation/parameters/dutyMin",
+          "value": 0.04
+        },
+        {
+          "key": "dutyMax",
+          "type": "number",
+          "unit": "",
+          "label": "最大占空比",
+          "hidden": false,
+          "path": "/instances/alg-modulation/parameters/dutyMax",
+          "value": 0.96
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "algorithms/modulation"
+        ],
+        "options": {
+          "method": [
+            "svpwm",
+            "spwm"
+          ]
+        }
+      },
+      "sources": [
+        "algorithms/modulation/modulation.h",
+        "algorithms/modulation/svpwm.c",
+        "algorithms/modulation/spwm.c"
+      ],
+      "referenceSources": [],
+      "generatedMembers": [
+        "modulation"
+      ]
+    },
+    {
+      "moduleId": "alg-observer",
+      "title": "观测器",
+      "parameters": [
+        {
+          "key": "children",
+          "type": "algorithm-children",
+          "unit": "",
+          "label": "子模块",
+          "hidden": true,
+          "path": "/instances/alg-observer/parameters/children",
+          "value": [
+            {
+              "id": "motor_pll",
+              "type": "motor_pll",
+              "name": "电机速度锁相环",
+              "compiled": true,
+              "enabled": true,
+              "parameters": {
+                "bandwidthHz": 50
+              }
+            }
+          ]
+        },
+        {
+          "key": "angleOutput",
+          "type": "select",
+          "unit": "",
+          "label": "发布电角度",
+          "hidden": false,
+          "path": "/instances/alg-observer/parameters/angleOutput",
+          "value": "none"
+        },
+        {
+          "key": "speedOutput",
+          "type": "select",
+          "unit": "",
+          "label": "发布电机侧机械速度",
+          "hidden": false,
+          "path": "/instances/alg-observer/parameters/speedOutput",
+          "value": "motor_pll.speed"
+        },
+        {
+          "key": "motorAngleOutput",
+          "type": "select",
+          "unit": "",
+          "label": "发布电机侧机械角度",
+          "hidden": false,
+          "path": "/instances/alg-observer/parameters/motorAngleOutput",
+          "value": "none"
+        },
+        {
+          "key": "outputAngleOutput",
+          "type": "select",
+          "unit": "",
+          "label": "发布出轴侧机械角度",
+          "hidden": false,
+          "path": "/instances/alg-observer/parameters/outputAngleOutput",
+          "value": "none"
+        },
+        {
+          "key": "outputSpeedOutput",
+          "type": "select",
+          "unit": "",
+          "label": "发布出轴侧机械速度",
+          "hidden": false,
+          "path": "/instances/alg-observer/parameters/outputSpeedOutput",
+          "value": "none"
+        },
+        {
+          "key": "torqueOutput",
+          "type": "select",
+          "unit": "",
+          "label": "发布扰动转矩",
+          "hidden": false,
+          "path": "/instances/alg-observer/parameters/torqueOutput",
+          "value": "none"
+        },
+        {
+          "key": "startupStrategy",
+          "type": "select",
+          "unit": "",
+          "label": "估算角度启动策略",
+          "hidden": false,
+          "path": "/instances/alg-observer/parameters/startupStrategy",
+          "value": "encoder_assist"
+        }
+      ],
+      "children": [
+        {
+          "id": "smo",
+          "title": "滑模观测器",
+          "fields": [
+            {
+              "key": "gain",
+              "label": "滑模注入幅值",
+              "unit": "V",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "group": "反电动势估算",
+              "description": "按电压注入形式定义滑模项，增益单位为 V；具体离散实现须与此定义一致。",
+              "defaultValue": null
+            },
+            {
+              "key": "boundary",
+              "label": "电流误差边界",
+              "unit": "A",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "group": "反电动势估算",
+              "defaultValue": null
+            },
+            {
+              "key": "emfFilterHz",
+              "label": "反电动势滤波截止频率",
+              "unit": "Hz",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "group": "反电动势估算",
+              "description": "滤波带来相位延迟，提取转子相位时需要一致的延迟处理。",
+              "defaultValue": null
+            },
+            {
+              "key": "extraction",
+              "label": "提取方式",
+              "unit": "",
+              "type": "select",
+              "defaultValue": "pll",
+              "choices": [
+                [
+                  "pll",
+                  "锁相环"
+                ],
+                [
+                  "atan2",
+                  "反正切"
+                ]
+              ],
+              "group": "角度与速度提取",
+              "description": "PLL 跟踪转子相位并输出速度；反正切先求角度，再对展开后的角度差分并滤波。反电动势须先转换为转子相位，不能直接把向量相位当作转子角度。",
+              "options": [
+                {
+                  "value": "pll",
+                  "label": "锁相环",
+                  "disabled": false
+                },
+                {
+                  "value": "atan2",
+                  "label": "反正切",
+                  "disabled": false
+                }
+              ]
+            },
+            {
+              "key": "pllBandwidthHz",
+              "label": "锁相环带宽",
+              "unit": "Hz",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "group": "角度与速度提取",
+              "when": [
+                "extraction",
+                "pll"
+              ],
+              "defaultValue": null
+            },
+            {
+              "key": "speedFilterHz",
+              "label": "速度滤波截止频率",
+              "unit": "Hz",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "group": "角度与速度提取",
+              "when": [
+                "extraction",
+                "atan2"
+              ],
+              "defaultValue": null
+            },
+            {
+              "key": "validTimeMs",
+              "label": "有效确认时间",
+              "unit": "ms",
+              "type": "number",
+              "min": 0,
+              "group": "有效性",
+              "description": "输入、向量幅值与跟踪状态持续有效达到此时间后发布有效结果。输入失效立即撤销有效标志，不保持旧值冒充新反馈。",
+              "defaultValue": null
+            },
+            {
+              "key": "signalFloor",
+              "label": "有效反电动势下限",
+              "unit": "V",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "group": "有效性",
+              "description": "反电动势不足时输出无效；不能据此保证零速或低速闭环。阈值需结合电压重构误差和噪声确定。",
+              "defaultValue": null
+            }
+          ],
+          "template": {
+            "id": "smo",
+            "type": "smo",
+            "name": "滑模观测器",
+            "compiled": true,
+            "enabled": false,
+            "routing": {},
+            "parameters": {
+              "gain": null,
+              "boundary": null,
+              "emfFilterHz": null,
+              "extraction": "pll",
+              "pllBandwidthHz": null,
+              "speedFilterHz": null,
+              "validTimeMs": null,
+              "signalFloor": null
+            }
+          }
+        },
+        {
+          "id": "flux",
+          "title": "磁链观测器",
+          "fields": [
+            {
+              "key": "driftCutoffHz",
+              "label": "漂移抑制截止频率",
+              "unit": "Hz",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "group": "转子磁链估算",
+              "description": "电压模型积分需抑制偏置漂移；必须从定子磁链中分离电感磁链得到转子方向。凸极电机需适配对应模型，不能把定子磁链角直接用于换相。",
+              "defaultValue": null
+            },
+            {
+              "key": "extraction",
+              "label": "提取方式",
+              "unit": "",
+              "type": "select",
+              "defaultValue": "pll",
+              "choices": [
+                [
+                  "pll",
+                  "锁相环"
+                ],
+                [
+                  "atan2",
+                  "反正切"
+                ]
+              ],
+              "group": "角度与速度提取",
+              "description": "PLL 跟踪转子相位并输出速度；反正切先求角度，再对展开后的角度差分并滤波。反电动势须先转换为转子相位，不能直接把向量相位当作转子角度。",
+              "options": [
+                {
+                  "value": "pll",
+                  "label": "锁相环",
+                  "disabled": false
+                },
+                {
+                  "value": "atan2",
+                  "label": "反正切",
+                  "disabled": false
+                }
+              ]
+            },
+            {
+              "key": "pllBandwidthHz",
+              "label": "锁相环带宽",
+              "unit": "Hz",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "group": "角度与速度提取",
+              "when": [
+                "extraction",
+                "pll"
+              ],
+              "defaultValue": null
+            },
+            {
+              "key": "speedFilterHz",
+              "label": "速度滤波截止频率",
+              "unit": "Hz",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "group": "角度与速度提取",
+              "when": [
+                "extraction",
+                "atan2"
+              ],
+              "defaultValue": null
+            },
+            {
+              "key": "validTimeMs",
+              "label": "有效确认时间",
+              "unit": "ms",
+              "type": "number",
+              "min": 0,
+              "group": "有效性",
+              "description": "输入、向量幅值与跟踪状态持续有效达到此时间后发布有效结果。输入失效立即撤销有效标志，不保持旧值冒充新反馈。",
+              "defaultValue": null
+            },
+            {
+              "key": "signalFloor",
+              "label": "有效转子磁链下限",
+              "unit": "Wb",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "group": "有效性",
+              "description": "只有转子磁链估计及模型有效时才发布角度；低速时电阻误差、偏置和漂移可能占主导。",
+              "defaultValue": null
+            }
+          ],
+          "template": {
+            "id": "flux",
+            "type": "flux",
+            "name": "磁链观测器",
+            "compiled": true,
+            "enabled": false,
+            "routing": {},
+            "parameters": {
+              "driftCutoffHz": null,
+              "extraction": "pll",
+              "pllBandwidthHz": null,
+              "speedFilterHz": null,
+              "validTimeMs": null,
+              "signalFloor": null
+            }
+          }
+        },
+        {
+          "id": "pll",
+          "title": "锁相环",
+          "repeatable": true,
+          "fields": [
+            {
+              "key": "bandwidthHz",
+              "label": "带宽",
+              "unit": "Hz",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true
+            }
+          ],
+          "template": {
+            "id": "pll",
+            "type": "pll",
+            "name": "锁相环",
+            "compiled": true,
+            "enabled": true,
+            "routing": {
+              "source": "",
+              "angleOutput": "none",
+              "speedOutput": "none"
+            },
+            "parameters": {
+              "bandwidthHz": null
+            }
+          }
+        },
+        {
+          "id": "encoder_tracking_motor",
+          "title": "电机侧编码器跟踪",
+          "fields": [
+            {
+              "key": "extraction",
+              "label": "提取方式",
+              "unit": "",
+              "type": "select",
+              "defaultValue": "pll",
+              "choices": [
+                [
+                  "pll",
+                  "锁相环跟踪"
+                ],
+                [
+                  "difference",
+                  "角度差分 + 速度滤波"
+                ]
+              ],
+              "group": "角度与速度提取",
+              "description": "输入固定为电机侧编码器的单圈机械角度，按 2π 处理回绕；在该机械角度域内跟踪，无需反正切。输出角速度与输入同域；不隐式换算极对数。",
+              "options": [
+                {
+                  "value": "pll",
+                  "label": "锁相环跟踪"
+                },
+                {
+                  "value": "difference",
+                  "label": "角度差分 + 速度滤波"
+                }
+              ]
+            },
+            {
+              "key": "pllBandwidthHz",
+              "label": "锁相环带宽",
+              "unit": "Hz",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "group": "角度与速度提取",
+              "when": [
+                "extraction",
+                "pll"
+              ]
+            },
+            {
+              "key": "speedFilterHz",
+              "label": "速度滤波截止频率",
+              "unit": "Hz",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "group": "角度与速度提取",
+              "when": [
+                "extraction",
+                "difference"
+              ]
+            }
+          ],
+          "template": {
+            "id": "encoder_tracking_motor",
+            "type": "encoder_tracking_motor",
+            "name": "电机侧编码器跟踪",
+            "compiled": true,
+            "enabled": true,
+            "routing": {
+              "source": "sensor.motor_angle"
+            },
+            "parameters": {
+              "extraction": "pll",
+              "pllBandwidthHz": null,
+              "speedFilterHz": null
+            }
+          }
+        },
+        {
+          "id": "encoder_tracking_output",
+          "title": "出轴侧编码器跟踪",
+          "fields": [
+            {
+              "key": "extraction",
+              "label": "提取方式",
+              "unit": "",
+              "type": "select",
+              "defaultValue": "pll",
+              "choices": [
+                [
+                  "pll",
+                  "锁相环跟踪"
+                ],
+                [
+                  "difference",
+                  "角度差分 + 速度滤波"
+                ]
+              ],
+              "group": "角度与速度提取",
+              "description": "输入固定为出轴侧编码器的单圈机械角度，按 2π 处理回绕；在该机械角度域内跟踪，无需反正切。输出角速度与输入同域；不隐式换算减速比。",
+              "options": [
+                {
+                  "value": "pll",
+                  "label": "锁相环跟踪"
+                },
+                {
+                  "value": "difference",
+                  "label": "角度差分 + 速度滤波"
+                }
+              ]
+            },
+            {
+              "key": "pllBandwidthHz",
+              "label": "锁相环带宽",
+              "unit": "Hz",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "group": "角度与速度提取",
+              "when": [
+                "extraction",
+                "pll"
+              ]
+            },
+            {
+              "key": "speedFilterHz",
+              "label": "速度滤波截止频率",
+              "unit": "Hz",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "group": "角度与速度提取",
+              "when": [
+                "extraction",
+                "difference"
+              ]
+            }
+          ],
+          "template": {
+            "id": "encoder_tracking_output",
+            "type": "encoder_tracking_output",
+            "name": "出轴侧编码器跟踪",
+            "compiled": true,
+            "enabled": true,
+            "routing": {
+              "source": "sensor.output_angle"
+            },
+            "parameters": {
+              "extraction": "pll",
+              "pllBandwidthHz": null,
+              "speedFilterHz": null
+            }
+          }
+        },
+        {
+          "id": "load_torque",
+          "title": "扰动转矩观测",
+          "fields": [
+            {
+              "key": "inertia",
+              "label": "电机侧等效惯量",
+              "unit": "kg·m²",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "exclusiveMin": true,
+              "group": "机械模型"
+            },
+            {
+              "key": "bandwidthHz",
+              "label": "观测带宽",
+              "unit": "Hz",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "group": "机械模型",
+              "description": "基于机械模型估计总扰动，不直接对含噪速度做裸差分。未扣除摩擦与模型误差，不能等同出轴负载转矩。"
+            }
+          ],
+          "template": {
+            "id": "load_torque",
+            "type": "load_torque",
+            "name": "扰动转矩观测",
+            "compiled": true,
+            "enabled": true,
+            "routing": {
+              "source": "feedback.speed"
+            },
+            "parameters": {
+              "inertia": null,
+              "bandwidthHz": null
+            }
+          }
+        },
+        {
+          "id": "angle_fusion",
+          "title": "电角度选择与融合",
+          "fields": [
+            {
+              "key": "weight",
+              "label": "主来源权重",
+              "unit": "",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "max": 1,
+              "group": "融合",
+              "whenRoute": [
+                "method",
+                "weighted"
+              ]
+            },
+            {
+              "key": "transitionMs",
+              "label": "切换过渡时间",
+              "unit": "ms",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "group": "融合"
+            },
+            {
+              "key": "maxDisagreementRad",
+              "label": "来源角度差上限",
+              "unit": "rad",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "exclusiveMin": true,
+              "max": 3.141592653589793,
+              "group": "有效性",
+              "description": "按最短圆弧计算差值。来源不一致超过限值时撤销融合有效性，禁止把相差半圈的两个方向直接平均。"
+            }
+          ],
+          "template": {
+            "id": "angle_fusion",
+            "type": "angle_fusion",
+            "name": "电角度选择与融合",
+            "compiled": true,
+            "enabled": true,
+            "routing": {
+              "source": "feedback.angle",
+              "secondary": "smo.angle",
+              "method": "weighted"
+            },
+            "parameters": {
+              "weight": null,
+              "transitionMs": null,
+              "maxDisagreementRad": null
+            }
+          }
+        },
+        {
+          "id": "speed_fusion",
+          "title": "速度选择与融合",
+          "fields": [
+            {
+              "key": "weight",
+              "label": "主来源权重",
+              "unit": "",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "max": 1,
+              "group": "融合",
+              "whenRoute": [
+                "method",
+                "weighted"
+              ]
+            },
+            {
+              "key": "transitionMs",
+              "label": "切换过渡时间",
+              "unit": "ms",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "group": "融合"
+            }
+          ],
+          "template": {
+            "id": "speed_fusion",
+            "type": "speed_fusion",
+            "name": "速度选择与融合",
+            "compiled": true,
+            "enabled": true,
+            "routing": {
+              "source": "feedback.speed",
+              "secondary": "encoder_tracking_motor.speed",
+              "method": "weighted"
+            },
+            "parameters": {
+              "weight": null,
+              "transitionMs": null
+            }
+          }
+        },
+        {
+          "id": "motor_pll",
+          "moduleId": "alg-observer",
+          "title": "电机速度锁相环",
+          "source": "sensor.motor_angle",
+          "inputs": [
+            {
+              "key": "source",
+              "reference": "sensor.motor_angle",
+              "quantity": "motor-angle",
+              "unit": "rad"
+            }
+          ],
+          "outputs": [
+            {
+              "id": "motor_pll.angle",
+              "port": "angle",
+              "label": "电机速度锁相环 · 角度",
+              "quantity": "motor-angle",
+              "unit": "rad",
+              "type": "f32",
+              "count": 1
+            },
+            {
+              "id": "motor_pll.speed",
+              "port": "speed",
+              "label": "电机速度锁相环 · 速度",
+              "quantity": "motor-speed",
+              "unit": "rad/s",
+              "type": "f32",
+              "count": 1
+            }
+          ],
+          "fixedFunction": true,
+          "fields": [
+            {
+              "key": "bandwidthHz",
+              "label": "带宽",
+              "unit": "Hz",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true
+            }
+          ],
+          "template": {
+            "id": "motor_pll",
+            "type": "motor_pll",
+            "name": "电机速度锁相环",
+            "compiled": true,
+            "enabled": true,
+            "routing": {},
+            "parameters": {
+              "bandwidthHz": null
+            }
+          }
+        },
+        {
+          "id": "output_pll",
+          "moduleId": "alg-observer",
+          "title": "出轴速度锁相环",
+          "source": "sensor.output_angle",
+          "inputs": [
+            {
+              "key": "source",
+              "reference": "sensor.output_angle",
+              "quantity": "output-angle",
+              "unit": "rad"
+            }
+          ],
+          "outputs": [
+            {
+              "id": "output_pll.angle",
+              "port": "angle",
+              "label": "出轴速度锁相环 · 角度",
+              "quantity": "output-angle",
+              "unit": "rad",
+              "type": "f32",
+              "count": 1
+            },
+            {
+              "id": "output_pll.speed",
+              "port": "speed",
+              "label": "出轴速度锁相环 · 速度",
+              "quantity": "output-speed",
+              "unit": "rad/s",
+              "type": "f32",
+              "count": 1
+            }
+          ],
+          "fixedFunction": true,
+          "fields": [
+            {
+              "key": "bandwidthHz",
+              "label": "带宽",
+              "unit": "Hz",
+              "type": "number",
+              "defaultValue": null,
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true
+            }
+          ],
+          "template": {
+            "id": "output_pll",
+            "type": "output_pll",
+            "name": "出轴速度锁相环",
+            "compiled": true,
+            "enabled": true,
+            "routing": {},
+            "parameters": {
+              "bandwidthHz": null
+            }
+          }
+        }
+      ],
+      "firmware": {
+        "sourceRoots": [
+          "algorithms/observer"
+        ],
+        "functions": [
+          "motor_pll",
+          "output_pll"
+        ]
+      },
+      "sources": [
+        "algorithms/observer/observer.h",
+        "algorithms/observer/observer.c"
+      ],
+      "referenceSources": [
+        "reference/algorithms/observer/flux.c",
+        "reference/algorithms/observer/smo.c",
+        "reference/algorithms/observer/pll.c"
+      ],
+      "generatedMembers": [
+        "speed_observer"
+      ]
+    },
+    {
+      "moduleId": "alg-filter",
+      "title": "滤波器",
+      "parameters": [
+        {
+          "key": "children",
+          "type": "algorithm-children",
+          "unit": "",
+          "label": "滤波实例",
+          "hidden": true,
+          "path": "/instances/alg-filter/parameters/children",
+          "value": []
+        }
+      ],
+      "children": [
+        {
+          "id": "low_pass",
+          "title": "低通",
+          "repeatable": true,
+          "fields": [
+            {
+              "key": "cutoffHz",
+              "label": "截止频率",
+              "unit": "Hz",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "defaultValue": null
+            }
+          ],
+          "template": {
+            "id": "low_pass",
+            "type": "low_pass",
+            "name": "低通",
+            "compiled": true,
+            "enabled": false,
+            "routing": {
+              "source": "",
+              "output": "none"
+            },
+            "parameters": {
+              "cutoffHz": null
+            }
+          }
+        },
+        {
+          "id": "notch",
+          "title": "陷波",
+          "repeatable": true,
+          "fields": [
+            {
+              "key": "frequencyHz",
+              "label": "中心频率",
+              "unit": "Hz",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "defaultValue": null
+            },
+            {
+              "key": "q",
+              "label": "Q 值",
+              "unit": "",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "defaultValue": null
+            }
+          ],
+          "template": {
+            "id": "notch",
+            "type": "notch",
+            "name": "陷波",
+            "compiled": true,
+            "enabled": false,
+            "routing": {
+              "source": "",
+              "output": "none"
+            },
+            "parameters": {
+              "frequencyHz": null,
+              "q": null
+            }
+          }
+        },
+        {
+          "id": "load_torque_low_pass",
+          "moduleId": "alg-filter",
+          "title": "负载力矩低通滤波器",
+          "source": "sensor.torque",
+          "inputs": [
+            {
+              "key": "source",
+              "reference": "sensor.torque",
+              "quantity": "sensor-torque",
+              "unit": "N·m"
+            }
+          ],
+          "fields": [
+            {
+              "key": "cutoffHz",
+              "label": "截止频率",
+              "unit": "Hz",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "defaultValue": null
+            }
+          ],
+          "outputs": [
+            {
+              "id": "load_torque_low_pass.output",
+              "port": "output",
+              "label": "低通后的负载力矩",
+              "quantity": "sensor-torque",
+              "unit": "N·m",
+              "type": "f32",
+              "count": 1
+            }
+          ],
+          "fixedFunction": true,
+          "template": {
+            "id": "load_torque_low_pass",
+            "type": "load_torque_low_pass",
+            "name": "负载力矩低通滤波器",
+            "compiled": true,
+            "enabled": false,
+            "routing": {},
+            "parameters": {
+              "cutoffHz": null
+            }
+          }
+        },
+        {
+          "id": "load_torque_notch",
+          "moduleId": "alg-filter",
+          "title": "负载力矩静态陷波器（旧）",
+          "retired": true,
+          "source": "sensor.torque",
+          "inputs": [
+            {
+              "key": "source",
+              "reference": "sensor.torque",
+              "quantity": "sensor-torque",
+              "unit": "N·m"
+            }
+          ],
+          "fields": [
+            {
+              "key": "frequencyHz",
+              "label": "中心频率",
+              "unit": "Hz",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "rateLimited": true,
+              "defaultValue": null
+            },
+            {
+              "key": "q",
+              "label": "Q 值",
+              "unit": "",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "defaultValue": null
+            }
+          ],
+          "outputs": [
+            {
+              "id": "load_torque_notch.output",
+              "port": "output",
+              "label": "陷波后的负载力矩",
+              "quantity": "sensor-torque",
+              "unit": "N·m",
+              "type": "f32",
+              "count": 1
+            }
+          ],
+          "fixedFunction": true,
+          "template": {
+            "id": "load_torque_notch",
+            "type": "load_torque_notch",
+            "name": "负载力矩静态陷波器（旧）",
+            "compiled": true,
+            "enabled": false,
+            "routing": {},
+            "parameters": {
+              "frequencyHz": null,
+              "q": null
+            }
+          }
+        },
+        {
+          "id": "load_torque_motor_speed_notch",
+          "moduleId": "alg-filter",
+          "title": "负载力矩电机速度动态陷波器",
+          "source": "sensor.torque",
+          "inputs": [
+            {
+              "key": "source",
+              "reference": "sensor.torque",
+              "quantity": "sensor-torque",
+              "unit": "N·m"
+            },
+            {
+              "key": "motorSpeed",
+              "reference": "motor_pll.speed",
+              "quantity": "motor-speed",
+              "unit": "rad/s"
+            }
+          ],
+          "fields": [
+            {
+              "key": "multiplier1",
+              "label": "倍频系数 1",
+              "unit": "倍",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "optional": true,
+              "defaultValue": null
+            },
+            {
+              "key": "multiplier2",
+              "label": "倍频系数 2",
+              "unit": "倍",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "optional": true,
+              "defaultValue": null
+            },
+            {
+              "key": "multiplier3",
+              "label": "倍频系数 3",
+              "unit": "倍",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "optional": true,
+              "defaultValue": null
+            },
+            {
+              "key": "multiplier4",
+              "label": "倍频系数 4",
+              "unit": "倍",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "optional": true,
+              "defaultValue": null
+            },
+            {
+              "key": "multiplier5",
+              "label": "倍频系数 5",
+              "unit": "倍",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "optional": true,
+              "defaultValue": null
+            },
+            {
+              "key": "multiplier6",
+              "label": "倍频系数 6",
+              "unit": "倍",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "optional": true,
+              "defaultValue": null
+            },
+            {
+              "key": "multiplier7",
+              "label": "倍频系数 7",
+              "unit": "倍",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "optional": true,
+              "defaultValue": null
+            },
+            {
+              "key": "multiplier8",
+              "label": "倍频系数 8",
+              "unit": "倍",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "optional": true,
+              "defaultValue": null
+            },
+            {
+              "key": "q",
+              "label": "Q 值",
+              "unit": "",
+              "type": "number",
+              "min": 0,
+              "exclusiveMin": true,
+              "defaultValue": null
+            }
+          ],
+          "frequencyTracking": {
+            "topology": "series",
+            "maxStages": 8,
+            "multiplierKeys": [
+              "multiplier1",
+              "multiplier2",
+              "multiplier3",
+              "multiplier4",
+              "multiplier5",
+              "multiplier6",
+              "multiplier7",
+              "multiplier8"
+            ],
+            "sharedQKey": "q",
+            "speedInput": "motorSpeed",
+            "formula": "abs(motorSpeed) / (2 * pi) * multiplier",
+            "unit": "Hz"
+          },
+          "outputs": [
+            {
+              "id": "load_torque_motor_speed_notch.output",
+              "port": "output",
+              "label": "动态陷波后的负载力矩",
+              "quantity": "sensor-torque",
+              "unit": "N·m",
+              "type": "f32",
+              "count": 1
+            }
+          ],
+          "fixedFunction": true,
+          "template": {
+            "id": "load_torque_motor_speed_notch",
+            "type": "load_torque_motor_speed_notch",
+            "name": "负载力矩电机速度动态陷波器",
+            "compiled": true,
+            "enabled": false,
+            "routing": {},
+            "parameters": {
+              "multiplier1": null,
+              "multiplier2": null,
+              "multiplier3": null,
+              "multiplier4": null,
+              "multiplier5": null,
+              "multiplier6": null,
+              "multiplier7": null,
+              "multiplier8": null,
+              "q": null
+            }
+          }
+        }
+      ],
+      "firmware": {
+        "sourceRoots": [],
+        "functions": []
+      },
+      "sources": [],
+      "referenceSources": [
+        "reference/algorithms/filter/load_torque.c",
+        "reference/algorithms/filter/load_torque.h"
+      ],
+      "generatedMembers": []
+    },
+    {
+      "moduleId": "alg-compensator",
+      "title": "补偿器",
+      "parameters": [
+        {
+          "key": "children",
+          "type": "algorithm-children",
+          "unit": "",
+          "label": "子模块",
+          "hidden": true,
+          "path": "/instances/alg-compensator/parameters/children",
+          "value": []
+        },
+        {
+          "key": "frictionModel",
+          "type": "select",
+          "unit": "",
+          "label": "摩擦模型",
+          "hidden": false,
+          "path": "/instances/alg-compensator/parameters/frictionModel",
+          "value": "unselected"
+        },
+        {
+          "key": "frictionSource",
+          "type": "select",
+          "unit": "",
+          "label": "补偿参数来源",
+          "hidden": false,
+          "path": "/instances/alg-compensator/parameters/frictionSource",
+          "value": "unselected"
+        },
+        {
+          "key": "viscousNmPerRadS",
+          "type": "number",
+          "unit": "N·m/(rad/s)",
+          "label": "电机侧黏性摩擦系数",
+          "hidden": false,
+          "path": "/instances/alg-compensator/parameters/viscousNmPerRadS",
+          "value": null
+        },
+        {
+          "key": "coulombNm",
+          "type": "number",
+          "unit": "N·m",
+          "label": "电机侧库仑摩擦力矩",
+          "hidden": false,
+          "path": "/instances/alg-compensator/parameters/coulombNm",
+          "value": null
+        },
+        {
+          "key": "transitionRadS",
+          "type": "number",
+          "unit": "rad/s",
+          "label": "过零平滑速度",
+          "hidden": false,
+          "path": "/instances/alg-compensator/parameters/transitionRadS",
+          "value": null
+        },
+        {
+          "key": "maxCompensationNm",
+          "type": "number",
+          "unit": "N·m",
+          "label": "电机侧补偿力矩上限",
+          "hidden": false,
+          "path": "/instances/alg-compensator/parameters/maxCompensationNm",
+          "value": null
+        }
+      ],
+      "children": [
+        {
+          "id": "angle_delay",
+          "title": "角度延迟补偿",
+          "fields": [
+            {
+              "key": "delayCycles",
+              "label": "补偿延迟",
+              "unit": "周期",
+              "type": "number",
+              "min": 0,
+              "defaultValue": null
+            },
+            {
+              "key": "delayUs",
+              "label": "旧采样延迟",
+              "unit": "μs",
+              "type": "number",
+              "min": 0,
+              "hidden": true,
+              "defaultValue": null
+            }
+          ],
+          "template": {
+            "id": "angle_delay",
+            "type": "angle_delay",
+            "name": "角度延迟补偿",
+            "compiled": true,
+            "enabled": false,
+            "routing": {
+              "source": "feedback.angle"
+            },
+            "parameters": {
+              "delayCycles": null,
+              "delayUs": null
+            }
+          }
+        },
+        {
+          "id": "current_calibration",
+          "title": "电流零偏",
+          "fields": [
+            {
+              "key": "captureOnEnable",
+              "label": "每次使能前采集零偏",
+              "unit": "",
+              "type": "boolean",
+              "defaultValue": false,
+              "description": "每次从未使能进入使能流程时采集一次，复用采样与 PWM 设置；采集成功后才允许正常驱动输出。失败或取消保持输出关闭，不覆盖原零偏。"
+            },
+            {
+              "key": "durationMs",
+              "label": "采集时长",
+              "unit": "ms",
+              "type": "number",
+              "min": 0,
+              "defaultValue": null
+            },
+            {
+              "key": "pwmEnabled",
+              "label": "采集时开启 PWM",
+              "unit": "",
+              "type": "boolean",
+              "defaultValue": false
+            },
+            {
+              "key": "pwmDutyPercent",
+              "label": "PWM 占空比",
+              "unit": "%",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "defaultValue": null
+            }
+          ],
+          "template": {
+            "id": "current_calibration",
+            "type": "current_calibration",
+            "name": "电流零偏",
+            "compiled": true,
+            "enabled": false,
+            "routing": {
+              "source": "sampling.current"
+            },
+            "parameters": {
+              "captureOnEnable": false,
+              "durationMs": null,
+              "pwmEnabled": false,
+              "pwmDutyPercent": null
+            }
+          }
+        },
+        {
+          "id": "friction",
+          "title": "摩擦",
+          "fields": [
+            {
+              "key": "coulombNm",
+              "label": "库仑摩擦力矩",
+              "unit": "N·m",
+              "type": "number",
+              "defaultValue": null
+            },
+            {
+              "key": "viscous",
+              "label": "黏性摩擦系数",
+              "unit": "N·m/(rad/s)",
+              "type": "number",
+              "defaultValue": null
+            },
+            {
+              "key": "transitionRadS",
+              "label": "过零平滑速度",
+              "unit": "rad/s",
+              "type": "number",
+              "defaultValue": null
+            },
+            {
+              "key": "limitNm",
+              "label": "补偿上限",
+              "unit": "N·m",
+              "type": "number",
+              "defaultValue": null
+            }
+          ],
+          "template": {
+            "id": "friction",
+            "type": "friction",
+            "name": "摩擦",
+            "compiled": true,
+            "enabled": false,
+            "routing": {
+              "source": "feedback.speed"
+            },
+            "parameters": {
+              "coulombNm": null,
+              "viscous": null,
+              "transitionRadS": null,
+              "limitNm": null
+            }
+          }
+        }
+      ],
+      "firmware": {
+        "sourceRoots": [
+          "algorithms/compensator"
+        ],
+        "functions": [
+          "angle_delay"
+        ]
+      },
+      "sources": [
+        "algorithms/compensator/angle_delay.c",
+        "algorithms/compensator/angle_delay.h"
+      ],
+      "referenceSources": [
+        "reference/algorithms/current/current_calibration.c",
+        "reference/algorithms/compensator/friction.c",
+        "reference/algorithms/compensator/friction.h",
+        "reference/algorithms/current/current_offset.h"
+      ],
+      "generatedMembers": [
+        "current.angle_delay_cycles"
+      ]
+    },
+    {
+      "moduleId": "alg-lifecycle",
+      "title": "故障",
+      "parameters": [
+        {
+          "key": "protectionPaths",
+          "type": "algorithm-paths",
+          "unit": "",
+          "label": "算法保护路径",
+          "hidden": true,
+          "path": "/instances/alg-lifecycle/parameters/protectionPaths",
+          "value": []
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "algorithms/lifecycle"
+        ]
+      },
+      "sources": [
+        "algorithms/lifecycle/lifecycle.c"
+      ],
+      "referenceSources": [],
+      "generatedMembers": []
+    },
+    {
+      "moduleId": "bsp-platform",
+      "title": "启动服务",
+      "parameters": [
+        {
+          "key": "architecture",
+          "type": "select",
+          "unit": "",
+          "label": "架构",
+          "hidden": true,
+          "path": "/instances/bsp-platform/parameters/architecture",
+          "value": "arm"
+        },
+        {
+          "key": "clockSource",
+          "type": "select",
+          "unit": "",
+          "label": "主时钟来源",
+          "hidden": false,
+          "path": "/instances/bsp-platform/parameters/clockSource",
+          "value": "external"
+        },
+        {
+          "key": "oscillatorHz",
+          "type": "number",
+          "unit": "Hz",
+          "label": "输入时钟",
+          "hidden": false,
+          "path": "/instances/bsp-platform/parameters/oscillatorHz",
+          "value": 25000000
+        },
+        {
+          "key": "busClockHz",
+          "type": "number",
+          "unit": "Hz",
+          "label": "总线时钟",
+          "hidden": false,
+          "path": "/instances/bsp-platform/parameters/busClockHz",
+          "value": 200000000
+        },
+        {
+          "key": "timerClockHz",
+          "type": "number",
+          "unit": "Hz",
+          "label": "控制定时器时钟",
+          "hidden": false,
+          "path": "/instances/bsp-platform/parameters/timerClockHz",
+          "value": 200000000
+        },
+        {
+          "key": "coreConfigs",
+          "type": "core-config",
+          "unit": "",
+          "label": "各核配置",
+          "hidden": true,
+          "path": "/instances/bsp-platform/parameters/coreConfigs",
+          "value": {
+            "cm7": {
+              "clockHz": 400000000,
+              "systemTickHz": 1000,
+              "irqPriorityBits": 4,
+              "controlIrqPriority": "realtime",
+              "communicationIrqPriority": null,
+              "floatAbi": "hard",
+              "instructionCache": "enabled",
+              "dataCache": "enabled"
+            },
+            "cm4": {
+              "clockHz": 200000000,
+              "systemTickHz": 1000,
+              "irqPriorityBits": 4,
+              "controlIrqPriority": "realtime",
+              "communicationIrqPriority": null,
+              "floatAbi": "hard",
+              "instructionCache": "disabled",
+              "dataCache": "disabled"
+            }
+          }
+        },
+        {
+          "key": "flashKiB",
+          "type": "number",
+          "unit": "KiB",
+          "label": "可规划的 Flash 总容量",
+          "hidden": false,
+          "path": "/instances/bsp-platform/parameters/flashKiB",
+          "value": 2048
+        },
+        {
+          "key": "eraseKiB",
+          "type": "number",
+          "unit": "KiB",
+          "label": "规划擦除粒度",
+          "hidden": false,
+          "path": "/instances/bsp-platform/parameters/eraseKiB",
+          "value": 128
+        },
+        {
+          "key": "firmwareReserveKiB",
+          "type": "number",
+          "unit": "KiB",
+          "label": "代码与升级预留",
+          "hidden": false,
+          "path": "/instances/bsp-platform/parameters/firmwareReserveKiB",
+          "value": 896
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "hardware/platform"
+        ]
+      },
+      "sources": [
+        "hardware/platform/stm32h745/memory.c",
+        "hardware/platform/stm32h745/stm32h7xx_hal_conf.h",
+        "hardware/platform/stm32h745/park.c",
+        "hardware/platform/stm32h745/cm7.ld",
+        "hardware/platform/stm32h745/cm7.sct",
+        "hardware/platform/stm32h745/cm4.ld",
+        "hardware/platform/stm32h745/cm4.sct",
+        "hardware/platform/stm32h745/uart.c",
+        "hardware/platform/uart.h",
+        "hardware/platform/stm32h745/gpio.c",
+        "hardware/platform/gpio.h",
+        "hardware/platform/stm32h745/parameter_flash.c",
+        "hardware/platform/parameter_flash.h",
+        "hardware/platform/platform.h",
+        "hardware/platform/stm32h745/runtime.c",
+        "hardware/platform/hpm5e3y/runtime.c",
+        "hardware/platform/hpm5e3y/memory.c",
+        "hardware/platform/hpm5e3y/uart.c",
+        "hardware/platform/hpm5e3y/gpio.c",
+        "hardware/platform/hpm5e3y/rv32.ld"
+      ],
+      "referenceSources": [],
+      "generatedMembers": []
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "title": "外设",
+      "parameters": [
+        {
+          "key": "resources",
+          "type": "resource-list",
+          "unit": "",
+          "label": "PCBA 外设资源",
+          "hidden": true,
+          "path": "/instances/bsp-peripherals/parameters/resources",
+          "value": [
+            {
+              "id": "HRTIM1",
+              "name": "三相PWM",
+              "kind": "pwm",
+              "instance": "HRTIM1",
+              "pins": {
+                "A1": "PC6",
+                "A2": "PC7",
+                "B1": "PC8",
+                "B2": "PA8",
+                "C1": "PA9",
+                "C2": "PA10"
+              },
+              "settings": {
+                "mode": "pwm",
+                "alignment": "center",
+                "polarity": "high"
+              },
+              "preset": "pwm"
+            },
+            {
+              "id": "ADC1",
+              "name": "U相电流",
+              "kind": "adc",
+              "instance": "ADC1",
+              "pins": {
+                "INP0": "PA0_C"
+              },
+              "settings": {
+                "sampleCycles": 1.5,
+                "trigger": "HRTIM1",
+                "currentGain": 0.025,
+                "adcBits": 14
+              },
+              "preset": "phase-current"
+            },
+            {
+              "id": "ADC2",
+              "name": "V相电流",
+              "kind": "adc",
+              "instance": "ADC2",
+              "pins": {
+                "INP1": "PA1_C"
+              },
+              "settings": {
+                "sampleCycles": 1.5,
+                "trigger": "HRTIM1",
+                "currentGain": 0.025,
+                "adcBits": 14
+              },
+              "preset": "phase-current"
+            },
+            {
+              "id": "ADC3",
+              "name": "W相电流",
+              "kind": "adc",
+              "instance": "ADC3",
+              "pins": {
+                "INP1": "PC3_C"
+              },
+              "settings": {
+                "sampleCycles": 1.5,
+                "trigger": "HRTIM1",
+                "currentGain": 0.025,
+                "adcBits": 14
+              },
+              "preset": "phase-current"
+            },
+            {
+              "id": "ADC3-bus-voltage",
+              "name": "母线电压",
+              "kind": "adc",
+              "instance": "ADC3",
+              "pins": {
+                "INP9": "PF4"
+              },
+              "settings": {
+                "sampleCycles": 1.5,
+                "trigger": "HRTIM1",
+                "currentGain": null,
+                "adcBits": 14
+              },
+              "preset": "bus-voltage"
+            },
+            {
+              "id": "USART2",
+              "name": "双编码器接口",
+              "kind": "uart",
+              "instance": "USART2",
+              "pins": {
+                "TX": "PD5",
+                "RX": "PD6",
+                "DE": "PD4"
+              },
+              "settings": {
+                "bitrate": 6250000,
+                "physical": "rs485",
+                "parity": "none",
+                "stopBits": "1"
+              }
+            },
+            {
+              "id": "GATE_DISABLE",
+              "name": "门极禁止",
+              "kind": "gpio",
+              "instance": "GPIO",
+              "pins": {
+                "IO": "PE1"
+              },
+              "settings": {
+                "direction": "output",
+                "pull": "none",
+                "initialLevel": "high"
+              }
+            },
+            {
+              "id": "inverter-temperature",
+              "name": "逆变器温度",
+              "kind": "adc",
+              "instance": "ADC2",
+              "pins": {
+                "INP15": "PA3"
+              },
+              "settings": {
+                "adcBits": 14,
+                "sampleCycles": 32.5,
+                "trigger": "",
+                "currentGain": null,
+                "ntcModel": "NCP15XV103J03RC",
+                "dividerOhm": 3300
+              },
+              "preset": "temperature"
+            },
+            {
+              "id": "common-temperature",
+              "name": "电机温度 UV 相",
+              "kind": "adc",
+              "instance": "ADC1",
+              "pins": {
+                "INP16": "PA0"
+              },
+              "settings": {
+                "adcBits": 14,
+                "sampleCycles": 32.5,
+                "trigger": "",
+                "currentGain": null,
+                "dividerOhm": 10000
+              },
+              "preset": "temperature"
+            }
+          ]
+        },
+        {
+          "key": "currentTopology",
+          "type": "select",
+          "unit": "",
+          "label": "电流采样拓扑",
+          "hidden": true,
+          "path": "/instances/bsp-peripherals/parameters/currentTopology",
+          "value": "three_shunt"
+        },
+        {
+          "key": "busVoltageV",
+          "type": "number",
+          "unit": "V",
+          "label": "设计母线电压",
+          "hidden": true,
+          "path": "/instances/bsp-peripherals/parameters/busVoltageV",
+          "value": 48
+        },
+        {
+          "key": "currentGain",
+          "type": "number",
+          "unit": "V/A",
+          "label": "电流测量链增益",
+          "hidden": true,
+          "path": "/instances/bsp-peripherals/parameters/currentGain",
+          "value": 0.025
+        },
+        {
+          "key": "adcOffsetDurationMs",
+          "type": "number",
+          "unit": "ms",
+          "label": "零偏采样时长",
+          "hidden": false,
+          "path": "/instances/bsp-peripherals/parameters/adcOffsetDurationMs",
+          "value": 50
+        },
+        {
+          "key": "adcReferenceV",
+          "type": "number",
+          "unit": "V",
+          "label": "ADC 参考电压",
+          "hidden": true,
+          "path": "/instances/bsp-peripherals/parameters/adcReferenceV",
+          "value": 3.3
+        },
+        {
+          "key": "pwmHz",
+          "type": "number",
+          "unit": "Hz",
+          "label": "PWM 频率",
+          "hidden": false,
+          "path": "/instances/bsp-peripherals/parameters/pwmHz",
+          "value": 20000
+        },
+        {
+          "key": "currentLoopDivider",
+          "type": "integer",
+          "unit": "",
+          "label": "电流环分频",
+          "hidden": false,
+          "path": "/instances/bsp-peripherals/parameters/currentLoopDivider",
+          "value": 1
+        },
+        {
+          "key": "adcBits",
+          "type": "integer",
+          "unit": "bit",
+          "label": "ADC 分辨率",
+          "hidden": true,
+          "path": "/instances/bsp-peripherals/parameters/adcBits",
+          "value": 14
+        },
+        {
+          "key": "adcClockHz",
+          "type": "number",
+          "unit": "Hz",
+          "label": "ADC 时钟",
+          "hidden": true,
+          "path": "/instances/bsp-peripherals/parameters/adcClockHz",
+          "value": null
+        },
+        {
+          "key": "deadtimeNs",
+          "type": "number",
+          "unit": "ns",
+          "label": "PWM 死区",
+          "hidden": false,
+          "path": "/instances/bsp-peripherals/parameters/deadtimeNs",
+          "value": 500
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "hardware/board"
+        ]
+      },
+      "sources": [
+        "hardware/board/peripherals.h",
+        "hardware/board/board.c",
+        "hardware/board/board_config.c",
+        "hardware/board/ntc.c",
+        "hardware/board/ntc.h",
+        "hardware/board/hpm5e3y.c"
+      ],
+      "referenceSources": [],
+      "generatedMembers": [
+        "adc_current_scale_a",
+        "offset_samples"
+      ]
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "title": "驱动",
+      "parameters": [
+        {
+          "key": "encoderCapability",
+          "type": "select",
+          "unit": "",
+          "label": "使用状态",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/encoderCapability",
+          "value": "present"
+        },
+        {
+          "key": "motorEncoderType",
+          "type": "select",
+          "unit": "",
+          "label": "编码器类型",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderType",
+          "value": "absolute"
+        },
+        {
+          "key": "motorEncoderVendor",
+          "type": "select",
+          "unit": "",
+          "label": "厂商 / 方案",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderVendor",
+          "value": "gongwang"
+        },
+        {
+          "key": "motorEncoderHallMode",
+          "type": "select",
+          "unit": "",
+          "label": "霍尔方案",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderHallMode",
+          "value": "unselected"
+        },
+        {
+          "key": "motorEncoderModel",
+          "type": "text",
+          "unit": "",
+          "label": "器件型号",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderModel",
+          "value": "MC_ENCODER_GW_OUTER"
+        },
+        {
+          "key": "motorEncoderInterface",
+          "type": "select",
+          "unit": "",
+          "label": "通信方式",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderInterface",
+          "value": "uart"
+        },
+        {
+          "key": "motorEncoderResource",
+          "type": "text",
+          "unit": "",
+          "label": "外设接口",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderResource",
+          "value": "USART2"
+        },
+        {
+          "key": "motorEncoderCommands",
+          "type": "command-list",
+          "unit": "",
+          "label": "接收命令",
+          "hidden": true,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderCommands",
+          "value": [
+            {
+              "id": "motor-data",
+              "name": "读取双角度",
+              "purpose": "data",
+              "mode": "request_response",
+              "requestHex": "3B",
+              "periodUs": null,
+              "startupDelayUs": 200000,
+              "headerHex": "3B",
+              "footerHex": "",
+              "frameBytes": 9,
+              "dataOffset": 1,
+              "dataType": "unsigned",
+              "dataBits": 24,
+              "byteOrder": "little",
+              "valueScale": 0.000047936899621426287,
+              "valueOffset": 0,
+              "checksum": "xor8",
+              "checksumStart": 0,
+              "statusOffset": 7,
+              "statusMask": 0,
+              "statusExpected": 0
+            }
+          ]
+        },
+        {
+          "key": "motorEncoderAngleDomain",
+          "type": "select",
+          "unit": "",
+          "label": "输出角度语义",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderAngleDomain",
+          "value": "mechanical"
+        },
+        {
+          "key": "encoderBits",
+          "type": "integer",
+          "unit": "bit",
+          "label": "有效分辨率",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/encoderBits",
+          "value": 17
+        },
+        {
+          "key": "motorEncoderCountsPerRev",
+          "type": "integer",
+          "unit": "",
+          "label": "每圈有效计数",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderCountsPerRev",
+          "value": 131072
+        },
+        {
+          "key": "motorEncoderDirection",
+          "type": "select",
+          "unit": "",
+          "label": "方向处理",
+          "hidden": true,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderDirection",
+          "value": "calibration"
+        },
+        {
+          "key": "motorEncoderTiming",
+          "type": "select",
+          "unit": "",
+          "label": "更新方式",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderTiming",
+          "value": "fast"
+        },
+        {
+          "key": "motorEncoderRateHz",
+          "type": "number",
+          "unit": "Hz",
+          "label": "更新频率",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderRateHz",
+          "value": 20000
+        },
+        {
+          "key": "motorEncoderTimeoutUs",
+          "type": "number",
+          "unit": "μs",
+          "label": "数据有效期",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderTimeoutUs",
+          "value": 250
+        },
+        {
+          "key": "motorEncoderBitrate",
+          "type": "number",
+          "unit": "",
+          "label": "接口速率 / 时钟",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderBitrate",
+          "value": 6250000
+        },
+        {
+          "key": "motorEncoderSinResource",
+          "type": "text",
+          "unit": "",
+          "label": "sin 采样通道",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderSinResource",
+          "value": ""
+        },
+        {
+          "key": "motorEncoderCosResource",
+          "type": "text",
+          "unit": "",
+          "label": "cos 采样通道",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderCosResource",
+          "value": ""
+        },
+        {
+          "key": "motorEncoderAmplitudeMin",
+          "type": "number",
+          "unit": "",
+          "label": "有效幅值下限",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderAmplitudeMin",
+          "value": null
+        },
+        {
+          "key": "motorEncoderAmplitudeMax",
+          "type": "number",
+          "unit": "",
+          "label": "有效幅值上限",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/motorEncoderAmplitudeMax",
+          "value": null
+        },
+        {
+          "key": "outputEncoderCapability",
+          "type": "select",
+          "unit": "",
+          "label": "使用状态",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderCapability",
+          "value": "present"
+        },
+        {
+          "key": "outputEncoderType",
+          "type": "select",
+          "unit": "",
+          "label": "编码器类型",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderType",
+          "value": "absolute"
+        },
+        {
+          "key": "outputEncoderVendor",
+          "type": "select",
+          "unit": "",
+          "label": "厂商 / 方案",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderVendor",
+          "value": "gongwang"
+        },
+        {
+          "key": "outputEncoderHallMode",
+          "type": "select",
+          "unit": "",
+          "label": "霍尔方案",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderHallMode",
+          "value": "unselected"
+        },
+        {
+          "key": "outputEncoderModel",
+          "type": "text",
+          "unit": "",
+          "label": "器件型号",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderModel",
+          "value": "MC_ENCODER_GW_INNER"
+        },
+        {
+          "key": "outputEncoderInterface",
+          "type": "select",
+          "unit": "",
+          "label": "通信方式",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderInterface",
+          "value": "uart"
+        },
+        {
+          "key": "outputEncoderResource",
+          "type": "text",
+          "unit": "",
+          "label": "外设接口",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderResource",
+          "value": "USART2"
+        },
+        {
+          "key": "outputEncoderCommands",
+          "type": "command-list",
+          "unit": "",
+          "label": "接收命令",
+          "hidden": true,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderCommands",
+          "value": [
+            {
+              "id": "output-data",
+              "name": "读取双角度",
+              "purpose": "data",
+              "mode": "request_response",
+              "requestHex": "3B",
+              "periodUs": null,
+              "startupDelayUs": 200000,
+              "headerHex": "3B",
+              "footerHex": "",
+              "frameBytes": 9,
+              "dataOffset": 4,
+              "dataType": "unsigned",
+              "dataBits": 24,
+              "byteOrder": "little",
+              "valueScale": 0.000011984224905356658,
+              "valueOffset": 0,
+              "checksum": "xor8",
+              "checksumStart": 0,
+              "statusOffset": 7,
+              "statusMask": 0,
+              "statusExpected": 0
+            }
+          ]
+        },
+        {
+          "key": "outputEncoderAngleDomain",
+          "type": "select",
+          "unit": "",
+          "label": "输出角度语义",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderAngleDomain",
+          "value": "mechanical"
+        },
+        {
+          "key": "outputEncoderBits",
+          "type": "integer",
+          "unit": "bit",
+          "label": "有效分辨率",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderBits",
+          "value": 19
+        },
+        {
+          "key": "outputEncoderCountsPerRev",
+          "type": "integer",
+          "unit": "",
+          "label": "每圈有效计数",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderCountsPerRev",
+          "value": 524288
+        },
+        {
+          "key": "outputEncoderDirection",
+          "type": "select",
+          "unit": "",
+          "label": "方向处理",
+          "hidden": true,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderDirection",
+          "value": "positive"
+        },
+        {
+          "key": "outputEncoderTiming",
+          "type": "select",
+          "unit": "",
+          "label": "更新方式",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderTiming",
+          "value": "fast"
+        },
+        {
+          "key": "outputEncoderRateHz",
+          "type": "number",
+          "unit": "Hz",
+          "label": "更新频率",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderRateHz",
+          "value": 20000
+        },
+        {
+          "key": "outputEncoderTimeoutUs",
+          "type": "number",
+          "unit": "μs",
+          "label": "数据有效期",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderTimeoutUs",
+          "value": 250
+        },
+        {
+          "key": "outputEncoderBitrate",
+          "type": "number",
+          "unit": "",
+          "label": "接口速率 / 时钟",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderBitrate",
+          "value": 6250000
+        },
+        {
+          "key": "outputEncoderSinResource",
+          "type": "text",
+          "unit": "",
+          "label": "sin 采样通道",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderSinResource",
+          "value": ""
+        },
+        {
+          "key": "outputEncoderCosResource",
+          "type": "text",
+          "unit": "",
+          "label": "cos 采样通道",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderCosResource",
+          "value": ""
+        },
+        {
+          "key": "outputEncoderAmplitudeMin",
+          "type": "number",
+          "unit": "",
+          "label": "有效幅值下限",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderAmplitudeMin",
+          "value": null
+        },
+        {
+          "key": "outputEncoderAmplitudeMax",
+          "type": "number",
+          "unit": "",
+          "label": "有效幅值上限",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/outputEncoderAmplitudeMax",
+          "value": null
+        },
+        {
+          "key": "torqueCapability",
+          "type": "select",
+          "unit": "",
+          "label": "使用状态",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/torqueCapability",
+          "value": "absent"
+        },
+        {
+          "key": "torqueSensorModel",
+          "type": "text",
+          "unit": "",
+          "label": "器件型号",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/torqueSensorModel",
+          "value": ""
+        },
+        {
+          "key": "torqueSensorInterface",
+          "type": "select",
+          "unit": "",
+          "label": "通信方式",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/torqueSensorInterface",
+          "value": "unselected"
+        },
+        {
+          "key": "torqueSensorResource",
+          "type": "text",
+          "unit": "",
+          "label": "外设接口",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/torqueSensorResource",
+          "value": ""
+        },
+        {
+          "key": "torqueSensorCommands",
+          "type": "command-list",
+          "unit": "",
+          "label": "接收命令",
+          "hidden": true,
+          "path": "/instances/bsp-drivers/parameters/torqueSensorCommands",
+          "value": []
+        },
+        {
+          "key": "torqueSensorUnit",
+          "type": "select",
+          "unit": "",
+          "label": "接口输出单位",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/torqueSensorUnit",
+          "value": "unselected"
+        },
+        {
+          "key": "torqueSensorRangeNm",
+          "type": "number",
+          "unit": "N·m",
+          "label": "额定量程",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/torqueSensorRangeNm",
+          "value": null
+        },
+        {
+          "key": "torqueSensorScale",
+          "type": "number",
+          "unit": "N·m/原始单位",
+          "label": "换算系数",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/torqueSensorScale",
+          "value": null
+        },
+        {
+          "key": "torqueSensorDirection",
+          "type": "select",
+          "unit": "",
+          "label": "方向处理",
+          "hidden": true,
+          "path": "/instances/bsp-drivers/parameters/torqueSensorDirection",
+          "value": "calibration"
+        },
+        {
+          "key": "torqueSensorTiming",
+          "type": "select",
+          "unit": "",
+          "label": "更新方式",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/torqueSensorTiming",
+          "value": "unselected"
+        },
+        {
+          "key": "torqueSensorRateHz",
+          "type": "number",
+          "unit": "Hz",
+          "label": "更新频率",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/torqueSensorRateHz",
+          "value": null
+        },
+        {
+          "key": "torqueSensorTimeoutUs",
+          "type": "number",
+          "unit": "μs",
+          "label": "数据有效期",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/torqueSensorTimeoutUs",
+          "value": null
+        },
+        {
+          "key": "torqueSensorBitrate",
+          "type": "number",
+          "unit": "",
+          "label": "接口速率 / 时钟",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/torqueSensorBitrate",
+          "value": null
+        },
+        {
+          "key": "gateDriverCapability",
+          "type": "select",
+          "unit": "",
+          "label": "使用状态",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/gateDriverCapability",
+          "value": "present"
+        },
+        {
+          "key": "gateDriverModel",
+          "type": "text",
+          "unit": "",
+          "label": "器件型号",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/gateDriverModel",
+          "value": "discrete"
+        },
+        {
+          "key": "gateDriverEnablePin",
+          "type": "text",
+          "unit": "",
+          "label": "使能引脚",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/gateDriverEnablePin",
+          "value": "PE1"
+        },
+        {
+          "key": "gateDriverEnableLevel",
+          "type": "select",
+          "unit": "",
+          "label": "使能有效电平",
+          "hidden": true,
+          "path": "/instances/bsp-drivers/parameters/gateDriverEnableLevel",
+          "value": "low"
+        },
+        {
+          "key": "gateDriverSourceHighMa",
+          "type": "select",
+          "unit": "",
+          "label": "高边开通电流",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/gateDriverSourceHighMa",
+          "value": "unselected"
+        },
+        {
+          "key": "gateDriverSinkHighMa",
+          "type": "select",
+          "unit": "",
+          "label": "高边关断电流",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/gateDriverSinkHighMa",
+          "value": "unselected"
+        },
+        {
+          "key": "gateDriverSourceLowMa",
+          "type": "select",
+          "unit": "",
+          "label": "低边开通电流",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/gateDriverSourceLowMa",
+          "value": "unselected"
+        },
+        {
+          "key": "gateDriverSinkLowMa",
+          "type": "select",
+          "unit": "",
+          "label": "低边关断电流",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/gateDriverSinkLowMa",
+          "value": "unselected"
+        },
+        {
+          "key": "gateDriverInterface",
+          "type": "select",
+          "unit": "",
+          "label": "通信方式",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/gateDriverInterface",
+          "value": "unselected"
+        },
+        {
+          "key": "gateDriverResource",
+          "type": "text",
+          "unit": "",
+          "label": "外设接口",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/gateDriverResource",
+          "value": ""
+        },
+        {
+          "key": "gateDriverCommands",
+          "type": "command-list",
+          "unit": "",
+          "label": "接收命令",
+          "hidden": true,
+          "path": "/instances/bsp-drivers/parameters/gateDriverCommands",
+          "value": []
+        },
+        {
+          "key": "gateDriverTimeoutUs",
+          "type": "number",
+          "unit": "μs",
+          "label": "数据有效期",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/gateDriverTimeoutUs",
+          "value": null
+        },
+        {
+          "key": "gateDriverBitrate",
+          "type": "number",
+          "unit": "",
+          "label": "接口速率 / 时钟",
+          "hidden": false,
+          "path": "/instances/bsp-drivers/parameters/gateDriverBitrate",
+          "value": null
+        },
+        {
+          "key": "hallCapability",
+          "type": "select",
+          "unit": "",
+          "label": "旧霍尔声明",
+          "hidden": true,
+          "path": "/instances/bsp-drivers/parameters/hallCapability",
+          "value": "unconfirmed"
+        },
+        {
+          "key": "customDrivers",
+          "type": "custom-driver-list",
+          "unit": "",
+          "label": "其他驱动",
+          "hidden": true,
+          "path": "/instances/bsp-drivers/parameters/customDrivers",
+          "value": []
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "hardware/drivers"
+        ]
+      },
+      "sources": [
+        "hardware/drivers/encoder/encoder.h",
+        "hardware/drivers/encoder/encoder.c",
+        "hardware/drivers/torque/torque.h",
+        "hardware/drivers/torque/torque.c",
+        "hardware/drivers/encoder/gw.c",
+        "hardware/drivers/encoder/jg.c",
+        "hardware/drivers/torque/kw.c",
+        "hardware/drivers/torque/smh.c",
+        "hardware/drivers/torque/ld.c",
+        "hardware/drivers/torque/xh.c",
+        "hardware/drivers/predrv/predrv.h",
+        "hardware/drivers/predrv/drv8353.c"
+      ],
+      "referenceSources": [],
+      "generatedMembers": []
+    },
+    {
+      "moduleId": "bsp-safety",
+      "title": "故障",
+      "parameters": [
+        {
+          "key": "cm7FaultAction",
+          "type": "select",
+          "unit": "",
+          "label": "异常后处理",
+          "hidden": false,
+          "path": "/instances/bsp-safety/parameters/cm7FaultAction",
+          "value": "halt"
+        },
+        {
+          "key": "cm7FaultSnapshot",
+          "type": "boolean",
+          "unit": "",
+          "label": "保存异常快照",
+          "hidden": false,
+          "path": "/instances/bsp-safety/parameters/cm7FaultSnapshot",
+          "value": false
+        },
+        {
+          "key": "cm4FaultAction",
+          "type": "select",
+          "unit": "",
+          "label": "异常后处理",
+          "hidden": false,
+          "path": "/instances/bsp-safety/parameters/cm4FaultAction",
+          "value": "halt"
+        },
+        {
+          "key": "cm4FaultSnapshot",
+          "type": "boolean",
+          "unit": "",
+          "label": "保存异常快照",
+          "hidden": false,
+          "path": "/instances/bsp-safety/parameters/cm4FaultSnapshot",
+          "value": false
+        },
+        {
+          "key": "rv32FaultAction",
+          "type": "select",
+          "unit": "",
+          "label": "异常后处理",
+          "hidden": false,
+          "path": "/instances/bsp-safety/parameters/rv32FaultAction",
+          "value": "halt"
+        },
+        {
+          "key": "rv32FaultSnapshot",
+          "type": "boolean",
+          "unit": "",
+          "label": "保存异常快照",
+          "hidden": false,
+          "path": "/instances/bsp-safety/parameters/rv32FaultSnapshot",
+          "value": true
+        },
+        {
+          "key": "hardwareTripCapability",
+          "type": "select",
+          "unit": "",
+          "label": "独立硬件关断路径",
+          "hidden": true,
+          "path": "/instances/bsp-safety/parameters/hardwareTripCapability",
+          "value": "absent"
+        },
+        {
+          "key": "tripPaths",
+          "type": "trip-list",
+          "unit": "",
+          "label": "硬件保护路径",
+          "hidden": true,
+          "path": "/instances/bsp-safety/parameters/tripPaths",
+          "value": []
+        },
+        {
+          "key": "resetOutputDisabled",
+          "type": "boolean",
+          "unit": "",
+          "label": "复位时默认关闭输出",
+          "hidden": true,
+          "path": "/instances/bsp-safety/parameters/resetOutputDisabled",
+          "value": true
+        }
+      ],
+      "children": null,
+      "firmware": {
+        "sourceRoots": [
+          "hardware/protection"
+        ]
+      },
+      "sources": [
+        "hardware/protection/protection.c",
+        "hardware/protection/protection.h"
+      ],
+      "referenceSources": [],
+      "generatedMembers": []
+    }
+  ],
+  "faults": {
+    "moduleId": "app-fault",
+    "path": "/design/faults",
+    "value": [
+      {
+        "id": "fault-overcurrent",
+        "code": 4097,
+        "name": "过流",
+        "source": "app-fault",
+        "severity": "critical",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "detection": {
+          "kind": "phase_current"
+        },
+        "description": "相电流超过限幅触发停机；复位需命令授权。"
+      },
+      {
+        "id": "fault-overvoltage",
+        "code": 8193,
+        "name": "过压",
+        "source": "app-fault",
+        "severity": "critical",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "detection": {
+          "kind": "bus_voltage"
+        },
+        "description": "母线电压越出工作范围触发停机。"
+      },
+      {
+        "id": "fault-electrical-offset",
+        "code": 12289,
+        "name": "电角度偏置",
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "detection": {
+          "kind": "encoder_electrical_offset"
+        },
+        "description": "电角度偏置校准失效；重新校准后才能恢复换相角度。"
+      },
+      {
+        "id": "fault-current-offset",
+        "code": 16385,
+        "name": "相电流偏置错误",
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": false,
+        "recovery": "automatic",
+        "detection": {
+          "kind": "phase_current_offset"
+        },
+        "description": "相电流零偏超出容差；重新采集零偏后恢复。"
+      }
+    ]
+  },
+  "tasks": {
+    "moduleId": "app-scheduler",
+    "path": "/design/schedule/tasks",
+    "value": [
+      {
+        "id": "current",
+        "name": "$i18n:reference.example.design.schedule.tasks.0.name",
+        "trigger": "current",
+        "frequencyHz": null,
+        "priority": 0,
+        "budgetUs": null,
+        "entries": [
+          "peripherals.sample",
+          "feedback.step",
+          "modulation.transform",
+          "observer.step",
+          "friction.step",
+          "control.step",
+          "current.step",
+          "modulation.update",
+          "peripherals.apply"
+        ]
+      },
+      {
+        "id": "control",
+        "name": "$i18n:reference.example.design.schedule.tasks.1.name",
+        "trigger": "control",
+        "frequencyHz": null,
+        "priority": 2,
+        "budgetUs": null,
+        "entries": [
+          "state_machine.step",
+          "motion.step"
+        ]
+      },
+      {
+        "id": "communication",
+        "name": "$i18n:reference.example.design.schedule.tasks.2.name",
+        "trigger": "periodic",
+        "frequencyHz": 1000,
+        "priority": 3,
+        "budgetUs": null,
+        "entries": [
+          "commands.step"
+        ]
+      },
+      {
+        "id": "calibration",
+        "name": "$i18n:reference.example.design.schedule.tasks.3.name",
+        "trigger": "periodic",
+        "frequencyHz": 1000,
+        "priority": 4,
+        "budgetUs": null,
+        "entries": [
+          "zeroing.step"
+        ]
+      },
+      {
+        "id": "diagnostics",
+        "name": "$i18n:reference.example.design.schedule.tasks.4.name",
+        "trigger": "diagnostics",
+        "frequencyHz": 1000,
+        "priority": 1,
+        "budgetUs": null,
+        "entries": [
+          "diagnostics.step"
+        ]
+      },
+      {
+        "id": "temperature",
+        "name": "温度采样",
+        "trigger": "periodic",
+        "frequencyHz": 50,
+        "priority": 6,
+        "budgetUs": null,
+        "entries": []
+      }
+    ]
+  }
+}

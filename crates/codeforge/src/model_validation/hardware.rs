@@ -36,17 +36,17 @@ fn routes(project: &Value) -> &'static [Value] {
     ) {
         array(&metadata()["resources"])
     } else {
-        &[]
+        array(&rtcore::configuration::mcu_definition(text(&project["target"]["mcu"]))["routes"])
     }
 }
 pub(super) fn check_shape(project: &Value) -> Result<(), String> {
     resources::check_shape(
-        parameters(project, "hw-board")
+        parameters(project, "bsp-peripherals")
             .get("resources")
             .unwrap_or(&Value::Null),
     )?;
-    drivers::check_shape(parameters(project, "hw-drivers"))?;
-    let configs = parameters(project, "hw-platform")["coreConfigs"]
+    drivers::check_shape(parameters(project, "bsp-drivers"))?;
+    let configs = parameters(project, "bsp-platform")["coreConfigs"]
         .as_object()
         .filter(|map| map.len() <= 16)
         .ok_or("各核配置必须是最多 16 个内核的对象。")?;
@@ -90,7 +90,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
             }
         }
     }
-    let paths = &parameters(project, "hw-safety")["tripPaths"];
+    let paths = &parameters(project, "bsp-safety")["tripPaths"];
     super::shape::unique_rows(paths, 32, "保护路径")?;
     for path in array(paths) {
         exact(
@@ -136,7 +136,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
 }
 fn core_issues(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
-    let platform = parameters(project, "hw-platform");
+    let platform = parameters(project, "bsp-platform");
     let family = mcu(project);
     let prefix = family.map(|m| text(&m["prefix"])).unwrap_or("");
     let source = text(&platform["clockSource"]);
@@ -175,7 +175,7 @@ fn core_issues(project: &Value) -> Vec<Value> {
                 "error",
                 "输入时钟不符合当前时钟源",
                 "请核对晶振/有源输入的允许范围与内部振荡器标称频率；此处不填写 PLL 输出。",
-                "hw-platform",
+                "bsp-platform",
                 "oscillatorHz",
             ));
         }
@@ -188,7 +188,7 @@ fn core_issues(project: &Value) -> Vec<Value> {
             level,
             "内核配置",
             message,
-            "hw-platform",
+            "bsp-platform",
             "coreConfigs",
         );
         v["coreId"] = core.into();
@@ -211,7 +211,7 @@ fn core_issues(project: &Value) -> Vec<Value> {
     for core in cores {
         let id = text(&core["id"]);
         let p = &configs[id];
-        if prefix != "STM32H745" {
+        if !matches!(prefix, "STM32H745" | "HPM5E3Y") {
             add(
                 &format!("{id}-priority-capability"),
                 "pending",
@@ -333,19 +333,19 @@ fn core_issues(project: &Value) -> Vec<Value> {
 }
 fn trip_issues(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
-    let paths = array(&parameters(project, "hw-safety")["tripPaths"]);
-    let resources = array(&parameters(project, "hw-board")["resources"]);
+    let paths = array(&parameters(project, "bsp-safety")["tripPaths"]);
+    let resources = array(&parameters(project, "bsp-peripherals")["resources"]);
     let mut add = |id: &str, level: &str, message: &str| {
         issues.push(issue(
             &format!("hardware-trip-{id}"),
             level,
             "硬件保护路径",
             message,
-            "hw-safety",
+            "bsp-safety",
             "tripPaths",
         ))
     };
-    if paths.is_empty() && parameters(project, "hw-safety")["hardwareTripCapability"] != "absent" {
+    if paths.is_empty() && parameters(project, "bsp-safety")["hardwareTripCapability"] != "absent" {
         add(
             "empty",
             "pending",
@@ -424,14 +424,14 @@ fn trip_issues(project: &Value) -> Vec<Value> {
     issues
 }
 pub(super) fn validate(project: &Value) -> Vec<Value> {
-    let board = parameters(project, "hw-board");
+    let board = parameters(project, "bsp-peripherals");
     if let Err(error) = check_shape(project) {
         return vec![issue(
             "hardware-format",
             "error",
             "硬件配置格式无效",
             error,
-            "hw-platform",
+            "bsp-platform",
             "",
         )];
     }
@@ -451,7 +451,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "error",
             "零偏采样时长无效",
             error,
-            "hw-board",
+            "bsp-peripherals",
             "adcOffsetDurationMs",
         ));
     }

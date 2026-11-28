@@ -9,23 +9,16 @@ pub(in crate::views) fn communication(ui: &mut egui::Ui, config: &mut Configurat
     let buses = params["buses"].as_array_mut().unwrap();
     let had_buses = !buses.is_empty();
     ui.menu_button(rtcore::tr!("configuration.add_bus"), |ui| {
-        for (name, transport, protocol) in [
-            ("CANopen", "can", "canopen"),
-            ("EtherCAT", "ethercat", "ethercat"),
-        ] {
-            let occupied = buses
-                .iter()
-                .any(|b| b["transport"] == json!(transport) && b["protocol"] == json!(protocol));
-            if ui
-                .add_enabled(!occupied, egui::Button::new(name))
-                .clicked()
-            {
-                let id = unique_id(buses, "comms");
-                buses.push(
-                    json!({"id":id,"name":name,"transport":transport,"protocol":protocol,"timeoutMs":null}),
-                );
-                ui.close();
-            }
+        let occupied = buses.iter().any(|b| b["transport"] == "ethercat");
+        if ui
+            .add_enabled(!occupied, egui::Button::new("EtherCAT"))
+            .clicked()
+        {
+            let id = unique_id(buses, "comms");
+            buses.push(
+                json!({"id":id,"name":"EtherCAT","transport":"ethercat","protocol":"ethercat"}),
+            );
+            ui.close();
         }
     });
     let mut remove = None;

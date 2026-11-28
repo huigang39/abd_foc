@@ -2,14 +2,14 @@ use super::{array, at, schedule};
 use serde_json::Value;
 
 pub fn adc_offset_samples(project: &Value) -> Result<u32, String> {
-    let duration = at(project, "hw-board", "adcOffsetDurationMs")
+    let duration = at(project, "bsp-peripherals", "adcOffsetDurationMs")
         .as_f64()
         .filter(|n| n.is_finite() && *n > 0.0)
-        .ok_or("hw-board.adcOffsetDurationMs 必须为有效的正数。")?;
-    let hz = at(project, "hw-board", "pwmHz")
+        .ok_or("bsp-peripherals.adcOffsetDurationMs 必须为有效的正数。")?;
+    let hz = at(project, "bsp-peripherals", "pwmHz")
         .as_f64()
         .filter(|n| n.is_finite() && *n > 0.0)
-        .ok_or("hw-board.pwmHz 必须为有效的正数，才能计算零偏采样时长。")?;
+        .ok_or("bsp-peripherals.pwmHz 必须为有效的正数，才能计算零偏采样时长。")?;
     let exact = duration * hz / 1000.0;
     let nearest = exact.round();
     let count =
@@ -20,7 +20,8 @@ pub fn adc_offset_samples(project: &Value) -> Result<u32, String> {
         };
     if !count.is_finite() || !(1.0..=65536.0).contains(&count) {
         return Err(
-            "hw-board.adcOffsetDurationMs 按 ADC 采样频率换算后必须为 1–65536 个样本。".into(),
+            "bsp-peripherals.adcOffsetDurationMs 按 ADC 采样频率换算后必须为 1–65536 个样本。"
+                .into(),
         );
     }
     Ok(count as u32)
@@ -37,8 +38,10 @@ pub fn reference_deadline_us(project: &Value) -> Result<u32, String> {
         .map(|task| schedule::period_microseconds(task["frequencyHz"].as_f64().unwrap_or(0.0)))
         .collect();
     let current_period = schedule::period_microseconds(
-        at(project, "hw-board", "pwmHz").as_f64().unwrap_or(0.0)
-            / at(project, "hw-board", "currentLoopDivider")
+        at(project, "bsp-peripherals", "pwmHz")
+            .as_f64()
+            .unwrap_or(0.0)
+            / at(project, "bsp-peripherals", "currentLoopDivider")
                 .as_f64()
                 .unwrap_or(0.0),
     );
@@ -72,17 +75,19 @@ mod tests {
             (3276.8, 65536),
             (1e-20, 1),
         ] {
-            project["instances"]["hw-board"]["parameters"]["adcOffsetDurationMs"] = json!(ms);
+            project["instances"]["bsp-peripherals"]["parameters"]["adcOffsetDurationMs"] =
+                json!(ms);
             assert_eq!(adc_offset_samples(&project).unwrap(), samples);
         }
-        project["instances"]["hw-board"]["parameters"]["adcOffsetDurationMs"] = json!(3276.801);
+        project["instances"]["bsp-peripherals"]["parameters"]["adcOffsetDurationMs"] =
+            json!(3276.801);
         assert!(adc_offset_samples(&project).is_err());
-        project["instances"]["hw-board"]["parameters"]["adcOffsetDurationMs"] = json!(51.2);
-        project["instances"]["hw-board"]["parameters"]["currentLoopDivider"] = json!(2);
+        project["instances"]["bsp-peripherals"]["parameters"]["adcOffsetDurationMs"] = json!(51.2);
+        project["instances"]["bsp-peripherals"]["parameters"]["currentLoopDivider"] = json!(2);
         assert_eq!(adc_offset_samples(&project).unwrap(), 1024);
-        project["instances"]["hw-board"]["parameters"]["currentLoopDivider"] = json!(1);
+        project["instances"]["bsp-peripherals"]["parameters"]["currentLoopDivider"] = json!(1);
         assert_eq!(reference_deadline_us(&project).unwrap(), 2050);
-        project["instances"]["app-motion"]["parameters"]["outerHz"] = json!(100);
+        project["instances"]["app-control"]["parameters"]["outerHz"] = json!(100);
         assert_eq!(reference_deadline_us(&project).unwrap(), 20050);
         let task = project["design"]["schedule"]["tasks"]
             .as_array_mut()
@@ -97,7 +102,7 @@ mod tests {
         task["trigger"] = json!("periodic");
         task["frequencyHz"] = json!(50);
         assert_eq!(reference_deadline_us(&project).unwrap(), 40050);
-        project["instances"]["app-safety"]["parameters"]["referenceTimeoutMs"] = json!(1);
+        project["instances"]["app-fault"]["parameters"]["referenceTimeoutMs"] = json!(1);
         assert_eq!(reference_deadline_us(&project).unwrap(), 40050);
     }
 }

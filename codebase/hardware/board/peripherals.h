@@ -8,14 +8,14 @@ typedef struct {
     float phase_sample_cycles[3], bus_sample_cycles;
     float adc_reference_v, bus_voltage_scale, duty_min, duty_max;
     uint32_t temperature_models[2];
-    float temperature_sample_cycles[2];
+    float temperature_sample_cycles[2], temperature_divider_ohm[2];
 } BoardConfig;
 
 typedef struct {
     float phase_adc[3], bus_v;
     float inverter_temperature_c, motor_temperature_c;
     bool inverter_temperature_valid, motor_temperature_valid;
-    uint32_t now_us, sequence;
+    uint32_t now_us, sequence, source_faults;
     bool hardware_fault;
 } BoardFrame;
 

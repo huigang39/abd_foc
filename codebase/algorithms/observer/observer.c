@@ -1,7 +1,5 @@
 #include "observer.h"
 
-#include "math_util.h"
-
 #include <float.h>
 #include <math.h>
 #include <stddef.h>

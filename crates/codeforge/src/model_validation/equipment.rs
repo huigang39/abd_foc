@@ -314,7 +314,7 @@ fn hardware(driver: &Value) -> Value {
     }
     for (module, keys) in [
         (
-            "hw-board",
+            "bsp-peripherals",
             &[
                 "busVoltageV",
                 "pwmHz",
@@ -324,7 +324,7 @@ fn hardware(driver: &Value) -> Value {
             ][..],
         ),
         (
-            "hw-platform",
+            "bsp-platform",
             &["flashKiB", "eraseKiB", "firmwareReserveKiB"][..],
         ),
     ] {
@@ -498,9 +498,9 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 if field["hidden"] == true
                     || field
                         .get("architectureOnly")
-                        .is_some_and(|v| *v != h["hw-platform"]["architecture"])
-                    || detailed && mid == "hw-platform" && field["group"] == "memory"
-                    || mid == "hw-drivers"
+                        .is_some_and(|v| *v != h["bsp-platform"]["architecture"])
+                    || detailed && mid == "bsp-platform" && field["group"] == "memory"
+                    || mid == "bsp-drivers"
                         && !crate::runtime_configuration::sensor_field_visible(field, &h[mid])
                 {
                     continue;
@@ -518,7 +518,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 }
             }
         }
-        if h["hw-safety"]["resetOutputDisabled"] != true {
+        if h["bsp-safety"]["resetOutputDisabled"] != true {
             report(
                 &mut issues,
                 &format!("reset-{id}"),

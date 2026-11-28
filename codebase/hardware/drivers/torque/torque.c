@@ -1,6 +1,6 @@
 #include "torque.h"
 
-#include "stm32h7xx.h"
+#include "platform.h"
 #include <string.h>
 
 __attribute__((weak)) const TorqueDriver torque_driver = {0};
@@ -156,19 +156,17 @@ void torque_service(uint32_t now) {
     torque_poll(&sensor, now, transport_send, NULL);
     uart_service(uart_instance);
     const TorqueSnapshot next = torque_snapshot(&sensor, now);
-    const uint32_t interrupts = __get_PRIMASK();
-    __disable_irq();
+    const uint32_t interrupts = platform_irq_save();
     published = next;
-    __DMB();
-    __set_PRIMASK(interrupts);
+    platform_fence();
+    platform_irq_restore(interrupts);
 }
 
 TorqueSnapshot torque_sample(uint32_t now) {
     if (!ready) return (TorqueSnapshot){0};
-    const uint32_t interrupts = __get_PRIMASK();
-    __disable_irq();
+    const uint32_t interrupts = platform_irq_save();
     TorqueSnapshot result = published;
-    __set_PRIMASK(interrupts);
+    platform_irq_restore(interrupts);
     if ((uint32_t)(now - result.sample_us) > fresh_us || uart_failed(uart_instance)) result.valid = false;
     return result;
 }

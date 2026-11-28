@@ -4,16 +4,71 @@ use std::sync::OnceLock;
 pub(crate) fn metadata() -> &'static Value {
     static DATA: OnceLock<Value> = OnceLock::new();
     DATA.get_or_init(|| {
-        serde_json::from_str(include_str!("model_metadata.json")).expect("bundled model metadata")
+        let mut metadata: Value = serde_json::from_str(include_str!("model_metadata.json"))
+            .expect("bundled model metadata");
+        let catalog = catalog();
+        let tuple_fields = |fields: &Value| -> Value {
+            json!(
+                array(fields)
+                    .iter()
+                    .map(|field| {
+                        let mut constraints = field.clone();
+                        for key in ["key", "label", "unit"] {
+                            constraints.as_object_mut().unwrap().remove(key);
+                        }
+                        json!([field["key"], field["label"], field["unit"], constraints])
+                    })
+                    .collect::<Vec<_>>()
+            )
+        };
+        metadata["mcuFamilies"] = catalog["mcus"].clone();
+        metadata["childTypes"] = catalog["children"].clone();
+        let mut fixed = Vec::new();
+        for (_, children) in metadata["childTypes"].as_object_mut().unwrap() {
+            for child in children.as_array_mut().unwrap() {
+                child["fields"] = tuple_fields(&child["fields"]);
+                if child["fixedFunction"] == true {
+                    fixed.push(child.clone());
+                }
+            }
+        }
+        metadata["fixedFunctions"] = json!(fixed);
+        metadata["calibrationDrives"] = catalog["calibrationDrives"].clone();
+        let mut faults = array(&metadata["legacyFaultPresets"]).to_vec();
+        faults.extend(array(&catalog["faults"]).iter().map(|preset| {
+            json!({"id":preset["id"],"title":preset["title"],"source":preset["source"],
+                "fields":preset["fields"]})
+        }));
+        metadata["faultPresets"] = json!(faults);
+        metadata
     })
 }
+/// The UI owns field definitions; this projection only adds C ABI/entry metadata.
 pub(crate) fn catalog() -> &'static Value {
     static DATA: OnceLock<Value> = OnceLock::new();
     DATA.get_or_init(|| {
-        serde_json::from_str(include_str!("generator/catalog.json"))
-            .expect("bundled module catalog")
+        let mut catalog =
+            rtcore::configuration::localized(rtcore::configuration::catalog().clone());
+        let contracts: Value = serde_json::from_str(include_str!("generator/contracts.json"))
+            .expect("bundled C contracts");
+        for module in catalog["modules"].as_array_mut().unwrap() {
+            let id = text(&module["id"]).to_owned();
+            if let Some(extra) = contracts["modules"][&id].as_object() {
+                module.as_object_mut().unwrap().extend(extra.clone());
+            }
+        }
+        catalog["entries"] = contracts["entries"].clone();
+        catalog["sensorParams"] = catalog["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == "bsp-drivers")
+            .unwrap()["params"]
+            .clone();
+        catalog
     })
 }
+
 pub(crate) fn array(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or(&[])
 }
@@ -143,7 +198,7 @@ pub(crate) fn parameter_visible(project: &Value, module: &str, field: &Value) ->
     }
     let params = parameters(project, module);
     let key = text(&field["key"]);
-    if module == "app-motion"
+    if module == "app-control"
         && let Some(item) = array(&catalog()["motionLoops"]).iter().find(|item| {
             array(&item["fields"])
                 .iter()
@@ -158,13 +213,13 @@ pub(crate) fn parameter_visible(project: &Value, module: &str, field: &Value) ->
             .is_none_or(|key| params[key] == true);
     }
     if field.get("architectureOnly").is_some()
-        && field["architectureOnly"] != parameters(project, "hw-platform")["architecture"]
+        && field["architectureOnly"] != parameters(project, "bsp-platform")["architecture"]
     {
         return false;
     }
     match module {
-        "foc-feedback" if key == "forcedAngleRad" => params["angleSource"] == "forced",
-        "hw-drivers" => sensor_field_visible(field, params),
+        "alg-feedback" if key == "forcedAngleRad" => params["angleSource"] == "forced",
+        "bsp-drivers" => sensor_field_visible(field, params),
         "app-state" if key.starts_with("cia402") || key.starts_with("profile") => {
             params["stateMachine"] == "cia402"
                 && (field["profileModes"].is_null()
@@ -172,7 +227,7 @@ pub(crate) fn parameter_visible(project: &Value, module: &str, field: &Value) ->
                         .iter()
                         .any(|mode| array(&params["cia402Modes"]).contains(mode)))
         }
-        "foc-observer" if key == "startupStrategy" => observer_uses_model_angle(project),
+        "alg-observer" if key == "startupStrategy" => observer_uses_model_angle(project),
         "app-params" if key == "zeroSamples" => !array(&params["zeroing"]).is_empty(),
         "app-calibration" if key == "maxCurrentA" => {
             array(&params["procedures"]).iter().any(|value| {
@@ -205,7 +260,7 @@ pub(crate) fn fixed_children(project: &Value, module: &str) -> Vec<Value> {
             && (d["fixedFunction"] != true || saved.iter().any(|child| child["type"] == d["id"]))
     }) {
         let id = text(&definition["id"]);
-        let primary = module == "foc-compensation" && id == "friction";
+        let primary = module == "alg-compensator" && id == "friction";
         let old = saved.iter().find(|child| child["type"] == id);
         let mut child=old.cloned().unwrap_or_else(||json!({"id":id,"type":id,"name":definition["title"],"compiled":primary,"enabled":primary&&instance["runtimeEnabled"]==true}));
         let mut params = child_defaults(definition);
@@ -333,7 +388,7 @@ pub(crate) fn signal_label(project: &Value, reference: &str) -> String {
     if let Some(tail) = reference.strip_prefix("instance:")
         && let Some((id, port)) = tail.rsplit_once(':')
     {
-        for module in ["foc-observer", "foc-filter", "foc-compensation"] {
+        for module in ["alg-observer", "alg-filter", "alg-compensator"] {
             if let Some(child) = array(&parameters(project, module)["children"])
                 .iter()
                 .find(|child| child["id"] == id)
@@ -360,15 +415,15 @@ pub(crate) fn signal_label(project: &Value, reference: &str) -> String {
 }
 pub(crate) fn observer_uses_model_angle(project: &Value) -> bool {
     if matches!(
-        text(&parameters(project, "foc-feedback")["angleSource"]),
+        text(&parameters(project, "alg-feedback")["angleSource"]),
         "smo" | "flux"
     ) {
         return true;
     }
-    if parameters(project, "foc-feedback")["angleSource"] != "observer" {
+    if parameters(project, "alg-feedback")["angleSource"] != "observer" {
         return false;
     }
-    let nodes = ["foc-observer", "foc-filter", "foc-compensation"]
+    let nodes = ["alg-observer", "alg-filter", "alg-compensator"]
         .iter()
         .flat_map(|module| fixed_children(project, module))
         .collect::<Vec<_>>();
@@ -398,10 +453,10 @@ pub(crate) fn observer_uses_model_angle(project: &Value) -> bool {
                     .any(|key| trace(text(&child["routing"][key]), nodes, seen))
             })
     }
-    if project["instances"]["foc-observer"]["enabled"] != true {
+    if project["instances"]["alg-observer"]["enabled"] != true {
         return false;
     }
-    let output = text(&project["design"]["moduleContracts"]["foc-observer"]["output"]);
+    let output = text(&project["design"]["moduleContracts"]["alg-observer"]["output"]);
     let Some(structure) = array(&project["design"]["structures"])
         .iter()
         .find(|s| s["id"] == output)
@@ -410,7 +465,7 @@ pub(crate) fn observer_uses_model_angle(project: &Value) -> bool {
     };
     let Some(angle) = array(&structure["fields"])
         .iter()
-        .find(|f| f["id"] == "foc-observer-output-angle")
+        .find(|f| f["id"] == "alg-observer-output-angle")
         .or_else(|| {
             array(&structure["fields"])
                 .iter()
@@ -420,13 +475,13 @@ pub(crate) fn observer_uses_model_angle(project: &Value) -> bool {
         return false;
     };
     if trace(
-        text(&parameters(project, "foc-observer")["angleOutput"]),
+        text(&parameters(project, "alg-observer")["angleOutput"]),
         &nodes,
         &mut vec![],
     ) {
         return true;
     }
-    fixed_children(project, "foc-observer")
+    fixed_children(project, "alg-observer")
         .iter()
         .filter(|child| {
             child["compiled"] == true
@@ -454,7 +509,7 @@ pub(crate) fn legacy_consumers(project: &Value) -> Vec<Value> {
     array(&metadata()["consumerSignals"]).iter().filter_map(|spec|{let reference=&parameters(project,text(&spec["moduleId"]))[text(&spec["paramKey"])];if reference.is_null()||matches!(reference.as_str(),Some(""|"default")){None}else{Some(json!({"moduleId":spec["moduleId"],"paramKey":spec["paramKey"],"label":spec["label"],"reference":reference,"signalLabel":signal_label(project,text(reference))}))}}).collect()
 }
 pub(crate) fn legacy_observer(project: &Value) -> Vec<Value> {
-    array(&metadata()["observerOutputs"]).iter().filter_map(|field|{let reference=&parameters(project,"foc-observer")[text(&field[0])];if reference.is_null()||matches!(reference.as_str(),Some(""|"none")){None}else{Some(json!({"moduleId":"foc-observer","key":field[0],"label":field[1],"reference":reference,"signalLabel":signal_label(project,text(reference))}))}}).collect()
+    array(&metadata()["observerOutputs"]).iter().filter_map(|field|{let reference=&parameters(project,"alg-observer")[text(&field[0])];if reference.is_null()||matches!(reference.as_str(),Some(""|"none")){None}else{Some(json!({"moduleId":"alg-observer","key":field[0],"label":field[1],"reference":reference,"signalLabel":signal_label(project,text(reference))}))}}).collect()
 }
 
 pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
@@ -536,7 +591,7 @@ pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
         }
         for field in array(&module["params"]) {
             let key = text(&field["key"]);
-            if id == "foc-observer"
+            if id == "alg-observer"
                 && array(&metadata()["observerOutputs"])
                     .iter()
                     .any(|row| row[0] == key)
@@ -571,15 +626,15 @@ pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
     let mut motion = json!({});
     if let Some(module) = array(&catalog()["modules"])
         .iter()
-        .find(|m| m["id"] == "app-motion")
+        .find(|m| m["id"] == "app-control")
     {
         for field in array(&module["params"]).iter().filter(|field| {
             field["type"] != "signal-reference"
                 && !entries
                     .iter()
-                    .any(|entry| entry["moduleId"] == "app-motion" && entry["key"] == field["key"])
+                    .any(|entry| entry["moduleId"] == "app-control" && entry["key"] == field["key"])
         }) {
-            if let Some(value) = parameters(project, "app-motion").get(text(&field["key"])) {
+            if let Some(value) = parameters(project, "app-control").get(text(&field["key"])) {
                 motion[text(&field["key"])] = value.clone();
             }
         }
@@ -592,6 +647,43 @@ pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn compiler_fields_are_the_ui_schema_without_private_copies() {
+        let ui = rtcore::configuration::localized(rtcore::configuration::catalog().clone());
+        for module in array(&ui["modules"]) {
+            let compiled = array(&catalog()["modules"])
+                .iter()
+                .find(|m| m["id"] == module["id"])
+                .unwrap();
+            assert_eq!(compiled["params"], module["params"], "{}", module["id"]);
+        }
+        for preset in array(&ui["faults"]) {
+            let compiled = array(&metadata()["faultPresets"])
+                .iter()
+                .find(|p| p["id"] == preset["id"])
+                .unwrap();
+            assert_eq!(compiled["fields"], preset["fields"], "{}", preset["id"]);
+        }
+        for (id, children) in ui["children"].as_object().unwrap() {
+            for child in array(children) {
+                let compiled = array(&metadata()["childTypes"][id])
+                    .iter()
+                    .find(|c| c["id"] == child["id"])
+                    .unwrap();
+                let keys: Vec<_> = array(&compiled["fields"])
+                    .iter()
+                    .map(|f| f[0].clone())
+                    .collect();
+                assert_eq!(
+                    keys,
+                    array(&child["fields"])
+                        .iter()
+                        .map(|f| f["key"].clone())
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
+    }
     #[test]
     fn runtime_data_matches_existing_javascript_contract_fixtures() {
         let fixtures: Value = serde_json::from_str(include_str!("model_fixtures.json")).unwrap();

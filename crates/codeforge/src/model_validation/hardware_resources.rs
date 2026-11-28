@@ -107,9 +107,9 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
     let mut peer_issues = Vec::new();
     let mut peer_ids = HashSet::new();
-    let resources = array(&parameters(project, "hw-board")["resources"]);
-    let sensor = parameters(project, "hw-drivers");
-    let platform = parameters(project, "hw-platform");
+    let resources = array(&parameters(project, "bsp-peripherals")["resources"]);
+    let sensor = parameters(project, "bsp-drivers");
+    let platform = parameters(project, "bsp-platform");
     let mut used_pins = HashSet::new();
     let mut used_instances = HashSet::new();
     let mut adc_channels = HashMap::<String, &str>::new();
@@ -121,12 +121,12 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "pending",
             "尚未分配 PCBA 外设",
             "添加 PWM、ADC、通信接口和硬件故障输入。",
-            "hw-board",
+            "bsp-peripherals",
             "resources",
         ));
     }
     let mut required = HashSet::new();
-    if enabled(project, "hw-drivers") {
+    if enabled(project, "bsp-drivers") {
         for role in array(&catalog()["sensorRoles"]) {
             if sensor[text(&role["capability"])] == "present"
                 && !(role["id"] == "gate" && sensor["gateDriverModel"] == "discrete")
@@ -166,7 +166,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 level,
                 "PCBA 外设配置",
                 message,
-                "hw-board",
+                "bsp-peripherals",
                 "resources",
             ))
         };
@@ -216,7 +216,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                                 "error",
                                 "共享 ADC 分辨率不一致",
                                 "同一 ADC 的所有采样通道必须使用相同分辨率。",
-                                "hw-board",
+                                "bsp-peripherals",
                                 "resources",
                             ));
                         }
@@ -283,6 +283,9 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             let key = text(&field[0]);
             let kind_type = text(&field[2]);
             let value = &settings[key];
+            if key == "dividerOhm" && (resource["preset"] != "temperature" || value.is_null()) {
+                continue;
+            }
             if kind == "adc"
                 && (matches!(key, "currentGain" | "ntcModel")
                     || key == "trigger" && text(value).is_empty())
@@ -367,7 +370,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "pending",
                 "ADC 自动时钟待适配",
                 "需要已适配的 MCU、时钟源及有效同步或异步 ADC 分频。",
-                "hw-platform",
+                "bsp-platform",
                 "coreConfigs",
             ));
         }

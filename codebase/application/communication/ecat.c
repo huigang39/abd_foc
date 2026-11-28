@@ -43,18 +43,21 @@ void APPL_OutputMapping(UINT16 *data){
     abd_rx=candidate;publish(&candidate,1);
 }
 void APPL_InputMapping(UINT16 *data){
-    volatile HostMailbox *m=ECAT_MAILBOX;
-    for(unsigned attempt=0;attempt<3;attempt++){
-        uint32_t before=m->publication;if(before&1u)continue;
-        AbdFeedback sample;__DMB();const volatile uint8_t *src=(const volatile uint8_t *)&m->feedback;
-        for(unsigned i=0;i<sizeof(sample);i++)((uint8_t *)&sample)[i]=src[i];
-        __DMB();if(before==m->publication){abd_tx=sample;break;}
-    }
+    (void)ecat_read_feedback(ECAT_MAILBOX, &abd_tx);
     memcpy(data,&abd_tx,sizeof(abd_tx));
 }
 void APPL_Application(void){}
+__attribute__((section(".ramfunc"), noinline)) static void parameter_flash_park(void) {
+    volatile uint32_t *request=(volatile uint32_t *)0x38000610u;
+    volatile uint32_t *ack=(volatile uint32_t *)0x38000614u;
+    if (!*request) return;
+    const uint32_t interrupts=__get_PRIMASK(); __disable_irq();
+    *ack=1; __DMB();
+    while (*request) __NOP();
+    __DMB(); *ack=0; __set_PRIMASK(interrupts);
+}
 int main(void){
     while((RCC->CFGR&RCC_CFGR_SWS)!=RCC_CFGR_SWS_PLL1 || !ABD_SHARED->ready || ECAT_MAILBOX->magic!=0x4a4c4e4bu){}
     HAL_Init();if(!ethercat_port_init()||MainInit()!=0)stop();
-    uint32_t last=HAL_GetTick();for(;;){uint32_t now=HAL_GetTick();if(now!=last){last=now;ECAT_CheckTimer();}ethercat_poll();if(ABD_SHARED->transport_fault)stop();}
+    uint32_t last=HAL_GetTick();for(;;){parameter_flash_park();uint32_t now=HAL_GetTick();if(now!=last){last=now;ECAT_CheckTimer();}ethercat_poll();if(ABD_SHARED->transport_fault)stop();}
 }

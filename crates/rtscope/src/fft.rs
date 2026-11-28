@@ -1,5 +1,8 @@
 use std::f64::consts::PI;
 
+pub const FFT_POINTS: [usize; 10] = [128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536];
+pub const DEFAULT_FFT_POINTS: usize = 512;
+
 #[derive(Clone, Debug, Default)]
 pub struct Spectrum {
     pub freqs: Vec<f64>,
@@ -72,7 +75,11 @@ fn transform(re: &mut [f64], im: &mut [f64]) {
 }
 
 pub fn spectrum(samples: &[f64], rate_hz: f64) -> Option<Spectrum> {
-    if rate_hz <= 0.0 || samples.len() < 2 {
+    if !rate_hz.is_finite()
+        || rate_hz <= 0.0
+        || samples.len() < 2
+        || samples.iter().any(|s| !s.is_finite())
+    {
         return None;
     }
     let size = next_pow2(samples.len()).min(1 << 20);

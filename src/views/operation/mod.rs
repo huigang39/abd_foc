@@ -1,258 +1,186 @@
-mod feedback;
+mod control;
+mod ethercat;
+mod jlink;
 mod logs;
-mod reference;
-mod scope;
+pub(crate) mod scope;
+mod telemetry;
 mod tools;
 
-use crate::{app::Workbench, navigation::OperationPanel, theme::*, widgets as w};
-use eframe::egui::{self, RichText, vec2};
-use rtcore::DeviceState;
+use crate::{app::Workbench, theme::*, widgets as w};
+use eframe::egui::{self, Color32, RichText};
+use rtcore::*;
+use rtlink::TransportKind;
 
-impl Workbench {
-    pub fn operation_view(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::right("operation-directory")
-            .resizable(false)
-            .default_width(SIDEBAR_WIDTH)
-            .min_width(SIDEBAR_WIDTH)
-            .show(ctx, |ui| {
-                ui.vertical_centered_justified(|ui| {
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(rtcore::tr!("app.title")).size(32.0).strong());
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(self.snapshot.state.label()).color(
-                        if self.snapshot.state == DeviceState::Fault {
-                            error(ui.ctx())
-                        } else {
-                            muted(ui.ctx())
-                        },
-                    ));
-                });
-                ui.add_space(4.0);
-                ui.separator();
-                let scroll_height = (ui.available_height() - 44.0).max(120.0);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), scroll_height),
-                    egui::Layout::top_down_justified(egui::Align::LEFT),
-                    |ui| {
-                        egui::ScrollArea::vertical()
-                            .auto_shrink(false)
-                            .max_height(scroll_height)
-                            .show(ui, |ui| {
-                                ui.with_layout(
-                                    egui::Layout::top_down_justified(egui::Align::LEFT),
-                                    |ui| {
-                                        ui.vertical_centered(|ui| {
-                                            ui.label(
-                                                RichText::new(rtcore::tr!("nav.operation"))
-                                                    .font(crate::theme::heading_font(14.0))
-                                                    .strong(),
-                                            );
-                                        });
-                                        let mut open_states = [
-                                            self.control_window_open,
-                                            self.scope_window_open,
-                                            self.feedback_window_open,
-                                            self.operation_logs_open,
-                                        ];
-                                        let labels = [
-                                            rtcore::tr!("operation.control"),
-                                            rtcore::tr!("scope.title"),
-                                            rtcore::tr!("operation.feedback"),
-                                            rtcore::tr!("operation.logs"),
-                                        ];
-                                        let mut solo = None;
-                                        for (index, (open, label)) in
-                                            open_states.iter_mut().zip(labels).enumerate()
-                                        {
-                                            let response = ui.toggle_value(open, label);
-                                            if response.secondary_clicked() {
-                                                solo = Some(index);
-                                            }
-                                        }
-                                        if let Some(index) = solo {
-                                            open_states = [false, false, false, false];
-                                            open_states[index] = true;
-                                        }
-                                        [
-                                            self.control_window_open,
-                                            self.scope_window_open,
-                                            self.feedback_window_open,
-                                            self.operation_logs_open,
-                                        ] = open_states;
-                                        ui.separator();
-                                        ui.label(rtlink::capabilities()[self.adapter_index].name);
-                                        if let Some(fault) = &self.snapshot.fault {
-                                            ui.label(RichText::new(fault).color(error(ui.ctx())));
-                                        }
-                                        for panel in [
-                                            OperationPanel::Connection,
-                                            OperationPanel::Calibration,
-                                            OperationPanel::Zero,
-                                            OperationPanel::Variables,
-                                            OperationPanel::Recording,
-                                        ] {
-                                            let active = self.operation_panel == Some(panel);
-                                            if ui.selectable_label(active, panel.title()).clicked()
-                                            {
-                                                self.operation_panel =
-                                                    if active { None } else { Some(panel) };
-                                            }
-                                        }
-                                        ui.separator();
-                                        ui.add_space(4.0);
-                                    },
-                                );
-                            });
-                    },
-                );
-                ui.separator();
-                ui.horizontal(|ui| {
-                    let half = (ui.available_width() - 8.0) / 2.0;
-                    if ui
-                        .add_sized(
-                            [half, 24.0],
-                            egui::Button::new(
-                                RichText::new(rtcore::tr!("layout.reset")).size(12.0),
-                            ),
-                        )
-                        .clicked()
-                    {
-                        self.reset_layout(ctx);
-                    }
-                    let unread = self.notifications.unread_count();
-                    let label = if unread == 0 {
-                        rtcore::tr!("notifications.title").to_owned()
-                    } else {
-                        format!("{} ({unread})", rtcore::tr!("notifications.title"))
-                    };
-                    let response = ui.add_sized(
-                        [half, 24.0],
-                        egui::Button::new(RichText::new(label).size(12.0).color(
-                            if self.notifications.has_unread_error() {
-                                error(ui.ctx())
-                            } else {
-                                muted(ui.ctx())
-                            },
-                        )),
-                    );
-                    self.notification_anchor = response.rect;
-                    if response.clicked() {
-                        self.notifications.toggle();
-                    }
-                });
-            });
-        let canvas = egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(bg(ctx)))
-            .show(ctx, |ui| ui.max_rect())
-            .inner;
-        let visibility = [
-            self.control_window_open,
-            self.scope_window_open,
-            self.feedback_window_open,
-            self.operation_logs_open,
-        ];
-        let ids = [
-            egui::Id::new("control"),
-            egui::Id::new("scope"),
-            egui::Id::new("feedback"),
-            egui::Id::new("logs"),
-        ];
-        let visible_ids: Vec<_> = ids
-            .iter()
-            .zip(visibility)
-            .filter_map(|(id, visible)| visible.then_some(*id))
-            .collect();
-        let reflow = w::layout_changed(
-            ctx,
-            egui::Id::new("operation-layout"),
-            canvas,
-            &visible_ids,
-            self.layout_generation,
-        );
-        let rects = operation_rects(canvas.shrink(8.0), visibility);
-        let placement = |index| w::WindowPlacement {
-            bounds: canvas,
-            rect: rects[index],
-            reflow,
-        };
-        if visibility[0] {
-            let mut open = self.control_window_open;
-            w::workspace_window(
-                ctx,
-                ids[0],
-                rtcore::tr!("operation.control"),
-                &mut open,
-                placement(0),
-                |ui| self.operation_reference(ui),
-            );
-            self.control_window_open = open;
-        }
-        if visibility[1] {
-            let mut open = self.scope_window_open;
-            w::workspace_window(
-                ctx,
-                ids[1],
-                rtcore::tr!("scope.title"),
-                &mut open,
-                placement(1),
-                |ui| self.operation_scope(ui, ctx),
-            );
-            self.scope_window_open = open;
-        }
-        if visibility[2] {
-            let mut open = self.feedback_window_open;
-            w::workspace_window(
-                ctx,
-                ids[2],
-                rtcore::tr!("operation.feedback"),
-                &mut open,
-                placement(2),
-                |ui| self.operation_feedback(ui),
-            );
-            self.feedback_window_open = open;
-        }
-        if visibility[3] {
-            let mut open = self.operation_logs_open;
-            w::workspace_window(
-                ctx,
-                ids[3],
-                rtcore::tr!("operation.logs"),
-                &mut open,
-                placement(3),
-                |ui| self.operation_logs(ui),
-            );
-            self.operation_logs_open = open;
-        }
+fn control_card<R>(
+    ui: &mut egui::Ui,
+    title: &str,
+    help: &str,
+    body: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    egui::Frame::new()
+        .fill(surface(ui.ctx()))
+        .inner_margin(egui::Margin::ZERO)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if !title.is_empty() {
+                let heading = ui.label(RichText::new(title).size(14.0).strong());
+                if !help.is_empty() {
+                    heading.on_hover_text(help);
+                }
+                ui.add_space(SPACE_SM);
+            }
+            body(ui)
+        })
+        .inner
+}
+
+fn state_color(ctx: &egui::Context, state: DeviceState) -> Color32 {
+    match state {
+        DeviceState::Fault => error(ctx),
+        DeviceState::Enabled => success(ctx),
+        DeviceState::Disconnected => muted(ctx),
+        DeviceState::Connected | DeviceState::Calibrating | DeviceState::Ready => accent(ctx),
     }
 }
 
-fn operation_rects(bounds: egui::Rect, visible: [bool; 4]) -> [egui::Rect; 4] {
-    let mut rects = [bounds; 4];
-    let mut main = bounds;
-    if visible[3] && visible[..3].iter().any(|open| *open) {
-        let height = (bounds.height() * 0.23).clamp(140.0, 220.0);
-        rects[3].min.y = bounds.bottom() - height;
-        main.max.y = rects[3].top() - 8.0;
-    }
-    let side: Vec<_> = [0, 2].into_iter().filter(|index| visible[*index]).collect();
-    if visible[1] && !side.is_empty() {
-        let width = (main.width() * 0.3).clamp(280.0, 360.0);
-        let left =
-            egui::Rect::from_min_max(main.min, egui::pos2(main.left() + width, main.bottom()));
-        rects[1] = egui::Rect::from_min_max(egui::pos2(left.right() + 8.0, main.top()), main.max);
-        let height = (left.height() - 8.0 * (side.len() - 1) as f32) / side.len() as f32;
-        for (row, index) in side.into_iter().enumerate() {
-            rects[index] = egui::Rect::from_min_size(
-                left.min + vec2(0.0, row as f32 * (height + 8.0)),
-                vec2(width, height),
-            );
+impl Workbench {
+    pub fn operate_view(&mut self, ctx: &egui::Context) {
+        if self.transport != TransportKind::CanFd && ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+            self.scope_view.fullscreen = !self.scope_view.fullscreen;
         }
-    } else if visible[1] {
-        rects[1] = main;
-    } else {
-        for (index, rect) in side.iter().zip(w::tiled_rects(main, side.len())) {
-            rects[*index] = rect;
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.scope_view.fullscreen = false;
+        }
+        self.workspace_view(ctx);
+    }
+
+    pub(crate) fn runtime_control_content(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let capability = self.transport.capability();
+        if !capability.available {
+            w::note(ui, capability.reason, warn(&ctx));
+        }
+        if let Some(fault) = &self.snapshot.fault {
+            w::note(ui, &format!("故障 · {fault}"), error(&ctx));
+        }
+        if !self.sampling() {
+            ui.label(RichText::new("连接设备后显示控制和反馈").color(muted(&ctx)));
+            return;
+        }
+        if self.connected() {
+            self.control_panel(ui, &ctx);
+            ui.add_space(SPACE_LG);
+        }
+        self.telemetry_panel(ui);
+    }
+
+    pub(crate) fn runtime_scope_content(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.scope_panel(ui, &ctx);
+    }
+
+    pub(crate) fn runtime_ethercat_content(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.ethercat_controls(ui, &ctx);
+    }
+
+    pub(crate) fn runtime_log_content(&mut self, ui: &mut egui::Ui) {
+        self.log_panel(ui);
+    }
+
+    pub(crate) fn runtime_connection_status(&self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let state = self.snapshot.state;
+        let color = state_color(ctx, state);
+        w::dot(ui, color);
+        ui.label(RichText::new(state.label()).size(SMALL_SIZE).color(color))
+            .on_hover_text(self.connection_summary());
+    }
+
+    pub(crate) fn runtime_connection_toolbar(&mut self, ui: &mut egui::Ui) {
+        let capability = self.transport.capability();
+        if self.scope_view.fullscreen && self.connected() && w::secondary(ui, "失能").clicked() {
+            self.command(AppCommand::Disable);
+        }
+        if self.connected() {
+            if w::secondary(ui, rtcore::tr!("operation.disconnect_joint")).clicked() {
+                self.command(AppCommand::Disconnect);
+            }
+        } else {
+            let response = ui
+                .add_enabled_ui(capability.available && !self.busy(), |ui| {
+                    w::primary(ui, rtcore::tr!("operation.connect_joint"))
+                })
+                .inner;
+            if !capability.available {
+                response.on_disabled_hover_text(capability.reason);
+            } else if response.clicked() {
+                self.connect_device();
+            }
+        }
+        if w::secondary(ui, rtcore::tr!("operation.connection_settings")).clicked() {
+            if self.transport == TransportKind::Ethercat {
+                self.open_ethercat_settings();
+            } else {
+                self.open_jlink_settings();
+                self.refresh_probes();
+            }
         }
     }
-    rects
+
+    fn connection_summary(&self) -> String {
+        let adapter = self.transport.capability().name;
+        if self.transport == TransportKind::Jlink {
+            let probe = match self.probe {
+                Some(serial) => format!("S/N {serial}"),
+                None => rtcore::tr!("operation.probe_missing").to_owned(),
+            };
+            format!(
+                "{adapter} · {probe} · {} {} kHz · {}",
+                self.jlink.target.interface(),
+                self.debug_speed_khz,
+                self.jlink.target.device()
+            )
+        } else if self.transport == TransportKind::Ethercat {
+            self.ethercat
+                .snapshot
+                .slaves
+                .iter()
+                .find(|s| s.position == self.ethercat.selected)
+                .map(|s| format!("EtherCAT · {}", s.name))
+                .unwrap_or_else(|| "EtherCAT".into())
+        } else {
+            adapter.to_owned()
+        }
+    }
+
+    pub(super) fn connect_device(&mut self) {
+        if self.transport == TransportKind::Ethercat {
+            if self.ethercat.snapshot.running {
+                self.command(AppCommand::Connect(self.runtime_settings));
+            } else if self.ethercat.snapshot.connected {
+                self.start_ethercat_communication();
+            } else if !self.ethercat.interface.is_empty() {
+                self.ethercat.connect_requested = true;
+                self.ethercat_command(rtlink::ethercat::session::Command::Scan(
+                    self.ethercat.interface.clone(),
+                ));
+            } else {
+                self.open_ethercat_settings();
+            }
+            return;
+        }
+        if self.transport != TransportKind::Jlink {
+            return;
+        }
+        if self.ethercat.snapshot.connected {
+            self.runtime_message("请先断开 EtherCAT 连接。", true);
+            return;
+        }
+        if self.connected() || self.busy() || !self.transport.capability().available {
+            return;
+        }
+        self.select_runtime_transport();
+        self.push_connection();
+        self.command(AppCommand::Connect(self.runtime_settings));
+    }
 }

@@ -1,32 +1,6 @@
 use super::{array, at, catalog, schedule, text};
 use serde_json::{Value, json};
 
-#[cfg(test)]
-mod feature_switch_tests {
-    use super::*;
-    #[test]
-    fn selected_processing_controls_generated_values_without_defaulting_on() {
-        let mut project = super::super::neo::expected().clone();
-        project["instances"]["foc-feedback"]["parameters"]["velocityEstimation"] =
-            json!("difference");
-        let off = values(&project, "app-motion").unwrap();
-        assert!(off.get("speed_filter_hz").is_none());
-        assert!(off.get("position_filter_hz").is_none());
-        assert!(off.get("torque_filter_hz").is_none());
-        assert!(off.get("acceleration").is_none());
-        project["instances"]["foc-feedback"]["parameters"]["velocityEstimation"] = json!("none");
-        assert_eq!(
-            values(&project, "foc-feedback").unwrap()["velocity_difference"],
-            false
-        );
-        assert!(
-            values(&project, "app-motion")
-                .unwrap_err()
-                .contains("差分速度估算")
-        );
-    }
-}
-
 pub fn actuator(project: &Value) -> &Value {
     let catalog = &project["catalog"];
     let mut id = &catalog["activeActuatorId"];
@@ -141,7 +115,7 @@ pub fn motion_current_limit(project: &Value) -> Result<f64, String> {
     )
 }
 pub fn motion_supported_modes(project: &Value) -> Vec<Value> {
-    let loops = motion_loops(&project["instances"]["app-motion"]["parameters"]);
+    let loops = motion_loops(&project["instances"]["app-control"]["parameters"]);
     let mut modes = vec![json!("current")];
     for spec in array(&catalog()["motionLoops"]) {
         if loops.iter().any(|id| id == text(&spec["id"])) {
@@ -154,7 +128,7 @@ pub fn motion_supported_modes(project: &Value) -> Vec<Value> {
     modes
 }
 fn motion(project: &Value) -> Result<Value, String> {
-    let p = &project["instances"]["app-motion"]["parameters"];
+    let p = &project["instances"]["app-control"]["parameters"];
     let loops = motion_loops(p);
     let has = |key: &str| loops.iter().any(|item| item == key);
     let modes = motion_supported_modes(project);
@@ -193,10 +167,10 @@ fn motion(project: &Value) -> Result<Value, String> {
             return Err(format!("运行模式需要添加 {loop_id} 控制环。"));
         }
     }
-    if (torque || pd) && at(project, "hw-drivers", "torqueCapability") != "present" {
+    if (torque || pd) && at(project, "bsp-drivers", "torqueCapability") != "present" {
         return Err("力矩与 PD 模式需要独立负载力矩反馈。".into());
     }
-    if (speed || pd) && at(project, "foc-feedback", "velocityEstimation") != "difference" {
+    if (speed || pd) && at(project, "alg-feedback", "velocityEstimation") != "difference" {
         return Err("速度、位置和 PD 控制环需要在电角度源中启用编码器角度差分速度估算。".into());
     }
     let ratio = if speed || pd {
@@ -220,8 +194,10 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
     let p = &project["instances"][id]["parameters"];
     let a = actuator(project);
     Ok(match id {
-        "hw-platform" | "hw-board" | "hw-drivers" | "hw-safety" | "app-params" => json!({}),
-        "foc-lifecycle" => {
+        "bsp-platform" | "bsp-peripherals" | "bsp-drivers" | "bsp-safety" | "app-params" => {
+            json!({})
+        }
+        "alg-lifecycle" => {
             if array(&p["protectionPaths"])
                 .iter()
                 .any(|path| path["compiled"] == true)
@@ -230,7 +206,7 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
             }
             json!({})
         }
-        "foc-feedback" => {
+        "alg-feedback" => {
             if p["angleSource"] != "encoder" {
                 return Err("当前反馈实现需要编码器角度；观测器与强拖角度交接尚未接入。".into());
             }
@@ -239,16 +215,16 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
             {
                 return Err("请选择有效的速度估算方式。".into());
             }
-            json!({"pole_pairs":positive(&a["motor"]["polePairs"],"电机极对数")?,"ratio":positive(&a["reducer"]["ratio"],"减速比")?,"use_output_encoder":at(project,"app-motion","positionFeedback")=="output_encoder","velocity_difference":p["velocityEstimation"]=="difference"})
+            json!({"pole_pairs":positive(&a["motor"]["polePairs"],"电机极对数")?,"ratio":positive(&a["reducer"]["ratio"],"减速比")?,"use_output_encoder":at(project,"app-control","positionFeedback")=="output_encoder","velocity_difference":p["velocityEstimation"]=="difference"})
         }
-        "foc-current" => {
+        "alg-current" => {
             let omega = 2.0 * std::f64::consts::PI * positive(&p["bandwidthHz"], "电流环带宽")?;
             if p["decoupling"] == true {
                 return Err("电压前馈尚未接入新实现。".into());
             }
             json!({"kp":[omega*positive(&a["motor"]["inductanceDH"],"d 轴电感")?,omega*positive(&a["motor"]["inductanceQH"],"q 轴电感")?],"ki":omega*positive(&a["motor"]["resistanceOhm"],"相电阻")?,"max_current":positive(&crate::model::active_equipment(project,"drivers")["maxCurrentA"],"驱动器峰值相电流")?,"reference_timeout_us":super::timing::reference_deadline_us(project)?})
         }
-        "foc-modulation" => {
+        "alg-modulation" => {
             if !matches!(text(&p["method"]), "svpwm" | "spwm") {
                 return Err("请选择调制方式。".into());
             }
@@ -259,11 +235,11 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
             }
             json!({"duty_min":low,"duty_max":high,"svpwm":p["method"]=="svpwm"})
         }
-        "foc-observer" => {
+        "alg-observer" => {
             return Err("观测链路与结果选择尚未接入固件生成，不能用单一 PLL 模板代替。".into());
         }
-        "foc-filter" => return Err("滤波器独立实例与数据连接尚未接入固件生成。".into()),
-        "foc-compensation" => {
+        "alg-filter" => return Err("滤波器独立实例与数据连接尚未接入固件生成。".into()),
+        "alg-compensator" => {
             if array(&p["children"])
                 .iter()
                 .any(|child| child["compiled"] == true)
@@ -294,7 +270,7 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
             }
             json!({"cia402":p["stateMachine"]=="cia402"})
         }
-        "app-runtime" => {
+        "app-scheduler" => {
             if p["scheduler"] != "cooperative" {
                 return Err("新调度器目前实现协作式周期释放；抢占式调度尚未接入。".into());
             }
@@ -324,8 +300,8 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
             }
             json!({"task_count":periods.len(),"period_us":periods})
         }
-        "app-motion" => motion(project)?,
-        "app-comms" => {
+        "app-control" => motion(project)?,
+        "app-communication" => {
             let buses = array(&p["buses"]);
             if buses.len() != 1 {
                 return Err("生成器要求恰好一条已绑定的通信总线。".into());
@@ -338,7 +314,7 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
                 return Err("通信总线类型尚未选择。".into());
             }
             if bound["protocol"] != "raw" {
-                return Err("CANopen 或其他通信协议适配尚未接入固件生成。".into());
+                return Err("当前通信协议尚未接入固件生成。".into());
             }
             let protocol = p.get("protocol").unwrap_or(&bound["protocol"]);
             if p["bus"] != bound["transport"]
@@ -381,7 +357,7 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
             }
             json!({"current":current,"nonlinear_current":nonlinear,"pole_pairs":positive(&a["motor"]["polePairs"],"电机极对数")?})
         }
-        "app-safety" => {
+        "app-fault" => {
             if p["faultAction"] != "disable" {
                 return Err("新诊断模块目前仅实现故障锁存停机。".into());
             }
@@ -400,4 +376,30 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
         }
         _ => return Err(format!("{id} 尚无模块实现。")),
     })
+}
+
+#[cfg(test)]
+mod feature_switch_tests {
+    use super::*;
+    #[test]
+    fn selected_processing_controls_generated_values_without_defaulting_on() {
+        let mut project = super::super::neo::expected().clone();
+        project["instances"]["alg-feedback"]["parameters"]["velocityEstimation"] =
+            json!("difference");
+        let off = values(&project, "app-control").unwrap();
+        assert!(off.get("speed_filter_hz").is_none());
+        assert!(off.get("position_filter_hz").is_none());
+        assert!(off.get("torque_filter_hz").is_none());
+        assert!(off.get("acceleration").is_none());
+        project["instances"]["alg-feedback"]["parameters"]["velocityEstimation"] = json!("none");
+        assert_eq!(
+            values(&project, "alg-feedback").unwrap()["velocity_difference"],
+            false
+        );
+        assert!(
+            values(&project, "app-control")
+                .unwrap_err()
+                .contains("差分速度估算")
+        );
+    }
 }

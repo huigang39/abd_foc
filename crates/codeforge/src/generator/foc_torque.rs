@@ -2,7 +2,7 @@ use super::{array, issue, text};
 use serde_json::{Value, json};
 
 pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
-    let sensors = &project["instances"]["hw-drivers"]["parameters"];
+    let sensors = &project["instances"]["bsp-drivers"]["parameters"];
     if sensors["torqueCapability"] != "present" {
         return json!({"enabled":false});
     }
@@ -10,7 +10,7 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
         issues.push(issue(
             "torque-binding",
             message,
-            &format!("hw-drivers.{key}"),
+            &format!("bsp-drivers.{key}"),
         ))
     };
     let model = match text(&sensors["torqueSensorModel"]).trim_start_matches("MC_TOR_SENSOR_") {
@@ -23,7 +23,7 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
             0
         }
     };
-    let resources = array(&project["instances"]["hw-board"]["parameters"]["resources"]);
+    let resources = array(&project["instances"]["bsp-peripherals"]["parameters"]["resources"]);
     let resource = resources
         .iter()
         .find(|r| r["id"] == sensors["torqueSensorResource"]);
@@ -125,13 +125,14 @@ mod tests {
     #[test]
     fn builtins_route_explicit_pins_and_preserve_microsecond_freshness() {
         for (name, id) in [("LD", 1), ("SMH", 2), ("KW", 3), ("XH", 4)] {
-            let mut p = json!({"instances":{"hw-drivers":{"parameters":{"torqueCapability":"present","torqueSensorModel":format!("MC_TOR_SENSOR_{name}"),"torqueSensorInterface":"rs485","torqueSensorResource":"torque","torqueSensorBitrate":115200,"torqueSensorTimeoutUs":1234,"torqueSensorUnit":"nm","torqueSensorCommands":[]}},"hw-board":{"parameters":{"resources":[{"id":"torque","kind":"uart","instance":"USART3","pins":{"TX":"PD8","RX":"PD9","DE":"PD12"},"settings":{"physical":"rs485","parity":"none","stopBits":"1","bitrate":115200}}]}}}});
+            let mut p = json!({"instances":{"bsp-drivers":{"parameters":{"torqueCapability":"present","torqueSensorModel":format!("MC_TOR_SENSOR_{name}"),"torqueSensorInterface":"rs485","torqueSensorResource":"torque","torqueSensorBitrate":115200,"torqueSensorTimeoutUs":1234,"torqueSensorUnit":"nm","torqueSensorCommands":[]}},"bsp-peripherals":{"parameters":{"resources":[{"id":"torque","kind":"uart","instance":"USART3","pins":{"TX":"PD8","RX":"PD9","DE":"PD12"},"settings":{"physical":"rs485","parity":"none","stopBits":"1","bitrate":115200}}]}}}});
             let mut errors = Vec::new();
             let c = inspect(&p, &mut errors);
             assert!(errors.is_empty(), "{errors:?}");
             assert_eq!(c["sensor"]["model"], id);
             assert_eq!(c["sensor"]["fresh_us"], 1234);
-            p["instances"]["hw-board"]["parameters"]["resources"][0]["pins"]["TX"] = json!("PD5");
+            p["instances"]["bsp-peripherals"]["parameters"]["resources"][0]["pins"]["TX"] =
+                json!("PD5");
             inspect(&p, &mut errors);
             assert!(!errors.is_empty());
         }

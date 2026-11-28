@@ -7,7 +7,10 @@ typedef struct __attribute__((packed)) {
     float position,velocity,torque,iq,kp,kd;
     float speed_kp,speed_ki,speed_kd,position_kp,position_ki,position_kd,torque_kp,torque_ki,torque_kd;
 } AbdCommand;
-typedef HostFeedback AbdFeedback;
+typedef struct {
+    HostFeedback feedback;
+    HostCommandEcho command_echo;
+} AbdFeedback;
 _Static_assert(sizeof(AbdCommand)==68,"RxPDO size");
-_Static_assert(sizeof(AbdFeedback)==100,"TxPDO size");
+_Static_assert(sizeof(AbdFeedback)==132,"TxPDO size");
 #endif

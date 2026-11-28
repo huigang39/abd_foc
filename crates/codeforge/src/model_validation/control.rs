@@ -20,13 +20,13 @@ fn capability(
     owner: &str,
     param: &str,
 ) {
-    let value = &parameters(project, "hw-drivers")[key];
-    let module = if owner == "app-motion" {
-        "hw-drivers"
+    let value = &parameters(project, "bsp-drivers")[key];
+    let module = if owner == "app-control" {
+        "bsp-drivers"
     } else {
         owner
     };
-    let param = if owner == "app-motion" { key } else { param };
+    let param = if owner == "app-control" { key } else { param };
     if value == "absent" {
         issues.push(issue(
             &format!("capability-{key}-{owner}"),
@@ -50,18 +50,70 @@ fn capability(
 pub(super) fn validate(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
     let value = |id: &str, key: &str| parameters(project, id)[key].clone();
+    if enabled(project, "app-scheduler")
+        && let Some(hz) = value("bsp-peripherals", "pwmHz")
+            .as_f64()
+            .filter(|hz| *hz > 0.0)
+    {
+        let period = crate::generator::schedule::period_microseconds(hz);
+        if ["app-fault", "app-scheduler"].iter().any(|module| {
+            parameters(project, module)
+                .get(rtcore::control_timing::BUDGET_PERCENT)
+                .is_some()
+                || parameters(project, module)
+                    .get(rtcore::control_timing::INTERVAL_PERCENT)
+                    .is_some()
+        }) {
+            if let Err(error) = rtcore::control_timing::resolve(project, period) {
+                issues.push(issue(
+                    &format!("range-app-fault-{}", error.key),
+                    "error",
+                    "控制时序保护设置无效",
+                    error.message,
+                    "app-fault",
+                    error.key,
+                ));
+            }
+        } else {
+            for (key, label, min, max) in [
+                ("controlIrqBudgetUs", "控制执行预算", 1.0, period),
+                (
+                    "controlIrqIntervalLimitUs",
+                    "控制周期上限",
+                    period,
+                    1_000_000.0,
+                ),
+            ] {
+                if let Some(number) = value("app-scheduler", key).as_f64()
+                    && (number < min || number > max || number.fract() != 0.0)
+                {
+                    issues.push(issue(
+                        &format!("range-app-scheduler-{key}"),
+                        "error",
+                        &format!("{label}超出范围"),
+                        format!("应为 {min}～{max} μs 的整数。"),
+                        "app-scheduler",
+                        key,
+                    ));
+                }
+            }
+        }
+    }
     let explicit_memory = !array(&project["memory"]["layout"]["banks"]).is_empty();
     for (id, key) in [
-        ("app-motion", "outerHz"),
-        ("app-comms", "timeoutMs"),
-        ("hw-board", "pwmHz"),
-        ("hw-platform", "flashKiB"),
-        ("hw-platform", "eraseKiB"),
+        ("app-control", "outerHz"),
+        ("app-communication", "timeoutMs"),
+        ("bsp-peripherals", "pwmHz"),
+        ("bsp-platform", "flashKiB"),
+        ("bsp-platform", "eraseKiB"),
         ("app-params", "motionCalibrationKiB"),
         ("app-params", "parametersKiB"),
         ("app-params", "runtimeRecordsKiB"),
     ] {
-        if explicit_memory && ["hw-platform", "app-params"].contains(&id) {
+        if id == "app-communication" && crate::generator::foc::is_target(project) {
+            continue;
+        }
+        if explicit_memory && ["bsp-platform", "app-params"].contains(&id) {
             continue;
         }
         if enabled(project, id) && value(id, key).as_f64().is_some_and(|v| v <= 0.0) {
@@ -71,18 +123,18 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 .and_then(|m| array(&m["params"]).iter().find(|p| p["key"] == key))
                 .map(|p| text(&p["label"]))
                 .unwrap_or(key);
-            let outer = id == "app-motion" && key == "outerHz";
+            let outer = id == "app-control" && key == "outerHz";
             issues.push(issue(
                 &format!("positive-{id}-{key}"),
                 "error",
                 "参数必须大于零",
                 format!("{label}不能为零或负数。"),
-                if outer { "app-runtime" } else { id },
+                if outer { "app-scheduler" } else { id },
                 if outer { "" } else { key },
             ));
         }
     }
-    let motion = parameters(project, "app-motion");
+    let motion = parameters(project, "app-control");
     issues.extend(array(&super::foc_capabilities(project)["issues"]).to_vec());
     let supported = crate::generator::modules::motion_supported_modes(project);
     let active = &motion["activeMode"];
@@ -92,7 +144,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "error",
             "当前模式未被支持",
             "请添加该模式对应的控制环，或选择已配置环路支持的模式。",
-            "app-motion",
+            "app-control",
             "activeMode",
         ));
     }
@@ -110,78 +162,78 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         ));
     }
     if motion["commandSource"] == "communication" {
-        if !enabled(project, "app-comms") {
+        if !enabled(project, "app-communication") {
             issues.push(issue(
                 "communication-module-required",
                 "error",
                 "通信命令依赖通信模块",
                 "当前命令来源为通信，但通信协议模块已关闭。",
-                "app-comms",
+                "app-communication",
                 "",
             ));
-        } else if !running(project, "app-comms") {
+        } else if !running(project, "app-communication") {
             issues.push(issue(
                 "communication-runtime-required",
                 "error",
                 "通信命令需要运行通信模块",
                 "通信模块虽已编译包含，但其运行开关关闭。",
-                "app-comms",
+                "app-communication",
                 "",
             ));
         }
     }
-    let angle = &parameters(project, "foc-feedback")["angleSource"];
+    let angle = &parameters(project, "alg-feedback")["angleSource"];
     if angle == "encoder" {
         capability(
             project,
             &mut issues,
             "encoderCapability",
             "电机侧编码器",
-            "foc-feedback",
+            "alg-feedback",
             "angleSource",
         );
     }
     if angle == "observer" {
-        if !enabled(project, "foc-observer") {
+        if !enabled(project, "alg-observer") {
             issues.push(issue(
                 "observer-module-required",
                 "error",
                 "估算角度依赖观测器",
                 "当前角度源为观测器，但状态观测模块已关闭。",
-                "foc-observer",
+                "alg-observer",
                 "",
             ));
-        } else if !running(project, "foc-observer") {
+        } else if !running(project, "alg-observer") {
             issues.push(issue(
                 "observer-runtime-required",
                 "error",
                 "估算角度需要运行观测器",
                 "观测器虽已编译包含，但其运行开关关闭。",
-                "foc-observer",
+                "alg-observer",
                 "",
             ));
         }
-        if observer_uses_model_angle(project) && !known(&value("foc-observer", "startupStrategy")) {
+        if observer_uses_model_angle(project) && !known(&value("alg-observer", "startupStrategy")) {
             issues.push(issue(
                 "observer-startup",
                 "pending",
                 "观测器启动策略待确定",
                 "估算角度需要明确初始位置、低速启动和失锁退出条件。",
-                "foc-observer",
+                "alg-observer",
                 "startupStrategy",
             ));
         }
     }
-    if running(project, "foc-observer")
+    if running(project, "alg-observer")
         && observer_uses_model_angle(project)
-        && value("foc-observer", "startupStrategy") == "encoder_assist"
+        && value("alg-observer", "startupStrategy") == "encoder_assist"
     {
         capability(
             project,
             &mut issues,
             "encoderCapability",
             "电机侧编码器",
-            "foc-observer",
+            "alg-observer",
             "startupStrategy",
         );
     }
@@ -191,7 +243,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             &mut issues,
             "torqueCapability",
             "力矩传感器",
-            "app-motion",
+            "app-control",
             "controlLoops",
         );
     }
@@ -204,7 +256,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "app-calibration",
             "procedures",
         );
-        if value("hw-drivers", "motorEncoderType") != "hall" {
+        if value("bsp-drivers", "motorEncoderType") != "hall" {
             issues.push(issue(
                 "hall-calibration-type",
                 "error",
@@ -239,16 +291,18 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "error",
                 "应用控制频率必须低于电流环",
                 format!("应用控制为 {outer} Hz，电流环为 {fast} Hz。"),
-                "app-runtime",
+                "app-scheduler",
                 "",
             ));
-        } else if ((fast / outer) - (fast / outer).round()).abs() > 1e-8 {
+        } else if !crate::generator::foc::is_target(project)
+            && ((fast / outer) - (fast / outer).round()).abs() > 1e-8
+        {
             issues.push(issue(
                 "outer-noninteger-ratio",
                 "warning",
                 "外环不是电流环的整数分频",
                 "需要明确独立时基、相位和抖动处理。",
-                "app-runtime",
+                "app-scheduler",
                 "",
             ));
         }
@@ -273,8 +327,8 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         ));
     }
     if let (Some(min), Some(max)) = (
-        value("foc-modulation", "dutyMin").as_f64(),
-        value("foc-modulation", "dutyMax").as_f64(),
+        value("alg-modulation", "dutyMin").as_f64(),
+        value("alg-modulation", "dutyMax").as_f64(),
     ) && min >= max
     {
         issues.push(issue(
@@ -282,17 +336,17 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "error",
             "占空比上下界冲突",
             "最小占空比必须小于最大占空比。",
-            "foc-modulation",
+            "alg-modulation",
             "dutyMin",
         ));
     }
-    if value("hw-safety", "resetOutputDisabled") != true {
+    if value("bsp-safety", "resetOutputDisabled") != true {
         issues.push(issue(
             "reset-output",
             "error",
             "必须保持复位默认关断",
             "在配置、必要校准与状态许可完成前，不允许自动输出。",
-            "hw-safety",
+            "bsp-safety",
             "resetOutputDisabled",
         ));
     }
@@ -301,9 +355,9 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             ("app-params", "motionCalibrationKiB"),
             ("app-params", "parametersKiB"),
             ("app-params", "runtimeRecordsKiB"),
-            ("hw-platform", "firmwareReserveKiB"),
+            ("bsp-platform", "firmwareReserveKiB"),
         ];
-        if let Some(erase) = value("hw-platform", "eraseKiB")
+        if let Some(erase) = value("bsp-platform", "eraseKiB")
             .as_f64()
             .filter(|v| *v > 0.0)
         {
@@ -328,7 +382,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             .collect::<Option<Vec<_>>>();
         if let (Some(values), Some(flash)) = (
             values,
-            value("hw-platform", "flashKiB")
+            value("bsp-platform", "flashKiB")
                 .as_f64()
                 .filter(|v| *v > 0.0),
         ) {
@@ -339,7 +393,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                     "error",
                     "Flash 规划超过总容量",
                     format!("数据与代码预留合计 {total} KiB，可规划容量为 {flash} KiB。"),
-                    "hw-platform",
+                    "bsp-platform",
                     "flashKiB",
                 ));
             }
@@ -349,7 +403,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "pending",
                 "存储布局待补齐",
                 "只有三个数据区、代码升级预留及 Flash 总量都已知，才能检查容量关系。",
-                "hw-platform",
+                "bsp-platform",
                 "",
             ));
         }
@@ -360,7 +414,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             &mut issues,
             "outputEncoderCapability",
             "出轴侧编码器",
-            "app-motion",
+            "app-control",
             "positionFeedback",
         );
     }
@@ -373,10 +427,10 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
     issues
 }
 fn current_loop(project: &Value, issues: &mut Vec<Value>) {
-    if !running(project, "foc-current") {
+    if !running(project, "alg-current") {
         return;
     }
-    let params = parameters(project, "foc-current");
+    let params = parameters(project, "alg-current");
     let bandwidth = params["bandwidthHz"].as_f64();
     if !params["bandwidthHz"].is_null() && !positive(&params["bandwidthHz"]) {
         issues.push(issue(
@@ -384,13 +438,13 @@ fn current_loop(project: &Value, issues: &mut Vec<Value>) {
             "error",
             "电流环带宽无效",
             "带宽必须是大于零的有限频率，单位为 Hz。",
-            "foc-current",
+            "alg-current",
             "bandwidthHz",
         ));
     }
     if let Some(rate) = sample_hz(project) {
         if bandwidth.is_some_and(|v| v > 0.0 && v >= rate / 2.0) {
-            issues.push(issue("current-loop-bandwidth-sampling","error","带宽达到或超过采样限制",format!("当前电流环采样频率为 {rate} Hz，带宽必须小于其一半。满足此条件仍不能证明闭环稳定。"),"foc-current","bandwidthHz"));
+            issues.push(issue("current-loop-bandwidth-sampling","error","带宽达到或超过采样限制",format!("当前电流环采样频率为 {rate} Hz，带宽必须小于其一半。满足此条件仍不能证明闭环稳定。"),"alg-current","bandwidthHz"));
         }
     } else {
         issues.push(issue(
@@ -398,7 +452,7 @@ fn current_loop(project: &Value, issues: &mut Vec<Value>) {
             "pending",
             "电流环采样周期待确定",
             "在采样与 PWM 中填写有效的 PWM 频率和电流环分频，以确定采样周期。",
-            "hw-board",
+            "bsp-peripherals",
             "pwmHz",
         ));
     }
@@ -417,7 +471,7 @@ fn current_loop(project: &Value, issues: &mut Vec<Value>) {
         }
     }
     if !missing.is_empty() {
-        issues.push(issue("current-loop-motor-parameters","pending","电流环电机参数待补齐",format!("请先选择执行器，并补齐其电机参数：{}。内部增益保持未知，不使用货架中的其他执行器或旧 PI 值代替。",missing.join("、")),"foc-current",""));
+        issues.push(issue("current-loop-motor-parameters","pending","电流环电机参数待补齐",format!("请先选择执行器，并补齐其电机参数：{}。内部增益保持未知，不使用货架中的其他执行器或旧 PI 值代替。",missing.join("、")),"alg-current",""));
     } else if bandwidth.is_some_and(|v| {
         v > 0.0
             && ["resistanceOhm", "inductanceDH", "inductanceQH"]
@@ -432,7 +486,7 @@ fn current_loop(project: &Value, issues: &mut Vec<Value>) {
             "error",
             "内部增益超出数值范围",
             "带宽与电机参数的乘积无法形成有效的有限增益，请检查单位和数量级。",
-            "foc-current",
+            "alg-current",
             "bandwidthHz",
         ));
     }
@@ -533,7 +587,7 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
             }
         }
     }
-    if parameters(project, "app-motion")["activeMode"] == "calibration" {
+    if parameters(project, "app-control")["activeMode"] == "calibration" {
         if !running(project, "app-calibration") {
             issues.push(issue(
                 "calibration-runtime-disabled",
@@ -559,8 +613,8 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
     }
 }
 fn compensation(project: &Value, issues: &mut Vec<Value>) {
-    let params = parameters(project, "foc-compensation");
-    if !running(project, "foc-compensation") {
+    let params = parameters(project, "alg-compensator");
+    if !running(project, "alg-compensator") {
         if enabled(project, "app-calibration")
             && array(&parameters(project, "app-calibration")["procedures"])
                 .contains(&json!("friction"))
@@ -592,7 +646,7 @@ fn compensation(project: &Value, issues: &mut Vec<Value>) {
                 if missing { "pending" } else { "error" },
                 &format!("{label}{}", if missing { "待选择" } else { "无效" }),
                 format!("请选择有效的{label}。"),
-                "foc-compensation",
+                "alg-compensator",
                 key,
             ));
         }
@@ -620,7 +674,7 @@ fn compensation(project: &Value, issues: &mut Vec<Value>) {
                     "{label}必须是{}的有限数。",
                     if strict { "大于零" } else { "非负" }
                 ),
-                "foc-compensation",
+                "alg-compensator",
                 key,
             ));
         }
@@ -637,16 +691,16 @@ fn compensation(project: &Value, issues: &mut Vec<Value>) {
     }
 }
 fn comms(project: &Value, issues: &mut Vec<Value>) {
-    if !enabled(project, "app-comms") {
+    if !enabled(project, "app-communication") {
         return;
     }
-    let params = parameters(project, "app-comms");
+    let params = parameters(project, "app-communication");
     let buses = array(&params["buses"]);
     let bound = buses
         .iter()
         .find(|bus| bus["id"] == params["protocolBusId"]);
     let mut add = |id: String, level: &str, title: String, message: &str, bus: Option<&Value>| {
-        let mut value = issue(&id, level, &title, message, "app-comms", "buses");
+        let mut value = issue(&id, level, &title, message, "app-communication", "buses");
         if let Some(bus) = bus {
             value["itemId"] = bus["id"].clone();
         }
@@ -698,25 +752,27 @@ fn comms(project: &Value, issues: &mut Vec<Value>) {
                 Some(bus),
             );
         }
-        if bus["timeoutMs"].is_null() {
-            add(
-                format!("comms-timeout-{id}"),
-                "pending",
-                format!("{name}超时待配置"),
-                "填写此通道的命令有效期。",
-                Some(bus),
-            );
-        } else if !bus["timeoutMs"]
-            .as_f64()
-            .is_some_and(|v| v > 0.0 && v * 1000.0 <= u32::MAX as f64)
-        {
-            add(
-                format!("comms-timeout-{id}"),
-                "error",
-                format!("{name}超时无效"),
-                "命令超时必须大于零且能以 32 位微秒表示。",
-                Some(bus),
-            );
+        if !crate::generator::foc::is_target(project) {
+            if bus["timeoutMs"].is_null() {
+                add(
+                    format!("comms-timeout-{id}"),
+                    "pending",
+                    format!("{name}超时待配置"),
+                    "填写此通道的命令有效期。",
+                    Some(bus),
+                );
+            } else if !bus["timeoutMs"]
+                .as_f64()
+                .is_some_and(|v| v > 0.0 && v * 1000.0 <= u32::MAX as f64)
+            {
+                add(
+                    format!("comms-timeout-{id}"),
+                    "error",
+                    format!("{name}超时无效"),
+                    "命令超时必须大于零且能以 32 位微秒表示。",
+                    Some(bus),
+                );
+            }
         }
         if bound.is_none_or(|bound| bound["id"] != bus["id"]) {
             add(
@@ -804,7 +860,10 @@ fn cia402(project: &Value, issues: &mut Vec<Value>) {
             "cia402DefaultMode",
         );
     }
-    for module in ["app-comms", "app-motion"] {
+    for module in ["app-communication", "app-control"] {
+        if module == "app-communication" && crate::generator::foc::is_target(project) {
+            continue;
+        }
         if !enabled(project, module) || running(project, "app-state") && !running(project, module) {
             add(
                 &format!("dependency-{module}"),
@@ -831,7 +890,7 @@ fn cia402(project: &Value, issues: &mut Vec<Value>) {
                 "error",
                 format!("{} 缺少控制模式", text(&mode["label"])),
                 "请在运动控制中包含对应的控制模式；力矩模式可使用电流估算或力矩反馈，具体换算取决于驱动实现。",
-                "app-motion",
+                "app-control",
                 "controlLoops",
             );
         }
@@ -883,7 +942,7 @@ fn cia402(project: &Value, issues: &mut Vec<Value>) {
 }
 fn safety(project: &Value, issues: &mut Vec<Value>) {
     let driver = crate::model::active_equipment(project, "drivers");
-    let safety_parameters = parameters(project, "app-safety");
+    let safety_parameters = parameters(project, "app-fault");
     let required = |key: &str, kind: &str| {
         safety_parameters[key] == true
             || array(&project["design"]["faults"])
@@ -900,7 +959,7 @@ fn safety(project: &Value, issues: &mut Vec<Value>) {
             "pending",
             "驱动器母线范围待配置",
             "请在当前驱动器中配置有效的最低与最高母线电压。",
-            "app-safety",
+            "app-fault",
             "",
         ));
     }
@@ -912,7 +971,7 @@ fn safety(project: &Value, issues: &mut Vec<Value>) {
             "pending",
             "驱动器相电流边界待配置",
             "请在当前驱动器中配置有效的峰值相电流。",
-            "app-safety",
+            "app-fault",
             "",
         ));
     }
@@ -937,7 +996,7 @@ fn safety(project: &Value, issues: &mut Vec<Value>) {
                 level,
                 title,
                 message,
-                "app-safety",
+                "app-fault",
                 "",
             );
             value["designPage"] = "faults".into();
@@ -950,7 +1009,7 @@ fn safety(project: &Value, issues: &mut Vec<Value>) {
                     let key = text(&field["key"]);
                     let value = &detection[key];
                     if field["type"] == "select" {
-                        if !array(&parameters(project, "hw-safety")["tripPaths"])
+                        if !array(&parameters(project, "bsp-safety")["tripPaths"])
                             .iter()
                             .any(|path| {
                                 path["id"] == *value

@@ -1,69 +1,10 @@
-use rtcore::{Issue, Section};
+use rtcore::Section;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Page {
-    Project,
-    Operation,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum OperationPanel {
-    Connection,
-    Calibration,
-    Zero,
-    Variables,
-    Recording,
-}
-
-impl OperationPanel {
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Connection => rtcore::tr!("navigation.communication"),
-            Self::Calibration => rtcore::tr!("operation.calibration"),
-            Self::Zero => rtcore::tr!("operation.zero"),
-            Self::Variables => rtcore::tr!("operation.variables"),
-            Self::Recording => rtcore::tr!("operation.recording"),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Step {
-    Selection,
-    Hardware,
-    Algorithm,
-    Application,
-    Build,
-}
-
-impl Step {
-    pub const ALL: [Self; 5] = [
-        Self::Selection,
-        Self::Hardware,
-        Self::Algorithm,
-        Self::Application,
-        Self::Build,
-    ];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Selection => rtcore::tr!("project.selection"),
-            Self::Hardware => rtcore::tr!("project.hardware"),
-            Self::Algorithm => rtcore::tr!("project.algorithm"),
-            Self::Application => rtcore::tr!("project.application"),
-            Self::Build => rtcore::tr!("project.build"),
-        }
-    }
-
-    pub fn modules(self) -> &'static [ConfigModule] {
-        use ConfigModule::*;
-        match self {
-            Self::Selection | Self::Build => &[],
-            Self::Hardware => &[Drivers],
-            Self::Algorithm => &[Current, Modulation, Observer, Filter, Compensator],
-            Self::Application => &[Scheduler, State, Control, Communication, Calibration, Fault],
-        }
-    }
+pub enum Mode {
+    Configure,
+    Simulate,
+    Operate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -81,6 +22,21 @@ pub enum ConfigModule {
     Calibration,
     Fault,
 }
+
+pub const ALL_MODULES: [ConfigModule; 12] = [
+    ConfigModule::Drivers,
+    ConfigModule::Current,
+    ConfigModule::Modulation,
+    ConfigModule::Observer,
+    ConfigModule::Filter,
+    ConfigModule::Compensator,
+    ConfigModule::Scheduler,
+    ConfigModule::State,
+    ConfigModule::Control,
+    ConfigModule::Communication,
+    ConfigModule::Calibration,
+    ConfigModule::Fault,
+];
 
 impl ConfigModule {
     pub fn id(self) -> &'static str {
@@ -119,79 +75,119 @@ impl ConfigModule {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ProjectWindow {
-    Info,
+pub enum ConfigPage {
+    Overview,
     Actuator,
     Driver,
     Module(ConfigModule),
     Build,
+    Parameters,
 }
 
-impl ProjectWindow {
+impl ConfigPage {
     pub fn title(self) -> &'static str {
         match self {
-            Self::Info => rtcore::tr!("project.info"),
+            Self::Overview => rtcore::tr!("project.overview"),
             Self::Actuator => rtcore::tr!("selection.actuator"),
             Self::Driver => rtcore::tr!("selection.driver"),
             Self::Module(module) => module.title(),
             Self::Build => rtcore::tr!("project.build"),
+            Self::Parameters => "配参",
         }
     }
 
-    pub fn all() -> Vec<Self> {
-        let mut windows = vec![Self::Info, Self::Actuator, Self::Driver];
-        for step in Step::ALL {
-            windows.extend(step.modules().iter().copied().map(Self::Module));
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Overview => rtcore::tr!("page.overview_description"),
+            Self::Actuator => rtcore::tr!("page.actuator_description"),
+            Self::Driver => rtcore::tr!("page.driver_description"),
+            Self::Module(_) => "",
+            Self::Build => rtcore::tr!("page.build_description"),
+            Self::Parameters => "",
         }
-        windows.push(Self::Build);
-        windows
     }
 }
 
-pub fn issue_route(issue: &Issue) -> (Step, Option<ConfigModule>) {
+pub fn nav_groups() -> Vec<(&'static str, Vec<ConfigPage>)> {
     use ConfigModule::*;
-    if let Some(module) = Step::ALL
-        .iter()
-        .flat_map(|step| step.modules())
-        .find(|module| module.id() == issue.field)
-    {
-        let step = Step::ALL
-            .into_iter()
-            .find(|step| step.modules().contains(module))
-            .unwrap();
-        return (step, Some(*module));
-    }
-    let module = match issue.section {
-        Section::Overview | Section::Target | Section::Motor => return (Step::Selection, None),
-        Section::Power => Drivers,
+    vec![
+        (rtcore::tr!("nav.project"), vec![ConfigPage::Overview]),
+        (
+            rtcore::tr!("project.selection"),
+            vec![ConfigPage::Actuator, ConfigPage::Driver],
+        ),
+        (
+            rtcore::tr!("project.algorithm"),
+            [Current, Modulation, Observer, Filter, Compensator]
+                .map(ConfigPage::Module)
+                .to_vec(),
+        ),
+        (
+            rtcore::tr!("project.application"),
+            [Scheduler, State, Control, Communication, Calibration, Fault]
+                .map(ConfigPage::Module)
+                .to_vec(),
+        ),
+        (rtcore::tr!("project.build"), vec![ConfigPage::Build]),
+        ("配参", vec![ConfigPage::Parameters]),
+    ]
+}
 
+pub fn page_for_module(module: ConfigModule) -> ConfigPage {
+    match module {
+        ConfigModule::Drivers => ConfigPage::Driver,
+        other => ConfigPage::Module(other),
+    }
+}
+
+pub fn page_for_issue(section: Section, field: &str) -> ConfigPage {
+    use ConfigModule::*;
+    if let Some(module) = ALL_MODULES.iter().find(|module| module.id() == field) {
+        return page_for_module(*module);
+    }
+    match section {
+        Section::Overview => ConfigPage::Overview,
+        Section::Target | Section::Power => ConfigPage::Driver,
+        Section::Motor => ConfigPage::Actuator,
         Section::Feedback => {
-            if matches!(issue.field, "feedback.domain" | "feedback.output_bits") {
-                Observer
+            if matches!(field, "feedback.domain" | "feedback.output_bits") {
+                ConfigPage::Module(Observer)
             } else {
-                Drivers
+                ConfigPage::Driver
             }
         }
-        Section::Control => match issue.field {
-            "control.divider" => Scheduler,
-            "control.speed_pi" => Control,
-            "control.pll" => Observer,
-            "control.duty" => Modulation,
-            _ => Current,
+        Section::Control => match field {
+            "control.divider" => ConfigPage::Module(Scheduler),
+            "control.speed_pi" => ConfigPage::Module(Control),
+            "control.pll" => ConfigPage::Module(Observer),
+            "control.duty" => ConfigPage::Module(Modulation),
+            _ => ConfigPage::Module(Current),
         },
         Section::Safety => {
-            if issue.field == "safety.calibration_current" {
-                Calibration
+            if field == "safety.calibration_current" {
+                ConfigPage::Module(Calibration)
             } else {
-                Fault
+                ConfigPage::Module(Fault)
             }
         }
-        Section::Communication => Communication,
-        Section::Build | Section::Debug | Section::Scope => return (Step::Build, None),
-    };
-    let step = Step::ALL
-        .into_iter()
-        .find(|s| s.modules().contains(&module))
-        .unwrap();
-    (step, Some(module))
+        Section::Communication => ConfigPage::Module(Communication),
+        Section::Build | Section::Debug | Section::Scope => ConfigPage::Build,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OperationTab {
+    Telemetry,
+    Calibration,
+    Zero,
+}
+
+impl OperationTab {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Telemetry => rtcore::tr!("operation.telemetry"),
+            Self::Calibration => rtcore::tr!("operation.calibration"),
+            Self::Zero => rtcore::tr!("operation.zero"),
+        }
+    }
 }

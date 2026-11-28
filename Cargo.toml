@@ -1,5 +1,5 @@
 [package]
-name = "adb_foc"
+name = "abd_foc"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,8 +9,12 @@ rtlink.workspace = true
 rtflash.workspace = true
 rtstore.workspace = true
 rtscope.workspace = true
+rtsim.workspace = true
 codeforge.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde_json.workspace = true
+serde.workspace = true
+egui_dock = { path = "vendor/egui_dock-0.18.0", features = ["serde"] }
 eframe.workspace = true
 egui_plot.workspace = true
 egui_extras.workspace = true
@@ -18,8 +22,13 @@ rfd.workspace = true
 raw-window-handle.workspace = true
 
 [workspace]
-members = [".", "crates/rtcore", "crates/rtlink", "crates/rtflash", "crates/rtstore", "crates/rtscope", "crates/codeforge"]
+members = [".", "crates/rtcore", "crates/rtlink", "crates/rtflash", "crates/rtstore", "crates/rtscope", "crates/rtsim", "crates/codeforge"]
 resolver = "2"
+exclude = ["vendor/egui_dock-0.18.0", "vendor/duplicate-2.0.0", "vendor/enumn-0.1.14"]
+
+[patch.crates-io]
+duplicate = { path = "vendor/duplicate-2.0.0" }
+enumn = { path = "vendor/enumn-0.1.14" }
 
 [workspace.package]
 version = "0.1.0"
@@ -32,8 +41,10 @@ rtlink = { path = "crates/rtlink" }
 rtflash = { path = "crates/rtflash" }
 rtstore = { path = "crates/rtstore" }
 rtscope = { path = "crates/rtscope" }
+rtsim = { path = "crates/rtsim" }
 codeforge = { path = "crates/codeforge" }
 serde = { version = "1", features = ["derive"] }
+libloading = "0.8"
 serde_json = "1"
 sha2 = "0.10"
 eframe = { version = "=0.33.3", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "accesskit"] }
