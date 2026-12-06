@@ -1,0 +1,1029 @@
+{
+  "version": 1,
+  "settings": {
+    "adcRailPercent": 0.2,
+    "calibrationStartS": 1.2,
+    "calibrationRampS": 1,
+    "calibrationSweepS": 1,
+    "calibrationHoldS": 1,
+    "calibrationTravelMinPi": 1,
+    "calibrationTravelMaxPi": 3,
+    "calibrationRepeatDeg": 30,
+    "calibrationReverseDeg": 90,
+    "calibrationOutputMinRatio": 0.25,
+    "calibrationOutputMaxRatio": 4,
+    "calibrationCoherence": 0.5
+  },
+  "settingsSource": "project",
+  "temperatureChannels": [
+    {
+      "id": "inverter-temperature",
+      "name": "逆变器温度",
+      "dividerOhm": 3300
+    },
+    {
+      "id": "common-temperature",
+      "name": "电机温度 UV 相",
+      "dividerOhm": 10000
+    }
+  ],
+  "temperatureTask": {
+    "id": "temperature",
+    "name": "温度采样",
+    "trigger": "periodic",
+    "frequencyHz": 50,
+    "priority": 6,
+    "budgetUs": null,
+    "entries": []
+  },
+  "temperaturePeriodUs": 20000,
+  "controlIntervalLimitUs": 75,
+  "controlBudgetUs": 50,
+  "commandTimeoutUs": 0,
+  "feedbackPeriodUs": 1000,
+  "commandTimeoutSource": "fault-command",
+  "feedbackSource": "task-communication",
+  "drive": {
+    "current": {
+      "kp_d": 1.1026990214100174,
+      "kp_q": 1.1875220230569419,
+      "ki": 942.4777960769378,
+      "current_limit_a": 33.234,
+      "feedforward": true,
+      "resistance_ohm": 0.15,
+      "inductance_d_h": 0.0001755,
+      "inductance_q_h": 0.000189,
+      "flux_wb": 0.007977,
+      "angle_delay_cycles": 1.5
+    },
+    "modulation": {
+      "duty_min": 0.04,
+      "duty_max": 0.96
+    },
+    "adc_current_scale_a": [
+      131.99999999999997,
+      131.99999999999997,
+      131.99999999999997
+    ],
+    "adc_offset_tolerance": 0.025,
+    "offset_samples": 1000,
+    "sample_period_us": 50,
+    "current_divider": 1,
+    "bus_min_v": 24.0,
+    "bus_max_v": 60.0,
+    "pole_pairs": 10.0,
+    "ratio": 51.0,
+    "calibration_current_a": 1.0,
+    "bus_protection_enabled": true,
+    "phase_current_protection_enabled": true,
+    "angle_source": 1,
+    "actuator_peak_current_a": 33.234,
+    "board_peak_current_a": 33.234,
+    "torque": {
+      "sensor_enabled": true,
+      "zero_enabled": true,
+      "zero_output_encoder": true,
+      "sensor_gain": -1.0,
+      "zero_nm": 0.0,
+      "velocity_cutoff_hz": 100.0,
+      "sensor_period_us": 1000,
+      "tracking_filter_configured": true,
+      "controller": {
+        "enabled": true,
+        "kt": 0.5,
+        "ks": 0.001,
+        "kv": 0.0,
+        "slew_nm_s": 0.0,
+        "limit_nm": 0.0
+      },
+      "filter": {
+        "cutoff_hz": 100.0,
+        "tracking_q": 2.0,
+        "motor_orders": [
+          2.0,
+          4.0,
+          6.0,
+          8.0,
+          10.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "harmonic": {
+        "gain": 1.0,
+        "limit_nm": 1.0,
+        "delay_us": 0.0,
+        "cosine_nm": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "sine_nm": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "friction": {
+        "gain": 1.0,
+        "coulomb_nm": 0.0,
+        "viscous_nm_s": 0.0,
+        "transition_rad_s": 0.1,
+        "limit_nm": 1.0,
+        "slew_nm_s": 10.0,
+        "static_positive_nm": 0.0,
+        "static_negative_nm": 0.0,
+        "stribeck_rad_s": 0.0
+      },
+      "dob": {
+        "gain": 1.0,
+        "cutoff_hz": 5.0,
+        "limit_nm": 1.0,
+        "inertia_output_kg_m2": 0.0678861
+      },
+      "zero": {
+        "samples": 1000,
+        "timeout_us": 300000000,
+        "settle_us": 5000000,
+        "sample_us": 2000000,
+        "pairs": 3,
+        "warmup_cycles": 3,
+        "max_speed_rad_s": 0.00196078431372549,
+        "max_std_nm": 0.02,
+        "max_drift_nm": 0.02,
+        "travel_rad": 0.1,
+        "travel_limit_rad": 0.25,
+        "velocity_rad_s": 0.1,
+        "acceleration_rad_s2": 0.5,
+        "position_tolerance_rad": 0.005,
+        "sample_current_a": 0.05,
+        "speed_kp": 5.0,
+        "speed_ki": 10.0,
+        "pair_gap_nm": 1.2,
+        "repeat_nm": 0.04,
+        "direction_repeat_nm": 0.08
+      }
+    },
+    "output_zero_enabled": true,
+    "position_offset_rad": 0.0,
+    "position_output_axis": false,
+    "torque_calibration": {
+      "count": 20,
+      "current_a": [
+        0.0,
+        1.8300000429153442,
+        2.450000047683716,
+        3.380000114440918,
+        4.239999771118164,
+        5.179999828338623,
+        5.940000057220459,
+        6.800000190734863,
+        7.800000190734863,
+        8.760000228881836,
+        9.8100004196167,
+        11.380000114440918,
+        12.539999961853027,
+        13.6899995803833,
+        15.09000015258789,
+        16.09000015258789,
+        17.920000076293945,
+        18.190000534057617,
+        18.579999923706055,
+        19.360000610351562
+      ],
+      "torque_nm": [
+        0.0,
+        4.099999904632568,
+        6.900000095367432,
+        11.100000381469727,
+        14.699999809265137,
+        18.600000381469727,
+        21.600000381469727,
+        24.799999237060547,
+        28.299999237060547,
+        31.700000762939453,
+        35.599998474121094,
+        40.20000076293945,
+        44.79999923706055,
+        49.20000076293945,
+        54.5,
+        59.20000076293945,
+        64.69999694824219,
+        66.30000305175781,
+        68.4000015258789,
+        70.4000015258789
+      ]
+    },
+    "pd_enabled": true,
+    "pd_kp": 2.0,
+    "pd_kd": 0.2,
+    "fault_enabled_mask": 2115516938,
+    "fault_restart_mask": 0,
+    "fault_latched_mask": 2115516426,
+    "fault_ignore_mask": 0,
+    "fault_brake_mask": 0,
+    "selected_fault_policies": true,
+    "bus_fault_latched": false,
+    "offset_fault_enabled": true,
+    "phase_loss_enabled": false,
+    "electrical_fault_enabled": true,
+    "phase_loss_duration_us": 0,
+    "current_fault_latched": true,
+    "offset_fault_latched": false,
+    "phase_loss_latched": false,
+    "electrical_fault_latched": true,
+    "speed_observer": {
+      "bandwidth_hz": 50,
+      "max_sample_interval_s": 0.002,
+      "direction": 1,
+      "resolution_rad": 0.000047936899621426287
+    },
+    "speed": {
+      "kp": 5.0,
+      "ki": 10.0,
+      "kd": 0.0,
+      "output_limit": 70.4000015258789,
+      "speed_limit_rad_s": 20.533285317580347
+    },
+    "speed_output_axis": false,
+    "flux_observer_enabled": true,
+    "flux_observer": {
+      "resistance_ohm": 0.15,
+      "inductance_d_h": 0.0001755,
+      "inductance_q_h": 0.000189,
+      "magnet_flux_wb": 0.007977,
+      "drift_cutoff_hz": 1.0,
+      "pll_bandwidth_hz": 50.0,
+      "speed_filter_hz": 0.0,
+      "signal_floor_wb": 0.001,
+      "valid_time_us": 100000,
+      "extraction": 0
+    },
+    "sliding_mode_observer_enabled": false,
+    "sensorless": {
+      "source": 1,
+      "startup": 0,
+      "current_a": 1.2,
+      "switch_rad_s": 251.32741228718345,
+      "acceleration_rad_s2": 62.83185307179586,
+      "blend_s": 0.5,
+      "lock_us": 100000,
+      "timeout_us": 10000000,
+      "hfi": {
+        "frequency_hz": 2000.0,
+        "voltage_v": 1.0,
+        "bandwidth_hz": 20.0,
+        "signal_floor_a": 0.003,
+        "polarity_current_a": 0.5,
+        "polarity_contrast": 0.02,
+        "lock_us": 100000,
+        "timeout_us": 3000000,
+        "inverse_saliency": false
+      }
+    },
+    "motor_temperature_filter_us": 198944,
+    "inverter_temperature_filter_us": 198944,
+    "task_period_us": [
+      1000,
+      1000,
+      1000,
+      1000,
+      1000,
+      20000
+    ],
+    "friction_configured": true,
+    "friction_identification_enabled": true,
+    "friction_identification": {
+      "current_a": 2.0,
+      "speed_rad_s": 0.5,
+      "acceleration_rad_s2": 0.5,
+      "travel_limit_rad": 12.566370614359172,
+      "speed_kp": 5.0,
+      "speed_ki": 10.0,
+      "residual_nm": 0.3,
+      "settle_us": 1500000,
+      "sample_us": 2000000,
+      "timeout_us": 600000000
+    },
+    "harmonic_configured": true,
+    "torque_ripple_identification_enabled": true,
+    "torque_ripple_identification": {
+      "current_a": 2.0,
+      "speed_rad_s": 0.08726646259971647,
+      "acceleration_rad_s2": 0.2,
+      "ratio": 51.0,
+      "residual_nm": 0.3,
+      "speed_kp": 5.0,
+      "speed_ki": 10.0,
+      "settle_us": 1500000,
+      "timeout_us": 1800000000
+    },
+    "task_priority": [
+      3,
+      1,
+      4,
+      2,
+      7,
+      6
+    ],
+    "offset_on_enable": false,
+    "loop_dividers": {
+      "torque": 1,
+      "speed": 1,
+      "position": 1,
+      "pd": 1
+    },
+    "control_interval_limit_us": 75,
+    "control_budget_us": 50,
+    "foc_budget_us": 40,
+    "adc_rail": 0.002,
+    "motor_temperature": {
+      "warning_c": 80.0,
+      "trip_c": 120.0,
+      "recovery_c": 70.0,
+      "latched": true
+    },
+    "inverter_temperature": {
+      "warning_c": 80.0,
+      "trip_c": 105.0,
+      "recovery_c": 70.0,
+      "latched": true
+    },
+    "command_timeout_us": 0,
+    "calibration": {
+      "start_s": 1.2,
+      "ramp_s": 1.0,
+      "sweep_s": 1.0,
+      "hold_s": 1.0,
+      "travel_min_rad": 3.141592653589793,
+      "travel_max_rad": 9.42477796076938,
+      "repeat_tolerance_rad": 0.5235987755982988,
+      "reverse_tolerance_rad": 1.5707963267948966,
+      "output_min_ratio": 0.25,
+      "output_max_ratio": 4.0,
+      "coherence_min": 0.5
+    },
+    "calibration_enabled": true,
+    "encoder_calibration_enabled": true,
+    "encoder_calibration_observer": 1,
+    "encoder_calibration_current_a": 1.2,
+    "encoder_calibration_speed_rad_s": 0.3,
+    "supported_modes": 2047,
+    "default_speed_mode": false,
+    "default_pd_mode": false,
+    "default_mode": 0,
+    "profile": {
+      "velocity_limit": 0.3,
+      "acceleration": 0.5,
+      "deceleration": 1.0,
+      "effort_slope": 0.5,
+      "position_window": 0.02,
+      "velocity_window": 0.03,
+      "effort_window": 0.03,
+      "target_time_us": 100000,
+      "homing_method": 37,
+      "home_offset": 0.0
+    },
+    "position": {
+      "kp": 5.0,
+      "ki": 0.0,
+      "kd": 0.0
+    },
+    "open_loop": {
+      "current_a": 1.1,
+      "volts_per_hz": 0.05012096919537156,
+      "boost_v": 0.6,
+      "acceleration": 0.05,
+      "speed_limit_rad_s": 20.533285317580347
+    }
+  },
+  "memoryPolicy": {
+    "version": "stm32h745-default-cache-v3",
+    "mode": "platform-default",
+    "cm7": {
+      "instructionCache": true,
+      "dataCache": true
+    },
+    "cm4": {
+      "instructionCache": false,
+      "dataCache": false,
+      "reason": "not-implemented-in-cortex-m4"
+    },
+    "regions": [
+      {
+        "address": 805306368,
+        "size": 262144,
+        "kind": "normal",
+        "shareable": true,
+        "cacheable": false,
+        "executable": false
+      },
+      {
+        "address": 805568512,
+        "size": 32768,
+        "kind": "normal",
+        "shareable": true,
+        "cacheable": false,
+        "executable": false
+      },
+      {
+        "address": 939524096,
+        "size": 65536,
+        "kind": "normal",
+        "shareable": true,
+        "cacheable": false,
+        "executable": false
+      }
+    ],
+    "privateState": "dtcm",
+    "adcTransport": "register-read-no-dma",
+    "uartTransport": "register-read-no-dma",
+    "hardwareVerified": false
+  },
+  "encoderTimeoutUs": {
+    "motor": 250,
+    "output": 250
+  },
+  "faults": [
+    {
+      "kind": "sensorless",
+      "name": "无感启动失败或观测器失锁",
+      "category": "软件",
+      "firmwareMask": 1073741824,
+      "projectCode": 16389,
+      "condition": "",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "sensorless"
+      },
+      "action": "stop"
+    },
+    {
+      "kind": "adc",
+      "name": "电流采样异常",
+      "category": "硬件",
+      "firmwareMask": 1,
+      "projectCode": null,
+      "condition": "电流 ADC 转换未完成、发生溢出，或采样值无效、达到配置的量程边界。检查采样通道、采样时序和电流检测电路。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "phase_current",
+      "name": "相电流过流",
+      "category": "硬件",
+      "firmwareMask": 2,
+      "projectCode": 4097,
+      "condition": "任一相采样电流的绝对值超过有效电流上限。上限取电机、驱动器和电流采样可测范围中的最小值。",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "phase_current"
+      },
+      "action": "stop"
+    },
+    {
+      "kind": "foc_interrupt_timeout",
+      "name": "FOC 中断超时",
+      "category": "软件",
+      "firmwareMask": 536870912,
+      "projectCode": 16388,
+      "condition": "整次 FOC 中断耗时超过配置上限。上限为采样中断周期乘以（100% − 裕量百分比），含采样处理、算法计算和 PWM 更新。",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "foc_interrupt_timeout",
+        "marginPercent": 20
+      },
+      "action": "stop"
+    },
+    {
+      "kind": "bus_voltage",
+      "name": "母线欠压/过压",
+      "category": "硬件",
+      "firmwareMask": 4,
+      "projectCode": null,
+      "condition": "母线采样电压低于驱动器电压下限或高于上限；采样值无效或不大于 0 也会触发。当前欠压、过压共用此故障位。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "bus_undervoltage",
+      "name": "母线欠压",
+      "category": "硬件",
+      "firmwareMask": 8,
+      "projectCode": 16390,
+      "condition": "母线电压低于欠压阈值。",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "bus_undervoltage",
+        "thresholdV": 24.0
+      },
+      "action": "stop"
+    },
+    {
+      "kind": "bus_overvoltage",
+      "name": "母线过压",
+      "category": "硬件",
+      "firmwareMask": 268435456,
+      "projectCode": 16391,
+      "condition": "母线电压高于过压阈值。",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "bus_overvoltage",
+        "thresholdV": 60.0
+      },
+      "action": "stop"
+    },
+    {
+      "kind": "encoder_timeout",
+      "name": "编码器通信超时",
+      "category": "硬件",
+      "firmwareMask": 4096,
+      "projectCode": 25004,
+      "condition": "控制或校准所需的编码器未在规定时间内返回有效反馈，或反馈数据超过有效期。检查编码器供电、接线及通信。",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "encoder_timeout",
+        "motorTimeoutMs": 2,
+        "outputTimeoutMs": 2
+      },
+      "action": "stop"
+    },
+    {
+      "kind": "encoder_checksum",
+      "name": "编码器数据校验失败",
+      "category": "硬件",
+      "firmwareMask": 8192,
+      "projectCode": 25005,
+      "condition": "控制或校准所需的编码器数据帧校验失败、状态字段不符或角度数值无效。检查通信干扰、帧格式与编码器状态。",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "encoder_checksum",
+        "failureDurationMs": 0
+      },
+      "action": "stop"
+    },
+    {
+      "kind": "gw_overspeed",
+      "name": "弓望：电机超速",
+      "category": "硬件",
+      "firmwareMask": 2097152,
+      "projectCode": null,
+      "condition": "弓望 0x3B 回复的状态字节 bit0：电机超速。检查转速限制与反馈；异常消失后手动清除。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "gw_airgap",
+      "name": "弓望：电机端气隙异常",
+      "category": "硬件",
+      "firmwareMask": 4194304,
+      "projectCode": null,
+      "condition": "弓望 0x3B 回复的状态字节 bit2：电机端气隙过近或过远。检查编码器安装间隙；异常消失后手动清除。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "gw_overtemperature",
+      "name": "弓望：编码器过温",
+      "category": "硬件",
+      "firmwareMask": 8388608,
+      "projectCode": null,
+      "condition": "弓望 0x3B 回复的状态字节 bit4：编码器温度超过 125 °C。检查散热；异常消失后手动清除。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "torque_zero",
+      "name": "力矩标零失败",
+      "category": "校准",
+      "firmwareMask": 33554432,
+      "projectCode": 25001,
+      "condition": "力矩标零期间执行器发生运动、采样超时或数据不稳定。原零点保持不变，卸载并保持静止后重试。",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "torque_zero"
+      },
+      "action": "stop"
+    },
+    {
+      "kind": "torque_timeout",
+      "name": "力矩传感器通信超时",
+      "category": "硬件",
+      "firmwareMask": 67108864,
+      "projectCode": 25002,
+      "condition": "启动等待结束后，力矩传感器未在驱动规定的时限内提供有效数据。检查供电、接线和通信；恢复后手动清除。",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "torque_timeout",
+        "timeoutMs": 5.0
+      },
+      "action": "stop"
+    },
+    {
+      "kind": "torque_checksum",
+      "name": "力矩传感器数据校验失败",
+      "category": "硬件",
+      "firmwareMask": 134217728,
+      "projectCode": 25003,
+      "condition": "力矩传感器数据帧的 CRC、异或校验或帧尾检查失败。检查通信干扰与接线；收到正常数据后手动清除。",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "torque_checksum",
+        "failureDurationMs": 0.0
+      },
+      "action": "stop"
+    },
+    {
+      "kind": "command",
+      "name": "控制指令超时或无效",
+      "category": "软件",
+      "firmwareMask": 16,
+      "projectCode": null,
+      "condition": "使能或校准期间控制指令超过配置的有效期，或请求了无效的控制模式、互相冲突的使能与校准操作。检查指令更新周期及请求状态。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "numeric",
+      "name": "控制数值异常",
+      "category": "软件",
+      "firmwareMask": 32,
+      "projectCode": null,
+      "condition": "指令、采样换算、电流环、速度环或调制运算出现无效数值（NaN、无穷大），或 PWM 占空比超出允许范围。检查参数、输入数据和计算结果。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "timing",
+      "name": "控制周期异常",
+      "category": "软件",
+      "firmwareMask": 64,
+      "projectCode": null,
+      "condition": "执行预算限制一次控制中断的处理耗时；最大间隔限制相邻两次控制中断的间隔。100% 为一个 PWM 触发的采样中断周期，不乘电流环分频。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "calibration",
+      "name": "校准检查未通过（设备未提供具体原因）",
+      "category": "校准",
+      "firmwareMask": 128,
+      "projectCode": null,
+      "condition": "",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "gate_driver",
+      "name": "栅极驱动故障",
+      "category": "硬件",
+      "firmwareMask": 256,
+      "projectCode": null,
+      "condition": "栅极驱动器上报故障，或寄存器通信、配置校验失败。功率输出已关闭。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "phase_current_offset",
+      "name": "电流采样零偏超限",
+      "category": "硬件",
+      "firmwareMask": 512,
+      "projectCode": 16385,
+      "condition": "上电自动测量电流零点时，任一相 ADC 平均值偏离半量程的幅度超过零偏容差。检查零电流状态、传感器偏置和采样电路。",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": {
+        "kind": "phase_current_offset"
+      },
+      "action": "stop"
+    },
+    {
+      "kind": "phase_loss",
+      "name": "电机缺相",
+      "category": "硬件",
+      "firmwareMask": 1024,
+      "projectCode": null,
+      "condition": "输出使能且电机转动时，某相电流能量持续明显低于其余两相，达到配置的检测时间后报错。检测需要完整电角周期和足够电流，不能用于判断静止堵转。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "encoder_electrical_offset",
+      "name": "电角度零位未校准",
+      "category": "校准",
+      "firmwareMask": 2048,
+      "projectCode": 12289,
+      "condition": "使用编码器电角度反馈时，尚未完成有效的电角度零位校准，或校准偏置、方向数据无效。完成校准或恢复同设备的有效校准备份。",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "encoder_electrical_offset"
+      },
+      "action": "stop"
+    },
+    {
+      "kind": "calibration_travel",
+      "name": "校准转动行程异常",
+      "category": "校准",
+      "firmwareMask": 16384,
+      "projectCode": null,
+      "condition": "校准扫角时，电机实际转动行程不足、过大或无法计算。检查轴是否受阻、校准电流、极对数及编码器反馈。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "calibration_direction",
+      "name": "校准编码器方向不一致",
+      "category": "校准",
+      "firmwareMask": 32768,
+      "projectCode": null,
+      "condition": "不同扫角周期测得的电机编码器方向不一致。检查编码器反馈和电机跟随情况。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "calibration_angle",
+      "name": "校准电角度偏差超限",
+      "category": "校准",
+      "firmwareMask": 65536,
+      "projectCode": null,
+      "condition": "同向重复测量或正反向测量的电角度偏差超过允许范围。检查编码器反馈、机械回差和扫角跟随情况。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "calibration_output",
+      "name": "校准出轴运动不匹配",
+      "category": "校准",
+      "firmwareMask": 131072,
+      "projectCode": null,
+      "condition": "使用出轴速度反馈时，出轴反馈无效、转动行程与减速比不符或方向不一致。检查传动连接、减速比和出轴编码器。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "calibration_coherence",
+      "name": "校准测量结果过于分散",
+      "category": "校准",
+      "firmwareMask": 262144,
+      "projectCode": null,
+      "condition": "多轮电角度测量的集中程度不足，不能得到可靠零位。检查反馈噪声和运动重复性。",
+      "source": "project",
+      "configured": false,
+      "enabled": false,
+      "latched": false,
+      "recovery": "automatic",
+      "detection": null,
+      "action": "stop"
+    },
+    {
+      "kind": "motor_overtemperature",
+      "name": "电机过温",
+      "category": "机械",
+      "firmwareMask": 524288,
+      "projectCode": 16386,
+      "condition": "电机有效温度达到警告阈值时提示，达到过温阈值时执行配置的故障动作。降至恢复温度后才允许解除；无效温度也会触发故障。",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "motor_overtemperature",
+        "warningC": 80.0,
+        "tripC": 120.0,
+        "recoveryC": 70.0
+      },
+      "action": "stop"
+    },
+    {
+      "kind": "inverter_overtemperature",
+      "name": "逆变器过温",
+      "category": "硬件",
+      "firmwareMask": 1048576,
+      "projectCode": 16387,
+      "condition": "逆变器有效温度达到警告阈值时提示，达到过温阈值时执行配置的故障动作。降至恢复温度后才允许解除；无效温度也会触发故障。",
+      "source": "project",
+      "configured": true,
+      "enabled": true,
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "inverter_overtemperature",
+        "warningC": 80.0,
+        "tripC": 105.0,
+        "recoveryC": 70.0
+      },
+      "action": "stop"
+    }
+  ],
+  "transports": {
+    "jlink": true,
+    "ethercat": false
+  },
+  "calibrationStorage": "host-backup-only",
+  "reservedFlashIsNotPersistence": true,
+  "backgroundTasks": [
+    {
+      "id": "communication",
+      "periodUs": 1000,
+      "priority": 3
+    },
+    {
+      "id": "diagnostics",
+      "periodUs": 1000,
+      "priority": 1
+    },
+    {
+      "id": "calibration",
+      "periodUs": 1000,
+      "priority": 4
+    },
+    {
+      "id": "control",
+      "periodUs": 1000,
+      "priority": 2
+    },
+    {
+      "id": "sound",
+      "periodUs": 1000,
+      "priority": 7
+    },
+    {
+      "id": "temperature",
+      "periodUs": 20000,
+      "priority": 6
+    }
+  ],
+  "execution": "adc-current-loop-with-periodic-background-tasks",
+  "hardwareVerified": false,
+  "fixedRules": {
+    "watchdog": {
+      "instance": "IWDG1",
+      "prescaler": 32,
+      "reload": 249,
+      "feed": "completed-control-frame"
+    },
+    "faultSelection": "only-project-fault-list",
+    "invalidFrameHandling": "reject-without-unconfigured-fault",
+    "temperatureValidity": "two-sampling-periods",
+    "enableRequires": [
+      "valid-feedback",
+      "current-offset",
+      "electrical-alignment"
+    ],
+    "controlOwnership": "exclusive-first-owner-jlink-first-on-tie",
+    "phaseLoss": {
+      "minWindowUs": 10000,
+      "maxWindowUs": 10000000,
+      "minSamples": 32,
+      "minElectricalTurns": 1,
+      "otherPhaseMinRmsA": 0.5,
+      "relativeEnergyMax": 0.09,
+      "energyFloorA2": 0.0025,
+      "coverageMin": 0.95
+    },
+    "calibration": {
+      "sweepsPerPolePair": 2,
+      "minimumOutputTravelRad": 1e-6
+    },
+    "ethercat": {
+      "qspiPrescaler": 19,
+      "accessTimeoutMs": 2,
+      "resetLowMs": 20,
+      "resetWaitMs": 100,
+      "startupTimeoutMs": 200,
+      "mailboxAddress": 939525120,
+      "statusAddress": 939525632
+    },
+    "mailboxLeaseRangeUs": [
+      20000,
+      1000000
+    ],
+    "faultCodes": "fixed-bitmask-project-code-is-label-only"
+  }
+}

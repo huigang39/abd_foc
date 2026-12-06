@@ -359,6 +359,9 @@ impl<'u, 'a> Ui<'u, 'a> {
             .w_fill()
             .p(10)
             .gap(8)
+            .items_center()
+            .justify_end()
+            .flex_wrap()
             .bg(theme.surface)
             .border(1., theme.border)
             .rounded(8);

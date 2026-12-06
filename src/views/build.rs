@@ -38,21 +38,23 @@ impl Workbench {
         }, |ui| {
             if let Some(checks) = &self.build.environment_checks {
                 let theme = ui.native.theme();
-                ui.native.grid(190).w_fill().gap(8).children(|native| {
-                for (name, ready, detail) in checks {
-                    native.column().w_fill().gap(6).p(10).bg(theme.muted).rounded(6).children(|native| {
-                        native.row().w_fill().gap(8).items_center().children(|native| {
-                            native.text(name).text_size(13).tooltip(detail);
-                            native.spacer();
+                let width = ui.available_width();
+                let columns = if width >= 840.0 { 5 } else if width >= 560.0 { 3 } else { 2 };
+                ui.native.grid_cols(columns).w_fill().gap(8).children(|native| {
+                    for (name, ready, detail) in checks {
+                        native.row().w_fill().gap(8).p(10).items_center().bg(theme.muted).rounded(6).children(|native| {
+                            native.text(name).w_fill().truncate().text_size(13).tooltip(detail);
                             native.text(if *ready { "就绪" } else { "缺少" }).text_size(12)
                                 .text_color(gui::color(if *ready { success(ctx) } else { warn(ctx) }));
                         });
-                        if !ready {
-                            native.text(detail).w_fill().text_size(12).text_color(gui::color(warn(ctx)));
-                        }
-                    });
-                }
+                    }
                 });
+                for (name, ready, detail) in checks {
+                    if !ready && !detail.is_empty() {
+                        ui.native.text(format!("{name}：{detail}")).w_fill().text_size(12)
+                            .text_color(gui::color(warn(ctx)));
+                    }
+                }
             }
         });
         if rescan { self.check_build_environment(ctx, true); }
@@ -175,7 +177,7 @@ impl Workbench {
         ui.add_space(12.0);
         self.flash_setup(ui, ctx);
         ui.footer(|ui| {
-            ui.horizontal_wrapped(|ui| {
+            ui.horizontal_actions(|ui| {
                 let ready = !self.busy() && self.error_count() == 0 && self.selected_toolchain_ready()
                     && self.configuration.project.configuration.as_ref()
                         .and_then(|c| rtcore::bootloader::build_blocker(&c.0)).is_none();

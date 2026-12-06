@@ -79,13 +79,11 @@ pub fn secondary(ui: &mut Ui, label: &str) -> Response {
 }
 pub fn add_button(ui: &mut Ui, label: &str) -> Response {
     ui.footer(|ui| {
-        ui.push_id(("add", label), |ui| {
-            let mut b = gui::Button::new(label).icon(rtui::IconName::Plus);
-            b.full = true;
-            b.variant = rtui::ButtonVariant::Primary;
-            ui.add(b)
-        })
-        .inner
+        let id = ui.id().with(("add", label));
+        let response = ui.native.key(id, |native| {
+            native.button(label).icon(rtui::IconName::Plus).primary().response()
+        });
+        Response::new(response, ui.ctx())
     })
 }
 pub fn add_menu(ui: &mut Ui, label: &str, body: impl FnOnce(&mut Ui)) -> Response {
@@ -166,11 +164,11 @@ pub fn field_modified<R>(
     modified: bool,
     body: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    let stacked = ui.available_width() < 440.0;
+    let stacked = ui.available_width() < 400.0;
     let style = if stacked {
         rtui::Style::column().gap(6)
     } else {
-        rtui::Style::row().gap(16).items_center()
+        rtui::Style::row().gap(12).items_center()
     };
     ui.container(style.w_fill(), false, |ui| {
         let color = if modified {
@@ -181,7 +179,7 @@ pub fn field_modified<R>(
         let label_response = {
             let text = ui.native.text(label).text_size(13).text_color(color);
             if !stacked {
-                text.w(156).response()
+                text.w(132).response()
             } else {
                 text.response()
             }
@@ -190,7 +188,7 @@ pub fn field_modified<R>(
         ui.data_mut(|d| d.insert_temp(Id::new("field-label"), label_response));
         let result = ui
             .container(
-                rtui::Style::column().w_fill().max_w(440).gap(8),
+                rtui::Style::column().w_fill().max_w(520).gap(8),
                 false,
                 |ui| ui.push_id(label, body).inner,
             )
@@ -227,14 +225,15 @@ pub fn readonly_unit(ui: &mut Ui, label: &str, value: impl Into<String>, unit: &
     field(ui, label, |ui| {
         ui.horizontal(|ui| {
             ui.native.text_input(&mut value.into()).read_only().w_fill().aria_label(label);
-            ui.native.text(unit).muted().w(116);
+            if !unit.is_empty() {
+                ui.native.text(unit).muted().w(76);
+            }
         });
     });
 }
 pub fn jlink_probe(ui: &mut Ui, id: impl Hash, selected: &mut Option<u32>, probes: &[u32]) -> bool {
     let before = *selected;
     combo(id)
-        .width(ui.available_width().min(240.0))
         .selected_text(
             selected
                 .map(|v| format!("J-Link · {v}"))
@@ -365,13 +364,20 @@ pub fn card_with_actions<R>(
         )
         .children(|native| {
             let ui = &mut Ui { native, ctx, id };
-            ui.horizontal(|ui| {
-                let r = ui.heading(title);
-                if !help.is_empty() {
-                    ui.tooltip(&r, help);
-                }
-                ui.native.spacer();
-                actions(ui);
+            let stacked = ui.available_width() < 520.0;
+            let header = if stacked {
+                rtui::Style::column()
+            } else {
+                rtui::Style::row().items_center()
+            };
+            ui.container(header.w_fill().gap(8), false, |ui| {
+                ui.container(rtui::Style::column().w_fill(), false, |ui| {
+                    let r = ui.heading(title);
+                    if !help.is_empty() {
+                        ui.tooltip(&r, help);
+                    }
+                });
+                ui.container(rtui::Style::row().gap(8).items_center().flex_wrap(), false, actions);
             });
             body(ui)
         })

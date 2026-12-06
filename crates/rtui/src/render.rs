@@ -168,10 +168,10 @@ pub(crate) fn element(
         Direction::Stack => {}
     }
     d = match s.align {
+        Align::Start => d.items_start(),
         Align::Center => d.items_center(),
         Align::End => d.items_end(),
         Align::Stretch => d,
-        _ => d,
     };
     d = match s.justify {
         Align::Center => d.justify_center(),

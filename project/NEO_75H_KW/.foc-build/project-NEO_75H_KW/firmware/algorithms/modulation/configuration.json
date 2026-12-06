@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "pageId": "alg-modulation",
+  "title": "调制器",
+  "directory": "algorithms/modulation",
+  "parameters": [
+    {
+      "moduleId": "alg-modulation",
+      "pageId": "alg-modulation",
+      "key": "method",
+      "type": "select",
+      "unit": "",
+      "label": "调制方式",
+      "hidden": false,
+      "path": "/instances/alg-modulation/parameters/method",
+      "value": "svpwm"
+    },
+    {
+      "moduleId": "alg-modulation",
+      "pageId": "alg-modulation",
+      "key": "dutyMin",
+      "type": "number",
+      "unit": "",
+      "label": "最小占空比",
+      "hidden": true,
+      "path": "/instances/alg-modulation/parameters/dutyMin",
+      "value": 0.04
+    },
+    {
+      "moduleId": "alg-modulation",
+      "pageId": "alg-modulation",
+      "key": "dutyMax",
+      "type": "number",
+      "unit": "",
+      "label": "最大占空比",
+      "hidden": false,
+      "path": "/instances/alg-modulation/parameters/dutyMax",
+      "value": 0.96
+    }
+  ],
+  "children": [],
+  "modules": [
+    {
+      "moduleId": "alg-modulation",
+      "enabled": true,
+      "runtimeEnabled": true
+    }
+  ],
+  "sources": [
+    "firmware/algorithms/modulation/modulation.h",
+    "firmware/algorithms/modulation/svpwm.c",
+    "firmware/algorithms/modulation/config.inc",
+    "firmware/algorithms/modulation/configuration.json"
+  ],
+  "generatedMembers": [
+    "modulation"
+  ]
+}

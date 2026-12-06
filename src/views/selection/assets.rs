@@ -24,8 +24,8 @@ pub(in crate::views) fn asset_picker(ui: &mut gui::Ui, config: &mut Configuratio
     );
     let mut action = "";
     let mut preset_id = None;
-    ui.horizontal(|ui| {
-        ui.container(rtui::Style::column().w_fill().max_w(360), false, |ui| {
+    w::field(ui, "当前配置", |ui| ui.horizontal(|ui| {
+        ui.container(rtui::Style::column().w_fill(), false, |ui| {
             choice(ui, kind, &mut selected, &opts);
         });
         if selected != before {
@@ -94,7 +94,7 @@ pub(in crate::views) fn asset_picker(ui: &mut gui::Ui, config: &mut Configuratio
                 &form::saved(ui)["configuration"]["catalog"][collection],
             ))}),
         );
-    });
+    }));
     if let Some(id) = preset_id {
         if kind == "actuator" {
             let _ = config.add_actuator_preset(&id);

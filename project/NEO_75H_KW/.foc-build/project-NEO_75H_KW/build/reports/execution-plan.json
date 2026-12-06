@@ -1,0 +1,49 @@
+{
+  "entrypoint": "current_loop_step",
+  "trigger": "phase-current-adc-frame",
+  "samplePeriodUs": 50,
+  "currentDivider": 1,
+  "backgroundTasks": [
+    {
+      "id": "communication",
+      "periodUs": 1000,
+      "priority": 3
+    },
+    {
+      "id": "diagnostics",
+      "periodUs": 1000,
+      "priority": 1
+    },
+    {
+      "id": "calibration",
+      "periodUs": 1000,
+      "priority": 4
+    },
+    {
+      "id": "control",
+      "periodUs": 1000,
+      "priority": 2
+    },
+    {
+      "id": "sound",
+      "periodUs": 1000,
+      "priority": 7
+    },
+    {
+      "id": "temperature",
+      "periodUs": 20000,
+      "priority": 6
+    }
+  ],
+  "temperatureTask": {
+    "id": "temperature",
+    "name": "温度采样",
+    "trigger": "periodic",
+    "frequencyHz": 50,
+    "priority": 6,
+    "budgetUs": null,
+    "entries": []
+  },
+  "requiresBoardAdapter": false,
+  "adapter": "stm32h745-neo"
+}

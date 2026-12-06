@@ -139,13 +139,20 @@ pub(super) fn fields(
     baseline: &Value,
 ) {
     ui.push_id(id, |ui| {
-        grid(ui, "fields", |ui| {
-        for field in items(definitions) {
-            if c::field_visible(field, values) {
-                field_row(ui, field, values, baseline);
+        let count = items(definitions).iter().filter(|field| c::field_visible(field, values)).count();
+        let render_fields = |ui: &mut gui::Ui| {
+            for field in items(definitions) {
+                if c::field_visible(field, values) {
+                    field_row(ui, field, values, baseline);
+                }
             }
+        };
+        if count <= 1 {
+            let mut render_fields = render_fields;
+            render_fields(ui);
+        } else {
+            grid(ui, "fields", render_fields);
         }
-        });
     });
 }
 fn field_row(ui: &mut gui::Ui, field: &Value, values: &mut Value, baseline: &Value) {
@@ -292,32 +299,36 @@ fn field_row(ui: &mut gui::Ui, field: &Value, values: &mut Value, baseline: &Val
                 });
             });
             if family.is_some() || !label(&field["unit"]).is_empty() {
-            ui.container(
-                rtui::Style::column().w(116).h(crate::theme::CONTROL_HEIGHT).justify_center(),
-                false,
-                |ui| {
-                    if let (Some((family, _, _)), Some(unit)) = (family, unit.as_mut()) {
-                        let response = w::combo(unit_id)
-                            .selected_text(unit.as_str())
-                            .show_ui(ui, |ui| {
-                                for (name, _) in family {
-                                    ui.selectable_value(unit, (*name).into(), *name);
-                                }
-                            })
-                            .response;
-                        if key == "fluxWb" {
-                            response
-                                .on_hover_text("线间反电动势有效值 / 机械转速；按电机极对数换算。");
+                let unit_width = family.map_or(76.0, |(units, _, _)| {
+                    let longest = units.iter().map(|(unit, _)| unit.chars().count()).max().unwrap_or(1);
+                    (longest as f32 * 8.0 + 32.0).clamp(72.0, 116.0)
+                });
+                ui.container(
+                    rtui::Style::column().w(unit_width).h(crate::theme::CONTROL_HEIGHT).justify_center(),
+                    false,
+                    |ui| {
+                        if let (Some((family, _, _)), Some(unit)) = (family, unit.as_mut()) {
+                            let response = w::combo(unit_id)
+                                .selected_text(unit.as_str())
+                                .show_ui(ui, |ui| {
+                                    for (name, _) in family {
+                                        ui.selectable_value(unit, (*name).into(), *name);
+                                    }
+                                })
+                                .response;
+                            if key == "fluxWb" {
+                                response
+                                    .on_hover_text("线间反电动势有效值 / 机械转速；按电机极对数换算。");
+                            }
+                            ui.data_mut(|d| d.insert_temp(unit_id, unit.clone()));
+                        } else {
+                            let unit = label(&field["unit"]);
+                            ui.container(rtui::Style::row().w_fill().px(10), false, |ui| {
+                                ui.weak(if matches!(unit, "N·m/A" | "N.m/A") { "Nm/A" } else { unit });
+                            });
                         }
-                        ui.data_mut(|d| d.insert_temp(unit_id, unit.clone()));
-                    } else {
-                        let unit = label(&field["unit"]);
-                        ui.container(rtui::Style::row().w_fill().px(10), false, |ui| {
-                            ui.weak(if matches!(unit, "N·m/A" | "N.m/A") { "Nm/A" } else { unit });
-                        });
-                    }
-                },
-            );
+                    },
+                );
             }
         });
     });
@@ -457,7 +468,6 @@ pub(super) fn choice(
                 .is_some_and(|s| s.is_empty() || s == "unselected")
     };
     let choices: Vec<_> = items(options).iter().filter(visible).collect();
-    let width = ui.available_width().min(360.0);
     if choices.iter().all(|o| o["disabled"] != true) && choices.iter().any(|o| o["value"] == *value)
     {
         let choices: Vec<_> = choices
@@ -466,9 +476,9 @@ pub(super) fn choice(
             .collect();
         let response = ui.native.key(&id, |native| {
             if choices.len() >= 16 {
-                native.combobox(value, &choices).w(width).response()
+                native.combobox(value, &choices).w_fill().response()
             } else {
-                native.select(value, &choices).w(width).response()
+                native.select(value, &choices).w_fill().response()
             }
         });
         return gui::Response::new(response, ui.ctx());
@@ -488,7 +498,6 @@ pub(super) fn choice(
             }
         });
     w::combo(id)
-        .width(width)
         .selected_text(selected)
         .show_ui(ui, |ui| {
             for option in items(options) {

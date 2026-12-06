@@ -1,0 +1,677 @@
+{
+  "schemaVersion": 1,
+  "generatedFiles": [
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/compensator/config.inc"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/compensator/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/compensator/friction.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/compensator/friction.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/compensator/friction_config.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/compensator/torque_harmonic.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/compensator/torque_harmonic.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/compensator/torque_harmonic_config.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/angle_delay.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/angle_delay.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/config.inc"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/current_controller.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/current_controller.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/current_controller_config.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/current_loop.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/current_loop.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/current_math.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/current_runtime.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/current_runtime.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/current_service.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/current_service.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/current_transport.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/current_types.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/feedback/angle_feedback.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/feedback/current_feedback.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/high_frequency_injection.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/high_frequency_injection.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/current_loop/project_current_config.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/filter/config.inc"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/filter/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/filter/low_pass.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/filter/torque_filter.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/filter/torque_filter.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/filter/torque_filter_config.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/modulation/config.inc"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/modulation/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/modulation/modulation.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/modulation/svpwm.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/config.inc"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/flux_observer.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/flux_observer.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/hfi_observer.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/hfi_observer.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/observer_math.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/observer_types.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/sensorless_drive.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/sensorless_drive.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/sliding_mode_observer.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/torque_dob.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/torque_dob.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/torque_dob_config.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/torque_processing.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/algorithms/observer/torque_processing.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/alignment.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/calibration.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/calibration.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/config.inc"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/encoder_nonlinearity.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/friction_calibration.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/friction_identification.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/friction_identification.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/sensorless_calibration.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/sensorless_calibration.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/torque_ripple_calibration.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/torque_ripple_identification.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/torque_ripple_identification.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/torque_zero.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/calibration/torque_zero.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/communication/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/communication/host.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/communication/host.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/communication/host_feedback.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/communication/host_mailbox.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/communication/host_parameters.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/communication/neo_shared_memory.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/communication/neo_shared_memory.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/config.inc"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/control.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/control.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/feedback/speed_observer.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/feedback/speed_observer.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/motion.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/motion.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/speed_controller.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/speed_controller.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/torque_control.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/torque_control.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/torque_controller.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/control_loop/torque_controller.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/fault/config.inc"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/fault/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/fault/fault.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/fault/fault.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/fault/fault_flags.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/fault/temperature.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/fault/temperature.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/parameters/config.inc"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/parameters/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/parameters/parameter_backup.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/parameters/parameter_catalog.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/parameters/parameter_internal.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/parameters/parameter_log.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/parameters/parameter_mailbox.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/parameters/parameter_service.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/parameters/parameter_store.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/parameters/parameter_store.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/parameters/parameters.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/parameters/parameters.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/algorithm_exchange.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/algorithm_exchange.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/application_runtime.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/application_runtime.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/config.inc"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/control_exchange.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/control_exchange.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/core_entry.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/drive.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/drive_init.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/hardware_exchange.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/hardware_exchange.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/main.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/project_config.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/scheduler.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/scheduler/scheduler.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/sound/sound.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/sound/sound.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/sound/synthesis.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/state_machine/cia402.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/state_machine/cia402.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/state_machine/config.inc"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/state_machine/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/state_machine/control_mode.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/state_machine/control_mode.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/state_machine/drive_state.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/state_machine/drive_state.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/application/state_machine/lifecycle/lifecycle.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/actuator/actuator.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/actuator/actuator.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/actuator/config.inc"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/actuator/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/actuator/position_tracker.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/actuator/position_tracker.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/config/board_policy.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/config/flash_layout.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/config.inc"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/configuration.json"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/drivers/driver_project_config.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/drivers/driver_statistics.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/drivers/encoder/encoder.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/drivers/encoder/encoder.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/drivers/encoder/gw.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/drivers/gate_driver/gate_driver.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/drivers/gate_driver/gpio_gate_driver.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/drivers/torque_sensor/kw.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/drivers/torque_sensor/torque_sensor.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/drivers/torque_sensor/torque_sensor.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/board_binding.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/board_peripherals.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/board_project_config.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/board_resources.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/current_client.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/current_client.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/hardware_runtime.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/hardware_runtime.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/hardware_service.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/hardware_service.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/hardware_transport.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/neo.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/neo_config.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/ntc.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/peripherals/ntc.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/async_io.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/core_call.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/core_call.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/core_exchange.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/core_exchange.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/core_maintenance.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/core_maintenance.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/core_runtime.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/core_runtime.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/core_session.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/core_session.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/core_shared.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/gpio.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/parameter_flash.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/platform.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/platform_memory.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/arm_runtime.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/cm4.ld"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/cm4.sct"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/cm7.ld"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/cm7.sct"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/core_interrupt.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/core_interrupt.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/exception.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/gpio.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/memory.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/neo_shared_memory.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/parameter_flash.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/platform_port.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/platform_ram.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/platform_ram.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/platform_reset.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/platform_startup.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/platform_startup.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/runtime.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/shared_memory.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/stm32h7xx_hal_conf.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/stm32h7/uart.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/uart.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/uart.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/platform/uart_port.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/protection/board_protection.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/protection/board_protection.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/protocol/byte_order.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/protocol/byte_order.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/protocol/checksum.c"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/protocol/checksum.h"
+    },
+    {
+      "path": "/Users/huigang39/Develop/abd_foc/project/NEO_75H_KW/.foc-build/project-NEO_75H_KW/firmware/hardware/board/protocol/float16.h"
+    }
+  ]
+}

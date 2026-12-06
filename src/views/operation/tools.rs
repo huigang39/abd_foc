@@ -29,11 +29,9 @@ impl Workbench {
             !self.connected() && !self.runtime.ethercat.snapshot.connected && !self.busy(),
             |ui| {
                 self.probe_picker(ui);
-                ui.add_space(12.0);
                 w::grid(ui, "connection-settings", |ui| {
                     w::field(ui, rtcore::tr!("operation.target_chip"), |ui| {
                         w::combo("runtime-target")
-                            .width(ui.available_width())
                             .selected_text(self.runtime.jlink.target.device())
                             .show_ui(ui, |ui| {
                                 for target in rtlink::jlink::Target::all() {
@@ -51,25 +49,29 @@ impl Workbench {
             },
         );
         ui.add_space(SPACE_SM);
-        ui.native.text("采样").font_semibold();
-        ui.horizontal_wrapped(|ui| self.sampling_controls(ui));
+        ui.separator();
+        w::field(ui, "采样", |ui| {
+            ui.horizontal_wrapped(|ui| self.sampling_controls(ui));
+        });
         let capability = rtlink::jlink::capability();
         if self.runtime.transport == rtlink::TransportKind::Jlink {
             ui.add_space(SPACE_SM);
-            if ui
-                .native
-                .button("复位")
-                .icon(rtui::IconName::Refresh)
-                .disabled(
-                    !capability.available || self.busy() || self.runtime.snapshot.parameters.writing,
-                )
-                .clicked()
-            {
-                if !self.connected() {
-                    self.select_runtime_transport();
+            ui.horizontal_actions(|ui| {
+                if ui
+                    .native
+                    .button("复位设备")
+                    .icon(rtui::IconName::Refresh)
+                    .disabled(
+                        !capability.available || self.busy() || self.runtime.snapshot.parameters.writing,
+                    )
+                    .clicked()
+                {
+                    if !self.connected() {
+                        self.select_runtime_transport();
+                    }
+                    self.command(AppCommand::ResetTarget);
                 }
-                self.command(AppCommand::ResetTarget);
-            }
+            });
         }
         if !capability.available {
             ui.add_space(10.0);
@@ -78,8 +80,7 @@ impl Workbench {
     }
 
     fn probe_picker(&mut self, ui: &mut gui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.label("调试器");
+        w::field(ui, "调试器", |ui| ui.horizontal(|ui| {
             if w::jlink_probe(
                 ui,
                 "runtime-probe",
@@ -88,10 +89,10 @@ impl Workbench {
             ) {
                 self.push_connection();
             }
-            if w::secondary(ui, "刷新").clicked() {
+            if w::action(ui, rtui::IconName::Refresh, "刷新", Tone::Secondary).clicked() {
                 self.refresh_probes();
             }
-        });
+        }));
     }
 
     pub(super) fn calibration_tab(&mut self, ui: &mut gui::Ui) {

@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "pageId": "app-state",
+  "title": "状态机",
+  "directory": "application/state_machine",
+  "parameters": [
+    {
+      "moduleId": "app-state",
+      "pageId": "app-state",
+      "key": "stateMachine",
+      "type": "select",
+      "unit": "",
+      "label": "驱动状态机",
+      "hidden": false,
+      "path": "/instances/app-state/parameters/stateMachine",
+      "value": "cia402"
+    },
+    {
+      "moduleId": "app-state",
+      "pageId": "app-state",
+      "key": "cia402Modes",
+      "type": "multiselect",
+      "unit": "",
+      "label": "CiA402 模式",
+      "hidden": false,
+      "path": "/instances/app-state/parameters/cia402Modes",
+      "value": [
+        "pp",
+        "pv",
+        "pt",
+        "csp",
+        "csv",
+        "cst",
+        "pd",
+        "if",
+        "vf",
+        "asc",
+        "hm"
+      ]
+    },
+    {
+      "moduleId": "app-state",
+      "pageId": "app-state",
+      "key": "cia402DefaultMode",
+      "type": "select",
+      "unit": "",
+      "label": "默认操作模式",
+      "hidden": false,
+      "path": "/instances/app-state/parameters/cia402DefaultMode",
+      "value": "none"
+    },
+    {
+      "moduleId": "app-state",
+      "pageId": "app-state",
+      "key": "profileAccelerationRadS2",
+      "type": "number",
+      "unit": "rad/s²",
+      "label": "轮廓加速度",
+      "hidden": false,
+      "path": "/instances/app-state/parameters/profileAccelerationRadS2",
+      "value": 0.5
+    },
+    {
+      "moduleId": "app-state",
+      "pageId": "app-state",
+      "key": "profileDecelerationRadS2",
+      "type": "number",
+      "unit": "rad/s²",
+      "label": "轮廓减速度",
+      "hidden": false,
+      "path": "/instances/app-state/parameters/profileDecelerationRadS2",
+      "value": 1
+    },
+    {
+      "moduleId": "app-state",
+      "pageId": "app-state",
+      "key": "profileTorqueSlopeNmS",
+      "type": "number",
+      "unit": "N·m/s",
+      "label": "轮廓力矩斜率",
+      "hidden": false,
+      "path": "/instances/app-state/parameters/profileTorqueSlopeNmS",
+      "value": 0.5
+    },
+    {
+      "moduleId": "app-state",
+      "pageId": "app-state",
+      "key": "profilePositionWindowRad",
+      "type": "number",
+      "unit": "rad",
+      "label": "位置到达窗口",
+      "hidden": false,
+      "path": "/instances/app-state/parameters/profilePositionWindowRad",
+      "value": 0.02
+    },
+    {
+      "moduleId": "app-state",
+      "pageId": "app-state",
+      "key": "profileVelocityWindowRadS",
+      "type": "number",
+      "unit": "rad/s",
+      "label": "速度到达窗口",
+      "hidden": false,
+      "path": "/instances/app-state/parameters/profileVelocityWindowRadS",
+      "value": 0.03
+    },
+    {
+      "moduleId": "app-state",
+      "pageId": "app-state",
+      "key": "profileTorqueWindowNm",
+      "type": "number",
+      "unit": "N·m",
+      "label": "力矩到达窗口",
+      "hidden": false,
+      "path": "/instances/app-state/parameters/profileTorqueWindowNm",
+      "value": 0.03
+    },
+    {
+      "moduleId": "app-state",
+      "pageId": "app-state",
+      "key": "profileTargetTimeMs",
+      "type": "number",
+      "unit": "ms",
+      "label": "到达稳定时间",
+      "hidden": false,
+      "path": "/instances/app-state/parameters/profileTargetTimeMs",
+      "value": 100
+    },
+    {
+      "moduleId": "app-state",
+      "pageId": "app-state",
+      "key": "profileVelocityRadS",
+      "type": "number",
+      "unit": "rad/s",
+      "label": "轮廓速度上限",
+      "hidden": false,
+      "path": "/instances/app-state/parameters/profileVelocityRadS",
+      "value": 0.3
+    },
+    {
+      "moduleId": "app-state",
+      "pageId": "app-state",
+      "key": "homeOffsetRad",
+      "type": "number",
+      "unit": "rad",
+      "label": "回零偏置",
+      "hidden": false,
+      "path": "/instances/app-state/parameters/homeOffsetRad",
+      "value": 0
+    },
+    {
+      "moduleId": "app-state",
+      "pageId": "app-state",
+      "key": "homingMethod",
+      "type": "select",
+      "unit": "",
+      "label": "回零方法",
+      "hidden": false,
+      "path": "/instances/app-state/parameters/homingMethod",
+      "value": "37"
+    },
+    {
+      "moduleId": "alg-lifecycle",
+      "pageId": "app-state",
+      "key": "protectionPaths",
+      "type": "algorithm-paths",
+      "unit": "",
+      "label": "算法保护路径",
+      "hidden": true,
+      "path": "/instances/alg-lifecycle/parameters/protectionPaths",
+      "value": []
+    }
+  ],
+  "children": [],
+  "modules": [
+    {
+      "moduleId": "app-state",
+      "enabled": true,
+      "runtimeEnabled": true
+    },
+    {
+      "moduleId": "alg-lifecycle",
+      "enabled": true,
+      "runtimeEnabled": true
+    }
+  ],
+  "sources": [
+    "firmware/application/state_machine/lifecycle/lifecycle.c",
+    "firmware/application/state_machine/cia402.c",
+    "firmware/application/state_machine/cia402.h",
+    "firmware/application/state_machine/drive_state.c",
+    "firmware/application/state_machine/drive_state.h",
+    "firmware/application/state_machine/control_mode.c",
+    "firmware/application/state_machine/control_mode.h",
+    "firmware/application/state_machine/config.inc",
+    "firmware/application/state_machine/configuration.json"
+  ],
+  "generatedMembers": [
+    "supported_modes",
+    "default_speed_mode",
+    "default_pd_mode",
+    "default_mode",
+    "profile"
+  ]
+}

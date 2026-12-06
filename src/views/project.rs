@@ -25,7 +25,8 @@ impl Workbench {
             ui.add_enabled_ui(idle, |ui| {
                 let modified = super::form::saved(ui)["name"] != self.configuration.project.name;
                 let theme = ui.native.theme();
-                ui.native.grid(240).w_fill().gap(16).children(|native| {
+                let columns = ((ui.available_width() + 16.0) / 256.0).floor().clamp(1.0, 3.0) as u32;
+                ui.native.grid_cols(columns).w_fill().gap(16).children(|native| {
                     native.column().w_fill().gap(6).children(|native| {
                         native.text(rtcore::tr!("project.name")).text_size(13)
                             .text_color(if modified { theme.accent } else { theme.muted_foreground });
@@ -37,7 +38,7 @@ impl Workbench {
                     ] {
                         native.column().w_fill().gap(6).children(|native| {
                             native.text(label).text_size(13).muted();
-                            if native.button(value).w_fill().align_start().ghost().icon(page.icon()).clicked() {
+                            if native.button(value).w_fill().align_start().outline().truncate().icon(page.icon()).clicked() {
                                 hardware_page = Some(page);
                             }
                         });

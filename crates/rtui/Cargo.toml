@@ -6,7 +6,8 @@ publish.workspace = true
 
 
 [dependencies]
-gpui = { version = "=0.2.2", default-features = false, features = ["windows-manifest"] }
+# macOS uses a no-op text system unless font-kit is enabled.
+gpui = { version = "=0.2.2", default-features = false, features = ["font-kit", "windows-manifest"] }
 anyhow = "1"
 unicode-segmentation = "1"
 accesskit = "0.25"

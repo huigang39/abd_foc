@@ -78,7 +78,7 @@ impl Grid {
         Self {
             id: Id::new(id),
             columns: 2,
-            gap: super::vec2(12.0, 8.0),
+            gap: super::vec2(24.0, 12.0),
         }
     }
     pub fn num_columns(mut self, columns: usize) -> Self {

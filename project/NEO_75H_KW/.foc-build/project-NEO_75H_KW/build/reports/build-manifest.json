@@ -1,0 +1,919 @@
+{
+  "schemaVersion": 1,
+  "artifactKind": "firmware",
+  "firmwareReady": false,
+  "template": "foc-v1",
+  "adapter": {
+    "id": "stm32h745-neo",
+    "ready": true,
+    "parameters": {
+      "pwm_hz": 20000.0,
+      "deadtime_ns": 500.0,
+      "adc_clock_hz": 25000000,
+      "adc_bits": 14,
+      "phase_sample_cycles": [
+        1.5,
+        1.5,
+        1.5
+      ],
+      "bus_sample_cycles": 1.5,
+      "adc_reference_v": 3.3,
+      "bus_voltage_scale": 19.000000015515152,
+      "duty_min": 0.04,
+      "duty_max": 0.96,
+      "temperature_models": [
+        2,
+        1
+      ],
+      "temperature_sample_cycles": [
+        32.5,
+        32.5
+      ],
+      "temperature_divider_ohm": [
+        3300.0,
+        10000.0
+      ]
+    },
+    "encoder": {
+      "request_byte": 59,
+      "header_byte": 59,
+      "frame_bytes": 9,
+      "motor_offset": 1,
+      "output_offset": 4,
+      "status_offset": 7,
+      "status_mask": 0,
+      "status_expected": 0,
+      "checksum_start": 0,
+      "motor_counts_per_rev": 131072,
+      "output_counts_per_rev": 524288,
+      "motor_scale_rad": 0.000047936899621426287,
+      "output_scale_rad": 0.000011984224905356658,
+      "motor_offset_rad": 0,
+      "output_offset_rad": 0,
+      "request_period_us": 50,
+      "response_timeout_us": 250,
+      "motor_fresh_timeout_us": 2000,
+      "output_fresh_timeout_us": 2000,
+      "startup_delay_us": 200000,
+      "checksum_failure_us": 0
+    },
+    "encoderBaud": 6250000,
+    "torque": {
+      "enabled": true,
+      "sensor": {
+        "model": 3,
+        "startup_delay_us": 2000,
+        "retry_us": 100000,
+        "fresh_us": 5000,
+        "checksum_failure_us": 0
+      },
+      "uart": {
+        "instance": 3,
+        "baud": 256000,
+        "tx_port": 4,
+        "tx_pin": 8,
+        "rx_port": 4,
+        "rx_pin": 9,
+        "rs485": true,
+        "de_port": 4,
+        "de_pin": 12
+      }
+    },
+    "issues": [],
+    "memoryPolicy": {
+      "version": "stm32h745-default-cache-v3",
+      "mode": "platform-default",
+      "cm7": {
+        "instructionCache": true,
+        "dataCache": true
+      },
+      "cm4": {
+        "instructionCache": false,
+        "dataCache": false,
+        "reason": "not-implemented-in-cortex-m4"
+      },
+      "regions": [
+        {
+          "address": 805306368,
+          "size": 262144,
+          "kind": "normal",
+          "shareable": true,
+          "cacheable": false,
+          "executable": false
+        },
+        {
+          "address": 805568512,
+          "size": 32768,
+          "kind": "normal",
+          "shareable": true,
+          "cacheable": false,
+          "executable": false
+        },
+        {
+          "address": 939524096,
+          "size": 65536,
+          "kind": "normal",
+          "shareable": true,
+          "cacheable": false,
+          "executable": false
+        }
+      ],
+      "privateState": "dtcm",
+      "adcTransport": "register-read-no-dma",
+      "uartTransport": "register-read-no-dma",
+      "hardwareVerified": false
+    },
+    "effectiveCoreConfigs": {
+      "cm7": {
+        "clockHz": 400000000,
+        "systemTickHz": 1000,
+        "irqPriorityBits": 4,
+        "controlIrqPriority": "realtime",
+        "communicationIrqPriority": null,
+        "floatAbi": "hard",
+        "instructionCache": "enabled",
+        "dataCache": "enabled"
+      },
+      "cm4": {
+        "clockHz": 200000000,
+        "systemTickHz": 1000,
+        "irqPriorityBits": 4,
+        "controlIrqPriority": "realtime",
+        "communicationIrqPriority": null,
+        "floatAbi": "hard",
+        "instructionCache": "disabled",
+        "dataCache": "disabled"
+      }
+    },
+    "clocks": {
+      "adcKernelHz": 50000000,
+      "adcHz": 25000000,
+      "usart2Hz": 100000000
+    },
+    "flash": {
+      "backup": {
+        "parameters": {
+          "address": 134348800,
+          "maxBytes": 131072
+        },
+        "motion-calibration": {
+          "address": 134479872,
+          "maxBytes": 131072
+        },
+        "fault-records": {
+          "address": 134610944,
+          "maxBytes": 131072
+        }
+      },
+      "preserved": [
+        {
+          "name": "neofsa Bootloader",
+          "address": 134217728,
+          "maxBytes": 131072
+        },
+        {
+          "name": "neofsa CM4",
+          "address": 135266304,
+          "maxBytes": 1048576
+        }
+      ],
+      "layers": {
+        "hardware": {
+          "address": 134742016,
+          "maxBytes": 131072
+        },
+        "foc": {
+          "address": 134873088,
+          "maxBytes": 131072
+        },
+        "app": {
+          "address": 135004160,
+          "maxBytes": 131072
+        }
+      },
+      "cm7": {
+        "address": 134742016,
+        "maxBytes": 393216
+      },
+      "cm4": {
+        "address": 135266304,
+        "maxBytes": 1048576
+      }
+    },
+    "platformId": "stm32h745"
+  },
+  "projectFingerprint": "cfg2-73c2c8a6e9dce1cb",
+  "codeLibrary": {
+    "id": "abd-foc",
+    "version": "2.7.0",
+    "sha256": "3e2aab2978edb725c412b7084947a05505ae3bfd15d5bde55a9d8e19f45e3d9d",
+    "pipeline": "foc-v1"
+  },
+  "mcu": "STM32H745IIK6",
+  "modules": [
+    {
+      "moduleId": "alg-observer",
+      "source": "firmware/algorithms/observer/flux_observer.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-scheduler",
+      "source": "firmware/application/scheduler/drive_init.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-current",
+      "source": "firmware/algorithms/current_loop/current_controller.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-control",
+      "source": "firmware/application/control_loop/feedback/speed_observer.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-control",
+      "source": "firmware/application/control_loop/speed_controller.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/stm32h7/platform_startup.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/stm32h7/memory.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "source": "firmware/hardware/board/peripherals/neo.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "source": "firmware/hardware/board/drivers/encoder/encoder.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-communication",
+      "source": "firmware/application/communication/host.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-communication",
+      "source": "firmware/application/communication/host_mailbox.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-communication",
+      "source": "firmware/application/communication/host_feedback.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-communication",
+      "source": "firmware/application/communication/host_parameters.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-scheduler",
+      "source": "firmware/application/scheduler/main.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/stm32h7/arm_runtime.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "source": "firmware/hardware/board/peripherals/neo_config.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "source": "firmware/hardware/board/peripherals/ntc.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "source": "firmware/hardware/board/drivers/torque_sensor/torque_sensor.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/stm32h7/uart.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/uart.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "source": "firmware/hardware/board/drivers/encoder/gw.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "source": "firmware/hardware/board/drivers/torque_sensor/kw.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/stm32h7/gpio.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "source": "firmware/hardware/board/drivers/gate_driver/gpio_gate_driver.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-modulation",
+      "source": "firmware/algorithms/modulation/svpwm.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "common",
+      "source": "firmware/hardware/board/protocol/byte_order.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "common",
+      "source": "firmware/hardware/board/protocol/checksum.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-scheduler",
+      "source": "firmware/application/scheduler/scheduler.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-current",
+      "source": "firmware/algorithms/current_loop/current_loop.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-calibration",
+      "source": "firmware/application/calibration/calibration.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-fault",
+      "source": "firmware/application/fault/fault.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-params",
+      "source": "firmware/application/parameters/parameters.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-params",
+      "source": "firmware/application/parameters/parameter_catalog.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-params",
+      "source": "firmware/application/parameters/parameter_mailbox.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-params",
+      "source": "firmware/application/parameters/parameter_service.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-params",
+      "source": "firmware/application/parameters/parameter_store.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/stm32h7/platform_ram.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/stm32h7/parameter_flash.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-control",
+      "source": "firmware/application/control_loop/control.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-lifecycle",
+      "source": "firmware/application/state_machine/lifecycle/lifecycle.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-state",
+      "source": "firmware/application/state_machine/cia402.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-fault",
+      "source": "firmware/application/fault/temperature.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-current",
+      "source": "firmware/algorithms/current_loop/angle_delay.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-feedback",
+      "source": "firmware/algorithms/current_loop/feedback/angle_feedback.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-protection",
+      "source": "firmware/hardware/board/protection/board_protection.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/stm32h7/exception.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/stm32h7/runtime.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-state",
+      "source": "firmware/application/state_machine/drive_state.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-calibration",
+      "source": "firmware/application/calibration/alignment.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "actuator",
+      "source": "firmware/hardware/actuator/actuator.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "actuator",
+      "source": "firmware/hardware/actuator/position_tracker.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-control",
+      "source": "firmware/application/control_loop/motion.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-state",
+      "source": "firmware/application/state_machine/control_mode.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-filter",
+      "source": "firmware/algorithms/filter/torque_filter.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-compensator",
+      "source": "firmware/algorithms/compensator/friction.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-compensator",
+      "source": "firmware/algorithms/compensator/torque_harmonic.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-observer",
+      "source": "firmware/algorithms/observer/torque_dob.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-control",
+      "source": "firmware/application/control_loop/torque_controller.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-control",
+      "source": "firmware/application/control_loop/torque_control.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-calibration",
+      "source": "firmware/application/calibration/torque_zero.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-communication",
+      "source": "firmware/application/communication/neo_shared_memory.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/stm32h7/neo_shared_memory.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-calibration",
+      "source": "firmware/application/calibration/encoder_nonlinearity.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/core_exchange.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/core_session.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/core_maintenance.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/core_runtime.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-current",
+      "source": "firmware/algorithms/current_loop/current_service.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "source": "firmware/hardware/board/peripherals/current_client.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-scheduler",
+      "source": "firmware/application/scheduler/control_exchange.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "source": "firmware/hardware/board/peripherals/hardware_service.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-scheduler",
+      "source": "firmware/application/scheduler/hardware_exchange.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "source": "firmware/hardware/board/peripherals/hardware_runtime.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-scheduler",
+      "source": "firmware/application/scheduler/application_runtime.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-current",
+      "source": "firmware/algorithms/current_loop/current_runtime.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/core_call.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-observer",
+      "source": "firmware/algorithms/observer/torque_processing.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-scheduler",
+      "source": "firmware/application/scheduler/algorithm_exchange.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-current",
+      "source": "firmware/algorithms/current_loop/current_controller_config.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-filter",
+      "source": "firmware/algorithms/filter/torque_filter_config.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-observer",
+      "source": "firmware/algorithms/observer/torque_dob_config.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-compensator",
+      "source": "firmware/algorithms/compensator/friction_config.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-compensator",
+      "source": "firmware/algorithms/compensator/torque_harmonic_config.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/stm32h7/core_interrupt.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "source": "firmware/hardware/board/platform/stm32h7/platform_reset.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-calibration",
+      "source": "firmware/application/calibration/sensorless_calibration.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-params",
+      "source": "firmware/application/parameters/parameter_backup.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-params",
+      "source": "firmware/application/parameters/parameter_log.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-calibration",
+      "source": "firmware/application/calibration/friction_identification.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-calibration",
+      "source": "firmware/application/calibration/friction_calibration.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-current",
+      "source": "firmware/algorithms/current_loop/high_frequency_injection.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-scheduler",
+      "source": "firmware/application/sound/synthesis.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-scheduler",
+      "source": "firmware/application/sound/sound.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-calibration",
+      "source": "firmware/application/calibration/torque_ripple_identification.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-calibration",
+      "source": "firmware/application/calibration/torque_ripple_calibration.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-observer",
+      "source": "firmware/algorithms/observer/hfi_observer.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-observer",
+      "source": "firmware/algorithms/observer/sensorless_drive.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "app-scheduler",
+      "source": "firmware/application/scheduler/project_config.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "alg-current",
+      "source": "firmware/algorithms/current_loop/project_current_config.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "source": "firmware/hardware/board/drivers/driver_project_config.c",
+      "core": "cm7",
+      "optimization": "O2"
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "source": "firmware/hardware/board/peripherals/board_project_config.c",
+      "core": "cm7",
+      "optimization": "O2"
+    }
+  ],
+  "includeDirs": [
+    "firmware/algorithms/compensator",
+    "firmware/algorithms/current_loop",
+    "firmware/algorithms/current_loop/feedback",
+    "firmware/algorithms/filter",
+    "firmware/algorithms/modulation",
+    "firmware/algorithms/observer",
+    "firmware/application/calibration",
+    "firmware/application/communication",
+    "firmware/application/control_loop",
+    "firmware/application/control_loop/feedback",
+    "firmware/application/fault",
+    "firmware/application/parameters",
+    "firmware/application/scheduler",
+    "firmware/application/sound",
+    "firmware/application/state_machine",
+    "firmware/application/state_machine/lifecycle",
+    "firmware/hardware/actuator",
+    "firmware/hardware/board/config",
+    "firmware/hardware/board/drivers",
+    "firmware/hardware/board/drivers/encoder",
+    "firmware/hardware/board/drivers/gate_driver",
+    "firmware/hardware/board/drivers/torque_sensor",
+    "firmware/hardware/board/peripherals",
+    "firmware/hardware/board/platform",
+    "firmware/hardware/board/platform/stm32h7",
+    "firmware/hardware/board/protection",
+    "firmware/hardware/board/protocol"
+  ],
+  "coreConfigs": {
+    "cm7": {
+      "clockHz": 400000000,
+      "systemTickHz": 1000,
+      "irqPriorityBits": 4,
+      "controlIrqPriority": "realtime",
+      "communicationIrqPriority": null,
+      "floatAbi": "hard",
+      "instructionCache": "enabled",
+      "dataCache": "enabled"
+    },
+    "cm4": {
+      "clockHz": 200000000,
+      "systemTickHz": 1000,
+      "irqPriorityBits": 4,
+      "controlIrqPriority": "realtime",
+      "communicationIrqPriority": null,
+      "floatAbi": "hard",
+      "instructionCache": "disabled",
+      "dataCache": "disabled"
+    }
+  },
+  "memoryPolicy": {
+    "version": "stm32h745-default-cache-v3",
+    "mode": "platform-default",
+    "cm7": {
+      "instructionCache": true,
+      "dataCache": true
+    },
+    "cm4": {
+      "instructionCache": false,
+      "dataCache": false,
+      "reason": "not-implemented-in-cortex-m4"
+    },
+    "regions": [
+      {
+        "address": 805306368,
+        "size": 262144,
+        "kind": "normal",
+        "shareable": true,
+        "cacheable": false,
+        "executable": false
+      },
+      {
+        "address": 805568512,
+        "size": 32768,
+        "kind": "normal",
+        "shareable": true,
+        "cacheable": false,
+        "executable": false
+      },
+      {
+        "address": 939524096,
+        "size": 65536,
+        "kind": "normal",
+        "shareable": true,
+        "cacheable": false,
+        "executable": false
+      }
+    ],
+    "privateState": "dtcm",
+    "adcTransport": "register-read-no-dma",
+    "uartTransport": "register-read-no-dma",
+    "hardwareVerified": false
+  },
+  "compiler": "gcc",
+  "version": "13.3.1",
+  "lto": false,
+  "optimization": "O2"
+}
