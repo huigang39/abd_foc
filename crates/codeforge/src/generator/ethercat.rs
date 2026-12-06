@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 pub fn protocol() -> &'static Value {
     static DATA: OnceLock<Value> = OnceLock::new();
     DATA.get_or_init(|| {
-        serde_json::from_str(include_str!("ethercat-protocol.json"))
+        serde_json::from_str(include_str!("ethercat_protocol.json"))
             .expect("built-in EtherCAT schema")
     })
 }
@@ -114,10 +114,58 @@ pub fn esi() -> String {
 }
 pub fn compatible_esi() -> Vec<String> {
     let mut legacy = protocol().clone();
+    legacy["revision"] = 13.into();
+    legacy["txBytes"] = 424.into();
+    legacy["tx"].as_array_mut().unwrap().retain(|row| number(&row[0]) != 0x2424);
+    let revision13 = esi_for(&legacy);
+    legacy["revision"] = 12.into();
+    legacy["txBytes"] = 412.into();
+    legacy["tx"].as_array_mut().unwrap()
+        .retain(|row| !(0x2421..0x2424).contains(&number(&row[0])));
+    let revision12 = esi_for(&legacy);
+    legacy["revision"] = 11.into();
+    legacy["txBytes"] = 396.into();
+    legacy["tx"].as_array_mut().unwrap()
+        .retain(|row| !(0x241d..0x2421).contains(&number(&row[0])));
+    let revision11 = esi_for(&legacy);
+    legacy["revision"] = 10.into();
+    legacy["txBytes"] = 360.into();
+    legacy["tx"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| !(0x2414..0x241d).contains(&number(&row[0])));
+    let revision10 = esi_for(&legacy);
+    legacy["revision"] = 9.into();
+    legacy["rxBytes"] = 68.into();
+    legacy["txBytes"] = 212.into();
+    for key in ["rx", "tx"] {
+        legacy[key]
+            .as_array_mut()
+            .unwrap()
+            .retain(|row| !(0x2500..0x2700).contains(&number(&row[0])));
+    }
+    let revision9 = esi_for(&legacy);
+    legacy["revision"] = 8.into();
+    legacy["txBytes"] = 132.into();
+    legacy["tx"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| !(0x2400..0x2414).contains(&number(&row[0])));
+    let revision8 = esi_for(&legacy);
+    legacy["revision"] = 7.into();
+    for row in legacy["rx"].as_array_mut().unwrap() {
+        if row[0] == 0x2104 {
+            row[1] = "torque".into();
+        }
+        if row[0] == 0x2105 {
+            row[1] = "iq".into();
+        }
+    }
+    let previous = esi_for(&legacy);
     legacy["revision"] = 6.into();
     legacy["txBytes"] = 100.into();
     legacy["tx"].as_array_mut().unwrap().truncate(27);
-    vec![esi(), esi_for(&legacy)]
+    vec![esi(), revision13, revision12, revision11, revision10, revision9, revision8, previous, esi_for(&legacy)]
 }
 fn esi_for(p: &Value) -> String {
     let pdo = |tag: &str, index: u32, sm: u8, key: &str| {
@@ -153,6 +201,22 @@ fn replace(source: String, pattern: &str, replacement: &str) -> Result<String, S
         .replace_all(&source, replacement)
         .into_owned())
 }
+fn dictionary_object(
+    index: u32,
+    kind: &str,
+    flags: &str,
+    descriptor: &str,
+    name: &str,
+    data: &str,
+) -> (u32, String) {
+    (
+        index,
+        format!(
+            "    {{\n        NULL,\n        NULL,\n        0x{index:04x},\n        {{{kind}, {flags}}},\n        {descriptor},\n        (const unsigned char *)\"{name}\\0\\xff\",\n        {data},\n        NULL,\n        NULL,\n        0\n    }}"
+        ),
+    )
+}
+
 pub fn generate(root: &Path, ssc: &Path, build_id: &str) -> Result<(), String> {
     if build_id.len() != 64 || !build_id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("构建摘要必须是 SHA-256。".into());
@@ -165,8 +229,11 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str) -> Result<(), String> {
                 .to_string()
         })
         .collect::<Vec<_>>()
-        .join(",");
-    let vendor = root.join("firmware/vendor/ssc");
+        .chunks(16)
+        .map(|row| row.join(", "))
+        .collect::<Vec<_>>()
+        .join(",\n    ");
+    let vendor = root.join("firmware/application/communication/vendor/ssc");
     std::fs::create_dir_all(&vendor).map_err(|e| e.to_string())?;
     let bootstrap_case = Regex::new(r"case INIT_2_BOOT\s*:").unwrap();
     for name in [
@@ -193,8 +260,8 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str) -> Result<(), String> {
     ] {
         let mut source = std::fs::read_to_string(ssc.join(name))
             .map_err(|e| format!("{name}: {e}"))?
-            .replace("\"FSANeo.h\"", "\"abd_ecat.h\"")
-            .replace("\"lan9253_ssc_port.h\"", "\"abd_ssc_port.h\"");
+            .replace("\"FSANeo.h\"", "\"ethercat_application.h\"")
+            .replace("\"lan9253_ssc_port.h\"", "\"ethercat_ssc_port.h\"");
         if name == "ecatslv.c"
             && let Some(start) = bootstrap_case.find(&source)
             && let Some(tail) = source[start.end()..].find("case INIT_2_PREOP")
@@ -242,6 +309,14 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str) -> Result<(), String> {
                     number(&protocol()["revision"]).to_string(),
                 ),
                 ("PD_CYCLE_TIME", "1000000".into()),
+                (
+                    "MAX_PD_INPUT_SIZE",
+                    number(&protocol()["txBytes"]).to_string(),
+                ),
+                (
+                    "MAX_PD_OUTPUT_SIZE",
+                    number(&protocol()["rxBytes"]).to_string(),
+                ),
             ] {
                 source = replace(
                     source,
@@ -259,7 +334,7 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str) -> Result<(), String> {
         .collect();
     entries.sort_by_key(|(row, _)| number(&row[0]));
     let mut source = format!(
-        "#include \"abd_ecat.h\"\n#include \"protocol.h\"\nAbdCommand abd_rx;\nAbdFeedback abd_tx;\nstatic uint32_t protocol_magic=ABD_PROTOCOL_MAGIC;\nstatic const uint8_t build_digest[32]={{{digest}}};\n"
+        "#include \"ethercat_application.h\"\n#include \"ethercat_protocol.h\"\n\nEthercatCommand ethercat_rx_command;\nEthercatFeedback ethercat_tx_feedback;\n\nstatic uint32_t protocol_magic = ABD_PROTOCOL_MAGIC;\n\nstatic const uint8_t build_digest[32] = {{\n    {digest}\n}};\n\n"
     );
     let mut objects = Vec::<(u32, String)>::new();
     for (row, dir) in entries {
@@ -268,15 +343,22 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str) -> Result<(), String> {
         let member = row.get(3).and_then(Value::as_str).unwrap_or(name);
         let (bits, kind, _, _) = info(text(&row[2]));
         let key = format!("od_{idx:x}");
-        let access = if dir == "rx" {
-            "WRITE | OBJACCESS_RXPDOMAPPING"
+        let (access, storage) = if dir == "rx" {
+            ("WRITE | OBJACCESS_RXPDOMAPPING", "ethercat_rx_command")
         } else {
-            " | OBJACCESS_TXPDOMAPPING"
+            (" | OBJACCESS_TXPDOMAPPING", "ethercat_tx_feedback")
         };
         source.push_str(&format!(
-            "static const TSDOINFOENTRYDESC {key}={{DEFTYPE_{kind},{bits},ACCESS_READ{access}}};\n"
+            "static const TSDOINFOENTRYDESC {key} = {{\n    DEFTYPE_{kind}, {bits}, ACCESS_READ{access}\n}};\n\n"
         ));
-        objects.push((idx,format!("{{NULL,NULL,0x{idx:x},{{DEFTYPE_{kind},OBJCODE_VAR<<8}},&{key},(const unsigned char *)\"{name}\\0\\xff\",&abd_{dir}.{member},NULL,NULL,0}}")));
+        objects.push(dictionary_object(
+            idx,
+            &format!("DEFTYPE_{kind}"),
+            "OBJCODE_VAR << 8",
+            &format!("&{key}"),
+            name,
+            &format!("&{storage}.{member}"),
+        ));
     }
     for (index, key) in [(0x1600, "rx"), (0x1a00, "tx")] {
         let list = array(&protocol()[key]);
@@ -290,29 +372,79 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str) -> Result<(), String> {
                 )
             })
             .collect::<Vec<_>>()
-            .join(",");
-        let descriptions = vec![" {DEFTYPE_UNSIGNED32,32,ACCESS_READ}"; list.len()].join(",");
-        source.push_str(&format!("static struct {{UINT16 count;UINT32 values[{}];}} {key}={{{},{{{maps}}}}};\nstatic const TSDOINFOENTRYDESC {key}_desc[]={{ {{DEFTYPE_UNSIGNED8,8,ACCESS_READ}},{descriptions}}};\n",list.len(),list.len()));
-        objects.push((index,format!("{{NULL,NULL,{index},{{DEFTYPE_PDOMAPPING,{}|(OBJCODE_REC<<8)}},{key}_desc,(const unsigned char *)\"PDO mapping\\0\\xff\",&{key},NULL,NULL,0}}",list.len())));
+            .join(",\n        ");
+        let descriptions =
+            vec!["    {DEFTYPE_UNSIGNED32, 32, ACCESS_READ},"; list.len()].join("\n");
+        source.push_str(&format!(
+            "static struct {{\n    UINT16 count;\n    UINT32 values[{}];\n}} {key} = {{\n    {},\n    {{\n        {maps}\n    }}\n}};\n\nstatic const TSDOINFOENTRYDESC {key}_desc[] = {{\n    {{DEFTYPE_UNSIGNED8, 8, ACCESS_READ}},\n{descriptions}\n}};\n\n", list.len(), list.len()
+        ));
+        objects.push(dictionary_object(
+            index,
+            "DEFTYPE_PDOMAPPING",
+            &format!("{} | (OBJCODE_REC << 8)", list.len()),
+            &format!("{key}_desc"),
+            "PDO mapping",
+            &format!("&{key}"),
+        ));
     }
     for (index, map) in [(0x1c12, 0x1600), (0x1c13, 0x1a00)] {
         let key = format!("assign_{index:x}");
-        source.push_str(&format!("static struct {{UINT16 count,value;}} {key}={{1,{map}}};\nstatic const TSDOINFOENTRYDESC {key}_desc[]={{{{DEFTYPE_UNSIGNED8,8,ACCESS_READ}},{{DEFTYPE_UNSIGNED16,16,ACCESS_READ}}}};\n"));
-        objects.push((index,format!("{{NULL,NULL,{index},{{DEFTYPE_UNSIGNED16,1|(OBJCODE_ARR<<8)}},{key}_desc,(const unsigned char *)\"PDO assignment\\0\\xff\",&{key},NULL,NULL,0}}")));
+        source.push_str(&format!(
+            "static struct {{\n    UINT16 count;\n    UINT16 value;\n}} {key} = {{1, {map}}};\n\nstatic const TSDOINFOENTRYDESC {key}_desc[] = {{\n    {{DEFTYPE_UNSIGNED8, 8, ACCESS_READ}},\n    {{DEFTYPE_UNSIGNED16, 16, ACCESS_READ}},\n}};\n\n"
+        ));
+        objects.push(dictionary_object(
+            index,
+            "DEFTYPE_UNSIGNED16",
+            "1 | (OBJCODE_ARR << 8)",
+            &format!("{key}_desc"),
+            "PDO assignment",
+            &format!("&{key}"),
+        ));
     }
-    source.push_str("static const TSDOINFOENTRYDESC protocol_desc={DEFTYPE_UNSIGNED32,32,ACCESS_READ},digest_desc={DEFTYPE_OCTETSTRING,256,ACCESS_READ};\n");
-    objects.push((0x2000,"{NULL,NULL,0x2000,{DEFTYPE_UNSIGNED32,OBJCODE_VAR<<8},&protocol_desc,(const unsigned char *)\"ABD protocol\\0\\xff\",&protocol_magic,NULL,NULL,0}".into()));
-    objects.push((0x2001,"{NULL,NULL,0x2001,{DEFTYPE_OCTETSTRING,OBJCODE_VAR<<8},&digest_desc,(const unsigned char *)\"Build identity\\0\\xff\",(void *)build_digest,NULL,NULL,0}".into()));
+    source.push_str("static const TSDOINFOENTRYDESC protocol_desc = {DEFTYPE_UNSIGNED32, 32, ACCESS_READ};\nstatic const TSDOINFOENTRYDESC digest_desc = {DEFTYPE_OCTETSTRING, 256, ACCESS_READ};\n\n");
+    objects.push(dictionary_object(
+        0x2000,
+        "DEFTYPE_UNSIGNED32",
+        "OBJCODE_VAR << 8",
+        "&protocol_desc",
+        "ABD protocol",
+        "&protocol_magic",
+    ));
+    objects.push(dictionary_object(
+        0x2001,
+        "DEFTYPE_OCTETSTRING",
+        "OBJCODE_VAR << 8",
+        "&digest_desc",
+        "Build identity",
+        "(void *)build_digest",
+    ));
+    source.push_str("static UINT32 restart_signature = 0x52535431u;\nstatic const TSDOINFOENTRYDESC restart_desc = {DEFTYPE_UNSIGNED32, 32, ACCESS_READWRITE};\n\n");
+    objects.push((0x2002, "    {NULL, NULL, 0x2002, {DEFTYPE_UNSIGNED32, OBJCODE_VAR << 8}, &restart_desc, (const unsigned char *)\"Restart\\0\\xff\", &restart_signature, NULL, ethercat_restart_write, 0}".into()));
     objects.sort_by_key(|(id, _)| *id);
-    source.push_str(&format!("TOBJECT ApplicationObjDic[]={{\n{},\n{{NULL,NULL,0xffff,{{0,0}},NULL,NULL,NULL,NULL,NULL,0}}}};\n",objects.into_iter().map(|(_,value)|value).collect::<Vec<_>>().join(",\n")));
-    write(&root.join("firmware/target/ethercat_dictionary.c"), source)?;
-    let sii = sii();
+    source.push_str(&format!(
+        "TOBJECT ApplicationObjDic[] = {{\n{},\n    {{NULL, NULL, 0xffff, {{0, 0}}, NULL, NULL, NULL, NULL, NULL, 0}}\n}};\n",
+        objects.into_iter().map(|(_, value)| value).collect::<Vec<_>>().join(",\n")
+    ));
     write(
-        &root.join("firmware/target/eeprom.h"),
-        format!(
-            "unsigned char aEepromData[2048]={{{}}};\n",
-            sii.iter().map(u8::to_string).collect::<Vec<_>>().join(",")
-        ),
+        &root.join("firmware/application/communication/config/ethercat_dictionary.c"),
+        source,
+    )?;
+    let sii = sii();
+    let bytes = sii
+        .chunks(16)
+        .map(|row| {
+            format!(
+                "    {},\n",
+                row.iter()
+                    .map(|byte| format!("0x{byte:02x}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+        .collect::<String>();
+    write(
+        &root.join("firmware/application/communication/config/eeprom.h"),
+        format!("unsigned char aEepromData[2048] = {{\n{bytes}}};\n"),
     )?;
     write(&root.join("build/NEO_75H_KW.xml"), esi())?;
     std::fs::write(root.join("build/NEO_75H_KW.sii"), sii).map_err(|e| e.to_string())?;
@@ -320,5 +452,5 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str) -> Result<(), String> {
     schema["buildId"] = build_id.into();
     schema["synchronization"] = "SM2, minimum 1 ms; no DC".into();
     schema["units"] = "rad, rad/s, A, N.m, V".into();
-    write_json(&root.join("build/reports/ethercat-protocol.json"), &schema)
+    write_json(&root.join("build/reports/ethercat_protocol.json"), &schema)
 }

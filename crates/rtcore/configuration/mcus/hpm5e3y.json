@@ -2401,6 +2401,6 @@
       ]
     },
     "bsp-drivers": {},
-    "bsp-safety": {}
+    "bsp-protection": {}
   }
 }

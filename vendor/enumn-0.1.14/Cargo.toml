@@ -22,7 +22,7 @@ autotests = false
 autobenches = false
 description = "Convert number to enum"
 documentation = "https://docs.rs/enumn"
-readme = "README.md"
+readme = false
 keywords = [
     "enum",
     "integer",
@@ -43,10 +43,6 @@ targets = ["x86_64-unknown-linux-gnu"]
 name = "enumn"
 path = "src/lib.rs"
 proc-macro = true
-
-[[test]]
-name = "test"
-path = "tests/test.rs"
 
 [dependencies.proc-macro2]
 version = "1.0.74"

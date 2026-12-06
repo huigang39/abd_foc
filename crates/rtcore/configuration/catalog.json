@@ -175,7 +175,8 @@
       "legacyId": "app-runtime",
       "firmware": {
         "sourceRoots": [
-          "application/scheduler"
+          "application/scheduler",
+          "application/sound"
         ]
       }
     },
@@ -364,10 +365,9 @@
               "label": "$i18n:reference.catalog.modules.1.params.1.options.2.label",
               "custom": false,
               "standard": true,
-              "controlMode": "torque_feedback",
+              "controlMode": "current",
               "controlModes": [
-                "current",
-                "torque_feedback"
+                "current"
               ],
               "firmwareEnum": "CIA402_MODE_PT"
             },
@@ -411,72 +411,11 @@
               "label": "$i18n:reference.catalog.modules.1.params.1.options.6.label",
               "custom": false,
               "standard": true,
-              "controlMode": "torque_feedback",
-              "controlModes": [
-                "current",
-                "torque_feedback"
-              ],
-              "firmwareEnum": "CIA402_MODE_CST"
-            },
-            {
-              "value": "ppc",
-              "code": -1,
-              "label": "$i18n:reference.catalog.modules.1.params.1.options.7.label",
-              "custom": true,
-              "standard": false,
-              "controlMode": "position",
-              "controlModes": [
-                "position"
-              ],
-              "firmwareEnum": "CIA402_MODE_PPC"
-            },
-            {
-              "value": "pvc",
-              "code": -3,
-              "label": "$i18n:reference.catalog.modules.1.params.1.options.8.label",
-              "custom": true,
-              "standard": false,
-              "controlMode": "speed",
-              "controlModes": [
-                "speed"
-              ],
-              "firmwareEnum": "CIA402_MODE_PVC"
-            },
-            {
-              "value": "cspc",
-              "code": -8,
-              "label": "$i18n:reference.catalog.modules.1.params.1.options.9.label",
-              "custom": true,
-              "standard": false,
-              "controlMode": "position",
-              "controlModes": [
-                "position"
-              ],
-              "firmwareEnum": "CIA402_MODE_CSPC"
-            },
-            {
-              "value": "csvc",
-              "code": -9,
-              "label": "$i18n:reference.catalog.modules.1.params.1.options.10.label",
-              "custom": true,
-              "standard": false,
-              "controlMode": "speed",
-              "controlModes": [
-                "speed"
-              ],
-              "firmwareEnum": "CIA402_MODE_CSVC"
-            },
-            {
-              "value": "csc",
-              "code": -10,
-              "label": "$i18n:reference.catalog.modules.1.params.1.options.11.label",
-              "custom": true,
-              "standard": false,
               "controlMode": "current",
               "controlModes": [
                 "current"
               ],
-              "firmwareEnum": "CIA402_MODE_CSC"
+              "firmwareEnum": "CIA402_MODE_CST"
             },
             {
               "value": "pd",
@@ -564,26 +503,6 @@
               "label": "$i18n:reference.catalog.modules.1.params.2.options.7.label"
             },
             {
-              "value": "ppc",
-              "label": "$i18n:reference.catalog.modules.1.params.2.options.8.label"
-            },
-            {
-              "value": "pvc",
-              "label": "$i18n:reference.catalog.modules.1.params.2.options.9.label"
-            },
-            {
-              "value": "cspc",
-              "label": "$i18n:reference.catalog.modules.1.params.2.options.10.label"
-            },
-            {
-              "value": "csvc",
-              "label": "$i18n:reference.catalog.modules.1.params.2.options.11.label"
-            },
-            {
-              "value": "csc",
-              "label": "$i18n:reference.catalog.modules.1.params.2.options.12.label"
-            },
-            {
               "value": "pd",
               "label": "$i18n:reference.catalog.modules.1.params.2.options.13.label"
             },
@@ -617,9 +536,7 @@
           "min": 0,
           "profileModes": [
             "pp",
-            "ppc",
-            "pv",
-            "pvc"
+            "pv"
           ]
         },
         {
@@ -634,9 +551,7 @@
           "min": 0,
           "profileModes": [
             "pp",
-            "ppc",
-            "pv",
-            "pvc"
+            "pv"
           ]
         },
         {
@@ -664,8 +579,7 @@
           "defaultValue": null,
           "min": 0,
           "profileModes": [
-            "pp",
-            "ppc"
+            "pp"
           ]
         },
         {
@@ -679,8 +593,8 @@
           "defaultValue": null,
           "min": 0,
           "profileModes": [
-            "pv",
-            "pvc"
+            "pp",
+            "pv"
           ]
         },
         {
@@ -709,29 +623,91 @@
           "min": 0,
           "profileModes": [
             "pp",
-            "ppc",
             "pv",
-            "pvc",
             "pt"
           ]
+        },
+        {
+          "key": "homingMethod",
+          "label": "回零方法",
+          "type": "select",
+          "phase": "init",
+          "defaultValue": "37",
+          "options": [
+            {
+              "value": "37",
+              "label": "37 · 当前位置设零"
+            },
+            {
+              "value": "35",
+              "label": "35 · 当前位置设零（兼容）"
+            }
+          ],
+          "profileModes": [
+            "hm"
+          ],
+          "description": "无需运动或限位开关；控制字 bit 4 上升沿将当前位置设为回零偏置。"
+        },
+        {
+          "key": "homeOffsetRad",
+          "label": "回零偏置",
+          "type": "number",
+          "unit": "rad",
+          "phase": "init",
+          "defaultValue": 0,
+          "profileModes": [
+            "hm"
+          ],
+          "description": "回零后当前位置对应的输出轴坐标；重新上电需再次回零。"
+        },
+        {
+          "key": "profileVelocityRadS",
+          "label": "轮廓速度上限",
+          "type": "number",
+          "unit": "rad/s",
+          "phase": "init",
+          "defaultValue": null,
+          "min": 0,
+          "profileModes": [
+            "pp"
+          ],
+          "description": "输出轴轮廓速度上限，不超过执行器的最高输出速度。"
         }
       ],
       "firmware": {
         "sourceRoots": [
-          "application/state"
+          "application/state_machine"
         ],
         "options": {
           "stateMachine": [
             "cia402"
           ],
           "cia402Modes": [
-            "csc",
-            "csv"
+            "pp",
+            "pv",
+            "pt",
+            "hm",
+            "csp",
+            "csv",
+            "cst",
+            "pd",
+            "if",
+            "vf",
+            "asc"
           ],
           "cia402DefaultMode": [
             "none",
-            "csc",
-            "csv"
+            "pp",
+            "pv",
+            "pt",
+            "hm",
+            "csp",
+            "csv",
+            "cst",
+            "pd",
+            "if",
+            "vf",
+            "asc"
           ]
         }
       }
@@ -1148,7 +1124,8 @@
           "description": "$i18n:reference.catalog.modules.2.params.1.description",
           "required": false,
           "defaultValue": null,
-          "min": 0
+          "min": 0,
+          "hidden": true
         },
         {
           "key": "torqueKi",
@@ -1159,7 +1136,8 @@
           "description": "$i18n:reference.catalog.modules.2.params.2.description",
           "required": false,
           "defaultValue": null,
-          "min": 0
+          "min": 0,
+          "hidden": true
         },
         {
           "key": "torqueKd",
@@ -1170,7 +1148,8 @@
           "description": "$i18n:reference.catalog.modules.2.params.3.description",
           "required": false,
           "defaultValue": null,
-          "min": 0
+          "min": 0,
+          "hidden": true
         },
         {
           "key": "speedKp",
@@ -1203,7 +1182,8 @@
           "description": "$i18n:reference.catalog.modules.2.params.6.description",
           "required": false,
           "defaultValue": null,
-          "min": 0
+          "min": 0,
+          "hidden": true
         },
         {
           "key": "positionKp",
@@ -1225,7 +1205,8 @@
           "description": "$i18n:reference.catalog.modules.2.params.8.description",
           "required": false,
           "defaultValue": null,
-          "min": 0
+          "min": 0,
+          "hidden": true
         },
         {
           "key": "positionKd",
@@ -1236,7 +1217,8 @@
           "description": "$i18n:reference.catalog.modules.2.params.9.description",
           "required": false,
           "defaultValue": null,
-          "min": 0
+          "min": 0,
+          "hidden": true
         },
         {
           "key": "pdKp",
@@ -1389,15 +1371,177 @@
           "defaultValue": null,
           "min": 0,
           "hidden": true
+        },
+        {
+          "key": "speedFeedback",
+          "label": "速度计算",
+          "type": "speed-feedback",
+          "hidden": true,
+          "required": false,
+          "phase": "compile",
+          "defaultValue": {}
+        },
+        {
+          "key": "ifCurrentA",
+          "label": "I/F 励磁电流",
+          "type": "number",
+          "unit": "A",
+          "phase": "init",
+          "defaultValue": null,
+          "min": 0,
+          "operationModes": [
+            "if"
+          ],
+          "description": "I/F、V/F 的速度指令为输出轴机械速度；电角频率按减速比和极对数换算。"
+        },
+        {
+          "key": "vfVoltsPerHz",
+          "label": "V/F 电压频率比",
+          "type": "number",
+          "unit": "V/Hz",
+          "phase": "init",
+          "defaultValue": null,
+          "min": 0,
+          "operationModes": [
+            "vf"
+          ],
+          "description": "I/F、V/F 的速度指令为输出轴机械速度；电角频率按减速比和极对数换算。"
+        },
+        {
+          "key": "vfBoostV",
+          "label": "V/F 零速补偿电压",
+          "type": "number",
+          "unit": "V",
+          "phase": "init",
+          "defaultValue": null,
+          "min": 0,
+          "operationModes": [
+            "vf"
+          ],
+          "description": "I/F、V/F 的速度指令为输出轴机械速度；电角频率按减速比和极对数换算。"
+        },
+        {
+          "key": "openLoopAccelerationRadS2",
+          "label": "开环加减速度",
+          "type": "number",
+          "unit": "rad/s²",
+          "phase": "init",
+          "defaultValue": null,
+          "min": 0,
+          "operationModes": [
+            "if",
+            "vf"
+          ],
+          "description": "I/F、V/F 的速度指令为输出轴机械速度；电角频率按减速比和极对数换算。"
+        },
+        {
+          "key": "torqueKt",
+          "label": "Kt",
+          "unit": "",
+          "type": "number",
+          "defaultValue": 0.5,
+          "min": 0,
+          "hidden": true
+        },
+        {
+          "key": "torqueKs",
+          "label": "Ks",
+          "unit": "s",
+          "type": "number",
+          "defaultValue": 0.001,
+          "min": 0,
+          "hidden": true
+        },
+        {
+          "key": "torqueKv",
+          "label": "Kv",
+          "unit": "N·m/(rad/s)",
+          "type": "number",
+          "defaultValue": 0,
+          "min": 0,
+          "hidden": true
+        },
+        {
+          "key": "torqueLimitNm",
+          "label": "力矩上限",
+          "unit": "N·m",
+          "type": "number",
+          "defaultValue": 0,
+          "min": 0,
+          "max": 1000000.0,
+          "hidden": true
+        },
+        {
+          "key": "torqueSlewNmS",
+          "label": "指令变化率",
+          "unit": "N·m/s",
+          "type": "number",
+          "defaultValue": 0,
+          "min": 0,
+          "max": 1000000000.0,
+          "hidden": true
+        },
+        {
+          "key": "torqueDivider",
+          "label": "分频系数",
+          "type": "number",
+          "defaultValue": 1,
+          "min": 1,
+          "max": 65535,
+          "integer": true,
+          "hidden": false
+        },
+        {
+          "key": "speedDivider",
+          "label": "分频系数",
+          "type": "number",
+          "defaultValue": 1,
+          "min": 1,
+          "max": 65535,
+          "integer": true,
+          "hidden": false
+        },
+        {
+          "key": "positionDivider",
+          "label": "分频系数",
+          "type": "number",
+          "defaultValue": 1,
+          "min": 1,
+          "max": 65535,
+          "integer": true,
+          "hidden": false
+        },
+        {
+          "key": "pdDivider",
+          "label": "分频系数",
+          "type": "number",
+          "defaultValue": 1,
+          "min": 1,
+          "max": 65535,
+          "integer": true,
+          "hidden": false
+        },
+        {
+          "key": "controlLoopSchemaVersion",
+          "label": "",
+          "type": "number",
+          "defaultValue": 2,
+          "hidden": true,
+          "integer": true,
+          "min": 2,
+          "max": 2
         }
       ],
       "legacyId": "app-motion",
       "firmware": {
         "sourceRoots": [
-          "application/control"
+          "application/control_loop"
         ],
         "functions": [
-          "speed"
+          "speed",
+          "position",
+          "pd",
+          "torque"
         ]
       }
     },
@@ -1570,6 +1714,10 @@
             {
               "value": "ethernet",
               "label": "Ethernet"
+            },
+            {
+              "value": "shared_memory",
+              "label": "共享内存"
             }
           ],
           "phase": "compile",
@@ -1594,6 +1742,10 @@
             {
               "value": "ethercat",
               "label": "EtherCAT"
+            },
+            {
+              "value": "neo_shared_memory",
+              "label": "共享内存"
             }
           ],
           "phase": "compile",
@@ -1901,6 +2053,10 @@
             {
               "value": "friction",
               "label": "$i18n:reference.catalog.modules.4.params.0.options.4.label"
+            },
+            {
+              "value": "torque_ripple",
+              "label": "负载力矩倍频"
             }
           ],
           "phase": "compile",
@@ -1933,6 +2089,10 @@
             {
               "value": "friction",
               "label": "$i18n:reference.catalog.modules.4.params.1.options.4.label"
+            },
+            {
+              "value": "torque_ripple",
+              "label": "负载力矩倍频"
             }
           ],
           "phase": "runtime",
@@ -1996,6 +2156,55 @@
           "defaultValue": null,
           "min": 0,
           "hidden": true
+        },
+        {
+          "key": "nonlinearSpeedRadS",
+          "label": "标定转速",
+          "unit": "rad/s",
+          "type": "number",
+          "min": 0,
+          "defaultValue": 0.5,
+          "required": false
+        },
+        {
+          "key": "frictionCurrentA",
+          "label": "电流上限",
+          "unit": "A",
+          "type": "number",
+          "min": 0.01,
+          "defaultValue": 2.0,
+          "required": false,
+          "phase": "init"
+        },
+        {
+          "key": "frictionSpeedRadS",
+          "label": "最高速度",
+          "unit": "rad/s",
+          "type": "number",
+          "min": 0.02,
+          "defaultValue": 0.5,
+          "required": false,
+          "phase": "init"
+        },
+        {
+          "key": "rippleCurrentA",
+          "label": "电流上限",
+          "unit": "A",
+          "type": "number",
+          "min": 0.01,
+          "defaultValue": 2,
+          "required": false,
+          "phase": "init"
+        },
+        {
+          "key": "rippleSpeedRadS",
+          "label": "扫描速度",
+          "unit": "rad/s",
+          "type": "number",
+          "min": 0.01,
+          "defaultValue": 0.0872664626,
+          "required": false,
+          "phase": "init"
         }
       ],
       "firmware": {
@@ -2003,7 +2212,10 @@
           "application/calibration"
         ],
         "functions": [
-          "electrical_zero"
+          "electrical_zero",
+          "nonlinear",
+          "friction",
+          "torque_ripple"
         ]
       }
     },
@@ -2274,7 +2486,7 @@
       "executionDomain": "application",
       "dependencies": [
         "alg-current",
-        "bsp-safety"
+        "bsp-protection"
       ],
       "contracts": {
         "input": {
@@ -2479,7 +2691,7 @@
       "dependencies": [
         "alg-feedback",
         "alg-modulation",
-        "bsp-safety"
+        "bsp-protection"
       ],
       "contracts": {
         "input": {
@@ -2553,7 +2765,7 @@
           ]
         },
         "output": {
-          "name": "CurrentOutput",
+          "name": "CurrentControllerOutput",
           "rate": "event",
           "fields": [
             {
@@ -2583,7 +2795,7 @@
           ]
         },
         "state": {
-          "name": "CurrentState",
+          "name": "CurrentControllerState",
           "rate": "event",
           "fields": [
             {
@@ -2614,7 +2826,7 @@
           "phase": "runtime",
           "description": "$i18n:reference.catalog.modules.7.params.0.description",
           "required": true,
-          "defaultValue": null
+          "defaultValue": 1000
         },
         {
           "key": "decoupling",
@@ -2623,7 +2835,7 @@
           "phase": "runtime",
           "description": "$i18n:reference.catalog.modules.7.params.1.description",
           "required": false,
-          "defaultValue": false
+          "defaultValue": true
         },
         {
           "key": "kpD",
@@ -2677,7 +2889,7 @@
       "legacyId": "foc-current",
       "firmware": {
         "sourceRoots": [
-          "algorithms/current"
+          "algorithms/current_loop"
         ]
       }
     },
@@ -2883,7 +3095,7 @@
       "legacyId": "foc-feedback",
       "firmware": {
         "sourceRoots": [
-          "algorithms/feedback"
+          "algorithms/current_loop/feedback"
         ],
         "options": {
           "angleSource": [
@@ -3085,7 +3297,7 @@
       ],
       "contracts": {
         "input": {
-          "name": "ObserverInput",
+          "name": "SpeedObserverInput",
           "rate": "fast",
           "fields": [
             {
@@ -3235,7 +3447,7 @@
           ]
         },
         "output": {
-          "name": "ObserverOutput",
+          "name": "SpeedObserverOutput",
           "rate": "fast",
           "fields": [
             {
@@ -3385,7 +3597,7 @@
           ]
         },
         "state": {
-          "name": "ObserverState",
+          "name": "SpeedObserverState",
           "rate": "fast",
           "fields": [
             {
@@ -3602,6 +3814,96 @@
           "description": "$i18n:reference.catalog.modules.10.params.7.description",
           "required": false,
           "defaultValue": "unselected"
+        },
+        {
+          "key": "sensorlessObserver",
+          "label": "观测器",
+          "type": "select",
+          "defaultValue": "flux",
+          "group": "无感",
+          "options": [
+            {
+              "value": "flux",
+              "label": "磁链"
+            },
+            {
+              "value": "smo",
+              "label": "滑模"
+            }
+          ]
+        },
+        {
+          "key": "sensorlessStartup",
+          "label": "低速启动",
+          "type": "select",
+          "defaultValue": "forced",
+          "group": "无感",
+          "options": [
+            {
+              "value": "forced",
+              "label": "强拖"
+            },
+            {
+              "value": "hfi",
+              "label": "高频注入"
+            }
+          ]
+        },
+        {
+          "key": "startupCurrentA",
+          "label": "强拖电流",
+          "type": "number",
+          "defaultValue": 1.2,
+          "group": "无感",
+          "unit": "A"
+        },
+        {
+          "key": "handoffElectricalHz",
+          "label": "切换电频率",
+          "type": "number",
+          "defaultValue": 20,
+          "group": "无感",
+          "unit": "Hz"
+        },
+        {
+          "key": "startupAccelerationHzS",
+          "label": "启动加速度",
+          "type": "number",
+          "defaultValue": 10,
+          "group": "无感",
+          "unit": "Hz/s"
+        },
+        {
+          "key": "handoffTimeMs",
+          "label": "切换时长",
+          "type": "number",
+          "defaultValue": 500,
+          "group": "无感",
+          "unit": "ms"
+        },
+        {
+          "key": "hfiFrequencyHz",
+          "label": "注入频率",
+          "type": "number",
+          "defaultValue": 2000,
+          "group": "无感",
+          "unit": "Hz"
+        },
+        {
+          "key": "hfiVoltageV",
+          "label": "注入电压",
+          "type": "number",
+          "defaultValue": 1,
+          "group": "无感",
+          "unit": "V"
+        },
+        {
+          "key": "hfiPolarityCurrentA",
+          "label": "极性检测电流",
+          "type": "number",
+          "defaultValue": 0.5,
+          "group": "无感",
+          "unit": "A"
         }
       ],
       "legacyId": "foc-observer",
@@ -3611,7 +3913,10 @@
         ],
         "functions": [
           "motor_pll",
-          "output_pll"
+          "output_pll",
+          "torque_dob",
+          "flux",
+          "smo"
         ]
       }
     },
@@ -3750,8 +4055,15 @@
       ],
       "legacyId": "foc-filter",
       "firmware": {
-        "sourceRoots": [],
-        "functions": []
+        "sourceRoots": [
+          "algorithms/filter"
+        ],
+        "functions": [
+          "load_torque_low_pass",
+          "load_torque_motor_speed_notch",
+          "motor_temperature_low_pass",
+          "inverter_temperature_low_pass"
+        ]
       }
     },
     {
@@ -3943,13 +4255,15 @@
           "algorithms/compensator"
         ],
         "functions": [
-          "angle_delay"
+          "angle_delay",
+          "friction",
+          "torque_harmonic"
         ]
       }
     },
     {
       "id": "alg-lifecycle",
-      "layer": "foc",
+      "layer": "app",
       "order": 6,
       "title": "$i18n:reference.catalog.modules.13.title",
       "summary": "$i18n:reference.catalog.modules.13.summary",
@@ -4089,7 +4403,7 @@
       "legacyId": "foc-lifecycle",
       "firmware": {
         "sourceRoots": [
-          "algorithms/lifecycle"
+          "application/state_machine/lifecycle"
         ]
       }
     },
@@ -4350,7 +4664,7 @@
       "legacyId": "hw-platform",
       "firmware": {
         "sourceRoots": [
-          "hardware/platform"
+          "hardware/board/platform"
         ]
       }
     },
@@ -4677,7 +4991,7 @@
       "legacyId": "hw-board",
       "firmware": {
         "sourceRoots": [
-          "hardware/board"
+          "hardware/board/peripherals"
         ]
       }
     },
@@ -6019,35 +6333,6 @@
           "advanced": true
         },
         {
-          "key": "torqueSensorRateHz",
-          "label": "$i18n:reference.catalog.modules.16.params.50.label",
-          "type": "number",
-          "phase": "init",
-          "description": "$i18n:reference.catalog.modules.16.params.50.description",
-          "required": false,
-          "defaultValue": null,
-          "sensorRole": "torque",
-          "unit": "Hz",
-          "min": 5e-324,
-          "when": "periodic",
-          "sensorRequired": true,
-          "advanced": true
-        },
-        {
-          "key": "torqueSensorTimeoutUs",
-          "label": "$i18n:reference.catalog.modules.16.params.51.label",
-          "type": "number",
-          "phase": "init",
-          "description": "$i18n:reference.catalog.modules.16.params.51.description",
-          "required": false,
-          "defaultValue": null,
-          "sensorRole": "torque",
-          "unit": "μs",
-          "min": 5e-324,
-          "sensorRequired": true,
-          "advanced": true
-        },
-        {
           "key": "torqueSensorBitrate",
           "label": "$i18n:reference.catalog.modules.16.params.52.label",
           "type": "number",
@@ -6588,17 +6873,164 @@
           "required": false,
           "hidden": true,
           "defaultValue": []
+        },
+        {
+          "key": "torqueSensorGain",
+          "label": "增益系数",
+          "unit": "",
+          "type": "number",
+          "defaultValue": 1,
+          "min": -1000,
+          "max": 1000
+        },
+        {
+          "key": "gateDriverDeadtimeNs",
+          "label": "门极死区",
+          "type": "select",
+          "phase": "init",
+          "required": false,
+          "defaultValue": "100",
+          "sensorRole": "gate",
+          "when": "drv8353",
+          "sensorRequired": true,
+          "options": [
+            {
+              "value": "50",
+              "label": "50 ns"
+            },
+            {
+              "value": "100",
+              "label": "100 ns"
+            },
+            {
+              "value": "200",
+              "label": "200 ns"
+            },
+            {
+              "value": "400",
+              "label": "400 ns"
+            }
+          ]
+        },
+        {
+          "key": "gateDriverVdsMv",
+          "label": "过流压降",
+          "type": "select",
+          "phase": "init",
+          "required": false,
+          "defaultValue": "600",
+          "sensorRole": "gate",
+          "when": "drv8353",
+          "sensorRequired": true,
+          "options": [
+            {
+              "value": "60",
+              "label": "60 mV"
+            },
+            {
+              "value": "70",
+              "label": "70 mV"
+            },
+            {
+              "value": "80",
+              "label": "80 mV"
+            },
+            {
+              "value": "90",
+              "label": "90 mV"
+            },
+            {
+              "value": "100",
+              "label": "100 mV"
+            },
+            {
+              "value": "200",
+              "label": "200 mV"
+            },
+            {
+              "value": "300",
+              "label": "300 mV"
+            },
+            {
+              "value": "400",
+              "label": "400 mV"
+            },
+            {
+              "value": "500",
+              "label": "500 mV"
+            },
+            {
+              "value": "600",
+              "label": "600 mV"
+            },
+            {
+              "value": "700",
+              "label": "700 mV"
+            },
+            {
+              "value": "800",
+              "label": "800 mV"
+            },
+            {
+              "value": "900",
+              "label": "900 mV"
+            },
+            {
+              "value": "1000",
+              "label": "1000 mV"
+            },
+            {
+              "value": "1500",
+              "label": "1500 mV"
+            },
+            {
+              "value": "2000",
+              "label": "2000 mV"
+            }
+          ]
+        },
+        {
+          "key": "gateDriverDeglitchUs",
+          "label": "过流消隐时间",
+          "type": "select",
+          "phase": "init",
+          "required": false,
+          "defaultValue": "2",
+          "sensorRole": "gate",
+          "when": "drv8353",
+          "sensorRequired": true,
+          "options": [
+            {
+              "value": "1",
+              "label": "1 us"
+            },
+            {
+              "value": "2",
+              "label": "2 us"
+            },
+            {
+              "value": "4",
+              "label": "4 us"
+            },
+            {
+              "value": "8",
+              "label": "8 us"
+            }
+          ]
         }
       ],
       "legacyId": "hw-drivers",
       "firmware": {
         "sourceRoots": [
-          "hardware/drivers"
+          "hardware/board/drivers"
         ]
       }
     },
     {
-      "id": "bsp-safety",
+      "id": "bsp-protection",
+      "legacyIds": [
+        "bsp-safety"
+      ],
       "layer": "hardware",
       "order": 4,
       "title": "$i18n:reference.catalog.modules.17.title",
@@ -6620,7 +7052,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "bsp-safety-input-trip_flags",
+              "id": "bsp-protection-input-trip_flags",
               "name": "trip_flags",
               "type": "u32",
               "count": 1,
@@ -6628,7 +7060,7 @@
               "meaning": "$i18n:reference.catalog.modules.17.contracts.input.fields.0.meaning"
             },
             {
-              "id": "bsp-safety-input-reset_request",
+              "id": "bsp-protection-input-reset_request",
               "name": "reset_request",
               "type": "bool",
               "count": 1,
@@ -6636,7 +7068,7 @@
               "meaning": "$i18n:reference.catalog.modules.17.contracts.input.fields.1.meaning"
             },
             {
-              "id": "bsp-safety-input-output_disabled",
+              "id": "bsp-protection-input-output_disabled",
               "name": "output_disabled",
               "type": "bool",
               "count": 1,
@@ -6650,7 +7082,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "bsp-safety-output-trip_latched",
+              "id": "bsp-protection-output-trip_latched",
               "name": "trip_latched",
               "type": "bool",
               "count": 1,
@@ -6658,7 +7090,7 @@
               "meaning": "$i18n:reference.catalog.modules.17.contracts.output.fields.0.meaning"
             },
             {
-              "id": "bsp-safety-output-gate_permitted",
+              "id": "bsp-protection-output-gate_permitted",
               "name": "gate_permitted",
               "type": "bool",
               "count": 1,
@@ -6666,7 +7098,7 @@
               "meaning": "$i18n:reference.catalog.modules.17.contracts.output.fields.1.meaning"
             },
             {
-              "id": "bsp-safety-output-fault_flags",
+              "id": "bsp-protection-output-fault_flags",
               "name": "fault_flags",
               "type": "u32",
               "count": 1,
@@ -6680,7 +7112,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "bsp-safety-state-latched_flags",
+              "id": "bsp-protection-state-latched_flags",
               "name": "latched_flags",
               "type": "u32",
               "count": 1,
@@ -6688,7 +7120,7 @@
               "meaning": "$i18n:reference.catalog.modules.17.contracts.state.fields.0.meaning"
             },
             {
-              "id": "bsp-safety-state-trip_count",
+              "id": "bsp-protection-state-trip_count",
               "name": "trip_count",
               "type": "u32",
               "count": 1,
@@ -6832,12 +7264,42 @@
           "description": "$i18n:reference.catalog.modules.17.params.8.description",
           "required": true,
           "defaultValue": true
+        },
+        {
+          "key": "cm33FaultAction",
+          "label": "Cortex-M33 异常处理",
+          "type": "select",
+          "options": [
+            {
+              "value": "halt",
+              "label": "$i18n:reference.catalog.modules.17.params.0.options.0.label"
+            },
+            {
+              "value": "reset",
+              "label": "$i18n:reference.catalog.modules.17.params.0.options.1.label"
+            }
+          ],
+          "phase": "init",
+          "description": "$i18n:reference.catalog.modules.17.params.0.description",
+          "required": false,
+          "defaultValue": "halt",
+          "exceptionCore": "cm33"
+        },
+        {
+          "key": "cm33FaultSnapshot",
+          "label": "Cortex-M33 异常快照",
+          "type": "boolean",
+          "phase": "init",
+          "defaultValue": false,
+          "required": false,
+          "exceptionCore": "cm33",
+          "description": "$i18n:reference.catalog.modules.17.params.1.description"
         }
       ],
       "legacyId": "hw-safety",
       "firmware": {
         "sourceRoots": [
-          "hardware/protection"
+          "hardware/board/protection"
         ]
       }
     }
@@ -6973,7 +7435,7 @@
         "bsp-platform": {},
         "bsp-peripherals": {},
         "bsp-drivers": {},
-        "bsp-safety": {}
+        "bsp-protection": {}
       }
     },
     {
@@ -12414,7 +12876,7 @@
           ]
         },
         "bsp-drivers": {},
-        "bsp-safety": {}
+        "bsp-protection": {}
       }
     },
     {
@@ -12518,7 +12980,7 @@
         "bsp-platform": {},
         "bsp-peripherals": {},
         "bsp-drivers": {},
-        "bsp-safety": {}
+        "bsp-protection": {}
       }
     },
     {
@@ -12622,7 +13084,7 @@
         "bsp-platform": {},
         "bsp-peripherals": {},
         "bsp-drivers": {},
-        "bsp-safety": {}
+        "bsp-protection": {}
       }
     },
     {
@@ -12726,7 +13188,7 @@
         "bsp-platform": {},
         "bsp-peripherals": {},
         "bsp-drivers": {},
-        "bsp-safety": {}
+        "bsp-protection": {}
       }
     },
     {
@@ -12830,7 +13292,7 @@
         "bsp-platform": {},
         "bsp-peripherals": {},
         "bsp-drivers": {},
-        "bsp-safety": {}
+        "bsp-protection": {}
       }
     }
   ],
@@ -14126,60 +14588,7 @@
             "exclusiveMin": true,
             "group": "$i18n:reference.catalog.children.alg-observer.0.fields.0.group",
             "description": "$i18n:reference.catalog.children.alg-observer.0.fields.0.description",
-            "defaultValue": null
-          },
-          {
-            "key": "boundary",
-            "label": "$i18n:reference.catalog.children.alg-observer.0.fields.1.label",
-            "unit": "A",
-            "type": "number",
-            "min": 0,
-            "exclusiveMin": true,
-            "group": "$i18n:reference.catalog.children.alg-observer.0.fields.1.group",
-            "defaultValue": null
-          },
-          {
-            "key": "emfFilterHz",
-            "label": "$i18n:reference.catalog.children.alg-observer.0.fields.2.label",
-            "unit": "Hz",
-            "type": "number",
-            "min": 0,
-            "exclusiveMin": true,
-            "rateLimited": true,
-            "group": "$i18n:reference.catalog.children.alg-observer.0.fields.2.group",
-            "description": "$i18n:reference.catalog.children.alg-observer.0.fields.2.description",
-            "defaultValue": null
-          },
-          {
-            "key": "extraction",
-            "label": "$i18n:reference.catalog.children.alg-observer.0.fields.3.label",
-            "unit": "",
-            "type": "select",
-            "defaultValue": "pll",
-            "choices": [
-              [
-                "pll",
-                "$i18n:reference.catalog.children.alg-observer.0.fields.3.choices.0.1"
-              ],
-              [
-                "atan2",
-                "$i18n:reference.catalog.children.alg-observer.0.fields.3.choices.1.1"
-              ]
-            ],
-            "group": "$i18n:reference.catalog.children.alg-observer.0.fields.3.group",
-            "description": "$i18n:reference.catalog.children.alg-observer.0.fields.3.description",
-            "options": [
-              {
-                "value": "pll",
-                "label": "$i18n:reference.catalog.children.alg-observer.0.fields.3.options.0.label",
-                "disabled": false
-              },
-              {
-                "value": "atan2",
-                "label": "$i18n:reference.catalog.children.alg-observer.0.fields.3.options.1.label",
-                "disabled": false
-              }
-            ]
+            "defaultValue": 5
           },
           {
             "key": "pllBandwidthHz",
@@ -14190,47 +14599,7 @@
             "exclusiveMin": true,
             "rateLimited": true,
             "group": "$i18n:reference.catalog.children.alg-observer.0.fields.4.group",
-            "when": [
-              "extraction",
-              "pll"
-            ],
-            "defaultValue": null
-          },
-          {
-            "key": "speedFilterHz",
-            "label": "$i18n:reference.catalog.children.alg-observer.0.fields.5.label",
-            "unit": "Hz",
-            "type": "number",
-            "min": 0,
-            "exclusiveMin": true,
-            "rateLimited": true,
-            "group": "$i18n:reference.catalog.children.alg-observer.0.fields.5.group",
-            "when": [
-              "extraction",
-              "atan2"
-            ],
-            "defaultValue": null
-          },
-          {
-            "key": "validTimeMs",
-            "label": "$i18n:reference.catalog.children.alg-observer.0.fields.6.label",
-            "unit": "ms",
-            "type": "number",
-            "min": 0,
-            "group": "$i18n:reference.catalog.children.alg-observer.0.fields.6.group",
-            "description": "$i18n:reference.catalog.children.alg-observer.0.fields.6.description",
-            "defaultValue": null
-          },
-          {
-            "key": "signalFloor",
-            "label": "$i18n:reference.catalog.children.alg-observer.0.fields.7.label",
-            "unit": "V",
-            "type": "number",
-            "min": 0,
-            "exclusiveMin": true,
-            "group": "$i18n:reference.catalog.children.alg-observer.0.fields.7.group",
-            "description": "$i18n:reference.catalog.children.alg-observer.0.fields.7.description",
-            "defaultValue": null
+            "defaultValue": 50
           }
         ],
         "template": {
@@ -14241,14 +14610,8 @@
           "enabled": false,
           "routing": {},
           "parameters": {
-            "gain": null,
-            "boundary": null,
-            "emfFilterHz": null,
-            "extraction": "pll",
-            "pllBandwidthHz": null,
-            "speedFilterHz": null,
-            "validTimeMs": null,
-            "signalFloor": null
+            "gain": 5,
+            "pllBandwidthHz": 50
           }
         }
       },
@@ -14256,49 +14619,6 @@
         "id": "flux",
         "title": "$i18n:reference.catalog.children.alg-observer.1.title",
         "fields": [
-          {
-            "key": "driftCutoffHz",
-            "label": "$i18n:reference.catalog.children.alg-observer.1.fields.0.label",
-            "unit": "Hz",
-            "type": "number",
-            "min": 0,
-            "exclusiveMin": true,
-            "rateLimited": true,
-            "group": "$i18n:reference.catalog.children.alg-observer.1.fields.0.group",
-            "description": "$i18n:reference.catalog.children.alg-observer.1.fields.0.description",
-            "defaultValue": null
-          },
-          {
-            "key": "extraction",
-            "label": "$i18n:reference.catalog.children.alg-observer.1.fields.1.label",
-            "unit": "",
-            "type": "select",
-            "defaultValue": "pll",
-            "choices": [
-              [
-                "pll",
-                "$i18n:reference.catalog.children.alg-observer.1.fields.1.choices.0.1"
-              ],
-              [
-                "atan2",
-                "$i18n:reference.catalog.children.alg-observer.1.fields.1.choices.1.1"
-              ]
-            ],
-            "group": "$i18n:reference.catalog.children.alg-observer.1.fields.1.group",
-            "description": "$i18n:reference.catalog.children.alg-observer.1.fields.1.description",
-            "options": [
-              {
-                "value": "pll",
-                "label": "$i18n:reference.catalog.children.alg-observer.1.fields.1.options.0.label",
-                "disabled": false
-              },
-              {
-                "value": "atan2",
-                "label": "$i18n:reference.catalog.children.alg-observer.1.fields.1.options.1.label",
-                "disabled": false
-              }
-            ]
-          },
           {
             "key": "pllBandwidthHz",
             "label": "$i18n:reference.catalog.children.alg-observer.1.fields.2.label",
@@ -14308,47 +14628,7 @@
             "exclusiveMin": true,
             "rateLimited": true,
             "group": "$i18n:reference.catalog.children.alg-observer.1.fields.2.group",
-            "when": [
-              "extraction",
-              "pll"
-            ],
-            "defaultValue": null
-          },
-          {
-            "key": "speedFilterHz",
-            "label": "$i18n:reference.catalog.children.alg-observer.1.fields.3.label",
-            "unit": "Hz",
-            "type": "number",
-            "min": 0,
-            "exclusiveMin": true,
-            "rateLimited": true,
-            "group": "$i18n:reference.catalog.children.alg-observer.1.fields.3.group",
-            "when": [
-              "extraction",
-              "atan2"
-            ],
-            "defaultValue": null
-          },
-          {
-            "key": "validTimeMs",
-            "label": "$i18n:reference.catalog.children.alg-observer.1.fields.4.label",
-            "unit": "ms",
-            "type": "number",
-            "min": 0,
-            "group": "$i18n:reference.catalog.children.alg-observer.1.fields.4.group",
-            "description": "$i18n:reference.catalog.children.alg-observer.1.fields.4.description",
-            "defaultValue": null
-          },
-          {
-            "key": "signalFloor",
-            "label": "$i18n:reference.catalog.children.alg-observer.1.fields.5.label",
-            "unit": "Wb",
-            "type": "number",
-            "min": 0,
-            "exclusiveMin": true,
-            "group": "$i18n:reference.catalog.children.alg-observer.1.fields.5.group",
-            "description": "$i18n:reference.catalog.children.alg-observer.1.fields.5.description",
-            "defaultValue": null
+            "defaultValue": 50
           }
         ],
         "template": {
@@ -14359,12 +14639,7 @@
           "enabled": false,
           "routing": {},
           "parameters": {
-            "driftCutoffHz": null,
-            "extraction": "pll",
-            "pllBandwidthHz": null,
-            "speedFilterHz": null,
-            "validTimeMs": null,
-            "signalFloor": null
+            "pllBandwidthHz": 50
           }
         }
       },
@@ -14820,6 +15095,68 @@
             "bandwidthHz": null
           }
         }
+      },
+      {
+        "id": "torque_dob",
+        "moduleId": "alg-observer",
+        "title": "负载力矩扰动观测器",
+        "fixedFunction": true,
+        "source": "sensor.torque",
+        "inputs": [
+          {
+            "key": "torque",
+            "reference": "sensor.torque",
+            "quantity": "sensor-torque",
+            "unit": "N·m"
+          },
+          {
+            "key": "motorAngle",
+            "reference": "sensor.motor_angle",
+            "quantity": "motor-angle",
+            "unit": "rad"
+          }
+        ],
+        "outputs": [],
+        "fields": [
+          {
+            "key": "cutoffHz",
+            "label": "观测带宽",
+            "unit": "Hz",
+            "type": "number",
+            "defaultValue": 5,
+            "min": 0.001
+          },
+          {
+            "key": "gain",
+            "label": "增益",
+            "unit": "",
+            "type": "number",
+            "defaultValue": 0,
+            "min": 0,
+            "max": 1
+          },
+          {
+            "key": "limitNm",
+            "label": "补偿上限",
+            "unit": "N·m",
+            "type": "number",
+            "defaultValue": 1,
+            "min": 1e-06
+          }
+        ],
+        "template": {
+          "id": "torque_dob",
+          "type": "torque_dob",
+          "name": "负载力矩扰动观测器",
+          "compiled": true,
+          "enabled": true,
+          "routing": {},
+          "parameters": {
+            "cutoffHz": 5,
+            "gain": 0,
+            "limitNm": 1
+          }
+        }
       }
     ],
     "alg-filter": [
@@ -14917,7 +15254,7 @@
             "min": 0,
             "exclusiveMin": true,
             "rateLimited": true,
-            "defaultValue": null
+            "defaultValue": 100
           }
         ],
         "outputs": [
@@ -14940,67 +15277,7 @@
           "enabled": false,
           "routing": {},
           "parameters": {
-            "cutoffHz": null
-          }
-        }
-      },
-      {
-        "id": "load_torque_notch",
-        "moduleId": "alg-filter",
-        "title": "$i18n:reference.catalog.children.alg-filter.3.title",
-        "retired": true,
-        "source": "sensor.torque",
-        "inputs": [
-          {
-            "key": "source",
-            "reference": "sensor.torque",
-            "quantity": "sensor-torque",
-            "unit": "N·m"
-          }
-        ],
-        "fields": [
-          {
-            "key": "frequencyHz",
-            "label": "$i18n:reference.catalog.children.alg-filter.3.fields.0.label",
-            "unit": "Hz",
-            "type": "number",
-            "min": 0,
-            "exclusiveMin": true,
-            "rateLimited": true,
-            "defaultValue": null
-          },
-          {
-            "key": "q",
-            "label": "$i18n:reference.catalog.children.alg-filter.3.fields.1.label",
-            "unit": "",
-            "type": "number",
-            "min": 0,
-            "exclusiveMin": true,
-            "defaultValue": null
-          }
-        ],
-        "outputs": [
-          {
-            "id": "load_torque_notch.output",
-            "port": "output",
-            "label": "$i18n:reference.catalog.children.alg-filter.3.outputs.0.label",
-            "quantity": "sensor-torque",
-            "unit": "N·m",
-            "type": "f32",
-            "count": 1
-          }
-        ],
-        "fixedFunction": true,
-        "template": {
-          "id": "load_torque_notch",
-          "type": "load_torque_notch",
-          "name": "$i18n:reference.catalog.children.alg-filter.3.template.name",
-          "compiled": true,
-          "enabled": false,
-          "routing": {},
-          "parameters": {
-            "frequencyHz": null,
-            "q": null
+            "cutoffHz": 100
           }
         }
       },
@@ -15017,10 +15294,10 @@
             "unit": "N·m"
           },
           {
-            "key": "motorSpeed",
-            "reference": "motor_pll.speed",
-            "quantity": "motor-speed",
-            "unit": "rad/s"
+            "key": "motorAngle",
+            "reference": "sensor.motor_angle",
+            "quantity": "motor-angle",
+            "unit": "rad"
           }
         ],
         "fields": [
@@ -15032,7 +15309,7 @@
             "min": 0,
             "exclusiveMin": true,
             "optional": true,
-            "defaultValue": null
+            "defaultValue": 2
           },
           {
             "key": "multiplier2",
@@ -15111,7 +15388,7 @@
             "type": "number",
             "min": 0,
             "exclusiveMin": true,
-            "defaultValue": null
+            "defaultValue": 2
           }
         ],
         "frequencyTracking": {
@@ -15128,8 +15405,8 @@
             "multiplier8"
           ],
           "sharedQKey": "q",
-          "speedInput": "motorSpeed",
-          "formula": "abs(motorSpeed) / (2 * pi) * multiplier",
+          "speedInput": "motorAngle",
+          "formula": "abs(filtered angle derivative) / (2 * pi) * multiplier",
           "unit": "Hz"
         },
         "outputs": [
@@ -15152,7 +15429,7 @@
           "enabled": false,
           "routing": {},
           "parameters": {
-            "multiplier1": null,
+            "multiplier1": 2,
             "multiplier2": null,
             "multiplier3": null,
             "multiplier4": null,
@@ -15160,7 +15437,69 @@
             "multiplier6": null,
             "multiplier7": null,
             "multiplier8": null,
-            "q": null
+            "q": 2
+          }
+        }
+      },
+      {
+        "id": "motor_temperature_low_pass",
+        "moduleId": "alg-filter",
+        "title": "电机温度低通",
+        "source": "sensor.motor_temperature",
+        "inputs": [],
+        "fields": [
+          {
+            "key": "cutoffHz",
+            "label": "截止频率",
+            "unit": "Hz",
+            "type": "number",
+            "min": 0,
+            "exclusiveMin": true,
+            "defaultValue": 0.8
+          }
+        ],
+        "outputs": [],
+        "fixedFunction": true,
+        "template": {
+          "id": "motor_temperature_low_pass",
+          "type": "motor_temperature_low_pass",
+          "name": "电机温度低通",
+          "compiled": true,
+          "enabled": true,
+          "routing": {},
+          "parameters": {
+            "cutoffHz": 0.8
+          }
+        }
+      },
+      {
+        "id": "inverter_temperature_low_pass",
+        "moduleId": "alg-filter",
+        "title": "逆变器温度低通",
+        "source": "sensor.inverter_temperature",
+        "inputs": [],
+        "fields": [
+          {
+            "key": "cutoffHz",
+            "label": "截止频率",
+            "unit": "Hz",
+            "type": "number",
+            "min": 0,
+            "exclusiveMin": true,
+            "defaultValue": 0.8
+          }
+        ],
+        "outputs": [],
+        "fixedFunction": true,
+        "template": {
+          "id": "inverter_temperature_low_pass",
+          "type": "inverter_temperature_low_pass",
+          "name": "逆变器温度低通",
+          "compiled": true,
+          "enabled": true,
+          "routing": {},
+          "parameters": {
+            "cutoffHz": 0.8
           }
         }
       }
@@ -15176,7 +15515,7 @@
             "unit": "$i18n:reference.catalog.children.alg-compensator.0.fields.0.unit",
             "type": "number",
             "min": 0,
-            "defaultValue": null
+            "defaultValue": 1.5
           },
           {
             "key": "delayUs",
@@ -15193,12 +15532,12 @@
           "type": "angle_delay",
           "name": "$i18n:reference.catalog.children.alg-compensator.0.template.name",
           "compiled": true,
-          "enabled": false,
+          "enabled": true,
           "routing": {
             "source": "feedback.angle"
           },
           "parameters": {
-            "delayCycles": null,
+            "delayCycles": 1.5,
             "delayUs": null
           }
         }
@@ -15214,14 +15553,6 @@
             "type": "boolean",
             "defaultValue": false,
             "description": "$i18n:reference.catalog.children.alg-compensator.1.fields.0.description"
-          },
-          {
-            "key": "durationMs",
-            "label": "$i18n:reference.catalog.children.alg-compensator.1.fields.1.label",
-            "unit": "ms",
-            "type": "number",
-            "min": 0,
-            "defaultValue": null
           },
           {
             "key": "pwmEnabled",
@@ -15251,7 +15582,6 @@
           },
           "parameters": {
             "captureOnEnable": false,
-            "durationMs": null,
             "pwmEnabled": false,
             "pwmDutyPercent": null
           }
@@ -15262,32 +15592,13 @@
         "title": "$i18n:reference.catalog.children.alg-compensator.2.title",
         "fields": [
           {
-            "key": "coulombNm",
-            "label": "$i18n:reference.catalog.children.alg-compensator.2.fields.0.label",
-            "unit": "N·m",
+            "key": "gain",
+            "label": "增益",
+            "unit": "",
             "type": "number",
-            "defaultValue": null
-          },
-          {
-            "key": "viscous",
-            "label": "$i18n:reference.catalog.children.alg-compensator.2.fields.1.label",
-            "unit": "N·m/(rad/s)",
-            "type": "number",
-            "defaultValue": null
-          },
-          {
-            "key": "transitionRadS",
-            "label": "$i18n:reference.catalog.children.alg-compensator.2.fields.2.label",
-            "unit": "rad/s",
-            "type": "number",
-            "defaultValue": null
-          },
-          {
-            "key": "limitNm",
-            "label": "$i18n:reference.catalog.children.alg-compensator.2.fields.3.label",
-            "unit": "N·m",
-            "type": "number",
-            "defaultValue": null
+            "defaultValue": 1,
+            "min": 0,
+            "max": 100
           }
         ],
         "template": {
@@ -15300,10 +15611,63 @@
             "source": "feedback.speed"
           },
           "parameters": {
-            "coulombNm": null,
-            "viscous": null,
-            "transitionRadS": null,
-            "limitNm": null
+            "gain": 1
+          }
+        },
+        "fixedFunction": true,
+        "moduleId": "alg-compensator",
+        "source": "sensor.motor_angle",
+        "inputs": [
+          {
+            "key": "motorAngle",
+            "reference": "sensor.motor_angle",
+            "quantity": "motor-angle",
+            "unit": "rad"
+          }
+        ],
+        "outputs": []
+      },
+      {
+        "id": "torque_harmonic",
+        "moduleId": "alg-compensator",
+        "title": "负载力矩倍频",
+        "fixedFunction": true,
+        "source": "sensor.torque",
+        "inputs": [
+          {
+            "key": "torque",
+            "reference": "sensor.torque",
+            "quantity": "sensor-torque",
+            "unit": "N·m"
+          },
+          {
+            "key": "motorAngle",
+            "reference": "sensor.motor_angle",
+            "quantity": "motor-angle",
+            "unit": "rad"
+          }
+        ],
+        "outputs": [],
+        "fields": [
+          {
+            "key": "gain",
+            "label": "增益",
+            "unit": "",
+            "type": "number",
+            "defaultValue": 1,
+            "min": 0,
+            "max": 100
+          }
+        ],
+        "template": {
+          "id": "torque_harmonic",
+          "type": "torque_harmonic",
+          "name": "负载力矩倍频",
+          "compiled": true,
+          "enabled": true,
+          "routing": {},
+          "parameters": {
+            "gain": 1
           }
         }
       }
@@ -15319,14 +15683,8 @@
         "compiled": false,
         "enabled": false,
         "parameters": {
-          "gain": null,
-          "boundary": null,
-          "emfFilterHz": null,
-          "extraction": "pll",
-          "pllBandwidthHz": null,
-          "speedFilterHz": null,
-          "validTimeMs": null,
-          "signalFloor": null
+          "gain": 5,
+          "pllBandwidthHz": 50
         }
       },
       {
@@ -15337,12 +15695,7 @@
         "compiled": false,
         "enabled": false,
         "parameters": {
-          "driftCutoffHz": null,
-          "extraction": "pll",
-          "pllBandwidthHz": null,
-          "speedFilterHz": null,
-          "validTimeMs": null,
-          "signalFloor": null
+          "pllBandwidthHz": 50
         }
       }
     ],
@@ -15373,7 +15726,6 @@
         "enabled": false,
         "parameters": {
           "captureOnEnable": false,
-          "durationMs": null,
           "pwmEnabled": false,
           "pwmDutyPercent": null
         }
@@ -15387,12 +15739,7 @@
         },
         "compiled": true,
         "enabled": false,
-        "parameters": {
-          "coulombNm": null,
-          "viscous": null,
-          "transitionRadS": null,
-          "limitNm": null
-        }
+        "parameters": {}
       }
     ]
   },
@@ -15411,9 +15758,23 @@
           "title": "$i18n:reference.catalog.algorithmGroups.1.members.1.title"
         }
       ],
-      "retained": [
-        "load_torque_notch"
-      ]
+      "retained": []
+    },
+    {
+      "id": "temperature",
+      "moduleId": "alg-filter",
+      "title": "温度",
+      "members": [
+        {
+          "id": "motor_temperature_low_pass",
+          "title": "电机温度"
+        },
+        {
+          "id": "inverter_temperature_low_pass",
+          "title": "逆变器温度"
+        }
+      ],
+      "retained": []
     }
   ],
   "devices": [
@@ -15635,11 +15996,10 @@
         "torqueSensorUnit": "nm",
         "torqueSensorRangeNm": null,
         "torqueSensorScale": null,
-        "torqueSensorDirection": "calibration",
-        "torqueSensorTiming": "event",
-        "torqueSensorRateHz": null,
-        "torqueSensorTimeoutUs": null,
-        "torqueSensorBitrate": null
+        "torqueSensorDirection": "positive",
+        "torqueSensorTiming": "periodic",
+        "torqueSensorBitrate": 256000,
+        "torqueSensorGain": 1
       },
       "resources": [
         {
@@ -15653,7 +16013,7 @@
             "DE": ""
           },
           "settings": {
-            "bitrate": null,
+            "bitrate": 256000,
             "physical": "rs485",
             "parity": "none",
             "stopBits": "1"
@@ -15682,8 +16042,6 @@
         "torqueSensorScale": null,
         "torqueSensorDirection": "calibration",
         "torqueSensorTiming": "event",
-        "torqueSensorRateHz": null,
-        "torqueSensorTimeoutUs": null,
         "torqueSensorBitrate": null
       },
       "resources": [
@@ -15727,8 +16085,6 @@
         "torqueSensorScale": null,
         "torqueSensorDirection": "calibration",
         "torqueSensorTiming": "event",
-        "torqueSensorRateHz": null,
-        "torqueSensorTimeoutUs": null,
         "torqueSensorBitrate": null
       },
       "resources": [
@@ -15772,8 +16128,6 @@
         "torqueSensorScale": null,
         "torqueSensorDirection": "calibration",
         "torqueSensorTiming": "event",
-        "torqueSensorRateHz": null,
-        "torqueSensorTimeoutUs": null,
         "torqueSensorBitrate": null
       },
       "resources": [
@@ -15819,7 +16173,10 @@
         "gateDriverResource": "drv8353-spi",
         "gateDriverCommands": [],
         "gateDriverTimeoutUs": null,
-        "gateDriverBitrate": null
+        "gateDriverBitrate": null,
+        "gateDriverDeadtimeNs": "100",
+        "gateDriverVdsMv": "600",
+        "gateDriverDeglitchUs": "2"
       },
       "resources": [
         {
@@ -15956,56 +16313,32 @@
   ],
   "motionLoops": [
     {
-      "id": "torque",
-      "mode": "torque_feedback",
-      "title": "$i18n:reference.catalog.motionLoops.0.title",
-      "controller": "PID",
+      "id": "position",
+      "mode": "position",
+      "title": "$i18n:reference.catalog.motionLoops.2.title",
+      "controller": "P",
       "fields": [
         {
-          "key": "torqueKp",
+          "key": "positionKp",
           "label": "Kp",
           "type": "number",
-          "unit": "A/(N·m)",
+          "unit": "1/s",
           "phase": "init",
-          "description": "$i18n:reference.catalog.motionLoops.0.fields.0.description",
-          "required": false,
-          "defaultValue": null,
-          "min": 0
-        },
-        {
-          "key": "torqueKi",
-          "label": "Ki",
-          "type": "number",
-          "unit": "A/(N·m·s)",
-          "phase": "init",
-          "description": "$i18n:reference.catalog.motionLoops.0.fields.1.description",
-          "required": false,
-          "defaultValue": null,
-          "min": 0
-        },
-        {
-          "key": "torqueKd",
-          "label": "Kd",
-          "type": "number",
-          "unit": "A·s/(N·m)",
-          "phase": "init",
-          "description": "$i18n:reference.catalog.motionLoops.0.fields.2.description",
+          "description": "$i18n:reference.catalog.motionLoops.2.fields.0.description",
           "required": false,
           "defaultValue": null,
           "min": 0
         }
       ],
       "keys": [
-        "torqueKp",
-        "torqueKi",
-        "torqueKd"
+        "positionKp"
       ]
     },
     {
       "id": "speed",
       "mode": "speed",
       "title": "$i18n:reference.catalog.motionLoops.1.title",
-      "controller": "PID",
+      "controller": "PI",
       "fields": [
         {
           "key": "speedKp",
@@ -16028,69 +16361,11 @@
           "required": false,
           "defaultValue": null,
           "min": 0
-        },
-        {
-          "key": "speedKd",
-          "label": "Kd",
-          "type": "number",
-          "unit": "A/(rad/s²)",
-          "phase": "init",
-          "description": "$i18n:reference.catalog.motionLoops.1.fields.2.description",
-          "required": false,
-          "defaultValue": null,
-          "min": 0
         }
       ],
       "keys": [
         "speedKp",
-        "speedKi",
-        "speedKd"
-      ]
-    },
-    {
-      "id": "position",
-      "mode": "position",
-      "title": "$i18n:reference.catalog.motionLoops.2.title",
-      "controller": "PID",
-      "fields": [
-        {
-          "key": "positionKp",
-          "label": "Kp",
-          "type": "number",
-          "unit": "1/s",
-          "phase": "init",
-          "description": "$i18n:reference.catalog.motionLoops.2.fields.0.description",
-          "required": false,
-          "defaultValue": null,
-          "min": 0
-        },
-        {
-          "key": "positionKi",
-          "label": "Ki",
-          "type": "number",
-          "unit": "1/s²",
-          "phase": "init",
-          "description": "$i18n:reference.catalog.motionLoops.2.fields.1.description",
-          "required": false,
-          "defaultValue": null,
-          "min": 0
-        },
-        {
-          "key": "positionKd",
-          "label": "Kd",
-          "type": "number",
-          "unit": "",
-          "phase": "init",
-          "description": "$i18n:reference.catalog.motionLoops.2.fields.2.description",
-          "required": false,
-          "defaultValue": null,
-          "min": 0
-        }
-      ],
-      "keys": [
-        "positionKp",
-        "positionKi",
-        "positionKd"
+        "speedKi"
       ]
     },
     {
@@ -16126,6 +16401,63 @@
         "pdKp",
         "pdKd"
       ]
+    },
+    {
+      "id": "torque",
+      "mode": "torque_feedback",
+      "title": "力矩环",
+      "controller": "KtKsKv",
+      "fields": [
+        {
+          "key": "torqueKt",
+          "label": "Kt",
+          "unit": "",
+          "type": "number",
+          "defaultValue": 0.5,
+          "min": 0
+        },
+        {
+          "key": "torqueKs",
+          "label": "Ks",
+          "unit": "s",
+          "type": "number",
+          "defaultValue": 0.001,
+          "min": 0
+        },
+        {
+          "key": "torqueKv",
+          "label": "Kv",
+          "unit": "N·m/(rad/s)",
+          "type": "number",
+          "defaultValue": 0,
+          "min": 0
+        },
+        {
+          "key": "torqueLimitNm",
+          "label": "力矩上限",
+          "unit": "N·m",
+          "type": "number",
+          "defaultValue": 0,
+          "min": 0,
+          "max": 1000000.0
+        },
+        {
+          "key": "torqueSlewNmS",
+          "label": "指令变化率",
+          "unit": "N·m/s",
+          "type": "number",
+          "defaultValue": 0,
+          "min": 0,
+          "max": 1000000000.0
+        }
+      ],
+      "keys": [
+        "torqueKt",
+        "torqueKs",
+        "torqueKv",
+        "torqueLimitNm",
+        "torqueSlewNmS"
+      ]
     }
   ],
   "calibration": [
@@ -16148,11 +16480,19 @@
     },
     {
       "id": "friction",
-      "title": "$i18n:reference.catalog.calibration.2.title",
+      "title": "摩擦",
       "procedures": [
         "friction"
       ],
       "icon": "rotor"
+    },
+    {
+      "id": "torque_ripple",
+      "title": "负载力矩倍频",
+      "procedures": [
+        "torque_ripple"
+      ],
+      "icon": "wave"
     }
   ],
   "calibrationDrives": [
@@ -16192,23 +16532,66 @@
       }
     },
     {
-      "id": "bus_voltage",
-      "title": "$i18n:reference.catalog.faults.1.title",
+      "id": "bus_undervoltage",
+      "title": "母线欠压",
       "source": "bsp-drivers",
       "icon": "voltage",
-      "fields": [],
+      "fields": [
+        {
+          "key": "thresholdV",
+          "label": "欠压阈值",
+          "type": "number",
+          "unit": "V",
+          "defaultValue": null,
+          "min": 0,
+          "exclusiveMin": true
+        }
+      ],
       "template": {
-        "id": "fault-bus-voltage",
+        "id": "fault-bus-undervoltage",
         "code": 16385,
-        "name": "BUS_VOLTAGE",
+        "name": "母线欠压",
         "source": "bsp-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
-        "description": "$i18n:reference.catalog.faults.1.template.description",
+        "description": "",
         "detection": {
-          "kind": "bus_voltage"
+          "kind": "bus_undervoltage",
+          "thresholdV": null
+        }
+      }
+    },
+    {
+      "id": "bus_overvoltage",
+      "title": "母线过压",
+      "source": "bsp-drivers",
+      "icon": "voltage",
+      "fields": [
+        {
+          "key": "thresholdV",
+          "label": "过压阈值",
+          "type": "number",
+          "unit": "V",
+          "defaultValue": null,
+          "min": 0,
+          "exclusiveMin": true
+        }
+      ],
+      "template": {
+        "id": "fault-bus-overvoltage",
+        "code": 16385,
+        "name": "母线过压",
+        "source": "bsp-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "bus_overvoltage",
+          "thresholdV": null
         }
       }
     },
@@ -16287,7 +16670,7 @@
     {
       "id": "predriver",
       "title": "$i18n:reference.catalog.faults.5.title",
-      "source": "bsp-safety",
+      "source": "bsp-protection",
       "icon": "shield",
       "fields": [
         {
@@ -16325,7 +16708,28 @@
       "title": "编码器通信超时",
       "source": "bsp-drivers",
       "icon": "shield",
-      "fields": [],
+      "fields": [
+        {
+          "key": "motorTimeoutMs",
+          "label": "电机编码器超时",
+          "type": "number",
+          "unit": "ms",
+          "required": true,
+          "min": 0.001,
+          "max": 2147483.647,
+          "defaultValue": 1
+        },
+        {
+          "key": "outputTimeoutMs",
+          "label": "输出轴编码器超时",
+          "type": "number",
+          "unit": "ms",
+          "required": true,
+          "min": 0.001,
+          "max": 2147483.647,
+          "defaultValue": 1
+        }
+      ],
       "template": {
         "id": "fault-encoder_timeout",
         "code": 16385,
@@ -16337,7 +16741,9 @@
         "recovery": "command",
         "description": "",
         "detection": {
-          "kind": "encoder_timeout"
+          "kind": "encoder_timeout",
+          "motorTimeoutMs": 1,
+          "outputTimeoutMs": 1
         }
       }
     },
@@ -16346,7 +16752,18 @@
       "title": "编码器数据校验失败",
       "source": "bsp-drivers",
       "icon": "shield",
-      "fields": [],
+      "fields": [
+        {
+          "key": "failureDurationMs",
+          "label": "持续失败时间",
+          "type": "number",
+          "unit": "ms",
+          "required": true,
+          "min": 0,
+          "max": 2147483.647,
+          "defaultValue": 0
+        }
+      ],
       "template": {
         "id": "fault-encoder_checksum",
         "code": 16385,
@@ -16358,7 +16775,8 @@
         "recovery": "command",
         "description": "",
         "detection": {
-          "kind": "encoder_checksum"
+          "kind": "encoder_checksum",
+          "failureDurationMs": 0
         }
       }
     },
@@ -16374,8 +16792,8 @@
           "type": "number",
           "unit": "ms",
           "integer": true,
-          "min": 20,
-          "max": 1000,
+          "min": 0.001,
+          "max": 2147483.647,
           "defaultValue": 100
         }
       ],
@@ -16434,6 +16852,39 @@
         "description": "",
         "detection": {
           "kind": "timing"
+        }
+      }
+    },
+    {
+      "id": "foc_interrupt_timeout",
+      "title": "FOC 中断超时",
+      "source": "app-scheduler",
+      "icon": "shield",
+      "fields": [
+        {
+          "key": "marginPercent",
+          "label": "裕量",
+          "type": "number",
+          "unit": "%",
+          "required": true,
+          "defaultValue": 20,
+          "min": 0,
+          "max": 99.9
+        }
+      ],
+      "template": {
+        "id": "fault-foc-interrupt-timeout",
+        "code": 16385,
+        "name": "FOC_INTERRUPT_TIMEOUT",
+        "source": "app-scheduler",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "foc_interrupt_timeout",
+          "marginPercent": 20
         }
       }
     },
@@ -16545,7 +16996,7 @@
     {
       "id": "hardware",
       "title": "未接入的硬件保护（旧条目）",
-      "source": "bsp-safety",
+      "source": "bsp-protection",
       "icon": "shield",
       "fields": [],
       "template": null
@@ -16651,6 +17102,299 @@
           "warningC": null,
           "tripC": null,
           "recoveryC": null
+        }
+      }
+    },
+    {
+      "id": "gw_overspeed",
+      "title": "弓望：电机超速",
+      "source": "bsp-drivers",
+      "icon": "encoder",
+      "requiresDriver": {
+        "capability": "encoderCapability",
+        "modelKey": "motorEncoderModel",
+        "models": [
+          "MC_ENCODER_GW_OUTER",
+          "MC_ENCODER_GW_INNER",
+          "GW 外圈",
+          "GW 内圈",
+          "GW Outer",
+          "GW Inner",
+          "gongwang",
+          "弓望"
+        ],
+        "commandsKey": "motorEncoderCommands",
+        "protocol": {
+          "purpose": "data",
+          "mode": "request_response",
+          "requestHex": "3B",
+          "headerHex": "3B",
+          "frameBytes": 9,
+          "statusOffset": 7,
+          "checksum": "xor8",
+          "checksumStart": 0
+        },
+        "statusBits": 21,
+        "vendorKey": "motorEncoderVendor",
+        "vendor": "gongwang"
+      },
+      "fields": [],
+      "template": {
+        "id": "fault-gw_overspeed",
+        "code": 16385,
+        "name": "GW_OVERSPEED",
+        "source": "bsp-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "gw_overspeed"
+        }
+      }
+    },
+    {
+      "id": "gw_airgap",
+      "title": "弓望：电机端气隙异常",
+      "source": "bsp-drivers",
+      "icon": "encoder",
+      "requiresDriver": {
+        "capability": "encoderCapability",
+        "modelKey": "motorEncoderModel",
+        "models": [
+          "MC_ENCODER_GW_OUTER",
+          "MC_ENCODER_GW_INNER",
+          "GW 外圈",
+          "GW 内圈",
+          "GW Outer",
+          "GW Inner",
+          "gongwang",
+          "弓望"
+        ],
+        "commandsKey": "motorEncoderCommands",
+        "protocol": {
+          "purpose": "data",
+          "mode": "request_response",
+          "requestHex": "3B",
+          "headerHex": "3B",
+          "frameBytes": 9,
+          "statusOffset": 7,
+          "checksum": "xor8",
+          "checksumStart": 0
+        },
+        "statusBits": 21,
+        "vendorKey": "motorEncoderVendor",
+        "vendor": "gongwang"
+      },
+      "fields": [],
+      "template": {
+        "id": "fault-gw_airgap",
+        "code": 16385,
+        "name": "GW_AIRGAP",
+        "source": "bsp-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "gw_airgap"
+        }
+      }
+    },
+    {
+      "id": "gw_overtemperature",
+      "title": "弓望：编码器过温",
+      "source": "bsp-drivers",
+      "icon": "encoder",
+      "requiresDriver": {
+        "capability": "encoderCapability",
+        "modelKey": "motorEncoderModel",
+        "models": [
+          "MC_ENCODER_GW_OUTER",
+          "MC_ENCODER_GW_INNER",
+          "GW 外圈",
+          "GW 内圈",
+          "GW Outer",
+          "GW Inner",
+          "gongwang",
+          "弓望"
+        ],
+        "commandsKey": "motorEncoderCommands",
+        "protocol": {
+          "purpose": "data",
+          "mode": "request_response",
+          "requestHex": "3B",
+          "headerHex": "3B",
+          "frameBytes": 9,
+          "statusOffset": 7,
+          "checksum": "xor8",
+          "checksumStart": 0
+        },
+        "statusBits": 21,
+        "vendorKey": "motorEncoderVendor",
+        "vendor": "gongwang"
+      },
+      "fields": [],
+      "template": {
+        "id": "fault-gw_overtemperature",
+        "code": 16385,
+        "name": "GW_OVERTEMPERATURE",
+        "source": "bsp-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "gw_overtemperature"
+        }
+      }
+    },
+    {
+      "id": "torque_zero",
+      "title": "力矩标零失败",
+      "source": "bsp-drivers",
+      "icon": "torque",
+      "requiresDriver": {
+        "capability": "torqueCapability"
+      },
+      "fields": [],
+      "template": {
+        "id": "fault-torque_zero",
+        "code": 16385,
+        "name": "TORQUE_ZERO",
+        "source": "bsp-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "torque_zero"
+        }
+      }
+    },
+    {
+      "id": "torque_timeout",
+      "title": "力矩传感器通信超时",
+      "source": "bsp-drivers",
+      "icon": "torque",
+      "requiresDriver": {
+        "capability": "torqueCapability"
+      },
+      "fields": [
+        {
+          "key": "timeoutMs",
+          "label": "通信超时",
+          "type": "number",
+          "unit": "ms",
+          "required": true,
+          "min": 0.001,
+          "max": 2147483.647,
+          "defaultValue": 5
+        }
+      ],
+      "template": {
+        "id": "fault-torque_timeout",
+        "code": 16385,
+        "name": "TORQUE_TIMEOUT",
+        "source": "bsp-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "torque_timeout",
+          "timeoutMs": 5
+        }
+      }
+    },
+    {
+      "id": "torque_checksum",
+      "title": "力矩传感器数据校验失败",
+      "source": "bsp-drivers",
+      "icon": "torque",
+      "requiresDriver": {
+        "capability": "torqueCapability"
+      },
+      "fields": [
+        {
+          "key": "failureDurationMs",
+          "label": "持续失败时间",
+          "type": "number",
+          "unit": "ms",
+          "required": true,
+          "min": 0,
+          "max": 2147483.647,
+          "defaultValue": 0
+        }
+      ],
+      "template": {
+        "id": "fault-torque_checksum",
+        "code": 16385,
+        "name": "TORQUE_CHECKSUM",
+        "source": "bsp-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "torque_checksum",
+          "failureDurationMs": 0
+        }
+      }
+    },
+    {
+      "id": "sensorless",
+      "title": "无感启动 / 失锁",
+      "source": "alg-observer",
+      "icon": "shield",
+      "fields": [],
+      "template": {
+        "id": "fault-sensorless",
+        "code": 16385,
+        "name": "SENSORLESS",
+        "source": "alg-observer",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "sensorless"
+        }
+      }
+    },
+    {
+      "id": "gate_driver",
+      "title": "栅极驱动故障",
+      "source": "bsp-drivers",
+      "icon": "shield",
+      "fields": [],
+      "requiresDriver": {
+        "capability": "gateDriverCapability",
+        "modelKey": "gateDriverModel",
+        "models": [
+          "DRV8353",
+          "DRV8353S"
+        ]
+      },
+      "template": {
+        "id": "fault-gate-driver",
+        "code": 25006,
+        "name": "GATE_DRIVER",
+        "source": "bsp-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "gate_driver"
         }
       }
     }
@@ -16872,14 +17616,14 @@
       {
         "key": "ratedSpeedRpm",
         "label": "$i18n:reference.catalog.equipment.motor.9.label",
-        "unit": "RPM",
+        "unit": "rpm",
         "type": "number",
         "defaultValue": null
       },
       {
         "key": "maxSpeedRpm",
         "label": "$i18n:reference.catalog.equipment.motor.10.label",
-        "unit": "RPM",
+        "unit": "rpm",
         "type": "number",
         "defaultValue": null
       },
@@ -16907,6 +17651,41 @@
             "label": "CA-NTC24C018"
           }
         ]
+      },
+      {
+        "key": "inertiaKgM2",
+        "label": "转动惯量",
+        "unit": "kg·m²",
+        "type": "number",
+        "defaultValue": null
+      },
+      {
+        "key": "ratedTorqueNm",
+        "label": "额定力矩",
+        "unit": "N·m",
+        "type": "number",
+        "defaultValue": null
+      },
+      {
+        "key": "maxTorqueNm",
+        "label": "峰值力矩",
+        "unit": "N·m",
+        "type": "number",
+        "defaultValue": null
+      },
+      {
+        "key": "warningTemperatureC",
+        "label": "警告温度",
+        "unit": "°C",
+        "type": "number",
+        "defaultValue": null
+      },
+      {
+        "key": "maxTemperatureC",
+        "label": "最高温度",
+        "unit": "°C",
+        "type": "number",
+        "defaultValue": null
       }
     ],
     "reducer": [
@@ -16947,6 +17726,13 @@
         "key": "maxOutputTorqueNm",
         "label": "$i18n:reference.catalog.equipment.reducer.4.label",
         "unit": "N·m",
+        "type": "number",
+        "defaultValue": null
+      },
+      {
+        "key": "peakTorqueMargin",
+        "label": "峰值力矩裕量",
+        "unit": "",
         "type": "number",
         "defaultValue": null
       }
@@ -17018,7 +17804,7 @@
         "ratedCurrentA": null,
         "maxCurrentA": null,
         "ratedSpeedRpm": null,
-        "maxSpeedRpm": null
+        "maxSpeedRpm": 10000
       },
       "reducer": {
         "ratio": null,
@@ -17026,7 +17812,9 @@
         "backlashArcmin": null,
         "ratedOutputTorqueNm": null,
         "maxOutputTorqueNm": null
-      }
+      },
+      "torqueCalibration": [],
+      "torqueCalibrationEnabled": false
     },
     "driverTemplate": {
       "id": "driver",
@@ -17125,8 +17913,6 @@
           "torqueSensorScale": null,
           "torqueSensorDirection": "calibration",
           "torqueSensorTiming": "unselected",
-          "torqueSensorRateHz": null,
-          "torqueSensorTimeoutUs": null,
           "torqueSensorBitrate": null,
           "gateDriverCapability": "absent",
           "gateDriverModel": "",
@@ -17144,7 +17930,7 @@
           "hallCapability": "unconfirmed",
           "customDrivers": []
         },
-        "bsp-safety": {
+        "bsp-protection": {
           "cm7FaultAction": "halt",
           "cm7FaultSnapshot": true,
           "cm4FaultAction": "halt",
@@ -17211,5 +17997,53 @@
         "label": "DRV8353"
       }
     ]
-  }
+  },
+  "speedFeedbackFields": [
+    {
+      "key": "method",
+      "label": "速度计算方式",
+      "type": "select",
+      "defaultValue": "unselected",
+      "options": [
+        {
+          "value": "unselected",
+          "label": "请选择"
+        },
+        {
+          "value": "pll",
+          "label": "锁相环"
+        },
+        {
+          "value": "difference",
+          "label": "角度差分＋滤波"
+        }
+      ]
+    },
+    {
+      "key": "bandwidthHz",
+      "label": "锁相环带宽",
+      "type": "number",
+      "unit": "Hz",
+      "min": 0,
+      "exclusiveMin": true,
+      "defaultValue": null,
+      "when": [
+        "method",
+        "pll"
+      ]
+    },
+    {
+      "key": "filterHz",
+      "label": "滤波截止频率",
+      "type": "number",
+      "unit": "Hz",
+      "min": 0,
+      "exclusiveMin": true,
+      "defaultValue": null,
+      "when": [
+        "method",
+        "difference"
+      ]
+    }
+  ]
 }

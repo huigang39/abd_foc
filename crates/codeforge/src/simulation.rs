@@ -1,4 +1,4 @@
-//! Build the generated firmware control chain for the host, replacing only its board boundary.
+use crate::compiler::text as command_path;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
@@ -35,8 +35,17 @@ pub fn prepare(project: &rtcore::Project) -> Result<Value, String> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|f| matches!(f["feature"].as_str().unwrap_or(""), "" | "speed"))
-        .filter_map(|f| f["path"].as_str())
+        .filter(|f| {
+            matches!(f["feature"].as_str().unwrap_or(""), "" | "speed" | "sound")
+                || matches!(
+                    f["path"].as_str().unwrap_or("").strip_prefix("firmware/").unwrap_or(""),
+                    "hardware/board/platform/core_exchange.c"
+                        | "hardware/board/peripherals/current_client.c"
+                        | "algorithms/current_loop/current_service.c"
+                        | "application/scheduler/control_exchange.c"
+                )
+        })
+        .filter_map(|f| f["path"].as_str()?.strip_prefix("firmware/"))
         .collect();
     let mut sources = Vec::new();
     let mut includes = BTreeSet::new();
@@ -57,7 +66,12 @@ pub fn prepare(project: &rtcore::Project) -> Result<Value, String> {
             .map(|p| p.to_string_lossy().replace('\\', "/"));
         if file["kind"] == "c"
             && relative.as_deref().is_some_and(|p| {
-                selected.contains(p) || p == "application/runtime/project_config.c"
+                selected.contains(p)
+                    || matches!(
+                        p,
+                        "application/scheduler/project_config.c"
+                            | "algorithms/current_loop/project_current_config.c"
+                    )
             })
         {
             sources.push(path);
@@ -74,38 +88,43 @@ pub fn prepare(project: &rtcore::Project) -> Result<Value, String> {
         "controller.so"
     });
     let compiler = host_compiler()?;
-    let msvc = compiler
-        .file_stem()
-        .is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case("cl"));
-    let mut command = Command::new(&compiler);
+    let msvc = uses_msvc_arguments(&compiler);
+    let link_math = !msvc && !targets_msvc(&compiler)?;
+    let mut command = host_command(&compiler);
     command.current_dir(&root);
     if msvc {
         command.args(["/nologo", "/LD", "/std:c11", "/O2"]);
         for dir in &includes {
-            command.arg(format!("/I{}", dir.display()));
+            command.arg(format!("/I{}", command_path(dir)));
         }
         command
-            .args(&sources)
+            .args(sources.iter().map(|path| command_path(path)))
             .arg("/link")
-            .arg(format!("/OUT:{}", output.display()));
+            .arg(format!("/OUT:{}", command_path(&output)));
     } else {
-        command.args(["-std=c11", "-O2", "-fPIC", "-fvisibility=hidden"]);
+        command.args(["-std=c11", "-O2"]);
+        if !cfg!(target_os = "windows") {
+            command.args(["-fPIC", "-fvisibility=hidden"]);
+        }
         command.arg(if cfg!(target_os = "macos") {
             "-dynamiclib"
         } else {
             "-shared"
         });
         for dir in &includes {
-            // Do not shadow glibc's <features.h> with the generated quoted header.
             command
-                .arg(if dir == &root.join("firmware/include") {
+                .arg(if dir == &root.join("firmware/hardware/board/config") {
                     "-iquote"
                 } else {
                     "-I"
                 })
-                .arg(dir);
+                .arg(command_path(dir));
         }
-        command.args(&sources).arg("-lm").arg("-o").arg(&output);
+        command.args(sources.iter().map(|path| command_path(path)));
+        if link_math {
+            command.arg("-lm");
+        }
+        command.arg("-o").arg(command_path(&output));
     }
     let result = command
         .output()
@@ -113,8 +132,8 @@ pub fn prepare(project: &rtcore::Project) -> Result<Value, String> {
     if !result.status.success() {
         return Err(format!(
             "仿真固件主机构建失败：\n{}\n{}",
-            String::from_utf8_lossy(&result.stderr),
-            String::from_utf8_lossy(&result.stdout)
+            crate::process::decode_output(&result.stderr),
+            crate::process::decode_output(&result.stdout)
         ));
     }
     let digest = crate::compiler::sha256(&std::fs::read(&output).map_err(|e| e.to_string())?);
@@ -127,13 +146,55 @@ pub fn prepare(project: &rtcore::Project) -> Result<Value, String> {
     .map_err(|e| e.to_string())?;
     Ok(binding)
 }
+
+fn uses_msvc_arguments(compiler: &Path) -> bool {
+    compiler.file_stem().is_some_and(|name| {
+        let name = name.to_string_lossy().to_ascii_lowercase();
+        name == "cl" || name == "clang-cl" || name.starts_with("clang-cl-")
+    })
+}
+
+fn host_command(compiler: &Path) -> Command {
+    let mut command = Command::new(compiler);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    command.stdin(std::process::Stdio::null());
+    command
+}
+
+fn targets_msvc(compiler: &Path) -> Result<bool, String> {
+    let result = host_command(compiler)
+        .arg("-dumpmachine")
+        .output()
+        .map_err(|e| format!("无法查询本机 C 编译器的目标平台：{e}"))?;
+    let target = crate::process::decode_output(&result.stdout);
+    if !result.status.success() || target.trim().is_empty() {
+        return Err(format!(
+            "无法识别本机 C 编译器 {} 的目标平台：\n{}\n{}",
+            compiler.display(),
+            target,
+            crate::process::decode_output(&result.stderr)
+        ));
+    }
+
+    Ok(target.trim().to_ascii_lowercase().contains("-msvc"))
+}
+
 fn host_compiler() -> Result<PathBuf, String> {
     if let Some(cc) = std::env::var_os("CC").filter(|v| !v.is_empty()) {
         return Ok(PathBuf::from(cc));
     }
-    for name in ["cc", "clang", "gcc", "cl"] {
-        if Command::new(name)
-            .arg(if name == "cl" { "/?" } else { "--version" })
+    for name in ["cc", "clang", "gcc", "cl", "clang-cl"] {
+        let compiler = Path::new(name);
+        if host_command(compiler)
+            .arg(if uses_msvc_arguments(compiler) {
+                "/?"
+            } else {
+                "--version"
+            })
             .output()
             .is_ok_and(|o| o.status.success())
         {

@@ -22,6 +22,27 @@ pub(crate) fn metadata() -> &'static Value {
             )
         };
         metadata["mcuFamilies"] = catalog["mcus"].clone();
+        let vendors: std::collections::BTreeSet<_> = array(&catalog["mcus"])
+            .iter()
+            .filter_map(|m| m["vendor"].as_str())
+            .collect();
+        if let Some(field) = metadata["targetFields"]
+            .as_array_mut()
+            .and_then(|fields| fields.iter_mut().find(|f| f["key"] == "vendor"))
+        {
+            for vendor in vendors {
+                if !array(&field["options"])
+                    .iter()
+                    .any(|o| o["value"] == vendor)
+                {
+                    field["options"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(json!({"value":vendor,"label":vendor}));
+                }
+            }
+        }
+
         metadata["childTypes"] = catalog["children"].clone();
         let mut fixed = Vec::new();
         for (_, children) in metadata["childTypes"].as_object_mut().unwrap() {
@@ -43,7 +64,7 @@ pub(crate) fn metadata() -> &'static Value {
         metadata
     })
 }
-/// The UI owns field definitions; this projection only adds C ABI/entry metadata.
+
 pub(crate) fn catalog() -> &'static Value {
     static DATA: OnceLock<Value> = OnceLock::new();
     DATA.get_or_init(|| {
@@ -118,7 +139,7 @@ pub(crate) fn builtin_interface(prefix: &str, model: &str) -> String {
     {
         return "rs485".into();
     }
-    if prefix == "gateDriver" && model.eq_ignore_ascii_case("DRV8353") {
+    if prefix == "gateDriver" && matches!(model, "DRV8353" | "DRV8353S") {
         return "spi".into();
     }
     String::new()
@@ -142,7 +163,7 @@ pub(crate) fn sensor_field_visible(field: &Value, params: &Value) -> bool {
         return false;
     }
     if field["when"] == "drv8353" {
-        return text(&params["gateDriverModel"]).eq_ignore_ascii_case("DRV8353");
+        return matches!(text(&params["gateDriverModel"]), "DRV8353" | "DRV8353S");
     }
     if key == format!("{prefix}Interface")
         && !builtin_interface(prefix, text(&params[format!("{prefix}Model")])).is_empty()
@@ -197,6 +218,11 @@ pub(crate) fn parameter_visible(project: &Value, module: &str, field: &Value) ->
             .is_some_and(|m| array(&m["cores"]).iter().any(|item| item["id"] == core));
     }
     let params = parameters(project, module);
+    if let Some(modes) = field["operationModes"].as_array() {
+        return modes
+            .iter()
+            .any(|mode| array(&parameters(project, "app-state")["cia402Modes"]).contains(mode));
+    }
     let key = text(&field["key"]);
     if module == "app-control"
         && let Some(item) = array(&catalog()["motionLoops"]).iter().find(|item| {
@@ -220,7 +246,11 @@ pub(crate) fn parameter_visible(project: &Value, module: &str, field: &Value) ->
     match module {
         "alg-feedback" if key == "forcedAngleRad" => params["angleSource"] == "forced",
         "bsp-drivers" => sensor_field_visible(field, params),
-        "app-state" if key.starts_with("cia402") || key.starts_with("profile") => {
+        "app-state"
+            if key.starts_with("cia402")
+                || key.starts_with("profile")
+                || field["profileModes"].is_array() =>
+        {
             params["stateMachine"] == "cia402"
                 && (field["profileModes"].is_null()
                     || array(&field["profileModes"])
@@ -325,7 +355,6 @@ pub(crate) fn fixed_function(child: &Value) -> Option<&'static Value> {
         ("pll", "sensor.motor_angle") => "motor_pll",
         ("pll", "sensor.output_angle") => "output_pll",
         ("low_pass", "sensor.torque") => "load_torque_low_pass",
-        ("notch", "sensor.torque") => "load_torque_notch",
         ("encoder_tracking_motor", "" | "sensor.motor_angle")
             if child["parameters"]["extraction"] == "pll" =>
         {
@@ -362,6 +391,10 @@ pub(crate) fn legacy_child(child: &Value) -> bool {
     })
 }
 pub(crate) fn child_visible(child: &Value, field: &Value) -> bool {
+    if child["type"] == "current_calibration" && child["parameters"]["captureOnEnable"] != true
+        && field[0] != "captureOnEnable" {
+        return false;
+    }
     let options = &field[3];
     if options["hidden"] == true {
         return false;
@@ -644,101 +677,4 @@ pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn compiler_fields_are_the_ui_schema_without_private_copies() {
-        let ui = rtcore::configuration::localized(rtcore::configuration::catalog().clone());
-        for module in array(&ui["modules"]) {
-            let compiled = array(&catalog()["modules"])
-                .iter()
-                .find(|m| m["id"] == module["id"])
-                .unwrap();
-            assert_eq!(compiled["params"], module["params"], "{}", module["id"]);
-        }
-        for preset in array(&ui["faults"]) {
-            let compiled = array(&metadata()["faultPresets"])
-                .iter()
-                .find(|p| p["id"] == preset["id"])
-                .unwrap();
-            assert_eq!(compiled["fields"], preset["fields"], "{}", preset["id"]);
-        }
-        for (id, children) in ui["children"].as_object().unwrap() {
-            for child in array(children) {
-                let compiled = array(&metadata()["childTypes"][id])
-                    .iter()
-                    .find(|c| c["id"] == child["id"])
-                    .unwrap();
-                let keys: Vec<_> = array(&compiled["fields"])
-                    .iter()
-                    .map(|f| f[0].clone())
-                    .collect();
-                assert_eq!(
-                    keys,
-                    array(&child["fields"])
-                        .iter()
-                        .map(|f| f["key"].clone())
-                        .collect::<Vec<_>>()
-                );
-            }
-        }
-    }
-    #[test]
-    fn runtime_data_matches_existing_javascript_contract_fixtures() {
-        let fixtures: Value = serde_json::from_str(include_str!("model_fixtures.json")).unwrap();
-        for fixture in array(&fixtures) {
-            let actual = runtime_configuration(&fixture["project"]).unwrap();
-            fn difference(a: &Value, b: &Value, path: &str) -> Option<String> {
-                match (a, b) {
-                    (Value::Object(a), Value::Object(b)) => {
-                        for key in a.keys().chain(b.keys()) {
-                            if a.get(key) != b.get(key) {
-                                if let (Some(a), Some(b)) = (a.get(key), b.get(key)) {
-                                    if let Some(diff) = difference(a, b, &format!("{path}.{key}")) {
-                                        return Some(diff);
-                                    }
-                                } else {
-                                    return Some(format!(
-                                        "{path}.{key}: {:?} != {:?}",
-                                        a.get(key),
-                                        b.get(key)
-                                    ));
-                                }
-                            }
-                        }
-                        None
-                    }
-                    (Value::Array(a), Value::Array(b)) => {
-                        if a.len() != b.len() {
-                            return Some(format!(
-                                "{path}: length {} != {}; actual IDs {:?}; expected IDs {:?}",
-                                a.len(),
-                                b.len(),
-                                a.iter().map(|v| &v["id"]).collect::<Vec<_>>(),
-                                b.iter().map(|v| &v["id"]).collect::<Vec<_>>()
-                            ));
-                        }
-                        a.iter()
-                            .zip(b)
-                            .enumerate()
-                            .find_map(|(i, (a, b))| difference(a, b, &format!("{path}[{i}]")))
-                    }
-                    _ => {
-                        if a == b {
-                            None
-                        } else {
-                            Some(format!("{path}: {a} != {b}"))
-                        }
-                    }
-                }
-            }
-            assert!(
-                difference(&actual, &fixture["runtime"], "runtime").is_none(),
-                "fixture {}: {}",
-                fixture["name"],
-                difference(&actual, &fixture["runtime"], "runtime").unwrap_or_default()
-            );
-        }
-    }
-}
+

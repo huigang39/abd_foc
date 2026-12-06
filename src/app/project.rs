@@ -1,37 +1,103 @@
 use super::{Workbench, jobs::Outcome};
+use crate::gui;
 use crate::navigation::ConfigPage;
-use eframe::egui;
 use rtcore::*;
 use std::path::PathBuf;
+use std::sync::Arc;
+
+
+
+pub(crate) struct ProjectSession {
+    pub project: Project,
+    pub issues: Vec<Issue>,
+    pub path: Option<PathBuf>,
+    pub dirty: bool,
+    saved_digest: String,
+    pub saved_values: Arc<serde_json::Value>,
+}
+
+impl ProjectSession {
+    pub(super) fn new(mut project: Project, path: Option<PathBuf>, dirty: bool) -> Self {
+        project.ensure_configuration();
+        let saved_digest = if dirty {
+            String::new()
+        } else {
+            project.digest()
+        };
+        Self {
+            saved_values: Arc::new(serde_json::to_value(&project).unwrap()),
+            dirty: project.digest() != saved_digest,
+            issues: validate(&project),
+            project,
+            path,
+            saved_digest,
+        }
+    }
+
+    fn replace(&mut self, project: Project, path: Option<PathBuf>, dirty: bool) {
+        *self = Self::new(project, path, dirty);
+    }
+
+    pub(super) fn saved(&mut self, path: PathBuf, project: Project) {
+        self.path = Some(path);
+        self.saved_digest = project.digest();
+        self.saved_values = Arc::new(serde_json::to_value(project).unwrap());
+
+        self.refresh_dirty();
+    }
+
+    pub(super) fn refresh_dirty(&mut self) {
+        self.dirty = self.project.digest() != self.saved_digest;
+    }
+
+    fn changed(&mut self, before: &Project) {
+        if self.project.control.mode != before.control.mode
+            && let Some(config) = self.project.configuration.as_mut()
+        {
+            config.0["operation"]["mode"] = serde_json::json!(self.project.control.mode.key());
+            config.set_parameter(
+                "app-control",
+                "activeMode",
+                serde_json::json!(self.project.control.mode.design_mode()),
+            );
+        }
+        self.project.sync_configuration();
+        self.project.revision += 1;
+        self.issues = validate(&self.project);
+        self.dirty = self.project.digest() != self.saved_digest;
+    }
+}
 
 #[derive(Clone, Copy)]
 pub enum Action {
     New,
     Open,
     Quit,
+    InstallUpdate,
 }
 
 impl Workbench {
-    pub fn request_action(&mut self, action: Action, ctx: &egui::Context) {
+    pub fn request_action(&mut self, action: Action, ctx: &gui::Context) {
         if self.busy() {
             return;
         }
-        if self.dirty {
+        if self.configuration.dirty {
             self.pending = Some(action);
         } else {
             self.perform(action, ctx);
         }
     }
 
-    pub fn perform(&mut self, action: Action, ctx: &egui::Context) {
+    pub fn perform(&mut self, action: Action, ctx: &gui::Context) {
         match action {
+            Action::InstallUpdate => self.install_app_update(ctx),
             Action::New => {
                 self.replace_project(Project::reference_new(), None, true);
                 self.message(rtcore::tr!("workbench.project_created"), false);
             }
             Action::Quit => {
                 self.close_confirmed = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                ctx.quit();
             }
             Action::Open => self.jobs.spawn(
                 crate::navigation::Mode::Configure,
@@ -56,32 +122,24 @@ impl Workbench {
         }
     }
 
-    pub fn replace_project(&mut self, mut project: Project, path: Option<PathBuf>, dirty: bool) {
-        project.ensure_configuration();
-        self.saved_digest = if dirty {
-            String::new()
-        } else {
-            project.digest()
-        };
-        self.project = project;
-        self.dirty = self.project.digest() != self.saved_digest;
-        self.path = path;
+    pub fn replace_project(&mut self, project: Project, path: Option<PathBuf>, dirty: bool) {
+        self.configuration.replace(project, path, dirty);
         self.remember_project_on_exit = true;
-        self.issues = validate(&self.project);
         self.goto_page(ConfigPage::Overview);
-        self.firmware_hex = None;
-        self.firmware_digest = None;
-        self.firmware_usage = None;
+        self.build.firmware_hex = None;
+        self.build.symbols.clear();
+        self.build.firmware_digest = None;
+        self.build.firmware_usage = None;
         self.refresh_firmware_history();
         self.restore_matching_firmware();
     }
 
-    pub fn save(&mut self, ctx: &egui::Context) {
+    pub fn save(&mut self, ctx: &gui::Context) {
         if self.busy() {
             return;
         }
-        let project = self.project.clone();
-        let path = self.path.clone();
+        let project = self.configuration.project.clone();
+        let path = self.configuration.path.clone();
         self.jobs.spawn(
             crate::navigation::Mode::Configure,
             ctx,
@@ -100,25 +158,25 @@ impl Workbench {
                     return Outcome::Cancelled;
                 };
                 match rtstore::save_project(&path, &project) {
-                    Ok(()) => Outcome::Saved(path, project.digest()),
+                    Ok(()) => Outcome::Saved(path, Box::new(project)),
                     Err(e) => Outcome::Failed(e),
                 }
             },
         );
     }
 
-    pub fn export_bundle(&mut self, ctx: &egui::Context) {
+    pub fn export_bundle(&mut self, ctx: &gui::Context) {
         if self.busy() {
             return;
         }
-        let files = match codeforge::configuration_bundle(&self.project) {
+        let files = match codeforge::configuration_bundle(&self.configuration.project) {
             Ok(files) => files,
             Err(e) => {
                 self.message(e, true);
                 return;
             }
         };
-        let revision = self.project.revision;
+        let revision = self.configuration.project.revision;
         self.jobs.spawn(
             crate::navigation::Mode::Configure,
             ctx,
@@ -155,58 +213,28 @@ impl Workbench {
             },
         );
     }
+}
 
-    pub fn export_csv(&mut self, ctx: &egui::Context) {
-        if self.busy() {
-            return;
+impl Workbench {
+    pub fn error_count(&self) -> usize {
+        self.configuration
+            .issues
+            .iter()
+            .filter(|issue| issue.severity == Severity::Error)
+            .count()
+    }
+
+    pub(super) fn project_changed(&mut self, before: &Project) {
+        self.configuration.changed(before);
+        if self.build.firmware_digest.as_deref()
+            != Some(rtstore::firmware::fingerprint(&self.configuration.project).as_str())
+        {
+            self.build.firmware_hex = None;
+            self.build.firmware_digest = None;
+            self.build.firmware_usage = None;
+            self.build.symbols.clear();
+            self.restore_matching_firmware();
         }
-        let archive = self.history.meta();
-        let range = self.scope_view.range;
-        let buffer = self.visible_samples();
-        let window = self
-            .scope_view
-            .range
-            .map(|range| rtscope::window_indices(buffer, range))
-            .unwrap_or(0..buffer.len());
-        let samples: Vec<Sample> = buffer.range(window).cloned().collect();
-        let signals = self.scope_signals.items().to_vec();
-        if samples.is_empty() || signals.is_empty() {
-            self.runtime_message(rtcore::tr!("workbench.no_window_samples"), true);
-            return;
-        }
-        self.jobs.spawn(
-            crate::navigation::Mode::Operate,
-            ctx,
-            rtcore::tr!("operation.export_csv"),
-            None,
-            None,
-            move || {
-                let Some(path) = rfd::FileDialog::new()
-                    .set_title(rtcore::tr!("workbench.export_waveform_title"))
-                    .set_file_name("scope-window.csv")
-                    .add_filter("CSV", &["csv"])
-                    .save_file()
-                else {
-                    return Outcome::Cancelled;
-                };
-                let result = if let Some(meta) = archive {
-                    rtstore::scope_history::export_csv(
-                        &meta.path,
-                        &path,
-                        range.unwrap_or((meta.start, meta.end)),
-                        &signals,
-                    )
-                } else {
-                    rtstore::write_atomic(
-                        &path,
-                        rtscope::csv_selected(&samples, &signals).as_bytes(),
-                    )
-                };
-                match result {
-                    Ok(()) => Outcome::Exported(path),
-                    Err(e) => Outcome::Failed(e),
-                }
-            },
-        );
+        self.record_context("project_changed");
     }
 }

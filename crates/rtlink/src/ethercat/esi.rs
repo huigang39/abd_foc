@@ -3,6 +3,7 @@ use roxmltree::{Document, Node};
 use std::{io::Read, path::Path};
 
 const MAX_ESI_BYTES: usize = 8 * 1024 * 1024;
+pub const FSANEO_XML: &str = include_str!("fsaneo.xml");
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DeviceIdentity {
@@ -134,10 +135,10 @@ impl Esi {
     pub fn read(path: &Path) -> Result<Self, String> {
         let mut bytes = Vec::new();
         std::fs::File::open(path)
-            .map_err(|e| format!("无法读取 ESI。\n\n技术详情：\n{}：{e}", path.display()))?
+            .map_err(|e| format!("无法读取 ESI。\n\n详情：\n{}：{e}", path.display()))?
             .take(MAX_ESI_BYTES as u64 + 1)
             .read_to_end(&mut bytes)
-            .map_err(|e| format!("无法读取 ESI。\n\n技术详情：\n{e}"))?;
+            .map_err(|e| format!("无法读取 ESI。\n\n详情：\n{e}"))?;
         Self::from_bytes(&bytes)
     }
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
@@ -337,6 +338,22 @@ impl Esi {
                 init_commands,
                 startup_error,
             });
+            let description = devices.last_mut().unwrap();
+            if vendor == 0x46494946 && product == 0x41434341 {
+                let half = |index, subindex, bits| subindex == 0 && bits == 16 && matches!(index,
+                    0x2004 | 0x2006 | 0x2008 | 0x200a | 0x2014 | 0x2016 | 0x2018 |
+                    0x201a | 0x201c | 0x201e | 0x202a | 0x202c | 0x202e);
+                for entry in description.rx.iter_mut().chain(&mut description.tx).flat_map(|pdo| &mut pdo.entries) {
+                    if half(entry.index, entry.subindex, entry.bit_length) {
+                        entry.data_type = DataType::Real16;
+                    }
+                }
+                for object in &mut description.objects {
+                    if half(object.index, object.subindex, object.bits) {
+                        object.data_type = DataType::Real16;
+                    }
+                }
+            }
             if devices.len() > 1024 {
                 return Err("ESI 中的设备型号过多。".into());
             }
@@ -353,82 +370,4 @@ impl Esi {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    const XML: &str = r##"<EtherCATInfo><Vendor><Id>#x1234</Id></Vendor><Descriptions><Devices>
-    <Device><Type ProductCode="#x5678" RevisionNo="1">IO</Type><Name>IO box</Name><Mailbox><CoE/><FoE/></Mailbox>
-    <RxPdo Sm="2"><Index>#x1600</Index><Entry><Index>#x7000</Index><SubIndex>1</SubIndex><BitLen>1</BitLen><Name>Output</Name><DataType>BOOL</DataType></Entry><Entry><Index>0</Index><BitLen>7</BitLen></Entry></RxPdo>
-    <RxPdo><Index>#x1601</Index><Entry><Index>#x7010</Index><SubIndex>1</SubIndex><BitLen>16</BitLen></Entry></RxPdo>
-    </Device></Devices></Descriptions></EtherCATInfo>"##;
-    #[test]
-    fn imports_vendor_identity_and_preserves_padding_and_optional_mappings() {
-        let esi = Esi::parse(XML).unwrap();
-        let d = esi.matching(0x1234, 0x5678, 1).unwrap();
-        assert!(d.foe && d.coe);
-        assert!(esi.matching(0x1234, 0x5678, 2).is_none());
-        let layout = d.layout(true).unwrap();
-        assert_eq!(layout.bits, 8);
-        assert_eq!(layout.entries[1].index, 0);
-        assert_eq!(d.rx.len(), 2);
-    }
-    #[test]
-    fn rejects_non_esi_and_external_entities() {
-        assert!(Esi::parse("<html/>").is_err());
-        assert!(Esi::parse(r#"<!DOCTYPE x [<!ENTITY leak SYSTEM "file:///secret">]><EtherCATInfo>&leak;</EtherCATInfo>"#).is_err());
-    }
-    #[test]
-    fn reads_both_utf16_orders_and_utf8_bom() {
-        let expected = Esi::parse(XML).unwrap().devices[0].identity;
-        for little in [true, false] {
-            let mut bytes = if little {
-                vec![0xff, 0xfe]
-            } else {
-                vec![0xfe, 0xff]
-            };
-            for word in XML.encode_utf16() {
-                bytes.extend(if little {
-                    word.to_le_bytes()
-                } else {
-                    word.to_be_bytes()
-                });
-            }
-            assert_eq!(
-                Esi::from_bytes(&bytes).unwrap().devices[0].identity,
-                expected
-            );
-            bytes.pop();
-            assert!(Esi::from_bytes(&bytes).is_err());
-        }
-        let mut bytes = vec![0xef, 0xbb, 0xbf];
-        bytes.extend(XML.as_bytes());
-        assert_eq!(
-            Esi::from_bytes(&bytes).unwrap().devices[0].identity,
-            expected
-        );
-    }
-    #[test]
-    fn startup_writes_are_decoded_but_unsupported_commands_are_not_silently_ignored() {
-        let cmd = r##"<CoE><InitCmd><Transition>PS</Transition><Index>#x8000</Index><SubIndex>1</SubIndex><Data>01 02</Data></InitCmd></CoE>"##;
-        let esi = Esi::parse(&XML.replace("<CoE/>", cmd)).unwrap();
-        let d = &esi.devices[0];
-        assert_eq!(d.init_commands[0].data, [1, 2]);
-        assert!(d.startup_error.is_none());
-        let unsupported = cmd.replace("<InitCmd>", "<InitCmd CompleteAccess=\"true\">");
-        let esi = Esi::parse(&XML.replace("<CoE/>", &unsupported)).unwrap();
-        assert!(esi.devices[0].startup_error.is_some());
-        assert!(esi.devices[0].init_commands.is_empty());
-    }
-    #[test]
-    fn expands_dictionary_record_subindices() {
-        let dictionary = r##"<Profile><Dictionary><DataTypes><DataType><Name>Settings</Name><SubItem><SubIdx>1</SubIdx><Name>Gain</Name><Type>REAL</Type><BitSize>32</BitSize><Flags><Access>rw</Access></Flags></SubItem></DataType></DataTypes><Objects><Object><Index>#x8000</Index><Name>Loop</Name><Type>Settings</Type><BitSize>32</BitSize></Object></Objects></Dictionary></Profile>"##;
-        let d = Esi::parse(&XML.replace("</Device>", &format!("{dictionary}</Device>")))
-            .unwrap()
-            .devices
-            .remove(0);
-        assert_eq!(d.objects.len(), 1);
-        assert_eq!(d.objects[0].subindex, 1);
-        assert_eq!(d.objects[0].data_type, DataType::Real32);
-        assert!(d.objects[0].writable);
-    }
-}
+

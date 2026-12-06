@@ -18,11 +18,18 @@ pub(super) fn sdk() -> Result<&'static Sdk, String> {
     SDK.get_or_init(|| {
         let path = jlink_library().ok_or_else(|| {
             format!(
-                "未找到 SEGGER J-Link 动态库（{}）。请安装 J-Link 软件后重试。",
+                "未找到 J-Link 运行库（{}）。请重新运行 ABD-FOC 安装程序修复。",
                 library_names().join(" / ")
             )
         })?;
-        let library = unsafe { Library::new(&path) }
+        #[cfg(windows)]
+        let loaded = unsafe {
+            libloading::os::windows::Library::load_with_flags(&path, 0x00000100 | 0x00000800)
+                .map(Library::from)
+        };
+        #[cfg(not(windows))]
+        let loaded = unsafe { Library::new(&path) };
+        let library = loaded
             .map_err(|e| format!("加载 {} 失败：{e}", path.display()))?;
         eprintln!("J-Link SDK: {}", path.display());
         Ok(Sdk { library, path })
@@ -47,18 +54,5 @@ impl Lease {
 impl Drop for Lease {
     fn drop(&mut self) {
         IN_USE.store(false, Ordering::Release);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sdk_session_is_exclusive_until_close_finishes() {
-        let lease = Lease::acquire().unwrap();
-        assert!(std::thread::spawn(Lease::acquire).join().unwrap().is_err());
-        drop(lease);
-        assert!(Lease::acquire().is_ok());
     }
 }

@@ -1,20 +1,35 @@
 use serde::{Deserialize, Serialize};
 
+pub fn display_label(unit: &str) -> &str {
+    match unit {
+        "cycle" | "cycles" => "周期",
+        "N·m/A" | "N.m/A" => "Nm/A",
+        _ => unit,
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpeedUnit {
     #[default]
     Rpm,
     RadiansPerSecond,
     DegreesPerSecond,
+    Hertz,
 }
 
 impl SpeedUnit {
-    pub const ALL: [Self; 3] = [Self::Rpm, Self::RadiansPerSecond, Self::DegreesPerSecond];
+    pub const ALL: [Self; 4] = [
+        Self::Rpm,
+        Self::RadiansPerSecond,
+        Self::Hertz,
+        Self::DegreesPerSecond,
+    ];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Rpm => "RPM",
+            Self::Rpm => "rpm",
             Self::RadiansPerSecond => "rad/s",
             Self::DegreesPerSecond => "deg/s",
+            Self::Hertz => "Hz",
         }
     }
     pub fn scale(self) -> f64 {
@@ -22,6 +37,7 @@ impl SpeedUnit {
             Self::Rpm => 1.0,
             Self::RadiansPerSecond => std::f64::consts::TAU / 60.0,
             Self::DegreesPerSecond => 6.0,
+            Self::Hertz => 1.0 / 60.0,
         }
     }
     pub fn from_rpm(self, value: f64) -> f64 {
@@ -56,6 +72,18 @@ impl PositionUnit {
             Self::Turns => 1.0 / std::f64::consts::TAU,
         }
     }
+    pub fn from_radians(self, value: f64) -> f64 {
+        value * self.scale()
+    }
+    pub fn to_radians(self, value: f64) -> f64 {
+        value / self.scale()
+    }
+}
+
+pub fn flux_wb_per_vrms_krpm(pole_pairs: f64) -> Option<f64> {
+    (pole_pairs.is_finite() && pole_pairs >= 1.0 && pole_pairs.fract() == 0.).then(|| {
+        1.0 / ((3.0_f64 / 2.0).sqrt() * pole_pairs * std::f64::consts::TAU * 1000.0 / 60.0)
+    })
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,20 +93,29 @@ pub struct DisplayUnits {
     pub position: PositionUnit,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn physical_values_are_preserved_when_units_change() {
-        assert!((SpeedUnit::RadiansPerSecond.from_rpm(60.0) - std::f64::consts::TAU).abs() < 1e-12);
-        assert_eq!(SpeedUnit::DegreesPerSecond.from_rpm(60.0), 360.0);
-        assert!((PositionUnit::Degrees.scale() * std::f64::consts::PI - 180.0).abs() < 1e-12);
-        assert!((PositionUnit::Turns.scale() * std::f64::consts::TAU - 1.0).abs() < 1e-12);
-        for unit in SpeedUnit::ALL {
-            for rpm in [-600.0, -0.1, 0.0, 0.1, 600.0] {
-                assert!((unit.to_rpm(unit.from_rpm(rpm)) - rpm).abs() < 1e-10);
+impl DisplayUnits {
+    pub fn target_message(self, mode: crate::ControlMode, value: f64) -> String {
+        match mode {
+            mode if mode.position_target() => {
+                format!(
+                    "{} 位置给定已发送：{:.3} {}",
+                    mode.label(),
+                    self.position.from_radians(value),
+                    self.position.label()
+                )
             }
+            mode if mode.speed_target() => crate::tr!(
+                "runtime.speed_target_accepted",
+                value = format!("{:.6}", self.speed.from_rpm(value))
+                    .trim_end_matches('0').trim_end_matches('.'),
+                unit = self.speed.label()
+            ),
+            _ => crate::tr!(
+                "runtime.current_target_accepted",
+                value = format!("{value:.2}")
+            ),
         }
     }
 }
+
+

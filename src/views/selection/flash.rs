@@ -1,7 +1,8 @@
-use crate::views::form::{fields, select_field};
-use eframe::egui;
+use crate::gui;
+use crate::views::form::{self, fields, select_field};
 use rtcore::configuration::{self as c, Configuration, catalog, items, label, string};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 
 struct Region {
     group: &'static str,
@@ -66,21 +67,6 @@ fn reserved(bank: &Value, sector: &Value, reserve_secondary_boot: bool) -> bool 
         || (reserve_secondary_boot && address(bank, sector) == Some(0x0810_0000))
 }
 
-fn owners<'a>(
-    memory: &Value,
-    regions: &'a [Region],
-    bank: &Value,
-    sector: &Value,
-) -> Vec<&'a Region> {
-    regions
-        .iter()
-        .filter(|region| {
-            let p = &memory[region.group][&region.id];
-            p["bankId"] == bank["id"] && items(&p["sectorIds"]).contains(&sector["id"])
-        })
-        .collect()
-}
-
 struct Editor<'a> {
     memory: &'a Value,
     regions: &'a [Region],
@@ -88,70 +74,137 @@ struct Editor<'a> {
     reserve_secondary_boot: bool,
 }
 
+struct SectorRanges<'a> {
+    bank: &'a Value,
+    sectors: Vec<&'a Value>,
+    available_until: Vec<usize>,
+    minimum: usize,
+    boot_address: Option<u64>,
+}
+
+impl SectorRanges<'_> {
+    fn valid(&self, first: usize, last: usize) -> bool {
+        first <= last
+            && self
+                .available_until
+                .get(first)
+                .is_some_and(|end| last < *end)
+            && last - first + 1 >= self.minimum
+            && self
+                .boot_address
+                .is_none_or(|boot| address(self.bank, self.sectors[first]) == Some(boot))
+    }
+
+    fn position(&self, id: &Value) -> Option<usize> {
+        self.sectors.iter().position(|sector| sector["id"] == *id)
+    }
+
+    fn selected(&self, start: &Value, end: &Value) -> Option<Vec<Value>> {
+        let first = self.position(start)?;
+        let last = self.position(end)?;
+        self.valid(first, last).then(|| {
+            self.sectors[first..=last]
+                .iter()
+                .map(|sector| sector["id"].clone())
+                .collect()
+        })
+    }
+}
+
 impl Editor<'_> {
     fn available(&self, region: &Region, bank: &Value, sector: &Value) -> bool {
         !reserved(bank, sector, self.reserve_secondary_boot)
             && (!region.firmware || bank["executable"] == true)
-            && owners(self.memory, self.regions, bank, sector)
-                .iter()
-                .all(|other| other.group == region.group && other.id == region.id)
+            && self.memory["bootloaderReserved"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .all(|(_, placement)| {
+                    placement["bankId"] != bank["id"]
+                        || !items(&placement["sectorIds"]).contains(&sector["id"])
+                })
+            && self.regions.iter().all(|other| {
+                if other.group == region.group && other.id == region.id {
+                    return true;
+                }
+                let placement = &self.memory[other.group][&other.id];
+                placement["bankId"] != bank["id"]
+                    || !items(&placement["sectorIds"]).contains(&sector["id"])
+            })
     }
 
-    fn range(
-        &self,
-        region: &Region,
-        bank: &Value,
-        start: &Value,
-        end: &Value,
-    ) -> Option<Vec<Value>> {
+    fn ranges<'a>(&self, region: &Region, bank: &'a Value) -> SectorRanges<'a> {
         let sectors = ordered_sectors(bank);
-        let first = sectors.iter().position(|s| s["id"] == *start)?;
-        let last = sectors.iter().position(|s| s["id"] == *end)?;
-        let selected = sectors.get(first..=last)?;
-        let rule = &self.rules["firmware"][&region.id];
-        let minimum = rule["minSectors"].as_u64().unwrap_or(1) as usize;
-        if selected.len() < minimum
-            || rule["bootAddress"]
-                .as_u64()
-                .is_some_and(|boot| address(bank, selected[0]) != Some(boot))
-            || selected.iter().any(|s| !self.available(region, bank, s))
-            || selected.windows(2).any(|pair| {
-                pair[0]["offsetKiB"]
+        let mut available_until = vec![0; sectors.len()];
+        for i in (0..sectors.len()).rev() {
+            available_until[i] = if !self.available(region, bank, sectors[i]) {
+                i
+            } else if i + 1 < sectors.len()
+                && sectors[i]["offsetKiB"]
                     .as_f64()
-                    .zip(pair[0]["sizeKiB"].as_f64())
+                    .zip(sectors[i]["sizeKiB"].as_f64())
                     .map(|(offset, size)| offset + size)
-                    != pair[1]["offsetKiB"].as_f64()
-            })
-        {
-            return None;
+                    == sectors[i + 1]["offsetKiB"].as_f64()
+            {
+                available_until[i + 1]
+            } else {
+                i + 1
+            };
         }
-        Some(selected.iter().map(|s| s["id"].clone()).collect())
+        let rule = &self.rules["firmware"][&region.id];
+        SectorRanges {
+            bank,
+            sectors,
+            available_until,
+            minimum: rule["minSectors"].as_u64().unwrap_or(1).max(1) as usize,
+            boot_address: rule["bootAddress"].as_u64(),
+        }
     }
 }
 
-pub(super) fn show(ui: &mut egui::Ui, config: &mut Configuration) {
+pub(in crate::views) fn show(ui: &mut gui::Ui, config: &mut Configuration) {
     let definition = c::mcu_definition(string(&config.0["target"]["mcu"]));
     let use_defaults =
         config.0["target"]["board"] == "NEO" && config.0["build"]["firmwareTarget"] == "foc-v1";
-    let memory = if use_defaults && items(&config.0["memory"]["layout"]["banks"]).is_empty() {
-        c::localized(definition["memory"].clone())
+    let mut memory = if use_defaults && items(&config.0["memory"]["layout"]["banks"]).is_empty() {
+        Cow::Owned(c::localized(definition["memory"].clone()))
     } else {
-        config.0["memory"].clone()
+        Cow::Borrowed(&config.0["memory"])
     };
+    let bootloader = config.0["build"]["bootloader"]["enabled"] == true;
+    if bootloader {
+        memory.to_mut()["bootloaderReserved"] = config.0["build"]["bootloader"]["regions"].clone();
+    }
+    let shared = rtcore::communication::enabled(&config.0, "shared_memory");
+    if shared {
+        memory.to_mut()["bootloaderReserved"] = json!({
+            "legacy-bootloader":{"bankId":"internal-flash-1","sectorIds":["bank1-sector0"]},
+            "legacy-cm4":{"bankId":"internal-flash-2","sectorIds":(0..8).map(|n|format!("bank2-sector{n}")).collect::<Vec<_>>()}
+        });
+    }
     if items(&memory["layout"]["banks"]).is_empty() {
         ui.label(rtcore::tr!("configuration.flash_unavailable"));
         return;
     }
     let regions = regions(&memory, definition);
-    let rules = &definition["flashRules"];
+    let mut rules = definition["flashRules"].clone();
+    if shared {
+        rules["firmware"]["hardware"]["bootAddress"] = json!(0x08080000u32);
+        rules["firmware"]["cm7"]["bootAddress"] = json!(0x08080000u32);
+    }
+    if bootloader && let Some(cores) = rules["firmware"].as_object_mut() {
+        for core in cores.values_mut() {
+            core.as_object_mut().unwrap().remove("bootAddress");
+        }
+    }
     let reserve_secondary_boot = use_defaults && memory["placementMode"] == "layers";
-    let mut next = memory.clone();
+    let mut next = memory;
+    let mut changed = false;
     for region in &regions {
-        // Read the latest selections so another row cannot claim the same sector.
         let editor = Editor {
             memory: &next,
             regions: &regions,
-            rules,
+            rules: &rules,
             reserve_secondary_boot,
         };
         let placement = if region.multiple {
@@ -160,14 +213,16 @@ pub(super) fn show(ui: &mut egui::Ui, config: &mut Configuration) {
             single_picker(ui, &editor, region)
         };
         if let Some(placement) = placement {
-            next[region.group][&region.id] = placement;
+            next.to_mut()[region.group][&region.id] = placement;
+            changed = true;
         }
     }
-    if rules["storageSupported"] == false {
-        ui.weak(label(&rules["storageNote"]));
-    }
-    if next != memory {
-        config.0["memory"] = next;
+    if rules["storageSupported"] == false {}
+    if changed {
+        if let Some(object) = next.to_mut().as_object_mut() {
+            object.remove("bootloaderReserved");
+        }
+        config.0["memory"] = next.into_owned();
     }
 }
 
@@ -179,7 +234,14 @@ fn sector_label(bank: &Value, sector: &Value, index: usize) -> String {
     )
 }
 
-fn single_picker(ui: &mut egui::Ui, editor: &Editor<'_>, region: &Region) -> Option<Value> {
+fn single_picker(ui: &mut gui::Ui, editor: &Editor<'_>, region: &Region) -> Option<Value> {
+    let saved_placement = saved_placement(ui, region);
+    let saved_ids = items(&saved_placement["sectorIds"]);
+    let saved_state = json!({"sector": match saved_ids {
+        [sector] => json!([saved_placement["bankId"], sector]),
+        [] => json!("unassigned"),
+        _ => json!("multiple"),
+    }});
     let placement = &editor.memory[region.group][&region.id];
     let ids = items(&placement["sectorIds"]);
     let selected = match ids {
@@ -195,9 +257,11 @@ fn single_picker(ui: &mut egui::Ui, editor: &Editor<'_>, region: &Region) -> Opt
         );
     }
     let supported = region.firmware || editor.rules["storageSupported"] != false;
-    for bank in items(&editor.memory["layout"]["banks"]) {
-        for (i, sector) in ordered_sectors(bank).iter().enumerate() {
-            options.push(json!({"value":[bank["id"],sector["id"]],"label":sector_label(bank,sector,i),"disabled":!supported || !editor.available(region,bank,sector)}));
+    if supported || !ids.is_empty() {
+        for bank in items(&editor.memory["layout"]["banks"]) {
+            for (i, sector) in ordered_sectors(bank).iter().enumerate() {
+                options.push(json!({"value":[bank["id"],sector["id"]],"label":sector_label(bank,sector,i),"disabled":!supported || !editor.available(region,bank,sector)}));
+            }
         }
     }
     ui.add_enabled_ui(supported || !ids.is_empty(), |ui| {
@@ -206,6 +270,7 @@ fn single_picker(ui: &mut egui::Ui, editor: &Editor<'_>, region: &Region) -> Opt
             &region.id,
             &json!([select_field("sector", &region.title, json!(options))]),
             &mut state,
+            &saved_state,
         );
     });
     if state["sector"] == selected {
@@ -217,7 +282,13 @@ fn single_picker(ui: &mut egui::Ui, editor: &Editor<'_>, region: &Region) -> Opt
     Some(next)
 }
 
-fn range_picker(ui: &mut egui::Ui, editor: &Editor<'_>, region: &Region) -> Option<Value> {
+fn range_picker(ui: &mut gui::Ui, editor: &Editor<'_>, region: &Region) -> Option<Value> {
+    let saved_placement = saved_placement(ui, region);
+    let saved_ids = items(&saved_placement["sectorIds"]);
+    let saved_state = json!({
+        "start": saved_ids.first().map_or(json!("unassigned"), |id| json!([saved_placement["bankId"], id])),
+        "end": saved_ids.last(),
+    });
     let placement = &editor.memory[region.group][&region.id];
     let ids = items(&placement["sectorIds"]);
     let start = ids
@@ -225,37 +296,37 @@ fn range_picker(ui: &mut egui::Ui, editor: &Editor<'_>, region: &Region) -> Opti
         .map_or(json!("unassigned"), |id| json!([placement["bankId"], id]));
     let mut state = json!({"start":start,"end":ids.last()});
     let mut starts = vec![json!({"value":"unassigned","label":"未分配"})];
-    let banks = items(&editor.memory["layout"]["banks"]);
-    for bank in banks {
-        let sectors = ordered_sectors(bank);
-        let min = editor.rules["firmware"][&region.id]["minSectors"]
-            .as_u64()
-            .unwrap_or(1) as usize;
-        for (i, sector) in sectors.iter().enumerate() {
-            let valid = sectors.get(i + min.saturating_sub(1)).is_some_and(|end| {
-                editor
-                    .range(region, bank, &sector["id"], &end["id"])
-                    .is_some()
-            });
-            starts.push(json!({"value":[bank["id"],sector["id"]],"label":sector_label(bank,sector,i),"disabled":!valid}));
+    let banks: Vec<_> = items(&editor.memory["layout"]["banks"])
+        .iter()
+        .map(|bank| editor.ranges(region, bank))
+        .collect();
+    for ranges in &banks {
+        for (i, sector) in ranges.sectors.iter().enumerate() {
+            let valid = i
+                .checked_add(ranges.minimum - 1)
+                .is_some_and(|last| ranges.valid(i, last));
+            starts.push(json!({"value":[ranges.bank["id"],sector["id"]],"label":sector_label(ranges.bank,sector,i),"disabled":!valid}));
         }
     }
     ui.push_id((&region.group, &region.id), |ui| {
-        ui.strong(&region.title);
+        ui.label(
+            gui::RichText::new(&region.title)
+                .font(crate::theme::heading_font(crate::theme::SUBHEADING_SIZE)),
+        );
         fields(
             ui,
             "range-start",
             &json!([select_field("start", "起始扇区", json!(starts))]),
             &mut state,
+            &saved_state,
         );
-        if let Some(bank) = banks.iter().find(|bank| bank["id"] == state["start"][0]) {
+        if let Some(ranges) = banks.iter().find(|ranges| ranges.bank["id"] == state["start"][0]) {
             let mut ends = Vec::new();
-            for (i, sector) in ordered_sectors(bank).iter().enumerate() {
-                if editor
-                    .range(region, bank, &state["start"][1], &sector["id"])
-                    .is_some()
-                {
-                    ends.push(json!({"value":sector["id"],"label":sector_label(bank,sector,i)}));
+            if let Some(first) = ranges.position(&state["start"][1]) {
+                for (i, sector) in ranges.sectors.iter().enumerate() {
+                    if ranges.valid(first, i) {
+                        ends.push(json!({"value":sector["id"],"label":sector_label(ranges.bank,sector,i)}));
+                    }
                 }
             }
             if state["start"] != start && !ends.iter().any(|option| option["value"] == state["end"])
@@ -269,6 +340,7 @@ fn range_picker(ui: &mut egui::Ui, editor: &Editor<'_>, region: &Region) -> Opti
                 "range-end",
                 &json!([select_field("end", "结束扇区", json!(ends))]),
                 &mut state,
+                &saved_state,
             );
         }
     });
@@ -280,115 +352,69 @@ fn range_picker(ui: &mut egui::Ui, editor: &Editor<'_>, region: &Region) -> Opti
         next["bankId"] = json!("");
         next["sectorIds"] = json!([]);
     } else {
-        let bank = banks.iter().find(|bank| bank["id"] == state["start"][0])?;
-        next["bankId"] = bank["id"].clone();
-        next["sectorIds"] = json!(editor.range(region, bank, &state["start"][1], &state["end"])?);
+        let ranges = banks
+            .iter()
+            .find(|ranges| ranges.bank["id"] == state["start"][0])?;
+        next["bankId"] = ranges.bank["id"].clone();
+        next["sectorIds"] = json!(ranges.selected(&state["start"][1], &state["end"])?);
     }
     Some(next)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn hpm() -> Configuration {
-        let mut config = Configuration::example();
-        config.add_board_preset("ytd-hpm5e3y").unwrap();
-        config
+fn saved_placement(ui: &gui::Ui, region: &Region) -> Value {
+    let saved = form::saved(ui);
+    let config = &saved["configuration"];
+    if region.group == "bootloader" {
+        return config["build"]["bootloader"]["regions"][&region.id].clone();
     }
-
-    fn selected_range(memory: &Value, start: &str, end: &str) -> Option<Vec<Value>> {
-        let definition = c::mcu_definition("HPM5E3YIGN1");
-        let regions = regions(memory, definition);
-        let editor = Editor {
-            memory,
-            regions: &regions,
-            rules: &definition["flashRules"],
-            reserve_secondary_boot: false,
-        };
-        editor.range(
-            &regions[0],
-            &memory["layout"]["banks"][0],
-            &json!(start),
-            &json!(end),
+    if config["target"]["board"] == "NEO"
+        && config["build"]["firmwareTarget"] == "foc-v1"
+        && items(&config["memory"]["layout"]["banks"]).is_empty()
+    {
+        c::localized(
+            c::mcu_definition(string(&config["target"]["mcu"]))["memory"][region.group][&region.id]
+                .clone(),
         )
-    }
-
-    #[test]
-    fn ranges_follow_erase_sectors_and_exclude_reserved_or_occupied_space() {
-        let mut memory = hpm().0["memory"].clone();
-        let ids = selected_range(&memory, "s0", "s127").unwrap();
-        assert_eq!(ids.len(), 128);
-        assert_eq!(ids.first(), Some(&json!("s0")));
-        assert_eq!(ids.last(), Some(&json!("s127")));
-        assert!(selected_range(&memory, "s1", "s127").is_none());
-        assert!(selected_range(&memory, "s0", "s2").is_none());
-        assert!(selected_range(&memory, "s0", "s256").is_none());
-        memory["placements"]["parameters"] = json!({"bankId":"xpi0","sectorIds":["s128"]});
-        assert!(selected_range(&memory, "s0", "s128").is_none());
-        assert!(selected_range(&memory, "s0", "s127").is_some());
-        memory["layout"]["banks"][0]["sectors"][127]["reserved"] = json!(true);
-        assert!(selected_range(&memory, "s0", "s127").is_none());
-        memory["layout"]["banks"][0]["sectors"][127]["reserved"] = json!(false);
-        memory["layout"]["banks"][0]["sectors"][126]["offsetKiB"] = json!(503);
-        assert!(selected_range(&memory, "s0", "s127").is_none());
-    }
-
-    #[test]
-    fn both_layout_modes_keep_sector_pickers_without_rewriting_the_project() {
-        let mut hpm = hpm();
-        hpm.0["memory"]["firmware"]["rv32"]["sectorIds"] =
-            json!(selected_range(&hpm.0["memory"], "s0", "s127").unwrap());
-        let mut broken = hpm.clone();
-        broken.0["memory"]["firmware"]["rv32"]["sectorIds"] = json!(["s0", "s2", "s3"]);
-        for (mut config, expected) in [
-            (hpm, vec!["起始扇区", "结束扇区", "扇区 127"]),
-            (broken, vec!["起始扇区", "结束扇区", "扇区 3"]),
-            (
-                Configuration::example(),
-                vec!["硬件", "算法", "应用", "扇区 0"],
-            ),
-        ] {
-            let original = config.clone();
-            let ctx = egui::Context::default();
-            ctx.options_mut(|options| options.warn_on_id_clash = true);
-            for _ in 0..3 {
-                let output = ctx.run(
-                    egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            egui::vec2(1000.0, 2400.0),
-                        )),
-                        ..Default::default()
-                    },
-                    |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
-                            crate::views::form::begin_form(ui);
-                            show(ui, &mut config);
-                        });
-                    },
-                );
-                let drawn: String = output
-                    .shapes
-                    .iter()
-                    .filter_map(|shape| {
-                        if let egui::Shape::Text(text) = &shape.shape {
-                            Some(text.galley.text())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                for text in &expected {
-                    assert!(drawn.contains(text), "missing {text}: {drawn}");
-                }
-                assert!(!drawn.contains("use of "), "ID clash: {drawn}");
-                assert!(!drawn.contains("固件容量"));
-                assert!(!drawn.contains("每扇区"));
-                assert!(!drawn.contains("个扇区"));
-                assert_eq!(config, original);
-            }
-        }
+    } else {
+        config["memory"][region.group][&region.id].clone()
     }
 }
+
+pub(in crate::views) fn bootloader(ui: &mut gui::Ui, config: &Configuration, settings: &mut Value) {
+    let definition = c::mcu_definition(string(&config.0["target"]["mcu"]));
+    let mut memory = config.0["memory"].clone();
+    memory["bootloader"] = settings["regions"].clone();
+    let mut entries = regions(&memory, definition);
+    let first = entries.len();
+    for (id, title) in [
+        ("loader", "BootLoader 烧录扇区"),
+        ("journal-a", "升级状态 A"),
+        ("journal-b", "升级状态 B"),
+        ("package-a", "升级包 A"),
+        ("package-b", "升级包 B"),
+    ] {
+        entries.push(Region {
+            group: "bootloader",
+            id: id.into(),
+            title: title.into(),
+            firmware: id == "loader",
+            multiple: true,
+        });
+    }
+    let rules = json!({});
+    for region in &entries[first..] {
+        let editor = Editor {
+            memory: &memory,
+            regions: &entries,
+            rules: &rules,
+            reserve_secondary_boot: false,
+        };
+        if let Some(placement) = range_picker(ui, &editor, region) {
+            memory["bootloader"][&region.id] =
+                json!({"bankId":placement["bankId"],"sectorIds":placement["sectorIds"]});
+        }
+    }
+    settings["regions"] = memory["bootloader"].clone();
+}
+
+

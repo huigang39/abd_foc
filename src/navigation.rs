@@ -57,19 +57,12 @@ impl ConfigModule {
     }
 
     pub fn title(self) -> &'static str {
-        match self {
-            Self::Drivers => rtcore::tr!("hardware.drivers"),
-            Self::Current => rtcore::tr!("algorithm.current_loop"),
-            Self::Modulation => rtcore::tr!("algorithm.modulation"),
-            Self::Observer => rtcore::tr!("algorithm.observer"),
-            Self::Filter => rtcore::tr!("algorithm.filter"),
-            Self::Compensator => rtcore::tr!("algorithm.compensation"),
-            Self::Scheduler => rtcore::tr!("application.scheduler"),
-            Self::State => rtcore::tr!("application.state_machine"),
-            Self::Control => rtcore::tr!("application.control_loops"),
-            Self::Communication => rtcore::tr!("application.protocol"),
-            Self::Calibration => rtcore::tr!("operation.calibration"),
-            Self::Fault => rtcore::tr!("application.safety"),
+        if self == Self::Drivers {
+            rtcore::tr!("hardware.drivers")
+        } else {
+            rtcore::module_layout::page_for_module(self.id())
+                .expect("configuration page")
+                .title()
         }
     }
 }
@@ -78,18 +71,43 @@ impl ConfigModule {
 pub enum ConfigPage {
     Overview,
     Actuator,
-    Driver,
+    Board,
     Module(ConfigModule),
     Build,
     Parameters,
 }
 
 impl ConfigPage {
+    pub fn icon(self) -> rtui::IconName {
+        use rtui::IconName as I;
+        match self {
+            Self::Overview => I::Home,
+            Self::Actuator => I::Gear,
+            Self::Board => I::Cpu,
+            Self::Build => I::Wrench,
+            Self::Parameters => I::Settings,
+            Self::Module(module) => match module {
+                ConfigModule::Drivers => I::Usb,
+                ConfigModule::Current => I::Zap,
+                ConfigModule::Modulation => I::Sigma,
+                ConfigModule::Observer => I::Eye,
+                ConfigModule::Filter => I::Filter,
+                ConfigModule::Compensator => I::Refresh,
+                ConfigModule::Scheduler => I::Clock,
+                ConfigModule::State => I::Diagram,
+                ConfigModule::Control => I::Settings,
+                ConfigModule::Communication => I::ArrowLeftRight,
+                ConfigModule::Calibration => I::Locate,
+                ConfigModule::Fault => I::Shield,
+            },
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::Overview => rtcore::tr!("project.overview"),
             Self::Actuator => rtcore::tr!("selection.actuator"),
-            Self::Driver => rtcore::tr!("selection.driver"),
+            Self::Board => rtcore::tr!("selection.driver"),
             Self::Module(module) => module.title(),
             Self::Build => rtcore::tr!("project.build"),
             Self::Parameters => "配参",
@@ -100,7 +118,7 @@ impl ConfigPage {
         match self {
             Self::Overview => rtcore::tr!("page.overview_description"),
             Self::Actuator => rtcore::tr!("page.actuator_description"),
-            Self::Driver => rtcore::tr!("page.driver_description"),
+            Self::Board => rtcore::tr!("page.driver_description"),
             Self::Module(_) => "",
             Self::Build => rtcore::tr!("page.build_description"),
             Self::Parameters => "",
@@ -109,61 +127,69 @@ impl ConfigPage {
 }
 
 pub fn nav_groups() -> Vec<(&'static str, Vec<ConfigPage>)> {
-    use ConfigModule::*;
+    use rtcore::module_layout::{Group, PAGES};
+    let modules = |group| {
+        PAGES
+            .iter()
+            .filter(|page| page.group == group)
+            .map(configuration_page)
+            .collect()
+    };
     vec![
-        (rtcore::tr!("nav.project"), vec![ConfigPage::Overview]),
         (
-            rtcore::tr!("project.selection"),
-            vec![ConfigPage::Actuator, ConfigPage::Driver],
+            rtcore::tr!("nav.project"),
+            vec![
+                ConfigPage::Overview,
+                ConfigPage::Build,
+                ConfigPage::Parameters,
+            ],
         ),
-        (
-            rtcore::tr!("project.algorithm"),
-            [Current, Modulation, Observer, Filter, Compensator]
-                .map(ConfigPage::Module)
-                .to_vec(),
-        ),
+        (rtcore::tr!("project.selection"), modules(Group::Hardware)),
+        (rtcore::tr!("project.algorithm"), modules(Group::Algorithm)),
         (
             rtcore::tr!("project.application"),
-            [Scheduler, State, Control, Communication, Calibration, Fault]
-                .map(ConfigPage::Module)
-                .to_vec(),
+            modules(Group::Application),
         ),
-        (rtcore::tr!("project.build"), vec![ConfigPage::Build]),
-        ("配参", vec![ConfigPage::Parameters]),
     ]
 }
 
-pub fn page_for_module(module: ConfigModule) -> ConfigPage {
-    match module {
-        ConfigModule::Drivers => ConfigPage::Driver,
-        other => ConfigPage::Module(other),
+fn configuration_page(page: &rtcore::module_layout::Page) -> ConfigPage {
+    match page.id {
+        "actuator" => ConfigPage::Actuator,
+        "board" => ConfigPage::Board,
+        "app-params" => ConfigPage::Parameters,
+        _ => ConfigPage::Module(
+            *ALL_MODULES
+                .iter()
+                .find(|module| module.id() == page.id)
+                .expect("visible configuration module"),
+        ),
     }
 }
 
 pub fn page_for_issue(section: Section, field: &str) -> ConfigPage {
     use ConfigModule::*;
-    if let Some(module) = ALL_MODULES.iter().find(|module| module.id() == field) {
-        return page_for_module(*module);
+    if let Some(page) = rtcore::module_layout::page_for_module(field) {
+        return configuration_page(page);
     }
     match section {
         Section::Overview => ConfigPage::Overview,
-        Section::Target | Section::Power => ConfigPage::Driver,
+        Section::Target | Section::Power => ConfigPage::Board,
         Section::Motor => ConfigPage::Actuator,
         Section::Feedback => {
             if matches!(field, "feedback.domain" | "feedback.output_bits") {
                 ConfigPage::Module(Observer)
             } else {
-                ConfigPage::Driver
+                ConfigPage::Board
             }
         }
         Section::Control => match field {
-            "control.divider" => ConfigPage::Module(Scheduler),
-            "control.speed_pi" => ConfigPage::Module(Control),
-            "control.pll" => ConfigPage::Module(Observer),
+            "control.divider" => ConfigPage::Module(Current),
+            "control.speed_pi" | "control.pll" => ConfigPage::Module(Control),
             "control.duty" => ConfigPage::Module(Modulation),
             _ => ConfigPage::Module(Current),
         },
-        Section::Safety => {
+        Section::Fault => {
             if field == "safety.calibration_current" {
                 ConfigPage::Module(Calibration)
             } else {
@@ -180,14 +206,18 @@ pub enum OperationTab {
     Telemetry,
     Calibration,
     Zero,
+    Sound,
 }
 
 impl OperationTab {
     pub fn title(self) -> &'static str {
         match self {
-            Self::Telemetry => rtcore::tr!("operation.telemetry"),
+            Self::Telemetry => "运动",
             Self::Calibration => rtcore::tr!("operation.calibration"),
             Self::Zero => rtcore::tr!("operation.zero"),
+            Self::Sound => "MIDI",
         }
     }
 }
+
+

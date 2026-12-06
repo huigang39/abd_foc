@@ -1,10 +1,13 @@
+use crate::views::form;
+mod bootloader;
 mod flash;
 mod history;
+mod layers;
 mod toolchains;
 mod usage;
 
+use crate::gui::{self, RichText};
 use crate::{app::Workbench, theme::*, widgets as w};
-use eframe::egui::{self, RichText};
 use rtcore::{
     configuration::{catalog, items},
     *,
@@ -12,43 +15,59 @@ use rtcore::{
 use serde_json::json;
 
 impl Workbench {
-    pub fn build_view(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    pub fn build_view(&mut self, ui: &mut gui::Ui, ctx: &gui::Context) {
         super::form::begin_form(ui);
-        if !self.environment_scan_started && !self.busy() {
-            self.check_build_environment(ctx);
+        if !self.build.environment_scan_started && !self.busy() {
+            self.check_build_environment(ctx, false);
         }
         let idle = !self.busy();
-        w::card(ui, "检查环境", "", |ui| {
+        let mut rescan = false;
+        w::card_with_actions(ui, "检查环境", "", |ui| {
             ui.add_enabled_ui(idle, |ui| {
-                if w::secondary(ui, "检查本机环境").clicked() {
-                    self.check_build_environment(ctx);
+                if w::action(
+                    ui,
+                    rtui::IconName::Refresh,
+                    "重新检查",
+                    w::Tone::Ghost,
+                )
+                .clicked()
+                {
+                    rescan = true;
                 }
             });
-            if let Some(checks) = &self.environment_checks {
+        }, |ui| {
+            if let Some(checks) = &self.build.environment_checks {
+                let theme = ui.native.theme();
+                ui.native.grid(190).w_fill().gap(8).children(|native| {
                 for (name, ready, detail) in checks {
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        w::dot(ui, if *ready { success(ctx) } else { warn(ctx) });
-                        ui.label(RichText::new(name).strong()).on_hover_text(detail);
-                        w::pill(
-                            ui,
-                            if *ready { "就绪" } else { "缺少" },
-                            if *ready { success(ctx) } else { warn(ctx) },
-                        );
+                    native.column().w_fill().gap(6).p(10).bg(theme.muted).rounded(6).children(|native| {
+                        native.row().w_fill().gap(8).items_center().children(|native| {
+                            native.text(name).text_size(13).tooltip(detail);
+                            native.spacer();
+                            native.text(if *ready { "就绪" } else { "缺少" }).text_size(12)
+                                .text_color(gui::color(if *ready { success(ctx) } else { warn(ctx) }));
+                        });
+                        if !ready {
+                            native.text(detail).w_fill().text_size(12).text_color(gui::color(warn(ctx)));
+                        }
                     });
-                    if !ready {
-                        ui.add(egui::Label::new(detail).wrap().selectable(true));
-                    }
                 }
+                });
             }
         });
+        if rescan { self.check_build_environment(ctx, true); }
         ui.add_space(12.0);
-        if let Some(progress) = self.jobs.progress() {
-            let title = progress.title;
-            w::card(ui, title, "", |ui| {
+        self.bootloader_setup(ui);
+        ui.add_space(12.0);
+        let errors = self.error_count();
+        let bootloader_blocker = self.configuration.project.configuration.as_ref()
+            .and_then(|configuration| rtcore::bootloader::build_blocker(&configuration.0));
+        let hex = self.build.firmware_hex.clone();
+        w::card(ui, "编译固件", "编译时自动生成源码。", |ui| {
+            if let Some(progress) = self.jobs.progress() {
                 ui.label(&progress.label);
                 ui.add(
-                    egui::ProgressBar::new(progress.fraction().clamp(0.0, 1.0)).show_percentage(),
+                    gui::ProgressBar::new(progress.fraction().clamp(0.0, 1.0)).show_percentage(),
                 );
                 if let Some((done, total)) = progress.counter() {
                     ui.label(
@@ -58,18 +77,14 @@ impl Workbench {
                             .color(muted(ctx)),
                     );
                 }
-            });
-            ui.add_space(12.0);
-        }
-        let errors = self.error_count();
-        let compiler_ready = self.selected_toolchain_ready();
-        let hex = self.firmware_hex.clone();
-        w::card(ui, "编译固件", "编译时自动生成源码。", |ui| {
+                ui.add_space(SPACE_SM);
+                ui.separator();
+                ui.add_space(SPACE_SM);
+            }
             self.compiler_setup(ui, ctx);
-            ui.add_space(SPACE_MD);
             ui.add_enabled_ui(idle && !self.connected(), |ui| {
-                self.project.ensure_configuration();
-                let configuration = self.project.configuration.as_mut().unwrap();
+                self.configuration.project.ensure_configuration();
+                let configuration = self.configuration.project.configuration.as_mut().unwrap();
                 let definitions = json!([
                     super::form::select_field(
                         "optimization",
@@ -92,49 +107,57 @@ impl Workbench {
                     "compiler-options",
                     &definitions,
                     &mut configuration.0["build"],
+                    &form::saved(ui)["configuration"]["build"],
                 );
             });
+            self.layer_packages(ui, ctx);
             ui.add_space(SPACE_SM);
             ui.separator();
             ui.add_space(SPACE_SM);
             if errors > 0 {
                 w::pill(ui, &format!("{errors} 项待修正"), error(ctx));
-            } else if hex.is_some() {
-                w::pill(ui, "已编译", success(ctx));
-            } else {
-                w::pill(ui, if idle { "可以编译" } else { "处理中" }, accent(ctx));
+            }
+            if let Some(reason) = bootloader_blocker {
+                ui.colored_label(warn(ctx), reason);
             }
             ui.add_space(10.0);
             w::toolbar(ui, 640.0, |ui, region| match region {
                 w::ToolbarRegion::Controls => {
                     ui.add_enabled_ui(idle && errors == 0, |ui| {
-                        if w::secondary(ui, "仅生成源码").clicked() {
+                        if w::action(ui, rtui::IconName::Code, "仅生成源码", w::Tone::Secondary)
+                            .clicked()
+                        {
                             self.start_firmware_build(ctx, true);
                         }
-                        if w::secondary(ui, "导出配置备份").clicked() {
+                        if w::action(
+                            ui,
+                            rtui::IconName::Download,
+                            "导出配置备份",
+                            w::Tone::Secondary,
+                        )
+                        .clicked()
+                        {
                             self.export_bundle(ctx);
                         }
                     });
                     if w::secondary(ui, "重新检查").clicked() {
-                        self.issues = validate(&self.project);
+                        self.configuration.issues = validate(&self.configuration.project);
                     }
                 }
-                w::ToolbarRegion::Actions => {
-                    ui.add_enabled_ui(idle && errors == 0 && compiler_ready, |ui| {
-                        if w::primary(ui, "编译固件").clicked() {
-                            self.start_firmware_build(ctx, false);
-                        }
-                    });
-                }
+                w::ToolbarRegion::Actions => {}
             });
             ui.add_space(10.0);
-            if let Some(usage) = &self.firmware_usage {
+            if let Some(usage) = &self.build.firmware_usage {
                 usage::show(ui, usage);
                 ui.add_space(SPACE_MD);
             }
             let directory = self.build_directory();
             crate::widgets::Disclosure::new("文件位置").show(ui, |ui| {
                 ui.label(directory.display().to_string());
+                let guide = directory.join("CODE_STRUCTURE.md");
+                if guide.is_file() {
+                    ui.label(format!("代码结构说明：{}", guide.display()));
+                }
                 if let Some(hex) = &hex {
                     ui.label(format!("固件：{}", hex.display()));
                 }
@@ -151,5 +174,22 @@ impl Workbench {
         });
         ui.add_space(12.0);
         self.flash_setup(ui, ctx);
+        ui.footer(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                let ready = !self.busy() && self.error_count() == 0 && self.selected_toolchain_ready()
+                    && self.configuration.project.configuration.as_ref()
+                        .and_then(|c| rtcore::bootloader::build_blocker(&c.0)).is_none();
+                if ui.add_enabled_ui(ready, |ui| {
+                    w::action(ui, rtui::IconName::Wrench, "编译固件", w::Tone::Primary)
+                }).inner.clicked() {
+                    self.start_firmware_build(ctx, false);
+                }
+                self.flash_action(ui, ctx);
+                if let Some(progress) = self.jobs.progress() {
+                    ui.spinner();
+                    ui.label(&progress.label);
+                }
+            });
+        });
     }
 }

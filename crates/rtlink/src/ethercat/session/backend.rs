@@ -2,6 +2,7 @@ use crate::ethercat::{DeviceDescription, Layout, Master, Slave, foe};
 
 pub(super) trait Bus: Send {
     fn slaves(&self) -> &[Slave];
+    fn check_health(&mut self) -> Result<(), String>;
     fn layout(
         &mut self,
         slave: u16,
@@ -15,12 +16,20 @@ pub(super) trait Bus: Send {
     fn stop(&mut self) -> Result<(), String>;
     fn write_outputs(&mut self, slave: u16, bytes: &[u8]) -> Result<(), String>;
     fn exchange(&mut self) -> Result<(), String>;
+    fn exchange_cycle(&mut self, _cycle_us: u32) -> Result<(), String> {
+        self.exchange()
+    }
     fn exchange_stats(&self) -> super::super::master::ExchangeStats {
         Default::default()
     }
     fn inputs(&self, slave: u16) -> Result<Vec<u8>, String>;
     fn sdo_read(&mut self, slave: u16, index: u16, sub: u8) -> Result<Vec<u8>, String>;
     fn sdo_write(&mut self, slave: u16, index: u16, sub: u8, bytes: &[u8]) -> Result<(), String>;
+    fn station_alias(
+        &mut self,
+        expected: &Slave,
+        value: Option<u16>,
+    ) -> Result<crate::ethercat::StationAlias, String>;
     fn download(
         &mut self,
         slave: u16,
@@ -32,6 +41,9 @@ pub(super) trait Bus: Send {
 impl Bus for Master {
     fn slaves(&self) -> &[Slave] {
         &self.slaves
+    }
+    fn check_health(&mut self) -> Result<(), String> {
+        Master::check_health(self)
     }
     fn layout(
         &mut self,
@@ -62,6 +74,9 @@ impl Bus for Master {
     fn exchange(&mut self) -> Result<(), String> {
         Master::exchange(self)
     }
+    fn exchange_cycle(&mut self, cycle_us: u32) -> Result<(), String> {
+        Master::exchange_cycle(self, cycle_us)
+    }
     fn exchange_stats(&self) -> super::super::master::ExchangeStats {
         Master::exchange_stats(self)
     }
@@ -73,6 +88,13 @@ impl Bus for Master {
     }
     fn sdo_write(&mut self, slave: u16, index: u16, sub: u8, bytes: &[u8]) -> Result<(), String> {
         Master::sdo_write(self, slave, index, sub, bytes)
+    }
+    fn station_alias(
+        &mut self,
+        expected: &Slave,
+        value: Option<u16>,
+    ) -> Result<crate::ethercat::StationAlias, String> {
+        Master::station_alias(self, expected, value)
     }
     fn download(
         &mut self,

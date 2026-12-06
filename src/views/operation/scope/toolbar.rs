@@ -1,15 +1,15 @@
 use super::common;
+use crate::gui;
 use crate::{
     app::{Workbench, scope::ScopeMode},
     theme::*,
     widgets::{self as w, Tone},
 };
-use eframe::egui;
 
 impl Workbench {
-    pub(super) fn scope_toolbar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let paused = self.frozen.is_some();
-        let status = if self.history.opened.is_some() {
+    pub(super) fn scope_toolbar(&mut self, ui: &mut gui::Ui, ctx: &gui::Context) {
+        let paused = self.scope.frozen.is_some();
+        let status = if self.scope.history.opened.is_some() {
             "历史"
         } else if paused {
             "已暂停"
@@ -25,57 +25,89 @@ impl Workbench {
         } else {
             muted(ctx)
         };
-        common::toolbar(ui, status, color, |ui| {
-            let available = self.available_scope_signals();
-            for (signal, selected) in
-                common::channels(ui, &self.scope_signals, &available, self.scope_view.units)
-            {
-                if selected {
-                    self.add_scope_signal(signal, None, false);
-                } else {
-                    self.scope_signals.remove(signal);
+        common::toolbar(ui, status, color, |ui, part| {
+            if part == common::ToolbarPart::Controls {
+                let live = self.available_live_signals();
+                for (signal, selected) in common::channels(
+                    ui,
+                    &self.scope.signals,
+                    || {
+                        let catalog = if self.scope.history.use_disk {
+                            self.scope.history.available.clone()
+                        } else if self.scope.frozen.is_some() {
+                            self.scope.frozen_signals.clone()
+                        } else {
+                            self.scope.buffer.available_signals()
+                        };
+                        crate::app::scope::available_scope_signals(
+                            &catalog,
+                            &self.scope.signals,
+                            live,
+                        )
+                    },
+                    &mut self.scope.view,
+                ) {
+                    if selected {
+                        self.add_scope_signal(signal, None, false);
+                    } else {
+                        self.scope.signals.remove(signal);
+                    }
                 }
+                self.sampling_frequency_control(ui);
+                return;
             }
-            self.sampling_controls(ui);
-            if common::navigation(ui, &mut self.scope_view, paused) {
+            if part == common::ToolbarPart::View {
+                common::view_controls(ui, &mut self.scope.view);
+                return;
+            }
+            if common::navigation_actions(ui, &mut self.scope.view, paused) {
                 self.toggle_scope_pause();
             }
+            if w::icon_action(ui, rtui::IconName::Trash, "清空波形", Tone::Ghost)
+                .on_hover_text("清空当前波形，保留历史记录")
+                .clicked()
+            {
+                self.scope.clear_display();
+            }
             ui.add_enabled_ui(!self.visible_samples().is_empty() && !self.busy(), |ui| {
-                if w::secondary(ui, "导出")
+                if w::icon_action(ui, rtui::IconName::Download, "导出", Tone::Ghost)
                     .on_hover_text("导出当前视野")
                     .clicked()
                 {
                     self.export_csv(ctx);
                 }
             });
-            w::menu(ui, "显示", Tone::Secondary, |ui| {
+            w::icon_menu(ui, rtui::IconName::Eye, "显示", |ui| {
                 self.scope_display_menu(ui)
             });
+            common::frequency_action(ui, &mut self.scope.view);
         });
     }
 
-    fn scope_display_menu(&mut self, ui: &mut egui::Ui) {
-        if common::display(ui, &mut self.scope_view)
-            && let Err(error) = rtstore::save_fft_points(self.scope_view.fft_points)
+    fn scope_display_menu(&mut self, ui: &mut gui::Ui) {
+        if common::display(ui, &mut self.scope.view)
+            && let Err(error) = rtstore::save_fft_points(self.scope.view.fft_points)
         {
             self.runtime_message(error, true);
         }
         ui.separator();
         if w::menu_item(ui, "打开历史", true)
             && let Some(path) = rfd::FileDialog::new()
-                .set_directory(&self.history.directory)
+                .set_directory(&self.scope.history.directory)
                 .add_filter("波形历史", &["scope"])
                 .pick_file()
         {
-            match self.history.open(path) {
-                Ok(()) => self.frozen = None,
+            match self.scope.history.open(path) {
+                Ok(()) => self.scope.clear_frozen(),
                 Err(error) => self.runtime_message(error, true),
             }
         }
         if w::menu_item(ui, "回到实时", true) {
-            self.history.live();
-            self.frozen = None;
-            self.scope_view.set_mode(ScopeMode::Follow);
+            self.scope.history.live();
+            self.scope.clear_frozen();
+            self.scope.view.set_mode(ScopeMode::Follow);
         }
     }
 }
+
+

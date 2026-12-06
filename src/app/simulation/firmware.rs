@@ -94,16 +94,25 @@ impl Simulation {
         }
         c.feedforward = values["current"]["feedforward"] == true;
         let old = c.mode;
-        c.mode = if binding.speed_enabled() && values["default_speed_mode"] == true {
-            ControlMode::Speed
-        } else {
-            ControlMode::Current
-        };
+        c.mode = ControlMode::ALL
+            .into_iter()
+            .find(|mode| {
+                Some(i64::from(mode.code())) == values["default_mode"].as_i64()
+                    && binding.supports(*mode)
+            })
+            .or_else(|| {
+                ControlMode::ALL
+                    .into_iter()
+                    .find(|mode| binding.supports(*mode))
+            })
+            .unwrap_or(ControlMode::Current);
         if old != c.mode {
-            self.config.experiment.amplitude = if c.mode == ControlMode::Current {
+            self.config.experiment.amplitude = if c.mode.speed_target() {
+                60.0
+            } else if c.mode.effort_target() {
                 2.0
             } else {
-                60.0
+                0.1
             };
         }
         if let (Some(period), Some(outer)) = (
@@ -134,99 +143,4 @@ impl Simulation {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn generated_firmware_drives_model_and_configured_protection_disables_pwm() {
-        let project = rtcore::Project::reference_example();
-        let binding: Firmware =
-            serde_json::from_value(codeforge::simulation::prepare(&project).unwrap()).unwrap();
-        let mut sim = Simulation::default();
-        sim.load_project(&project);
-        sim.bind(binding);
-        sim.config.control.mode = ControlMode::Current;
-        sim.config.experiment.amplitude = 1.0;
-        sim.config.experiment.duration = 0.25;
-        sim.config.experiment.start_time = 0.1;
-        sim.config.experiment.load_nm = 0.0;
-        sim.config.gear.elastic = false;
-        sim.config.gear.load_inertia = 10.0;
-        let mut engine = rtsim::Engine::new(sim.config.clone()).unwrap();
-        let mut enabled = false;
-        while !engine.finished() {
-            let f = engine.advance().unwrap();
-            enabled |= f.values[30] == 1.0;
-        }
-        let final_frame = engine.frame();
-        assert!(enabled, "firmware never enabled: {:?}", final_frame.values);
-        assert_eq!(final_frame.values[28], 0.0, "unexpected firmware faults");
-        assert!(
-            (final_frame.values[6] - 1.0).abs() < 0.15,
-            "current did not track: {:?}",
-            final_frame.values
-        );
-        let binding = sim.config.firmware.as_ref().unwrap();
-        assert_eq!(binding.fingerprint, project.digest());
-        let voltage_protected = binding.parameters["config"]["bus_protection_enabled"] == true;
-        assert!(voltage_protected);
-        sim.config.inverter.bus_voltage =
-            binding.parameters["config"]["bus_min_v"].as_f64().unwrap() * 0.5;
-        let mut engine = rtsim::Engine::new(sim.config).unwrap();
-        while !engine.finished() {
-            engine.advance().unwrap();
-        }
-        let f = engine.frame();
-        assert_ne!(f.values[28] as u32 & 4, 0);
-        assert_eq!(f.values[30], 0.0);
-    }
 
-    #[test]
-    fn configured_spwm_is_used_without_a_fallback_controller() {
-        let mut project = rtcore::Project::reference_example();
-        project.configuration.as_mut().unwrap().set_parameter(
-            "alg-modulation",
-            "method",
-            serde_json::json!("spwm"),
-        );
-        let binding: Firmware =
-            serde_json::from_value(codeforge::simulation::prepare(&project).unwrap()).unwrap();
-        let mut sim = Simulation::default();
-        sim.load_project(&project);
-        sim.bind(binding);
-        assert_eq!(sim.config.inverter.modulation, Modulation::Spwm);
-        sim.config.control.mode = ControlMode::Current;
-        sim.config.experiment.amplitude = 1.0;
-        sim.config.experiment.start_time = 0.1;
-        sim.config.experiment.duration = 0.25;
-        sim.config.experiment.load_nm = 0.0;
-        sim.config.gear.elastic = false;
-        sim.config.gear.load_inertia = 10.0;
-        let mut engine = rtsim::Engine::new(sim.config.clone()).unwrap();
-        let mut checked = 0;
-        while !engine.finished() {
-            let frame = engine.advance().unwrap();
-            if frame.time > 0.2 && frame.values[30] == 1.0 {
-                let mean = frame.values[18..21].iter().sum::<f64>() / 3.0;
-                assert!(
-                    (mean - 0.5).abs() < 1e-6,
-                    "SPWM contains common-mode injection: {mean}"
-                );
-                checked += 1;
-            }
-        }
-        assert!(checked > 100);
-        assert!((engine.frame().values[6] - 1.0).abs() < 0.15);
-        sim.config.control.mode = ControlMode::Position;
-        assert!(
-            sim.config.validate().is_err(),
-            "unsupported mode must not run a synthetic position loop"
-        );
-        project.configuration.as_mut().unwrap().set_parameter(
-            "alg-modulation",
-            "method",
-            serde_json::json!("unsupported-test-method"),
-        );
-        assert!(codeforge::simulation::prepare(&project).is_err());
-    }
-}

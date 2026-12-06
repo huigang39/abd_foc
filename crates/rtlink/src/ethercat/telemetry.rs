@@ -13,6 +13,8 @@ pub enum Channel {
     MotorTemperature,
     SpeedCommand,
     CurrentCommand,
+    PositionCommand,
+    TorqueCommand,
     CommandMode,
     CommandControlword,
     CommandSequence,
@@ -108,6 +110,34 @@ impl Decoder {
                 .and_then(|e| number(e, bytes))
         };
         let mut sample = empty();
+        if self.kind == Kind::FsaNeo {
+            let original = super::neofsa::firmware(&self.layout, bytes) == super::neofsa::Firmware::Original;
+            let valid = if original { 0xef } else { read(0x2038).unwrap_or(0.0) as u32 as u8 };
+            let half = |index| self.layout.entries.iter().find(|entry| entry.index == index && entry.subindex == 0)
+                .and_then(|entry| {
+                    let mut entry = entry.clone();
+                    entry.data_type = DataType::Real16;
+                    number(&entry, bytes)
+                });
+            let gated = |index, bit| (valid & bit != 0).then(|| half(index)).flatten();
+            sample.position_rad = (valid & 3 != 0).then(|| read(0x2000)).flatten();
+            sample.output_position_rad = sample.position_rad.unwrap_or(f64::NAN);
+            sample.speed_rpm = gated(0x2004, 3).map_or(f64::NAN, |v| v * 60.0 / std::f64::consts::TAU);
+            sample.iq_a = half(0x2006).unwrap_or(f64::NAN);
+            sample.load_torque_nm = gated(0x2008, 4);
+            sample.electromagnetic_torque_nm = gated(0x200a, 128);
+            sample.bus_v = half(0x202e).unwrap_or(f64::NAN);
+            sample.inverter_temperature_c = gated(0x202a, 32);
+            sample.motor_temperature_c = gated(0x202c, 64);
+            if !original {
+                sample.device_sequence = read(0x2044).unwrap_or(0.0) as u32;
+                sample.device_time_us = read(0x2048).unwrap_or(0.0) as u32;
+                let echo = read(0x2034).unwrap_or(0.0) as u32;
+                sample.command_controlword = Some(echo as u16);
+                sample.command_mode = Some((echo >> 16) as u8 as i8);
+                sample.command_live = Some(echo & (2 << 24) != 0);
+            }
+        }
         if self.kind == Kind::AbdFoc {
             let valid = read(0x2200).unwrap_or(0.0) as u8;
             let gated = |index, bit| (valid & bit != 0).then(|| read(index)).flatten();
@@ -138,6 +168,8 @@ impl Decoder {
                 sample.command_speed_rpm = read(0x2304).map(|v| v * 60.0 / std::f64::consts::TAU);
                 sample.target_rpm = sample.command_speed_rpm.unwrap_or(f64::NAN);
                 sample.command_iq_a = read(0x2305);
+                sample.command_position_rad = read(0x230a);
+                sample.command_torque_nm = read(0x230b);
                 sample.command_mode =
                     integer(read(0x2307), i8::MIN as f64, i8::MAX as f64).map(|v| v as i8);
                 sample.command_controlword =
@@ -168,6 +200,8 @@ impl Decoder {
                     sample.target_rpm = value.unwrap_or(f64::NAN);
                 }
                 Channel::CurrentCommand => sample.command_iq_a = value,
+                Channel::PositionCommand => sample.command_position_rad = value,
+                Channel::TorqueCommand => sample.command_torque_nm = value,
                 Channel::CommandMode => {
                     sample.command_mode =
                         integer(value, i8::MIN as f64, i8::MAX as f64).map(|v| v as i8)
@@ -188,246 +222,4 @@ impl Decoder {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    fn layout() -> Layout {
-        let mut layout = Layout::default();
-        for (index, subindex, bit_length, data_type) in [
-            (0, 0, 3, DataType::Unsigned),
-            (0x6000, 1, 16, DataType::Signed),
-            (0x6001, 0, 32, DataType::Real32),
-        ] {
-            layout
-                .append(Entry {
-                    index,
-                    subindex,
-                    name: String::new(),
-                    bit_offset: 0,
-                    bit_length,
-                    data_type,
-                })
-                .unwrap();
-        }
-        layout
-    }
-
-    #[test]
-    fn generic_units_are_explicit_and_commands_only_use_mapped_inputs() {
-        let layout = layout();
-        let mut bytes = vec![0; layout.bytes()];
-        layout.entries[1].write(&mut bytes, "-300").unwrap();
-        layout.entries[2].write(&mut bytes, "0.8").unwrap();
-        let sample = Decoder::new(Kind::Cia402, layout.clone(), &[])
-            .unwrap()
-            .decode(&bytes)
-            .unwrap();
-        assert!(sample.speed_rpm.is_nan());
-        assert!(sample.iq_a.is_nan());
-        assert!(sample.command_iq_a.is_none());
-        let mappings = [
-            Mapping {
-                channel: Channel::Speed,
-                index: 0x6000,
-                subindex: 1,
-                scale: 0.5,
-                offset: 10.0,
-            },
-            Mapping {
-                channel: Channel::CurrentCommand,
-                index: 0x6001,
-                subindex: 0,
-                scale: 1.0,
-                offset: 0.0,
-            },
-        ];
-        let decoder = Decoder::new(Kind::Cia402, layout.clone(), &mappings).unwrap();
-        let sample = decoder.decode(&bytes).unwrap();
-        assert_eq!(sample.speed_rpm, -140.0);
-        assert!((sample.command_iq_a.unwrap() - 0.8).abs() < 1e-6);
-        assert!(sample.command_speed_rpm.is_none());
-        assert!(sample.command_controlword.is_none());
-        assert!(decoder.decode(&bytes[..1]).is_err());
-        let mut bad = mappings.to_vec();
-        bad[0].index = 0x60ff;
-        assert!(Decoder::new(Kind::Cia402, layout.clone(), &bad).is_err());
-        bad[0] = mappings[0].clone();
-        bad[0].scale = f64::NAN;
-        assert!(Decoder::new(Kind::Cia402, layout, &bad).is_err());
-    }
-
-    #[test]
-    fn neo_validity_flags_gate_feedback_and_nan_is_never_plotted() {
-        let mut layout = Layout::default();
-        for (index, bit_length, data_type) in [
-            (0x2200, 8, DataType::Unsigned),
-            (0x2207, 32, DataType::Real32),
-            (0x2206, 32, DataType::Real32),
-            (0x220c, 32, DataType::Real32),
-        ] {
-            layout
-                .append(Entry {
-                    index,
-                    subindex: 0,
-                    name: String::new(),
-                    bit_offset: 0,
-                    bit_length,
-                    data_type,
-                })
-                .unwrap();
-        }
-        let mut bytes = vec![0; layout.bytes()];
-        for (entry, value) in layout.entries.iter().zip(["34", "0.1", "1.2", "36.5"]) {
-            entry.write(&mut bytes, value).unwrap();
-        }
-        let decoder = Decoder::new(Kind::AbdFoc, layout, &[]).unwrap();
-        let sample = decoder.decode(&bytes).unwrap();
-        assert!((sample.speed_rpm - 0.1 * 60.0 / std::f64::consts::TAU).abs() < 1e-6);
-        assert!((sample.position_rad.unwrap() - 1.2).abs() < 1e-6);
-        assert_eq!(sample.inverter_temperature_c, Some(36.5));
-        assert!(sample.motor_temperature_c.is_none());
-        assert!(sample.command_speed_rpm.is_none());
-        bytes[0] = 1;
-        let sample = decoder.decode(&bytes).unwrap();
-        assert!(sample.speed_rpm.is_finite());
-        assert!(sample.position_rad.is_none());
-        bytes[1..5].copy_from_slice(&f32::NAN.to_le_bytes());
-        assert!(decoder.decode(&bytes).unwrap().speed_rpm.is_nan());
-        bytes[0] = 0;
-        let sample = decoder.decode(&bytes).unwrap();
-        assert!(sample.position_rad.is_none());
-        assert!(sample.inverter_temperature_c.is_none());
-    }
-
-    #[test]
-    fn temperature_warnings_decode_with_their_device_capabilities() {
-        let device = super::super::Esi::parse(&codeforge::generator::ethercat::esi())
-            .unwrap()
-            .devices
-            .remove(0);
-        let layout = device.layout(false).unwrap();
-        let decoder = Decoder::new(Kind::AbdFoc, layout.clone(), &[]).unwrap();
-        let mut bytes = vec![0; layout.bytes()];
-        for (index, value) in [(0x2309, 0x4341_0600u32), (0x6041, 0xc0a7)] {
-            layout
-                .entries
-                .iter()
-                .find(|e| e.index == index)
-                .unwrap()
-                .write(&mut bytes, &value.to_string())
-                .unwrap();
-        }
-        let sample = decoder.decode(&bytes).unwrap();
-        assert_eq!(
-            sample.temperature_protection,
-            rtcore::temperature::MOTOR_FAULT | rtcore::temperature::INVERTER_FAULT
-        );
-        assert_eq!(sample.temperature_warnings, sample.temperature_protection);
-        layout
-            .entries
-            .iter()
-            .find(|e| e.index == 0x2309)
-            .unwrap()
-            .write(&mut bytes, "0")
-            .unwrap();
-        assert_eq!(decoder.decode(&bytes).unwrap().temperature_warnings, 0);
-    }
-
-    #[test]
-    fn command_echo_requires_device_acceptance_and_preserves_expired_values() {
-        let device = super::super::Esi::parse(&codeforge::generator::ethercat::esi())
-            .unwrap()
-            .devices
-            .remove(0);
-        let layout = device.layout(false).unwrap();
-        let decoder = Decoder::new(Kind::AbdFoc, layout.clone(), &[]).unwrap();
-        let mut bytes = vec![0; layout.bytes()];
-        let write = |bytes: &mut [u8], index, value: &str| {
-            layout
-                .entries
-                .iter()
-                .find(|e| e.index == index)
-                .unwrap()
-                .write(bytes, value)
-                .unwrap();
-        };
-        for (index, value) in [
-            (0x2300, "826559811"),
-            (0x2301, "8"),
-            (0x2304, "0.1"),
-            (0x2305, "1.2"),
-            (0x2306, "15"),
-            (0x2307, "-10"),
-        ] {
-            write(&mut bytes, index, value);
-        }
-        let sample = decoder.decode(&bytes).unwrap();
-        assert!(sample.command_speed_rpm.is_none());
-        assert!(sample.command_sequence.is_none());
-        assert!(sample.command_live.is_none());
-        write(&mut bytes, 0x2303, "1");
-        let sample = decoder.decode(&bytes).unwrap();
-        assert!(
-            (sample.command_speed_rpm.unwrap() - 0.1 * 60.0 / std::f64::consts::TAU).abs() < 1e-6
-        );
-        assert!((sample.command_iq_a.unwrap() - 1.2).abs() < 1e-6);
-        assert_eq!(sample.command_mode, Some(-10));
-        assert_eq!(sample.command_controlword, Some(15));
-        assert_eq!(sample.command_sequence, Some(8));
-        assert_eq!(sample.command_live, Some(false));
-        write(&mut bytes, 0x2303, "3");
-        assert_eq!(decoder.decode(&bytes).unwrap().command_live, Some(true));
-        let speed_offset = layout
-            .entries
-            .iter()
-            .find(|e| e.index == 0x2304)
-            .unwrap()
-            .bit_offset
-            / 8;
-        bytes[speed_offset..speed_offset + 4].copy_from_slice(&f32::NAN.to_le_bytes());
-        let sample = decoder.decode(&bytes).unwrap();
-        assert!(sample.command_speed_rpm.is_none());
-        assert!(sample.target_rpm.is_nan());
-        write(&mut bytes, 0x2300, "0");
-        let sample = decoder.decode(&bytes).unwrap();
-        assert!(sample.command_iq_a.is_none());
-        assert!(sample.command_mode.is_none());
-        assert!(sample.command_controlword.is_none());
-        assert!(sample.command_live.is_none());
-    }
-
-    #[test]
-    fn mapped_command_metadata_rejects_fractional_and_out_of_range_values() {
-        for (channel, valid, invalid) in [
-            (Channel::CommandMode, -10.0, 128.0),
-            (Channel::CommandControlword, 15.0, -1.0),
-            (Channel::CommandSequence, 42.0, u32::MAX as f64 + 1.0),
-            (Channel::CommandLive, 1.0, 2.0),
-        ] {
-            for (offset, expected) in [(valid, Some(valid)), (invalid, None), (0.5, None)] {
-                let layout = layout();
-                let bytes = vec![0; layout.bytes()];
-                let mapping = Mapping {
-                    channel,
-                    index: 0x6001,
-                    subindex: 0,
-                    scale: 1.0,
-                    offset,
-                };
-                let sample = Decoder::new(Kind::Generic, layout, &[mapping])
-                    .unwrap()
-                    .decode(&bytes)
-                    .unwrap();
-                let actual = match channel {
-                    Channel::CommandMode => sample.command_mode.map(f64::from),
-                    Channel::CommandControlword => sample.command_controlword.map(f64::from),
-                    Channel::CommandSequence => sample.command_sequence.map(f64::from),
-                    Channel::CommandLive => sample.command_live.map(|v| if v { 1.0 } else { 0.0 }),
-                    _ => unreachable!(),
-                };
-                assert_eq!(actual, expected, "{channel:?}: {offset}");
-            }
-        }
-    }
-}

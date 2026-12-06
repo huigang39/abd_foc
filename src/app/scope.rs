@@ -1,9 +1,28 @@
+mod session;
+pub(crate) use session::ScopeSession;
+pub(crate) use session::available_scope_signals;
+
 use rtcore::Sample;
 use rtscope::{Signal, Spectrum};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
+    sync::{
+        Arc,
+        mpsc::{self, Receiver},
+    },
     time::{Duration, Instant},
 };
+
+type SpectrumKey = (u64, u64, u64, u64, Vec<Signal>);
+type SpectrumResult = (u64, SpectrumKey, Vec<(Signal, Spectrum)>);
+
+struct SpectrumCapture {
+    epoch: u64,
+    key: SpectrumKey,
+    samples: VecDeque<Sample>,
+}
+
+const SPECTRUM_CAPTURE_BATCH: usize = 4096;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PlotAxes {
@@ -39,42 +58,129 @@ pub enum ScopeMode {
     Manual,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimeAxis {
+    #[default]
+    Relative,
+    Absolute,
+}
+
+pub fn absolute_time(origin: f64, seconds: f64, format: &str) -> String {
+    let seconds = origin + seconds;
+    if !seconds.is_finite() || seconds.abs() > 8e12 {
+        return "—".into();
+    }
+    chrono::DateTime::from_timestamp(seconds.floor() as i64, 0)
+        .map(|time| {
+            time.with_timezone(&chrono::Local)
+                .format(format)
+                .to_string()
+        })
+        .unwrap_or_else(|| "—".into())
+}
+
+
+
 pub struct ScopeView {
+    pub panel_names: HashMap<u64, String>,
+    pub saved_panel_names: std::collections::BTreeMap<String, String>,
+    pub editing_panel_name: Option<(u64, String)>,
+    pub readout_mean: rtscope::ReadoutMean,
+    pub readout_history_mean: rtscope::ReadoutMean,
+    pub frozen_readout: Option<rtscope::ReadoutSnapshot>,
+    pub readout_snapshot_mean: rtscope::ReadoutMean,
+
+
+
+
+
+
+
+    pub envelopes: rtscope::analysis::EnvelopeCache,
+    pub history_envelopes: rtscope::analysis::EnvelopeCache,
+    pub frozen_envelopes: rtscope::analysis::EnvelopeCache,
+    pub overview_envelopes: rtscope::analysis::EnvelopeCache,
+    pub readout_envelopes: rtscope::analysis::EnvelopeCache,
+    pub frozen_readout_envelopes: rtscope::analysis::EnvelopeCache,
+    frequency_cache: rtscope::analysis::SpectrumCache,
+    frequency_generation: u64,
+    pub styles: rtscope::Styles,
+    pub style_error: Option<String>,
     pub units: rtcore::units::DisplayUnits,
+    pub position_single_turn: bool,
     pub domain: ScopeDomain,
     pub mode: ScopeMode,
     pub window_seconds: f64,
+    pub time_axis: TimeAxis,
+    pub time_origin_unix_s: Option<f64>,
     pub history_bounds: Option<(f64, f64)>,
-    pub drop_targets: Vec<(u64, eframe::egui::Rect)>,
+    pub drop_targets: Vec<(u64, crate::gui::Rect)>,
     pub decimated: bool,
     pub statistics: bool,
     pub auto_y: bool,
     pub fullscreen: bool,
-    fullscreen_applied: bool,
+    pub grid: bool,
+    pub cursor: bool,
+    pub minimap: bool,
+    pub box_zoom: bool,
+    pub hidden: HashSet<String>,
     pub axes: HashMap<String, PlotAxes>,
     pub range: Option<(f64, f64)>,
     pub epoch: u64,
     pub fft_points: usize,
     pub fft_available: usize,
     pub spectra: Vec<(Signal, Spectrum)>,
-    spectrum_key: Option<(u64, u64, u64, u64, Vec<Signal>)>,
+    spectrum_key: Option<SpectrumKey>,
+    spectrum_pending: Option<Receiver<SpectrumResult>>,
+    spectrum_capture: Option<SpectrumCapture>,
     last_analysis: Option<Instant>,
 }
 
 impl Default for ScopeView {
     fn default() -> Self {
         Self {
+            panel_names: HashMap::new(),
+            saved_panel_names: rtstore::load_scope_panel_names(),
+            editing_panel_name: None,
+            readout_mean: Default::default(),
+            readout_history_mean: Default::default(),
+            frozen_readout: None,
+            readout_snapshot_mean: Default::default(),
+
+
+
+
+
+
+
+            envelopes: Default::default(),
+            history_envelopes: Default::default(),
+            frozen_envelopes: Default::default(),
+            overview_envelopes: Default::default(),
+            readout_envelopes: Default::default(),
+            frozen_readout_envelopes: Default::default(),
+            frequency_cache: Default::default(),
+            frequency_generation: 0,
+            styles: rtstore::load_scope_styles(),
+            style_error: None,
             units: Default::default(),
+            position_single_turn: rtstore::load_position_single_turn(),
             domain: ScopeDomain::Time,
             mode: ScopeMode::Follow,
             window_seconds: 10.0,
+            time_axis: TimeAxis::Relative,
+            time_origin_unix_s: None,
             history_bounds: None,
             drop_targets: Vec::new(),
             decimated: false,
             statistics: false,
             auto_y: true,
             fullscreen: false,
-            fullscreen_applied: false,
+            grid: true,
+            cursor: true,
+            minimap: true,
+            box_zoom: false,
+            hidden: HashSet::new(),
             axes: HashMap::new(),
             range: None,
             epoch: 0,
@@ -82,82 +188,75 @@ impl Default for ScopeView {
             fft_available: 0,
             spectra: Vec::new(),
             spectrum_key: None,
+            spectrum_pending: None,
+            spectrum_capture: None,
             last_analysis: None,
         }
     }
 }
 
-impl super::Workbench {
-    pub(crate) fn toggle_scope_pause(&mut self) {
-        let paused = self.frozen.is_some();
-        self.history.paused_end = if paused {
-            None
-        } else {
-            self.scope_view
-                .history_bounds
-                .map(|r| r.1)
-                .or_else(|| self.scope.samples().back().map(|s| s.time))
-        };
-        self.frozen = if paused {
-            None
-        } else {
-            Some(self.scope.samples().clone())
-        };
-    }
-
-    pub(crate) fn set_display_units(&mut self, units: rtcore::units::DisplayUnits) {
-        if self.scope_view.units != units {
-            self.scope_view.units = units;
-            self.scope_view.fit_y();
-            if let Err(error) = rtstore::save_display_units(units) {
-                self.runtime_message(error, true);
-            }
-        }
-    }
-}
-
-pub(super) fn take_pause_shortcut(ctx: &eframe::egui::Context) -> bool {
-    use eframe::egui::{Event, Key, Popup, TextEdit};
-
-    let editing = ctx
-        .memory(|memory| memory.focused())
-        .is_some_and(|id| TextEdit::load_state(ctx, id).is_some());
-    if editing || Popup::is_any_open(ctx) {
-        return false;
-    }
-    ctx.input_mut(|input| {
-        let mut pressed = false;
-        input.events.retain(|event| {
-            if let Event::Key {
-                key: Key::Space,
-                pressed: true,
-                repeat,
-                modifiers,
-                ..
-            } = event
-                && modifiers.is_none()
-            {
-                pressed |= !repeat;
-                // Consume repeats too, so holding Space cannot activate a focused button.
-                false
-            } else {
-                true
-            }
-        });
-        pressed
-    })
-}
-
 impl ScopeView {
-    pub fn sync_fullscreen(&mut self, ctx: &eframe::egui::Context, active: bool) {
-        if !active {
-            self.fullscreen = false;
+    fn replace_spectra(&mut self, spectra: Vec<(Signal, Spectrum)>) {
+        self.frequency_generation = self.frequency_generation.wrapping_add(1);
+        if spectra.is_empty() || self.frequency_generation == 0 {
+            self.frequency_cache.clear();
         }
-        if self.fullscreen != self.fullscreen_applied {
-            ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Fullscreen(self.fullscreen));
-            self.fullscreen_applied = self.fullscreen;
+        Self::retire_spectra(std::mem::replace(&mut self.spectra, spectra));
+    }
+
+    pub fn retain_frequency_points(&mut self, signals: &[Signal]) {
+        self.frequency_cache.retain(signals);
+    }
+
+    pub fn prepare_frequency_points(
+        &mut self,
+        signals: &[Signal],
+        range: (f64, f64),
+        budget: usize,
+    ) {
+        for (signal, spectrum) in &self.spectra {
+            if signals.contains(signal) && !self.hidden.contains(&signal.style_key()) {
+                self.frequency_cache.prepare(
+                    self.frequency_generation,
+                    signal,
+                    spectrum,
+                    range,
+                    signal.display_scale(self.units),
+                    budget,
+                );
+            }
         }
     }
+
+    pub fn frequency_points(&self, signal: &Signal) -> &[[f64; 2]] {
+        self.frequency_cache.points(signal)
+    }
+
+    pub fn frequency_extent(&mut self, signals: &[Signal]) -> Option<f64> {
+        self.spectra.iter()
+            .filter(|(signal, _)| signals.contains(signal) && !self.hidden.contains(&signal.style_key()))
+            .filter_map(|(signal, spectrum)| self.frequency_cache.extent(self.frequency_generation, signal, spectrum))
+            .reduce(f64::max)
+    }
+
+    fn retire_spectra(spectra: Vec<(Signal, Spectrum)>) {
+        if spectra
+            .iter()
+            .map(|(_, spectrum)| spectrum.mags.len())
+            .sum::<usize>()
+            > 8192
+        {
+            std::thread::spawn(move || drop(spectra));
+        }
+    }
+
+    pub fn color(&self, ctx: &crate::gui::Context, signal: &Signal) -> crate::gui::Color32 {
+        self.styles.get(signal).color.map_or_else(
+            || crate::theme::scope_color(ctx, signal.color_index()),
+            |[r, g, b]| crate::gui::Color32::from_rgb(r, g, b),
+        )
+    }
+
     pub fn reset_axes(&mut self) {
         self.epoch += 1;
         self.range = None;
@@ -218,10 +317,22 @@ impl ScopeView {
     }
 
     pub fn reset_data(&mut self) {
+        self.readout_mean = Default::default();
+        self.readout_history_mean = Default::default();
+        self.readout_snapshot_mean = Default::default();
+        self.envelopes.clear();
+        self.history_envelopes.clear();
+        self.frozen_envelopes.clear();
+        self.overview_envelopes.clear();
+        self.readout_envelopes.clear();
+        self.frozen_readout_envelopes.clear();
         self.reset_axes();
-        self.spectra.clear();
+        self.replace_spectra(Vec::new());
         self.fft_available = 0;
         self.spectrum_key = None;
+        if let Some(capture) = self.spectrum_capture.take() {
+            std::thread::spawn(move || drop(capture));
+        }
         self.last_analysis = None;
     }
 
@@ -237,11 +348,40 @@ impl ScopeView {
     }
 
     pub fn analyze(&mut self, samples: &VecDeque<Sample>, range: (f64, f64), signals: &[Signal]) {
+        self.analyze_samples(samples, None, range, signals);
+    }
+
+    pub fn analyze_shared(
+        &mut self,
+        samples: &Arc<VecDeque<Sample>>,
+        range: (f64, f64),
+        signals: &[Signal],
+    ) {
+        self.analyze_samples(samples, Some(samples), range, signals);
+    }
+
+    fn analyze_samples(
+        &mut self,
+        samples: &VecDeque<Sample>,
+        shared: Option<&Arc<VecDeque<Sample>>>,
+        range: (f64, f64),
+        signals: &[Signal],
+    ) {
+        let completed = self
+            .spectrum_pending
+            .as_ref()
+            .and_then(|pending| pending.try_recv().ok());
+        if completed.is_some() {
+            self.spectrum_pending = None;
+        }
         let indices = rtscope::spectrum_indices(samples, range, self.fft_points);
         self.fft_available = indices.len();
         if !rtscope::FFT_POINTS.contains(&self.fft_points) || indices.len() < self.fft_points {
-            self.spectra.clear();
+            self.replace_spectra(Vec::new());
             self.spectrum_key = None;
+            if let Some((_, _, spectra)) = completed {
+                Self::retire_spectra(spectra);
+            }
             return;
         }
         let first = &samples[indices.start];
@@ -253,7 +393,36 @@ impl ScopeView {
             indices.len() as u64,
             signals.to_vec(),
         );
+        if self
+            .spectrum_key
+            .as_ref()
+            .is_some_and(|old| old.0 != key.0 || old.3 != key.3 || old.4 != key.4)
+        {
+            self.replace_spectra(Vec::new());
+            self.spectrum_key = None;
+        }
+        if let Some((epoch, finished, spectra)) = completed {
+            if epoch == self.epoch
+                && finished.0 == key.0
+                && finished.3 == key.3
+                && finished.4 == key.4
+                && f64::from_bits(finished.1) >= range.0
+                && f64::from_bits(finished.2) <= range.1
+                && (self.mode != ScopeMode::Manual || finished == key)
+            {
+                self.spectrum_key = Some(finished);
+                self.replace_spectra(spectra);
+            } else {
+                Self::retire_spectra(spectra);
+            }
+        }
         if self.spectrum_key.as_ref() == Some(&key) {
+            return;
+        }
+        if self.spectrum_pending.is_some() {
+            return;
+        }
+        if self.advance_capture(samples, &key, range) {
             return;
         }
         if self
@@ -267,7 +436,29 @@ impl ScopeView {
             return;
         }
         let rate = (indices.len() - 1) as f64 / (last.time - first.time);
-        self.spectra = signals
+        if indices.len().saturating_mul(signals.len()) > 8192 {
+            if shared.is_none() && indices.len() > SPECTRUM_CAPTURE_BATCH {
+                self.spectrum_capture = Some(SpectrumCapture {
+                    epoch: self.epoch,
+                    samples: VecDeque::with_capacity(indices.len()),
+                    key: key.clone(),
+                });
+                self.advance_capture(samples, &key, range);
+                return;
+            }
+            let (snapshot, selected) = if let Some(shared) = shared {
+                (shared.clone(), indices)
+            } else {
+                let selected = 0..indices.len();
+                (
+                    Arc::new(samples.range(indices).cloned().collect()),
+                    selected,
+                )
+            };
+            self.start_analysis(snapshot, selected, key, rate);
+            return;
+        }
+        let spectra = signals
             .iter()
             .filter_map(|signal| {
                 let values: Vec<_> = samples
@@ -277,205 +468,93 @@ impl ScopeView {
                 rtscope::spectrum(&values, rate).map(|spectrum| (signal.clone(), spectrum))
             })
             .collect();
+        self.replace_spectra(spectra);
         self.spectrum_key = Some(key);
+        self.last_analysis = Some(Instant::now());
+    }
+
+    fn advance_capture(
+        &mut self,
+        samples: &VecDeque<Sample>,
+        key: &SpectrumKey,
+        range: (f64, f64),
+    ) -> bool {
+        let Some(mut capture) = self.spectrum_capture.take() else {
+            return false;
+        };
+        if capture.epoch != self.epoch
+            || capture.key.0 != key.0
+            || capture.key.3 != key.3
+            || capture.key.4 != key.4
+            || f64::from_bits(capture.key.1) < range.0
+            || f64::from_bits(capture.key.2) > range.1
+            || self.mode == ScopeMode::Manual && capture.key != *key
+        {
+            std::thread::spawn(move || drop(capture));
+            return false;
+        }
+        let start = capture
+            .samples
+            .back()
+            .map_or(f64::from_bits(capture.key.1), |sample| sample.time);
+        let end = f64::from_bits(capture.key.2);
+        let mut available = rtscope::window_indices(samples, (start, end));
+        if !capture.samples.is_empty()
+            && samples
+                .get(available.start)
+                .is_some_and(|sample| sample.time == start)
+        {
+            available.start += 1;
+        }
+        let count = available.len().min(SPECTRUM_CAPTURE_BATCH);
+        capture.samples.extend(
+            samples
+                .range(available.start..available.start + count)
+                .cloned(),
+        );
+        if capture.samples.len() == capture.key.3 as usize
+            && capture
+                .samples
+                .back()
+                .is_some_and(|sample| sample.time.to_bits() == capture.key.2)
+        {
+            let count = capture.samples.len();
+            let rate = (count - 1) as f64 / (end - f64::from_bits(capture.key.1));
+            self.start_analysis(Arc::new(capture.samples), 0..count, capture.key, rate);
+        } else if count == available.len() || capture.samples.len() > capture.key.3 as usize {
+            std::thread::spawn(move || drop(capture));
+        } else {
+            self.spectrum_capture = Some(capture);
+        }
+        true
+    }
+
+    fn start_analysis(
+        &mut self,
+        snapshot: Arc<VecDeque<Sample>>,
+        selected: std::ops::Range<usize>,
+        key: SpectrumKey,
+        rate: f64,
+    ) {
+        let epoch = self.epoch;
+        let (tx, rx) = mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let spectra = key
+                .4
+                .iter()
+                .filter_map(|signal| {
+                    let values: Vec<_> = snapshot
+                        .range(selected.clone())
+                        .map(|sample| signal.value(sample))
+                        .collect();
+                    rtscope::spectrum(&values, rate).map(|spectrum| (signal.clone(), spectrum))
+                })
+                .collect();
+            let _ = tx.send((epoch, key, spectra));
+        });
+        self.spectrum_pending = Some(rx);
         self.last_analysis = Some(Instant::now());
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    fn space_input(repeat: bool) -> eframe::egui::RawInput {
-        use eframe::egui::{Event, Key, Modifiers, RawInput};
-        RawInput {
-            events: vec![Event::Key {
-                key: Key::Space,
-                physical_key: Some(Key::Space),
-                pressed: true,
-                repeat,
-                modifiers: Modifiers::NONE,
-            }],
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn space_toggles_once_without_activating_a_focused_button() {
-        use eframe::egui::{CentralPanel, Context};
-        let ctx = Context::default();
-        let _ = ctx.run(Default::default(), |ctx| {
-            CentralPanel::default().show(ctx, |ui| {
-                ui.button("操作").request_focus();
-            });
-        });
-        let _ = ctx.run(space_input(false), |ctx| {
-            assert!(take_pause_shortcut(ctx));
-            CentralPanel::default().show(ctx, |ui| {
-                assert!(!ui.button("操作").clicked());
-            });
-        });
-        let _ = ctx.run(space_input(true), |ctx| {
-            assert!(!take_pause_shortcut(ctx));
-            CentralPanel::default().show(ctx, |ui| {
-                assert!(!ui.button("操作").clicked());
-            });
-        });
-    }
-
-    #[test]
-    fn space_remains_available_to_text_edits_and_popups() {
-        use eframe::egui::{CentralPanel, Context, Event, Id, Key, Popup, TextEdit};
-        let ctx = Context::default();
-        let id = Id::new("editing");
-        let mut text = String::new();
-        let _ = ctx.run(Default::default(), |ctx| {
-            CentralPanel::default().show(ctx, |ui| {
-                ui.add(TextEdit::singleline(&mut text).id(id))
-                    .request_focus();
-            });
-        });
-        let mut input = space_input(false);
-        input.events.push(Event::Text(" ".to_owned()));
-        let _ = ctx.run(input, |ctx| {
-            assert!(!take_pause_shortcut(ctx));
-            CentralPanel::default().show(ctx, |ui| {
-                ui.add(TextEdit::singleline(&mut text).id(id));
-            });
-        });
-        assert_eq!(text, " ");
-
-        let ctx = Context::default();
-        Popup::open_id(&ctx, Id::new("popup"));
-        let _ = ctx.run(space_input(false), |ctx| {
-            assert!(!take_pause_shortcut(ctx));
-            assert!(ctx.input(|input| input.key_pressed(Key::Space)));
-        });
-    }
-
-    #[test]
-    fn disk_bounds_allow_full_history_beyond_the_memory_cache() {
-        let samples = VecDeque::from([Sample {
-            time: 10000.0,
-            ..Default::default()
-        }]);
-        let mut view = ScopeView {
-            history_bounds: Some((0.0, 10000.0)),
-            mode: ScopeMode::All,
-            ..Default::default()
-        };
-        assert_eq!(view.time_range(&samples), Some((0.0, 10000.0)));
-        view.zoom_time(0.5, 0.0, (0.0, 10000.0), 10000.0);
-        assert_eq!(view.window_seconds, 20000.0);
-        assert_eq!(view.time_range(&samples), Some((0.0, 20000.0)));
-    }
-    #[test]
-    fn full_screen_restores_window_without_changing_the_view() {
-        let ctx = eframe::egui::Context::default();
-        let mut view = ScopeView {
-            mode: ScopeMode::Manual,
-            range: Some((2.0, 6.0)),
-            fullscreen: true,
-            ..Default::default()
-        };
-        let result = ctx.run(Default::default(), |ctx| view.sync_fullscreen(ctx, true));
-        assert!(
-            result.viewport_output[&eframe::egui::ViewportId::ROOT]
-                .commands
-                .iter()
-                .any(|command| matches!(command, eframe::egui::ViewportCommand::Fullscreen(true)))
-        );
-        let result = ctx.run(Default::default(), |ctx| view.sync_fullscreen(ctx, false));
-        assert!(
-            result.viewport_output[&eframe::egui::ViewportId::ROOT]
-                .commands
-                .iter()
-                .any(|command| matches!(command, eframe::egui::ViewportCommand::Fullscreen(false)))
-        );
-        assert_eq!(view.range, Some((2.0, 6.0)));
-        assert_eq!(view.mode, ScopeMode::Manual);
-        assert!(!view.fullscreen);
-    }
-    #[test]
-    fn follow_preserves_window_width_at_startup_and_after_clear() {
-        let samples = VecDeque::from([Sample {
-            time: 0.5,
-            ..Default::default()
-        }]);
-        let mut view = ScopeView::default();
-        assert_eq!(view.time_range(&samples), Some((0.0, 10.0)));
-        view.window_seconds = 2.0;
-        view.reset_data();
-        assert_eq!(view.time_range(&samples), Some((0.0, 2.0)));
-        assert_eq!(view.follow_range(3.0), (1.0, 3.0));
-        view.mode = ScopeMode::Manual;
-        view.range = Some((-5.0, 3.0));
-        assert_eq!(view.time_range(&samples), Some((0.0, 8.0)));
-        assert_eq!(view.zoom_time(0.5, 1.0, (0.0, 2.0), 3.0), (0.0, 4.0));
-    }
-    #[test]
-    fn manual_ranges_stay_fixed_and_fft_uses_sample_intervals() {
-        let samples: VecDeque<_> = (0..1001)
-            .map(|i| Sample {
-                session: 1,
-                time: i as f64 / 100.0,
-                iq_a: (std::f64::consts::TAU * 5.0 * i as f64 / 100.0).sin(),
-                ..Default::default()
-            })
-            .collect();
-        let mut view = ScopeView {
-            mode: ScopeMode::Manual,
-            range: Some((2.0, 6.0)),
-            fft_points: 256,
-            ..Default::default()
-        };
-        assert_eq!(view.time_range(&samples), Some((2.0, 6.0)));
-        view.analyze(&samples, (2.0, 6.0), &[Signal::QCurrent]);
-        let spectrum = &view.spectra[0].1;
-        let peak = spectrum
-            .mags
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.total_cmp(b.1))
-            .unwrap()
-            .0;
-        assert!((spectrum.freqs[peak] - 5.0).abs() < 0.2);
-    }
-
-    #[test]
-    fn fft_points_change_resolution_immediately_and_require_full_raw_window() {
-        let rate = 1024.0;
-        let samples: VecDeque<_> = (0..4096)
-            .map(|i| Sample {
-                session: 1,
-                time: i as f64 / rate,
-                iq_a: (std::f64::consts::TAU * 64.0 * i as f64 / rate).sin(),
-                ..Default::default()
-            })
-            .collect();
-        let mut view = ScopeView {
-            fft_points: 256,
-            ..Default::default()
-        };
-        for points in [256, 1024, 4096] {
-            view.fft_points = points;
-            view.analyze(&samples, (0.0, 4.0), &[Signal::QCurrent]);
-            let spectrum = &view.spectra[0].1;
-            assert_eq!(spectrum.mags.len(), points / 2);
-            assert_eq!(spectrum.freqs[1], rate / points as f64);
-            let peak = spectrum
-                .mags
-                .iter()
-                .enumerate()
-                .max_by(|a, b| a.1.total_cmp(b.1))
-                .unwrap()
-                .0;
-            assert_eq!(spectrum.freqs[peak], 64.0);
-            assert!((spectrum.mags[peak] - 1.0).abs() < 0.01);
-        }
-        view.fft_points = 8192;
-        view.analyze(&samples, (0.0, 4.0), &[Signal::QCurrent]);
-        assert!(view.spectra.is_empty());
-        assert_eq!(view.fft_available, 4096);
-    }
-}

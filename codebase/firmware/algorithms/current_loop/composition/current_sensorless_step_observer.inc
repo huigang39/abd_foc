@@ -1,0 +1,29 @@
+    if (ref->sensorless) {
+        const RotorObserverFeedback observer = current_loop_observer_feedback(&realtime->sample,
+            (RotorObserverSource)ref->sensorless_config.source);
+        const float alpha = (2 * realtime->sample.phase_a[0] - realtime->sample.phase_a[1] -
+            realtime->sample.phase_a[2]) / 3;
+        const float beta = (realtime->sample.phase_a[1] - realtime->sample.phase_a[2]) * 0.5773502691896258f;
+        if (!sensorless_drive_step(&ref->sensorless_config, &realtime->sensorless, observer,
+            alpha, beta, ref->sensorless_speed_rad_s, iq_a, (uint32_t)(dt * 1e6f + 0.5f))) {
+            const SensorlessOutput failed = realtime->sensorless.output;
+            invalid(realtime, FAULT_SENSORLESS);
+            realtime->sample.sensorless = failed;
+            realtime->sample.output.sensorless_error = failed.error;
+            return;
+        }
+        realtime->sample.sensorless = realtime->sensorless.output;
+        angle = realtime->sensorless.output.angle_rad;
+        id_a = realtime->sensorless.output.id_a;
+        iq_a = realtime->sensorless.output.iq_a;
+        sensorless_alpha_v = realtime->sensorless.output.alpha_v;
+        sensorless_beta_v = realtime->sensorless.output.beta_v;
+        if (ref->sensorless_config.startup && realtime->sensorless.hfi_active) {
+            const HfiObserverOutput *hfi = &realtime->sensorless.output.hfi;
+            filtered_phase_a[0] = hfi->fundamental_alpha_a;
+            filtered_phase_a[1] = -0.5f * hfi->fundamental_alpha_a + 0.8660254037844386f * hfi->fundamental_beta_a;
+            filtered_phase_a[2] = -0.5f * hfi->fundamental_alpha_a - 0.8660254037844386f * hfi->fundamental_beta_a;
+            controller_phase_a = filtered_phase_a;
+        }
+        realtime->sample.output.sensorless_stage = realtime->sensorless.output.stage;
+    }

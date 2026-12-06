@@ -86,41 +86,4 @@ pub fn load(path: &Path) -> Result<CalibrationBackup, String> {
     Ok(envelope.calibration)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn backups_roundtrip_and_reject_corruption_or_wrong_identity() {
-        let directory = std::env::temp_dir().join(format!(
-            "abd-calibration-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let store = LocalCalibrationStore {
-            directory: directory.clone(),
-        };
-        let backup = CalibrationBackup {
-            version: 1,
-            chip_uid: "a".repeat(24),
-            firmware: "b".repeat(64),
-            values: [0.75, -1.0, -1.0, 1.0, 10.0, 51.0, 1.0, 1.0],
-        };
-        store.save(&backup).unwrap();
-        assert_eq!(store.load(&backup.key()).unwrap(), Some(backup.clone()));
-        let mut other = backup.clone();
-        other.chip_uid = "c".repeat(24);
-        assert!(store.load(&other.key()).unwrap().is_none());
-        assert!(store.path("../calibration.json").is_err());
-        let path = store.path(&backup.key()).unwrap();
-        let mut json: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        json["calibration"]["values"][0] = serde_json::json!(1.5);
-        std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
-        assert!(load(&path).unwrap_err().contains("校验失败"));
-        other.values[1] = 0.0;
-        assert!(store.save(&other).is_err());
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-}
+

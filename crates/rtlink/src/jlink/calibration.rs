@@ -1,20 +1,24 @@
 use super::*;
-use rtcore::CalibrationBackup;
+use rtcore::{CalibrationBackup, FAULT_ELECTRICAL_OFFSET};
 
 impl JlinkDevice {
     pub(super) fn backup_key(&mut self) -> Result<Option<String>, String> {
-        if self.debug_target != Target::Stm32h745 {
+        let Some(platform) = self
+            .debug_target
+            .definition()
+            .filter(|p| p.supports("calibrationBackup"))
+        else {
             return Ok(None);
-        }
+        };
         let (buffer, _, _, _) = self.read_mailbox()?;
         if u32::from_le_bytes(buffer[252..256].try_into().unwrap()) & 1 == 0 {
             return Ok(None);
         }
         let jlink = self.jlink.as_ref().ok_or("J-Link 未连接")?;
-        let mut uid = [0; 12];
+        let mut uid = vec![0; platform.debug.uid_bytes];
         let mut identity = [0; 64];
-        jlink.read(0x1ff1e800, &mut uid)?;
-        jlink.read(0x2001ffc0, &mut identity)?;
+        jlink.read(platform.debug.uid_address, &mut uid)?;
+        jlink.read(platform.debug.identity_address, &mut identity)?;
         if u32::from_le_bytes(identity[0..4].try_into().unwrap()) != 0x42415641
             || u32::from_le_bytes(identity[4..8].try_into().unwrap()) != 1
             || u32::from_le_bytes(identity[8..12].try_into().unwrap()) != 64
@@ -36,6 +40,10 @@ impl JlinkDevice {
         if self.enabled || self.feedback.valid & 16 != 0 {
             return Err("请先失能并结束校准。".into());
         }
+        if let Some(link) = &mut self.jlink {
+            self.sampling.stop(link);
+        }
+        self.sampling.dirty = true;
         self.parameter = None;
         let until = Instant::now() + Duration::from_secs(1);
         loop {
@@ -47,6 +55,7 @@ impl JlinkDevice {
             self.accepted_commit = accepted;
             let session = u32::from_le_bytes(buffer[116..120].try_into().unwrap());
             if status == 1 && accepted == self.commit && session == self.session {
+                self.acknowledge_pulse(accepted);
                 break;
             }
             if Instant::now() >= until {
@@ -66,6 +75,9 @@ impl JlinkDevice {
                 self.status = status;
                 self.accepted_commit = accepted;
                 let word = |at| u32::from_le_bytes(buffer[at..at + 4].try_into().unwrap());
+                if accepted == self.commit && word(116) == self.session {
+                    self.acknowledge_pulse(accepted);
+                }
                 if accepted != self.commit || word(116) != self.session || word(184) != sequence {
                     continue;
                 }

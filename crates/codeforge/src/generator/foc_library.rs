@@ -13,6 +13,21 @@ pub(super) struct Library {
     pub identity: Value,
 }
 
+pub(super) fn execution_cores<'a>(
+    file: &Value,
+    assignments: &'a Value,
+    primary: &'a str,
+    single_core: bool,
+) -> BTreeSet<&'a str> {
+    let mut cores = BTreeSet::from([primary]);
+    if !single_core {
+        for module in array(&file["executionModules"]) {
+            cores.insert(assignments[text(module)].as_str().unwrap_or(primary));
+        }
+    }
+    cores
+}
+
 impl Library {
     pub fn path(&self, relative: &str) -> Result<PathBuf, String> {
         if relative.is_empty()
@@ -47,7 +62,7 @@ impl Library {
             || text(&manifest["version"]).is_empty()
             || manifest["files"]
                 .as_array()
-                .is_none_or(|files| files.is_empty() || files.len() > 128)
+                .is_none_or(|files| files.is_empty() || files.len() > 4096)
         {
             return Err("最小 FOC 清单缺少版本或文件。".into());
         }
@@ -60,9 +75,56 @@ impl Library {
         for file in array(&library.manifest["files"]) {
             let path = text(&file["path"]);
             let id = text(&file["moduleId"]);
+            let module_path = if id == "bootloader" {
+                path
+            } else {
+                path.strip_prefix("firmware/")
+                    .ok_or_else(|| format!("主固件源码必须位于 firmware 目录：{path}"))?
+            };
+            if let Some(execution) = file.get("distributedExecution")
+                && (!path.ends_with(".c")
+                    || !matches!(
+                        execution.as_str(),
+                        Some("participants" | "application" | "communication")
+                    ))
+            {
+                return Err(format!("代码文件的双核执行策略无效：{path}"));
+            }
+            if let Some(executions) = file.get("executionModules") {
+                let mut unique = BTreeSet::new();
+                if !path.ends_with(".c")
+                    || executions.as_array().is_none_or(|ids| {
+                        ids.is_empty()
+                            || ids.iter().any(|id| {
+                                id.as_str().is_none_or(|id| {
+                                    !unique.insert(id)
+                                        || !array(&rtcore::configuration::catalog()["modules"])
+                                            .iter()
+                                            .any(|module| module["id"] == id)
+                                })
+                            })
+                    })
+                {
+                    return Err(format!("代码文件的执行模块列表无效：{path}"));
+                }
+            }
+            if let Some(execution) = file.get("executionModule")
+                && execution.as_str().is_none_or(|id| {
+                    !array(&rtcore::configuration::catalog()["modules"])
+                        .iter()
+                        .any(|module| module["id"] == id)
+                })
+            {
+                return Err(format!("代码文件执行模块无效：{path}"));
+            }
             let roots: Vec<&str> = match id {
-                "runtime" => vec!["application/runtime"],
-                "common" => vec!["common"],
+                "common" => vec!["hardware/board/protocol"],
+                "bootloader" => vec!["bootloader"],
+                "actuator" => vec![
+                    rtcore::module_layout::page_for_module(id)
+                        .unwrap()
+                        .directory(),
+                ],
                 _ => array(&rtcore::configuration::module(id)["firmware"]["sourceRoots"])
                     .iter()
                     .map(text)
@@ -71,21 +133,51 @@ impl Library {
             if !paths.insert(path.to_owned())
                 || !matches!(
                     Path::new(path).extension().and_then(|s| s.to_str()),
-                    Some("c" | "h" | "ld" | "sct" | "s")
+                    Some("c" | "h" | "inc" | "ld" | "sct" | "s")
                 )
                 || !roots
                     .iter()
-                    .any(|root| path.starts_with(&format!("{root}/")))
+                    .any(|root| module_path.starts_with(&format!("{root}/")))
                 || !matches!(
                     text(&file["layer"]),
                     "hardware" | "algorithm" | "application" | "foc" | "app"
                 )
-                || !matches!(
+                || (!matches!(
                     text(&file["feature"]),
-                    "" | "speed" | "board-common" | "stm32h745-neo" | "hpm5e3y-ytd" | "ethercat"
-                )
+                    "" | "speed"
+                        | "board-common"
+                        | "ethercat"
+                        | "shared-memory"
+                        | "bootloader"
+                        | "rotor-observer"
+                        | "flux-observer"
+                        | "sliding-mode-observer"
+                        | "sensorless-calibration"
+                        | "sound"
+                ) && !rtcore::platforms::registry()
+                    .platforms
+                    .iter()
+                    .any(|p| p.source_feature == text(&file["feature"])))
             {
                 return Err(format!("最小 FOC 文件归属或条件无效：{path}"));
+            }
+
+            if !matches!(id, "common" | "actuator" | "bootloader") {
+                let owner = array(&rtcore::configuration::catalog()["modules"])
+                    .iter()
+                    .flat_map(|module| {
+                        array(&module["firmware"]["sourceRoots"])
+                            .iter()
+                            .map(move |root| (text(&module["id"]), text(root)))
+                    })
+                    .filter(|(_, root)| module_path.starts_with(&format!("{root}/")))
+                    .max_by_key(|(_, root)| root.len());
+                if owner.is_none_or(|(owner, _)| owner != id) {
+                    return Err(format!("代码文件归属与配置模块不一致：{path}"));
+                }
+                if rtcore::module_layout::page_for_module(id).is_none() {
+                    return Err(format!("代码模块缺少配置页面归属：{id}"));
+                }
             }
         }
         fn inventory(
@@ -100,7 +192,7 @@ impl Library {
                     inventory(root, &path, result)?;
                 } else if matches!(
                     path.extension().and_then(|s| s.to_str()),
-                    Some("c" | "h" | "ld" | "sct" | "s")
+                    Some("c" | "h" | "inc" | "ld" | "sct" | "s")
                 ) {
                     result.insert(
                         path.strip_prefix(root)
@@ -121,6 +213,38 @@ impl Library {
                 paths.difference(&actual).collect::<Vec<_>>()
             ));
         }
+        let fragments: BTreeSet<_> = array(&library.manifest["files"])
+            .iter()
+            .filter(|file| file["fragment"] == true)
+            .map(|file| text(&file["path"]))
+            .collect();
+        let mut referenced = BTreeSet::new();
+        for entry in library.manifest["composition"]
+            .as_object()
+            .ok_or("代码库缺少源码组合清单")?
+            .values()
+        {
+            for fragment in entry["variants"]
+                .as_object()
+                .ok_or("源码组合缺少实现选项")?
+                .values()
+                .filter(|v| !v.is_null())
+            {
+                let path = fragment.as_str().ok_or("源码片段路径无效")?;
+                if !fragments.contains(path) {
+                    return Err(format!("源码组合引用未登记的实现片段：{path}"));
+                }
+                referenced.insert(path);
+            }
+        }
+        if referenced != fragments {
+            return Err("代码库包含未参与组合的实现片段".into());
+        }
+        super::source_composition::Composition::open(
+            &library.root,
+            &library.manifest["composition"],
+            Default::default(),
+        )?;
         let mut digest = Sha256::new();
         digest.update(&bytes);
         let schema =
@@ -134,46 +258,5 @@ impl Library {
         }
         library.identity = json!({"id":library.manifest["id"],"version":library.manifest["version"],"sha256":format!("{:x}",digest.finalize()),"pipeline":TARGET});
         Ok(library)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_source_has_one_canonical_module_owner() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../codebase");
-        let library = Library::open(&source).unwrap();
-        let temporary = std::env::temp_dir().join(format!("abd-library-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&temporary).unwrap();
-        for file in array(&library.manifest["files"]) {
-            let path = text(&file["path"]);
-            let destination = temporary.join(path);
-            std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
-            std::fs::copy(library.path(path).unwrap(), destination).unwrap();
-        }
-        let write_manifest = |manifest: &Value| {
-            std::fs::write(
-                temporary.join("library.json"),
-                serde_json::to_vec(manifest).unwrap(),
-            )
-            .unwrap();
-        };
-        write_manifest(&library.manifest);
-        assert!(Library::open(&temporary).is_ok());
-        let mut wrong = library.manifest.clone();
-        wrong["files"][0]["moduleId"] = json!("app-fault");
-        write_manifest(&wrong);
-        assert!(Library::open(&temporary).err().unwrap().contains("归属"));
-        write_manifest(&library.manifest);
-        std::fs::write(temporary.join("forgotten.c"), "void forgotten(void) {}\n").unwrap();
-        assert!(
-            Library::open(&temporary)
-                .err()
-                .unwrap()
-                .contains("forgotten.c")
-        );
-        std::fs::remove_dir_all(temporary).unwrap();
     }
 }

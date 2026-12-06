@@ -1,5 +1,3 @@
-//! Resolve only statically addressable, typed data. Stack locations and pointer
-//! dereferences need a halted debug session and are deliberately not guessed.
 use gimli::{AttributeValue as Attr, Dwarf, EndianSlice, RunTimeEndian};
 use object::{Object, ObjectSection};
 use rtcore::{MemoryVariable, ScalarType};
@@ -10,7 +8,7 @@ use std::{
     sync::Arc,
 };
 
-const MAX_VARIABLES: usize = 20_000;
+const MAX_VARIABLES: usize = 200_000;
 type R<'a> = EndianSlice<'a, RunTimeEndian>;
 
 pub struct Symbols {
@@ -38,10 +36,13 @@ pub fn load(path: &Path) -> Result<Symbols, String> {
     let file =
         object::File::parse(bytes.as_slice()).map_err(|e| format!("ELF／AXF 格式无效：{e}"))?;
     if file.format() != object::BinaryFormat::Elf
-        || file.architecture() != object::Architecture::Arm
+        || !matches!(
+            file.architecture(),
+            object::Architecture::Arm | object::Architecture::Riscv32
+        )
         || file.kind() != object::ObjectKind::Executable
     {
-        return Err("请选择已链接的 32 位 ARM ELF／AXF 固件文件。".into());
+        return Err("请选择已链接的 32 位 ARM 或 RISC-V ELF／AXF 固件文件。".into());
     }
     let little = file.is_little_endian();
     let endian = if little {
@@ -139,6 +140,7 @@ pub fn load(path: &Path) -> Result<Symbols, String> {
         return Err("文件没有 DWARF 调试信息。请开启调试信息（-g）后重新编译。".into());
     }
     let fingerprint = Sha256::digest(&bytes);
+    let image = image_identity(path, &format!("{fingerprint:x}"));
     let mut parser = Flatten {
         entries: &entries,
         fingerprint: &fingerprint,
@@ -146,6 +148,7 @@ pub fn load(path: &Path) -> Result<Symbols, String> {
         variables: Vec::new(),
         seen: HashSet::new(),
         omitted,
+        image,
     };
     for (name, address, ty) in roots {
         let before = parser.variables.len();
@@ -198,6 +201,7 @@ struct Flatten<'a> {
     variables: Vec<Arc<MemoryVariable>>,
     seen: HashSet<(String, u64)>,
     omitted: usize,
+    image: Option<rtcore::memory::MemoryImage>,
 }
 impl Flatten<'_> {
     fn size(&self, ty: usize, depth: usize) -> Option<u64> {
@@ -342,9 +346,47 @@ impl Flatten<'_> {
                     address: address32,
                     scalar,
                     little_endian: self.little,
+                    image: self.image.clone(),
                 }));
             }
             _ => {}
         }
     }
+}
+
+fn image_identity(path: &Path, digest: &str) -> Option<rtcore::memory::MemoryImage> {
+    let parent = path.parent()?;
+    for candidate in [
+        parent.join("manifest.json"),
+        parent.join("reports/manifest.json"),
+    ] {
+        let Some(manifest) = std::fs::read(candidate)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        else {
+            continue;
+        };
+        let Some(artifact) = manifest["artifacts"].as_array().and_then(|artifacts| {
+            artifacts
+                .iter()
+                .find(|artifact| artifact["kind"] == "elf" && artifact["sha256"] == digest)
+        }) else {
+            continue;
+        };
+        let core = match artifact["core"].as_str()? {
+            "cm7" => 0,
+            "cm4" => 1,
+            _ => continue,
+        };
+        let hex = manifest["identity"]["buildId"].as_str()?;
+        if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
+        let mut build = [0; 32];
+        for (i, byte) in build.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()?;
+        }
+        return Some(rtcore::memory::MemoryImage { build, core });
+    }
+    None
 }

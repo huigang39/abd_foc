@@ -1,0 +1,142 @@
+#ifndef ABD_APPLICATION_SCHEDULER_DRIVE_H
+#define ABD_APPLICATION_SCHEDULER_DRIVE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "current_types.h"
+#include "modulation.h"
+#include "fault_flags.h"
+#include "scheduler.h"
+#include "calibration.h"
+#include "friction_identification.h"
+#include "torque_ripple_identification.h"
+#include "temperature.h"
+#include "current_feedback.h"
+#include "actuator.h"
+#include "position_tracker.h"
+#include "control_mode.h"
+#include "motion.h"
+#include "torque_control.h"
+#include "control.h"
+#include "sound.h"
+#include "composition/drive_feedback_types.inc"
+
+typedef struct DriveConfig {
+    SensorlessConfig sensorless;
+    CalibrationConfig calibration;
+    FrictionIdentificationConfig friction_identification;
+    bool friction_identification_enabled, friction_configured;
+    TorqueRippleIdentificationConfig torque_ripple_identification;
+    bool torque_ripple_identification_enabled, harmonic_configured;
+    TemperatureProtection motor_temperature, inverter_temperature;
+    uint32_t motor_temperature_filter_us, inverter_temperature_filter_us;
+    uint32_t control_interval_limit_us, control_budget_us, foc_budget_us;
+    uint32_t fault_enabled_mask, fault_ignore_mask, fault_brake_mask;
+    uint32_t fault_restart_mask, fault_latched_mask;
+    uint32_t task_period_us[TASK_COUNT];
+    uint8_t task_priority[TASK_COUNT];
+    float adc_rail;
+    bool calibration_enabled, default_speed_mode;
+    bool output_zero_enabled;
+    bool position_output_axis;
+    float position_offset_rad;
+    bool encoder_calibration_enabled;
+    RotorObserverSource encoder_calibration_observer;
+    float encoder_calibration_current_a, encoder_calibration_speed_rad_s;
+    bool default_pd_mode, pd_enabled;
+    uint32_t supported_modes;
+    int32_t default_mode;
+    ProfileConfig profile;
+    PositionConfig position;
+    OpenLoopConfig open_loop;
+    TorqueCalibration torque_calibration;
+    TorqueControlConfig torque;
+    ControlDividers loop_dividers;
+    float pd_kp, pd_kd;
+    CurrentControllerConfig current;
+    float actuator_peak_current_a, board_peak_current_a;
+    FluxObserverConfig flux_observer;
+    bool flux_observer_enabled;
+    SlidingModeObserverConfig sliding_mode_observer;
+    bool sliding_mode_observer_enabled;
+    ModulationConfig modulation;
+    float adc_current_scale_a[3];
+    float adc_offset_tolerance;
+    uint32_t offset_samples;
+    bool offset_on_enable;
+    uint32_t sample_period_us, current_divider, command_timeout_us;
+    float bus_min_v, bus_max_v, pole_pairs, ratio, calibration_current_a;
+    bool bus_protection_enabled, phase_current_protection_enabled;
+    bool selected_fault_policies, bus_fault_latched, current_fault_latched;
+    bool offset_fault_enabled, offset_fault_latched;
+    bool phase_loss_enabled, phase_loss_latched, electrical_fault_enabled, electrical_fault_latched;
+    uint32_t phase_loss_duration_us;
+    AngleSource angle_source;
+#include "composition/drive_feedback_configuration.inc"
+} DriveConfig;
+
+typedef struct DriveCommand {
+    SoundReference sound;
+    bool valid, enable, reset_fault, calibrate, zero_torque, zero_position, cancel_zero;
+    bool sensorless;
+    uint8_t calibration_kind;
+    ControlMode mode;
+    float id_a, iq_a, speed_rad_s, forced_angle_rad;
+    float position_rad, effort, pd_kp, pd_kd;
+    bool pd_override;
+    uint16_t controlword;
+    uint32_t setpoint_sequence;
+    uint32_t issued_us;
+} DriveCommand;
+
+typedef struct DriveState {
+    SoundFrame sound;
+    SoundSynthesis sound_synthesis;
+    DriveConfig config;
+    DriveSample sample;
+    DriveCommand command;
+    FrictionIdentificationState friction_identification;
+    TorqueRippleIdentificationState torque_ripple_identification;
+    float calibration_time_s, calibration_angle_rad, calibration_id_a;
+    float calibration_start_motor, calibration_previous_motor, calibration_motion;
+    float calibration_previous_output, calibration_output_motion, output_encoder_direction;
+    double calibration_sin_sum, calibration_cos_sum;
+    float calibration_reference, calibration_reverse_reference;
+    uint32_t calibration_cycles, calibration_error, calibration_feedback_wait_us;
+    uint8_t calibration_kind;
+    bool encoder_calibration_requested;
+    bool encoder_calibration_ready, observer_handoff_started;
+    float calibration_observer_blend, calibration_iq_a;
+    uint32_t calibration_observer_elapsed_us;
+    uint32_t encoder_calibration_progress;
+    float electrical_offset_rad, encoder_direction;
+    uint32_t faults, policy_faults, ignored_faults, reset_sequence, mode_sequence;
+    uint32_t temperature_active, temperature_warnings;
+    bool configured, aligned, calibrating, was_enable, was_calibrate, reset_pending;
+    bool sensorless_active;
+    uint32_t sensorless_stage;
+    double sensorless_position_offset;
+    bool phase_loss_active, phase_have_angle;
+    float phase_previous_angle, phase_span, phase_direction;
+    double phase_square[3], phase_weighted[3], phase_sum[3], phase_weight;
+    uint32_t phase_samples, phase_elapsed_us, phase_suspect_us, phase_candidate;
+    bool calibration_output_valid, output_direction_ready;
+    ControlMode previous_mode;
+    DriveOutput previous_output;
+    MotionState motion;
+    TorqueControlState torque;
+    ControlTiming control_timing;
+    DriveCommand motion_request;
+    bool motion_requested;
+    bool position_zero_requested, position_origin_ready;
+    uint32_t position_zero_wait_us;
+    double position_rad, position_turn_offset_rad;
+    float held_iq_a, forced_speed_rad_s;
+    uint32_t control_mode_sequence;
+#include "composition/drive_feedback_state.inc"
+} DriveState;
+
+bool drive_init(DriveState *state, const DriveConfig *config);
+extern const DriveConfig project_config;
+
+#endif

@@ -3,6 +3,8 @@
 #include <stdint.h>
 #define HAVE_REMOTE
 #include <pcap.h>
+#include <Win32-Extensions.h>
+#include "traffic_guard.h"
 
 static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
 static HMODULE module;
@@ -20,9 +22,12 @@ static int (*filter_fn)(pcap_t *, struct bpf_program *);
 static void (*freecode_fn)(struct bpf_program *);
 static int (*stats_fn)(pcap_t *, struct pcap_stat *);
 static char *(*error_fn)(pcap_t *);
+static HANDLE (*event_fn)(pcap_t *);
+static int (*min_to_copy_fn)(pcap_t *, int);
 static uint64_t sent, received;
 static int failure;
 static char last_error[PCAP_ERRBUF_SIZE];
+static EthercatTrafficGuard traffic;
 
 static BOOL CALLBACK load(PINIT_ONCE init, PVOID arg, PVOID *context) {
   wchar_t path[MAX_PATH];
@@ -51,24 +56,32 @@ static BOOL CALLBACK load(PINIT_ONCE init, PVOID arg, PVOID *context) {
   LOAD(freecode_fn, "pcap_freecode");
   LOAD(stats_fn, "pcap_stats");
   LOAD(error_fn, "pcap_geterr");
+  LOAD(event_fn, "pcap_getevent");
+  LOAD(min_to_copy_fn, "pcap_setmintocopy");
 #undef LOAD
   return TRUE;
 }
-int foc_ec_available(void) {
+int abd_ethercat_available(void) {
   InitOnceExecuteOnce(&once, load, NULL, NULL);
   return open_fn && next_fn && send_fn && close_fn && find_fn && free_fn &&
-         nonblock_fn && compile_fn && filter_fn && freecode_fn && error_fn;
+         nonblock_fn && compile_fn && filter_fn && freecode_fn && error_fn &&
+         event_fn;
 }
 pcap_t *pcap_open(const char *source, int snaplen, int flags, int timeout,
                   struct pcap_rmtauth *auth, char *error) {
   (void)timeout;
-  if (!foc_ec_available()) {
+  if (!abd_ethercat_available()) {
     strcpy_s(error, PCAP_ERRBUF_SIZE, "Npcap is not installed");
     return NULL;
   }
   pcap_t *p = open_fn(source, snaplen, flags, 1, auth, error);
   if (!p)
     return NULL;
+  if (min_to_copy_fn && min_to_copy_fn(p, 0) != 0) {
+    snprintf(error, PCAP_ERRBUF_SIZE, "%s", error_fn(p));
+    close_fn(p);
+    return NULL;
+  }
   struct bpf_program filter;
   if (nonblock_fn(p, 1, error) != 0 ||
       compile_fn(p, &filter, "ether proto 0x88a4", 1, 0xffffffffu) != 0) {
@@ -84,21 +97,29 @@ pcap_t *pcap_open(const char *source, int snaplen, int flags, int timeout,
   sent = received = 0;
   failure = 0;
   last_error[0] = 0;
+  memset(&traffic, 0, sizeof(traffic));
   return p;
 }
 int pcap_next_ex(pcap_t *p, struct pcap_pkthdr **h, const u_char **d) {
   if (failure)
     return -1;
   int result = next_fn(p, h, d);
-  if (result > 0)
+  if (result > 0) {
     received++;
-  else if (result < 0) {
+    if (h && *h && d && *d &&
+        ethercat_traffic_record_received(&traffic, *d, (*h)->caplen))
+      return 0;
+  } else if (result < 0) {
     failure = 1;
     snprintf(last_error, sizeof(last_error), "%s", error_fn(p));
   }
   return result;
 }
 int pcap_sendpacket(pcap_t *p, const u_char *data, int length) {
+  if (traffic.conflict)
+    return -1;
+  if (length > 0)
+    ethercat_traffic_record_sent(&traffic, data, (size_t)length);
   int result = send_fn(p, data, length);
   if (result == 0)
     sent++;
@@ -108,8 +129,41 @@ int pcap_sendpacket(pcap_t *p, const u_char *data, int length) {
   }
   return result;
 }
-int foc_ec_capture_failure(void) { return failure; }
-void foc_ec_capture_details(pcap_t *p, char *data, int capacity) {
+int abd_ethercat_capture_failure(void) { return failure; }
+int abd_ethercat_capture_conflict(void) { return traffic.conflict; }
+void abd_ethercat_capture_details(pcap_t *p, char *data, int capacity);
+
+
+int abd_ethercat_capture_check(pcap_t *p, unsigned listen_ms, char *detail, int capacity) {
+  ULONGLONG deadline = GetTickCount64() + listen_ms;
+  for (unsigned n = 0; !traffic.conflict && !failure; ++n) {
+    struct pcap_pkthdr *header = NULL;
+    const u_char *data = NULL;
+    int result = pcap_next_ex(p, &header, &data);
+    if (!listen_ms && (result <= 0 || n >= 127))
+      break;
+    if (listen_ms && GetTickCount64() >= deadline)
+      break;
+    if (result == 0)
+      Sleep(1);
+  }
+  if (traffic.conflict) {
+    snprintf(detail, capacity,
+             "External EtherCAT frame: source=%02X:%02X:%02X:%02X:%02X:%02X "
+             "command=0x%02X index=%u address=0x%04X register=0x%04X",
+             traffic.source[0], traffic.source[1], traffic.source[2],
+             traffic.source[3], traffic.source[4], traffic.source[5],
+             traffic.command, traffic.index, traffic.address, traffic.reg);
+    return -7;
+  }
+  if (failure) {
+    abd_ethercat_capture_details(p, detail, capacity);
+    return -4;
+  }
+  return 1;
+}
+HANDLE pcap_getevent(pcap_t *p) { return event_fn(p); }
+void abd_ethercat_capture_details(pcap_t *p, char *data, int capacity) {
   if (!data || capacity <= 0)
     return;
   struct pcap_stat stats = {0};
@@ -125,7 +179,7 @@ void foc_ec_capture_details(pcap_t *p, char *data, int capacity) {
 }
 void pcap_close(pcap_t *p) { close_fn(p); }
 int pcap_findalldevs(pcap_if_t **list, char *error) {
-  if (!foc_ec_available()) {
+  if (!abd_ethercat_available()) {
     strcpy_s(error, PCAP_ERRBUF_SIZE, "Npcap is not installed");
     return -1;
   }

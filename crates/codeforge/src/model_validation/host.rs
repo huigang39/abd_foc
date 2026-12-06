@@ -18,6 +18,8 @@ pub(super) fn build(value: &Value) -> Result<(), String> {
             "lto",
             "encryptFirmware",
             "moduleOptimizations",
+            "layerPackages",
+            "bootloader",
             "firmwareTarget",
         ],
         "build",
@@ -48,6 +50,24 @@ pub(super) fn build(value: &Value) -> Result<(), String> {
     }
     if let Some(target) = value.get("firmwareTarget") {
         choice(target, &["", "neo75h-kw-v1", "foc-v1"], "固件装配目标")?;
+    }
+    if let Some(bootloader) = value.get("bootloader") {
+        serde_json::from_value::<rtcore::bootloader::BootSettings>(bootloader.clone())
+            .map_err(|e| format!("Bootloader 配置无效：{e}"))?;
+    }
+    if let Some(map) = value.get("layerPackages") {
+        super::shape::exact(map, &["hardware", "foc", "app"], "分层编译包")?;
+        for package in map.as_object().unwrap().values() {
+            super::shape::exact(package, &["path", "manifestSha256", "version"], "层包版本")?;
+            if !length(&package["path"], 32768, true)
+                || !length(&package["version"], 256, true)
+                || package["manifestSha256"]
+                    .as_str()
+                    .is_none_or(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()))
+            {
+                return Err("分层编译包路径或版本摘要无效。".into());
+            }
+        }
     }
     if let Some(map) = value.get("moduleOptimizations") {
         let modules = array(&catalog()["modules"])
@@ -167,8 +187,7 @@ fn operation(value: &Value) -> Result<(), String> {
     choice(
         &value["mode"],
         &[
-            "disabled", "pp", "pv", "pt", "hm", "csp", "csv", "cst", "ppc", "pvc", "cspc", "csvc",
-            "csc", "pd", "if", "vf", "asc",
+            "disabled", "pp", "pv", "pt", "hm", "csp", "csv", "cst", "pd", "if", "vf", "asc",
         ],
         "operation.mode",
     )?;
@@ -251,7 +270,10 @@ fn operation(value: &Value) -> Result<(), String> {
     Ok(())
 }
 fn compatibility(value: &Value) -> Result<(), String> {
-    super::shape::exact(value, &["focSafety", "driverClockPolicy"], "compatibility")?;
+    super::shape::exact(value, &["focSafety", "driverClockPolicy", "temperatureFilterPolicy"], "compatibility")?;
+    if value.get("temperatureFilterPolicy").is_some_and(|policy| policy != "configurable-v1") {
+        return Err("compatibility.temperatureFilterPolicy 无效。".into());
+    }
     if value
         .get("driverClockPolicy")
         .is_some_and(|policy| policy != "driver-profile-v1")

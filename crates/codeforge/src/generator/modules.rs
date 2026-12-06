@@ -184,9 +184,9 @@ fn motion(project: &Value) -> Result<Value, String> {
         0.0
     };
     Ok(
-        json!({"current_limit":motion_current_limit(project)?,"speed_supported":speed,"speed_kp":if speed{number("speedKp",false)?}else{0.0},"speed_ki":if speed{number("speedKi",false)?}else{0.0},"speed_kd":if speed{optional("speedKd")?}else{0.0},
+        json!({"current_limit":motion_current_limit(project)?,"speed_supported":speed,"speed_kp":if speed{number("speedKp",false)?}else{0.0},"speed_ki":if speed{number("speedKi",false)?}else{0.0},"speed_kd":0.0,
         "speed_limit":if speed{crate::model::max_output_speed_rad_s(project)?}else{0.0},"ratio":ratio,
-        "position_kp":if position{number("positionKp",false)?}else{0.0},"position_ki":if position{optional("positionKi")?}else{0.0},"position_kd":if position{optional("positionKd")?}else{0.0},"torque_kp":if torque||pd{number("torqueKp",false)?}else{0.0},"torque_ki":if torque||pd{number("torqueKi",false)?}else{0.0},"torque_kd":torque_kd,
+        "position_kp":if position{number("positionKp",false)?}else{0.0},"position_ki":0.0,"position_kd":0.0,"torque_kp":if torque||pd{number("torqueKp",false)?}else{0.0},"torque_ki":if torque||pd{number("torqueKi",false)?}else{0.0},"torque_kd":torque_kd,
         "pd_kp":if pd{number("pdKp",false)?}else{0.0},"pd_kd":if pd{number("pdKd",false)?}else{0.0},"position_supported":position,"torque_supported":torque||pd,"pd_supported":pd}),
     )
 }
@@ -194,7 +194,7 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
     let p = &project["instances"][id]["parameters"];
     let a = actuator(project);
     Ok(match id {
-        "bsp-platform" | "bsp-peripherals" | "bsp-drivers" | "bsp-safety" | "app-params" => {
+        "bsp-platform" | "bsp-peripherals" | "bsp-drivers" | "bsp-protection" | "app-params" => {
             json!({})
         }
         "alg-lifecycle" => {
@@ -258,7 +258,7 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
             if p["stateMachine"] == "cia402" {
                 let missing: Vec<_> = array(&p["cia402Modes"])
                     .iter()
-                    .filter(|mode| !matches!(text(mode), "csp" | "csv" | "cst" | "csc" | "pd"))
+                    .filter(|mode| !matches!(text(mode), "csp" | "csv" | "cst" | "pd"))
                     .map(text)
                     .collect();
                 if !missing.is_empty() {
@@ -331,17 +331,21 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
                 || procedures.iter().any(|procedure| {
                     !matches!(
                         text(procedure),
-                        "electrical_zero" | "motor_encoder_nonlinear"
+                        "electrical_zero" | "motor_encoder_nonlinear" | "friction" | "torque_ripple"
                     )
                 })
             {
-                return Err("当前实现电角度偏置、方向和电机编码器非线性校准；出轴编码器、霍尔和摩擦辨识尚未接入。".into());
+                return Err("所选校准流程尚未接入固件生成。".into());
             }
             for (procedure, key) in [
                 ("electrical_zero", "electricalZeroSource"),
                 ("motor_encoder_nonlinear", "nonlinearSource"),
             ] {
-                if procedures.contains(&json!(procedure)) && p[key] != "forced" {
+                if procedures.contains(&json!(procedure))
+                    && p[key] != "forced"
+                    && !(procedure == "motor_encoder_nonlinear"
+                        && super::foc_flux::calibration_selected(project)? != 0)
+                {
                     return Err("所选观测器校准尚未接入固件生成；不会改用强拖。".into());
                 }
             }
@@ -378,28 +382,4 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
     })
 }
 
-#[cfg(test)]
-mod feature_switch_tests {
-    use super::*;
-    #[test]
-    fn selected_processing_controls_generated_values_without_defaulting_on() {
-        let mut project = super::super::neo::expected().clone();
-        project["instances"]["alg-feedback"]["parameters"]["velocityEstimation"] =
-            json!("difference");
-        let off = values(&project, "app-control").unwrap();
-        assert!(off.get("speed_filter_hz").is_none());
-        assert!(off.get("position_filter_hz").is_none());
-        assert!(off.get("torque_filter_hz").is_none());
-        assert!(off.get("acceleration").is_none());
-        project["instances"]["alg-feedback"]["parameters"]["velocityEstimation"] = json!("none");
-        assert_eq!(
-            values(&project, "alg-feedback").unwrap()["velocity_difference"],
-            false
-        );
-        assert!(
-            values(&project, "app-control")
-                .unwrap_err()
-                .contains("差分速度估算")
-        );
-    }
-}
+

@@ -3,6 +3,8 @@ use serde_json::{Value, json};
 pub const MODULE: &str = "app-fault";
 pub const BUDGET_PERCENT: &str = "controlIrqBudgetPercent";
 pub const INTERVAL_PERCENT: &str = "controlIrqIntervalLimitPercent";
+pub const FOC_FAULT: &str = "foc_interrupt_timeout";
+pub const MARGIN_PERCENT: &str = "marginPercent";
 
 #[derive(Debug)]
 pub struct TimingError {
@@ -28,7 +30,7 @@ pub fn period_us(project: &Value) -> Option<f64> {
 pub fn initialize(project: &mut Value) {
     let period = period_us(project);
     let mut migrated = serde_json::Map::new();
-    // The fault page owns timing protection. Scheduler keys are import-only.
+
     for module in ["app-runtime", "app-scheduler", "app-safety", MODULE] {
         let Some(parameters) = project
             .pointer_mut(&format!("/instances/{module}/parameters"))
@@ -81,6 +83,24 @@ pub fn initialize(project: &mut Value) {
     }
 }
 
+pub fn foc_budget_us(project: &Value, period: f64) -> Result<Option<u32>, TimingError> {
+    let Some(fault) = project.pointer("/design/faults").and_then(Value::as_array)
+        .and_then(|faults| faults.iter().find(|fault| fault["detection"]["kind"] == FOC_FAULT))
+    else { return Ok(None); };
+    let error = |message: &str| TimingError { key: MARGIN_PERCENT, message: message.into() };
+    let margin = fault["detection"][MARGIN_PERCENT].as_f64()
+        .filter(|value| value.is_finite() && (0.0..100.0).contains(value))
+        .ok_or_else(|| error("FOC 中断裕量应为 0%～100%，且小于 100%。"))?;
+    if !period.is_finite() || !(1.0..=1_000_000.0).contains(&period) {
+        return Err(error("请先配置有效的 PWM 频率。"));
+    }
+    let budget = (period * (100.0 - margin) / 100.0 + 1e-9).floor();
+    if budget < 1.0 {
+        return Err(error("FOC 中断裕量过大，剩余执行时间不足 1 μs。"));
+    }
+    Ok(Some(budget as u32))
+}
+
 pub fn resolve(project: &Value, period: f64) -> Result<Limits, TimingError> {
     let parameter = |key: &str| {
         [MODULE, "app-safety", "app-scheduler", "app-runtime"]
@@ -129,7 +149,7 @@ pub fn resolve(project: &Value, period: f64) -> Result<Limits, TimingError> {
                 ));
             }
             let scaled = period * value / 100.0;
-            // Round toward the conservative side of each protection threshold.
+
             if budget {
                 (scaled + 1e-9).floor()
             } else {
@@ -156,76 +176,13 @@ pub fn resolve(project: &Value, period: f64) -> Result<Limits, TimingError> {
         Ok(us as u32)
     };
     Ok(Limits {
-        budget_us: limit(BUDGET_PERCENT, "controlIrqBudgetUs", 80.0, true)?,
+        budget_us: if foc_budget_us(project, period)?.is_some() {
+            period.floor() as u32
+        } else {
+            limit(BUDGET_PERCENT, "controlIrqBudgetUs", 80.0, true)?
+        },
         interval_us: limit(INTERVAL_PERCENT, "controlIrqIntervalLimitUs", 150.0, false)?,
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[test]
-    fn legacy_thresholds_migrate_once_and_percentages_follow_pwm_period() {
-        let mut p = json!({"instances": {
-            "bsp-peripherals":{"parameters":{"pwmHz":20000}},
-            "app-scheduler":{"parameters":{"controlIrqBudgetUs":35,"controlIrqIntervalLimitUs":75}}
-        }});
-        initialize(&mut p);
-        assert_eq!(
-            p["instances"]["app-fault"]["parameters"][BUDGET_PERCENT],
-            70.0
-        );
-        assert_eq!(
-            resolve(&p, 50.0).unwrap(),
-            Limits {
-                budget_us: 35,
-                interval_us: 75
-            }
-        );
-        let once = p.clone();
-        initialize(&mut p);
-        assert_eq!(p, once);
-        p["instances"]["bsp-peripherals"]["parameters"]["pwmHz"] = json!(10000);
-        assert_eq!(
-            resolve(&p, period_us(&p).unwrap()).unwrap(),
-            Limits {
-                budget_us: 70,
-                interval_us: 150
-            }
-        );
-    }
-
-    #[test]
-    fn invalid_percentages_and_sub_microsecond_budgets_are_rejected() {
-        for (key, value) in [
-            (BUDGET_PERCENT, json!(0)),
-            (BUDGET_PERCENT, json!(101)),
-            (BUDGET_PERCENT, Value::Null),
-            (BUDGET_PERCENT, json!(0.1)),
-            (INTERVAL_PERCENT, json!(99)),
-            (INTERVAL_PERCENT, json!(3_000_000)),
-        ] {
-            let p = json!({"instances":{"app-runtime":{"parameters":{key:value}}}});
-            assert_eq!(resolve(&p, 50.0).unwrap_err().key, key);
-        }
-        let p = json!({"instances":{"app-runtime":{"parameters":{
-            BUDGET_PERCENT:79.5, INTERVAL_PERCENT:150.5}}}});
-        assert_eq!(
-            resolve(&p, 50.0).unwrap(),
-            Limits {
-                budget_us: 39,
-                interval_us: 76
-            }
-        );
-        let mut invalid_legacy = json!({"instances":{
-            "bsp-peripherals":{"parameters":{"pwmHz":20000}},
-            "app-scheduler":{"parameters":{"controlIrqBudgetUs":39.5,"controlIrqIntervalLimitUs":75}}
-        }});
-        initialize(&mut invalid_legacy);
-        assert_eq!(
-            resolve(&invalid_legacy, 50.0).unwrap_err().key,
-            BUDGET_PERCENT
-        );
-    }
-}

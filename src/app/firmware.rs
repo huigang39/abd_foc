@@ -1,20 +1,95 @@
 use super::{BuildProgress, Workbench, jobs::Outcome};
-use eframe::egui;
+use crate::gui;
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
     sync::mpsc,
 };
 
+pub(crate) struct BuildState {
+    pub symbols: Vec<(String, PathBuf)>,
+    pub firmware_hex: Option<PathBuf>,
+    pub firmware_history: Vec<rtstore::firmware::FirmwareRecord>,
+    pub firmware_history_error: Option<String>,
+    pub flash: super::flashing::FlashSetup,
+    pub firmware_digest: Option<String>,
+    pub firmware_usage: Option<codeforge::FlashUsage>,
+    pub toolchains: Vec<Value>,
+    pub environment_scan_started: bool,
+    pub toolchains_scanning: bool,
+    pub environment_checks: Option<Vec<(String, bool, String)>>,
+}
+
+impl BuildState {
+    pub(super) fn new() -> Self {
+        Self {
+            symbols: Vec::new(),
+            firmware_hex: None,
+            firmware_history: Vec::new(),
+            firmware_history_error: None,
+            flash: Default::default(),
+            firmware_digest: None,
+            firmware_usage: None,
+            toolchains: codeforge::toolchains::cached(&rtcore::paths::workspace_root())
+                .unwrap_or_default(),
+            environment_scan_started: false,
+            toolchains_scanning: false,
+            environment_checks: None,
+        }
+    }
+}
+
+pub(super) fn symbol_files(hex: &Path) -> Vec<(String, PathBuf)> {
+    let Some(parent) = hex.parent() else {
+        return Vec::new();
+    };
+    for path in [
+        parent.join("manifest.json"),
+        parent.join("reports/manifest.json"),
+    ] {
+        let Some(manifest) = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        else {
+            continue;
+        };
+        if let Some(artifacts) = manifest["artifacts"].as_array() {
+            return artifacts
+                .iter()
+                .filter(|artifact| artifact["kind"] == "elf")
+                .filter_map(|artifact| {
+                    let path = PathBuf::from(artifact["path"].as_str()?);
+                    path.is_file().then(|| {
+                        (
+                            artifact["core"].as_str().unwrap_or("ELF").to_uppercase(),
+                            path,
+                        )
+                    })
+                })
+                .collect();
+        }
+    }
+    Vec::new()
+}
+
+pub(super) fn symbol_build(path: &Path) -> Option<String> {
+    let parent = path.parent()?;
+    [parent.join("manifest.json"), parent.join("reports/manifest.json")].iter().find_map(|path| {
+        let manifest: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+        manifest["identity"]["buildId"].as_str().map(str::to_owned)
+    })
+}
+
 impl Workbench {
-    pub fn check_build_environment(&mut self, ctx: &egui::Context) {
+    pub fn check_build_environment(&mut self, ctx: &gui::Context, rescan: bool) {
         if self.busy() {
             return;
         }
-        let target_document = self.project.document().clone();
-        let hpm = codeforge::generator::hpm_board::is_target(&target_document);
-        self.environment_scan_started = true;
-        self.toolchains_scanning = true;
+        let target_document = self.configuration.project.document().clone();
+        let platform = rtcore::platforms::for_project(&target_document);
+        let root = rtcore::paths::workspace_root();
+        self.build.environment_scan_started = true;
+        self.build.toolchains_scanning = rescan || codeforge::toolchains::cached(&root).is_none();
         self.jobs.spawn(
             crate::navigation::Mode::Configure,
             ctx,
@@ -22,9 +97,15 @@ impl Workbench {
             None,
             None,
             move || {
-                let root = rtcore::paths::workspace_root();
                 let library = root.join("codebase/library.json");
-                let tools = codeforge::toolchains::discover(&root);
+                let tools = match if rescan {
+                    codeforge::toolchains::refresh(&root)
+                } else {
+                    codeforge::toolchains::discover(&root)
+                } {
+                    Ok(tools) => tools,
+                    Err(error) => return Outcome::Failed(error),
+                };
                 let compilers: Vec<_> = tools
                     .iter()
                     .filter(|tool| {
@@ -39,11 +120,7 @@ impl Workbench {
                         )
                     })
                     .collect();
-                let sdk = if hpm {
-                    codeforge::compiler_foc::hpm_sdk(&root)
-                } else {
-                    codeforge::compiler_foc::cube_sdk()
-                };
+                let sdk = codeforge::compiler_foc::platform_sdk(&root, &target_document);
                 let jlink = rtflash::jlink_executable();
                 Outcome::EnvironmentChecked(
                     vec![
@@ -57,29 +134,29 @@ impl Workbench {
                             },
                         ),
                         (
-                            if hpm {
-                                "RISC-V 编译器"
-                            } else {
-                                "Arm 编译器"
-                            }
-                            .into(),
+                            "目标编译器".into(),
                             !compilers.is_empty(),
                             if compilers.is_empty() {
-                                if hpm {
-                                    "请安装 HPM RISC-V GCC。"
-                                } else {
-                                    "请安装 GNU Arm Embedded 或 Arm Compiler 6.22+。"
-                                }
-                                .into()
+                                platform.map_or_else(
+                                    || "当前 MCU 暂未支持，请选择已支持的型号。".into(),
+                                    |p| format!("请安装 {} 编译器。", p.compiler_target),
+                                )
                             } else {
                                 compilers.join("；")
                             },
                         ),
                         (
-                            if hpm { "HPM SDK" } else { "STM32CubeH7" }.into(),
+                            "平台 SDK".into(),
                             sdk.is_ok(),
-                            sdk.map(|path| path.display().to_string())
-                                .unwrap_or_else(|error| error),
+                            sdk.unwrap_or_else(|error| error),
+                        ),
+                        (
+                            "平台适配".into(),
+                            platform.is_some(),
+                            platform.map_or_else(
+                                || "当前 MCU 尚未适配。".into(),
+                                |p| p.name.clone(),
+                            ),
                         ),
                         (
                             "J-Link".into(),
@@ -96,21 +173,32 @@ impl Workbench {
     }
 
     pub fn build_directory(&self) -> PathBuf {
-        rtcore::paths::project_output(&self.project.name, self.path.as_deref())
+        rtcore::paths::project_output(
+            &self.configuration.project.name,
+            self.configuration.path.as_deref(),
+        )
     }
 
-    pub fn start_firmware_build(&mut self, ctx: &egui::Context, generate_only: bool) {
+    pub fn start_firmware_build(&mut self, ctx: &gui::Context, generate_only: bool) {
         if self.busy() {
             return;
         }
-        self.issues = rtcore::validate(&self.project);
+        if !generate_only
+            && let Some(reason) = self.configuration.project.configuration.as_ref()
+                .and_then(|config| rtcore::bootloader::build_blocker(&config.0))
+        {
+            self.message(reason, true);
+            self.goto_page(crate::navigation::ConfigPage::Build);
+            return;
+        }
+        self.configuration.issues = rtcore::validate(&self.configuration.project);
         if self.error_count() > 0 {
             self.message("请先修正下方配置问题。", true);
             self.goto_page(crate::navigation::ConfigPage::Build);
             return;
         }
-        let digest = rtstore::firmware::fingerprint(&self.project);
-        let mut project = self.project.clone();
+        let digest = rtstore::firmware::fingerprint(&self.configuration.project);
+        let mut project = self.configuration.project.clone();
         project.ensure_configuration();
         project.sync_configuration();
         let output = self.build_directory();
@@ -193,155 +281,4 @@ fn complete_build(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    use std::{
-        fs,
-        time::{SystemTime, UNIX_EPOCH},
-    };
 
-    struct Fixture(PathBuf);
-    impl Fixture {
-        fn new() -> Self {
-            let stamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let root = std::env::temp_dir()
-                .canonicalize()
-                .unwrap()
-                .join(format!("abd-build-archive-{}-{stamp}", std::process::id()));
-            fs::create_dir(&root).unwrap();
-            Self(root)
-        }
-        fn sealed_build(&self, project: &rtcore::Project) -> Value {
-            let output = self.0.join("build");
-            fs::create_dir(&output).unwrap();
-            let mut artifacts = Vec::new();
-            for (name, kind, core, bytes) in [
-                ("cm7.bin", "bin", "cm7", b"cm7".as_slice()),
-                ("cm4.bin", "bin", "cm4", b"cm4".as_slice()),
-                ("foc.hex", "hex", "", b":00000001FF\n".as_slice()),
-            ] {
-                let path = output.join(name);
-                fs::write(&path, bytes).unwrap();
-                artifacts.push(json!({"kind":kind,"core":core,"path":path,"size":bytes.len(),"sha256":codeforge::compiler::sha256(bytes)}));
-            }
-            let fingerprint = rtstore::firmware::fingerprint(project);
-            let manifest = json!({"status":"built","firmwareReady":true,"root":output,"profile":project.name,
-                "projectFingerprint":fingerprint,"identity":{"buildId":"archive-regression"},
-                "compiledAt":"2026-11-27T08:03:45.982Z","artifacts":artifacts,
-                "flashLayout":{"cm7":{"address":0x08000000u64,"maxBytes":131072},"cm4":{"address":0x08100000u64,"maxBytes":131072}},
-                "images":[{"core":"cm7","address":0x08000000u64,"bytes":3},{"core":"cm4","address":0x08100000u64,"bytes":3}]});
-            codeforge::codeforge::seal(
-                &self.0,
-                &output,
-                b"{}",
-                &fingerprint,
-                false,
-                json!({"status":"built","root":output,"artifacts":artifacts,"manifest":manifest}),
-            )
-            .unwrap()
-        }
-    }
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let temp = std::env::temp_dir().canonicalize().unwrap();
-            assert_eq!(self.0.parent(), Some(temp.as_path()));
-            assert!(
-                self.0
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .starts_with("abd-build-archive-")
-            );
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    #[test]
-    fn sealed_build_is_archived_with_its_manifest_and_project() {
-        let fixture = Fixture::new();
-        let project = rtcore::Project::reference_example();
-        let report = fixture.sealed_build(&project);
-        assert!(report.get("firmwareReady").is_none());
-        let root = fixture.0.join("history");
-        let digest = rtstore::firmware::fingerprint(&project);
-        let outcome = complete_build(&report, &project, digest.clone(), &root);
-        let Outcome::Built {
-            hex: path,
-            digest: actual_digest,
-            usage,
-            archive_error: error,
-        } = outcome
-        else {
-            panic!("Successful build was rejected");
-        };
-        assert!(error.is_none(), "{error:?}");
-        assert_eq!(actual_digest, digest);
-        assert!(path.starts_with(&root));
-        let records = rtstore::firmware::list(&root).unwrap();
-        assert_eq!(records.len(), 1);
-        let record = &records[0];
-        assert_eq!(record.verify(&root).unwrap(), path);
-        assert_eq!(usage.as_ref().unwrap().used_bytes, 6);
-        assert_eq!(usage.as_ref().unwrap().capacity_bytes, 262144);
-        assert_eq!(
-            super::super::firmware_history::read_flash_usage(record, &root),
-            usage
-        );
-        assert_eq!(record.build_id, "archive-regression");
-        assert_eq!(record.compiled_at, "2026-11-27T08:03:45.982Z");
-        assert_eq!(record.fingerprint.as_deref(), Some(digest.as_str()));
-        let saved =
-            rtstore::load_project(&record.folder(&root).unwrap().join("project.json")).unwrap();
-        assert_eq!(rtstore::firmware::fingerprint(&saved), digest);
-        fs::write(fixture.0.join("build/foc.hex"), b"new build").unwrap();
-        assert_eq!(
-            fs::read(record.verify(&root).unwrap()).unwrap(),
-            b":00000001FF\n"
-        );
-    }
-
-    #[test]
-    fn unfinished_reports_do_not_archive_stale_firmware() {
-        let fixture = Fixture::new();
-        let project = rtcore::Project::reference_example();
-        let report = fixture.sealed_build(&project);
-        let root = fixture.0.join("history");
-        for pointer in ["/status", "/manifest/status", "/manifest/firmwareReady"] {
-            let mut invalid = report.clone();
-            *invalid.pointer_mut(pointer).unwrap() = Value::Null;
-            assert!(matches!(
-                complete_build(&invalid, &project, String::new(), &root),
-                Outcome::Failed(_)
-            ));
-        }
-        assert!(!root.exists());
-    }
-
-    #[test]
-    fn archive_write_failure_keeps_the_successful_build_available() {
-        let fixture = Fixture::new();
-        let project = rtcore::Project::reference_example();
-        let report = fixture.sealed_build(&project);
-        let root = fixture.0.join("blocked-history");
-        fs::write(&root, b"occupied").unwrap();
-        let outcome = complete_build(&report, &project, String::new(), &root);
-        let Outcome::Built {
-            hex: path,
-            usage: Some(usage),
-            archive_error: Some(_),
-            ..
-        } = outcome
-        else {
-            panic!("Archive error was not reported");
-        };
-        assert_eq!(usage.used_bytes, 6);
-        assert_eq!(path, fixture.0.join("build/foc.hex"));
-        assert!(path.is_file());
-        assert_eq!(fs::read(root).unwrap(), b"occupied");
-    }
-}

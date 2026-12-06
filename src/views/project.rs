@@ -1,107 +1,80 @@
-use crate::navigation::{ConfigPage, Mode};
+use crate::gui::{self, RichText};
+use crate::navigation::{ConfigModule, ConfigPage, Mode};
 use crate::{
     app::{Action, Workbench},
     theme::*,
     widgets::{self as w, Tone},
 };
-use eframe::egui::{self, RichText};
 use rtcore::*;
 
 impl Workbench {
-    pub fn project_overview(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    pub fn project_overview(&mut self, ui: &mut gui::Ui, ctx: &gui::Context) {
         let idle = !self.busy();
-        w::card(ui, "从这里开始", "", |ui| {
-            for (number, title, hint, page) in [
-                (
-                    "01",
-                    "选择电机",
-                    "核对电流、转速和编码器。",
-                    Some(ConfigPage::Actuator),
-                ),
-                (
-                    "02",
-                    "选择驱动板",
-                    "核对供电和接线。",
-                    Some(ConfigPage::Driver),
-                ),
-                (
-                    "03",
-                    "编译与烧录",
-                    "编译固件并写入设备。",
-                    Some(ConfigPage::Build),
-                ),
-                ("04", "运行调试", "连接 → 校准 → 启用输出", None),
-            ] {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(number)
-                            .monospace()
-                            .size(18.0)
-                            .color(accent(ctx)),
-                    );
-                    ui.label(RichText::new(title).strong()).on_hover_text(hint);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if w::small(ui, "前往", Tone::Secondary).clicked() {
-                            if let Some(page) = page {
-                                self.goto_page(page);
-                            } else {
-                                self.mode = Mode::Operate;
+        let mut project_action = None;
+        let mut hardware_page = None;
+        w::card_with_actions(ui, rtcore::tr!("project.info"), "", |ui| {
+            ui.add_enabled_ui(idle, |ui| {
+                if w::action(ui, rtui::IconName::FilePlus, rtcore::tr!("project.new"), Tone::Ghost).clicked() {
+                    project_action = Some(Action::New);
+                }
+                if w::action(ui, rtui::IconName::FolderOpen, rtcore::tr!("project.open"), Tone::Ghost).clicked() {
+                    project_action = Some(Action::Open);
+                }
+            });
+        }, |ui| {
+            ui.add_enabled_ui(idle, |ui| {
+                let modified = super::form::saved(ui)["name"] != self.configuration.project.name;
+                let theme = ui.native.theme();
+                ui.native.grid(240).w_fill().gap(16).children(|native| {
+                    native.column().w_fill().gap(6).children(|native| {
+                        native.text(rtcore::tr!("project.name")).text_size(13)
+                            .text_color(if modified { theme.accent } else { theme.muted_foreground });
+                        native.text_input(&mut self.configuration.project.name).w_fill();
+                    });
+                    for (label, value, page) in [
+                        (rtcore::tr!("device.actuator"), self.configuration.project.motor.name.as_str(), ConfigPage::Actuator),
+                        ("驱动板", self.configuration.project.target.preset.label(), ConfigPage::Board),
+                    ] {
+                        native.column().w_fill().gap(6).children(|native| {
+                            native.text(label).text_size(13).muted();
+                            if native.button(value).w_fill().align_start().ghost().icon(page.icon()).clicked() {
+                                hardware_page = Some(page);
+                            }
+                        });
+                    }
+                });
+            });
+        });
+        if let Some(action) = project_action { self.request_action(action, ctx); }
+        if let Some(page) = hardware_page { self.goto_page(page); }
+        ui.add_space(12.0);
+        w::card(ui, "配置流程", "", |ui| {
+            let mut destination = None;
+            let theme = ui.native.theme();
+            let columns = (ui.available_width() / 232.0).floor().clamp(1.0, 3.0) as u32;
+            ui.native.grid_cols(columns).gap(12).w_fill().children(|native| {
+                for (group, entries) in [
+                    ("硬件", [("执行器", Some(ConfigPage::Actuator)), ("驱动板", Some(ConfigPage::Board))]),
+                    ("控制", [("算法", Some(ConfigPage::Module(ConfigModule::Current))), ("应用", Some(ConfigPage::Module(ConfigModule::Scheduler)))]),
+                    ("交付", [("编译与烧录", Some(ConfigPage::Build)), ("运行调试", None)]),
+                ] {
+                    native.column().w_fill().p(10).gap(4).bg(theme.muted).rounded(6).children(|native| {
+                        native.text(group).muted().text_size(12);
+                        for (title, page) in entries {
+                            if native.button(title).icon(page.map_or(rtui::IconName::Monitor, ConfigPage::icon))
+                                .ghost().w_fill().align_start().h(34).clicked() {
+                                destination = Some(page);
                             }
                         }
                     });
-                });
-                ui.add_space(10.0);
-            }
-        });
-        ui.add_space(12.0);
-        w::card(ui, rtcore::tr!("project.info"), "", |ui| {
-            ui.add_enabled_ui(idle, |ui| {
-                w::grid(ui, "project-information", |ui| {
-                    w::text(ui, rtcore::tr!("project.name"), &mut self.project.name);
-                    w::readonly(
-                        ui,
-                        rtcore::tr!("device.actuator"),
-                        self.project.motor.name.clone(),
-                    );
-                    w::readonly(
-                        ui,
-                        rtcore::tr!("device.driver"),
-                        self.project.target.preset.label(),
-                    );
-                });
-            });
-            ui.add_space(10.0);
-            w::toolbar(ui, 440.0, |ui, region| match region {
-                w::ToolbarRegion::Controls => {
-                    ui.add_enabled_ui(idle, |ui| {
-                        if w::secondary(ui, rtcore::tr!("project.new")).clicked() {
-                            self.request_action(Action::New, ctx);
-                        }
-                        if w::secondary(ui, rtcore::tr!("project.open")).clicked() {
-                            self.request_action(Action::Open, ctx);
-                        }
-                    });
-                }
-                w::ToolbarRegion::Actions => {
-                    ui.add_enabled_ui(!self.busy(), |ui| {
-                        let tone = if self.dirty {
-                            Tone::Primary
-                        } else {
-                            Tone::Secondary
-                        };
-                        if w::button(ui, rtcore::tr!("project.save"), tone).clicked() {
-                            self.save(ctx);
-                        }
-                    });
                 }
             });
-            if let Some(path) = &self.path {
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(path.display().to_string())
-                        .size(12.0)
-                        .color(muted(ctx)),
-                );
+            if let Some(page) = destination {
+                if let Some(page) = page {
+                    self.goto_page(page);
+                } else {
+                    self.mode = Mode::Operate;
+                }
             }
         });
         ui.add_space(12.0);
@@ -121,6 +94,7 @@ impl Workbench {
                 );
                 if w::secondary(ui, "定位第一个问题").clicked()
                     && let Some(issue) = self
+                        .configuration
                         .issues
                         .iter()
                         .find(|issue| issue.severity == Severity::Error)
@@ -129,22 +103,23 @@ impl Workbench {
                     self.goto_issue(&issue);
                 }
             }
-            if !self.issues.is_empty() {
+            if !self.configuration.issues.is_empty() {
                 ui.add_space(8.0);
-                self.issue_list(ui);
+                w::Disclosure::new(format!("问题详情 · {}", self.configuration.issues.len()))
+                    .default_open(self.configuration.issues.len() <= 5)
+                    .show(ui, |ui| self.issue_list(ui));
             }
         });
     }
 
-    pub fn issue_list(&mut self, ui: &mut egui::Ui) {
-        let issues = self.issues.clone();
+    pub fn issue_list(&mut self, ui: &mut gui::Ui) {
+        let issues = self.configuration.issues.clone();
         for issue in &issues {
-            egui::Frame::new()
+            gui::Frame::new()
                 .fill(inset(ui.ctx()))
                 .corner_radius(RADIUS)
-                .inner_margin(egui::Margin::symmetric(10, 6))
+                .inner_margin(gui::Margin::symmetric(10, 6))
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         let color = if issue.severity == Severity::Error {
                             error(ui.ctx())
@@ -158,9 +133,9 @@ impl Workbench {
                                 .color(muted(ui.ctx())),
                         );
                     });
-                    ui.add(egui::Label::new(RichText::new(&issue.message).size(13.0)).wrap());
+                    ui.add(gui::Label::new(RichText::new(&issue.message).size(13.0)).wrap());
                     ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.horizontal_actions(|ui| {
                             if w::small(ui, rtcore::tr!("workbench.go_to_issue"), Tone::Secondary)
                                 .clicked()
                             {

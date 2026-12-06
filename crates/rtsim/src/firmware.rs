@@ -14,6 +14,24 @@ pub struct Firmware {
     pub source_identity: Value,
 }
 impl Firmware {
+    pub fn effort_unit(&self) -> &'static str {
+        if self.parameters["config"]["torque_calibration"]["count"]
+            .as_u64()
+            .unwrap_or(0)
+            > 0
+        {
+            "N·m"
+        } else {
+            "A"
+        }
+    }
+    pub fn supports(&self, mode: crate::ControlMode) -> bool {
+        self.parameters["config"]["supported_modes"]
+            .as_u64()
+            .unwrap_or(0)
+            & (1u64 << mode.index())
+            != 0
+    }
     pub fn speed_enabled(&self) -> bool {
         self.parameters["speedEnabled"] == true
     }
@@ -66,14 +84,13 @@ impl NativeFirmware {
         if format!("{:x}", Sha256::digest(&bytes)) != binding.sha256 {
             return Err("仿真固件校验失败，请重新构建。".into());
         }
-        // SAFETY: the GUI only binds artifacts compiled from this project's generated firmware.
-        // Hash and ABI are checked, all symbols use the host wrapper's repr(C) contract.
+
         unsafe {
             let library = Library::new(&binding.library).map_err(|e| e.to_string())?;
             let abi = library
                 .get::<unsafe extern "C" fn() -> u32>(b"abd_sim_abi\0")
                 .map_err(|e| e.to_string())?;
-            if abi() != 1 {
+            if abi() != 2 {
                 return Err("仿真固件接口版本不匹配。".into());
             }
             let create = *library
@@ -97,14 +114,13 @@ impl NativeFirmware {
     }
     pub fn step(&mut self, input: &Input) -> Output {
         let mut output = Output::default();
-        // SAFETY: state is exclusively borrowed, library remains loaded, and both structs match C.
+
         unsafe { (self.step)(self.state.as_ptr(), input, &mut output) };
         output
     }
 }
 impl Drop for NativeFirmware {
     fn drop(&mut self) {
-        // SAFETY: state is uniquely owned and freed before the library is unloaded.
         unsafe { (self.destroy)(self.state.as_ptr()) };
     }
 }

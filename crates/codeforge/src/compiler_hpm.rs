@@ -1,7 +1,7 @@
-//! HPM5E3Y firmware build against the upstream HPM SDK (BSD-3-Clause).
+use crate::firmware_image::flash_image;
 use crate::{
     compiler::{encode_hex, sha256},
-    compiler_foc::Runner,
+    compiler_foc::{Runner, external},
     generator::{array, text},
     toolchains,
 };
@@ -175,22 +175,19 @@ pub(crate) fn compile(
     let flash_bytes = layout["rv32"]["maxBytes"]
         .as_u64()
         .ok_or("缺少固件 Flash 分区容量。")?;
-    let linker = file(root, "firmware/hardware/platform/hpm5e3y/rv32.ld")?;
+    let linker = file(root, "firmware/hardware/board/platform/hpm5e/rv32.ld")?;
     hashes.insert(
         "linker".into(),
         sha256(&fs::read(&linker).map_err(|e| e.to_string())?),
     );
     let inputs = json!({"schema":"hpm5e3y-build-v1","project":manifest["projectFingerprint"],"library":manifest["codeLibrary"],"compiler":selected,"sources":hashes});
     let build_id = sha256(&serde_json::to_vec(&inputs).unwrap());
-    let bytes = (0..32)
-        .map(|i| format!("0x{}", &build_id[i * 2..i * 2 + 2]))
-        .collect::<Vec<_>>()
-        .join(",");
-    fs::write(
-        root.join("firmware/include/build_identity.h"),
-        format!("#define BUILD_ID_BYTES {{{bytes}}}\n"),
-    )
-    .map_err(|e| e.to_string())?;
+    sources.push((
+        crate::layer_packages::write_identity(root, &build_id)?,
+        "build_identity".into(),
+        "O2".into(),
+        true,
+    ));
     let lto = spec["lto"].as_bool().ok_or("请设置 LTO 开关。")?;
     let mut base = vec![
         "-march=rv32imafdc_zicsr_zifencei".to_owned(),
@@ -201,7 +198,6 @@ pub(crate) fn compile(
         "-fdata-sections".into(),
         "-fno-common".into(),
         "-DCONFIG_DISABLE_GLOBAL_IRQ_ON_STARTUP=1".into(),
-        // Enable D-cache in memory_init after the shared AHB bank is uncached.
         "-DCONFIG_NOT_ENABLE_DCACHE=1".into(),
         "-DFLASH_XIP=1".into(),
         "-D__HPM5E3Y__=1".into(),
@@ -211,9 +207,10 @@ pub(crate) fn compile(
         base.push("-flto".into());
     }
     for path in includes {
-        base.push(format!("-I{}", path.display()));
+        base.push(format!("-I{}", external(&path)));
     }
     let mut objects = Vec::new();
+    let mut fast_objects = Vec::new();
     for (source, name, opt, strict) in sources {
         if !["O0", "Og", "O1", "O2", "O3", "Os", "Oz"].contains(&opt.as_str()) {
             return Err(format!("不支持优化级别 {opt}"));
@@ -227,21 +224,43 @@ pub(crate) fn compile(
                 args.extend(["-Wall", "-Wextra", "-Werror"].map(str::to_owned));
             }
         }
-        args.extend([
-            "-c".into(),
-            source.display().to_string(),
-            "-o".into(),
-            obj.display().to_string(),
-        ]);
+        args.extend(["-c".into(), external(&source), "-o".into(), external(&obj)]);
         runner.run(&compiler, args)?;
+        let relative = source.to_string_lossy().replace('\\', "/");
+        if relative.contains("/algorithms/current_loop/") || relative.contains("/algorithms/observer/") {
+            fast_objects.push(obj.clone());
+        }
         objects.push(obj);
     }
+    if lto && !fast_objects.is_empty() {
+        let combined = build.join("obj-rv32/realtime.o");
+        let mut args = base.clone();
+        args.extend(["-r".into(), "-nostdlib".into(), "-flinker-output=nolto-rel".into(),
+            format!("-{}", text(&spec["optimization"]))]);
+        args.extend(fast_objects.iter().map(|p| external(p)));
+        args.extend(["-o".into(), external(&combined)]);
+        runner.run(&compiler, args)?;
+        objects.retain(|p| !fast_objects.contains(p));
+        objects.push(combined.clone());
+        fast_objects = vec![combined];
+    }
+    let linker = if fast_objects.is_empty() { linker } else {
+        let source = fs::read_to_string(&linker).map_err(|e| e.to_string())?;
+        let names = fast_objects.iter().map(|p| p.file_name().unwrap().to_string_lossy()).collect::<Vec<_>>();
+        let excluded = format!("EXCLUDE_FILE (nx*.o* {})", names.iter().map(|s| format!("*{s}")).collect::<Vec<_>>().join(" "));
+        let selectors = names.iter().map(|name| format!("*{name} (.text .text.* .rodata .rodata.* .srodata .srodata.*)")).collect::<Vec<_>>().join("\n        ");
+        let optimized = source.replace("EXCLUDE_FILE (nx*.o*)", &excluded)
+            .replace("        *(.fast)", &format!("        {selectors}\n        *(.fast)"));
+        let path = build.join("rv32_realtime.ld");
+        fs::write(&path, optimized).map_err(|e| e.to_string())?;
+        path
+    };
     let elf = build.join("rv32.elf");
     let bin = build.join("rv32.bin");
     let map = build.join("rv32.map");
     let mut args = base.clone();
-    args.extend(["-nostartfiles".into(),"--specs=nano.specs".into(),"--specs=nosys.specs".into(),format!("-T{}",linker.display()),format!("-Wl,-Map={},--gc-sections,--defsym=_stack_size=16384,--defsym=_heap_size=4096,--defsym=_noncacheable_size=0,--defsym=_flash_size={flash_bytes}",map.display())]);
-    args.extend(objects.iter().map(|o| o.display().to_string()));
+    args.extend(["-nostartfiles".into(),"--specs=nano.specs".into(),"--specs=nosys.specs".into(),format!("-T{}",external(&linker)),format!("-Wl,-Map={},--gc-sections,--defsym=_stack_size=16384,--defsym=_heap_size=4096,--defsym=_noncacheable_size=0,--defsym=_flash_size={flash_bytes}",external(&map))]);
+    args.extend(objects.iter().map(|o| external(o)));
     args.extend(
         [
             "-Wl,--start-group",
@@ -253,7 +272,7 @@ pub(crate) fn compile(
         ]
         .map(str::to_owned),
     );
-    args.push(elf.display().to_string());
+    args.push(external(&elf));
     runner.run(&compiler, args)?;
     let elf_bytes = fs::read(&elf).map_err(|e| e.to_string())?;
     let obj = object::File::parse(elf_bytes.as_slice()).map_err(|e| e.to_string())?;
@@ -261,6 +280,10 @@ pub(crate) fn compile(
         return Err("HPM ELF 架构或 ROM 启动入口不符。".into());
     }
     let mut symbols = json!({});
+    crate::firmware_image::verify_uninitialized(
+        &obj,
+        &["identity", "host_mailbox", "parameter_mailbox"],
+    )?;
     for symbol in obj.symbols() {
         if let Ok(name) = symbol.name()
             && symbol.address() != 0
@@ -311,7 +334,7 @@ pub(crate) fn compile(
         &json!({"images":images,"symbols":symbols,"buildId":build_id}),
     )?;
     let config = &report["parameters"]["config"];
-    let updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{"rv32":0x80000000u32},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":0xF0201FC0u32,"imageAddress":0x80000000u32,"resetHandler":obj.entry()},"operationJlink":{"version":4,"address":0xF0200000u32,"size":256,"interface":"JTAG"},"operationParameters":{"revision":2,"groups":51},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":33,"requiredSensorMask":0,"outputZeroEnabled":false,"torqueZeroEnabled":false,"encoderNonlinearityEnabled":false,"speedFeedbackEnabled":false,"dynamicPidEnabled":false,"electricalOffsetRecovery":false},"operationTransports":{"jlink":true,"ethercat":false,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["parameters"]["policy"],"target":{"adapter":"hpm5e3y-ytd","protocol":"min-foc-jlink-v4"},"trace":{},"unsupported":["encoder-protocol-unconfirmed","ethercat-esc","canfd-protocol","usb-protocol","parameter-flash-write"],"hardwareVerified":false,"compiledAt":chrono::Utc::now().to_rfc3339()});
+    let updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{"rv32":0x80000000u32},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":0xF0201FC0u32,"imageAddress":0x80000000u32,"resetHandler":obj.entry()},"operationJlink":{"version":4,"address":0xF0200000u32,"size":256,"interface":"JTAG"},"operationParameters":{"revision":2,"groups":51},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-if-vf-asc","requiredSensorMask":0,"outputZeroEnabled":false,"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":false,"speedFeedbackEnabled":false,"dynamicPidEnabled":false,"electricalOffsetRecovery":false},"operationTransports":{"jlink":true,"ethercat":false,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["parameters"]["policy"],"target":{"adapter":"hpm5e3y-ytd","protocol":"min-foc-jlink-v4"},"trace":{},"unsupported":["encoder-protocol-unconfirmed","ethercat-esc","canfd-protocol","usb-protocol","parameter-flash-write"],"hardwareVerified":false,"compiledAt":chrono::Utc::now().to_rfc3339()});
     for (k, v) in updates.as_object().unwrap() {
         manifest[k] = v.clone();
     }
@@ -329,113 +352,4 @@ pub(crate) fn compile(
     )
 }
 
-/// Copy initialized PT_LOAD bytes by physical/load address. Empty TLS and NOLOAD
-/// mailboxes must never expand the flash image to their RAM virtual addresses.
-fn flash_image(elf: &[u8], base: u32, max: u64) -> Result<Vec<u8>, String> {
-    let word = |offset: usize| -> Result<u32, String> {
-        let bytes = elf.get(offset..offset + 4).ok_or("ELF 程序头越界。")?;
-        Ok(u32::from_le_bytes(bytes.try_into().unwrap()))
-    };
-    if elf.get(..6) != Some(&[0x7f, b'E', b'L', b'F', 1, 1]) {
-        return Err("需要 ELF32 小端固件。".into());
-    }
-    let header = word(28)? as usize;
-    let size = (word(40)? >> 16) as usize;
-    let count = (word(44)? & 65535) as usize;
-    if size < 32 || count == 0 {
-        return Err("ELF 缺少有效加载段。".into());
-    }
-    let mut image = Vec::new();
-    let mut ranges = Vec::new();
-    for i in 0..count {
-        let at = header + i * size;
-        if word(at)? != 1 {
-            continue;
-        }
-        let offset = word(at + 4)? as usize;
-        let load = word(at + 12)?;
-        let bytes = word(at + 16)? as usize;
-        if bytes == 0 {
-            continue;
-        }
-        let start = load.checked_sub(base).ok_or("ELF 初始化数据不在 Flash。")? as usize;
-        let end = start.checked_add(bytes).ok_or("ELF 大小溢出。")?;
-        if end as u64 > max {
-            return Err("HPM 固件超过选定 Flash 分区。".into());
-        }
-        if ranges.iter().any(|&(a, b)| start < b && end > a) {
-            return Err("ELF 加载段重叠。".into());
-        }
-        let data = elf
-            .get(offset..offset + bytes)
-            .ok_or("ELF 加载数据越界。")?;
-        ranges.push((start, end));
-        image.resize(image.len().max(end), 0xff);
-        image[start..end].copy_from_slice(data);
-    }
-    if image.is_empty() {
-        return Err("ELF 没有可烧录数据。".into());
-    }
-    Ok(image)
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn elf(segments: &[(u32, u32, &[u8])]) -> Vec<u8> {
-        let mut elf = vec![0u8; 52 + segments.len() * 32];
-        elf[..6].copy_from_slice(&[0x7f, b'E', b'L', b'F', 1, 1]);
-        elf[28..32].copy_from_slice(&52u32.to_le_bytes());
-        elf[42..44].copy_from_slice(&32u16.to_le_bytes());
-        elf[44..46].copy_from_slice(&(segments.len() as u16).to_le_bytes());
-        for (i, (virtual_addr, load, data)) in segments.iter().enumerate() {
-            let offset = elf.len() as u32;
-            for (j, word) in [
-                1,
-                offset,
-                *virtual_addr,
-                *load,
-                data.len() as u32,
-                128,
-                0,
-                4,
-            ]
-            .iter()
-            .enumerate()
-            {
-                let at = 52 + i * 32 + j * 4;
-                elf[at..at + 4].copy_from_slice(&word.to_le_bytes());
-            }
-            elf.extend_from_slice(data);
-        }
-        elf
-    }
-    #[test]
-    fn flash_uses_load_addresses_and_ignores_empty_tls_and_mailboxes() {
-        let e = elf(&[
-            (0x80000000, 0x80000000, &[1, 2]),
-            (0x00200000, 0x80000010, &[3, 4]),
-            (0xF0200000, 0, &[]),
-        ]);
-        let image = flash_image(&e, 0x80000000, 32).unwrap();
-        assert_eq!(image.len(), 18);
-        assert_eq!(&image[..2], &[1, 2]);
-        assert_eq!(&image[2..16], &[0xff; 14]);
-        assert_eq!(&image[16..], &[3, 4]);
-        assert!(flash_image(&e, 0x80000000, 17).is_err());
-        let overlapping = elf(&[
-            (0x80000000, 0x80000000, &[1, 2]),
-            (0x00200000, 0x80000001, &[3, 4]),
-        ]);
-        assert!(flash_image(&overlapping, 0x80000000, 32).is_err());
-        assert!(flash_image(&e[..e.len() - 1], 0x80000000, 32).is_err());
-        assert!(
-            flash_image(
-                &elf(&[(0xF0200000, 0xF0200000, &[1])]),
-                0x80000000,
-                1024 * 1024
-            )
-            .is_err()
-        );
-    }
-}

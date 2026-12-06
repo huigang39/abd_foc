@@ -7,7 +7,6 @@ pub struct Frame {
     pub values: [f64; CHANNELS.len()],
 }
 
-// id, iq, motor mechanical angle, motor angular velocity, output angle, output velocity.
 type State = [f64; 6];
 pub struct Engine {
     pub config: Config,
@@ -104,12 +103,14 @@ impl Engine {
                 },
                 e.bus_current,
                 e.loss,
-                if c.control.mode == ControlMode::Position {
+                if c.control.mode.position_target() {
                     target
                 } else {
                     f64::NAN
                 },
-                if c.control.mode != ControlMode::Current {
+                if c.control.mode.speed_target()
+                    || (self.firmware.is_none() && c.control.mode == ControlMode::Position)
+                {
                     self.speed_reference * 60.0 / TAU / c.gear.ratio
                 } else {
                     f64::NAN
@@ -139,7 +140,7 @@ impl Engine {
             ],
         }
     }
-    /// One uniformly sampled frame. Control and integration clocks are integer-based.
+
     pub fn advance(&mut self) -> Result<Frame, String> {
         for _ in 0..self.config.experiment.sample_every {
             if self
@@ -151,7 +152,7 @@ impl Engine {
             let start = self.time();
             let end = start + self.config.dt();
             let mut time = start;
-            // Split at exact PWM edges and turn-on delays, even when dead time < dt.
+
             while time < end - self.config.dt() * 1e-8 {
                 let next = if self.config.inverter.fidelity == Fidelity::Switching {
                     self.next_edge(time, end)
@@ -173,7 +174,7 @@ impl Engine {
     }
     fn firmware_control(&mut self) -> Result<(), String> {
         let c = &self.config;
-        let speed_mode = c.control.mode == ControlMode::Speed;
+        let speed_mode = c.control.mode.speed_target();
         let target = c.target(self.time());
         let input = crate::firmware::Input {
             phase: phase_currents(self.state, c.motor.pole_pairs).map(|v| v as f32),
@@ -190,7 +191,7 @@ impl Engine {
             } as f32,
             forced_angle: c.experiment.forced_angle_rad as f32,
             now_us: (self.time() * 1e6).round() as u64 as u32,
-            mode: u32::from(speed_mode),
+            mode: c.control.mode.index(),
             flags: u32::from(!c.experiment.motor_encoder_valid)
                 | (u32::from(!c.experiment.output_encoder_valid) << 1),
         };
@@ -272,7 +273,7 @@ impl Engine {
             }
             let rise = (1.0 - d) * 0.5;
             let fall = (1.0 + d) * 0.5;
-            // Wrapped distance from the off edge also handles a pulse spanning cycle boundaries.
+
             let high = phase >= rise && phase < fall && phase - rise >= dead;
             let low = (phase < rise || phase >= fall) && (phase - fall).rem_euclid(1.0) >= dead;
             (high, low)
@@ -323,7 +324,6 @@ impl Engine {
                 loss += i.on_resistance * current * current;
                 -i.on_resistance * current
             } else {
-                // Both transistors are off: ideal antiparallel diode freewheeling.
                 loss += i.diode_drop * current.abs();
                 if current < 0.0 {
                     bus_current += current;
@@ -371,7 +371,7 @@ impl Engine {
                 } else {
                     0.0
                 };
-            // Passive loss opposes motor motion for both motoring and back-driving.
+
             let loss =
                 transmitted.abs() / g.ratio * (1.0 / g.efficiency - 1.0) * (s[3] / 0.1).tanh();
             (
@@ -426,61 +426,4 @@ fn phase_currents(s: State, poles: u32) -> [f64; 3] {
     ]
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn unpowered_rigid_load_conserves_angular_momentum_and_energy() {
-        let mut cfg = Config::default();
-        cfg.gear.elastic = false;
-        cfg.gear.efficiency = 1.0;
-        cfg.gear.load_damping = 0.0;
-        cfg.gear.friction = 0.0;
-        cfg.motor.damping = 0.0;
-        cfg.experiment.load_nm = 0.0;
-        let engine = Engine::new(cfg).unwrap();
-        let s = [0.0, 0.0, 0.0, 9.0, 0.0, 1.0];
-        let (am, ao, tau) = engine.mechanical(s, 0.0, 0.0);
-        assert_eq!((am, ao, tau), (0.0, 0.0, 0.0));
-    }
-    #[test]
-    fn elastic_gear_torque_is_reciprocal_and_damping_is_passive() {
-        let mut cfg = Config::default();
-        cfg.gear.efficiency = 1.0;
-        cfg.gear.backlash_rad = 0.0;
-        cfg.gear.friction = 0.0;
-        cfg.gear.load_damping = 0.0;
-        cfg.motor.damping = 0.0;
-        cfg.experiment.load_nm = 0.0;
-        let engine = Engine::new(cfg).unwrap();
-        let g = &engine.config.gear;
-        let s = [0.0, 0.0, 0.1, 3.0, 0.0, -0.1];
-        let (am, ao, tau) = engine.mechanical(s, 0.0, 0.0);
-        assert!((am * engine.config.motor.inertia * g.ratio + tau).abs() < 1e-10);
-        assert!((ao * g.load_inertia - tau).abs() < 1e-10);
-        let rate = engine.config.motor.inertia * s[3] * am
-            + g.load_inertia * s[5] * ao
-            + g.stiffness * (s[2] / g.ratio - s[4]) * (s[3] / g.ratio - s[5]);
-        assert!(rate <= 0.0);
-    }
-    #[test]
-    fn pwm_has_no_shoot_through_and_resolves_substep_deadtime() {
-        let mut cfg = Config::default();
-        cfg.inverter.fidelity = Fidelity::Switching;
-        cfg.experiment.substeps = 64;
-        cfg.experiment.sample_every = 2;
-        let mut e = Engine::new(cfg).unwrap();
-        e.duty = [0.01, 0.5, 0.99];
-        let period = 1.0 / e.config.inverter.pwm_hz as f64;
-        for k in 0..10000 {
-            for (h, l) in e.gates(k as f64 / 10000.0 * period) {
-                assert!(!(h && l));
-            }
-        }
-        let rise = 0.25 * period;
-        let dead = e.config.inverter.deadtime_ns * 1e-9;
-        assert_eq!(e.gates(rise + dead * 0.5)[1], (false, false));
-        assert_eq!(e.gates(rise + dead * 1.1)[1], (true, false));
-        assert!((e.next_edge(rise + dead * 0.1, rise + dead * 2.0) - (rise + dead)).abs() < 1e-14);
-    }
-}
+

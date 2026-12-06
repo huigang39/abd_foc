@@ -1,8 +1,7 @@
-//! Variable streams accompany a .scope capture. The established fixed-channel
-//! file remains compatible; variable names and types are saved once per capture.
 use rtcore::{MemoryVariable, Sample, VariableReading};
+mod index;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs::{File, OpenOptions},
     io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
@@ -21,60 +20,102 @@ fn stream(path: &Path, id: u64) -> PathBuf {
 
 #[derive(Default)]
 pub(super) struct Writer {
-    variables: Vec<(Arc<MemoryVariable>, BufWriter<File>)>,
+    variables: Vec<VariableFile>,
+    lookup: HashMap<u64, usize>,
+    values: Vec<f64>,
+}
+struct VariableFile {
+    variable: Arc<MemoryVariable>,
+    path: PathBuf,
+    file: BufWriter<File>,
+    index: index::Writer,
 }
 impl Writer {
     pub fn append(&mut self, path: &Path, sample: &Sample) -> Result<(), String> {
         let mut changed = false;
-        for reading in sample.variables.iter() {
-            if self
+        self.values.fill(f64::NAN);
+        for (position, reading) in sample.variables.iter().enumerate() {
+            let index = if self
                 .variables
-                .iter()
-                .any(|(v, _)| v.id == reading.variable.id)
+                .get(position)
+                .is_some_and(|v| v.variable.id == reading.variable.id)
             {
+                Some(position)
+            } else {
+                self.lookup.get(&reading.variable.id).copied()
+            };
+            if let Some(index) = index {
+                if !Arc::ptr_eq(&self.variables[index].variable, &reading.variable)
+                    && self.variables[index].variable != reading.variable
+                {
+                    return Err("记录中的变量定义已改变，请重新连接开始新记录。".into());
+                }
+                self.values[index] = reading.value;
                 continue;
             }
             if self.variables.len() >= 1024 {
                 return Err("本次记录已达到变量数量上限，请重新连接开始新记录。".into());
             }
+            let stream_path = stream(path, reading.variable.id);
             let file = OpenOptions::new()
                 .create_new(true)
                 .write(true)
-                .open(stream(path, reading.variable.id))
+                .open(&stream_path)
                 .map_err(fail)?;
-            self.variables
-                .push((reading.variable.clone(), BufWriter::new(file)));
+            self.lookup
+                .insert(reading.variable.id, self.variables.len());
+            self.values.push(reading.value);
+            self.variables.push(VariableFile {
+                variable: reading.variable.clone(),
+                path: stream_path,
+                file: BufWriter::new(file),
+                index: Default::default(),
+            });
             changed = true;
         }
         if changed {
-            let metadata: Vec<_> = self.variables.iter().map(|(v, _)| v.as_ref()).collect();
+            let metadata: Vec<_> = self.variables.iter().map(|v| v.variable.as_ref()).collect();
             crate::atomic::write_atomic(
                 &manifest(path),
                 &serde_json::to_vec(&metadata).map_err(fail)?,
             )?;
         }
-        for (variable, writer) in &mut self.variables {
-            let value = sample
-                .variables
-                .iter()
-                .find(|r| r.variable.id == variable.id)
-                .map_or(f64::NAN, |r| r.value);
-            writer.write_all(&sample.time.to_le_bytes()).map_err(fail)?;
-            writer.write_all(&value.to_le_bytes()).map_err(fail)?;
+        for (variable, &value) in self.variables.iter_mut().zip(&self.values) {
+            variable
+                .file
+                .write_all(&sample.time.to_le_bytes())
+                .map_err(fail)?;
+            variable
+                .file
+                .write_all(&value.to_le_bytes())
+                .map_err(fail)?;
+            variable
+                .index
+                .append(&variable.path, (sample.time, value))?;
         }
         Ok(())
     }
     pub fn flush(&mut self, sync: bool) -> Result<(), String> {
-        for (_, writer) in &mut self.variables {
-            writer.flush().map_err(fail)?;
+        for variable in &mut self.variables {
+            variable.file.flush().map_err(fail)?;
             if sync {
-                writer.get_ref().sync_all().map_err(fail)?;
+                variable.file.get_ref().sync_all().map_err(fail)?;
             }
+            variable.index.flush(sync)?;
+        }
+        Ok(())
+    }
+
+    pub fn sync_handles(&self, handles: &mut Vec<File>) -> Result<(), String> {
+        for variable in &self.variables {
+            handles.push(variable.file.get_ref().try_clone().map_err(fail)?);
+            variable.index.sync_handles(handles)?;
         }
         Ok(())
     }
 }
 struct Stream {
+    path: PathBuf,
     variable: Arc<MemoryVariable>,
     reader: BufReader<File>,
     count: u64,
@@ -100,6 +141,7 @@ fn open(path: &Path) -> Result<Vec<Stream>, String> {
             let file = File::open(stream(path, variable.id)).map_err(fail)?;
             let count = file.metadata().map_err(fail)?.len() / 16;
             Ok(Stream {
+                path: stream(path, variable.id),
                 variable: Arc::new(variable),
                 reader: BufReader::new(file),
                 count,
@@ -146,31 +188,38 @@ impl Stream {
         if end - start <= budget as u64 {
             return (start..end).map(|i| self.point(i)).collect();
         }
-        let buckets = (budget / 4).max(1);
-        let stride = (end - start).div_ceil(buckets as u64);
-        let mut points = Vec::new();
+        let mut buckets: Vec<_> = (0..(budget / 4).max(1))
+            .map(|_| index::Envelope::default())
+            .collect();
+        let maximum_stride = (end - start).div_ceil(buckets.len() as u64);
+        let bucket_width = 2.0_f64.powf(
+            ((range.1 - range.0).max(f64::EPSILON) / buckets.len().saturating_sub(1).max(1) as f64)
+                .log2()
+                .ceil(),
+        );
+        let bucket_start = (range.0 / bucket_width).floor() * bucket_width;
+        let mut summaries = index::Reader::open(&self.path, self.count)?;
+        let mut add = |point: (f64, f64)| {
+            if point.0 < range.0 || point.0 > range.1 {
+                return;
+            }
+            let bucket =
+                (((point.0 - bucket_start) / bucket_width) as usize).min(buckets.len() - 1);
+            buckets[bucket].push(point);
+        };
         let mut index = start;
         while index < end {
-            let stop = (index + stride).min(end);
-            let first = self.point(index)?;
-            let mut last = first;
-            let mut low = first;
-            let mut high = first;
-            for i in index + 1..stop {
-                let p = self.point(i)?;
-                last = p;
-                if p.1.is_finite() {
-                    if !low.1.is_finite() || p.1 < low.1 {
-                        low = p;
-                    }
-                    if !high.1.is_finite() || p.1 > high.1 {
-                        high = p;
-                    }
+            if let Some((stride, points)) = summaries.block(index, end, maximum_stride)? {
+                for point in points {
+                    add(point);
                 }
+                index += stride;
+            } else {
+                add(self.point(index)?);
+                index += 1;
             }
-            points.extend([first, low, high, last]);
-            index = stop;
         }
+        let mut points: Vec<_> = buckets.iter().flat_map(index::Envelope::points).collect();
         points.sort_by(|a, b| a.0.total_cmp(&b.0));
         points.dedup_by(|a, b| a.0 == b.0);
         Ok(points)
@@ -187,6 +236,7 @@ pub(super) fn attach_window(
     if streams.is_empty() {
         return Ok(());
     }
+    let budget = (budget / streams.len()).clamp(4, 100_000);
     let session = samples.first().map_or(0, |s| s.session);
     let mut merged: BTreeMap<u64, Sample> = std::mem::take(samples)
         .into_iter()

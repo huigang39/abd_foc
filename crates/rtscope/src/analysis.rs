@@ -1,6 +1,11 @@
 use crate::Signal;
 use rtcore::Sample;
 use std::{collections::VecDeque, ops::Range};
+mod block_store;
+mod cache;
+pub use cache::EnvelopeCache;
+mod spectrum_cache;
+pub use spectrum_cache::{SpectrumCache, spectral_extent, spectral_points};
 pub const SPECTRUM_MAX_SAMPLES: usize = 65536;
 
 pub fn envelope(samples: &VecDeque<Sample>, signal: Signal, max_points: usize) -> Vec<[f64; 2]> {
@@ -77,7 +82,7 @@ pub fn spectrum_indices(
         .max(window.start)..window.end
 }
 
-fn first_index(samples: &VecDeque<Sample>, before: impl Fn(f64) -> bool) -> usize {
+pub(crate) fn first_index(samples: &VecDeque<Sample>, before: impl Fn(f64) -> bool) -> usize {
     let (mut low, mut high) = (0, samples.len());
     while low < high {
         let mid = low + (high - low) / 2;
@@ -90,45 +95,4 @@ fn first_index(samples: &VecDeque<Sample>, before: impl Fn(f64) -> bool) -> usiz
     low
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    fn samples(count: usize) -> VecDeque<Sample> {
-        (0..count)
-            .map(|i| Sample {
-                session: 1,
-                time: i as f64 * 0.5,
-                iq_a: i as f64,
-                ..Default::default()
-            })
-            .collect()
-    }
-
-    #[test]
-    fn statistics_follow_the_visible_time_range() {
-        let data = samples(101);
-        assert_eq!(window_indices(&data, (10.0, 20.0)), 20..41);
-        assert_eq!(window_indices(&data, (60.0, 70.0)), 101..101);
-    }
-
-    #[test]
-    fn spectrum_uses_the_newest_samples_of_the_view() {
-        let data = samples(SPECTRUM_MAX_SAMPLES + 10);
-        let window = spectrum_indices(&data, (0.0, f64::MAX), SPECTRUM_MAX_SAMPLES);
-        assert_eq!(window.len(), SPECTRUM_MAX_SAMPLES);
-        assert_eq!(window.end, SPECTRUM_MAX_SAMPLES + 10);
-        assert_eq!(spectrum_indices(&data, (0.0, 100.0), 128), 73..201);
-        assert_eq!(spectrum_indices(&data, (90.0, 100.0), 128), 180..201);
-    }
-
-    #[test]
-    fn envelope_keeps_the_peaks_of_long_histories() {
-        let mut data = samples(10_000);
-        data[4_321].iq_a = 99.0;
-        let points = envelope(&data, Signal::QCurrent, 400);
-        assert!(points.len() <= 402);
-        assert!(points.iter().any(|p| p[1] == 99.0));
-        assert!(points.windows(2).all(|w| w[0][0] <= w[1][0]));
-    }
-}

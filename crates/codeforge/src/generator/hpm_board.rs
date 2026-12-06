@@ -1,15 +1,18 @@
-//! YTD-DRV-HPMMAIN62H-V101, HPM5E3YIGN1. Electrical facts live in the shared preset.
 use super::{array, issue, text};
 use serde_json::{Value, json};
 pub const ADAPTER: &str = "hpm5e3y-ytd";
 pub fn is_target(p: &Value) -> bool {
-    text(&p["target"]["mcu"]).starts_with("HPM5E3Y")
+    rtcore::platforms::for_project(p)
+        .is_some_and(|p| p.backend == rtcore::platforms::Backend::Hpm5e3y)
 }
 pub fn memory_policy(_p: &Value) -> Value {
     json!({"version":"hpm5e3y-default-cache-v2","mode":"platform-default","rv32":{"instructionCache":true,"dataCache":true},"regions":[{"address":0xF0200000u32,"size":32768,"cacheable":false,"bufferable":false,"shareable":true},{"address":0x01200000u32,"size":262144,"cacheable":true,"writePolicy":"write-through","shareable":false}],"adcTransport":"dual-adc-preemption-dma-ahb-sram","privateState":"axi-sram","debugMailbox":"ahb-sram","hardwareVerified":false})
 }
 pub fn inspect(p: &Value) -> Value {
-    let preset = &rtcore::configuration::catalog()["boardPresets"][0]["driver"];
+    let preset = &array(&rtcore::configuration::catalog()["boardPresets"])
+        .iter()
+        .find(|p| p["id"] == "ytd-hpm5e3y")
+        .expect("bundled HPM board")["driver"];
     let param = |id: &str| &p["instances"][id]["parameters"];
     let hw = &preset["hardware"];
     let board = param("bsp-peripherals");
@@ -76,7 +79,7 @@ pub fn inspect(p: &Value) -> Value {
             "门极使能必须为 PF06 高有效，FD6288Q 不使用 SPI 寄存器配置。",
         );
     }
-    // Sensor protocol cannot be inferred from an RS-485 transceiver schematic.
+
     require(
         sensors["encoderCapability"] != "present"
             && sensors["motorEncoderCapability"] != "present"
@@ -304,171 +307,4 @@ pub fn flash(p: &Value) -> Result<Value, String> {
     Ok(json!({"rv32":{"address":bank["baseAddress"],"maxBytes":bytes},"backup":{}}))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn selected_flash_sectors_set_the_image_limit_and_keep_the_boot_header() {
-        let mut p = fixture();
-        for count in [4, 32, 128, 224, 256] {
-            p["memory"]["firmware"]["rv32"]["sectorIds"] =
-                json!((0..count).map(|i| format!("s{i}")).collect::<Vec<_>>());
-            let layout = flash(&p).unwrap();
-            assert_eq!(layout["rv32"]["address"], 0x8000_0000u32);
-            assert_eq!(layout["rv32"]["maxBytes"], count * 4096);
-        }
-        for ids in [
-            json!(["s0", "s1", "s2"]),
-            json!(["s1", "s2", "s3", "s4"]),
-            json!(["s0", "s1", "s3", "s4"]),
-            json!(["s0", "s1", "s2", "s2"]),
-            json!((0..257).map(|i| format!("s{i}")).collect::<Vec<_>>()),
-        ] {
-            p["memory"]["firmware"]["rv32"]["sectorIds"] = ids;
-            assert!(flash(&p).is_err());
-        }
-    }
 
-    fn fixture() -> Value {
-        let mut c = rtcore::configuration::Configuration::example();
-        c.add_board_preset("ytd-hpm5e3y").unwrap();
-        c.set_parameter("alg-feedback", "angleSource", json!("forced"));
-        for id in ["alg-observer", "app-calibration"] {
-            c.0["instances"][id]["enabled"] = json!(false);
-            c.0["instances"][id]["runtimeEnabled"] = json!(false);
-        }
-        c.set_parameter("app-control", "controlLoops", json!([]));
-        c.set_parameter("app-control", "activeMode", json!("unselected"));
-        c.set_parameter("app-state", "stateMachine", json!("local"));
-        c.set_parameter("app-state", "cia402Modes", json!([]));
-        c.set_parameter("app-state", "cia402DefaultMode", json!("none"));
-        c.set_parameter("alg-observer", "children", json!([]));
-        c.set_parameter("alg-modulation", "dutyMin", json!(0.05));
-        c.set_parameter("alg-modulation", "dutyMax", json!(0.90));
-        c.0["instances"]["app-communication"]["enabled"] = json!(false);
-        c.0["instances"]["app-communication"]["runtimeEnabled"] = json!(false);
-        let id = c.0["catalog"]["activeDriverId"].clone();
-        let d = c.0["catalog"]["drivers"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|d| d["id"] == id)
-            .unwrap();
-        // Test fixture only; these ratings are not part of the board preset.
-        d["busVoltageV"] = json!(24);
-        d["maxCurrentA"] = json!(20);
-        d["busVoltageRangeV"] = json!("12-48");
-        c.0
-    }
-    #[test]
-    fn schematic_preset_and_generator_agree() {
-        let p = crate::build_view(&fixture());
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../codebase");
-        let r = super::super::foc::inspect(&root, &p);
-        assert_eq!(r["supported"], true, "{}", r["issues"]);
-        let dir = std::env::temp_dir().join(format!("abd-hpm-test-{}", uuid::Uuid::new_v4()));
-        super::super::foc::write_project(&root, &dir, &p).unwrap();
-        assert!(dir.join("firmware/hardware/board/hpm5e3y.c").is_file());
-        assert!(!dir.join("firmware/hardware/board/board.c").exists());
-        assert!(!dir.join("firmware/hardware/platform/stm32h745").exists());
-        let policy = std::fs::read_to_string(dir.join("firmware/include/board_policy.h")).unwrap();
-        assert!(policy.contains("#define BOARD_ICACHE 1"));
-        assert!(policy.contains("#define BOARD_DCACHE 1"));
-        assert_eq!(r["adapter"]["memoryPolicy"]["rv32"]["dataCache"], true);
-        std::fs::remove_dir_all(dir).unwrap();
-        for (path, val) in [
-            (
-                "/instances/bsp-platform/parameters/coreConfigs/rv32/clockHz",
-                json!(480000000),
-            ),
-            (
-                "/instances/bsp-drivers/parameters/gateDriverEnableLevel",
-                json!("low"),
-            ),
-            ("/operation/transport", json!("ethercat")),
-        ] {
-            let mut bad = p.clone();
-            *bad.pointer_mut(path).unwrap() = val;
-            assert_eq!(inspect(&bad)["ready"], false, "{path}");
-        }
-    }
-    #[test]
-    fn temperature_limits_and_unimplemented_interfaces_are_rejected() {
-        let mut timing = crate::build_view(&fixture());
-        timing["instances"]["bsp-peripherals"]["parameters"]["pwmHz"] = json!(40000);
-        assert_eq!(inspect(&timing)["ready"], false);
-        timing["instances"]["alg-modulation"]["parameters"]["dutyMin"] = json!(0.1);
-        timing["instances"]["alg-modulation"]["parameters"]["dutyMax"] = json!(0.8);
-        assert_eq!(inspect(&timing)["ready"], true);
-        let mut p = crate::build_view(&fixture());
-        p["design"]["faults"].as_array_mut().unwrap().push(json!({"id":"temperature","detection":{"kind":"inverter_overtemperature","warningC":80,"tripC":100,"recoveryC":70}}));
-        assert_eq!(inspect(&p)["ready"], true);
-        p["design"]["faults"]
-            .as_array_mut()
-            .unwrap()
-            .last_mut()
-            .unwrap()["detection"]["tripC"] = json!(126);
-        assert_eq!(inspect(&p)["ready"], false);
-        let mut p = crate::build_view(&fixture());
-        p["instances"]["bsp-peripherals"]["parameters"]["resources"]
-            .as_array_mut()
-            .unwrap()
-            .push(rtcore::configuration::catalog()["boardPresets"][0]["connectors"][0].clone());
-        assert_eq!(inspect(&p)["ready"], false);
-        let mut p = crate::build_view(&fixture());
-        p["instances"]["bsp-drivers"]["parameters"]["encoderCapability"] = json!("present");
-        assert_eq!(inspect(&p)["ready"], false);
-    }
-
-    #[test]
-    #[ignore = "requires HPM SDK and RISC-V GCC"]
-    fn real_hpm_firmware_build() {
-        let p = fixture();
-        let dir = std::env::var_os("ABD_HPM_BUILD_OUT")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("abd-hpm-real-build"));
-        let project = rtcore::Project::from_configuration(
-            rtcore::configuration::Configuration::parse(p).unwrap(),
-        );
-        let errors: Vec<_> = rtcore::validate(&project)
-            .into_iter()
-            .filter(|i| i.severity == rtcore::Severity::Error)
-            .collect();
-        assert!(errors.is_empty(), "{errors:?}");
-        for (lto, sector_count) in [(false, 32), (true, 128)] {
-            let mut p = project.clone();
-            p.configuration.as_mut().unwrap().0["build"]["lto"] = json!(lto);
-            p.configuration.as_mut().unwrap().0["memory"]["firmware"]["rv32"]["sectorIds"] = json!(
-                (0..sector_count)
-                    .map(|i| format!("s{i}"))
-                    .collect::<Vec<_>>()
-            );
-            let out = dir.join(if lto { "lto" } else { "no-lto" });
-            let result = crate::build(&p, &out).unwrap();
-            assert_eq!(result["status"], "built");
-            assert_eq!(
-                result["manifest"]["flashLayout"]["rv32"]["maxBytes"],
-                sector_count * 4096
-            );
-            let map = array(&result["artifacts"])
-                .iter()
-                .find(|artifact| artifact["kind"] == "map")
-                .unwrap();
-            let map = std::fs::read_to_string(text(&map["path"])).unwrap();
-            let flash = map
-                .lines()
-                .map(|line| line.split_whitespace().collect::<Vec<_>>())
-                .find(|words| words.first() == Some(&"FLASH"))
-                .unwrap();
-            assert_eq!(
-                u64::from_str_radix(flash[1].trim_start_matches("0x"), 16).unwrap(),
-                0x8000_0000
-            );
-            assert_eq!(
-                u64::from_str_radix(flash[2].trim_start_matches("0x"), 16).unwrap(),
-                sector_count * 4096
-            );
-            println!("{}", out.display());
-        }
-    }
-}

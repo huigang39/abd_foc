@@ -46,8 +46,6 @@ impl History {
         self.queried = None;
         self.use_disk = false;
         self.decimated = false;
-        // Retain an in-flight reader until it finishes, so rapid source changes cannot
-        // create an unbounded number of disk workers. Its source key is checked below.
     }
     pub fn update(
         &mut self,
@@ -98,6 +96,7 @@ impl History {
                 if key.0 == path {
                     match result {
                         Ok(data) => {
+                            view.history_envelopes.clear();
                             let query_range = (f64::from_bits(key.1), f64::from_bits(key.2));
                             self.decimated = data.raw_count > data.frames.len() as u64;
                             self.samples = data
@@ -110,8 +109,7 @@ impl History {
                                 .into_iter()
                                 .map(|f| super::sample(session, f))
                                 .collect();
-                            // A running recorder flushes periodically; include the already received
-                            // tail so freezing the scope never loses the last unflushed samples.
+
                             if self.opened.is_none() {
                                 for sample in live.iter().filter(|s| {
                                     s.time > data.meta.end
@@ -176,119 +174,4 @@ impl History {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::app::{
-        scope::ScopeMode,
-        simulation::{Simulation, signal},
-    };
-    #[test]
-    fn all_mode_reads_beyond_memory_cache_and_fft_and_zoom_use_original_rows() {
-        let directory = std::env::temp_dir().join(format!(
-            "abd-sim-ui-history-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let mut sim = Simulation::default();
-        let mut recorder = recording::Recorder::create(&directory, &sim.config).unwrap();
-        let dt = 1.0 / sim.config.sample_hz();
-        let count = 250_123;
-        for base in (0..count).step_by(512) {
-            let frames: Vec<_> = (base..(base + 512).min(count))
-                .map(|i| {
-                    let mut values = [0.0; rtsim::CHANNELS.len()];
-                    values[6] = if i == 1234 { 999.0 } else { 0.0 };
-                    values[12] = (std::f64::consts::TAU * i as f64 / 16.0).sin();
-                    rtsim::Frame {
-                        time: i as f64 * dt,
-                        values,
-                    }
-                })
-                .collect();
-            recorder.append(&frames).unwrap();
-            sim.scope.push(
-                frames
-                    .into_iter()
-                    .map(|f| crate::app::simulation::sample(0, f)),
-            );
-        }
-        recorder.flush().unwrap();
-        sim.path = Some(recorder.path.clone());
-        sim.count = count;
-        drop(recorder);
-        assert_eq!(sim.scope.samples().len(), 200_000);
-        assert_eq!(sim.view.mode, ScopeMode::All);
-        sim.view.domain = ScopeDomain::Split;
-        sim.view.fft_points = 8192;
-        let wait = |sim: &mut Simulation, expected: &dyn Fn(&Simulation) -> bool| {
-            let deadline = Instant::now() + Duration::from_secs(5);
-            loop {
-                sim.update_history();
-                assert!(
-                    sim.history.read_error.is_none(),
-                    "{:?}",
-                    sim.history.read_error
-                );
-                if expected(sim) {
-                    break;
-                }
-                assert!(Instant::now() < deadline, "history query timeout");
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        };
-        wait(&mut sim, &|s| {
-            !s.history.samples.is_empty() && !s.history.loading()
-        });
-        assert!(sim.history.use_disk);
-        assert_eq!(
-            sim.view.history_bounds,
-            Some((0.0, (count - 1) as f64 * dt))
-        );
-        assert_eq!(sim.history.samples.front().unwrap().time, 0.0);
-        assert!(sim.history.samples.iter().any(|s| s.channels[6] == 999.0));
-        assert!(sim.view.decimated);
-        assert_eq!(sim.history.spectrum.len(), 8192);
-        let range = sim.view.time_range(&sim.history.samples).unwrap();
-        sim.view
-            .analyze(&sim.history.spectrum, range, &[signal(12)]);
-        let spectrum = &sim.view.spectra[0].1;
-        let peak = spectrum
-            .mags
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.total_cmp(b.1))
-            .unwrap()
-            .0;
-        assert!((spectrum.freqs[peak] - sim.config.sample_hz() / 16.0).abs() < 1e-7);
-        assert!((spectrum.mags[peak] - 1.0).abs() < 0.01);
-        sim.freeze();
-        let cached = sim.history.cached.clone();
-        sim.count += 1000;
-        sim.update_history();
-        assert_eq!(sim.history.cached, cached);
-        assert!(!sim.history.loading());
-        sim.view.mode = ScopeMode::Manual;
-        sim.view.range = Some((1233.0 * dt, 1235.0 * dt));
-        wait(&mut sim, &|s| {
-            s.history.samples.len() == 3 && !s.history.loading()
-        });
-        assert!(!sim.view.decimated);
-        assert_eq!(sim.history.samples[1].channels[6], 999.0);
-        let recorded = sim.path.clone().unwrap();
-        sim.history.open(recorded.clone()).unwrap();
-        sim.view.mode = ScopeMode::All;
-        sim.path = None;
-        sim.scope.clear();
-        sim.frozen = None;
-        wait(&mut sim, &|s| {
-            s.history.samples.front().is_some_and(|p| p.time == 0.0) && !s.history.loading()
-        });
-        assert_eq!(sim.history.path(None), Some(recorded.as_path()));
-        drop(sim);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-}
+

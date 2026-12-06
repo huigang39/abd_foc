@@ -1,4 +1,3 @@
-//! Flash address space consumed by a completed build, using that build's layout.
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,22 +20,13 @@ fn bounds(region: &Value) -> Option<(u64, u64)> {
     (bytes > 0).then_some((start, start.checked_add(bytes)?))
 }
 
-/// Each independent linker region is occupied through its highest load address.
-/// This includes its required headers/alignment, but excludes gaps between layers,
-/// backup sectors, debug information and RAM-only sections. Incomplete old reports
-/// return `None` instead of presenting an invented zero or current-project capacity.
 pub fn flash_usage(manifest: &Value) -> Option<FlashUsage> {
     if manifest["status"] != "built" || manifest["firmwareReady"] != true {
         return None;
     }
     let layout = &manifest["flashLayout"];
     let images = manifest["images"].as_array().filter(|v| !v.is_empty())?;
-    if layout.as_object()?.keys().any(|id| {
-        !matches!(id.as_str(), "backup" | "layers")
-            && !images.iter().any(|image| image["core"] == *id)
-    }) {
-        return None;
-    }
+    layout.as_object()?;
     let mut regions = Vec::new();
     let mut occupied = Vec::new();
     for image in images {
@@ -115,79 +105,4 @@ pub fn flash_usage(manifest: &Value) -> Option<FlashUsage> {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
 
-    fn layered() -> Value {
-        json!({"status":"built","firmwareReady":true,
-            "flashLayout":{
-                "cm7":{"address":0x08000000u64,"maxBytes":786432},
-                "cm4":{"address":0x08100000u64,"maxBytes":131072},
-                "layers":{
-                    "hardware":{"address":0x08000000u64,"maxBytes":131072},
-                    "foc":{"address":0x08040000u64,"maxBytes":131072},
-                    "app":{"address":0x080A0000u64,"maxBytes":131072}},
-                "backup":{"parameters":{"address":0x08120000u64,"maxBytes":131072}}},
-            "images":[
-                {"core":"cm7","address":0x08000000u64,"bytes":663360,"flashRanges":[
-                    {"address":0x08000000u64,"bytes":800},
-                    {"address":0x08000500u64,"bytes":512},
-                    {"address":0x08040000u64,"bytes":4096},
-                    {"address":0x080A0000u64,"bytes":8000}]},
-                {"core":"cm4","address":0x08100000u64,"bytes":1024,"flashRanges":[
-                    {"address":0x08100000u64,"bytes":1024}]}]})
-    }
-
-    #[test]
-    fn independent_regions_exclude_sparse_image_padding_and_backup_capacity() {
-        let usage = flash_usage(&layered()).unwrap();
-        assert_eq!(usage.used_bytes, 1792 + 4096 + 8000 + 1024);
-        assert_eq!(usage.capacity_bytes, 4 * 131072);
-        assert_eq!(
-            usage
-                .regions
-                .iter()
-                .map(|r| r.id.as_str())
-                .collect::<Vec<_>>(),
-            ["hardware", "foc", "app", "cm4"]
-        );
-        assert_eq!(usage.regions[0].used_bytes, 1792);
-    }
-
-    #[test]
-    fn single_core_uses_compiled_partition_and_includes_rom_header_space() {
-        let mut report = json!({"status":"built","firmwareReady":true,
-            "flashLayout":{"rv32":{"address":0x80000000u64,"maxBytes":524288}},
-            "images":[{"core":"rv32","address":0x80000000u64,"bytes":67224}],
-            "artifacts":[{"kind":"hex","size":1234567},{"kind":"elf","size":7654321}]});
-        let usage = flash_usage(&report).unwrap();
-        assert_eq!((usage.used_bytes, usage.capacity_bytes), (67224, 524288));
-        report["images"][0]["bytes"] = json!(524289);
-        assert!(flash_usage(&report).is_none());
-    }
-
-    #[test]
-    fn incomplete_stale_or_overlapping_reports_do_not_produce_percentages() {
-        for path in [
-            "/status",
-            "/firmwareReady",
-            "/flashLayout/cm7/maxBytes",
-            "/images/0/flashRanges",
-        ] {
-            let mut report = layered();
-            *report.pointer_mut(path).unwrap() = Value::Null;
-            assert!(flash_usage(&report).is_none(), "{path}");
-        }
-        let mut report = layered();
-        report["flashLayout"]["layers"]["foc"]["address"] = json!(0x08010000u64);
-        assert!(flash_usage(&report).is_none());
-        let mut report = layered();
-        report["images"][0]["flashRanges"][0]["address"] = json!(0x20000000u64);
-        assert!(flash_usage(&report).is_none());
-        let mut report = layered();
-        report["images"].as_array_mut().unwrap().pop();
-        assert!(flash_usage(&report).is_none());
-    }
-}

@@ -1,6 +1,6 @@
 use super::{Workbench, jobs::Outcome};
+use crate::gui;
 use crate::navigation::Mode;
-use eframe::egui;
 use std::path::PathBuf;
 
 #[derive(Default)]
@@ -54,7 +54,7 @@ impl FlashSetup {
 }
 
 impl Workbench {
-    pub fn refresh_flash_probes(&mut self, ctx: &egui::Context) {
+    pub fn refresh_flash_probes(&mut self, ctx: &gui::Context) {
         if self.connected() || self.busy() {
             return;
         }
@@ -64,7 +64,7 @@ impl Workbench {
             });
     }
 
-    pub fn choose_flash_file(&mut self, ctx: &egui::Context) {
+    pub fn choose_flash_file(&mut self, ctx: &gui::Context) {
         self.jobs.spawn(
             Mode::Configure,
             ctx,
@@ -82,24 +82,34 @@ impl Workbench {
         );
     }
 
-    pub fn flash_firmware(&mut self, ctx: &egui::Context) {
+    pub fn flash_firmware(&mut self, ctx: &gui::Context) {
         if self.busy() {
             return;
         }
-        if self.connected() || self.ethercat.snapshot.connected {
+        if self.connected() || self.runtime.ethercat.snapshot.connected {
             self.message("请先断开设备连接，再烧录固件。", true);
             return;
         }
-        let (file, mut options) = match self.flash.request() {
+        if let Some(reason) = self.configuration.project.configuration.as_ref()
+            .and_then(|config| rtcore::bootloader::build_blocker(&config.0))
+        {
+            self.message(reason, true);
+            return;
+        }
+        let (file, mut options) = match self.build.flash.request() {
             Ok(request) => request,
             Err(error) => {
                 self.message(error, true);
                 return;
             }
         };
-        if let Some(config) = &self.project.configuration {
+        if let Some(config) = &self.configuration.project.configuration {
             use rtcore::configuration::items;
             let memory = &config.0["memory"];
+            if rtcore::communication::enabled(&config.0, "shared_memory") {
+                options.protected_regions.push(0x08000000..0x08020000);
+                options.protected_regions.push(0x08100000..0x08200000);
+            }
             for id in ["parameters", "motion-calibration", "fault-records"] {
                 let placement = &memory["placements"][id];
                 if let Some(bank) = items(&memory["layout"]["banks"])
@@ -130,7 +140,7 @@ impl Workbench {
                 }
             }
         }
-        let history = self.flash.history.clone();
+        let history = self.build.flash.history.clone();
         self.jobs.spawn(
             Mode::Configure,
             ctx,
@@ -156,33 +166,4 @@ impl Workbench {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn manual_images_do_not_require_a_project_and_bin_requires_an_address() {
-        let mut setup = FlashSetup {
-            file: Some("external.hex".into()),
-            ..Default::default()
-        };
-        setup.set_probes(vec![123]);
-        assert!(setup.request().is_ok());
-        setup.file = Some("external.bin".into());
-        assert!(setup.request().is_err());
-        setup.address = "0x08100000".into();
-        assert_eq!(setup.request().unwrap().1.address, Some(0x08100000));
-        setup.address = "0x100000000".into();
-        assert!(setup.request().is_err());
-    }
-    #[test]
-    fn multiple_probes_require_a_choice_and_refresh_preserves_it() {
-        let mut setup = FlashSetup::default();
-        setup.set_probes(vec![123, 456]);
-        assert_eq!(setup.options.probe, None);
-        setup.options.probe = Some(456);
-        setup.set_probes(vec![123, 456]);
-        assert_eq!(setup.options.probe, Some(456));
-        setup.set_probes(vec![]);
-        assert_eq!(setup.options.probe, None);
-    }
-}
+

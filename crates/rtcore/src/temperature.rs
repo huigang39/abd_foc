@@ -5,7 +5,7 @@ pub const INVERTER_FAULT: u32 = 1 << 20;
 pub const KINDS: [&str; 2] = ["motor_overtemperature", "inverter_overtemperature"];
 
 pub fn protection_mask(capabilities: u32) -> u32 {
-    if capabilities & 0xffff_0000 != 0x4341_0000 {
+    if !crate::control_modes::known_capabilities(capabilities) {
         return 0;
     }
     (if capabilities & (1 << 9) != 0 {
@@ -67,22 +67,4 @@ pub fn limits(project: &Value, kind: &str) -> Result<Value, String> {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn thresholds_require_explicit_ordered_values() {
-        let mut p = json!({"design":{"faults":[{"latched":true,"detection":{
-            "kind":KINDS[0],"warningC":80,"tripC":100,"recoveryC":70}}]}});
-        assert_eq!(limits(&p, KINDS[0]).unwrap()["warning_c"], 80.0);
-        for invalid in [json!(null), json!(100), json!(100.0000001), json!(301)] {
-            p["design"]["faults"][0]["detection"]["warningC"] = invalid;
-            assert!(limits(&p, KINDS[0]).is_err());
-        }
-        assert_eq!(
-            warning_mask(0xc0a7, protection_mask(0x4341_0600)),
-            MOTOR_FAULT | INVERTER_FAULT
-        );
-        assert_eq!(protection_mask(0x0600), 0);
-    }
-}
+

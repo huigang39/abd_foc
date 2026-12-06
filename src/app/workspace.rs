@@ -1,21 +1,23 @@
 use super::Workbench;
-use crate::{navigation::Mode, theme::*, widgets as w};
-use eframe::egui::{self, Color32, Id, Margin, Stroke};
-use egui_dock::{DockArea, DockState, Node, NodeIndex, Style, TabViewer};
+use crate::{
+    gui::{self, Ui},
+    navigation::Mode,
+    widgets as w,
+};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
-
-mod persistence;
-#[cfg(test)]
-mod tests;
-
+mod layout;
+use layout::{Dock, Node, PaneArea};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-enum Pane {
+pub(super) enum Pane {
     Navigation,
     Configuration,
     Outline,
     Control,
+    Readouts,
     Scope,
+    Variables,
+    Sound,
     Ethercat,
     Jlink,
     CanFd,
@@ -25,464 +27,464 @@ enum Pane {
     SimulationScope,
 }
 impl Pane {
+    fn is_sidebar(self) -> bool {
+        self == Self::Navigation
+    }
+    fn icon(self) -> rtui::IconName {
+        use rtui::IconName as I;
+        match self {
+            Self::Navigation => I::FolderOpen,
+            Self::Configuration => I::Settings,
+            Self::Outline => I::TableOfContents,
+            Self::Control => I::Settings,
+            Self::Readouts => I::Chart,
+            Self::Variables => I::Code,
+            Self::Sound => I::Music,
+            Self::Scope | Self::SimulationScope => I::Monitor,
+            Self::Ethercat | Self::Jlink | Self::CanFd => I::Usb,
+            Self::Logs => I::FileText,
+            Self::SimulationControl => I::Settings,
+            Self::SimulationScene => I::Diagram,
+        }
+    }
+
     fn title(self) -> &'static str {
         match self {
-            Self::Navigation => "工程",
+            Self::Navigation => "侧栏",
             Self::Configuration => "配置",
             Self::Outline => "目录",
             Self::Control => "控制",
-            Self::Scope => "示波器",
+            Self::Readouts => "数据",
+            Self::Variables => "变量监视",
+            Self::Sound => "MIDI",
+            Self::Scope | Self::SimulationScope => "示波器",
             Self::Ethercat | Self::Jlink => "连接设置",
             Self::CanFd => "CAN FD",
             Self::Logs => "日志",
             Self::SimulationControl => "试验设置",
             Self::SimulationScene => "机电模型",
-            Self::SimulationScope => "示波器",
         }
     }
 }
-
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
 struct Layouts {
-    #[serde(default = "simulation_layout", with = "persistence")]
-    simulation: DockState<Pane>,
     #[serde(default)]
-    appearance_version: u32,
-    #[serde(with = "persistence")]
-    configuration: DockState<Pane>,
-    #[serde(with = "persistence")]
-    jlink: DockState<Pane>,
-    #[serde(with = "persistence")]
-    ethercat: DockState<Pane>,
-    #[serde(with = "persistence")]
-    canfd: DockState<Pane>,
+    variable_pane_added: bool,
+    #[serde(default)]
+    sound_pane_added: bool,
+    configuration: Dock,
+    jlink: Dock,
+    ethercat: Dock,
+    canfd: Dock,
+    simulation: Dock,
 }
 impl Default for Layouts {
     fn default() -> Self {
-        let mut configuration = DockState::new(vec![Pane::Configuration]);
-        configuration.main_surface_mut().split_left(
-            NodeIndex::root(),
-            0.20,
-            vec![Pane::Navigation],
-        );
-        place_outline_right(&mut configuration);
-        let mut jlink = DockState::new(vec![Pane::Scope]);
-        jlink
-            .main_surface_mut()
-            .split_left(NodeIndex::root(), 0.22, vec![Pane::Control]);
-        let ethercat = jlink.clone();
+        let tabs = |panes: &[Pane]| Node::tabs(panes.to_vec());
+        let workspace =
+            |content| Dock::new(Node::sidebar(208.0, tabs(&[Pane::Navigation]), content));
+        let operation = |settings| {
+            workspace(Node::sidebar(
+                256.0,
+                Node::split(true, 0.55, tabs(&[Pane::Control]), tabs(&[Pane::Readouts])),
+                Node::split(
+                    true,
+                    0.78,
+                    tabs(&[Pane::Scope, Pane::Sound, Pane::Variables, settings]),
+                    tabs(&[Pane::Logs]),
+                ),
+            ))
+        };
         Self {
-            simulation: simulation_layout(),
-            appearance_version: 4,
-            configuration,
-            jlink,
-            ethercat,
-            canfd: DockState::new(vec![Pane::CanFd]),
+            variable_pane_added: true,
+            sound_pane_added: true,
+            configuration: workspace(tabs(&[Pane::Configuration])),
+            jlink: operation(Pane::Jlink),
+            ethercat: operation(Pane::Ethercat),
+            canfd: workspace(Node::sidebar(
+                256.,
+                tabs(&[Pane::Control]),
+                tabs(&[Pane::CanFd]),
+            )),
+            simulation: workspace(Node::sidebar(
+                256.0,
+                tabs(&[Pane::SimulationControl]),
+                Node::split(
+                    true,
+                    0.25,
+                    tabs(&[Pane::SimulationScene]),
+                    tabs(&[Pane::SimulationScope]),
+                ),
+            )),
         }
     }
 }
-fn simulation_layout() -> DockState<Pane> {
-    let mut dock = DockState::new(vec![Pane::SimulationScene]);
-    dock.main_surface_mut()
-        .split_below(NodeIndex::root(), 0.34, vec![Pane::SimulationScope]);
-    dock.main_surface_mut()
-        .split_left(NodeIndex::root(), 0.28, vec![Pane::SimulationControl]);
-    dock
+impl Layouts {
+    fn ensure_navigation(&mut self) {
+        if !self.sound_pane_added {
+            self.jlink.add_tab(Pane::Sound, Pane::Scope);
+            self.ethercat.add_tab(Pane::Sound, Pane::Scope);
+            self.sound_pane_added = true;
+        }
+        if !self.variable_pane_added {
+            self.jlink.add_tab(Pane::Variables, Pane::Scope);
+            self.ethercat.add_tab(Pane::Variables, Pane::Scope);
+            self.variable_pane_added = true;
+        }
+        for dock in [
+            &mut self.configuration,
+            &mut self.jlink,
+            &mut self.ethercat,
+            &mut self.canfd,
+            &mut self.simulation,
+        ] {
+            dock.separate_navigation();
+        }
+        self.sync_navigation(self.configuration.navigation_state());
+    }
+    fn sync_navigation(&mut self, state: Option<(f32, bool)>) {
+        if let Some((width, hidden)) = state {
+            for dock in [
+                &mut self.configuration,
+                &mut self.jlink,
+                &mut self.ethercat,
+                &mut self.canfd,
+                &mut self.simulation,
+            ] {
+                dock.set_navigation_state(width, hidden);
+            }
+        }
+    }
 }
 pub(super) struct Workspace {
     layouts: Layouts,
     saved: serde_json::Value,
+    previous: Option<Layouts>,
     last_save: Instant,
 }
-impl Layouts {
-    fn upgrade_appearance(&mut self) {
-        if self.appearance_version >= 4 {
-            return;
-        }
-        if self.appearance_version < 2 {
-            let defaults = Self::default();
-            // Only upgrade the old two-pane defaults. User splits, tabs, floating
-            // windows, resized panels and collapsed panels keep their saved layout.
-            if legacy_pair(
-                &self.configuration,
-                Pane::Navigation,
-                Pane::Configuration,
-                0.23,
-            ) {
-                self.configuration = defaults.configuration;
-            }
-            if legacy_pair(&self.jlink, Pane::Control, Pane::Scope, 0.27) {
-                self.jlink = defaults.jlink;
-            }
-            if legacy_pair(&self.ethercat, Pane::Control, Pane::Scope, 0.27) {
-                self.ethercat = defaults.ethercat;
-            }
-            if self.appearance_version == 1 {
-                for dock in [&mut self.jlink, &mut self.ethercat] {
-                    if initial_log_layout(dock) {
-                        let location = dock.find_tab(&Pane::Logs).unwrap();
-                        dock.remove_tab(location);
-                    }
-                }
-            }
-        }
-        if self.appearance_version < 3 {
-            place_outline_right(&mut self.configuration);
-        }
-        for dock in [&mut self.jlink, &mut self.ethercat] {
-            if legacy_pair(dock, Pane::Control, Pane::Scope, 0.26)
-                && let Some(Node::Horizontal(split)) = dock.main_surface_mut().root_node_mut()
-            {
-                split.fraction = 0.22;
-            }
-        }
-        self.appearance_version = 4;
-    }
-
-    fn upgrade_ethercat(&mut self) {
-        if self.ethercat.find_tab(&Pane::Scope).is_none()
-            && self.ethercat.find_tab(&Pane::Control).is_none()
-        {
-            self.ethercat = Self::default().ethercat;
-        }
-    }
-}
-
-fn place_outline_right(dock: &mut DockState<Pane>) {
-    // Move an existing outline tab instead of creating a duplicate or resetting
-    // the other panels the user has resized or arranged.
-    while let Some(location) = dock.find_tab(&Pane::Outline) {
-        dock.remove_tab(location);
-    }
-    if let Some((surface, node, _)) = dock.find_tab(&Pane::Configuration) {
-        dock[surface].split_right(node, 0.79, vec![Pane::Outline]);
-    } else {
-        dock.main_surface_mut()
-            .split_right(NodeIndex::root(), 0.82, vec![Pane::Outline]);
-    }
-}
-
-fn legacy_pair(dock: &DockState<Pane>, left: Pane, right: Pane, fraction: f32) -> bool {
-    if dock.surfaces_count() != 1 {
-        return false;
-    }
-    let nodes: Vec<_> = dock.main_surface().iter().collect();
-    matches!(nodes.as_slice(), [Node::Horizontal(split), Node::Leaf(a), Node::Leaf(b)]
-        if (split.fraction - fraction).abs() < 0.0001
-            && !split.fully_collapsed && !a.collapsed && !b.collapsed
-            && a.tabs == [left] && b.tabs == [right])
-}
-
-fn initial_log_layout(dock: &DockState<Pane>) -> bool {
-    if dock.surfaces_count() != 1 {
-        return false;
-    }
-    let nodes: Vec<_> = dock.main_surface().iter().collect();
-    matches!(nodes.as_slice(), [Node::Horizontal(h), Node::Leaf(c), Node::Vertical(v), Node::Empty, Node::Empty, Node::Leaf(s), Node::Leaf(l)]
-        if (h.fraction - 0.26).abs() < 0.0001 && (v.fraction - 0.78).abs() < 0.0001
-            && !h.fully_collapsed && !v.fully_collapsed && !c.collapsed && !s.collapsed && !l.collapsed
-            && c.tabs == [Pane::Control] && s.tabs == [Pane::Scope] && l.tabs == [Pane::Logs])
-}
-impl Workspace {
-    pub fn load() -> Self {
-        let mut layouts: Layouts = rtstore::load_workspace_layout()
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
-        let saved = serde_json::to_value(&layouts).unwrap_or_default();
-        layouts.upgrade_ethercat();
-        layouts.upgrade_appearance();
+impl Default for Workspace {
+    fn default() -> Self {
         Self {
-            layouts,
-            saved,
+            layouts: Layouts::default(),
+            saved: serde_json::Value::Null,
+            previous: None,
             last_save: Instant::now(),
         }
     }
-    fn current(&mut self, mode: Mode, transport: rtlink::TransportKind) -> &mut DockState<Pane> {
-        if mode == Mode::Simulate {
-            return &mut self.layouts.simulation;
+}
+impl Workspace {
+    pub fn load() -> Self {
+        Self::from_document(rtstore::load_workspace_layout())
+    }
+    fn from_document(document: Option<serde_json::Value>) -> Self {
+        let mut workspace = Self::default();
+        if let Some(document) = document {
+            if let Ok(layouts) = serde_json::from_value::<Layouts>(document["gpui_v2"].clone()) {
+                workspace.layouts = layouts;
+            }
+            workspace.previous = serde_json::from_value::<Layouts>(document["gpui_v1"].clone())
+                .or_else(|_| serde_json::from_value::<Layouts>(document["cpui_v3"].clone()))
+                .or_else(|_| serde_json::from_value::<Layouts>(document["cpui_v2"].clone()))
+                .ok();
+            if workspace.previous.is_none() {
+                let mut previous = Layouts::default();
+                let mut found = false;
+                for (name, dock) in [
+                    ("configuration", &mut previous.configuration),
+                    ("jlink", &mut previous.jlink),
+                    ("ethercat", &mut previous.ethercat),
+                    ("canfd", &mut previous.canfd),
+                    ("simulation", &mut previous.simulation),
+                ] {
+                    if let Some(saved) = Dock::from_legacy(&document[name]) {
+                        *dock = saved;
+                        found = true;
+                    }
+                }
+                workspace.previous = found.then_some(previous);
+            }
         }
-        if mode == Mode::Configure {
-            return &mut self.layouts.configuration;
+        for dock in [
+            &mut workspace.layouts.configuration,
+            &mut workspace.layouts.jlink,
+            &mut workspace.layouts.ethercat,
+            &mut workspace.layouts.canfd,
+            &mut workspace.layouts.simulation,
+        ] {
+            dock.sanitize();
         }
-        match transport {
-            rtlink::TransportKind::Jlink => &mut self.layouts.jlink,
-            rtlink::TransportKind::Ethercat => &mut self.layouts.ethercat,
-            rtlink::TransportKind::CanFd => &mut self.layouts.canfd,
+        if let Some(previous) = &mut workspace.previous {
+            for dock in [
+                &mut previous.configuration,
+                &mut previous.jlink,
+                &mut previous.ethercat,
+                &mut previous.canfd,
+                &mut previous.simulation,
+            ] {
+                dock.sanitize();
+            }
+        }
+        workspace.layouts.ensure_navigation();
+        workspace.saved = serde_json::to_value(&workspace.layouts).unwrap_or_default();
+        workspace
+    }
+    fn current(&mut self, mode: Mode, _transport: rtlink::TransportKind) -> &mut Dock {
+        match mode {
+            Mode::Configure => &mut self.layouts.configuration,
+            Mode::Simulate => &mut self.layouts.simulation,
+            Mode::Operate => &mut self.layouts.jlink,
         }
     }
-    fn save(&mut self) -> Result<(), String> {
+    fn save(&mut self, force: bool) -> Result<(), String> {
+        if !force && self.last_save.elapsed() < Duration::from_secs(1) {
+            return Ok(());
+        }
         self.last_save = Instant::now();
         let value = serde_json::to_value(&self.layouts).map_err(|e| e.to_string())?;
-        if value != self.saved {
-            rtstore::save_workspace_layout(&value)?;
-            self.saved = value;
+        if value == self.saved {
+            return Ok(());
         }
+        let mut document = rtstore::load_workspace_layout()
+            .filter(|v| v.is_object())
+            .unwrap_or_else(|| serde_json::json!({}));
+        document["gpui_v2"] = value.clone();
+        rtstore::save_workspace_layout(&document)?;
+        self.saved = value;
         Ok(())
     }
 }
-
-fn open(dock: &mut DockState<Pane>, pane: Pane) {
-    if let Some(location) = dock.find_tab(&pane) {
-        dock.set_active_tab(location);
-        dock.set_focused_node_and_surface((location.0, location.1));
-    } else if pane == Pane::Outline {
-        place_outline_right(dock);
-    } else {
-        dock.push_to_first_leaf(pane);
-    }
-}
-
-struct Viewer<'a>(&'a mut Workbench);
-impl TabViewer for Viewer<'_> {
-    type Tab = Pane;
-    fn title(&mut self, tab: &mut Pane) -> egui::WidgetText {
-        egui::RichText::new(tab.title())
-            .size(BODY_SIZE)
-            .strong()
-            .into()
-    }
-    fn id(&mut self, tab: &mut Pane) -> Id {
-        Id::new(("workbench-pane", *tab))
-    }
-    fn tab_style_override(
-        &self,
-        tab: &Pane,
-        global: &egui_dock::TabStyle,
-    ) -> Option<egui_dock::TabStyle> {
-        if !matches!(tab, Pane::Scope | Pane::SimulationScope) {
-            return None;
-        }
-        let mut style = global.clone();
-        style.tab_body.inner_margin = Margin::same(4);
-        Some(style)
-    }
-    fn scroll_bars(&self, _: &Pane) -> [bool; 2] {
-        [false, false]
-    }
-    fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Pane) {
-        if *tab == Pane::SimulationScope {
-            self.0.simulation_scope(ui);
-            return;
-        }
-        if *tab == Pane::SimulationScene {
-            self.0.simulation_scene(ui);
-            return;
-        }
-        if *tab == Pane::Scope {
-            self.0.runtime_scope_content(ui);
-            return;
-        }
-        egui::ScrollArea::vertical()
-            .id_salt(*tab)
-            .auto_shrink([false, false])
-            .show(ui, |ui| match tab {
-                Pane::Navigation => self.0.config_nav(ui),
-                Pane::Configuration => self.0.configuration_content(ui),
-                Pane::Outline => w::outline(ui),
-                Pane::Control => self.0.runtime_control_content(ui),
-                Pane::Ethercat => self.0.runtime_ethercat_content(ui),
-                Pane::Jlink => self.0.runtime_jlink_content(ui),
-                Pane::CanFd => {
-                    ui.label(rtlink::canfd::capability().reason);
-                }
-                Pane::Logs => self.0.runtime_log_content(ui),
-                Pane::SimulationControl => self.0.simulation_control(ui),
-                Pane::SimulationScene | Pane::SimulationScope => {}
-                Pane::Scope => {}
-            });
-    }
-}
-
-fn dock_style(ui: &egui::Ui) -> Style {
-    let mut style = Style::from_egui(ui.style());
-    let panel = surface(ui.ctx());
-    style.main_surface_border_stroke = Stroke::NONE;
-    style.dock_area_padding = Some(Margin::same(SPACE_MD as i8));
-    style.separator.width = SPACE_MD;
-    style.separator.grip_only = true;
-    style.separator.extra_interact_width = 2.0;
-    style.separator.color_idle = tint(muted(ui.ctx()), 160);
-    style.separator.color_hovered = accent(ui.ctx());
-    style.separator.color_dragged = accent(ui.ctx());
-    style.tab_bar.bg_fill = panel;
-    style.tab_bar.height = 40.0;
-    style.tab_bar.inner_margin = Margin::symmetric(8, 6);
-    style.tab_bar.corner_radius = egui::CornerRadius {
-        nw: 10,
-        ne: 10,
-        sw: 0,
-        se: 0,
-    };
-    style.tab_bar.hline_color = border(ui.ctx());
-    style.tab.tab_body.bg_fill = panel;
-    style.tab.tab_body.stroke = Stroke::NONE;
-    style.tab.tab_body.corner_radius = egui::CornerRadius {
-        nw: 0,
-        ne: 0,
-        sw: 10,
-        se: 10,
-    };
-    style.tab.tab_body.inner_margin = Margin::same(SPACE_LG as i8);
-    for state in [
-        &mut style.tab.active,
-        &mut style.tab.inactive,
-        &mut style.tab.focused,
-        &mut style.tab.hovered,
-        &mut style.tab.inactive_with_kb_focus,
-        &mut style.tab.active_with_kb_focus,
-        &mut style.tab.focused_with_kb_focus,
-    ] {
-        state.outline_color = Color32::TRANSPARENT;
-        state.corner_radius = RADIUS.into();
-        state.bg_fill = panel;
-        state.text_color = ink(ui.ctx());
-    }
-    style.tab.inactive.text_color = muted(ui.ctx());
-    style.tab.inactive_with_kb_focus.text_color = muted(ui.ctx());
-    style.tab.hovered.bg_fill = inset(ui.ctx());
-    style.buttons.close_tab_color = muted(ui.ctx()).gamma_multiply(0.65);
-    style.buttons.close_tab_active_color = ink(ui.ctx());
-    style.buttons.close_tab_bg_fill = bg(ui.ctx());
-    style
-}
-
-fn dock_area<'a>(dock: &'a mut DockState<Pane>, ui: &egui::Ui) -> DockArea<'a, Pane> {
-    DockArea::new(dock)
-        .show_close_buttons(false)
-        .show_leaf_collapse_buttons(false)
-        .show_leaf_close_all_buttons(false)
-        .show_secondary_button_hint(false)
-        .style(dock_style(ui))
-}
-
 impl Workbench {
-    pub(crate) fn workspace_view(&mut self, ctx: &egui::Context) {
-        if self.mode == Mode::Simulate && self.simulation.view.fullscreen {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(surface(ctx)).inner_margin(4))
-                .show(ctx, |ui| self.simulation_scope(ui));
-            return;
-        }
-        if self.mode == Mode::Operate
-            && self.transport != rtlink::TransportKind::CanFd
-            && self.scope_view.fullscreen
-        {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(surface(ctx)).inner_margin(4))
-                .show(ctx, |ui| self.runtime_scope_content(ui));
-            return;
-        }
-        let Some(mut workspace) = self.workspace.take() else {
-            return;
+    pub(crate) fn workspace_view(&mut self, ui: &mut Ui) {
+        let fullscreen = match self.mode {
+            Mode::Configure => false,
+            Mode::Operate => self.scope.view.fullscreen,
+            Mode::Simulate => self.simulation.view.fullscreen,
         };
-        let mode = self.mode;
-        let transport = self.transport;
-        w::begin_outline(ctx, (mode, self.page));
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(bg(ctx)))
-            .show(ctx, |ui| {
-                let dock = workspace.current(mode, transport);
-                dock.translations.tab_context_menu.close_button = "关闭".into();
-                dock.translations.tab_context_menu.eject_button = "浮动窗口".into();
-                dock.translations.leaf.close_all_button = "关闭窗口".into();
-                dock.translations.leaf.minimize_button = "最小化".into();
-                dock.translations.leaf.close_all_button_menu_hint = "右键管理窗口".into();
-                dock.translations.leaf.minimize_button_menu_hint = "右键管理窗口".into();
-                dock_area(dock, ui)
-                    .id(Id::new(("workspace", mode, transport)))
-                    .show_inside(ui, &mut Viewer(self));
+        if fullscreen {
+            ui.container(rtui::Style::column().fill().p(12).gap(8), false, |ui| {
+                if self.mode == Mode::Simulate {
+                    ui.horizontal_actions(|ui| self.simulation_toolbar(ui));
+                }
+                if self.mode == Mode::Operate {
+                    self.runtime_scope_content(ui);
+                } else {
+                    self.simulation_scope(ui);
+                }
             });
-        if workspace.last_save.elapsed() > Duration::from_secs(3)
-            && !ctx.input(|i| i.pointer.any_down())
-            && let Err(error) = workspace.save()
-        {
-            self.message_in(
-                self.mode,
-                format!("布局未保存。\n\n技术详情：\n{error}"),
-                true,
-            );
-        }
-        self.workspace = Some(workspace);
-    }
-    pub(super) fn window_menu(&mut self, ui: &mut egui::Ui) {
-        let Some(workspace) = self.workspace.as_mut() else {
             return;
-        };
-        let panes: &[Pane] = if self.mode == Mode::Configure {
-            &[Pane::Navigation, Pane::Configuration, Pane::Outline]
-        } else if self.mode == Mode::Simulate {
-            &[
+        }
+        let mut ws = self.workspace.take().unwrap_or_default();
+        let titles = [(Pane::Configuration, self.page.title(), self.page.icon())];
+        ui.container(
+            rtui::Style::column().fill().overflow_hidden().gap(0),
+            false,
+            |ui| {
+                ws.current(self.mode, self.runtime.transport).draw(
+                    ui,
+                    &titles,
+                    |ui, pane, area| match area {
+                        PaneArea::Navigation => self.mode_navigation(ui, false),
+                        PaneArea::NavigationCompact => self.mode_navigation(ui, true),
+                        PaneArea::Header => self.pane_actions(ui, pane),
+                        PaneArea::Content => self.pane(ui, pane),
+                    },
+                );
+            },
+        );
+        let key = gui::Id::new("workspace-pane");
+        if let Some(pane) = ui.data(|d| d.get_temp::<Pane>(key)) {
+            ws.current(self.mode, self.runtime.transport).show(pane);
+            ui.data_mut(|d| d.remove::<Pane>(key));
+            ui.native.request_repaint();
+        }
+        let navigation = ws
+            .current(self.mode, self.runtime.transport)
+            .navigation_state();
+        ws.layouts.sync_navigation(navigation);
+        if self.smoke_seconds.is_none()
+            && let Err(error) = ws.save(false)
+        {
+            self.message(error, false);
+        }
+        self.workspace = Some(ws);
+    }
+    fn pane_actions(&mut self, ui: &mut Ui, pane: Pane) {
+        if pane == Pane::SimulationScene {
+            if ui.available_width() < 740.0 {
+                w::action_menu(
+                    ui,
+                    rtui::IconName::Play,
+                    "仿真控制",
+                    w::Tone::Secondary,
+                    |ui| {
+                        self.simulation_toolbar(ui);
+                    },
+                );
+            } else {
+                self.simulation_toolbar(ui);
+            }
+        }
+    }
+
+    fn pane(&mut self, ui: &mut Ui, pane: Pane) {
+        match pane {
+            Pane::Navigation => {}
+            Pane::Configuration => self.configuration_workspace(ui),
+            Pane::Outline => ui.scroll("outline", None, w::outline),
+            Pane::Control => {
+                self.runtime_control_header(ui);
+                ui.scroll_with_footer("control", |ui| self.runtime_control_content(ui));
+            }
+            Pane::Readouts => self.runtime_readouts_content(ui),
+            Pane::Variables => self.runtime_variables_content(ui),
+            Pane::Sound => self.runtime_sound_content(ui),
+            Pane::Scope => self.runtime_scope_content(ui),
+            Pane::Logs => self.runtime_log_content(ui),
+            Pane::Jlink => ui.scroll(
+                ("connection-settings", self.runtime.transport),
+                None,
+                |ui| match self.runtime.transport {
+                    rtlink::TransportKind::Jlink => self.runtime_jlink_content(ui),
+                    rtlink::TransportKind::Ethercat => self.runtime_ethercat_content(ui),
+                    rtlink::TransportKind::CanFd => {
+                        ui.label("CAN FD 通道尚未连接");
+                    }
+                },
+            ),
+            Pane::Ethercat => ui.scroll("ethercat", None, |ui| self.runtime_ethercat_content(ui)),
+            Pane::CanFd => {
+                ui.label("CAN FD 通道尚未连接");
+            }
+            Pane::SimulationControl => ui.scroll("simulation-settings", None, |ui| {
+                self.simulation_control(ui)
+            }),
+            Pane::SimulationScene => self.simulation_scene(ui),
+            Pane::SimulationScope => self.simulation_scope(ui),
+        }
+    }
+    fn configuration_workspace(&mut self, ui: &mut Ui) {
+        let theme = ui.native.theme();
+        ui.container(rtui::Style::row().fill().gap(16), false, |ui| {
+            ui.container(
+                rtui::Style::column()
+                    .w(176)
+                    .h_fill()
+                    .overflow_hidden()
+                    .gap(8),
+                false,
+                |ui| {
+                    ui.native.text("配置目录").font_semibold().text_size(13);
+                    self.config_nav(ui);
+                },
+            );
+            ui.native
+                .column()
+                .w(1)
+                .h_fill()
+                .bg(theme.border)
+                .children(|_| {});
+            ui.container(
+                rtui::Style::column().fill().overflow_hidden(),
+                false,
+                |ui| {
+                    if self.page == crate::navigation::ConfigPage::Parameters {
+                        self.parameters_view(ui);
+                    } else {
+                        ui.scroll_with_footer(self.page, |ui| self.configuration_content(ui));
+                    }
+                },
+            );
+        });
+    }
+    pub(super) fn window_menu(&mut self, ui: &mut Ui) {
+        let options: &[Pane] = match self.mode {
+            Mode::Configure => &[Pane::Navigation, Pane::Configuration, Pane::Outline],
+            Mode::Simulate => &[
                 Pane::SimulationControl,
                 Pane::SimulationScene,
                 Pane::SimulationScope,
-            ]
-        } else {
-            match self.transport {
-                rtlink::TransportKind::Jlink => {
-                    &[Pane::Control, Pane::Scope, Pane::Jlink, Pane::Logs]
-                }
-                rtlink::TransportKind::Ethercat => {
-                    &[Pane::Control, Pane::Scope, Pane::Ethercat, Pane::Logs]
-                }
-                rtlink::TransportKind::CanFd => &[Pane::CanFd, Pane::Logs],
-            }
+            ],
+            Mode::Operate => &[
+                Pane::Navigation,
+                Pane::Control,
+                Pane::Readouts,
+                Pane::Scope,
+                Pane::Variables,
+                Pane::Sound,
+                Pane::Jlink,
+                Pane::Logs,
+            ],
         };
-        let dock = workspace.current(self.mode, self.transport);
-        for &pane in panes {
-            if w::menu_item(ui, pane.title(), true) {
-                open(dock, pane);
+        if let Some(ws) = &mut self.workspace {
+            let dock = ws.current(self.mode, self.runtime.transport);
+            for pane in options {
+                let mut shown = dock.has(*pane);
+                if ui.checkbox(&mut shown, pane.title()).changed() {
+                    if shown {
+                        dock.show(*pane);
+                    } else {
+                        dock.hide(*pane);
+                    }
+                }
+            }
+            if w::menu_item(ui, "恢复上一版布局", ws.previous.is_some())
+                && let Some(previous) = ws.previous.clone()
+            {
+                ws.layouts = previous;
+                ws.layouts.ensure_navigation();
+            }
+            if w::menu_item(ui, "恢复默认布局", true) {
+                *ws.current(self.mode, self.runtime.transport) = Workspace::default()
+                    .current(self.mode, self.runtime.transport)
+                    .clone();
             }
         }
-        ui.separator();
-        if w::menu_item(ui, "恢复默认布局", true) {
-            let mut defaults = Workspace {
-                layouts: Layouts::default(),
-                saved: serde_json::Value::Null,
-                last_save: Instant::now(),
-            };
-            std::mem::swap(dock, defaults.current(self.mode, self.transport));
+    }
+    pub(super) fn toggle_sidebar(&mut self) {
+        if let Some(workspace) = &mut self.workspace {
+            let dock = workspace.current(self.mode, self.runtime.transport);
+            dock.toggle_sidebar(Pane::Navigation);
+            let state = dock.navigation_state();
+            workspace.layouts.sync_navigation(state);
+        }
+    }
+    fn show_pane(&mut self, pane: Pane) {
+        let pane = if matches!(pane, Pane::Ethercat | Pane::CanFd) {
+            Pane::Jlink
+        } else {
+            pane
+        };
+        if let Some(ws) = &mut self.workspace {
+            ws.current(self.mode, self.runtime.transport).show(pane);
+        } else {
+            self.gui
+                .data_mut(|d| d.insert_temp(gui::Id::new("workspace-pane"), pane));
         }
     }
     pub(crate) fn open_jlink_settings(&mut self) {
-        if let Some(workspace) = &mut self.workspace {
-            let dock = &mut workspace.layouts.jlink;
-            if dock.find_tab(&Pane::Jlink).is_none() {
-                if let Some((surface, node, _)) = dock.find_tab(&Pane::Control) {
-                    dock[surface][node].append_tab(Pane::Jlink);
-                } else if let Some((surface, node, _)) = dock.find_tab(&Pane::Scope) {
-                    dock[surface].split_left(node, 0.30, vec![Pane::Jlink]);
-                } else {
-                    dock.push_to_first_leaf(Pane::Jlink);
-                }
-            }
-            open(dock, Pane::Jlink);
-        }
+        self.show_pane(Pane::Jlink);
+    }
+    pub(crate) fn open_variables(&mut self) {
+        self.show_pane(Pane::Variables);
+    }
+    pub(crate) fn open_sound(&mut self) {
+        self.show_pane(Pane::Sound);
     }
     pub(crate) fn open_ethercat_settings(&mut self) {
-        if let Some(workspace) = &mut self.workspace {
-            let dock = &mut workspace.layouts.ethercat;
-            if dock.find_tab(&Pane::Ethercat).is_none() {
-                open(dock, Pane::Scope);
-                dock.push_to_focused_leaf(Pane::Ethercat);
-            }
-            open(dock, Pane::Ethercat);
-        }
+        self.show_pane(Pane::Ethercat);
     }
     pub(crate) fn show_ethercat_scope(&mut self) {
-        if let Some(workspace) = &mut self.workspace {
-            open(&mut workspace.layouts.ethercat, Pane::Control);
-            open(&mut workspace.layouts.ethercat, Pane::Scope);
-        }
+        self.show_pane(Pane::Scope);
     }
     pub(super) fn save_workspace(&mut self) {
-        if let Some(workspace) = &mut self.workspace
-            && let Err(error) = workspace.save()
+        if self.smoke_seconds.is_none()
+            && let Some(ws) = &mut self.workspace
+            && let Err(error) = ws.save(true)
         {
-            self.message_in(
-                self.mode,
-                format!("布局未保存。\n\n技术详情：\n{error}"),
-                true,
-            );
+            eprintln!("保存窗口布局失败：{error}");
         }
     }
 }
+
+

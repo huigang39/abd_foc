@@ -31,7 +31,7 @@ pub fn load_ethercat_preferences() -> EthercatPreferences {
     };
     let mut preferences = load().unwrap_or_default();
     preferences.esi_files.truncate(32);
-    preferences.cycle_us = preferences.cycle_us.clamp(250, 100_000);
+    preferences.cycle_us = preferences.cycle_us.clamp(100, 100_000);
     preferences
 }
 pub fn save_ethercat_preferences(preferences: &EthercatPreferences) -> Result<(), String> {
@@ -124,6 +124,66 @@ pub fn save_display_units(units: rtcore::units::DisplayUnits) -> Result<(), Stri
     )
 }
 
+pub fn load_position_single_turn() -> bool {
+    let load = || {
+        let path = preferences_path()?.with_file_name("position-single-turn.json");
+        if fs::metadata(&path).ok()?.len() > 32 { return None; }
+        serde_json::from_slice::<bool>(&fs::read(path).ok()?).ok()
+    };
+    load().unwrap_or(false)
+}
+
+pub fn save_position_single_turn(enabled: bool) -> Result<(), String> {
+    let path = preferences_path().ok_or("无法找到设置目录。")?
+        .with_file_name("position-single-turn.json");
+    write_atomic(&path, if enabled { b"true" } else { b"false" })
+}
+
+fn command_waveforms(bytes: Option<&[u8]>) -> [rtcore::waveform::Config; 3] {
+    let defaults = [
+        rtcore::waveform::Config::for_mode(rtcore::ControlMode::Speed),
+        rtcore::waveform::Config::for_mode(rtcore::ControlMode::Current),
+        rtcore::waveform::Config::for_mode(rtcore::ControlMode::Pd),
+    ];
+    let saved = bytes
+        .and_then(|bytes| serde_json::from_slice::<Vec<rtcore::waveform::Config>>(bytes).ok())
+        .filter(|values| (2..=3).contains(&values.len()))
+        .unwrap_or_default();
+    let mut values = defaults;
+    for (value, saved) in values.iter_mut().zip(saved) {
+        if saved.validate().is_ok() {
+            *value = saved;
+        }
+    }
+    values
+}
+
+pub fn load_command_waveforms() -> [rtcore::waveform::Config; 3] {
+    let load = || {
+        let path = preferences_path()?.with_file_name("command-waveforms.json");
+        if fs::metadata(&path).ok()?.len() > 16 * 1024 {
+            return None;
+        }
+        fs::read(path).ok()
+    };
+    command_waveforms(load().as_deref())
+}
+
+pub fn save_command_waveforms(values: &[rtcore::waveform::Config; 3]) -> Result<(), String> {
+    for value in values {
+        value.validate()?;
+    }
+    let path = preferences_path()
+        .ok_or("无法找到设置目录。")?
+        .with_file_name("command-waveforms.json");
+    write_atomic(
+        &path,
+        &serde_json::to_vec_pretty(values).map_err(|error| error.to_string())?,
+    )
+}
+
+
+
 pub fn load_fft_points() -> usize {
     let load = || {
         let path = preferences_path()?.with_file_name("scope.json");
@@ -136,6 +196,57 @@ pub fn load_fft_points() -> usize {
     load()
         .filter(|points| rtscope::FFT_POINTS.contains(points))
         .unwrap_or(rtscope::DEFAULT_FFT_POINTS)
+}
+
+pub fn load_scope_styles() -> rtscope::Styles {
+    let load = || {
+        let path = preferences_path()?.with_file_name("scope-styles.json");
+        if fs::metadata(&path).ok()?.len() > 256 * 1024 {
+            return None;
+        }
+        serde_json::from_slice::<rtscope::Styles>(&fs::read(path).ok()?).ok()
+    };
+    let mut styles = load().unwrap_or_default();
+    styles.sanitize();
+    styles
+}
+
+pub fn load_scope_panel_names() -> std::collections::BTreeMap<String, String> {
+    let load = || {
+        let path = preferences_path()?.with_file_name("scope-panel-names.json");
+        if fs::metadata(&path).ok()?.len() > 256 * 1024 {
+            return None;
+        }
+        serde_json::from_slice(&fs::read(path).ok()?).ok()
+    };
+    load().unwrap_or_default()
+}
+
+pub fn save_scope_panel_names(
+    names: &std::collections::BTreeMap<String, String>,
+) -> Result<(), String> {
+    let path = preferences_path()
+        .ok_or("无法找到设置目录。")?
+        .with_file_name("scope-panel-names.json");
+    write_atomic(
+        &path,
+        &serde_json::to_vec_pretty(names).map_err(|error| error.to_string())?,
+    )
+}
+
+pub fn save_scope_style(
+    signal: &rtscope::Signal,
+    style: rtscope::CurveStyle,
+) -> Result<(), String> {
+    let mut styles = load_scope_styles();
+    styles.set(signal, style);
+    let path = preferences_path()
+        .ok_or("无法找到设置目录。")?
+        .with_file_name("scope-styles.json");
+    write_atomic(
+        &path,
+        &serde_json::to_vec_pretty(&styles).map_err(|error| error.to_string())?,
+    )
 }
 
 pub fn load_sample_rate_hz() -> u32 {
@@ -154,16 +265,34 @@ pub fn load_sample_rate_hz() -> u32 {
 
 pub fn save_sample_rate_hz(hz: u32) -> Result<(), String> {
     if !(1..=rtcore::MAX_SAMPLE_RATE_HZ).contains(&hz) {
-        return Err("采样频率应为 1～1000 Hz。".into());
+        return Err(format!(
+            "采样频率应为 1～{} Hz。",
+            rtcore::MAX_SAMPLE_RATE_HZ
+        ));
     }
     let path = preferences_path()
         .ok_or("无法找到设置目录。")?
         .with_file_name("sampling.json");
     write_atomic(
         &path,
-        &serde_json::to_vec(&serde_json::json!({"targetHz": hz}))
+        &serde_json::to_vec(&serde_json::json!({"targetHz": hz, "highSpeed": load_high_speed_sampling()}))
             .map_err(|error| error.to_string())?,
     )
+}
+
+pub fn load_high_speed_sampling() -> bool {
+    let load = || {
+        let path = preferences_path()?.with_file_name("sampling.json");
+        if fs::metadata(&path).ok()?.len() > 4096 { return None; }
+        let value: serde_json::Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+        value["highSpeed"].as_bool()
+    };
+    load().unwrap_or_else(|| load_sample_rate_hz() > 1000)
+}
+
+pub fn save_high_speed_sampling(enabled: bool) -> Result<(), String> {
+    let path = preferences_path().ok_or("无法找到设置目录。")?.with_file_name("sampling.json");
+    write_atomic(&path, &serde_json::to_vec(&serde_json::json!({"targetHz": load_sample_rate_hz(), "highSpeed": enabled})).map_err(|error| error.to_string())?)
 }
 
 pub fn save_fft_points(points: usize) -> Result<(), String> {

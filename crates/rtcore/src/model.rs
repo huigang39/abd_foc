@@ -9,7 +9,8 @@ pub enum Section {
     Power,
     Feedback,
     Control,
-    Safety,
+    #[serde(rename = "Safety")]
+    Fault,
     Communication,
     Build,
     Debug,
@@ -23,7 +24,7 @@ impl Section {
         Self::Power,
         Self::Feedback,
         Self::Control,
-        Self::Safety,
+        Self::Fault,
         Self::Communication,
         Self::Build,
         Self::Debug,
@@ -35,7 +36,7 @@ impl Section {
         Self::Power,
         Self::Feedback,
         Self::Control,
-        Self::Safety,
+        Self::Fault,
         Self::Communication,
     ];
     pub fn title(self) -> &'static str {
@@ -46,7 +47,7 @@ impl Section {
             Self::Power => crate::tr!("model.power_title"),
             Self::Feedback => crate::tr!("model.feedback_title"),
             Self::Control => crate::tr!("model.control_title"),
-            Self::Safety => crate::tr!("model.safety_title"),
+            Self::Fault => crate::tr!("model.safety_title"),
             Self::Communication => crate::tr!("model.communication_title"),
             Self::Build => crate::tr!("model.build_title"),
             Self::Debug => crate::tr!("model.debug_title"),
@@ -61,7 +62,7 @@ impl Section {
             Self::Power => crate::tr!("model.power_description"),
             Self::Feedback => crate::tr!("model.feedback_description"),
             Self::Control => crate::tr!("model.control_description"),
-            Self::Safety => crate::tr!("model.safety_description"),
+            Self::Fault => crate::tr!("model.safety_description"),
             Self::Communication => crate::tr!("model.communication_description"),
             Self::Build => crate::tr!("model.build_description"),
             Self::Debug => crate::tr!("model.debug_description"),
@@ -84,7 +85,99 @@ choice!(BoardPreset { NeoH745=>"NEO / STM32H745", Custom=>crate::tr!("model.cust
 choice!(AngleDomain { MotorMechanical=>crate::tr!("model.motor_mechanical_angle"), OutputMechanical=>crate::tr!("configuration.output_mechanical_angle"), Electrical=>crate::tr!("model.converted_electrical_angle") });
 choice!(EncoderProtocol { Rs485=>crate::tr!("model.rs485_dual_encoder"), Spi=>crate::tr!("model.spi_encoder"), Abi=>crate::tr!("model.abi_encoder") });
 choice!(Direction { Positive=>crate::tr!("model.forward_direction"), Negative=>crate::tr!("model.reverse_direction") });
-choice!(ControlMode { Current=>crate::tr!("model.current_control"), Speed=>crate::tr!("model.speed_control") });
+
+choice!(ControlMode { Current=>"CST", Speed=>"CSV", Pd=>"PD", Pp=>"PP", Pv=>"PV", Pt=>"PT", Hm=>"HM", Csp=>"CSP", If=>"IF", Vf=>"VF", Asc=>"ASC" });
+impl ControlMode {
+    pub fn chinese_name(self) -> &'static str {
+        match self {
+            Self::Pp => "轮廓位置",
+            Self::Pv => "轮廓速度",
+            Self::Pt => "轮廓力矩",
+            Self::Csp => "周期同步位置",
+            Self::Speed => "周期同步速度",
+            Self::Current => "周期同步力矩",
+            Self::Pd => "位置阻抗",
+            Self::If => "电流开环",
+            Self::Vf => "电压频率",
+            Self::Asc => "短接制动",
+            Self::Hm => "回零",
+        }
+    }
+
+    pub fn code(self) -> i8 {
+        match self {
+            Self::Current => 10,
+            Self::Speed => 9,
+            Self::Pd => -128,
+            Self::Pp => 1,
+            Self::Pv => 3,
+            Self::Pt => 4,
+            Self::Hm => 6,
+            Self::Csp => 8,
+            Self::If => -126,
+            Self::Vf => -125,
+            Self::Asc => -124,
+        }
+    }
+    pub fn from_code(code: i8) -> Option<Self> {
+        Self::ALL.iter().copied().find(|m| m.code() == code)
+    }
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Current => "cst",
+            Self::Speed => "csv",
+            Self::Pd => "pd",
+            Self::Pp => "pp",
+            Self::Pv => "pv",
+            Self::Pt => "pt",
+            Self::Hm => "hm",
+            Self::Csp => "csp",
+            Self::If => "if",
+            Self::Vf => "vf",
+            Self::Asc => "asc",
+        }
+    }
+    pub fn speed_target(self) -> bool {
+        matches!(self, Self::Speed | Self::Pv | Self::If | Self::Vf)
+    }
+    pub fn effort_target(self) -> bool {
+        matches!(self, Self::Current | Self::Pt)
+    }
+    pub fn position_target(self) -> bool {
+        matches!(self, Self::Pd | Self::Pp | Self::Csp)
+    }
+    pub fn has_target(self) -> bool {
+        !matches!(self, Self::Hm | Self::Asc)
+    }
+    pub fn target_slot(self) -> usize {
+        if self.speed_target() {
+            1
+        } else if self.effort_target() {
+            2
+        } else {
+            0
+        }
+    }
+    pub fn target_unit(self, modes: crate::ControlModes) -> &'static str {
+        if self.speed_target() {
+            "rpm"
+        } else if self.effort_target() {
+            modes.effort_unit()
+        } else if self.position_target() {
+            "rad"
+        } else {
+            ""
+        }
+    }
+    pub fn design_mode(self) -> &'static str {
+        match self {
+            Self::Speed | Self::Pv => "speed",
+            Self::Pd => "impedance",
+            Self::Pp | Self::Csp => "position",
+            _ => "current",
+        }
+    }
+}
 choice!(Modulation { Svpwm=>"SVPWM", Spwm=>"SPWM" });
 choice!(CommandInterface { JlinkMailbox=>crate::tr!("model.jlink_mailbox"), Ethercat=>"EtherCAT / CiA402" });
 choice!(Toolchain { ArmGcc=>"Arm GNU Toolchain", ArmClang=>"Arm Compiler 6" });
@@ -106,7 +199,8 @@ pub struct Project {
     pub peripherals: Peripherals,
     pub feedback: Feedback,
     pub control: Control,
-    pub safety: Safety,
+    #[serde(rename = "safety")]
+    pub protection: ProtectionSettings,
     pub communication: Communication,
     pub build: BuildSettings,
 }
@@ -184,7 +278,7 @@ pub struct Control {
     pub duty_max: f64,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Safety {
+pub struct ProtectionSettings {
     pub overcurrent_a: f64,
     pub overspeed_rpm: f64,
     pub command_timeout_ms: u32,
@@ -247,7 +341,7 @@ impl Project {
                 lq_mh: 0.2,
                 rated_current_a: 3.0,
                 peak_current_a: 6.0,
-                max_speed_rpm: 3000.0,
+                max_speed_rpm: 10000.0,
                 gear_ratio: 9.0,
             },
             power: Power {
@@ -298,9 +392,9 @@ impl Project {
                 duty_min: 0.02,
                 duty_max: 0.98,
             },
-            safety: Safety {
+            protection: ProtectionSettings {
                 overcurrent_a: 6.0,
-                overspeed_rpm: 3200.0,
+                overspeed_rpm: 10000.0,
                 command_timeout_ms: 100,
                 watchdog_ms: 200,
                 calibration_current_a: 1.0,
@@ -366,9 +460,7 @@ impl Project {
     }
     pub fn speed_hz(&self) -> f64 {
         if let Some(config) = &self.configuration {
-            return config.parameters("app-control")["outerHz"]
-                .as_f64()
-                .unwrap_or(0.0);
+            return crate::schedule::background_frequency_hz(&config.0, "control").unwrap_or(0.0);
         }
         self.current_hz() / self.control.speed_divider.max(1) as f64
     }

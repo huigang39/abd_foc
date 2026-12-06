@@ -85,6 +85,36 @@ fn check_data_keys(value: &serde_json::Value, messages: &BTreeMap<String, String
 
 fn main() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..");
+    let definitions = root.join("crates/rtcore/configuration");
+    let mut bundled = String::new();
+    for (directory, constant) in [
+        ("platforms", "PLATFORMS"),
+        ("mcus", "MCUS"),
+        ("boards", "BOARDS"),
+        ("actuators", "ACTUATORS"),
+    ] {
+        let directory = definitions.join(directory);
+        println!("cargo:rerun-if-changed={}", directory.display());
+        let mut paths: Vec<_> = fs::read_dir(&directory)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .collect();
+        paths.sort();
+        bundled.push_str(&format!("pub const {constant}: &[&str] = &[\n"));
+        for path in paths {
+            let content = fs::read_to_string(&path).unwrap();
+            serde_json::from_str::<serde_json::Value>(&content).expect("hardware definition JSON");
+            bundled.push_str(&format!("{content:?},\n"));
+        }
+        bundled.push_str("];\n");
+    }
+    fs::write(
+        PathBuf::from(env::var("OUT_DIR").unwrap()).join("hardware.rs"),
+        bundled,
+    )
+    .unwrap();
     let locales = root.join("locales");
     let default = catalog(&locales.join("zh-CN.json"));
     for (_filename, path) in [

@@ -166,13 +166,21 @@ int ecx_SDOread(ecx_contextt *context, uint16 slave, uint16 index, uint8 subinde
       /* clean mailboxbuffer */
       ec_clearmbx(&MbxIn);
       /* read slave response */
-      wkc = ecx_mbxreceive(context, slave, (ec_mbxbuft *)&MbxIn, timeout);
+      for (unsigned attempt = 0; attempt < 8; ++attempt)
+      {
+         wkc = ecx_mbxreceive(context, slave, (ec_mbxbuft *)&MbxIn, timeout);
+         if (wkc <= 0 || aSDOp->Index == SDOp->Index &&
+             aSDOp->SubIndex == SDOp->SubIndex)
+            break;
+         ec_clearmbx(&MbxIn);
+      }
       if (wkc > 0) /* succeeded to read slave response ? */
       {
          /* slave response should be CoE, SDO response and the correct index */
          if (((aSDOp->MbxHeader.mbxtype & 0x0f) == ECT_MBXT_COE) &&
              ((etohs(aSDOp->CANOpen) >> 12) == ECT_COES_SDORES) &&
-              (aSDOp->Index == SDOp->Index))
+              (aSDOp->Index == SDOp->Index) &&
+              (aSDOp->SubIndex == SDOp->SubIndex))
          {
             if ((aSDOp->Command & 0x02) > 0)
             {
@@ -672,6 +680,23 @@ int ecx_TxPDO(ecx_contextt *context, uint16 slave, uint16 TxPDOnumber , int *psi
  * @param[in]  PDOassign     = PDO assign object
  * @return total bitlength of PDO assign
  */
+static int ecx_readPDOvalue(ecx_contextt *context, uint16 slave, uint16 index,
+                            uint8 subindex, void *data, int size, int minimum)
+{
+   for (unsigned attempt = 0; attempt < 3; ++attempt)
+   {
+      int length = size;
+      memset(data, 0, size);
+      int wkc = ecx_SDOread(context, slave, index, subindex, FALSE,
+                            &length, data, EC_TIMEOUTRXM);
+      if (wkc > 0 && length >= minimum && length <= size)
+         return 1;
+      if (wkc > 0)
+         ecx_packeterror(context, slave, index, subindex, 1);
+   }
+   return 0;
+}
+
 int ecx_readPDOassign(ecx_contextt *context, uint16 Slave, uint16 PDOassign)
 {
    uint16 idxloop, nidx, subidxloop, rdat, idx, subidx;
@@ -681,8 +706,10 @@ int ecx_readPDOassign(ecx_contextt *context, uint16 Slave, uint16 PDOassign)
 
    rdl = sizeof(rdat); rdat = 0;
    /* read PDO assign subindex 0 ( = number of PDO's) */
-   wkc = ecx_SDOread(context, Slave, PDOassign, 0x00, FALSE, &rdl, &rdat, EC_TIMEOUTRXM);
+   wkc = ecx_readPDOvalue(context, Slave, PDOassign, 0x00, &rdat, sizeof(rdat), 1);
    rdat = etohs(rdat);
+   if (wkc <= 0 || rdat > 255)
+      return -1;
    /* positive result from slave ? */
    if ((wkc > 0) && (rdat > 0))
    {
@@ -694,21 +721,27 @@ int ecx_readPDOassign(ecx_contextt *context, uint16 Slave, uint16 PDOassign)
       {
          rdl = sizeof(rdat); rdat = 0;
          /* read PDO assign */
-         wkc = ecx_SDOread(context, Slave, PDOassign, (uint8)idxloop, FALSE, &rdl, &rdat, EC_TIMEOUTRXM);
+         wkc = ecx_readPDOvalue(context, Slave, PDOassign, (uint8)idxloop, &rdat, sizeof(rdat), sizeof(rdat));
+         if (wkc <= 0)
+            return -1;
          /* result is index of PDO */
          idx = etohs(rdat);
          if (idx > 0)
          {
             rdl = sizeof(subcnt); subcnt = 0;
             /* read number of subindexes of PDO */
-            wkc = ecx_SDOread(context, Slave,idx, 0x00, FALSE, &rdl, &subcnt, EC_TIMEOUTRXM);
+            wkc = ecx_readPDOvalue(context, Slave, idx, 0x00, &subcnt, sizeof(subcnt), sizeof(subcnt));
+            if (wkc <= 0)
+               return -1;
             subidx = subcnt;
             /* for each subindex */
             for (subidxloop = 1; subidxloop <= subidx; subidxloop++)
             {
                rdl = sizeof(rdat2); rdat2 = 0;
                /* read SDO that is mapped in PDO */
-               wkc = ecx_SDOread(context, Slave, idx, (uint8)subidxloop, FALSE, &rdl, &rdat2, EC_TIMEOUTRXM);
+               wkc = ecx_readPDOvalue(context, Slave, idx, (uint8)subidxloop, &rdat2, sizeof(rdat2), sizeof(rdat2));
+               if (wkc <= 0)
+                  return -1;
                rdat2 = etohl(rdat2);
                /* extract bitlength of SDO */
                if (LO_BYTE(rdat2) < 0xff)
@@ -814,13 +847,20 @@ int ecx_readPDOmap(ecx_contextt *context, uint16 Slave, int *Osize, int *Isize)
    uint8 nSM, iSM, tSM;
    int Tsize;
    uint8 SMt_bug_add;
+   ec_smt previous_sm[EC_MAXSM];
+   uint8 previous_type[EC_MAXSM];
+
+   memcpy(previous_sm, context->slavelist[Slave].SM, sizeof(previous_sm));
+   memcpy(previous_type, context->slavelist[Slave].SMtype, sizeof(previous_type));
 
    *Isize = 0;
    *Osize = 0;
    SMt_bug_add = 0;
    rdl = sizeof(nSM); nSM = 0;
    /* read SyncManager Communication Type object count */
-   wkc = ecx_SDOread(context, Slave, ECT_SDO_SMCOMMTYPE, 0x00, FALSE, &rdl, &nSM, EC_TIMEOUTRXM);
+   wkc = ecx_readPDOvalue(context, Slave, ECT_SDO_SMCOMMTYPE, 0x00, &nSM, sizeof(nSM), sizeof(nSM));
+   if (wkc <= 0)
+      goto mapping_failed;
    /* positive result from slave ? */
    if ((wkc > 0) && (nSM > 2))
    {
@@ -832,7 +872,9 @@ int ecx_readPDOmap(ecx_contextt *context, uint16 Slave, int *Osize, int *Isize)
       {
          rdl = sizeof(tSM); tSM = 0;
          /* read SyncManager Communication Type */
-         wkc = ecx_SDOread(context, Slave, ECT_SDO_SMCOMMTYPE, iSM + 1, FALSE, &rdl, &tSM, EC_TIMEOUTRXM);
+         wkc = ecx_readPDOvalue(context, Slave, ECT_SDO_SMCOMMTYPE, iSM + 1, &tSM, sizeof(tSM), sizeof(tSM));
+         if (wkc <= 0)
+            goto mapping_failed;
          if (wkc > 0)
          {
 // start slave bug prevention code, remove if possible
@@ -865,6 +907,8 @@ int ecx_readPDOmap(ecx_contextt *context, uint16 Slave, int *Osize, int *Isize)
             {
                /* read the assign PDO */
                Tsize = ecx_readPDOassign(context, Slave, ECT_SDO_PDOASSIGN + iSM );
+               if (Tsize < 0)
+                  goto mapping_failed;
                /* if a mapping is found */
                if (Tsize)
                {
@@ -892,6 +936,13 @@ int ecx_readPDOmap(ecx_contextt *context, uint16 Slave, int *Osize, int *Isize)
    }
 
    return retVal;
+
+mapping_failed:
+   *Osize = 0;
+   *Isize = 0;
+   memcpy(context->slavelist[Slave].SM, previous_sm, sizeof(previous_sm));
+   memcpy(context->slavelist[Slave].SMtype, previous_type, sizeof(previous_type));
+   return 0;
 }
 
 /** CoE read PDO mapping in Complete Access mode (CA).

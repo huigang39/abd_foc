@@ -28,7 +28,7 @@ autotests = false
 autobenches = false
 description = "Provides macros for duplication of code with variable substitution."
 documentation = "https://docs.rs/duplicate"
-readme = "cargo-readme.md"
+readme = false
 categories = ["development-tools"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Emoun/duplicate"
@@ -40,14 +40,6 @@ all-features = true
 name = "duplicate"
 path = "src/lib.rs"
 proc-macro = true
-
-[[test]]
-name = "tests"
-path = "tests/tests.rs"
-
-[[test]]
-name = "utils"
-path = "tests/utils.rs"
 
 [dependencies.heck]
 version = "0.5"

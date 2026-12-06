@@ -9,3 +9,4 @@ rtscope.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 sha2.workspace = true
+rusqlite = { version = "0.43", features = ["bundled"] }

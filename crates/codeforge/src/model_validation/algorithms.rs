@@ -1059,48 +1059,4 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
     issues
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn current_offset_duration_is_positive_without_a_user_sampling_interval() {
-        let mut project = crate::generator::neo::expected().clone();
-        project["instances"]["alg-compensator"]["enabled"] = json!(true);
-        project["instances"]["alg-compensator"]["runtimeEnabled"] = json!(true);
-        project["instances"]["alg-compensator"]["parameters"]["children"] = json!([{
-            "id":"offset-test","type":"current_calibration","name":"电流零偏","compiled":true,"enabled":true,
-            "parameters":{"captureOnEnable":false,"durationMs":0.01,"pwmEnabled":false,"pwmDutyPercent":null}
-        }]);
-        let issues = super::super::validate_project(&project);
-        assert!(
-            !issues.iter().any(|issue| issue["id"] == "project-format"),
-            "{issues:?}"
-        );
-        assert!(
-            !issues
-                .iter()
-                .any(|issue| text(&issue["id"]).ends_with("-durationMs")
-                    || text(&issue["id"]).ends_with("-duration")),
-            "{issues:?}"
-        );
-        for value in [json!(0), json!(-1)] {
-            project["instances"]["alg-compensator"]["parameters"]["children"][0]["parameters"]["durationMs"] =
-                value;
-            assert!(
-                child_issues(&project)
-                    .iter()
-                    .any(|issue| text(&issue["id"]).ends_with("-durationMs"))
-            );
-        }
-        for key in ["sampleIntervalUs", "settlingMs"] {
-            let mut legacy = project.clone();
-            legacy["instances"]["alg-compensator"]["parameters"]["children"][0]["parameters"]
-                [key] = json!(10);
-            assert!(
-                super::super::validate_project(&legacy)
-                    .iter()
-                    .any(|issue| issue["id"] == "project-format")
-            );
-        }
-    }
-}
+

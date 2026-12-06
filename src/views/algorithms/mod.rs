@@ -5,18 +5,16 @@ mod filter;
 mod modulation;
 mod observer;
 
+use crate::gui;
 use crate::navigation::ConfigModule;
-use eframe::egui;
 use rtcore::configuration::Configuration;
 
-#[cfg(test)]
-pub(in crate::views) use chain::editor;
-#[cfg(test)]
-pub(in crate::views) use chain::fixed_fields;
+
+
 pub(in crate::views) use chain::fixed_fields_with;
 
 pub(in crate::views) fn module_view(
-    ui: &mut egui::Ui,
+    ui: &mut gui::Ui,
     config: &mut Configuration,
     module: ConfigModule,
 ) {

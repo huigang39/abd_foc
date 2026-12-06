@@ -27,7 +27,9 @@ fn frequency(project: &Value, task: &Value) -> Value {
                 Value::Null
             }
         }
-        "control" => at(project, "app-control", "outerHz").clone(),
+        "control" => rtcore::schedule::background_frequency_hz(project, "control")
+            .map(|hz| json!(hz))
+            .unwrap_or(Value::Null),
         "diagnostics" if task["frequencyHz"].is_null() => {
             at(project, "app-control", "outerHz").clone()
         }
@@ -93,7 +95,7 @@ fn effective(project: &Value) -> Result<Vec<Value>, String> {
         }
     }
     let mut tasks = tasks.clone();
-    if at(project, "app-scheduler", "schedulingAlgorithm") == "rate_monotonic" {
+    if !super::foc::is_target(project) && at(project, "app-scheduler", "schedulingAlgorithm") == "rate_monotonic" {
         let mut order: Vec<usize> = (0..tasks.len())
             .filter(|index| tasks[*index]["trigger"] != "current")
             .collect();

@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 [dependencies]
+serde_json.workspace = true
 rtcore.workspace = true
 libloading.workspace = true
 roxmltree = "0.20"
@@ -18,4 +19,5 @@ cc = "1"
 
 [dev-dependencies]
 codeforge.workspace = true
+rtstore.workspace = true
 serde_json.workspace = true

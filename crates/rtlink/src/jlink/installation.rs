@@ -19,6 +19,11 @@ fn directories() -> Vec<PathBuf> {
     if let Some(path) = std::env::var_os("JLINK_PATH") {
         dirs.push(path.into());
     }
+    if let Ok(executable) = std::env::current_exe()
+        && let Some(directory) = executable.parent()
+    {
+        dirs.push(directory.join("runtime").join("jlink"));
+    }
     dirs.extend(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),
     ));

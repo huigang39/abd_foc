@@ -73,14 +73,22 @@ pub fn seal(
         artifact["name"] = name.into();
     }
     if !generate_only {
-        for core in if crate::generator::hpm_board::is_target(&project) {
-            &["rv32"][..]
-        } else {
-            &["cm7", "cm4"][..]
-        } {
+        let shared_memory = rtcore::communication::enabled(&project, "shared_memory");
+        rtcore::communication::validate(&project)?;
+        let platform =
+            rtcore::platforms::for_project(&project).ok_or("当前 MCU 缺少平台适配包。")?;
+        for core in std::iter::once(platform.control_core.as_str())
+            .chain(platform.communication_core.as_deref())
+        {
+            if shared_memory && Some(core) == platform.communication_core.as_deref() {
+                if artifacts.iter().any(|artifact| artifact["core"] == core) {
+                    return Err("共享内存构建不能包含已有通信核的烧录产物。".into());
+                }
+                continue;
+            }
             if artifacts
                 .iter()
-                .filter(|artifact| artifact["core"] == *core && artifact["kind"] == "bin")
+                .filter(|artifact| artifact["core"] == core && artifact["kind"] == "bin")
                 .count()
                 != 1
             {

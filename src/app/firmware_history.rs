@@ -15,31 +15,32 @@ impl Workbench {
                 }
             }
         }
-        self.firmware_history_error = None;
+        self.build.firmware_history_error = None;
         for directory in previous {
             if let Err(error) = firmware::import_previous(&root, &directory) {
-                self.firmware_history_error = Some(error);
+                self.build.firmware_history_error = Some(error);
             }
         }
         match firmware::scan(&root) {
             Ok(catalog) => {
-                self.firmware_history = catalog.records;
+                self.build.firmware_history = catalog.records;
                 if !catalog.warnings.is_empty() {
-                    self.firmware_history_error = Some(catalog.warnings.join("\n"));
+                    self.build.firmware_history_error = Some(catalog.warnings.join("\n"));
                 }
             }
-            Err(error) => self.firmware_history_error = Some(error),
+            Err(error) => self.build.firmware_history_error = Some(error),
         }
     }
 
     pub(crate) fn select_firmware_record(&mut self, record: &FirmwareRecord) {
         match record.verify(&firmware::directory()) {
             Ok(hex) => {
-                self.flash.file = Some(hex);
-                self.flash.built_digest = record.fingerprint.clone();
-                self.flash.history = Some(record.clone());
-                self.flash.address.clear();
-                self.flash.options.device = record
+                self.build.symbols = super::firmware::symbol_files(&hex);
+                self.build.flash.file = Some(hex);
+                self.build.flash.built_digest = record.fingerprint.clone();
+                self.build.flash.history = Some(record.clone());
+                self.build.flash.address.clear();
+                self.build.flash.options.device = record
                     .mcu(&firmware::directory())
                     .ok()
                     .flatten()
@@ -51,8 +52,9 @@ impl Workbench {
     }
 
     pub(crate) fn restore_matching_firmware(&mut self) {
-        let fingerprint = firmware::fingerprint(&self.project);
+        let fingerprint = firmware::fingerprint(&self.configuration.project);
         if let Some((record, hex)) = self
+            .build
             .firmware_history
             .iter()
             .filter(|r| r.fingerprint.as_deref() == Some(fingerprint.as_str()))
@@ -62,10 +64,11 @@ impl Workbench {
                     .map(|path| (r.clone(), path))
             })
         {
-            self.firmware_hex = Some(hex);
-            self.firmware_digest = Some(fingerprint);
-            self.firmware_usage = read_flash_usage(&record, &firmware::directory());
-            if self.flash.file.is_none() || self.flash.built_digest.is_some() {
+            self.build.symbols = super::firmware::symbol_files(&hex);
+            self.build.firmware_hex = Some(hex);
+            self.build.firmware_digest = Some(fingerprint);
+            self.build.firmware_usage = read_flash_usage(&record, &firmware::directory());
+            if self.build.flash.file.is_none() || self.build.flash.built_digest.is_some() {
                 self.select_firmware_record(&record);
             }
         }

@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 [dependencies]
+rtui = { path = "crates/rtui" }
+emath = "=0.33.3"
+ecolor = "=0.33.3"
 rtcore.workspace = true
 rtlink.workspace = true
 rtflash.workspace = true
@@ -14,24 +17,30 @@ codeforge.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde_json.workspace = true
 serde.workspace = true
-egui_dock = { path = "vendor/egui_dock-0.18.0", features = ["serde"] }
-eframe.workspace = true
-egui_plot.workspace = true
-egui_extras.workspace = true
 rfd.workspace = true
 raw-window-handle.workspace = true
+regex = "1.13"
+semver = "1"
+sha2.workspace = true
+url = "2.5"
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
+[build-dependencies]
+embed-resource = "=3.0.12"
 
 [workspace]
-members = [".", "crates/rtcore", "crates/rtlink", "crates/rtflash", "crates/rtstore", "crates/rtscope", "crates/rtsim", "crates/codeforge"]
+members = [".", "crates/rtcore", "crates/rtlink", "crates/rtflash", "crates/rtstore", "crates/rtscope", "crates/rtsim", "crates/codeforge", "crates/rtui"]
 resolver = "2"
-exclude = ["vendor/egui_dock-0.18.0", "vendor/duplicate-2.0.0", "vendor/enumn-0.1.14"]
+exclude = ["vendor/cpui-0.1.2","vendor/egui_dock-0.18.0", "vendor/duplicate-2.0.0", "vendor/enumn-0.1.14", "vendor/emath-0.33.3"]
 
 [patch.crates-io]
-duplicate = { path = "vendor/duplicate-2.0.0" }
-enumn = { path = "vendor/enumn-0.1.14" }
+emath = { path = "vendor/emath-0.33.3" }
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 publish = false
 
@@ -47,9 +56,6 @@ serde = { version = "1", features = ["derive"] }
 libloading = "0.8"
 serde_json = "1"
 sha2 = "0.10"
-eframe = { version = "=0.33.3", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "accesskit"] }
-egui_plot = "=0.34.1"
-egui_extras = { version = "=0.33.3", default-features = false, features = ["svg"] }
 rfd = "0.15"
 raw-window-handle = "0.6"
 

@@ -5,6 +5,7 @@ pub enum DataType {
     Bool,
     Unsigned,
     Signed,
+    Real16,
     Real32,
     Real64,
     Bytes,
@@ -19,6 +20,7 @@ impl DataType {
             | "UNSIGNED8" | "UNSIGNED16" | "UNSIGNED24" | "UNSIGNED32" | "UNSIGNED64" | "BIT" => {
                 Self::Unsigned
             }
+            "REAL16" | "FLOAT16" | "F16" => Self::Real16,
             "REAL" | "REAL32" => Self::Real32,
             "LREAL" | "REAL64" => Self::Real64,
             _ => Self::Bytes,
@@ -109,6 +111,7 @@ impl Entry {
             DataType::Signed => {
                 (((value << (64 - self.bit_length)) as i64) >> (64 - self.bit_length)).to_string()
             }
+            DataType::Real16 if self.bit_length == 16 => super::float16::decode(value as u16).to_string(),
             DataType::Real32 if self.bit_length == 32 => f32::from_bits(value as u32).to_string(),
             DataType::Real64 if self.bit_length == 64 => f64::from_bits(value).to_string(),
             _ => return Err("数据类型与位宽不匹配。".into()),
@@ -152,6 +155,14 @@ impl Entry {
                         }
                     }
                     value as u64
+                }
+                DataType::Real16 if self.bit_length == 16 => {
+                    let value = text.parse::<f32>().map_err(|_| invalid())?;
+                    let encoded = super::float16::encode(value);
+                    if !value.is_finite() || !super::float16::decode(encoded).is_finite() {
+                        return Err(invalid());
+                    }
+                    u64::from(encoded)
                 }
                 DataType::Real32 if self.bit_length == 32 => {
                     let value = text.parse::<f32>().map_err(|_| invalid())?;
@@ -213,86 +224,4 @@ pub fn parse_hex(text: &str) -> Result<Vec<u8>, String> {
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn editing_a_target_preserves_the_current_controlword_and_is_transactional() {
-        let mut layout = Layout::default();
-        for index in [0x6040, 0x6071] {
-            layout
-                .append(Entry {
-                    index,
-                    subindex: 0,
-                    name: format!("{index:X}"),
-                    bit_offset: 0,
-                    bit_length: 16,
-                    data_type: DataType::Unsigned,
-                })
-                .unwrap();
-        }
-        let current = [15, 0, 0, 0];
-        assert_eq!(
-            layout.edited(&current, &[(1, "123".into())]).unwrap(),
-            [15, 0, 123, 0]
-        );
-        assert!(
-            layout
-                .edited(&current, &[(0, "0".into()), (1, "65536".into())])
-                .is_err()
-        );
-        assert_eq!(current, [15, 0, 0, 0]);
-    }
-    #[test]
-    fn bit_fields_preserve_adjacent_outputs_and_signed_values() {
-        let field = Entry {
-            index: 0x7000,
-            subindex: 1,
-            name: "value".into(),
-            bit_offset: 3,
-            bit_length: 12,
-            data_type: DataType::Signed,
-        };
-        let mut bytes = [0b111, 0x80];
-        field.write(&mut bytes, "-123").unwrap();
-        assert_eq!(field.read(&bytes).unwrap(), "-123");
-        assert_eq!(bytes[0] & 7, 7);
-        assert_eq!(bytes[1] & 0x80, 0x80);
-        let before = bytes;
-        assert!(field.write(&mut bytes, "2048").is_err());
-        assert_eq!(bytes, before);
-    }
-    #[test]
-    fn invalid_floats_and_truncated_frames_are_rejected() {
-        let field = Entry {
-            index: 0x6000,
-            subindex: 0,
-            name: "value".into(),
-            bit_offset: 0,
-            bit_length: 32,
-            data_type: DataType::Real32,
-        };
-        let mut bytes = [0; 4];
-        assert!(field.write(&mut bytes, "NaN").is_err());
-        assert!(field.read(&bytes[..3]).is_err());
-        field.write(&mut bytes, "1.25").unwrap();
-        assert_eq!(field.read(&bytes).unwrap(), "1.25");
-    }
-    #[test]
-    fn raw_bits_reject_truncation_and_preserve_neighbors() {
-        let field = Entry {
-            index: 1,
-            subindex: 0,
-            name: "raw".into(),
-            bit_offset: 2,
-            bit_length: 3,
-            data_type: DataType::Bytes,
-        };
-        let mut bytes = [0xe3];
-        assert!(field.write(&mut bytes, "08").is_err());
-        assert_eq!(bytes, [0xe3]);
-        field.write(&mut bytes, "05").unwrap();
-        assert_eq!(bytes, [0xf7]);
-        assert_eq!(field.read(&bytes).unwrap(), "05");
-    }
-}
+

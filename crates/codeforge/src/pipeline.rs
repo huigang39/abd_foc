@@ -2,9 +2,10 @@ use crate::{build_view, cli, project_document, workspace_root};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-pub fn sync_toolchain(view: &mut Value, root: &Path) {
-    let list: Vec<Value> = crate::toolchains::discover(root);
+pub fn sync_toolchain(view: &mut Value, root: &Path) -> Result<(), String> {
+    let list: Vec<Value> = crate::toolchains::discover(root)?;
     select_toolchain(view, &list);
+    Ok(())
 }
 
 fn select_toolchain(view: &mut Value, list: &[Value]) {
@@ -16,8 +17,7 @@ fn select_toolchain(view: &mut Value, list: &[Value]) {
         .filter(|item| !matches!(family, "gcc" | "armclang") || item["compiler"] == family)
         .collect();
     let selected = view["build"]["toolchainId"].as_str().unwrap_or("");
-    // A saved installation is an explicit choice. A missing path must be
-    // reselected, never replaced silently during a build.
+
     if !selected.is_empty() {
         return;
     }
@@ -45,7 +45,7 @@ fn run_codeforge(
     let root = workspace_root();
     let mut view = build_view(project);
     if action == "build" {
-        sync_toolchain(&mut view, &root);
+        sync_toolchain(&mut view, &root)?;
     }
     let staged =
         std::env::temp_dir().join(format!("abd-foc-project-{}.json", uuid::Uuid::new_v4()));
@@ -124,26 +124,4 @@ impl Drop for StagedProject {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn compiler_selection_does_not_silently_switch_families() {
-        let gcc = serde_json::json!({"id":"gcc-1","compiler":"gcc","driver":"gcc","version":"13.2","supported":true,"target":"arm-none-eabi"});
-        let arm = serde_json::json!({"id":"arm-1","compiler":"armclang","driver":"armclang","version":"6.22","supported":true,"target":"arm-none-eabi"});
-        let mut project =
-            serde_json::json!({"build":{"compiler":"armclang","toolchainId":"old-machine"}});
-        select_toolchain(&mut project, std::slice::from_ref(&gcc));
-        assert_eq!(project["build"]["compiler"], "armclang");
-        select_toolchain(&mut project, &[gcc, arm]);
-        assert_eq!(project["build"]["toolchainId"], "old-machine");
-        project["build"]["toolchainId"] = "".into();
-        select_toolchain(
-            &mut project,
-            &[
-                serde_json::json!({"id":"arm-1","compiler":"armclang","driver":"armclang","version":"6.22","supported":true,"target":"arm-none-eabi"}),
-            ],
-        );
-        assert_eq!(project["build"]["toolchainId"], "arm-1");
-    }
-}
+

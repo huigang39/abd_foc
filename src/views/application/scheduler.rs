@@ -1,48 +1,32 @@
+use crate::gui;
 use crate::views::form::{
-    fields, module_fields, number_field, section, select_field, text_field, unique_id,
+    self, fields, module_fields, number_field, section, select_field, text_field, unique_id,
 };
 use crate::widgets as w;
-use eframe::egui;
-use rtcore::configuration::{Configuration, catalog, items, label, string};
+use rtcore::configuration::{Configuration, items, label, string};
 use serde_json::{Value, json};
 
-pub(in crate::views) fn scheduler(ui: &mut egui::Ui, config: &mut Configuration) {
+pub(in crate::views) fn scheduler(ui: &mut gui::Ui, config: &mut Configuration) {
+    execution_fields(ui, config);
+    let baseline = form::saved(ui);
+    let saved_config = Configuration(baseline["configuration"].clone());
     let fixed = config.0["build"]["firmwareTarget"] == "foc-v1";
     let mut tasks = items(&config.0["design"]["schedule"]["tasks"]).to_vec();
     let before = tasks.clone();
-    if ui
-        .add_enabled(
-            !fixed && tasks.len() < 16,
-            egui::Button::new(rtcore::tr!("configuration.add_task")),
-        )
-        .on_disabled_hover_text(if fixed {
-            "自定义任务暂未接入"
-        } else {
-            "最多 16 个任务"
-        })
-        .clicked()
-    {
-        let id = unique_id(&tasks, "user-task");
-        let priority = (1..16)
-            .find(|p| !tasks.iter().any(|t| t["priority"] == *p))
-            .unwrap_or(15);
-        tasks.push(json!({"id":id,"name":rtcore::tr!("configuration.custom_task"),"trigger":"periodic","frequencyHz":1000,"priority":priority,"budgetUs":null,"entries":[]}));
-    }
     let mut remove = None;
     for task in &mut tasks {
         let id = string(&task["id"]).to_owned();
+        let saved_task = form::member(&saved_config.0["design"]["schedule"]["tasks"], &task["id"]);
         if !fixed && id == "current" {
             continue;
         }
-        let control = task["trigger"] == "control";
         let temperature = id == rtcore::schedule::TEMPERATURE_TASK;
+        let sound = id == rtcore::schedule::SOUND_TASK;
         let background = rtcore::schedule::BACKGROUND_TASKS.contains(&id.as_str());
         let custom =
-            !temperature && items(&task["entries"]).is_empty() && task["trigger"] == "periodic";
-        let (actual_frequency, execution) = execution(config, &id);
-        let frequency = if control {
-            config.parameters("app-control")["outerHz"].as_f64()
-        } else if background || temperature {
+            !temperature && !background && items(&task["entries"]).is_empty() && task["trigger"] == "periodic";
+        let (actual_frequency, execution_hint) = execution(config, &id);
+        let frequency = if background || temperature {
             task["frequencyHz"].as_f64()
         } else if fixed {
             actual_frequency
@@ -55,20 +39,39 @@ pub(in crate::views) fn scheduler(ui: &mut egui::Ui, config: &mut Configuration)
             frequency
         };
         let mut values = json!({"frequencyHz": frequency});
+        let saved_frequency = if background || temperature {
+            saved_task["frequencyHz"].as_f64()
+        } else if saved_config.0["build"]["firmwareTarget"] == "foc-v1" {
+            execution(&saved_config, &id).0
+        } else {
+            saved_task["frequencyHz"].as_f64().or_else(|| {
+                (saved_task["trigger"] == "diagnostics")
+                    .then(|| saved_config.parameters("app-control")["outerHz"].as_f64())
+                    .flatten()
+            })
+        };
+        let saved_rate = json!({"frequencyHz":saved_frequency});
         let before_values = values.clone();
         let mut remove_task = false;
-        let mut body = |ui: &mut egui::Ui, remove: bool, task: &mut Value| {
+        let mut body = |ui: &mut gui::Ui, remove: bool, task: &mut Value| {
+            if remove { return; }
             if custom {
-                if remove {
-                    return;
-                }
                 fields(
                     ui,
                     "name",
                     &json!([text_field("name", rtcore::tr!("configuration.task_name"))]),
                     task,
+                    saved_task,
                 );
             }
+            form::grid(ui, "task-settings", |ui| {
+            let mut priority = number_field("priority", "优先级", "");
+            priority["min"] = json!(if id == "current" { 0 } else { 1 });
+            priority["max"] = json!(15);
+            priority["type"] = json!("integer");
+            ui.add_enabled_ui(id != "current", |ui| {
+                fields(ui, "priority", &json!([priority]), task, saved_task);
+            });
             if fixed && !background && !temperature {
                 ui.add_enabled_ui(false, |ui| {
                     fields(
@@ -80,10 +83,11 @@ pub(in crate::views) fn scheduler(ui: &mut egui::Ui, config: &mut Configuration)
                             "Hz"
                         )]),
                         &mut values,
+                        &saved_rate,
                     );
                 })
                 .response
-                .on_hover_text(execution);
+                .on_hover_text(execution_hint);
                 return;
             }
             let mut field = number_field(
@@ -91,56 +95,22 @@ pub(in crate::views) fn scheduler(ui: &mut egui::Ui, config: &mut Configuration)
                 rtcore::tr!("configuration.schedule_frequency"),
                 "Hz",
             );
-            if temperature {
+            if id == rtcore::schedule::SOUND_TASK {
+                field["min"] = json!(100);
+                field["max"] = json!(2000);
+            } else if temperature {
                 field["min"] = json!(rtcore::schedule::TEMPERATURE_MIN_HZ);
                 field["max"] = json!(rtcore::schedule::TEMPERATURE_MAX_HZ);
             } else if background {
                 field["min"] = json!(1);
                 field["max"] = json!(rtcore::schedule::BACKGROUND_MAX_HZ);
             }
-            fields(ui, "rate", &json!([field]), &mut values);
-            if fixed {
-                return;
-            }
-            let priority = task["priority"].as_u64().unwrap_or(0);
-            let level = if priority <= 3 {
-                "high"
-            } else if priority <= 9 {
-                "normal"
-            } else {
-                "low"
-            };
-            if custom {
-                let mut state = json!({"priority":level});
-                fields(
-                    ui,
-                    "priority",
-                    &json!([select_field(
-                        "priority",
-                        rtcore::tr!("configuration.priority"),
-                        catalog()["priorities"].clone()
-                    )]),
-                    &mut state,
-                );
-                if state["priority"] != level {
-                    task["priority"] = json!(match string(&state["priority"]) {
-                        "high" => 3,
-                        "normal" => 6,
-                        _ => 12,
-                    });
-                }
-            } else {
-                let title = items(&catalog()["priorities"])
-                    .iter()
-                    .find(|p| p["value"] == level)
-                    .map(|p| label(&p["label"]))
-                    .unwrap_or("—");
-                ui.label(rtcore::tr!("configuration.task_priority", priority = title));
-            }
+            fields(ui, "rate", &json!([field]), &mut values, &saved_rate);
+            });
         };
         let task_id = id.clone();
         let task_title = label(&task["name"]).to_owned();
-        if custom {
+        if custom || sound {
             w::removable_section(
                 ui,
                 task_id.as_str(),
@@ -158,28 +128,87 @@ pub(in crate::views) fn scheduler(ui: &mut egui::Ui, config: &mut Configuration)
             });
         }
         if values != before_values && (!fixed || background || temperature) {
-            if control {
-                config.set_parameter("app-control", "outerHz", values["frequencyHz"].clone());
-            } else {
-                task["frequencyHz"] = values["frequencyHz"].clone();
-            }
+            task["frequencyHz"] = values["frequencyHz"].clone();
         }
     }
     if let Some(id) = remove {
         tasks.retain(|t| t["id"] != id);
     }
+    if !fixed {
+        section(
+            ui,
+            "performance",
+            rtcore::tr!("configuration.performance_logs"),
+            |ui| module_fields(ui, config, "app-scheduler", &[]),
+        );
+    }
+    let sound_selected = tasks.iter().any(|task| task["id"] == rtcore::schedule::SOUND_TASK);
+    let add = ui
+        .add_enabled_ui((!fixed || !sound_selected) && tasks.len() < 16, |ui| {
+            w::add_button(ui, if fixed { "添加 MIDI 任务" } else { rtcore::tr!("configuration.add_task") })
+        })
+        .inner
+        .on_disabled_hover_text(if fixed {
+            "已添加 MIDI 任务"
+        } else {
+            "最多 16 个任务"
+        });
+    if add.clicked() {
+        if fixed {
+            tasks.push(rtcore::schedule::sound_task());
+        } else {
+        let id = unique_id(&tasks, "user-task");
+        let priority = (1..16)
+            .find(|p| !tasks.iter().any(|t| t["priority"] == *p))
+            .unwrap_or(15);
+        tasks.push(json!({"id":id,"name":rtcore::tr!("configuration.custom_task"),"trigger":"periodic","frequencyHz":1000,"priority":priority,"budgetUs":null,"entries":[]}));
+        }
+    }
+    form::mark_changed(
+        ui,
+        &add,
+        &form::identities(&tasks),
+        &form::identities(items(&saved_config.0["design"]["schedule"]["tasks"])),
+    );
     if tasks != before {
+        if tasks.iter().zip(&before).any(|(task, saved)| task["priority"] != saved["priority"]) {
+            config.0["instances"]["app-scheduler"]["parameters"]["schedulingAlgorithm"] = json!("fixed_priority");
+        }
         config.0["design"]["schedule"]["tasks"] = json!(tasks);
     }
-    if fixed {
+}
+
+fn execution_fields(ui: &mut gui::Ui, config: &mut Configuration) {
+    let mcu = rtcore::configuration::mcu_definition(string(&config.0["target"]["mcu"]));
+    let cores = items(&mcu["cores"]);
+    if cores.len() < 2 {
         return;
     }
-    section(
-        ui,
-        "performance",
-        rtcore::tr!("configuration.performance_logs"),
-        |ui| module_fields(ui, config, "app-scheduler", &[]),
-    );
+    let mut options: Vec<_> = cores
+        .iter()
+        .map(|core| json!({"value":core["id"],"label":core["label"]}))
+        .collect();
+    options.push(json!({"value":"mixed","label":"自定义模块分配","disabled":true}));
+    let mut values = json!({});
+    let mut baseline = json!({});
+    let saved = form::saved(ui);
+    for (id, _) in rtcore::execution::LAYERS {
+        values[id] = json!(rtcore::execution::layer_core(&config.0, id));
+        baseline[id] = json!(rtcore::execution::layer_core(&saved["configuration"], id));
+    }
+    let before = values.clone();
+    section(ui, "execution-layers", "运行内核", |ui| {
+        let definitions: Vec<_> = rtcore::execution::LAYERS
+            .iter()
+            .map(|(id, title)| select_field(id, title, json!(options)))
+            .collect();
+        fields(ui, "cores", &json!(definitions), &mut values, &baseline);
+    });
+    for (id, _) in rtcore::execution::LAYERS {
+        if values[id] != before[id] {
+            rtcore::execution::assign_layer(&mut config.0, id, string(&values[id]));
+        }
+    }
 }
 
 fn execution(config: &Configuration, id: &str) -> (Option<f64>, &'static str) {
@@ -191,7 +220,10 @@ fn execution(config: &Configuration, id: &str) -> (Option<f64>, &'static str) {
         .map(|(hz, divider)| hz / divider);
     match id {
         "current" => (current, "由 PWM 和分频确定"),
-        "control" => (positive(&config.parameters("app-control")["outerHz"]), ""),
+        "control" => (
+            rtcore::schedule::background_frequency_hz(&config.0, "control").ok(),
+            "控制环分频的基准频率",
+        ),
         _ => (None, "未接入"),
     }
 }

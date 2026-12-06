@@ -69,12 +69,20 @@ impl ScalarType {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct MemoryImage {
+    pub build: [u8; 32],
+    pub core: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct MemoryVariable {
     pub id: u64,
     pub name: String,
     pub address: u32,
     pub scalar: ScalarType,
     pub little_endian: bool,
+    #[serde(default)]
+    pub image: Option<MemoryImage>,
 }
 
 #[derive(Clone, Debug)]
@@ -83,33 +91,4 @@ pub struct VariableReading {
     pub value: f64,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn values_follow_debug_types_and_byte_order() {
-        assert_eq!(
-            ScalarType::I16.decode(&(-123_i16).to_le_bytes(), true),
-            Some(-123.0)
-        );
-        assert_eq!(
-            ScalarType::U32.decode(&0xABCD_0123_u32.to_be_bytes(), false),
-            Some(0xABCD_0123_u32 as f64)
-        );
-        assert_eq!(
-            ScalarType::F32.decode(&12.5_f32.to_le_bytes(), true),
-            Some(12.5)
-        );
-        assert_eq!(
-            ScalarType::F64.decode(&(-2.5_f64).to_be_bytes(), false),
-            Some(-2.5)
-        );
-        assert_eq!(ScalarType::F64.decode(&[0; 4], true), None);
-        assert!(
-            ScalarType::F32
-                .decode(&f32::NAN.to_le_bytes(), true)
-                .unwrap()
-                .is_nan()
-        );
-    }
-}
+

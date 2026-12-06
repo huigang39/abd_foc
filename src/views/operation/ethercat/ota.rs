@@ -1,36 +1,38 @@
+use crate::gui;
 use crate::{app::Workbench, widgets as w};
-use eframe::egui;
 use rtlink::ethercat::{Slave, foe, process::number, session::Command, update};
 
 impl Workbench {
-    pub(super) fn ethercat_ota(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    pub(super) fn ethercat_ota(&mut self, ui: &mut gui::Ui, ctx: &gui::Context) {
         let idle = !self.busy() && !self.jlink_connected();
         let slave = self.selected_ethercat_slave();
         let supported = slave.as_ref().is_some_and(Slave::foe);
         let neo = slave.as_ref().is_some_and(update::is_neo);
         if neo && idle {
-            self.ethercat.bootstrap = true;
+            self.runtime.ethercat.bootstrap = true;
         }
-        ui.add_enabled_ui(idle && !self.ethercat.snapshot.running, |ui| {
+        ui.add_enabled_ui(idle && !self.runtime.ethercat.snapshot.running, |ui| {
             if w::secondary(ui, "选择升级文件").clicked() {
                 self.choose_ota_firmware(ctx);
             }
-            if let Some(path) = &self.ethercat.firmware {
+            if let Some(path) = &self.runtime.ethercat.firmware {
                 ui.label(path.file_name().unwrap_or_default().to_string_lossy());
             }
-            if let Some(preview) = &self.ethercat.firmware_preview {
+            if let Some(preview) = &self.runtime.ethercat.firmware_preview {
                 ui.label(&preview.description)
                     .on_hover_text(&preview.details);
             }
             ui.horizontal(|ui| {
                 ui.label("目标文件名");
-                ui.text_edit_singleline(&mut self.ethercat.remote_name)
-                    .on_hover_text("按设备厂商要求填写。");
+                ui.add(w::input(gui::TextEdit::singleline(
+                    &mut self.runtime.ethercat.remote_name,
+                )))
+                .on_hover_text("按设备厂商要求填写。");
             });
             crate::widgets::Disclosure::new("升级选项").show(ui, |ui| {
                 ui.add_enabled(
                     !neo,
-                    egui::Checkbox::new(&mut self.ethercat.bootstrap, "在 BOOT 状态传输"),
+                    gui::Checkbox::new(&mut self.runtime.ethercat.bootstrap, "在 BOOT 状态传输"),
                 )
                 .on_hover_text(if neo {
                     "此 NEO 升级必须使用 BOOT。"
@@ -39,22 +41,22 @@ impl Workbench {
                 });
                 ui.horizontal(|ui| {
                     ui.label("FoE 密码");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.ethercat.password)
+                    ui.add(w::input(
+                        gui::TextEdit::singleline(&mut self.runtime.ethercat.password)
                             .password(true)
                             .hint_text("默认 0"),
-                    );
+                    ));
                 });
-                ui.label(format!("{} 字节", self.ethercat.firmware_bytes));
+                ui.label(format!("{} 字节", self.runtime.ethercat.firmware_bytes));
                 ui.horizontal(|ui| {
                     ui.label("应答等待");
-                    ui.add(
-                        egui::DragValue::new(&mut self.ethercat.response_timeout_secs)
+                    ui.add(w::input(
+                        gui::DragValue::new(&mut self.runtime.ethercat.response_timeout_secs)
                             .range(1..=120)
                             .suffix(" s"),
-                    );
+                    ));
                 });
-                ui.label(format!("SHA-256：{}", self.ethercat.firmware_hash));
+                ui.label(format!("SHA-256：{}", self.runtime.ethercat.firmware_hash));
             });
         });
         ui.add_space(10.0);
@@ -62,34 +64,34 @@ impl Workbench {
             ui.label("设备未声明支持 FoE。");
         }
         ui.add_enabled_ui(
-            idle && !self.ethercat.snapshot.running
-                && self.ethercat.snapshot.connected
+            idle && !self.runtime.ethercat.snapshot.running
+                && self.runtime.ethercat.snapshot.connected
                 && supported
-                && self.ethercat.firmware.is_some()
-                && !self.ethercat.remote_name.trim().is_empty(),
+                && self.runtime.ethercat.firmware.is_some()
+                && !self.runtime.ethercat.remote_name.trim().is_empty(),
             |ui| {
                 if w::primary(ui, "传输固件")
                     .on_hover_text("传输厂商升级包；重启后需核对版本。")
                     .clicked()
                 {
-                    let password = if self.ethercat.password.trim().is_empty() {
+                    let password = if self.runtime.ethercat.password.trim().is_empty() {
                         Some(0)
                     } else {
-                        number(&self.ethercat.password).and_then(|v| u32::try_from(v).ok())
+                        number(&self.runtime.ethercat.password).and_then(|v| u32::try_from(v).ok())
                     };
                     if let Some(password) = password {
                         self.ethercat_command(Command::Update {
-                            interface: self.ethercat.interface.clone(),
+                            interface: self.runtime.ethercat.interface.clone(),
                             expected: slave.clone().unwrap(),
-                            topology: self.ethercat.snapshot.slaves.clone(),
-                            path: self.ethercat.firmware.clone().unwrap(),
-                            expected_sha256: self.ethercat.firmware_hash.clone(),
+                            topology: self.runtime.ethercat.snapshot.slaves.clone(),
+                            path: self.runtime.ethercat.firmware.clone().unwrap(),
+                            expected_sha256: self.runtime.ethercat.firmware_hash.clone(),
                             options: foe::Options {
-                                remote_name: self.ethercat.remote_name.clone(),
+                                remote_name: self.runtime.ethercat.remote_name.clone(),
                                 password,
-                                bootstrap: self.ethercat.bootstrap,
+                                bootstrap: self.runtime.ethercat.bootstrap,
                                 response_timeout: std::time::Duration::from_secs(
-                                    self.ethercat.response_timeout_secs,
+                                    self.runtime.ethercat.response_timeout_secs,
                                 ),
                             },
                         });
@@ -99,8 +101,8 @@ impl Workbench {
                 }
             },
         );
-        if let Some(progress) = &self.ethercat.snapshot.progress
-            && self.ethercat.snapshot.busy
+        if let Some(progress) = &self.runtime.ethercat.snapshot.progress
+            && self.runtime.ethercat.snapshot.busy
         {
             let label = match progress.stage {
                 foe::Stage::Preparing => "准备中",
@@ -111,29 +113,30 @@ impl Workbench {
                 foe::Stage::Failed => "传输失败",
             };
             ui.add(
-                egui::ProgressBar::new(progress.acknowledged as f32 / progress.total.max(1) as f32)
+                gui::ProgressBar::new(progress.acknowledged as f32 / progress.total.max(1) as f32)
                     .text(label),
             );
             if progress.stage != foe::Stage::Transferred && w::secondary(ui, "取消传输").clicked()
             {
-                self.ethercat.controller.cancel();
+                self.runtime.ethercat.controller.cancel();
             }
         }
         self.ethercat_update_receipt(ui, idle);
     }
 
-    fn ethercat_update_receipt(&mut self, ui: &mut egui::Ui, idle: bool) {
+    fn ethercat_update_receipt(&mut self, ui: &mut gui::Ui, idle: bool) {
         let Some(receipt) = self
+            .runtime
             .ethercat
             .snapshot
             .update
             .as_ref()
-            .or(self.ethercat.last_update.as_ref())
+            .or(self.runtime.ethercat.last_update.as_ref())
             .cloned()
         else {
             return;
         };
-        if self.ethercat.snapshot.busy {
+        if self.runtime.ethercat.snapshot.busy {
             return;
         }
         ui.add_space(10.0);
@@ -145,8 +148,8 @@ impl Workbench {
             ui.label(receipt.status());
             if ui
                 .add_enabled(
-                    idle && !self.ethercat.snapshot.running && receipt.transferred,
-                    egui::Button::new("核对版本"),
+                    idle && !self.runtime.ethercat.snapshot.running && receipt.transferred,
+                    gui::Button::new("核对版本"),
                 )
                 .on_hover_text("按厂商要求重启后，读取上次传输设备的 0x100A 软件版本。")
                 .clicked()
@@ -187,7 +190,7 @@ impl Workbench {
                 .into_iter()
                 .flatten()
             {
-                ui.label(error.split("\n\n技术详情：").next().unwrap_or(error))
+                ui.label(rtcore::diagnostics::split(error).0)
                     .on_hover_text(error);
             }
             if w::secondary(ui, "复制记录").clicked()

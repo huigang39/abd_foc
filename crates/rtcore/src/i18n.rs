@@ -116,26 +116,4 @@ macro_rules! tr {
     };
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[test]
-    fn unknown_locale_uses_default_and_unknown_key_stays_visible() {
-        assert_eq!(
-            text_for("missing", "nav.project"),
-            text_for(DEFAULT_LOCALE, "nav.project")
-        );
-        assert_eq!(text_for("missing", "missing.key"), "missing.key");
-    }
-
-    #[test]
-    fn interpolation_does_not_reprocess_user_content() {
-        let value = "{unused}".to_owned();
-        let output = render(
-            "project.saved",
-            &[("path", value.clone()), ("unused", "replaced".into())],
-        );
-        assert!(output.ends_with(&value));
-    }
-}

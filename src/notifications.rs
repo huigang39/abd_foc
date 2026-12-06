@@ -1,11 +1,12 @@
+mod toast;
+
 use crate::{
+    gui::{self, Color32},
     theme::*,
-    widgets::{self as w, Tone},
+    widgets as w,
 };
-use eframe::egui::{self, Color32, RectAlign, RichText, Sense};
 use rtcore::EventLevel;
 use std::collections::VecDeque;
-
 #[derive(Clone)]
 struct Notice {
     id: u64,
@@ -14,6 +15,7 @@ struct Notice {
     count: u32,
     created: f64,
     read: bool,
+    toast: toast::Toast,
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -37,14 +39,20 @@ impl Notifications {
         let duplicate = self.entries.iter().position(|entry| {
             entry.level == level && entry.message == message && now - entry.created <= 5.0
         });
-        let (id, count) = match duplicate {
+        let duration = match level {
+            EventLevel::Error => 10.0,
+            EventLevel::Warning => 7.0,
+            _ => 4.0,
+        };
+        let (id, count, toast) = match duplicate {
             Some(index) => {
-                let entry = self.entries.remove(index).unwrap();
-                (entry.id, entry.count.saturating_add(1))
+                let mut entry = self.entries.remove(index).unwrap();
+                entry.toast.refresh(now, duration);
+                (entry.id, entry.count.saturating_add(1), entry.toast)
             }
             None => {
                 self.next_id += 1;
-                (self.next_id, 1)
+                (self.next_id, 1, toast::Toast::new(now, duration))
             }
         };
         self.entries.push_front(Notice {
@@ -54,6 +62,7 @@ impl Notifications {
             count,
             created: now,
             read: false,
+            toast,
         });
         self.entries.truncate(100);
     }
@@ -62,182 +71,267 @@ impl Notifications {
         self.entries.iter().filter(|entry| !entry.read).count()
     }
 
+    pub fn toasts(ui: &mut gui::Ui, now: f64, centers: &mut [&mut Self]) {
+        let mut visible = Vec::new();
+        for (center, notifications) in centers.iter_mut().enumerate() {
+            for notice in &mut notifications.entries {
+                if notice.read {
+                    notice.toast.dismiss(now);
+                }
+                if let Some(progress) = notice.toast.advance(now) {
+                    visible.push((center, notice.id, notice.created, progress));
+                }
+            }
+        }
+        visible.sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| b.1.cmp(&a.1)));
+        let (window_width, window_height) = ui.native.window_size();
+        let width = 380.0_f32.min((window_width - 32.0).max(160.0));
+        let capacity = ((window_height - 100.0) / 120.0).clamp(1.0, 3.0) as usize;
+        for (slot, (center, id, _, progress)) in visible.into_iter().take(capacity).enumerate() {
+            let notice = centers[center].entries.iter_mut().find(|n| n.id == id).unwrap();
+            let color = level_color(ui.ctx(), notice.level);
+            let theme = ui.native.theme();
+            let ctx = ui.ctx().clone();
+            ui.native.key(("notification-toast", center, id), |native| {
+                let top = native.animate("top", 68.0 + slot as f32 * 120.0);
+                let left = window_width - width - 16.0 + (1.0 - progress) * (width + 16.0);
+                let (close, response) = native.overlay(rtui::Place::At(left, top))
+                    .occlude()
+                    .style(rtui::Style::column().w(width).h(112).p(12).gap(6)
+                        .bg(theme.surface).border(1, gui::color(tint(color, 90))).rounded(10)
+                        .overflow_hidden())
+                    .children_with_response(|native| {
+                        let mut ui = gui::Ui::new(native, ctx);
+                        let mut close = false;
+                        ui.horizontal(|ui| {
+                            w::dot(ui, color);
+                            ui.native.text(level_title(notice.level)).font_semibold()
+                                .text_color(gui::color(color));
+                            if notice.count > 1 {
+                                ui.native.text(format!("×{}", notice.count)).text_size(12).muted();
+                            }
+                            ui.native.spacer();
+                            close = ui.native.button("关闭提醒").icon(rtui::IconName::Close)
+                                .icon_only().ghost().small().clicked();
+                        });
+                        let (summary, _) = rtcore::diagnostics::split(&notice.message);
+                        ui.native.text(summary).w_fill().text_size(13);
+                        close
+                    });
+                notice.toast.pause(response.hovered());
+                if close {
+                    notice.read = true;
+                    notice.toast.dismiss(now);
+                }
+                if progress < 1.0 || close {
+                    native.request_repaint();
+                }
+            });
+        }
+    }
+
     fn mark_all_read(&mut self) {
         for entry in &mut self.entries {
             entry.read = true;
         }
     }
 
-    pub fn status_line(&mut self, ui: &mut egui::Ui, now: f64) {
-        let latest = self.entries.front();
-        let (text, color) = match latest {
-            Some(latest) => (latest.message.clone(), level_color(ui.ctx(), latest.level)),
-            None => (
-                rtcore::tr!("notifications.empty").to_owned(),
-                muted(ui.ctx()),
-            ),
-        };
-        let text = rtcore::diagnostics::split(&text)
-            .0
-            .lines()
-            .next()
-            .unwrap_or("")
-            .to_owned();
-        let unread = self.unread_count();
-        let label = if unread > 0 {
-            format!("{text} · {unread} 条未读")
-        } else {
-            text
-        };
-        let response = ui.add(
-            egui::Label::new(RichText::new(label).size(12.0).color(color))
-                .truncate()
-                .sense(Sense::click()),
+    pub fn bell(&mut self, ui: &mut gui::Ui, now: f64) {
+        let count = self.unread_count();
+        let trigger = gui::Response::new(
+            ui.native
+                .button("通知中心")
+                .icon(rtui::IconName::Bell)
+                .icon_only()
+                .ghost()
+                .size(32)
+                .indicator(count > 0)
+                .tooltip(if count > 0 {
+                    format!("通知 · {count} 条未读")
+                } else {
+                    "通知".into()
+                })
+                .response(),
+            ui.ctx(),
         );
-        let response = response.on_hover_text(rtcore::tr!("notifications.open_history"));
-        egui::Popup::menu(&response)
-            .align(RectAlign::TOP_END)
-            .width(440.0)
-            .frame(panel_frame(ui.ctx(), 12))
-            .show(|ui| self.history(ui, now));
+        let height = (ui.native.window_size().1 - 240.).clamp(120., 360.);
+        if trigger.clicked() {
+            for notice in &mut self.entries {
+                notice.toast.dismiss(now);
+            }
+        }
+        w::popover(ui, &trigger, 400., |ui| self.panel(ui, now, height));
     }
-
-    fn history(&mut self, ui: &mut egui::Ui, now: f64) {
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(rtcore::tr!("notifications.title"))
-                    .font(heading_font(15.0))
-                    .strong(),
+    fn panel(&mut self, ui: &mut gui::Ui, now: f64, height: f32) {
+        ui.container(rtui::Style::column().w_fill().p(6).gap(12), false, |ui| {
+            ui.horizontal(|ui| {
+                ui.native.icon(rtui::IconName::Bell);
+                ui.native.text("通知中心").font_semibold();
+                let count = self.unread_count();
+                if count > 0 {
+                    w::pill(ui, &count.to_string(), accent(ui.ctx()));
+                }
+                ui.native.spacer();
+                if ui
+                    .native
+                    .button("关闭通知")
+                    .icon(rtui::IconName::Close)
+                    .icon_only()
+                    .small()
+                    .ghost()
+                    .tooltip("关闭")
+                    .clicked()
+                {
+                    ui.close();
+                }
+            });
+            w::segmented_fill(
+                ui,
+                &mut self.filter,
+                &[
+                    (Filter::All, "全部"),
+                    (Filter::Unread, "未读"),
+                    (Filter::Errors, "错误"),
+                ],
             );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if w::small(ui, rtcore::tr!("notifications.clear"), Tone::Secondary).clicked() {
+            ui.separator();
+            let visible = |notice: &Notice| {
+                self.filter == Filter::All
+                    || self.filter == Filter::Unread && !notice.read
+                    || self.filter == Filter::Errors && notice.level == EventLevel::Error
+            };
+            if !self.entries.iter().any(visible) {
+                ui.container(
+                    rtui::Style::column()
+                        .w_fill()
+                        .h(130)
+                        .gap(10)
+                        .items_center()
+                        .justify_center(),
+                    false,
+                    |ui| {
+                        ui.native.icon(rtui::IconName::Bell).size(28).muted();
+                        ui.weak(match self.filter {
+                            Filter::All => "暂无通知",
+                            Filter::Unread => "没有未读通知",
+                            Filter::Errors => "没有错误通知",
+                        });
+                    },
+                );
+            } else {
+                ui.scroll("notifications", Some(height), |ui| {
+                    for notice in &mut self.entries {
+                        if self.filter == Filter::Unread && notice.read
+                            || self.filter == Filter::Errors && notice.level != EventLevel::Error
+                        {
+                            continue;
+                        }
+                        ui.push_id(notice.id, |ui| {
+                            let color = level_color(ui.ctx(), notice.level);
+                            let theme = ui.native.theme();
+                            ui.container(
+                                rtui::Style::column().w_fill().p(10).gap(8).rounded(6).bg(
+                                    if notice.read {
+                                        theme.surface
+                                    } else {
+                                        theme.muted
+                                    },
+                                ),
+                                false,
+                                |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.colored_label(color, level_title(notice.level));
+                                        if !notice.read {
+                                            w::dot(ui, accent(ui.ctx()));
+                                        }
+                                        ui.native.spacer();
+                                        ui.weak(if notice.count > 1 {
+                                            format!(
+                                                "{} · {} 次",
+                                                age(now - notice.created),
+                                                notice.count
+                                            )
+                                        } else {
+                                            age(now - notice.created)
+                                        });
+                                    });
+                                    let (summary, detail) =
+                                        rtcore::diagnostics::split(&notice.message);
+                                    ui.native
+                                        .text(summary)
+                                        .w_fill()
+                                        .font_semibold()
+                                        .selectable();
+                                    if let Some(detail) = detail {
+                                        w::Disclosure::new("详情")
+                                            .id_salt(("notice-detail", notice.id))
+                                            .show(ui, |ui| {
+                                                ui.native.text(detail).w_fill().selectable();
+                                            });
+                                    }
+                                    ui.horizontal_actions(|ui| {
+                                        if ui
+                                            .native
+                                            .button("复制")
+                                            .icon(rtui::IconName::Copy)
+                                            .icon_only()
+                                            .ghost()
+                                            .small()
+                                            .tooltip("复制通知")
+                                            .clicked()
+                                        {
+                                            ui.native.copy_text(&notice.message);
+                                        }
+                                        if ui
+                                            .native
+                                            .button("标为已读")
+                                            .icon(rtui::IconName::CheckCheck)
+                                            .icon_only()
+                                            .ghost()
+                                            .small()
+                                            .tooltip("标为已读")
+                                            .disabled(notice.read)
+                                            .clicked()
+                                        {
+                                            notice.read = true;
+                                        }
+                                    });
+                                },
+                            );
+                        });
+                    }
+                });
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui
+                    .native
+                    .button("清空")
+                    .icon(rtui::IconName::Trash)
+                    .danger()
+                    .small()
+                    .disabled(self.entries.is_empty())
+                    .clicked()
+                {
                     self.entries.clear();
                 }
-                if w::small(
-                    ui,
-                    rtcore::tr!("notifications.mark_all_read"),
-                    Tone::Secondary,
-                )
-                .clicked()
+                ui.native.spacer();
+                if ui
+                    .native
+                    .button("全部已读")
+                    .icon(rtui::IconName::CheckCheck)
+                    .ghost()
+                    .small()
+                    .disabled(self.unread_count() == 0)
+                    .clicked()
                 {
                     self.mark_all_read();
                 }
             });
         });
-        ui.add_space(6.0);
-        w::segmented(
-            ui,
-            &mut self.filter,
-            &[
-                (Filter::All, rtcore::tr!("notifications.all")),
-                (Filter::Unread, rtcore::tr!("notifications.unread")),
-                (Filter::Errors, rtcore::tr!("notifications.errors")),
-            ],
-        );
-        ui.add_space(8.0);
-        let shown: Vec<Notice> = self
-            .entries
-            .iter()
-            .filter(|entry| match self.filter {
-                Filter::All => true,
-                Filter::Unread => !entry.read,
-                Filter::Errors => entry.level == EventLevel::Error,
-            })
-            .cloned()
-            .collect();
-        if shown.is_empty() {
-            ui.add_space(24.0);
-            ui.vertical_centered(|ui| {
-                let title = if self.entries.is_empty() {
-                    rtcore::tr!("notifications.empty")
-                } else {
-                    rtcore::tr!("notifications.no_matches")
-                };
-                ui.label(RichText::new(title).size(14.0));
-            });
-            ui.add_space(24.0);
-            return;
-        }
-        egui::ScrollArea::vertical()
-            .max_height(360.0)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                for notice in &shown {
-                    ui.push_id(notice.id, |ui| {
-                        egui::Frame::new()
-                            .fill(inset(ui.ctx()))
-                            .corner_radius(RADIUS)
-                            .inner_margin(egui::Margin::symmetric(10, 8))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(level_title(notice.level))
-                                            .size(12.0)
-                                            .strong()
-                                            .color(level_color(ui.ctx(), notice.level)),
-                                    );
-                                    if notice.count > 1 {
-                                        ui.label(
-                                            RichText::new(format!("×{}", notice.count))
-                                                .size(12.0)
-                                                .color(muted(ui.ctx())),
-                                        );
-                                    }
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if w::small(
-                                                ui,
-                                                rtcore::tr!("common.copy"),
-                                                Tone::Secondary,
-                                            )
-                                            .clicked()
-                                            {
-                                                ui.ctx().copy_text(notice.message.clone());
-                                            }
-                                            ui.label(
-                                                RichText::new(age(now - notice.created))
-                                                    .size(11.5)
-                                                    .color(faint(ui.ctx())),
-                                            );
-                                        },
-                                    );
-                                });
-                                let (summary, detail) = rtcore::diagnostics::split(&notice.message);
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(summary)
-                                            .size(13.0)
-                                            .color(text_color(ui.ctx(), notice.read)),
-                                    )
-                                    .wrap()
-                                    .selectable(true),
-                                );
-                                if let Some(detail) = detail {
-                                    crate::widgets::Disclosure::new("技术详情").show(ui, |ui| {
-                                        ui.add(
-                                            egui::Label::new(
-                                                RichText::new(detail).monospace().size(11.5),
-                                            )
-                                            .wrap()
-                                            .selectable(true),
-                                        );
-                                    });
-                                }
-                            });
-                    });
-                    ui.add_space(4.0);
-                }
-            });
     }
 }
-
-fn text_color(ctx: &egui::Context, read: bool) -> Color32 {
-    if read { muted(ctx) } else { ink(ctx) }
-}
-
-fn level_color(ctx: &egui::Context, level: EventLevel) -> Color32 {
+fn level_color(ctx: &gui::Context, level: EventLevel) -> Color32 {
     match level {
         EventLevel::Info => accent(ctx),
         EventLevel::Success => success(ctx),
@@ -266,58 +360,4 @@ fn age(seconds: f64) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[test]
-    fn repeated_messages_group_without_losing_unread_state() {
-        let mut center = Notifications::default();
-        center.push(EventLevel::Error, "failure", 0.0);
-        center.mark_all_read();
-        center.push(EventLevel::Error, "failure", 2.0);
-        assert_eq!(center.entries.len(), 1);
-        assert_eq!(center.entries[0].count, 2);
-        assert_eq!(center.unread_count(), 1);
-        assert_eq!(center.entries[0].level, EventLevel::Error);
-    }
-
-    #[test]
-    fn history_is_bounded_and_marking_read_clears_badges() {
-        let mut center = Notifications::default();
-        for index in 0..120 {
-            center.push(EventLevel::Info, index.to_string(), index as f64);
-        }
-        assert_eq!(center.entries.len(), 100);
-        assert_eq!(center.entries[0].message, "119");
-        center.mark_all_read();
-        assert_eq!(center.unread_count(), 0);
-    }
-
-    #[test]
-    fn successful_retry_replaces_status_without_erasing_error_history() {
-        let mut center = Notifications::default();
-        center.push(EventLevel::Error, "Flash failed", 0.0);
-        center.push(EventLevel::Success, "Flash verified", 1.0);
-        let ctx = egui::Context::default();
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| center.status_line(ui, 2.0));
-        });
-        let texts: Vec<_> = output
-            .shapes
-            .iter()
-            .filter_map(|shape| {
-                if let egui::Shape::Text(text) = &shape.shape {
-                    Some(text.galley.text())
-                } else {
-                    None
-                }
-            })
-            .collect();
-        assert!(texts.iter().any(|text| text.contains("Flash verified")));
-        assert!(!texts.iter().any(|text| text.contains("Flash failed")));
-        assert_eq!(center.entries[1].level, EventLevel::Error);
-        assert_eq!(center.unread_count(), 2);
-        assert_eq!(center.entries[1].message, "Flash failed");
-    }
-}

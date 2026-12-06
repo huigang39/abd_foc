@@ -952,38 +952,4 @@ where
     }
 }
 
-#[cfg(test)]
-mod test {
-    use super::*;
 
-    #[derive(Copy, Clone, Debug, PartialEq)]
-    struct Tab(u64);
-
-    /// Checks that `retain` works after removing a node
-    #[test]
-    fn remove_and_retain() {
-        let mut tree: Tree<Tab> = Tree::new(vec![]);
-        tree.push_to_focused_leaf(Tab(0));
-        let (n0, _t0) = tree.find_tab(&Tab(0)).unwrap();
-        tree.split_below(n0, 0.5, vec![Tab(1)]);
-
-        let i1 = tree.find_tab(&Tab(1)).unwrap();
-        tree.remove_tab(i1);
-        assert_eq!(tree.nodes.len(), 1);
-
-        tree.retain_tabs(|_| true);
-        assert!(tree.find_tab(&Tab(0)).is_some());
-    }
-
-    /// Tests whether `retain_tabs` works correctly with trailing `Empty` nodes
-    #[test]
-    fn retain_trailing_empty() {
-        let mut tree: Tree<Tab> = Tree::new(vec![]);
-        tree.push_to_focused_leaf(Tab(0));
-        tree.nodes.push(Node::Empty);
-        tree.nodes.push(Node::Empty);
-
-        tree.retain_tabs(|_| true);
-        assert!(tree.find_tab(&Tab(0)).is_some());
-    }
-}

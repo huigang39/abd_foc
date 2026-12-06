@@ -226,8 +226,6 @@
         "torqueSensorScale": null,
         "torqueSensorDirection": "calibration",
         "torqueSensorTiming": "unselected",
-        "torqueSensorRateHz": null,
-        "torqueSensorTimeoutUs": null,
         "torqueSensorBitrate": null,
         "gateDriverCapability": "present",
         "gateDriverModel": "discrete",
@@ -245,7 +243,7 @@
         "hallCapability": "unconfirmed",
         "customDrivers": []
       },
-      "bsp-safety": {
+      "bsp-protection": {
         "cm7FaultAction": "halt",
         "cm7FaultSnapshot": false,
         "cm4FaultAction": "halt",

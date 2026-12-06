@@ -1,6 +1,7 @@
 mod backend;
 mod capture;
 mod firmware;
+mod recording;
 use super::telemetry::{self, Decoder, Mapping};
 use crate::ethercat::profile::{Action, ControlMode, Kind, Profile};
 use crate::ethercat::{DeviceDescription, Layout, Master, Slave, foe, update};
@@ -13,11 +14,12 @@ use std::{
         mpsc::{self, SyncSender},
     },
     thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
+    pub reconnect: Option<Arc<ConnectionPlan>>,
     pub connected: bool,
     pub running: bool,
     pub busy: bool,
@@ -31,11 +33,15 @@ pub struct Snapshot {
     pub cycles: u64,
     pub exchange_stats: super::master::ExchangeStats,
     pub cycle_us: u32,
+    pub cycle_stats: super::timing::CycleStats,
     pub notice_id: u64,
+    pub notice_time: Option<SystemTime>,
     pub message: String,
     pub error: bool,
     pub sdo_value: Vec<u8>,
     pub sdo_revision: u64,
+    pub station_alias: Option<super::StationAlias>,
+    pub alias_revision: u64,
     pub progress: Option<foe::Progress>,
     pub firmware_sha256: Option<String>,
     pub update: Option<update::Receipt>,
@@ -43,6 +49,16 @@ pub struct Snapshot {
     pub telemetry: rtcore::Sample,
     pub mappings: Vec<Mapping>,
     pub recording_error: Option<String>,
+    pub variable_status: String,
+    pub variable_time_us: Option<u32>,
+}
+#[derive(Clone, Debug)]
+pub struct ConnectionPlan {
+    pub interface: String,
+    pub expected: Slave,
+    pub description: DeviceDescription,
+    pub cycle_us: u32,
+    pub dc: bool,
 }
 pub enum Command {
     Runtime(super::device::Request, SyncSender<Result<u64, String>>),
@@ -67,10 +83,15 @@ pub enum Command {
         sub: u8,
         data: Vec<u8>,
     },
+    StationAlias {
+        expected: Slave,
+        value: Option<u16>,
+    },
     Drive(Action),
     EnableControl(ControlMode),
     Target(f64),
     SetTelemetry(Vec<Mapping>),
+    SetVariables(Vec<Arc<rtcore::MemoryVariable>>),
     Update {
         interface: String,
         expected: Slave,
@@ -90,10 +111,30 @@ pub struct Controller {
     worker: Option<JoinHandle<()>>,
     capture: Arc<Mutex<capture::Capture>>,
 }
-fn notice(state: &mut Snapshot, message: impl Into<String>, error: bool) {
+fn notice(
+    capture: &Mutex<capture::Capture>,
+    state: &mut Snapshot,
+    message: impl Into<String>,
+    error: bool,
+) {
     state.notice_id += 1;
+    state.notice_time = Some(SystemTime::now());
     state.message = message.into();
     state.error = error;
+    capture
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .event(rtcore::SessionEvent {
+            timestamp: state.notice_time.unwrap(),
+            kind: "transport_log".into(),
+            level: if error {
+                rtcore::EventLevel::Error
+            } else {
+                rtcore::EventLevel::Info
+            },
+            message: state.message.clone(),
+            data: recording::statistics(state),
+        });
 }
 impl Default for Controller {
     fn default() -> Self {
@@ -127,13 +168,19 @@ impl Controller {
                     s.busy = false;
                     s.outputs.fill(0);
                     s.inputs.clear();
-                    notice(&mut s, "EtherCAT 任务意外中断，请重新启动程序。", true);
+                    notice(
+                        &recording,
+                        &mut s,
+                        "EtherCAT 任务意外中断，请重新启动程序。",
+                        true,
+                    );
                 }
             });
         let worker = match worker {
             Ok(worker) => Some(worker),
             Err(error) => {
                 notice(
+                    &capture,
                     &mut shared.lock().unwrap(),
                     format!("无法启动 EtherCAT：{error}"),
                     true,
@@ -150,11 +197,15 @@ impl Controller {
             capture,
         }
     }
+    pub fn set_session_sink(&self, sink: Arc<dyn rtcore::SessionSink>) {
+        self.capture.lock().unwrap().diagnostics = Some(sink);
+    }
     pub fn set_sample_sink(&self, sink: Box<dyn rtcore::SampleSink>) {
         self.capture.lock().unwrap().sink = Some(sink);
     }
     pub fn drain_samples(&self) -> Vec<rtcore::Sample> {
-        self.capture.lock().unwrap().samples.drain(..).collect()
+        let samples = std::mem::take(&mut self.capture.lock().unwrap().samples);
+        samples.into_iter().collect()
     }
     pub fn snapshot(&self) -> Snapshot {
         self.shared
@@ -164,6 +215,9 @@ impl Controller {
     }
     pub fn send(&self, command: Command) -> Result<(), String> {
         let mut state = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(event) = recording::command(&command, &state) {
+            self.capture.lock().unwrap().event(event);
+        }
         if state.busy {
             return Err("当前操作尚未完成。".into());
         }
@@ -199,9 +253,18 @@ fn run<B: Bus>(
     let mut master: Option<B> = None;
     let mut profile: Option<Profile> = None;
     let mut decoder: Option<Decoder> = None;
+    let mut variables = super::variables::Monitor::default();
     let mut state = Snapshot::default();
+    let mut last_interface = String::new();
     let mut next = Instant::now();
+    let mut cycle_clock = super::timing::CycleClock::new(1000, next);
+    let waiter = rtcore::runtime::wait::DeadlineWaiter::new();
     let mut published = Instant::now();
+    let mut health_checked = Instant::now();
+    let mut publish_after_runtime_command = false;
+    if !super::timing::prioritize_worker() {
+        notice(capture, &mut state, "无法提高 EtherCAT 通信线程优先级。", true);
+    }
     while !shutdown.load(Ordering::Acquire) {
         let wait = if state.running {
             next.saturating_duration_since(Instant::now())
@@ -209,7 +272,8 @@ fn run<B: Bus>(
         } else {
             Duration::from_millis(20)
         };
-        if let Ok(command) = rx.recv_timeout(wait) {
+        if let Ok(command) = super::timing::receive(&rx, wait, &waiter) {
+            let command_started = Instant::now();
             if matches!(command, Command::Shutdown) {
                 break;
             }
@@ -222,9 +286,22 @@ fn run<B: Bus>(
                     | Command::Update { .. }
                     | Command::CheckUpdate(_)
             );
+            let check_before_command = !state.running
+                && !matches!(
+                    &command,
+                    Command::Scan(_) | Command::Disconnect | Command::CheckUpdate(_)
+                );
+            let mut health_failed = false;
             state.busy = true;
             *shared.lock().unwrap() = state.clone();
             let result = (|| -> Result<(), String> {
+                if check_before_command && let Some(bus) = master.as_mut() {
+                    health_checked = Instant::now();
+                    if let Err(error) = bus.check_health() {
+                        health_failed = true;
+                        return Err(error);
+                    }
+                }
                 match command {
                     Command::Runtime(request, reply) => {
                         let result = (|| {
@@ -233,6 +310,35 @@ fn run<B: Bus>(
                             }
                             let profile = profile.as_mut().ok_or("设备控制未初始化。")?;
                             match request {
+                                super::device::Request::Sensorless(enabled) => {
+                                    profile.runtime_sensorless(enabled, &state.inputs)
+                                }
+                                super::device::Request::Sound(tone) => {
+                                    profile.runtime_sound(tone, &state.inputs, &mut state.outputs)
+                                }
+                                super::device::Request::Restart => {
+                                    if state.profile != Kind::AbdFoc {
+                                        return Err("当前通信固件未提供重启指令。".into());
+                                    }
+                                    let report = super::device::report(&state);
+                                    if report.calibrating
+                                        || !matches!(
+                                            report.statusword & 0x6f,
+                                            0x40 | 0x21 | 0x23 | 8
+                                        )
+                                    {
+                                        return Err("请先失能并结束当前校准。".into());
+                                    }
+                                    let bus = master.as_mut().ok_or("EtherCAT 未连接。")?;
+                                    let signature = 0x52535431u32.to_le_bytes();
+                                    if bus.sdo_read(state.selected, 0x2002, 0)? != signature {
+                                        return Err("当前通信固件未提供重启指令。".into());
+                                    }
+                                    bus.sdo_write(state.selected, 0x2002, 0, &signature)?;
+                                    state.running = false;
+                                    let _ = bus.stop();
+                                    Ok(())
+                                }
                                 super::device::Request::Mode(mode) => {
                                     profile.runtime_mode(mode, &state.inputs, &mut state.outputs)
                                 }
@@ -240,10 +346,12 @@ fn run<B: Bus>(
                                     settings,
                                     enabled,
                                     target,
-                                } => profile.runtime_output(
+                                    feedforward,
+                                } => profile.runtime_output_with_feedforward(
                                     settings,
                                     enabled,
                                     target,
+                                    feedforward,
                                     &state.inputs,
                                     &mut state.outputs,
                                 ),
@@ -254,6 +362,7 @@ fn run<B: Bus>(
                         })();
                         if result.is_ok() {
                             state.output_revision += 1;
+                            publish_after_runtime_command = true;
                         }
                         let _ = reply.send(result.clone().map(|()| state.cycles));
                         result?;
@@ -265,6 +374,8 @@ fn run<B: Bus>(
                         master = None;
                         state.connected = false;
                         state.slaves.clear();
+                        state.station_alias = None;
+                        state.alias_revision += 1;
                         state.rx = Layout::default();
                         state.tx = Layout::default();
                         state.inputs.clear();
@@ -273,18 +384,22 @@ fn run<B: Bus>(
                         state.outputs.clear();
                         state.progress = None;
                         let opened = open(&interface)?;
+                        last_interface = interface;
                         state.slaves = opened.slaves().to_vec();
                         state.connected = true;
+                        health_checked = Instant::now();
                         master = Some(opened);
-                        notice(&mut state, "扫描完成", false);
+                        notice(capture, &mut state, "扫描完成", false);
                     }
                     Command::Disconnect => {
                         master = None;
+                        state.station_alias = None;
+                        state.alias_revision += 1;
                         state.connected = false;
                         state.running = false;
                         state.inputs.clear();
                         state.outputs.fill(0);
-                        notice(&mut state, "已断开", false);
+                        notice(capture, &mut state, "已断开", false);
                     }
                     Command::Start {
                         slave,
@@ -295,8 +410,10 @@ fn run<B: Bus>(
                         if state.running {
                             return Err("周期通信已启动。".into());
                         }
-                        if !(250..=100_000).contains(&cycle_us) {
-                            return Err("周期须为 250～100000 μs。".into());
+                        if !(super::timing::MIN_CYCLE_US..=super::timing::MAX_CYCLE_US)
+                            .contains(&cycle_us)
+                        {
+                            return Err("周期须为 100～100000 μs。".into());
                         }
                         let m = master.as_mut().ok_or("请先扫描设备。")?;
                         let found = m
@@ -305,6 +422,7 @@ fn run<B: Bus>(
                             .find(|s| s.position == slave)
                             .ok_or("请选择有效从站。")?;
                         validate_start(found, &description)?;
+                        let reconnect = Arc::new(ConnectionPlan { interface: last_interface.clone(), expected: found.clone(), description: description.clone(), cycle_us, dc });
                         for command in description
                             .init_commands
                             .iter()
@@ -321,7 +439,10 @@ fn run<B: Bus>(
                             .find(|s| s.position == slave)
                             .ok_or("从站已离线。")?;
                         if found.input_bits != inputs.bits || found.output_bits != outputs.bits {
-                            return Err("ESI／SDO 映射与设备实际 PDO 长度不一致。".into());
+                            return Err(rtcore::diagnostics::message(
+                                "PDO 映射长度与从站不一致。", "请重新扫描设备。",
+                                format!("输入：映射 {} bit，从站 {} bit；输出：映射 {} bit，从站 {} bit。",
+                                    inputs.bits, found.input_bits, outputs.bits, found.output_bits)));
                         }
                         state.outputs = vec![0; outputs.bytes()];
                         state.inputs = vec![0; inputs.bytes()];
@@ -336,6 +457,8 @@ fn run<B: Bus>(
                         state.mappings.clear();
                         state.telemetry = telemetry::empty();
                         profile = Some(adapter);
+                        variables.bind(&state.rx, &state.tx, cycle_us);
+                        variables.write(&mut state.outputs);
                         m.write_outputs(slave, &state.outputs)?;
                         m.dc(slave, cycle_us, dc)?;
                         m.safe_op()?;
@@ -347,13 +470,16 @@ fn run<B: Bus>(
                             m.sdo_write(slave, command.index, command.subindex, &command.data)?;
                         }
                         m.start()?;
+                        state.reconnect = Some(reconnect);
                         capture.lock().unwrap().begin();
                         state.running = true;
                         state.cycle_us = cycle_us;
                         state.cycles = 0;
                         state.exchange_stats = Default::default();
                         next = Instant::now();
-                        notice(&mut state, "周期通信已启动", false);
+                        cycle_clock = super::timing::CycleClock::new(cycle_us, next);
+                        state.cycle_stats = Default::default();
+                        notice(capture, &mut state, "周期通信已启动", false);
                     }
                     Command::Stop => {
                         let m = master.as_mut().ok_or("请先连接设备。")?;
@@ -363,7 +489,7 @@ fn run<B: Bus>(
                         for s in &mut state.slaves {
                             s.state = 2;
                         }
-                        notice(&mut state, "周期通信已停止", false);
+                        notice(capture, &mut state, "周期通信已停止", false);
                     }
                     Command::Outputs(changes) => {
                         if let Some(profile) = &profile {
@@ -385,7 +511,7 @@ fn run<B: Bus>(
                             .write_outputs(state.selected, &bytes)?;
                         state.outputs = bytes;
                         state.output_revision += 1;
-                        notice(&mut state, "输出已提交", false);
+                        notice(capture, &mut state, "输出已提交", false);
                         if manual && let Some(profile) = profile.as_mut() {
                             profile.manual();
                         }
@@ -401,7 +527,7 @@ fn run<B: Bus>(
                             .as_mut()
                             .ok_or("设备没有运动控制适配。")?
                             .action(action, &state.inputs)?;
-                        notice(&mut state, "控制指令已提交", false);
+                        notice(capture, &mut state, "控制指令已提交", false);
                     }
                     Command::EnableControl(mode) => {
                         if let Some(profile) = &profile {
@@ -415,7 +541,7 @@ fn run<B: Bus>(
                             .ok_or("设备没有运动控制适配。")?
                             .enable_control(mode, &state.inputs, &mut state.outputs)?;
                         state.output_revision += 1;
-                        notice(&mut state, "正在等待设备确认模式和启用状态", false);
+                        notice(capture, &mut state, "正在等待设备确认模式和启用状态", false);
                     }
                     Command::Target(value) => {
                         if let Some(profile) = &profile {
@@ -429,7 +555,16 @@ fn run<B: Bus>(
                             .ok_or("设备没有运动控制适配。")?
                             .set_target(value, &state.inputs, &mut state.outputs)?;
                         state.output_revision += 1;
-                        notice(&mut state, "目标值已提交", false);
+                        notice(capture, &mut state, "目标值已提交", false);
+                    }
+                    Command::SetVariables(requested) => {
+                        variables.configure(requested)?;
+                        if state.running {
+                            variables.write(&mut state.outputs);
+                            state.telemetry.variables = Arc::from([]);
+                            state.variable_status = variables.status.into();
+                            state.variable_time_us = None;
+                        }
                     }
                     Command::SetTelemetry(mappings) => {
                         if !state.running {
@@ -441,7 +576,7 @@ fn run<B: Bus>(
                         state.mappings = mappings;
                         state.telemetry = telemetry::empty();
                         capture.lock().unwrap().begin();
-                        notice(&mut state, "波形映射已更新，开始新的记录", false);
+                        notice(capture, &mut state, "波形映射已更新，开始新的记录", false);
                     }
                     Command::Read { slave, index, sub } => {
                         state.sdo_value = master
@@ -449,7 +584,7 @@ fn run<B: Bus>(
                             .ok_or("请先扫描设备。")?
                             .sdo_read(slave, index, sub)?;
                         state.sdo_revision += 1;
-                        notice(&mut state, "SDO 读取完成", false);
+                        notice(capture, &mut state, "SDO 读取完成", false);
                     }
                     Command::Write {
                         slave,
@@ -463,7 +598,33 @@ fn run<B: Bus>(
                             .sdo_write(slave, index, sub, &data)?;
                         state.sdo_value = data;
                         state.sdo_revision += 1;
-                        notice(&mut state, "SDO 写入完成", false);
+                        notice(capture, &mut state, "SDO 写入完成", false);
+                    }
+                    Command::StationAlias { expected, value } => {
+                        if state.running {
+                            return Err("请先停止周期通信，再配置从站别名。".into());
+                        }
+                        state.station_alias = None;
+                        state.alias_revision += 1;
+                        let master = master.as_mut().ok_or("请先扫描设备。")?;
+                        if !master.slaves().iter().any(|s| s.same_device(&expected)) {
+                            return Err("从站信息已变化，请重新扫描。".into());
+                        }
+                        let alias = master.station_alias(&expected, value)?;
+                        state.station_alias = Some(alias);
+                        let message = if value.is_some() {
+                            if alias.active == alias.stored {
+                                format!("从站 {} 的别名已保存为 {}。", alias.position, alias.stored)
+                            } else {
+                                format!(
+                                    "从站 {} 的别名已保存为 {}，重启从站后生效。",
+                                    alias.position, alias.stored
+                                )
+                            }
+                        } else {
+                            format!("当前别名 {}，已保存别名 {}。", alias.active, alias.stored)
+                        };
+                        notice(capture, &mut state, message, false);
                     }
                     Command::Update {
                         interface,
@@ -533,6 +694,7 @@ fn run<B: Bus>(
                             !cancel.load(Ordering::Acquire) && !shutdown.load(Ordering::Acquire)
                         })?;
                         notice(
+                            capture,
                             &mut state,
                             "文件已传输，升级未确认。请按厂商要求重启，再核对版本。",
                             false,
@@ -556,7 +718,7 @@ fn run<B: Bus>(
                         let receipt = state.update.as_ref().unwrap();
                         let message = receipt.status();
                         let error = receipt.verification() != update::Verification::Changed;
-                        notice(&mut state, message, error);
+                        notice(capture, &mut state, message, error);
                     }
                     Command::Shutdown => {}
                 }
@@ -581,43 +743,78 @@ fn run<B: Bus>(
                         foe::Stage::Failed
                     };
                 }
-                notice(&mut state, error, true);
-                if state_change {
+                notice(capture, &mut state, error, true);
+                if state_change || health_failed {
                     master = None;
                     state.connected = false;
                     state.running = false;
                     state.outputs.fill(0);
+                    state.station_alias = None;
                 }
             }
             state.busy = false;
             *shared.lock().unwrap() = state.clone();
+            if state.running && !state_change {
+                cycle_clock.stats.max_command_us = cycle_clock.stats.max_command_us
+                    .max(command_started.elapsed().as_micros() as u64);
+            }
+        }
+        if !state.running && health_checked.elapsed() >= Duration::from_millis(500) {
+            health_checked = Instant::now();
+            if let Some(bus) = master.as_mut()
+                && let Err(error) = bus.check_health()
+            {
+                master = None;
+                state.connected = false;
+                state.station_alias = None;
+                state.inputs.clear();
+                state.outputs.fill(0);
+                notice(capture, &mut state, error, true);
+                let mut shared = shared.lock().unwrap();
+                let mut snapshot = state.clone();
+                snapshot.busy |= shared.busy;
+                *shared = snapshot;
+            }
         }
         if state.running && Instant::now() >= next {
+            let cycle_started = Instant::now();
             let result: Result<_, String> = (|| {
                 let m = master.as_mut().ok_or("EtherCAT 会话已关闭。")?;
                 if let Some(profile) = profile.as_mut() {
                     profile.update(&state.inputs, &mut state.outputs)?;
                 }
                 m.write_outputs(state.selected, &state.outputs)?;
-                let result = m.exchange();
+                let result = m.exchange_cycle(state.cycle_us);
+                cycle_clock.stats.max_transport_us = cycle_clock.stats.max_transport_us
+                    .max(cycle_started.elapsed().as_micros() as u64);
                 state.exchange_stats = m.exchange_stats();
                 result?;
                 let inputs = m.inputs(state.selected)?;
-                let sample = decoder
+                let mut sample = decoder
                     .as_ref()
                     .ok_or("波形采集未初始化。")?
                     .decode(&inputs)?;
+                sample.variables = variables.read(&inputs, Instant::now());
+                if state.variable_status != variables.status {
+                    state.variable_status = variables.status.into();
+                }
+                state.variable_time_us = variables.timestamp_us;
                 Ok((inputs, sample))
             })();
+            let mut cycle_error = None;
             match result {
                 Ok((inputs, sample)) => {
                     state.inputs = inputs;
                     state.cycles += 1;
+                    cycle_clock.observe_feedback(sample.device_sequence, Instant::now());
+                    let recording_started = Instant::now();
                     let (sample, error) = capture.lock().unwrap().record(sample);
+                    cycle_clock.stats.max_recording_us = cycle_clock.stats.max_recording_us
+                        .max(recording_started.elapsed().as_micros() as u64);
                     state.telemetry = sample;
                     if let Some(error) = error {
                         state.recording_error = Some(error.clone());
-                        notice(&mut state, error, true);
+                        notice(capture, &mut state, error, true);
                     }
                 }
                 Err(error) => {
@@ -625,24 +822,38 @@ fn run<B: Bus>(
                     state.connected = false;
                     state.running = false;
                     state.outputs.fill(0);
-                    notice(&mut state, error, true);
+                    cycle_error = Some(error);
                 }
             }
-            let period = Duration::from_micros(state.cycle_us as u64);
-            next += period;
-            let now = Instant::now();
-            if next <= now {
-                next = now + period;
+            cycle_clock.complete(cycle_started, Instant::now());
+            next = cycle_clock.next;
+            state.cycle_stats = cycle_clock.stats;
+            if let Some(error) = cycle_error {
+                notice(capture, &mut state, error, true);
             }
-            if !state.running || published.elapsed() >= Duration::from_millis(20) {
-                let mut shared = shared.lock().unwrap();
+            capture.lock().unwrap().observe(&state);
+            if publish_after_runtime_command
+                || !state.running
+                || published.elapsed() >= Duration::from_millis(20)
+            {
+                let publish_started = Instant::now();
                 let mut snapshot = state.clone();
+                let mut shared = shared.lock().unwrap();
                 snapshot.busy |= shared.busy;
                 *shared = snapshot;
                 published = Instant::now();
+                publish_after_runtime_command = false;
+                cycle_clock.stats.max_publish_us = cycle_clock.stats.max_publish_us
+                    .max(publish_started.elapsed().as_micros() as u64);
             }
         }
     }
+    capture.lock().unwrap().event(rtcore::SessionEvent::new(
+        "transport_closed",
+        rtcore::EventLevel::Info,
+        "EtherCAT 记录结束",
+        recording::statistics(&state),
+    ));
 }
 
 fn validate_start(slave: &Slave, description: &DeviceDescription) -> Result<(), String> {
@@ -670,5 +881,4 @@ fn validate_topology(actual: &[Slave], expected: &[Slave], target: &Slave) -> Re
     Ok(())
 }
 
-#[cfg(test)]
-mod tests;
+

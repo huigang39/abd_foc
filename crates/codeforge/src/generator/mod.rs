@@ -1,21 +1,32 @@
 mod configuration_map;
 pub mod contracts;
+pub mod core_deployment;
+mod documentation;
 pub mod drivers;
+mod gate_driver;
 pub mod ethercat;
 pub mod flash;
 pub mod foc;
 pub mod foc_board;
+mod foc_flux;
+mod foc_sliding;
 mod foc_library;
 pub mod foc_policy;
 pub mod foc_torque;
+pub mod foc_torque_control;
+pub(crate) mod generic_board;
 pub mod hpm_board;
 pub mod library;
 pub mod modules;
 pub mod neo;
 pub mod neo_runtime;
+
 pub mod schedule;
-#[cfg(test)]
-mod tests;
+pub mod source_composition;
+mod source_inventory;
+pub(crate) mod source_render;
+mod stm32_board;
+
 pub mod timing;
 use chrono::{SecondsFormat, Utc};
 use serde_json::{Value, json};
@@ -59,7 +70,13 @@ pub fn write(path: &Path, content: impl AsRef<[u8]>) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    std::fs::write(path, content).map_err(|e| format!("{}: {e}", path.display()))
+    let content = content.as_ref();
+    if path.extension().is_some_and(|extension| extension == "h" || extension == "hpp") {
+        let source = std::str::from_utf8(content).map_err(|e| e.to_string())?;
+        std::fs::write(path, source_render::header_spacing(source))
+    } else {
+        std::fs::write(path, content)
+    }.map_err(|e| format!("{}: {e}", path.display()))
 }
 pub fn write_json(path: &Path, value: &Value) -> Result<(), String> {
     write(
@@ -399,8 +416,9 @@ impl Generator {
         )?;
         write(
             &root.join("README.txt"),
-            "ABD-FOC 模块源码\n\n由原生 Rust 生成器依据配置和模块实现生成。各模块 .c/.h 的输入、输出和状态对应 module-contracts.json。\n请在 ABD-FOC 桌面工作台中选择已配置的 GCC 或 Arm 工具链进行编译。编译器记录于 compile_commands.json 和 compile-result.json。\n模块库不含 MCU 启动、外设初始化及跨核交接，不能作为可烧录固件。完整镜像须通过平台装配检查。\n",
+            "ABD-FOC 模块源码\n\n先阅读 CODE_STRUCTURE.md，了解当前工程的模块功能与执行顺序。\n由原生 Rust 生成器依据配置和模块实现生成。各模块 .c/.h 的输入、输出和状态对应 module-contracts.json。\n请在 ABD-FOC 桌面工作台中选择已配置的 GCC 或 Arm 工具链进行编译。编译器记录于 compile_commands.json 和 compile-result.json。\n模块库不含 MCU 启动、外设初始化及跨核交接，不能作为可烧录固件。完整镜像须通过平台装配检查。\n",
         )?;
+        files.push(documentation::legacy(root, project, &files)?);
         Ok(files)
     }
     pub fn generate(&self, output: &Path, project: &Value) -> Result<Value, String> {
@@ -441,9 +459,9 @@ impl Generator {
                 "ethercat_app.c",
                 "ethercat_poll.h",
                 "ethercat_dictionary.c",
-                "protocol.h",
-                "abd_ecat.h",
-                "abd_ssc_port.h",
+                "ethercat_protocol.h",
+                "ethercat_application.h",
+                "ethercat_ssc_port.h",
             ] {
                 files.push(json!({"moduleId":"app-communication","title":format!("EtherCAT {name}"),"layer":"app","core":"cm4","kind":if name.ends_with(".c"){"c"}else{"h"},"path":root.join("target").join(name),"primary":false}));
             }

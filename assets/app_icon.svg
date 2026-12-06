@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256">
+  <title>ABD-FOC motor with three coils and N/S rotor poles</title>
+  <!-- Stator yoke and three teeth, each wrapped in three copper turns. -->
+  <circle cx="128" cy="128" r="104" fill="none" stroke="#607f9f" stroke-width="14"/>
+  <defs>
+    <g id="wound-tooth">
+      <path d="M118 26H138V65H151V72H105V65H118Z" fill="#607f9f"/>
+      <g fill="none" stroke="#cf873c" stroke-width="4.5">
+        <rect x="105" y="34" width="46" height="6" rx="3"/>
+        <rect x="105" y="46" width="46" height="6" rx="3"/>
+        <rect x="105" y="58" width="46" height="6" rx="3"/>
+      </g>
+    </g>
+  </defs>
+  <use xlink:href="#wound-tooth"/>
+  <use xlink:href="#wound-tooth" transform="rotate(120 128 128)"/>
+  <use xlink:href="#wound-tooth" transform="rotate(240 128 128)"/>
+  <!-- Two-pole rotor, with an air gap between the magnets and stator teeth. -->
+  <path d="M128 80A48 48 0 0 0 128 176Z" fill="#d45b5b"/>
+  <path d="M128 80A48 48 0 0 1 128 176Z" fill="#468bd0"/>
+  <!-- N and S are vector outlines so no installed fonts are needed. -->
+  <g fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M92 140V116L108 140V116"/>
+    <path d="M166 118C162 113 150 114 150 121C150 128 166 126 166 134C166 142 154 144 149 138"/>
+  </g>
+  <circle cx="128" cy="128" r="13" fill="#e2eaf2"/>
+  <circle cx="128" cy="128" r="6" fill="#607f9f"/>
+</svg>

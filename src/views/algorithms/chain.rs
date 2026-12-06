@@ -1,18 +1,18 @@
-use crate::views::form::{fields, module_fields, section};
+use crate::gui;
+use crate::views::form::{self, fields, section};
 use crate::widgets as w;
-use eframe::egui::{self};
 use rtcore::configuration::{self as c, Configuration, catalog, items, label, string};
 use serde_json::{Value, json};
 
-pub(in crate::views) fn fixed_fields(ui: &mut egui::Ui, config: &mut Configuration, kind: &str) {
+pub(in crate::views) fn fixed_fields(ui: &mut gui::Ui, config: &mut Configuration, kind: &str) {
     fixed_fields_with(ui, config, kind, |_, _| {});
 }
 
 pub(in crate::views) fn fixed_fields_with(
-    ui: &mut egui::Ui,
+    ui: &mut gui::Ui,
     config: &mut Configuration,
     kind: &str,
-    extra: impl FnOnce(&mut egui::Ui, &mut Configuration),
+    extra: impl FnOnce(&mut gui::Ui, &mut Configuration),
 ) {
     let module = "alg-compensator";
     let saved = items(&config.parameters(module)["children"])
@@ -28,14 +28,31 @@ pub(in crate::views) fn fixed_fields_with(
         )
     });
     let before = child.clone();
+    let baseline = form::saved(ui);
+    let saved_child =
+        items(&baseline["configuration"]["instances"][module]["parameters"]["children"])
+            .iter()
+            .find(|child| child["type"] == kind)
+            .or_else(|| {
+                items(&catalog()["fixedDefaults"][module])
+                    .iter()
+                    .find(|child| child["type"] == kind)
+            })
+            .unwrap_or(&Value::Null);
     let definition = c::child_definition(module, kind);
     let mut definitions = definition["fields"].clone();
     if kind == "angle_delay" {
         definitions[0]["label"] = json!(rtcore::tr!("configuration.angle_delay"));
     }
-    let body = |ui: &mut egui::Ui| {
+    let body = |ui: &mut gui::Ui| {
         extra(ui, config);
-        fields(ui, kind, &definitions, &mut child["parameters"]);
+        fields(
+            ui,
+            kind,
+            &definitions,
+            &mut child["parameters"],
+            &saved_child["parameters"],
+        );
     };
     if kind == "current_calibration" {
         section(ui, kind, label(&definition["title"]), body);
@@ -56,7 +73,7 @@ pub(in crate::views) fn fixed_fields_with(
     }
 }
 
-pub(in crate::views) fn editor(ui: &mut egui::Ui, config: &mut Configuration, module: &str) {
+pub(in crate::views) fn editor(ui: &mut gui::Ui, config: &mut Configuration, module: &str) {
     let mut children = items(&config.parameters(module)["children"]).to_vec();
     let legacy_friction = module == "alg-compensator"
         && !children.iter().any(|c| c["type"] == "friction")
@@ -70,62 +87,6 @@ pub(in crate::views) fn editor(ui: &mut egui::Ui, config: &mut Configuration, mo
         children.push(child);
     }
     let before = children.clone();
-    ui.menu_button(rtcore::tr!("configuration.add"), |ui| {
-        for group in items(&catalog()["algorithmGroups"])
-            .iter()
-            .filter(|g| g["moduleId"] == module)
-        {
-            if !items(&group["members"]).iter().any(|m| {
-                children
-                    .iter()
-                    .any(|c| c["compiled"] == true && c["type"] == m["id"])
-            }) && ui
-                .add_enabled(
-                    items(&group["members"])
-                        .iter()
-                        .all(|m| c::function_available(&config.0, module, string(&m["id"]))),
-                    egui::Button::new(label(&group["title"])),
-                )
-                .on_disabled_hover_text("当前固件尚未接入此滤波器")
-                .clicked()
-            {
-                for member in items(&group["members"]) {
-                    let kind = string(&member["id"]);
-                    add_child(&mut children, module, kind);
-                }
-                ui.close();
-            }
-        }
-        let available: Vec<_> = if config.0["build"]["firmwareTarget"] == "foc-v1" {
-            items(&c::module(module)["firmware"]["functions"])
-                .iter()
-                .map(string)
-                .filter(|kind| !matches!(*kind, "angle_delay" | "current_calibration"))
-                .collect()
-        } else if module == "alg-observer" {
-            vec!["motor_pll", "output_pll", "smo", "flux"]
-        } else if module == "alg-compensator" {
-            vec!["friction"]
-        } else {
-            vec![]
-        };
-        for kind in available {
-            if !children
-                .iter()
-                .any(|c| c["type"] == kind && c["compiled"] == true)
-                && ui
-                    .add_enabled(
-                        c::function_available(&config.0, module, kind),
-                        egui::Button::new(label(&c::child_definition(module, kind)["title"])),
-                    )
-                    .on_disabled_hover_text("当前固件尚未接入此算法")
-                    .clicked()
-            {
-                add_child(&mut children, module, kind);
-                ui.close();
-            }
-        }
-    });
     let mut removed = Vec::new();
     for group in items(&catalog()["algorithmGroups"])
         .iter()
@@ -165,25 +126,36 @@ pub(in crate::views) fn editor(ui: &mut egui::Ui, config: &mut Configuration, mo
                             removed.push(string(&child["id"]).to_owned());
                         }
                     });
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.label(label(&member["title"]));
-                        if ui
-                            .add_enabled(
-                                c::function_available(&config.0, module, kind),
-                                egui::Button::new(rtcore::tr!("configuration.add")),
-                            )
-                            .clicked()
-                        {
-                            add_child(&mut children, module, kind);
-                        }
-                    });
                 }
+            }
+            let missing: Vec<_> = members
+                .iter()
+                .filter(|member| {
+                    !children
+                        .iter()
+                        .any(|child| child["type"] == member["id"] && child["compiled"] == true)
+                })
+                .collect();
+            if !missing.is_empty() {
+                w::add_menu(ui, &format!("添加{}", label(&group["title"])), |ui| {
+                    for member in missing {
+                        let kind = string(&member["id"]);
+                        if w::menu_item(
+                            ui,
+                            label(&member["title"]),
+                            c::function_available(&config.0, module, kind),
+                        ) {
+                            add_child(&mut children, module, kind);
+                            ui.close();
+                        }
+                    }
+                });
             }
         });
     }
     for child in children.iter_mut().filter(|child| {
         child["compiled"] == true
+            && !(module == "alg-observer" && matches!(string(&child["type"]), "flux" | "smo"))
             && !matches!(
                 string(&child["type"]),
                 "angle_delay" | "current_calibration"
@@ -212,11 +184,7 @@ pub(in crate::views) fn editor(ui: &mut egui::Ui, config: &mut Configuration, mo
                 if remove {
                     return;
                 }
-                if kind == "friction" {
-                    module_fields(ui, config, module, &[]);
-                } else {
-                    child_fields(ui, child, module);
-                }
+                child_fields(ui, child, module);
             },
         );
         if remove {
@@ -229,15 +197,125 @@ pub(in crate::views) fn editor(ui: &mut egui::Ui, config: &mut Configuration, mo
             child["enabled"] = json!(false);
         }
     }
+    let add_label = match module {
+        "alg-filter" => "添加滤波器",
+        "alg-compensator" => "添加补偿器",
+        "alg-observer" => "添加观测器",
+        "alg-modulation" => "添加调制器",
+        _ => "添加模块",
+    };
+    let mut add_sensorless = false;
+    let add = w::add_menu(ui, add_label, |ui| {
+        if module == "alg-observer" && rtcore::sensorless::selection(&config.0) == "none"
+            && w::menu_choice(ui, "无感", true).clicked() {
+            add_sensorless = true;
+            ui.close();
+        }
+        for group in items(&catalog()["algorithmGroups"])
+            .iter()
+            .filter(|g| g["moduleId"] == module)
+        {
+            if !items(&group["members"]).iter().any(|m| {
+                children
+                    .iter()
+                    .any(|c| c["compiled"] == true && c["type"] == m["id"])
+            }) && w::menu_choice(
+                ui,
+                label(&group["title"]),
+                items(&group["members"])
+                    .iter()
+                    .all(|m| c::function_available(&config.0, module, string(&m["id"]))),
+            )
+            .on_disabled_hover_text("当前固件尚未接入此滤波器")
+            .clicked()
+            {
+                for member in items(&group["members"]) {
+                    let kind = string(&member["id"]);
+                    add_child(&mut children, module, kind);
+                }
+                ui.close();
+            }
+        }
+        let available: Vec<_> = if module == "alg-observer" {
+            vec!["torque_dob"]
+        } else if config.0["build"]["firmwareTarget"] == "foc-v1" {
+            items(&c::module(module)["firmware"]["functions"])
+                .iter()
+                .map(string)
+                .filter(|kind| {
+                    !matches!(
+                        *kind,
+                        "angle_delay" | "current_calibration" | "motor_pll" | "output_pll"
+                    )
+                })
+                .collect()
+        } else if module == "alg-compensator" {
+            vec!["friction"]
+        } else {
+            vec![]
+        };
+        for kind in available {
+            if !children
+                .iter()
+                .any(|c| c["type"] == kind && c["compiled"] == true)
+                && w::menu_choice(
+                    ui,
+                    label(&c::child_definition(module, kind)["title"]),
+                    c::function_available(&config.0, module, kind),
+                )
+                .on_disabled_hover_text("当前固件尚未接入此算法")
+                .clicked()
+            {
+                add_child(&mut children, module, kind);
+                ui.close();
+            }
+        }
+    });
+    let compiled_ids = |children: &[Value]| {
+        form::identities(
+            &children
+                .iter()
+                .filter(|child| child["compiled"] == true)
+                .cloned()
+                .collect::<Vec<_>>(),
+        )
+    };
+    form::mark_changed(
+        ui,
+        &add,
+        &compiled_ids(&children),
+        &compiled_ids(items(
+            &form::saved(ui)["configuration"]["instances"][module]["parameters"]["children"],
+        )),
+    );
     if children != before {
         let included = children.iter().any(|child| child["compiled"] == true);
         config.0["instances"][module]["enabled"] = json!(included);
         config.0["instances"][module]["runtimeEnabled"] = json!(included);
         config.set_parameter(module, "children", json!(children));
     }
+    if add_sensorless {
+        let kind = match config.parameters(module)["sensorlessObserver"].as_str() {
+            Some("smo") => "smo", _ => "flux",
+        };
+        let _ = rtcore::sensorless::select(&mut config.0, kind);
+    }
 }
 
-fn child_fields(ui: &mut egui::Ui, child: &mut Value, module: &str) {
+fn child_fields(ui: &mut gui::Ui, child: &mut Value, module: &str) {
+    let baseline = form::saved(ui);
+    let saved_child = form::member(
+        &baseline["configuration"]["instances"][module]["parameters"]["children"],
+        &child["id"],
+    );
+    fields(
+        ui,
+        "runtime",
+        &json!([{"key":"enabled", "label":"启用",
+                 "type":"boolean", "defaultValue":true}]),
+        child,
+        saved_child,
+    );
     let definition = c::child_definition(module, string(&child["type"]));
     let definitions = json!(
         items(&definition["fields"])
@@ -250,7 +328,13 @@ fn child_fields(ui: &mut egui::Ui, child: &mut Value, module: &str) {
             .cloned()
             .collect::<Vec<_>>()
     );
-    fields(ui, "parameters", &definitions, &mut child["parameters"]);
+    fields(
+        ui,
+        "parameters",
+        &definitions,
+        &mut child["parameters"],
+        &saved_child["parameters"],
+    );
 }
 fn add_child(children: &mut Vec<Value>, module: &str, kind: &str) {
     if let Some(child) = children.iter_mut().find(|c| c["type"] == kind) {

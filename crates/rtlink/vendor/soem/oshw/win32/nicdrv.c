@@ -42,6 +42,7 @@
 #include "ethercattype.h"
 #include <Mmsystem.h>
 #include "nicdrv.h"
+#include <Win32-Extensions.h>
 #include "osal_win32.h"
 
 #endif
@@ -465,6 +466,38 @@ int ecx_inframe(ecx_portt *port, int idx, int stacknumber)
  * @return Workcounter if a frame is found with corresponding index, otherwise
  * EC_NOFRAME.
  */
+static void ecx_wait_rx_event(ecx_portt *port, osal_timert *timer,
+                              int primary_empty, int secondary_empty)
+{
+   struct timeval now;
+   HANDLE events[2];
+   DWORD count = 0;
+   int64 remaining;
+
+   osal_getrelativetime(&now, NULL);
+   remaining = ((int64)timer->stop_time.sec - now.tv_sec) * 1000000 +
+               (int64)timer->stop_time.usec - now.tv_usec;
+   /* Keep the original deadline; never block during the final queue drain. */
+   if (remaining < 1000)
+      return;
+   if (primary_empty)
+   {
+      HANDLE event = pcap_getevent(port->sockhandle);
+      if (event && event != INVALID_HANDLE_VALUE)
+         events[count++] = event;
+   }
+   if (secondary_empty)
+   {
+      HANDLE event = pcap_getevent(port->redport->sockhandle);
+      if (event && event != INVALID_HANDLE_VALUE)
+         events[count++] = event;
+   }
+   if (count)
+      WaitForMultipleObjects(count, events, FALSE, (DWORD)(remaining / 1000));
+   else
+      SwitchToThread();
+}
+
 static int ecx_waitinframe_red(ecx_portt *port, int idx, osal_timert *timer)
 {
    osal_timert timer2;
@@ -487,6 +520,12 @@ static int ecx_waitinframe_red(ecx_portt *port, int idx, osal_timert *timer)
          if (wkc2 <= EC_NOFRAME)
             wkc2 = ecx_inframe(port, idx, 1);
       }
+      /* Let NDIS deliver pending receives instead of continuously polling it.
+       * Drain queued out-of-order frames before waiting for another event. */
+      if ((wkc == EC_NOFRAME || wkc2 == EC_NOFRAME) &&
+          wkc != EC_OTHERFRAME && wkc2 != EC_OTHERFRAME)
+         ecx_wait_rx_event(port, timer, wkc == EC_NOFRAME,
+                          port->redstate != ECT_RED_NONE && wkc2 == EC_NOFRAME);
    /* wait for both frames to arrive or timeout */
    } while (((wkc <= EC_NOFRAME) || (wkc2 <= EC_NOFRAME)) && !osal_timer_is_expired(timer));
    for (int remaining = EC_MAXBUF; wkc <= EC_NOFRAME && remaining > 0; --remaining)

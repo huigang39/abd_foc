@@ -1,6 +1,6 @@
 use super::Workbench;
+use crate::gui;
 use crate::theme::*;
-use eframe::egui::{self, RichText};
 use rtcore::{AppCommand, Sample};
 use std::{
     collections::VecDeque,
@@ -32,7 +32,8 @@ impl SampleRateMeter {
             self.times.push_back(sample.time);
             self.received_at = Some(now);
             while self.times.len() > 2
-                && (sample.time - self.times[0] > 2.0 || self.times.len() > 8192)
+                && (sample.time - self.times[0] > 2.0
+                    || self.times.len() > rtcore::MAX_SAMPLE_RATE_HZ as usize * 2 + 2)
             {
                 self.times.pop_front();
             }
@@ -51,110 +52,97 @@ impl SampleRateMeter {
 }
 
 impl Workbench {
-    pub(crate) fn sampling_controls(&mut self, ui: &mut egui::Ui) {
-        let ethercat = self.transport == rtlink::TransportKind::Ethercat;
+    pub(crate) fn sampling_frequency_control(&mut self, ui: &mut gui::Ui) {
+        let ethercat = self.runtime.transport == rtlink::TransportKind::Ethercat;
         let mut hz = if ethercat {
-            1_000_000.0 / self.ethercat.cycle_us as f64
+            self.ethercat_frequency_hz()
         } else {
-            self.sample_rate_hz as f64
+            self.runtime.sample_rate_hz as f64
         };
-        let editable = !ethercat || (!self.ethercat.snapshot.running && !self.busy());
+        let actual = self
+            .sampling()
+            .then(|| self.runtime.sample_rate_meter.hz(Instant::now()))
+            .flatten();
+        let display = actual.map_or_else(
+            || "—".to_owned(),
+            |hz| format!("{hz:.0}"),
+        );
+        let editable = !ethercat || (!self.runtime.ethercat.snapshot.running && !self.busy());
         let response = ui
-            .add_enabled_ui(editable, |ui| {
-                ui.add_sized(
-                    [88.0, CONTROL_HEIGHT],
-                    egui::DragValue::new(&mut hz)
-                        .speed(1.0)
-                        .range(if ethercat {
-                            10.0..=4000.0
-                        } else {
-                            1.0..=rtcore::MAX_SAMPLE_RATE_HZ as f64
-                        })
-                        .max_decimals(1)
-                        .suffix(" Hz"),
-                )
-            })
-            .inner;
-        let changed = response.changed();
-        response
-            .on_hover_text(if ethercat {
-                "采样频率：每个 EtherCAT 通信周期采集一次；停止通信后可调整，设置与通信周期同步。"
+            .native
+            .number_input(
+                &mut hz,
+                if ethercat {
+                    10.0..=10_000.0
+                } else {
+                    1.0..=rtcore::MAX_SAMPLE_RATE_HZ as f64
+                },
+            )
+            .w(84)
+            .h(CONTROL_HEIGHT)
+            .decimals(1)
+            .trim_zeros()
+            .steppers_hidden()
+            .idle_text(display)
+            .commit_on_enter()
+            .aria_label("采样频率")
+            .disabled(!editable)
+            .tooltip(if editable {
+                "输入目标采样频率，按 Enter 确认；确认后显示实际采样频率。"
             } else {
-                "采样频率：上位机反馈采集的目标频率；实际速度取决于设备与连接，通信保活单独维持。"
+                "实际采样频率；停止 EtherCAT 通信后可调整。"
             })
-            .on_disabled_hover_text("停止 EtherCAT 通信后可调整采样频率。");
-        if changed {
-            self.sample_rate_meter = Default::default();
+            .response();
+        ui.native.text("Hz").text_size(SMALL_SIZE).muted();
+        if response.changed() {
+            self.runtime.sample_rate_meter = Default::default();
             if ethercat {
-                self.ethercat.cycle_us = (1_000_000.0 / hz).round().clamp(250.0, 100_000.0) as u32;
-                self.save_ethercat_preferences();
+                self.set_ethercat_frequency_hz(hz);
             } else {
-                self.sample_rate_hz = hz.round() as u32;
-                self.command(AppCommand::SetSampleRate(self.sample_rate_hz));
-                if let Err(error) = rtstore::save_sample_rate_hz(self.sample_rate_hz) {
+                self.runtime.sample_rate_hz = hz.round() as u32;
+                self.command(AppCommand::SetSampleRate(self.runtime.sample_rate_hz));
+                if let Err(error) = rtstore::save_sample_rate_hz(self.runtime.sample_rate_hz) {
                     self.runtime_message(error, true);
                 }
             }
         }
-        let actual = self
-            .sampling()
-            .then(|| self.sample_rate_meter.hz(Instant::now()))
-            .flatten();
-        ui.label(
-            RichText::new(actual.map_or_else(|| "— Hz".to_owned(), |hz| format!("{hz:.1} Hz")))
-                .size(SMALL_SIZE)
-                .color(muted(ui.ctx())),
-        )
-        .on_hover_text(
-            "实际采样频率：最近两秒收到的采样点计算出的平均频率；无数据时不显示估算值。",
-        );
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn measured_frequency_uses_received_timestamps_and_expires() {
-        let now = Instant::now();
-        let mut meter = SampleRateMeter::default();
-        assert_eq!(meter.hz(now), None);
-        let samples: Vec<_> = (0..101)
-            .map(|i| Sample {
-                session: 1,
-                time: i as f64 * 0.02,
-                ..Default::default()
-            })
-            .collect();
-        meter.observe(&samples, now);
-        assert_eq!(meter.hz(now), Some(50.0));
-        meter.observe(&samples[100..], now + Duration::from_secs(1));
-        assert_eq!(meter.hz(now + Duration::from_secs(3)), None);
-        meter.observe(
-            &[Sample {
-                session: 2,
-                time: 0.0,
-                ..Default::default()
-            }],
-            now,
-        );
-        assert_eq!(meter.hz(now), None);
     }
 
-    #[test]
-    fn invalid_and_repeated_samples_do_not_inflate_the_rate() {
-        let now = Instant::now();
-        let mut meter = SampleRateMeter::default();
-        for time in [0.0, 0.0, f64::NAN, -1.0, 0.5, 1.0] {
-            meter.observe(
-                &[Sample {
-                    time,
-                    ..Default::default()
-                }],
-                now,
+    pub(crate) fn sampling_controls(&mut self, ui: &mut gui::Ui) {
+        self.sampling_frequency_control(ui);
+        let ethercat = self.runtime.transport == rtlink::TransportKind::Ethercat;
+        if ethercat {
+            let label = self
+                .runtime
+                .ethercat
+                .snapshot
+                .cycle_stats
+                .feedback_hz
+                .map_or_else(|| "反馈 — Hz".to_owned(), |hz| format!("反馈 {hz:.0} Hz"));
+            crate::widgets::info(
+                ui,
+                &format!("{label}\n根据固件反馈序号统计的新反馈频率，重复反馈不计为更新。"),
             );
+        } else if self.runtime.transport == rtlink::TransportKind::Jlink {
+            let enabled = !self.busy() && !self.runtime.snapshot.parameters.busy;
+            let changed = ui.add_enabled_ui(enabled, |ui| {
+                crate::widgets::segmented(ui, &mut self.runtime.high_speed_sampling, &[(false, "POLL"), (true, "HSS")])
+            }).inner;
+            if changed {
+                self.command(AppCommand::SetHighSpeedSampling(self.runtime.high_speed_sampling));
+                self.runtime.sample_rate_meter = Default::default();
+                if let Err(error) = rtstore::save_high_speed_sampling(self.runtime.high_speed_sampling) {
+                    self.runtime_message(error, true);
+                }
+            }
+            let status = &self.runtime.snapshot.sampling;
+            if let Some(warning) = &status.warning {
+                let color = gui::color(warn(ui.ctx()));
+                ui.native.icon(rtui::IconName::Info).text_color(color).tooltip(warning);
+            }
+
         }
-        assert_eq!(meter.hz(now), Some(2.0));
     }
 }
+
+

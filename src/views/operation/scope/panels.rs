@@ -1,57 +1,43 @@
-use crate::theme::*;
-use eframe::egui::{self, Align2, FontId, Sense, Stroke, vec2};
-
-pub(crate) fn empty_scope(ui: &mut egui::Ui, height: f32, message: &str, frequency: bool) {
+use crate::gui::Ui;
+pub(crate) fn empty_scope(ui: &mut Ui, height: f32, message: &str, frequency: bool) {
     if frequency {
-        let height = (height - ui.spacing().item_spacing.y).max(0.0);
-        placeholder(ui, height * 0.55, &format!("时域 · {message}"));
-        let message = if message == "暂无波形" {
-            "暂无频谱"
-        } else {
-            message
-        };
-        placeholder(ui, height * 0.45, &format!("频域 · {message}"));
+        placeholder(ui, height * 0.55, message);
+        placeholder(ui, height * 0.45, message);
     } else {
         placeholder(ui, height, message);
     }
 }
-
-pub(super) fn placeholder(ui: &mut egui::Ui, height: f32, message: &str) {
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, message));
-    ui.painter().rect_filled(rect, CARD_RADIUS, inset(ui.ctx()));
-    let grid = rect.shrink(SPACE_LG);
-    let grid_stroke = Stroke::new(0.5_f32, border(ui.ctx()).gamma_multiply(0.55));
-    for i in 1..10 {
-        let x = egui::lerp(grid.x_range(), i as f32 / 10.0);
-        ui.painter().line_segment(
-            [egui::pos2(x, grid.top()), egui::pos2(x, grid.bottom())],
-            grid_stroke,
-        );
-    }
-    for i in 1..6 {
-        let y = egui::lerp(grid.y_range(), i as f32 / 6.0);
-        ui.painter().line_segment(
-            [egui::pos2(grid.left(), y), egui::pos2(grid.right(), y)],
-            grid_stroke,
-        );
-    }
-    let galley = ui.painter().layout_no_wrap(
-        message.to_owned(),
-        FontId::proportional(BODY_SIZE),
-        muted(ui.ctx()),
-    );
-    ui.painter().rect_filled(
-        egui::Rect::from_center_size(rect.center(), galley.size() + vec2(32.0, 24.0)),
-        RADIUS,
-        inset(ui.ctx()),
-    );
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        message,
-        FontId::proportional(BODY_SIZE),
-        muted(ui.ctx()),
-    );
+pub(super) fn placeholder(ui: &mut Ui, height: f32, message: &str) {
+    let height = height.max(60.0);
+    let style = rtui::Style {
+        direction: rtui::Direction::Stack,
+        ..rtui::Style::column().w_fill().h(height)
+    };
+    ui.container(style, false, |ui| {
+        ui.native.canvas(rtui::Sizing::FILL, height).paint(|p| {
+            let (w, h) = p.size();
+            let t = *p.theme();
+            p.rounded(rtui::Rect::new(0.0, 0.0, w, h), 4.0, t.background);
+            p.opaque();
+            for i in 1..10 {
+                let x = w * i as f32 / 10.0;
+                p.line((x, 0.0), (x, h), 0.5, t.border.mix(t.background, 0.35));
+            }
+            for i in 1..6 {
+                let y = h * i as f32 / 6.0;
+                p.line((0.0, y), (w, y), 0.5, t.border.mix(t.background, 0.35));
+            }
+        });
+        if message == "无波形" {
+            super::super::empty_state(ui, message);
+        } else {
+            ui.container(
+                rtui::Style::column().fill().items_center().justify_center(),
+                false,
+                |ui| {
+                    ui.native.text(message).text_size(13).muted();
+                },
+            );
+        }
+    });
 }

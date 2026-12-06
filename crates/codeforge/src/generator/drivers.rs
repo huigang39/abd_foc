@@ -167,6 +167,10 @@ pub fn descriptors(project: &Value) -> Result<Vec<Value>, String> {
     let p = &project["instances"]["bsp-drivers"]["parameters"];
     let resources = array(at(project, "bsp-peripherals", "resources"));
     let target = text(&project["build"]["firmwareTarget"]);
+    let native_gate = native_gate(p, resources, target) || if super::gate_driver::is_drv8353(project) {
+        super::gate_driver::source(project)?;
+        true
+    } else { false };
     let shared = shared(p, resources);
     if shared && !wire_equal(p) {
         return Err("同一编码器的两路反馈必须使用相同的请求与接收帧配置。".into());
@@ -176,7 +180,7 @@ pub fn descriptors(project: &Value) -> Result<Vec<Value>, String> {
         let prefix = text(&role["prefix"]);
         let capability = text(&role["capability"]);
         let id = text(&role["id"]);
-        if p[capability] == "absent" || id == "gate" && native_gate(p, resources, target) {
+        if p[capability] == "absent" || id == "gate" && native_gate {
             result.push(json!({"enabled":false}));
             continue;
         }
@@ -224,12 +228,16 @@ pub fn descriptors(project: &Value) -> Result<Vec<Value>, String> {
                 ));
             }
         }
-        let timeout = integer(
-            &p[format!("{prefix}TimeoutUs")],
-            1,
-            2_147_483_647,
-            "数据有效期",
-        )?;
+        let timeout = if id == "torque" {
+            i64::from(rtcore::torque_sensor::FRESHNESS_US)
+        } else {
+            integer(
+                &p[format!("{prefix}TimeoutUs")],
+                1,
+                2_147_483_647,
+                "数据有效期",
+            )?
+        };
         let commands = p[format!("{prefix}Commands")]
             .as_array()
             .filter(|commands| !commands.is_empty() && commands.len() <= 4)

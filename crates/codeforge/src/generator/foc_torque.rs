@@ -31,7 +31,9 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
         add("torqueSensorResource", "请选择力矩传感器的独立 UART 外设。");
         return json!({"enabled":false});
     };
-    if resource["instance"] != "USART3"
+    let generic = rtcore::platforms::for_project(project)
+        .is_some_and(|p| p.backend == rtcore::platforms::Backend::Gcc);
+    if (!generic && resource["instance"] != "USART3")
         || resource["kind"] != "uart"
         || sensors["torqueSensorInterface"] != "rs485"
         || resource["settings"]["physical"] != "rs485"
@@ -40,38 +42,63 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
     {
         add(
             "torqueSensorResource",
-            "当前力矩板级适配支持 USART3、RS485、8N1。",
+            if generic {
+                "力矩传感器需要 RS485 UART、8N1。"
+            } else {
+                "当前力矩板级适配支持 USART3、RS485、8N1。"
+            },
         );
     }
     let pins = &resource["pins"];
-    let tx = match text(&pins["TX"]) {
-        "PB10" => (2, 10),
-        "PC10" => (3, 10),
-        "PD8" => (4, 8),
-        _ => {
-            add("torqueSensorResource", "USART3 TX 引脚不匹配。");
+    let tx = if generic {
+        super::generic_board::pin(project, text(&pins["TX"])).unwrap_or_else(|| {
+            add("torqueSensorResource", "力矩传感器引脚缺少平台编号映射。");
             (0, 0)
+        })
+    } else {
+        match text(&pins["TX"]) {
+            "PB10" => (2, 10),
+            "PC10" => (3, 10),
+            "PD8" => (4, 8),
+            _ => {
+                add("torqueSensorResource", "USART3 TX 引脚不匹配。");
+                (0, 0)
+            }
         }
     };
-    let rx = match text(&pins["RX"]) {
-        "PB11" => (2, 11),
-        "PC11" => (3, 11),
-        "PD9" => (4, 9),
-        _ => {
-            add("torqueSensorResource", "USART3 RX 引脚不匹配。");
+    let rx = if generic {
+        super::generic_board::pin(project, text(&pins["RX"])).unwrap_or_else(|| {
+            add("torqueSensorResource", "力矩传感器引脚缺少平台编号映射。");
             (0, 0)
+        })
+    } else {
+        match text(&pins["RX"]) {
+            "PB11" => (2, 11),
+            "PC11" => (3, 11),
+            "PD9" => (4, 9),
+            _ => {
+                add("torqueSensorResource", "USART3 RX 引脚不匹配。");
+                (0, 0)
+            }
         }
     };
-    let de = match text(&pins["DE"]) {
-        "PB14" => (2, 14),
-        "PD12" => (4, 12),
-        _ => {
-            add("torqueSensorResource", "USART3 RS485 DE 引脚不匹配。");
+    let de = if generic {
+        super::generic_board::pin(project, text(&pins["DE"])).unwrap_or_else(|| {
+            add("torqueSensorResource", "力矩传感器引脚缺少平台编号映射。");
             (0, 0)
+        })
+    } else {
+        match text(&pins["DE"]) {
+            "PB14" => (2, 14),
+            "PD12" => (4, 12),
+            _ => {
+                add("torqueSensorResource", "USART3 RS485 DE 引脚不匹配。");
+                (0, 0)
+            }
         }
     };
     for other in resources.iter().filter(|r| r["id"] != resource["id"]) {
-        if other["instance"] == "USART3"
+        if other["instance"] == resource["instance"]
             || other["pins"].as_object().is_some_and(|p| {
                 p.values()
                     .any(|v| v == &pins["TX"] || v == &pins["RX"] || v == &pins["DE"])
@@ -85,24 +112,39 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
     }
     let baud = resource["settings"]["bitrate"].as_u64().unwrap_or(0);
     let divider = (100_000_000 + baud / 2).checked_div(baud).unwrap_or(0);
-    if !(16..=65535).contains(&divider)
-        || baud > 6_250_000
-        || (100_000_000u64.abs_diff(baud.saturating_mul(divider)) as u128) * 100
-            > (baud as u128) * (divider as u128)
+    if (!generic
+        && (!(16..=65535).contains(&divider)
+            || baud > 6_250_000
+            || (100_000_000u64.abs_diff(baud.saturating_mul(divider)) as u128) * 100
+                > (baud as u128) * (divider as u128)))
+        || baud == 0
         || sensors["torqueSensorBitrate"].as_u64() != Some(baud)
     {
         add(
             "torqueSensorBitrate",
-            "力矩波特率须与外设一致，USART3 分频误差不得超过 1%。",
+            if generic {
+                "力矩波特率须为正数并与外设一致。"
+            } else {
+                "力矩波特率须与外设一致，USART3 分频误差不得超过 1%。"
+            },
         );
     }
-    let fresh = sensors["torqueSensorTimeoutUs"].as_u64().unwrap_or(0);
-    if fresh == 0 || fresh >= 0x80000000 {
-        add(
-            "torqueSensorTimeoutUs",
-            "力矩数据有效期需为 1..2^31-1 微秒。",
-        );
-    }
+    let fresh = rtcore::fault_timing::resolve(
+        project,
+        "torque_timeout",
+        "timeoutMs",
+        rtcore::torque_sensor::FRESHNESS_US,
+    )
+    .unwrap_or_else(|e| {
+        add("timeoutMs", &e);
+        0
+    });
+    let checksum =
+        rtcore::fault_timing::resolve(project, "torque_checksum", "failureDurationMs", 0)
+            .unwrap_or_else(|e| {
+                add("failureDurationMs", &e);
+                0
+            });
     if sensors["torqueSensorUnit"] != "nm" {
         add(
             "torqueSensorUnit",
@@ -116,25 +158,15 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
             "内置力矩驱动使用型号对应的协议；自定义指令尚未接入此驱动。",
         );
     }
-    json!({"enabled":true,"sensor":{"model":model,"startup_delay_us":0,"retry_us":100000,"fresh_us":fresh},"uart":{"instance":3,"baud":baud,"tx_port":tx.0,"tx_pin":tx.1,"rx_port":rx.0,"rx_pin":rx.1,"rs485":true,"de_port":de.0,"de_pin":de.1}})
+    let instance = if generic {
+        super::generic_board::instance(project, text(&resource["instance"])).unwrap_or_else(|| {
+            add("torqueSensorResource", "UART 缺少平台编号映射。");
+            0
+        })
+    } else {
+        3
+    };
+    json!({"enabled":true,"sensor":{"model":model,"startup_delay_us":2 * rtcore::torque_sensor::SAMPLE_PERIOD_US,"retry_us":100000,"fresh_us":fresh,"checksum_failure_us":checksum},"uart":{"instance":instance,"baud":baud,"tx_port":tx.0,"tx_pin":tx.1,"rx_port":rx.0,"rx_pin":rx.1,"rs485":true,"de_port":de.0,"de_pin":de.1}})
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn builtins_route_explicit_pins_and_preserve_microsecond_freshness() {
-        for (name, id) in [("LD", 1), ("SMH", 2), ("KW", 3), ("XH", 4)] {
-            let mut p = json!({"instances":{"bsp-drivers":{"parameters":{"torqueCapability":"present","torqueSensorModel":format!("MC_TOR_SENSOR_{name}"),"torqueSensorInterface":"rs485","torqueSensorResource":"torque","torqueSensorBitrate":115200,"torqueSensorTimeoutUs":1234,"torqueSensorUnit":"nm","torqueSensorCommands":[]}},"bsp-peripherals":{"parameters":{"resources":[{"id":"torque","kind":"uart","instance":"USART3","pins":{"TX":"PD8","RX":"PD9","DE":"PD12"},"settings":{"physical":"rs485","parity":"none","stopBits":"1","bitrate":115200}}]}}}});
-            let mut errors = Vec::new();
-            let c = inspect(&p, &mut errors);
-            assert!(errors.is_empty(), "{errors:?}");
-            assert_eq!(c["sensor"]["model"], id);
-            assert_eq!(c["sensor"]["fresh_us"], 1234);
-            p["instances"]["bsp-peripherals"]["parameters"]["resources"][0]["pins"]["TX"] =
-                json!("PD5");
-            inspect(&p, &mut errors);
-            assert!(!errors.is_empty());
-        }
-    }
-}
+

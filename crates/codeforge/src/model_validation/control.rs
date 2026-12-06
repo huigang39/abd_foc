@@ -110,6 +110,12 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         ("app-params", "parametersKiB"),
         ("app-params", "runtimeRecordsKiB"),
     ] {
+        if id == "app-control"
+            && key == "outerHz"
+            && parameters(project, id).get("torqueDivider").is_some()
+        {
+            continue;
+        }
         if id == "app-communication" && crate::generator::foc::is_target(project) {
             continue;
         }
@@ -138,7 +144,9 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
     issues.extend(array(&super::foc_capabilities(project)["issues"]).to_vec());
     let supported = crate::generator::modules::motion_supported_modes(project);
     let active = &motion["activeMode"];
-    if known(active) && !supported.contains(active) {
+    let explicit_modes = parameters(project, "app-state")["stateMachine"] == "cia402"
+        && !array(&parameters(project, "app-state")["cia402Modes"]).is_empty();
+    if !explicit_modes && known(active) && !supported.contains(active) {
         issues.push(issue(
             "active-mode-support",
             "error",
@@ -237,7 +245,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "startupStrategy",
         );
     }
-    if supported.contains(&json!("torque_feedback")) || active == "torque_feedback" {
+    if rtcore::control_loops::selected(project, "torque") {
         capability(
             project,
             &mut issues,
@@ -267,7 +275,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             ));
         }
     }
-    if ["hall", "friction"]
+    if ["hall"]
         .iter()
         .any(|p| calibration_enabled(project, p))
         && !positive(&value("app-calibration", "maxCurrentA"))
@@ -282,14 +290,14 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         ));
     }
     if let (Some(outer), Some(fast)) = (
-        motion["outerHz"].as_f64().filter(|v| *v > 0.0),
+        rtcore::schedule::background_frequency_hz(project, "control").ok(),
         fast_hz(project),
     ) {
-        if outer >= fast {
+        if outer > fast {
             issues.push(issue(
                 "outer-rate",
                 "error",
-                "应用控制频率必须低于电流环",
+                "控制任务频率不能高于电流环",
                 format!("应用控制为 {outer} Hz，电流环为 {fast} Hz。"),
                 "app-scheduler",
                 "",
@@ -308,7 +316,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         }
     }
     let current = crate::generator::modules::motion_current_limit(project).ok();
-    if ["hall", "friction"]
+    if ["hall"]
         .iter()
         .any(|p| calibration_enabled(project, p))
         && current.is_some_and(|current| {
@@ -340,13 +348,13 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "dutyMin",
         ));
     }
-    if value("bsp-safety", "resetOutputDisabled") != true {
+    if value("bsp-protection", "resetOutputDisabled") != true {
         issues.push(issue(
             "reset-output",
             "error",
             "必须保持复位默认关断",
             "在配置、必要校准与状态许可完成前，不允许自动输出。",
-            "bsp-safety",
+            "bsp-protection",
             "resetOutputDisabled",
         ));
     }
@@ -423,7 +431,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
     compensation(project, &mut issues);
     comms(project, &mut issues);
     cia402(project, &mut issues);
-    safety(project, &mut issues);
+    validate_faults(project, &mut issues);
     issues
 }
 fn current_loop(project: &Value, issues: &mut Vec<Value>) {
@@ -896,14 +904,16 @@ fn cia402(project: &Value, issues: &mut Vec<Value>) {
         }
     }
     let mut profiles = Vec::new();
-    if modes.iter().any(|m| m == "pp" || m == "ppc") {
+    if modes.iter().any(|m| m == "pp") {
         profiles.extend([
             "profileAccelerationRadS2",
             "profileDecelerationRadS2",
             "profilePositionWindowRad",
+            "profileVelocityRadS",
+            "profileVelocityWindowRadS",
         ]);
     }
-    if modes.iter().any(|m| m == "pv" || m == "pvc") {
+    if modes.iter().any(|m| m == "pv") {
         profiles.extend([
             "profileAccelerationRadS2",
             "profileDecelerationRadS2",
@@ -940,7 +950,7 @@ fn cia402(project: &Value, issues: &mut Vec<Value>) {
         }
     }
 }
-fn safety(project: &Value, issues: &mut Vec<Value>) {
+fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
     let driver = crate::model::active_equipment(project, "drivers");
     let safety_parameters = parameters(project, "app-fault");
     let required = |key: &str, kind: &str| {
@@ -953,7 +963,8 @@ fn safety(project: &Value, issues: &mut Vec<Value>) {
         .as_f64()
         .zip(driver["busVoltageMaxV"].as_f64())
         .is_some_and(|(min, max)| min >= 0.0 && max > min);
-    if required("busVoltageProtectionEnabled", "bus_voltage") && !voltage_valid {
+    if ["bus_voltage", "bus_undervoltage", "bus_overvoltage"].iter()
+        .any(|kind| required("busVoltageProtectionEnabled", kind)) && !voltage_valid {
         issues.push(issue(
             "safety-driver-voltage",
             "pending",
@@ -1009,7 +1020,7 @@ fn safety(project: &Value, issues: &mut Vec<Value>) {
                     let key = text(&field["key"]);
                     let value = &detection[key];
                     if field["type"] == "select" {
-                        if !array(&parameters(project, "bsp-safety")["tripPaths"])
+                        if !array(&parameters(project, "bsp-protection")["tripPaths"])
                             .iter()
                             .any(|path| {
                                 path["id"] == *value
@@ -1018,6 +1029,21 @@ fn safety(project: &Value, issues: &mut Vec<Value>) {
                             })
                         {
                             add(key,if known(value){"error"}else{"pending"},"预驱故障输入待绑定","请选择已配置且有效的硬件保护路径；添加故障项不会自动配置或启用该路径。".into());
+                        }
+                    } else if !value.is_null()
+                        && matches!(
+                            key,
+                            "motorTimeoutMs"
+                                | "outputTimeoutMs"
+                                | "timeoutMs"
+                                | "failureDurationMs"
+                        )
+                    {
+                        if let Err(message) = rtcore::fault_timing::milliseconds_to_us(
+                            value,
+                            key == "failureDurationMs",
+                        ) {
+                            add(key, "error", &format!("{title}时间无效"), message);
                         }
                     } else if value.is_null() {
                         add(

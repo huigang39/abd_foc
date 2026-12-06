@@ -9,7 +9,7 @@ fn issue(result: &mut Vec<Issue>, module: &'static str, message: String) {
         "driver" | "bsp-platform" => Section::Target,
         "bsp-peripherals" => Section::Power,
         "bsp-drivers" => Section::Feedback,
-        "app-fault" | "app-calibration" => Section::Safety,
+        "app-fault" | "app-calibration" => Section::Fault,
         "app-communication" => Section::Communication,
         "build" => Section::Build,
         _ => Section::Control,
@@ -85,6 +85,12 @@ fn check_field(
 pub fn validate(project: &Project) -> Vec<Issue> {
     let config = project.configuration.as_ref().unwrap();
     let mut result = Vec::new();
+    if let Err(error) = crate::bootloader::resolve(&config.0) {
+        issue(&mut result, "build", error);
+    }
+    if let Err(error) = crate::communication::validate(&config.0) {
+        issue(&mut result, "app-communication", error);
+    }
     if let Err(error) = crate::firmware_policy::resolve(&config.0) {
         issue(&mut result, "app-fault", error);
     }
@@ -117,7 +123,13 @@ pub fn validate(project: &Project) -> Vec<Issue> {
             crate::tr!("validation.target_mcu_required").into(),
         );
     }
+    for (key, error) in crate::control_loops::validate(&config.0) {
+        issue(&mut result, if key.starts_with("cia402") { "app-state" } else { "app-control" }, error);
+    }
     let actuator = config.selected("actuator");
+    if let Err(error) = crate::actuator::enabled_torque_curve(actuator) {
+        issue(&mut result, "actuator", error);
+    }
     let driver = config.selected("driver");
     for (group, section) in [("motor", "motor"), ("reducer", "reducer")] {
         for field in items(&catalog()["equipment"][group]) {
@@ -230,21 +242,6 @@ pub fn validate(project: &Project) -> Vec<Issue> {
             .iter()
             .filter(|c| c["compiled"] == true)
         {
-            if child["type"] == "friction" {
-                for field in items(&c::module(module)["params"])
-                    .iter()
-                    .filter(|f| f["hidden"] != true)
-                {
-                    check_field(
-                        &mut result,
-                        module,
-                        field,
-                        &config.parameters(module)[string(&field["key"])],
-                        field["required"] == true,
-                    );
-                }
-                continue;
-            }
             let definition = c::child_definition(module, string(&child["type"]));
             if definition.is_null() {
                 continue;
@@ -396,9 +393,7 @@ pub fn validate(project: &Project) -> Vec<Issue> {
         {
             issue(&mut result, "app-fault", error);
         }
-        if let Some(reason) =
-            crate::firmware_policy::fault_unavailable_reason(string(&fault["detection"]["kind"]))
-        {
+        if let Some(reason) = crate::firmware_policy::fault_availability(&config.0, kind) {
             issue(&mut result, "app-fault", reason.into());
         }
         if let Some(preset) = items(&catalog()["faults"])

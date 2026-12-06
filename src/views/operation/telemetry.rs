@@ -1,17 +1,17 @@
+use crate::gui;
 use crate::{
     app::Workbench,
     navigation::OperationTab,
     theme::*,
     widgets::{self as w},
 };
-use eframe::egui::{self, Align2, FontId, Sense, vec2};
 use rtcore::units::{DisplayUnits, PositionUnit, SpeedUnit};
 use rtscope::Signal;
 
 impl Workbench {
-    pub(super) fn telemetry_panel(&mut self, ui: &mut egui::Ui) {
-        let capabilities = self.snapshot.commissioning;
-        let mut options = vec![(OperationTab::Telemetry, OperationTab::Telemetry.title())];
+    pub(super) fn operation_tabs(&mut self, ui: &mut gui::Ui) {
+        let capabilities = self.runtime.snapshot.commissioning;
+        let mut options = vec![(OperationTab::Telemetry, "运动")];
         if capabilities.actions().any(|action| action.is_calibration()) {
             options.push((OperationTab::Calibration, OperationTab::Calibration.title()));
         }
@@ -21,26 +21,85 @@ impl Workbench {
         {
             options.push((OperationTab::Zero, OperationTab::Zero.title()));
         }
+        if self.runtime.snapshot.sound_supported {
+            options.push((OperationTab::Sound, "MIDI"));
+        }
         if !options.iter().any(|(tab, _)| *tab == self.operation_tab) {
             self.operation_tab = OperationTab::Telemetry;
         }
-        let mut tab = self.operation_tab;
-        if w::adaptive_segmented(ui, "telemetry-tab", &mut tab, &options) {
-            self.operation_tab = tab;
-        }
-        ui.add_space(SPACE_SM);
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| match self.operation_tab {
-                OperationTab::Telemetry => self.readouts(ui),
-                OperationTab::Calibration => self.calibration_tab(ui),
-                OperationTab::Zero => self.zero_tab(ui),
-            });
+        let theme = ui.native.theme();
+        ui.container(rtui::Style::column().w_fill().p(6).bg(theme.surface)
+            .border(1, theme.border).rounded(8), false, |ui| {
+            let mut tab = self.operation_tab;
+            if w::segmented_fill(ui, &mut tab, &options) {
+                self.operation_tab = tab;
+                if tab == OperationTab::Sound { self.open_sound(); }
+            }
+        });
     }
 
-    pub(super) fn readouts(&mut self, ui: &mut egui::Ui) {
-        let sample = self.telemetry();
-        let signals = self.available_live_signals();
+    pub(super) fn operation_panel(&mut self, ui: &mut gui::Ui) {
+        match self.operation_tab {
+            OperationTab::Telemetry => self.control_panel(ui, &ui.ctx().clone()),
+            OperationTab::Calibration => self.calibration_tab(ui),
+            OperationTab::Zero => self.zero_tab(ui),
+            OperationTab::Sound => self.sound_panel(ui),
+        }
+    }
+
+    pub(super) fn readouts(&mut self, ui: &mut gui::Ui) {
+        
+        
+        let sample = if self.sampling() {
+            self.telemetry()
+        } else {
+            self.visible_samples().back().cloned().unwrap_or_default()
+        };
+        let mut signals = if self.sampling() {
+            self.available_live_signals()
+        } else {
+            Signal::ALL
+                .into_iter()
+                .filter(|signal| signal.value(&sample).is_finite())
+                .collect()
+        };
+        if sample.session != 0 {
+            for signal in [
+                Signal::Position,
+                Signal::PositionTarget,
+                Signal::SpeedTarget,
+                Signal::TorqueTarget,
+                Signal::CurrentTarget,
+            ] {
+                if !signals.contains(&signal) {
+                    signals.push(signal);
+                }
+            }
+        }
+        signals.sort_by_key(|signal| match signal {
+            Signal::Position | Signal::PositionTarget => 0,
+            Signal::MotorSpeed | Signal::SpeedTarget => 1,
+            Signal::QCurrent | Signal::TorqueTarget => 2,
+            Signal::CurrentTarget => 3,
+            Signal::LoadTorque => 3,
+            Signal::ElectromagneticTorque => 4,
+            Signal::BusVoltage => 5,
+            Signal::InverterTemperature => 6,
+            Signal::MotorTemperature => 7,
+            Signal::CommandMode => 5,
+            Signal::CommandControlword => 6,
+            Signal::CommandSequence => 7,
+            Signal::CommandLive => 8,
+            _ => 4,
+        });
+        if signals.contains(&Signal::LoadTorque) {
+            signals.retain(|signal| *signal != Signal::ElectromagneticTorque);
+            let load = signals
+                .iter()
+                .position(|signal| *signal == Signal::LoadTorque)
+                .unwrap();
+            signals.insert(load + 1, Signal::ElectromagneticTorque);
+        }
         for (bit, title, reading) in [
             (
                 rtcore::temperature::MOTOR_FAULT,
@@ -73,169 +132,336 @@ impl Workbench {
             }
         }
         if signals.is_empty() {
-            ui.label("等待设备数据…");
+            super::empty_state(ui, "无数据");
             return;
         }
-        let mut units = self.scope_view.units;
+        let mut units = self.scope.view.units;
+        let sampling = self.sampling();
+        let disk = !sampling && self.scope.history.use_disk;
+        self.scope.view.readout_mean.update(self.scope.buffer.samples());
+        if disk {
+            self.scope.view.readout_history_mean.update(&self.scope.history.samples);
+        }
+        self.scope
+            .view
+            .readout_snapshot_mean
+            .update(&std::collections::VecDeque::from([sample.clone()]));
+        let indexed = sampling || !self.scope.history.use_disk;
+        
+        if indexed && self.scope.history.opened.is_some() {
+            self.scope
+                .view
+                .readout_envelopes
+                .update(self.scope.buffer.samples(), &signals);
+        }
+        let frozen = !sampling && !self.scope.history.use_disk && self.scope.frozen.is_some();
+        if frozen && self.scope.history.opened.is_some() {
+            self.scope
+                .view
+                .frozen_readout_envelopes
+                .update(self.scope.frozen.as_deref().unwrap(), &signals);
+        }
+        
+        
         for (commands, title) in [(false, "反馈"), (true, "指令")] {
             if !signals.iter().any(|signal| signal.is_command() == commands) {
                 continue;
             }
             crate::widgets::Disclosure::new(title)
                 .id_salt(("telemetry-group", commands))
-                .default_open(!commands)
+                .default_open(true)
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = SPACE_XS;
                     for signal in signals
                         .iter()
                         .filter(|s| s.is_command() == commands)
                         .cloned()
                     {
-                        let value = signal.display_value(&sample, units);
+                        let latest = signal.display_value(&sample, units);
+                        let value = if matches!(
+                            signal,
+                            Signal::CommandMode | Signal::CommandControlword | Signal::CommandLive
+                        ) || !latest.is_finite()
+                        {
+                            latest
+                        } else {
+                            let mut average = if disk {
+                                self.scope.view.readout_history_mean.value(&signal)
+                            } else if frozen {
+                                self.scope.view.frozen_readout.map_or(f64::NAN, |values| values.value(&signal))
+                            } else {
+                                self.scope.view.readout_mean.value(&signal)
+                            };
+                            if !average.is_finite() {
+                                average = self.scope.view.readout_snapshot_mean.value(&signal);
+                            }
+                            let average = average * signal.display_scale(units);
+                            if average.is_finite() { average } else { latest }
+                        };
+                        let wrapped = signal == Signal::Position && self.scope.view.position_single_turn;
+                        let period = units.position.from_radians(std::f64::consts::TAU);
+                        let value = if wrapped { value.rem_euclid(period) } else { value };
                         let text = if !value.is_finite() {
-                            "未提供".into()
+                            "---".into()
                         } else {
                             match signal {
-                                Signal::CommandMode => match sample.command_mode {
-                                    Some(9) => "CSV".into(),
-                                    Some(-10) => "CST".into(),
-                                    _ => format!("{value:.0}"),
-                                },
-                                Signal::CommandControlword => format!("0x{:04X}", value as u16),
+                                Signal::CommandMode => sample
+                                    .command_mode
+                                    .and_then(rtcore::ControlMode::from_code)
+                                    .map(|mode| mode.label().to_owned())
+                                    .unwrap_or_else(|| format!("{value:.0}")),
+
+                                Signal::CommandControlword => format!("0X{:04X}", value as u16),
                                 Signal::CommandSequence => format!("{value:.0}"),
                                 Signal::CommandLive => {
                                     if value != 0.0 {
-                                        "有效".into()
+                                        "TRUE".into()
                                     } else {
-                                        "失效".into()
+                                        "FALSE".into()
                                     }
                                 }
                                 _ => format!("{value:.3}"),
                             }
                         };
-                        readout_row(ui, signal, &text, &mut units);
+                        let samples = if self.sampling() {
+                            self.scope.buffer.samples()
+                        } else {
+                            self.visible_samples()
+                        };
+                        let range = 0..samples.len();
+                        let budget = (ui.available_width() as usize * 2).clamp(192, 1024);
+                        let points = if self.scope.history.opened.is_none() {
+                            self.scope.buffer.overview(&signal, budget)
+                        } else if indexed {
+                            let cache = if frozen {
+                                &self.scope.view.frozen_readout_envelopes
+                            } else {
+                                &self.scope.view.readout_envelopes
+                            };
+                            cache.envelope(samples, &signal, range, budget)
+                        } else {
+                            rtscope::analysis::envelope_in(samples, signal.clone(), range, budget)
+                        }
+                        .into_iter()
+                        .map(|v| [v[0], v[1] * signal.display_scale(units)])
+                        .collect::<Vec<_>>();
+                        let color = gui::color(self.scope.view.color(ui.ctx(), &signal));
+                        let previous_wrap = self.scope.view.position_single_turn;
+                        if readout_row(ui, signal.clone(), &text, &mut units,
+                            &mut self.scope.view.position_single_turn, color, &points) {
+                            self.add_scope_signal(signal, None, false);
+                        }
+                        if previous_wrap != self.scope.view.position_single_turn {
+                            if let Err(error) = rtstore::save_position_single_turn(self.scope.view.position_single_turn) {
+                                self.scope.view.style_error = Some(error);
+                            }
+                        }
                     }
                 });
             ui.add_space(8.0);
         }
         self.set_display_units(units);
+        
     }
 }
 
-fn readout_row(ui: &mut egui::Ui, signal: Signal, value: &str, units: &mut DisplayUnits) {
-    let p = palette(ui.ctx());
-    ui.horizontal(|ui| {
-        let width = (ui.available_width() - 80.0 - ui.spacing().item_spacing.x).max(80.0);
-        let value_font = FontId::monospace(BODY_SIZE);
-        let value_width = ui
-            .painter()
-            .layout_no_wrap(value.to_owned(), value_font.clone(), p.text)
-            .size()
-            .x;
-        let label_width = ui
-            .painter()
-            .layout_no_wrap(
-                signal.readout_label().into(),
-                FontId::proportional(BODY_SIZE),
-                p.muted,
-            )
-            .size()
-            .x;
-        let stacked = label_width + value_width + SPACE_MD > width;
-        let (rect, response) = ui.allocate_exact_size(
-            vec2(width, if stacked { 44.0 } else { COMPACT_HEIGHT }),
-            Sense::drag(),
-        );
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::WidgetType::Label,
-                true,
-                format!(
-                    "{} {value} {}",
-                    signal.readout_label(),
-                    signal.display_unit(*units)
-                ),
-            )
-        });
-        if response.hovered() {
-            ui.output_mut(|output| output.cursor_icon = egui::CursorIcon::Grab);
-        }
-        if response.dragged() {
-            egui::DragAndDrop::set_payload(ui.ctx(), signal.clone());
-        }
-        if value == "未提供" {
-            response.on_hover_text(match &signal {
-                Signal::Position => "请检查出轴编码器并完成校准。",
-                Signal::ElectromagneticTorque => {
-                    "电机侧估算值，需要新版固件、有效电机参数和输出使能。"
-                }
-                Signal::LoadTorque => "请检查转矩传感器及其通信配置。",
-                Signal::InverterTemperature | Signal::MotorTemperature => {
-                    "请检查温度传感器和采样配置。"
-                }
-                s if s.is_command() => "设备未回传此指令；EtherCAT 可在设备设置中映射输入对象。",
-                _ => "设备未提供有效数据。",
-            });
-        }
-        let painter = ui.painter();
-        painter.text(
-            if stacked {
-                rect.left_top()
-            } else {
-                rect.left_center()
-            },
-            if stacked {
-                Align2::LEFT_TOP
-            } else {
-                Align2::LEFT_CENTER
-            },
-            signal.readout_label(),
-            FontId::proportional(BODY_SIZE),
-            p.muted,
-        );
-        let value_galley = painter.layout_no_wrap(
-            value.to_owned(),
-            value_font,
-            if value == "—" || value == "未提供" {
-                p.muted
-            } else {
-                p.text
-            },
-        );
-        let value_pos = egui::pos2(
-            rect.right() - value_galley.size().x,
-            if stacked {
-                rect.bottom() - value_galley.size().y
-            } else {
-                rect.center().y - value_galley.size().y * 0.5
-            },
-        );
-        painter.galley(value_pos, value_galley, p.text);
-        match signal {
-            Signal::MotorSpeed | Signal::SpeedTarget => speed_unit(ui, signal, &mut units.speed),
-            Signal::Position => {
-                egui::ComboBox::from_id_salt(("position-unit", signal))
-                    .width(72.0)
-                    .selected_text(units.position.label())
-                    .show_ui(ui, |ui| {
-                        for unit in PositionUnit::ALL {
-                            ui.selectable_value(&mut units.position, unit, unit.label());
+fn readout_row(
+    ui: &mut gui::Ui,
+    signal: Signal,
+    value: &str,
+    units: &mut DisplayUnits,
+    position_single_turn: &mut bool,
+    color: rtui::Color,
+    points: &[[f64; 2]],
+) -> bool {
+    let theme = ui.native.theme();
+    ui.push_id(signal.style_key(), |ui| {
+        ui.container(
+            rtui::Style::column()
+                .w_fill()
+                .p(6)
+                .gap(4)
+                .bg(theme.surface)
+                .border(1., theme.border)
+                .rounded(7),
+            false,
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.native
+                        .text(signal.readout_label())
+                        .text_size(12)
+                        .truncate()
+                        .w_fill();
+                    if signal == Signal::Position {
+                        ui.native.toggle(position_single_turn, "单圈").text_size(11).h(20);
+                    }
+                    match signal {
+                        Signal::MotorSpeed | Signal::SpeedTarget => {
+                            readout_unit(
+                                ui,
+                                &mut units.speed,
+                                &SpeedUnit::ALL.map(|v| (v, v.label())),
+                            );
+                        }
+                        Signal::Position | Signal::PositionTarget => readout_unit(
+                            ui,
+                            &mut units.position,
+                            &PositionUnit::ALL.map(|v| (v, v.label())),
+                        ),
+                        _ => {
+                            ui.native.text(signal.unit()).text_size(11).muted();
+                        }
+                    }
+                });
+                let native = ui
+                    .native
+                    .canvas(rtui::Sizing::FILL, 36)
+                    .focusable()
+                    .aria_label(format!("{} {value}", signal.readout_label()))
+                    .paint(|p| {
+                        let (width, height) = p.size();
+                        let tile = (width * 0.44).clamp(76., 144.).min(width * 0.6);
+                        let digital = value
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'));
+                        let size = if digital {
+                            let maximum = 21.0_f32;
+                            maximum.min(
+                                (tile - 16.) / p.measure(rtui::Font::digital(1.0), value).max(1.0),
+                            )
+                        } else {
+                            18.0_f32
+                                .min((tile - 12.) / (value.chars().count().max(1) as f32 * 0.65))
+                        };
+                        let font = if digital {
+                            rtui::Font::digital(size)
+                        } else {
+                            rtui::Font::ui(size)
+                        };
+                        p.rounded(
+                            rtui::Rect::new(0., 0., tile, height),
+                            5.,
+                            color.mix(theme.surface, if theme.is_dark() { 0.7 } else { 0.72 }),
+                        );
+                        p.text(
+                            font,
+                            (
+                                (tile - p.measure(font, value)) * 0.5,
+                                (height - font.size * 1.25) * 0.5,
+                            ),
+                            value,
+                            theme.foreground,
+                        );
+                        let left = tile + 8.;
+                        let graph = rtui::Rect::new(left, 2., (width - left).max(1.), height - 4.);
+                        p.rounded(graph, 3., theme.background);
+                        let period = units.position.from_radians(std::f64::consts::TAU);
+                        let wrapped = signal == Signal::Position && *position_single_turn;
+                        let wrapped_points;
+                        let points = if wrapped {
+                            wrapped_points = points.iter().map(|p| [p[0], p[1].rem_euclid(period)]).collect::<Vec<_>>();
+                            wrapped_points.as_slice()
+                        } else { points };
+                        let finite = points
+                            .iter()
+                            .filter(|p| p[1].is_finite())
+                            .collect::<Vec<_>>();
+                        if let (Some(first), Some(last)) = (finite.first(), finite.last()) {
+                            let low = finite.iter().map(|v| v[1]).fold(f64::INFINITY, f64::min);
+                            let high = finite
+                                .iter()
+                                .map(|v| v[1])
+                                .fold(f64::NEG_INFINITY, f64::max);
+                            let minimum = match signal {
+                                Signal::Position => 0.02,
+                                Signal::MotorSpeed | Signal::SpeedTarget => 1.0,
+                                Signal::QCurrent | Signal::CurrentTarget => 0.2,
+                                Signal::LoadTorque | Signal::ElectromagneticTorque => 0.5,
+                                Signal::BusVoltage
+                                | Signal::MotorTemperature
+                                | Signal::InverterTemperature => 1.0,
+                                _ => 1.0,
+                            } * signal.display_scale(*units);
+                            let span = if wrapped { period } else { ((high - low) * 1.12).max(minimum).max(1e-6) };
+                            let low = if wrapped { 0. } else { (high + low - span) * 0.5 };
+                            let time = (last[0] - first[0]).max(1e-9);
+                            let project = |point: &[f64; 2]| {
+                                (
+                                    graph.x
+                                        + 2.
+                                        + ((point[0] - first[0]) / time) as f32
+                                            * (graph.w - 4.).max(1.),
+                                    graph.y + graph.h
+                                        - 4.
+                                        - ((point[1] - low) / span) as f32 * (graph.h - 8.),
+                                )
+                            };
+                            for pair in points.windows(2) {
+                                if pair.iter().all(|p| p[1].is_finite()) &&
+                                    (!wrapped || (pair[1][1] - pair[0][1]).abs() <= period * 0.5) {
+                                    p.line(project(&pair[0]), project(&pair[1]), 1.2, color);
+                                }
+                            }
+                        } else {
+                            p.line(
+                                (graph.x + 4., height * 0.5),
+                                (width - 4., height * 0.5),
+                                1.,
+                                theme.border,
+                            );
                         }
                     });
-            }
-            _ => {
-                ui.add_sized(
-                    [80.0, COMPACT_HEIGHT],
-                    egui::Label::new(egui::RichText::new(signal.unit()).size(12.0).color(p.muted)),
+                let response = gui::Response::new(native, ui.ctx());
+                gui::drag::source(ui, &response, signal.clone());
+                ui.tooltip(
+                    &response,
+                    if value == "---" {
+                        "数据无效"
+                    } else {
+                        "拖到示波器，或双击添加通道"
+                    },
                 );
+                response.double_clicked()
+            },
+        )
+        .inner
+    })
+    .inner
+}
+fn readout_unit<T: Copy + PartialEq>(ui: &mut gui::Ui, current: &mut T, options: &[(T, &str)]) {
+    let label = options
+        .iter()
+        .find(|(v, _)| *v == *current)
+        .map_or("", |(_, s)| *s);
+    let r = ui
+        .native
+        .button(label)
+        .icon(rtui::IconName::ChevronDown)
+        .icon_trailing()
+        .ghost()
+        .h(20)
+        .w(64)
+        .text_size(11)
+        .response();
+    ui.native
+        .dropdown_menu(&r)
+        .w(112)
+        .align(rtui::Align::End)
+        .children(|native| {
+            for (value, label) in options {
+                if native
+                    .menu_item(label)
+                    .selected(*value == *current)
+                    .clicked()
+                {
+                    *current = *value;
+                }
             }
-        }
-    });
+        });
 }
 
-pub(super) fn speed_unit(ui: &mut egui::Ui, id: impl std::hash::Hash, selected: &mut SpeedUnit) {
-    egui::ComboBox::from_id_salt(("speed-unit", id))
-        .width(72.0)
+pub(super) fn speed_unit(ui: &mut gui::Ui, id: impl std::hash::Hash, selected: &mut SpeedUnit) {
+    gui::ComboBox::from_id_salt(("speed-unit", id))
+        .width(92.0)
         .selected_text(selected.label())
         .show_ui(ui, |ui| {
             for unit in SpeedUnit::ALL {
@@ -243,3 +469,20 @@ pub(super) fn speed_unit(ui: &mut egui::Ui, id: impl std::hash::Hash, selected: 
             }
         });
 }
+
+pub(super) fn position_unit(
+    ui: &mut gui::Ui,
+    id: impl std::hash::Hash,
+    selected: &mut PositionUnit,
+) {
+    w::combo(("position-unit", id))
+        .width(92.0)
+        .selected_text(selected.label())
+        .show_ui(ui, |ui| {
+            for unit in PositionUnit::ALL {
+                ui.selectable_value(selected, unit, unit.label());
+            }
+        });
+}
+
+

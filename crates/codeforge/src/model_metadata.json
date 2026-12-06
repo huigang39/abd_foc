@@ -3965,10 +3965,9 @@
       "label": "PT · 轮廓力矩",
       "custom": false,
       "standard": true,
-      "controlMode": "torque_feedback",
+      "controlMode": "current",
       "controlModes": [
-        "current",
-        "torque_feedback"
+        "current"
       ],
       "firmwareEnum": "CIA402_MODE_PT"
     },
@@ -4012,72 +4011,11 @@
       "label": "CST · 周期同步力矩",
       "custom": false,
       "standard": true,
-      "controlMode": "torque_feedback",
-      "controlModes": [
-        "current",
-        "torque_feedback"
-      ],
-      "firmwareEnum": "CIA402_MODE_CST"
-    },
-    {
-      "value": "ppc",
-      "code": -1,
-      "label": "PPC · 轮廓位置 / 电流内环",
-      "custom": true,
-      "standard": false,
-      "controlMode": "position",
-      "controlModes": [
-        "position"
-      ],
-      "firmwareEnum": "CIA402_MODE_PPC"
-    },
-    {
-      "value": "pvc",
-      "code": -3,
-      "label": "PVC · 轮廓速度 / 电流内环",
-      "custom": true,
-      "standard": false,
-      "controlMode": "speed",
-      "controlModes": [
-        "speed"
-      ],
-      "firmwareEnum": "CIA402_MODE_PVC"
-    },
-    {
-      "value": "cspc",
-      "code": -8,
-      "label": "CSPC · 周期同步位置 / 电流内环",
-      "custom": true,
-      "standard": false,
-      "controlMode": "position",
-      "controlModes": [
-        "position"
-      ],
-      "firmwareEnum": "CIA402_MODE_CSPC"
-    },
-    {
-      "value": "csvc",
-      "code": -9,
-      "label": "CSVC · 周期同步速度 / 电流内环",
-      "custom": true,
-      "standard": false,
-      "controlMode": "speed",
-      "controlModes": [
-        "speed"
-      ],
-      "firmwareEnum": "CIA402_MODE_CSVC"
-    },
-    {
-      "value": "csc",
-      "code": -10,
-      "label": "CSC · 周期同步电流",
-      "custom": true,
-      "standard": false,
       "controlMode": "current",
       "controlModes": [
         "current"
       ],
-      "firmwareEnum": "CIA402_MODE_CSC"
+      "firmwareEnum": "CIA402_MODE_CST"
     },
     {
       "value": "pd",
@@ -4145,7 +4083,7 @@
       "transport_status": "发送适配器状态",
       "reset": "应用复位命令"
     },
-    "bsp-safety": {
+    "bsp-protection": {
       "trip_flags": "比较器 / nFAULT / 刹车事件",
       "reset_request": "应用复位命令",
       "output_disabled": "实际 PWM 关断确认"

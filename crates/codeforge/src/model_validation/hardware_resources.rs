@@ -5,7 +5,7 @@ pub(super) fn check_shape(value: &Value) -> Result<(), String> {
         exact(
             resource,
             &[
-                "id", "name", "kind", "instance", "pins", "settings", "preset",
+                "id", "name", "kind", "instance", "pins", "settings", "preset", "role",
             ],
         )?;
         if ["id", "name", "kind", "instance"]
@@ -349,7 +349,11 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         let core = platform["coreConfigs"]["cm7"]["clockHz"]
             .as_f64()
             .unwrap_or(0.0);
-        let code = if !family.is_some_and(|f| f["prefix"] == "STM32H745") {
+        let code = if rtcore::platforms::for_project(project)
+            .is_some_and(|p| p.backend == rtcore::platforms::Backend::Gcc)
+        {
+            None
+        } else if !family.is_some_and(|f| f["prefix"] == "STM32H745") {
             Some("adapter")
         } else if bus <= 0.0 || core <= 0.0 {
             Some("source")

@@ -1,0 +1,468 @@
+#include "board_policy.h"
+#include "board_peripherals.h"
+#include "gate_driver.h"
+#include "platform.h"
+#include "ntc.h"
+#include "fault_flags.h"
+#include "stm32h7xx_hal.h"
+#include <math.h>
+#include <stddef.h>
+
+#define BOARD_TIMER_HZ 200000000U
+#define BOARD_UART_HZ 100000000U
+#include "platform_startup.h"
+#define PWM_OUTPUTS                                                                                \
+    (HRTIM_OUTPUT_TA1 | HRTIM_OUTPUT_TA2 | HRTIM_OUTPUT_TB1 | HRTIM_OUTPUT_TB2 |                   \
+     HRTIM_OUTPUT_TC1 | HRTIM_OUTPUT_TC2)
+#define PWM_TIMERS                                                                                 \
+    (HRTIM_TIMERID_MASTER | HRTIM_TIMERID_TIMER_A | HRTIM_TIMERID_TIMER_B | HRTIM_TIMERID_TIMER_C)
+#define PWM_UPDATE_DISABLE (HRTIM_CR1_TAUDIS | HRTIM_CR1_TBUDIS | HRTIM_CR1_TCUDIS)
+
+static BoardConfig configuration;
+static HRTIM_HandleTypeDef pwm;
+static ADC_HandleTypeDef adc[3];
+static uint32_t period_ticks, adc_resolution, adc_full_scale;
+static float adc_fraction_scale, adc_bus_scale;
+static volatile uint32_t last_frame_us, sequence;
+static volatile bool ready, running, gate_on;
+static volatile uint32_t board_fault;
+static volatile float temperatures[2];
+static volatile uint32_t temperature_updated[2];
+static volatile bool temperature_valid[2];
+static bool temperature_pending[2];
+static uint32_t temperature_started[2];
+
+static bool sample_time(float cycles, uint32_t *value) {
+    const float choices[] = {1.5f, 2.5f, 8.5f, 16.5f, 32.5f, 64.5f, 387.5f, 810.5f};
+    const uint32_t values[] = {ADC_SAMPLETIME_1CYCLE_5,
+                               ADC_SAMPLETIME_2CYCLES_5,
+                               ADC_SAMPLETIME_8CYCLES_5,
+                               ADC_SAMPLETIME_16CYCLES_5,
+                               ADC_SAMPLETIME_32CYCLES_5,
+                               ADC_SAMPLETIME_64CYCLES_5,
+                               ADC_SAMPLETIME_387CYCLES_5,
+                               ADC_SAMPLETIME_810CYCLES_5};
+    for (size_t i = 0; i < sizeof(choices) / sizeof(choices[0]); ++i) {
+        if (cycles == choices[i]) {
+            *value = values[i];
+            return true;
+        }
+    }
+    return false;
+}
+
+void board_gate_off(void) {
+    gate_driver_set_enabled(false);
+    if (__HAL_RCC_HRTIM1_IS_CLK_ENABLED()) {
+        HRTIM1->sCommonRegs.ODISR = PWM_OUTPUTS;
+        if (period_ticks) {
+            for (unsigned i = 0; i < 3; ++i) {
+                HRTIM1->sTimerxRegs[i].CMP1xR = period_ticks / 4U;
+                HRTIM1->sTimerxRegs[i].CMP2xR = period_ticks - period_ticks / 4U;
+            }
+            HRTIM1->sCommonRegs.CR2 = HRTIM_CR2_TASWU | HRTIM_CR2_TBSWU | HRTIM_CR2_TCSWU;
+        }
+    }
+    __DSB();
+    gate_on = false;
+}
+
+static void pins_init(void) {
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    __HAL_RCC_GPIOC_CLK_ENABLE();
+    __HAL_RCC_GPIOF_CLK_ENABLE();
+    __HAL_RCC_SYSCFG_CLK_ENABLE();
+    GPIO_InitTypeDef pin = {0};
+    pin.Pin = GPIO_PIN_6 | GPIO_PIN_7 | GPIO_PIN_8;
+    pin.Mode = GPIO_MODE_AF_PP;
+    pin.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    pin.Alternate = GPIO_AF1_HRTIM1;
+    HAL_GPIO_Init(GPIOC, &pin);
+    pin.Pin = GPIO_PIN_8 | GPIO_PIN_9 | GPIO_PIN_10;
+    pin.Alternate = GPIO_AF2_HRTIM1;
+    HAL_GPIO_Init(GPIOA, &pin);
+    pin.Mode = GPIO_MODE_ANALOG;
+    pin.Pull = GPIO_NOPULL;
+    pin.Pin = GPIO_PIN_0 | GPIO_PIN_1 | (configuration.temperature_models[0] ? GPIO_PIN_3 : 0U);
+    HAL_GPIO_Init(GPIOA, &pin);
+    pin.Pin = GPIO_PIN_3;
+    HAL_GPIO_Init(GPIOC, &pin);
+    pin.Pin = GPIO_PIN_4;
+    HAL_GPIO_Init(GPIOF, &pin);
+
+    HAL_SYSCFG_AnalogSwitchConfig(SYSCFG_SWITCH_PA0, SYSCFG_SWITCH_PA0_OPEN);
+    HAL_SYSCFG_AnalogSwitchConfig(SYSCFG_SWITCH_PA1, SYSCFG_SWITCH_PA1_OPEN);
+    HAL_SYSCFG_AnalogSwitchConfig(SYSCFG_SWITCH_PC3, SYSCFG_SWITCH_PC3_OPEN);
+}
+
+static bool pwm_init(void) {
+    __HAL_RCC_HRTIM1_CLK_ENABLE();
+    pwm.Instance = HRTIM1;
+    pwm.Init.HRTIMInterruptResquests = HRTIM_IT_NONE;
+    pwm.Init.SyncOptions = HRTIM_SYNCOPTION_NONE;
+    if (HAL_HRTIM_Init(&pwm) != HAL_OK)
+        return false;
+    HRTIM_TimeBaseCfgTypeDef base = {0};
+    base.Period = period_ticks;
+    base.PrescalerRatio = HRTIM_PRESCALERRATIO_DIV1;
+    base.Mode = HRTIM_MODE_CONTINUOUS;
+    HRTIM_TimerCfgTypeDef timer = {0};
+    timer.PreloadEnable = HRTIM_PRELOAD_ENABLED;
+    timer.UpdateGating = HRTIM_UPDATEGATING_INDEPENDENT;
+    timer.RepetitionUpdate = HRTIM_UPDATEONREPETITION_ENABLED;
+    if (HAL_HRTIM_TimeBaseConfig(&pwm, HRTIM_TIMERINDEX_MASTER, &base) != HAL_OK ||
+        HAL_HRTIM_WaveformTimerConfig(&pwm, HRTIM_TIMERINDEX_MASTER, &timer) != HAL_OK)
+        return false;
+    HRTIM_CompareCfgTypeDef compare = {0};
+    compare.CompareValue = (configuration.deadtime_ns + 200U) / 5U;
+    if (HAL_HRTIM_WaveformCompareConfig(
+            &pwm, HRTIM_TIMERINDEX_MASTER, HRTIM_COMPAREUNIT_1, &compare) != HAL_OK)
+        return false;
+    HRTIM_ADCTriggerCfgTypeDef trigger = {0};
+    trigger.UpdateSource = HRTIM_ADCTRIGGERUPDATE_MASTER;
+    trigger.Trigger = HRTIM_ADCTRIGGEREVENT24_MASTER_CMP1;
+    if (HAL_HRTIM_ADCTriggerConfig(&pwm, HRTIM_ADCTRIGGER_2, &trigger) != HAL_OK)
+        return false;
+    timer.DeadTimeInsertion = HRTIM_TIMDEADTIMEINSERTION_ENABLED;
+    timer.ResetTrigger = HRTIM_TIMRESETTRIGGER_MASTER_PER;
+    timer.ResetUpdate = HRTIM_TIMUPDATEONRESET_ENABLED;
+    HRTIM_DeadTimeCfgTypeDef dead = {0};
+    dead.Prescaler = HRTIM_TIMDEADTIME_PRESCALERRATIO_DIV1;
+    dead.RisingValue = configuration.deadtime_ns / 5U;
+    dead.FallingValue = dead.RisingValue;
+    HRTIM_OutputCfgTypeDef output = {0};
+    output.Polarity = HRTIM_OUTPUTPOLARITY_HIGH;
+    output.SetSource = HRTIM_OUTPUTSET_TIMCMP1;
+    output.ResetSource = HRTIM_OUTPUTRESET_TIMCMP2;
+    output.IdleLevel = HRTIM_OUTPUTIDLELEVEL_INACTIVE;
+    output.FaultLevel = HRTIM_OUTPUTFAULTLEVEL_INACTIVE;
+    const uint32_t indices[] = {
+        HRTIM_TIMERINDEX_TIMER_A, HRTIM_TIMERINDEX_TIMER_B, HRTIM_TIMERINDEX_TIMER_C};
+    const uint32_t first[] = {HRTIM_OUTPUT_TA1, HRTIM_OUTPUT_TB1, HRTIM_OUTPUT_TC1};
+    const uint32_t second[] = {HRTIM_OUTPUT_TA2, HRTIM_OUTPUT_TB2, HRTIM_OUTPUT_TC2};
+    for (unsigned i = 0; i < 3; ++i) {
+        if (HAL_HRTIM_TimeBaseConfig(&pwm, indices[i], &base) != HAL_OK ||
+            HAL_HRTIM_WaveformTimerConfig(&pwm, indices[i], &timer) != HAL_OK ||
+            HAL_HRTIM_DeadTimeConfig(&pwm, indices[i], &dead) != HAL_OK)
+            return false;
+        compare.CompareValue = period_ticks / 4U;
+        if (HAL_HRTIM_WaveformCompareConfig(&pwm, indices[i], HRTIM_COMPAREUNIT_1, &compare) !=
+            HAL_OK)
+            return false;
+        compare.CompareValue = period_ticks - period_ticks / 4U;
+        if (HAL_HRTIM_WaveformCompareConfig(&pwm, indices[i], HRTIM_COMPAREUNIT_2, &compare) !=
+                HAL_OK ||
+            HAL_HRTIM_WaveformOutputConfig(&pwm, indices[i], first[i], &output) != HAL_OK)
+            return false;
+        HRTIM_OutputCfgTypeDef complementary = output;
+        complementary.SetSource = HRTIM_OUTPUTSET_NONE;
+        complementary.ResetSource = HRTIM_OUTPUTRESET_NONE;
+        if (HAL_HRTIM_WaveformOutputConfig(&pwm, indices[i], second[i], &complementary) != HAL_OK)
+            return false;
+    }
+    return HAL_HRTIM_SoftwareUpdate(&pwm, PWM_TIMERS) == HAL_OK;
+}
+
+static bool adc_init(void) {
+    __HAL_RCC_ADC12_CLK_ENABLE();
+    __HAL_RCC_ADC3_CLK_ENABLE();
+    ADC_TypeDef *instances[] = {ADC1, ADC2, ADC3};
+    const uint32_t channels[] = {ADC_CHANNEL_0, ADC_CHANNEL_1, ADC_CHANNEL_1};
+    for (unsigned i = 0; i < 3; ++i) {
+        adc[i].Instance = instances[i];
+
+        adc[i].Init.ClockPrescaler =
+            HAL_GetREVID() <= REV_ID_Y ? ADC_CLOCK_ASYNC_DIV2 : ADC_CLOCK_ASYNC_DIV1;
+        adc[i].Init.Resolution = adc_resolution;
+        adc[i].Init.ScanConvMode = ADC_SCAN_ENABLE;
+        adc[i].Init.EOCSelection = ADC_EOC_SEQ_CONV;
+        adc[i].Init.NbrOfConversion = 1;
+        adc[i].Init.ExternalTrigConv = ADC_SOFTWARE_START;
+        adc[i].Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_NONE;
+        adc[i].Init.ConversionDataManagement = ADC_CONVERSIONDATA_DR;
+        adc[i].Init.Overrun = ADC_OVR_DATA_PRESERVED;
+        if (HAL_ADC_Init(&adc[i]) != HAL_OK ||
+            HAL_ADCEx_Calibration_Start(&adc[i], ADC_CALIB_OFFSET_LINEARITY, ADC_SINGLE_ENDED) !=
+                HAL_OK)
+            return false;
+        if (i < 2U && configuration.temperature_models[1U - i]) {
+            ADC_ChannelConfTypeDef channel = {0};
+            channel.Channel = i == 0U ? ADC_CHANNEL_16 : ADC_CHANNEL_15;
+            channel.Rank = ADC_REGULAR_RANK_1;
+            channel.SingleDiff = ADC_SINGLE_ENDED;
+            channel.OffsetNumber = ADC_OFFSET_NONE;
+            if (!sample_time(configuration.temperature_sample_cycles[1U - i],
+                             &channel.SamplingTime) ||
+                HAL_ADC_ConfigChannel(&adc[i], &channel) != HAL_OK)
+                return false;
+        }
+        ADC_InjectionConfTypeDef injected = {0};
+        injected.InjectedChannel = channels[i];
+        injected.InjectedRank = ADC_INJECTED_RANK_1;
+        if (!sample_time(configuration.phase_sample_cycles[i], &injected.InjectedSamplingTime))
+            return false;
+        injected.InjectedSingleDiff = ADC_SINGLE_ENDED;
+        injected.InjectedOffsetNumber = ADC_OFFSET_NONE;
+        injected.InjectedNbrOfConversion = i == 2U ? 2U : 1U;
+        injected.ExternalTrigInjecConv = ADC_EXTERNALTRIGINJEC_HR1_ADCTRG2;
+        injected.ExternalTrigInjecConvEdge = ADC_EXTERNALTRIGINJECCONV_EDGE_RISING;
+        if (HAL_ADCEx_InjectedConfigChannel(&adc[i], &injected) != HAL_OK)
+            return false;
+        if (i == 2U) {
+            injected.InjectedChannel = ADC_CHANNEL_9;
+            injected.InjectedRank = ADC_INJECTED_RANK_2;
+            if (!sample_time(configuration.bus_sample_cycles, &injected.InjectedSamplingTime) ||
+                HAL_ADCEx_InjectedConfigChannel(&adc[i], &injected) != HAL_OK)
+                return false;
+        }
+    }
+    HAL_NVIC_SetPriority(ADC3_IRQn, 1U, 0U);
+    HAL_NVIC_EnableIRQ(ADC3_IRQn);
+    return true;
+}
+
+bool board_init(const BoardConfig *config) {
+    ready = false;
+    running = false;
+    board_fault = false;
+    gate_on = false;
+    sequence = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        temperatures[i] = 0.0f;
+        temperature_updated[i] = 0;
+        temperature_valid[i] = false;
+        temperature_pending[i] = false;
+        temperature_started[i] = 0;
+    }
+
+    if (!gate_driver_start(&gate_driver_config))
+        return false;
+    board_gate_off();
+    if (!board_validate_config(config))
+        return false;
+    switch (config->adc_bits) {
+    case 16:
+        adc_resolution = ADC_RESOLUTION_16B;
+        break;
+    case 14:
+        adc_resolution = ADC_RESOLUTION_14B;
+        break;
+    case 12:
+        adc_resolution = ADC_RESOLUTION_12B;
+        break;
+    case 10:
+        adc_resolution = ADC_RESOLUTION_10B;
+        break;
+    default:
+        adc_resolution = ADC_RESOLUTION_8B;
+        break;
+    }
+    configuration = *config;
+    period_ticks = BOARD_TIMER_HZ / config->pwm_hz;
+    adc_full_scale = (1U << config->adc_bits) - 1U;
+    adc_fraction_scale = 1.0f / (float)adc_full_scale;
+    adc_bus_scale = adc_fraction_scale * configuration.adc_reference_v *
+                    configuration.bus_voltage_scale;
+    if (!platform_startup(true))
+        return false;
+    pins_init();
+    if (!pwm_init() || !adc_init()) {
+        board_gate_off();
+        return false;
+    }
+    const uint32_t gate_started_us = board_now_us();
+    while (!gate_driver_ready()) {
+        const uint32_t now_us = board_now_us();
+        gate_driver_service(now_us);
+        if (gate_driver_fault() || now_us - gate_started_us >= 100000u) {
+            board_gate_off();
+            return false;
+        }
+        if (!gate_driver_ready()) platform_wait_for_interrupt();
+    }
+    ready = true;
+    return true;
+}
+
+bool board_start(void) {
+    board_gate_off();
+    if (!ready || running || board_fault)
+        return false;
+    for (unsigned i = 0; i < 3; ++i) {
+        adc[i].Instance->ISR = ADC_ISR_JEOS | ADC_ISR_JEOC | ADC_ISR_JQOVF | ADC_ISR_OVR;
+        if (HAL_ADCEx_InjectedStart(&adc[i]) != HAL_OK) {
+            board_fault = FAULT_ADC;
+            return false;
+        }
+    }
+    ADC3->IER |= ADC_IER_JEOSIE | ADC_IER_JQOVFIE | ADC_IER_OVRIE;
+    last_frame_us = board_now_us();
+    running = true;
+
+    if (HAL_HRTIM_WaveformCounterStart(&pwm, PWM_TIMERS) != HAL_OK) {
+        running = false;
+        return false;
+    }
+    return true;
+}
+
+uint32_t board_now_us(void) {
+    return platform_time_us();
+}
+
+uint32_t board_uart_clock_hz(void) {
+    return BOARD_UART_HZ;
+}
+
+static bool short_active;
+
+void board_apply(const float duty[3], bool gate_enable, bool short_circuit) {
+    if (!gate_enable) {
+        board_gate_off();
+        return;
+    }
+    if (!ready || !running || !sequence || (board_fault & BOARD_FAULT_MASK) || !duty) {
+        board_gate_off();
+        return;
+    }
+    if (short_circuit != short_active) {
+
+        board_gate_off();
+        for (unsigned i = 0; i < 3; ++i) {
+            HRTIM1->sTimerxRegs[i].SETx1R = short_circuit ? 0u : HRTIM_SET1R_CMP1;
+            HRTIM1->sTimerxRegs[i].RSTx1R = short_circuit ? HRTIM_RST1R_SRT : HRTIM_RST1R_CMP2;
+        }
+        __DSB();
+        short_active = short_circuit;
+        return;
+    }
+    if (short_circuit) {
+
+        if (!gate_driver_set_enabled(true)) {
+            HRTIM1->sCommonRegs.ODISR = PWM_OUTPUTS;
+            gate_on = false;
+            return;
+        }
+        HRTIM1->sCommonRegs.OENR = PWM_OUTPUTS;
+        __DSB();
+        gate_on = true;
+        return;
+    }
+    uint32_t rise[3], fall[3];
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!isfinite(duty[i]) || duty[i] < configuration.duty_min ||
+            duty[i] > configuration.duty_max) {
+            board_fault = FAULT_NUMERIC;
+            board_gate_off();
+            return;
+        }
+        const uint32_t width = (uint32_t)(duty[i] * (float)period_ticks + 0.5f);
+        rise[i] = (period_ticks - width) / 2U;
+        fall[i] = rise[i] + width;
+    }
+
+    HRTIM1->sCommonRegs.CR1 |= PWM_UPDATE_DISABLE;
+    for (unsigned i = 0; i < 3; ++i) {
+        HRTIM1->sTimerxRegs[i].CMP1xR = rise[i];
+        HRTIM1->sTimerxRegs[i].CMP2xR = fall[i];
+    }
+    __DSB();
+    HRTIM1->sCommonRegs.CR1 &= ~PWM_UPDATE_DISABLE;
+    if (!gate_driver_set_enabled(true)) {
+        HRTIM1->sCommonRegs.ODISR = PWM_OUTPUTS;
+        gate_on = false;
+        return;
+    }
+    if (!gate_on) {
+        HRTIM1->sCommonRegs.OENR = PWM_OUTPUTS;
+        __DSB();
+        gate_on = true;
+    }
+}
+
+static void temperature_poll(uint32_t now) {
+    if (!running)
+        return;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!configuration.temperature_models[i])
+            continue;
+        ADC_HandleTypeDef *sensor = &adc[1U - i];
+        if (temperature_pending[i] && (sensor->Instance->ISR & ADC_ISR_EOS)) {
+            const float fraction = (float)HAL_ADC_GetValue(sensor) / (float)adc_full_scale;
+            sensor->Instance->ISR = ADC_ISR_EOS | ADC_ISR_EOC;
+            float value = 0.0f;
+            const bool valid = ntc_temperature(configuration.temperature_models[i],
+                                               fraction,
+                                               configuration.temperature_divider_ohm[i],
+                                               &value);
+            const uint32_t interrupt_state = __get_PRIMASK();
+            __disable_irq();
+            temperatures[i] = value;
+            temperature_updated[i] = now;
+            temperature_valid[i] = valid;
+            __set_PRIMASK(interrupt_state);
+            temperature_pending[i] = false;
+        }
+        if (!temperature_pending[i] &&
+            (uint32_t)(now - temperature_started[i]) >= TEMPERATURE_PERIOD_US) {
+            const uint32_t elapsed = now - temperature_started[i];
+            temperature_started[i] += elapsed - elapsed % TEMPERATURE_PERIOD_US;
+            if (HAL_ADC_Start(sensor) == HAL_OK)
+                temperature_pending[i] = true;
+            else
+                temperature_valid[i] = false;
+        }
+    }
+}
+
+void board_poll(void) {
+    gate_driver_service(board_now_us());
+    const uint32_t interrupt_state = __get_PRIMASK();
+    __disable_irq();
+    if (running && (BOARD_FAULT_MASK & FAULT_TIMING) &&
+        (uint32_t)(board_now_us() - last_frame_us) > BOARD_FRAME_TIMEOUT_US) {
+        board_fault |= FAULT_TIMING;
+        board_gate_off();
+    }
+    __set_PRIMASK(interrupt_state);
+}
+
+void board_temperature_poll(void) {
+    temperature_poll(board_now_us());
+}
+
+void ADC3_IRQHandler(void) {
+    const uint32_t interrupt_started_ticks = platform_counter_read();
+    const uint32_t status[3] = {ADC1->ISR, ADC2->ISR, ADC3->ISR};
+    if (!(status[2] & (ADC_ISR_JEOS | ADC_ISR_JQOVF | ADC_ISR_OVR)))
+        return;
+    BoardFrame frame = {0};
+    frame.hardware_fault = gate_driver_fault();
+    frame.source_faults = board_fault & BOARD_FAULT_MASK;
+    board_fault = 0;
+    frame.now_us = board_now_us();
+    frame.sequence = ++sequence;
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!(status[i] & ADC_ISR_JEOS) || (status[i] & (ADC_ISR_JQOVF | ADC_ISR_OVR)))
+            board_fault |= FAULT_ADC & BOARD_FAULT_MASK;
+        frame.phase_adc[i] = (float)adc[i].Instance->JDR1 * adc_fraction_scale;
+        adc[i].Instance->ISR = ADC_ISR_JEOS | ADC_ISR_JEOC | ADC_ISR_JQOVF | ADC_ISR_OVR;
+    }
+    frame.bus_v = (float)ADC3->JDR2 * adc_bus_scale;
+    frame.inverter_temperature_c = temperatures[0];
+    frame.motor_temperature_c = temperatures[1];
+    frame.inverter_temperature_valid =
+        temperature_valid[0] &&
+        (uint32_t)(frame.now_us - temperature_updated[0]) <= TEMPERATURE_FRESH_US;
+    frame.motor_temperature_valid =
+        temperature_valid[1] &&
+        (uint32_t)(frame.now_us - temperature_updated[1]) <= TEMPERATURE_FRESH_US;
+    last_frame_us = frame.now_us;
+    frame.source_faults |= board_fault;
+    if (board_fault)
+        board_gate_off();
+    if (running) {
+        board_control_frame(&frame);
+        board_control_timing(interrupt_started_ticks);
+    }
+}

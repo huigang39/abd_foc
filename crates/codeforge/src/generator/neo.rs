@@ -8,7 +8,8 @@ use std::sync::OnceLock;
 pub fn expected() -> &'static Value {
     static PROJECT: OnceLock<Value> = OnceLock::new();
     PROJECT.get_or_init(|| {
-        serde_json::from_str(include_str!("neo75h-kw.json")).expect("built-in Neo project")
+        serde_json::from_str(include_str!("legacy_neo75h_kw.json"))
+            .expect("legacy Neo v1 target contract")
     })
 }
 pub fn is_target(project: &Value) -> bool {
@@ -244,7 +245,7 @@ fn hardware_issues(project: &Value, expected: &Value) -> Vec<Value> {
         "bsp-platform",
         "bsp-peripherals",
         "bsp-drivers",
-        "bsp-safety",
+        "bsp-protection",
     ] {
         let parameters = |p: &Value| {
             fixed_hardware(
@@ -454,7 +455,7 @@ pub fn inspect(project: &Value) -> Vec<Value> {
                 "bsp-platform",
                 "bsp-peripherals",
                 "bsp-drivers",
-                "bsp-safety",
+                "bsp-protection",
             ]
             .contains(&id.as_str())
         {
@@ -648,7 +649,7 @@ pub fn prepare(
     }
     hasher.update(std::fs::read(&manifest_path).map_err(|e| e.to_string())?);
     hasher.update(include_bytes!("ethercat.rs"));
-    hasher.update(include_bytes!("ethercat-protocol.json"));
+    hasher.update(include_bytes!("ethercat_protocol.json"));
     for name in [
         "ecat_def.h",
         "ecatslv.c",

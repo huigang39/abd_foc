@@ -113,8 +113,8 @@
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
-        "bandwidthHz": null,
-        "decoupling": false,
+        "bandwidthHz": 1000,
+        "decoupling": true,
         "kpD": null,
         "kiD": null,
         "kpQ": null,
@@ -160,10 +160,25 @@
       }
     },
     "alg-compensator": {
-      "enabled": false,
-      "runtimeEnabled": false,
+      "enabled": true,
+      "runtimeEnabled": true,
       "parameters": {
-        "children": [],
+        "children": [
+          {
+            "id": "angle-delay",
+            "name": "电角度延迟补偿",
+            "type": "angle_delay",
+            "compiled": true,
+            "enabled": true,
+            "routing": {
+              "source": "feedback.angle"
+            },
+            "parameters": {
+              "delayCycles": 1.5,
+              "delayUs": null
+            }
+          }
+        ],
         "frictionModel": "unselected",
         "frictionSource": "unselected",
         "viscousNmPerRadS": null,
@@ -354,8 +369,6 @@
         "torqueSensorScale": null,
         "torqueSensorDirection": "calibration",
         "torqueSensorTiming": "unselected",
-        "torqueSensorRateHz": null,
-        "torqueSensorTimeoutUs": null,
         "torqueSensorBitrate": null,
         "gateDriverCapability": "absent",
         "gateDriverModel": "",
@@ -374,7 +387,7 @@
         "customDrivers": []
       }
     },
-    "bsp-safety": {
+    "bsp-protection": {
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
@@ -2097,7 +2110,7 @@
       },
       {
         "id": "alg-current-output",
-        "name": "CurrentOutput",
+        "name": "CurrentControllerOutput",
         "owner": "alg-current",
         "consumers": [],
         "description": "$i18n:reference.empty.design.structures.29.description",
@@ -2131,7 +2144,7 @@
       },
       {
         "id": "alg-current-state",
-        "name": "CurrentState",
+        "name": "CurrentControllerState",
         "owner": "alg-current",
         "consumers": [],
         "description": "$i18n:reference.empty.design.structures.30.description",
@@ -2401,7 +2414,7 @@
       },
       {
         "id": "alg-observer-input",
-        "name": "ObserverInput",
+        "name": "SpeedObserverInput",
         "owner": "alg-observer",
         "consumers": [],
         "description": "$i18n:reference.empty.design.structures.37.description",
@@ -2555,7 +2568,7 @@
       },
       {
         "id": "alg-observer-output",
-        "name": "ObserverOutput",
+        "name": "SpeedObserverOutput",
         "owner": "alg-observer",
         "consumers": [],
         "description": "$i18n:reference.empty.design.structures.38.description",
@@ -2709,7 +2722,7 @@
       },
       {
         "id": "alg-observer-state",
-        "name": "ObserverState",
+        "name": "SpeedObserverState",
         "owner": "alg-observer",
         "consumers": [],
         "description": "$i18n:reference.empty.design.structures.39.description",
@@ -3601,15 +3614,15 @@
         ]
       },
       {
-        "id": "bsp-safety-input",
+        "id": "bsp-protection-input",
         "name": "ProtectionInput",
-        "owner": "bsp-safety",
+        "owner": "bsp-protection",
         "consumers": [],
         "description": "$i18n:reference.empty.design.structures.58.description",
         "rate": "event",
         "fields": [
           {
-            "id": "bsp-safety-input-trip_flags",
+            "id": "bsp-protection-input-trip_flags",
             "name": "trip_flags",
             "type": "u32",
             "count": 1,
@@ -3617,7 +3630,7 @@
             "meaning": "$i18n:reference.empty.design.structures.58.fields.0.meaning"
           },
           {
-            "id": "bsp-safety-input-reset_request",
+            "id": "bsp-protection-input-reset_request",
             "name": "reset_request",
             "type": "bool",
             "count": 1,
@@ -3625,7 +3638,7 @@
             "meaning": "$i18n:reference.empty.design.structures.58.fields.1.meaning"
           },
           {
-            "id": "bsp-safety-input-output_disabled",
+            "id": "bsp-protection-input-output_disabled",
             "name": "output_disabled",
             "type": "bool",
             "count": 1,
@@ -3635,15 +3648,15 @@
         ]
       },
       {
-        "id": "bsp-safety-output",
+        "id": "bsp-protection-output",
         "name": "ProtectionOutput",
-        "owner": "bsp-safety",
+        "owner": "bsp-protection",
         "consumers": [],
         "description": "$i18n:reference.empty.design.structures.59.description",
         "rate": "event",
         "fields": [
           {
-            "id": "bsp-safety-output-trip_latched",
+            "id": "bsp-protection-output-trip_latched",
             "name": "trip_latched",
             "type": "bool",
             "count": 1,
@@ -3651,7 +3664,7 @@
             "meaning": "$i18n:reference.empty.design.structures.59.fields.0.meaning"
           },
           {
-            "id": "bsp-safety-output-gate_permitted",
+            "id": "bsp-protection-output-gate_permitted",
             "name": "gate_permitted",
             "type": "bool",
             "count": 1,
@@ -3659,7 +3672,7 @@
             "meaning": "$i18n:reference.empty.design.structures.59.fields.1.meaning"
           },
           {
-            "id": "bsp-safety-output-fault_flags",
+            "id": "bsp-protection-output-fault_flags",
             "name": "fault_flags",
             "type": "u32",
             "count": 1,
@@ -3669,15 +3682,15 @@
         ]
       },
       {
-        "id": "bsp-safety-state",
+        "id": "bsp-protection-state",
         "name": "ProtectionState",
-        "owner": "bsp-safety",
+        "owner": "bsp-protection",
         "consumers": [],
         "description": "$i18n:reference.empty.design.structures.60.description",
         "rate": "event",
         "fields": [
           {
-            "id": "bsp-safety-state-latched_flags",
+            "id": "bsp-protection-state-latched_flags",
             "name": "latched_flags",
             "type": "u32",
             "count": 1,
@@ -3685,7 +3698,7 @@
             "meaning": "$i18n:reference.empty.design.structures.60.fields.0.meaning"
           },
           {
-            "id": "bsp-safety-state-trip_count",
+            "id": "bsp-protection-state-trip_count",
             "name": "trip_count",
             "type": "u32",
             "count": 1,
@@ -3823,10 +3836,10 @@
         "output": "bsp-drivers-output",
         "state": "bsp-drivers-state"
       },
-      "bsp-safety": {
-        "input": "bsp-safety-input",
-        "output": "bsp-safety-output",
-        "state": "bsp-safety-state"
+      "bsp-protection": {
+        "input": "bsp-protection-input",
+        "output": "bsp-protection-output",
+        "state": "bsp-protection-state"
       }
     },
     "layerInterfaces": [
@@ -4014,9 +4027,9 @@
       {
         "id": "link-trip",
         "name": "$i18n:reference.empty.design.layerInterfaces.9.name",
-        "fromModule": "bsp-safety",
+        "fromModule": "bsp-protection",
         "toModule": "bsp-peripherals",
-        "sourceStructure": "bsp-safety-output",
+        "sourceStructure": "bsp-protection-output",
         "targetStructure": "bsp-peripherals-input",
         "handoff": "snapshot",
         "rate": "event",
@@ -4025,7 +4038,7 @@
         "fieldMap": [
           {
             "id": "trip-0",
-            "sourceField": "bsp-safety-output-trip_latched",
+            "sourceField": "bsp-protection-output-trip_latched",
             "targetField": "bsp-peripherals-input-trip"
           }
         ]
@@ -4090,9 +4103,9 @@
       {
         "id": "link-hardware-faults",
         "name": "$i18n:reference.empty.design.layerInterfaces.13.name",
-        "fromModule": "bsp-safety",
+        "fromModule": "bsp-protection",
         "toModule": "app-fault",
-        "sourceStructure": "bsp-safety-output",
+        "sourceStructure": "bsp-protection-output",
         "targetStructure": "app-fault-input",
         "handoff": "snapshot",
         "rate": "event",
@@ -4101,7 +4114,7 @@
         "fieldMap": [
           {
             "id": "hardware-faults-0",
-            "sourceField": "bsp-safety-output-fault_flags",
+            "sourceField": "bsp-protection-output-fault_flags",
             "targetField": "app-fault-input-hardware_faults"
           }
         ]
@@ -4384,6 +4397,15 @@
           "priority": 6,
           "budgetUs": null,
           "entries": []
+        },
+        {
+          "id": "sound",
+          "name": "MIDI",
+          "trigger": "periodic",
+          "frequencyHz": 1000,
+          "priority": 7,
+          "budgetUs": null,
+          "entries": []
         }
       ]
     }
@@ -4507,7 +4529,7 @@
       "bsp-platform": "",
       "bsp-peripherals": "",
       "bsp-drivers": "",
-      "bsp-safety": ""
+      "bsp-protection": ""
     },
     "ipc": {
       "transport": "unselected",

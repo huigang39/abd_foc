@@ -30,7 +30,7 @@ autoexamples = false
 autotests = false
 autobenches = false
 description = "Docking system for egui - an immediate-mode GUI library for Rust"
-readme = "README.md"
+readme = false
 categories = [
     "gui",
     "game-development",

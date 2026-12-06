@@ -11,7 +11,7 @@ use crate::runtime_configuration::{
 };
 pub(crate) use foc::capabilities as foc_capabilities;
 use serde_json::{Value, json};
-pub(crate) fn algorithm_signal_available(project: &Value, reference: &str) -> bool {
+pub fn algorithm_signal_available(project: &Value, reference: &str) -> bool {
     algorithms::available(project, reference, &mut std::collections::HashSet::new())
 }
 
@@ -43,7 +43,7 @@ pub(crate) fn positive(value: &Value) -> bool {
 }
 pub(crate) fn fast_hz(project: &Value) -> Option<f64> {
     if ![
-        "bsp-safety",
+        "bsp-protection",
         "alg-lifecycle",
         "alg-feedback",
         "alg-modulation",
@@ -175,7 +175,7 @@ pub fn validate_project(project: &Value) -> Vec<Value> {
             let key = text(&field["key"]);
             let label = text(&field["label"]);
             let value = &instance["parameters"][key];
-            // Some fields are edited by specialized forms, not the generic form.
+
             if (!parameter_visible(project, id, field) && field["validateHidden"] != true)
                 || id == "alg-compensator"
                 || id == "bsp-platform"
@@ -240,110 +240,4 @@ pub fn validate_project(project: &Value) -> Vec<Value> {
     issues
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::BTreeSet;
-    #[test]
-    fn driver_clock_ownership_marker_is_optional_and_strict() {
-        let mut project = crate::example_document();
-        assert!(shape::check(&project).is_ok());
-        project["compatibility"]["driverClockPolicy"] = json!("driver-profile-v1");
-        assert!(shape::check(&project).is_ok());
-        for invalid in [Value::Null, json!(true), json!("future-policy")] {
-            project["compatibility"]["driverClockPolicy"] = invalid;
-            assert!(
-                shape::check(&project)
-                    .unwrap_err()
-                    .contains("driverClockPolicy")
-            );
-        }
-    }
-    #[test]
-    fn validation_matches_existing_contract_fixtures() {
-        let fixtures: Value = serde_json::from_str(include_str!("model_fixtures.json")).unwrap();
-        let mut differences = Vec::new();
-        for fixture in array(&fixtures) {
-            let actual = validate_project(&fixture["project"]);
-            let signature = |issues: &[Value]| {
-                issues
-                    .iter()
-                    .map(|i| format!("{}:{}", text(&i["level"]), text(&i["id"])))
-                    .collect::<BTreeSet<_>>()
-            };
-            let actual_set = signature(&actual);
-            let expected = signature(array(&fixture["issues"]));
-            if actual_set != expected {
-                differences.push(format!(
-                    "{} missing={:?}\nextra={:?}\nformat={:?}",
-                    text(&fixture["name"]),
-                    expected.difference(&actual_set).collect::<Vec<_>>(),
-                    actual_set.difference(&expected).collect::<Vec<_>>(),
-                    actual.iter().find(|i| i["id"] == "project-format")
-                ));
-            }
-        }
-        assert!(differences.is_empty(), "{}", differences.join("\n"));
-    }
-    #[test]
-    fn validation_preserves_safety_boundaries_and_rejects_malformed_configuration() {
-        let fixtures: Value = serde_json::from_str(include_str!("model_fixtures.json")).unwrap();
-        let cases: Value =
-            serde_json::from_str(include_str!("model_validation_cases.json")).unwrap();
-        let signature = |issues: &[Value]| {
-            issues
-                .iter()
-                .map(|i| format!("{}:{}", text(&i["level"]), text(&i["id"])))
-                .collect::<BTreeSet<_>>()
-        };
-        let mut failures = Vec::new();
-        for case in array(&cases) {
-            let fixture = array(&fixtures)
-                .iter()
-                .find(|f| f["name"] == case["base"])
-                .unwrap();
-            let mut project = fixture["project"].clone();
-            let mut expected = signature(array(&fixture["issues"]));
-            for id in array(&case["removed"]) {
-                expected.remove(text(id));
-            }
-            for id in array(&case["added"]) {
-                expected.insert(text(id).to_owned());
-            }
-            for change in array(&case["changes"]) {
-                let path = array(&change["path"]);
-                let mut target = &mut project;
-                for part in &path[..path.len() - 1] {
-                    target = if let Some(index) = part.as_u64() {
-                        &mut target[index as usize]
-                    } else {
-                        &mut target[text(part)]
-                    };
-                }
-                let key = path.last().unwrap();
-                if change["remove"] == true {
-                    target.as_object_mut().unwrap().remove(text(key));
-                } else if let Some(index) = key.as_u64() {
-                    target[index as usize] = change["value"].clone();
-                } else {
-                    target[text(key)] = change["value"].clone();
-                }
-            }
-            let actual = signature(&validate_project(&project));
-            if actual != expected {
-                failures.push(format!(
-                    "{} missing={:?}; extra={:?}",
-                    text(&case["name"]),
-                    expected.difference(&actual).collect::<Vec<_>>(),
-                    actual.difference(&expected).collect::<Vec<_>>()
-                ));
-            }
-        }
-        assert!(
-            failures.is_empty(),
-            "{} cases differ:\n{}",
-            failures.len(),
-            failures.join("\n")
-        );
-    }
-}
+

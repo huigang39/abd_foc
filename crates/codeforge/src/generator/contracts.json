@@ -74,7 +74,7 @@
       "name": "drivers",
       "base": "Drivers"
     },
-    "bsp-safety": {
+    "bsp-protection": {
       "name": "protection",
       "base": "Protection"
     }
@@ -114,7 +114,7 @@
     },
     {
       "id": "protection.step",
-      "moduleId": "bsp-safety",
+      "moduleId": "bsp-protection",
       "symbol": "protection_step",
       "title": "保护锁存",
       "trigger": "硬件故障与复位请求",
@@ -171,7 +171,7 @@
     {
       "id": "current.step",
       "moduleId": "alg-current",
-      "symbol": "current_step",
+      "symbol": "current_controller_step",
       "title": "电流环",
       "trigger": "task",
       "description": "电流采样、给定和输出许可就绪后按电流环周期调用，计算 d、q 轴电压指令，并更新限幅、保护和积分状态。"

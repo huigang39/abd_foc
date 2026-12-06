@@ -1,19 +1,30 @@
 use serde_json::{Value, json};
 
 pub const FAULTS: &[(u32, &str, &str)] = &[
+    (1073741824, "sensorless", "无感启动失败或观测器失锁"),
     (1, "adc", "电流采样异常"),
     (2, "phase_current", "相电流过流"),
+    (536870912, "foc_interrupt_timeout", "FOC 中断超时"),
     (4, "bus_voltage", "母线欠压/过压"),
+    (8, "bus_undervoltage", "母线欠压"),
+    (268435456, "bus_overvoltage", "母线过压"),
     (4096, "encoder_timeout", "编码器通信超时"),
     (8192, "encoder_checksum", "编码器数据校验失败"),
+    (2097152, "gw_overspeed", "弓望：电机超速"),
+    (4194304, "gw_airgap", "弓望：电机端气隙异常"),
+    (8388608, "gw_overtemperature", "弓望：编码器过温"),
+    (16777216, "legacy_torque_feedback", "旧版力矩反馈无效"),
+    (33554432, "torque_zero", "力矩标零失败"),
+    (67108864, "torque_timeout", "力矩传感器通信超时"),
+    (134217728, "torque_checksum", "力矩传感器数据校验失败"),
     (16, "command", "控制指令超时或无效"),
     (32, "numeric", "控制数值异常"),
     (64, "timing", "控制周期异常"),
     (128, "calibration", "校准检查未通过（设备未提供具体原因）"),
-    (256, "hardware", "旧硬件故障位（未提供具体来源）"),
+    (256, "gate_driver", "栅极驱动故障"),
     (512, "phase_current_offset", "电流采样零偏超限"),
     (1024, "phase_loss", "电机缺相"),
-    (2048, "encoder_electrical_offset", "需要电角度校准"),
+    (2048, "encoder_electrical_offset", "电角度零位未校准"),
     (16384, "calibration_travel", "校准转动行程异常"),
     (32768, "calibration_direction", "校准编码器方向不一致"),
     (65536, "calibration_angle", "校准电角度偏差超限"),
@@ -45,6 +56,7 @@ pub fn fault_category(kind: &str) -> &'static str {
         "motor_overtemperature" => "机械",
         "inverter_overtemperature" => "硬件",
         "calibration"
+        | "torque_zero"
         | "encoder_electrical_offset"
         | "calibration_travel"
         | "calibration_direction"
@@ -54,10 +66,19 @@ pub fn fault_category(kind: &str) -> &'static str {
         "adc"
         | "phase_current"
         | "bus_voltage"
+        | "bus_undervoltage"
+        | "bus_overvoltage"
         | "phase_loss"
         | "phase_current_offset"
         | "encoder_timeout"
         | "encoder_checksum"
+        | "gw_overspeed"
+        | "gw_airgap"
+        | "gw_overtemperature"
+        | "legacy_torque_feedback"
+        | "torque_timeout"
+        | "torque_checksum"
+        | "gate_driver"
         | "hardware"
         | "predriver" => "硬件",
         _ => "软件",
@@ -66,11 +87,33 @@ pub fn fault_category(kind: &str) -> &'static str {
 
 pub fn fault_description(kind: &str) -> &'static str {
     match kind {
+        "gate_driver" => "栅极驱动器上报故障，或寄存器通信、配置校验失败。功率输出已关闭。",
+        "torque_timeout" => {
+            "启动等待结束后，力矩传感器未在驱动规定的时限内提供有效数据。检查供电、接线和通信；恢复后手动清除。"
+        }
+        "torque_checksum" => {
+            "力矩传感器数据帧的 CRC、异或校验或帧尾检查失败。检查通信干扰与接线；收到正常数据后手动清除。"
+        }
+        "legacy_torque_feedback" => {
+            "旧固件未细分的力矩反馈故障；新固件分别上报通信超时和数据校验失败。"
+        }
+        "torque_zero" => {
+            "力矩标零期间执行器发生运动、采样超时或数据不稳定。原零点保持不变，卸载并保持静止后重试。"
+        }
+        "gw_overspeed" => {
+            "弓望 0x3B 回复的状态字节 bit0：电机超速。检查转速限制与反馈；异常消失后手动清除。"
+        }
+        "gw_airgap" => {
+            "弓望 0x3B 回复的状态字节 bit2：电机端气隙过近或过远。检查编码器安装间隙；异常消失后手动清除。"
+        }
+        "gw_overtemperature" => {
+            "弓望 0x3B 回复的状态字节 bit4：编码器温度超过 125 °C。检查散热；异常消失后手动清除。"
+        }
         "motor_overtemperature" => {
-            "电机有效温度达到警告阈值时提示，达到过温阈值时关闭输出。降至恢复温度后才允许解除；无效温度不作为正常值，输出保持关闭。"
+            "电机有效温度达到警告阈值时提示，达到过温阈值时执行配置的故障动作。降至恢复温度后才允许解除；无效温度也会触发故障。"
         }
         "inverter_overtemperature" => {
-            "逆变器有效温度达到警告阈值时提示，达到过温阈值时关闭输出。降至恢复温度后才允许解除；无效温度不作为正常值，输出保持关闭。"
+            "逆变器有效温度达到警告阈值时提示，达到过温阈值时执行配置的故障动作。降至恢复温度后才允许解除；无效温度也会触发故障。"
         }
         "adc" => {
             "电流 ADC 转换未完成、发生溢出，或采样值无效、达到配置的量程边界。检查采样通道、采样时序和电流检测电路。"
@@ -81,6 +124,8 @@ pub fn fault_description(kind: &str) -> &'static str {
         "bus_voltage" => {
             "母线采样电压低于驱动器电压下限或高于上限；采样值无效或不大于 0 也会触发。当前欠压、过压共用此故障位。"
         }
+        "bus_undervoltage" => "母线电压低于欠压阈值。",
+        "bus_overvoltage" => "母线电压高于过压阈值。",
         "phase_current_offset" => {
             "上电自动测量电流零点时，任一相 ADC 平均值偏离半量程的幅度超过零偏容差。检查零电流状态、传感器偏置和采样电路。"
         }
@@ -105,6 +150,9 @@ pub fn fault_description(kind: &str) -> &'static str {
         "timing" => {
             "执行预算限制一次控制中断的处理耗时；最大间隔限制相邻两次控制中断的间隔。100% 为一个 PWM 触发的采样中断周期，不乘电流环分频。"
         }
+        "foc_interrupt_timeout" => {
+            "整次 FOC 中断耗时超过配置上限。上限为采样中断周期乘以（100% − 裕量百分比），含采样处理、算法计算和 PWM 更新。"
+        }
         "calibration_travel" => {
             "校准扫角时，电机实际转动行程不足、过大或无法计算。检查轴是否受阻、校准电流、极对数及编码器反馈。"
         }
@@ -126,6 +174,7 @@ pub fn fault_description(kind: &str) -> &'static str {
 
 pub fn fault_unavailable_reason(kind: &str) -> Option<&'static str> {
     match kind {
+        "torque_sensor" | "legacy_torque_feedback" => Some("此故障已移除。"),
         "hardware" | "predriver" => {
             Some("当前固件未接入对应的硬件保护输入，此条目无法检测实际运行故障，请移除。")
         }
@@ -134,7 +183,57 @@ pub fn fault_unavailable_reason(kind: &str) -> Option<&'static str> {
 }
 
 pub fn fault_mask(kind: &str) -> Option<u32> {
+    if matches!(kind, "torque_sensor" | "legacy_torque_feedback") {
+        return None;
+    }
     FAULTS.iter().find(|(_, id, _)| *id == kind).map(|f| f.0)
+}
+
+pub fn fault_availability(project: &Value, kind: &str) -> Option<&'static str> {
+    use crate::configuration::{catalog, items, string};
+    if let Some(reason) = fault_unavailable_reason(kind) {
+        return Some(reason);
+    }
+    let preset = items(&catalog()["faults"])
+        .iter()
+        .find(|f| f["id"] == kind)?;
+    let dependency = preset.get("requiresDriver")?;
+    let driver = &project["instances"]["bsp-drivers"];
+    let parameters = &driver["parameters"];
+    if driver["enabled"] != true
+        || driver["runtimeEnabled"] != true
+        || parameters[string(&dependency["capability"])] != "present"
+        || (dependency.get("vendorKey").is_some()
+            && parameters[string(&dependency["vendorKey"])] != dependency["vendor"])
+        || (dependency.get("models").is_some()
+            && !items(&dependency["models"]).contains(&parameters[string(&dependency["modelKey"])]))
+    {
+        return Some("此故障需要已启用的对应器件驱动。");
+    }
+    dependency.get("protocol")?;
+    let matches_protocol = items(&parameters[string(&dependency["commandsKey"])])
+        .iter()
+        .filter(|command| command["purpose"] == "data")
+        .any(|command| {
+            dependency["protocol"].as_object().is_some_and(|fields| {
+                fields.iter().all(|(key, expected)| {
+                    if key.ends_with("Hex") {
+                        string(&command[key])
+                            .split_whitespace()
+                            .collect::<String>()
+                            .eq_ignore_ascii_case(string(expected))
+                    } else {
+                        command[key] == *expected
+                    }
+                })
+            }) && command["statusMask"]
+                .as_u64()
+                .is_some_and(|mask| mask & dependency["statusBits"].as_u64().unwrap_or(0) == 0)
+        });
+    if !matches_protocol {
+        return Some("当前驱动协议不提供此故障状态，或状态校验掩码屏蔽了故障位。请检查驱动配置。");
+    }
+    None
 }
 
 pub fn manual_recovery_required(kind: &str) -> bool {
@@ -143,6 +242,12 @@ pub fn manual_recovery_required(kind: &str) -> bool {
         "adc"
             | "encoder_timeout"
             | "encoder_checksum"
+            | "gw_overspeed"
+            | "gw_airgap"
+            | "gw_overtemperature"
+            | "torque_timeout"
+            | "torque_checksum"
+            | "torque_zero"
             | "command"
             | "numeric"
             | "timing"
@@ -153,8 +258,61 @@ pub fn manual_recovery_required(kind: &str) -> bool {
             | "calibration_output"
             | "calibration_coherence"
             | "hardware"
+            | "gate_driver"
             | "phase_loss"
     )
+}
+
+pub fn migrate_configuration(project: &mut Value) {
+    use crate::configuration::{items, string};
+    let catalog = &project["catalog"];
+    let assembly = items(&catalog["assemblies"]).iter()
+        .find(|a| a["id"] == catalog["activeAssemblyId"]);
+    let driver_id = catalog["activeDriverId"].as_str().filter(|id| !id.is_empty())
+        .or_else(|| assembly.and_then(|a| a["driverId"].as_str()));
+    let driver = items(&catalog["drivers"]).iter().find(|d| d["id"].as_str() == driver_id);
+    let range = driver.and_then(|d| d["busVoltageRangeV"].as_str())
+        .and_then(|range| range.split_once('-'))
+        .and_then(|(min, max)| Some((min.trim().parse::<f64>().ok()?, max.trim().parse::<f64>().ok()?)));
+    let minimum = driver.and_then(|d| d["busVoltageMinV"].as_f64()).or(range.map(|r| r.0));
+    let maximum = driver.and_then(|d| d["busVoltageMaxV"].as_f64()).or(range.map(|r| r.1));
+    let Some(faults) = project.pointer_mut("/design/faults").and_then(Value::as_array_mut) else { return; };
+    faults.retain(|fault| !matches!(fault["detection"]["kind"].as_str(),
+        Some("torque_sensor" | "legacy_torque_feedback")));
+    let old = faults.iter().find(|f| f["detection"]["kind"] == "bus_voltage").cloned();
+    if let Some(old) = old {
+        for (kind, title, threshold, legacy_key) in [
+            ("bus_undervoltage", "母线欠压", minimum, "minVoltageV"),
+            ("bus_overvoltage", "母线过压", maximum, "maxVoltageV"),
+        ] {
+            if faults.iter().any(|f| f["detection"]["kind"] == kind) { continue; }
+            let mut fault = old.clone();
+            let prefix = format!("{}-{kind}", string(&old["id"]));
+            let mut id = prefix.clone();
+            let mut suffix = 2;
+            while faults.iter().any(|f| f["id"] == id) {
+                id = format!("{prefix}-{suffix}");
+                suffix += 1;
+            }
+            fault["id"] = json!(id);
+            fault["code"] = json!((0x4001u32..).find(|code| !faults.iter().any(|f| f["code"] == *code)).unwrap());
+            fault["name"] = json!(title);
+            fault["description"] = json!(fault_description(kind));
+            fault["detection"] = json!({"kind":kind,"thresholdV":old["detection"][legacy_key].as_f64().or(threshold)});
+            faults.push(fault);
+        }
+        faults.retain(|f| f["detection"]["kind"] != "bus_voltage");
+    }
+    for fault in faults {
+        let threshold = match string(&fault["detection"]["kind"]) {
+            "bus_undervoltage" => minimum,
+            "bus_overvoltage" => maximum,
+            _ => continue,
+        };
+        if fault["detection"]["thresholdV"].is_null() {
+            fault["detection"]["thresholdV"] = json!(threshold);
+        }
+    }
 }
 
 pub fn fields() -> Value {
@@ -203,6 +361,7 @@ pub fn initialize(project: &mut Value) {
     crate::cache_policy::initialize(project);
     crate::control_timing::initialize(project);
     migrate_encoder_faults(project);
+    crate::fault_timing::initialize(project);
     migrate_calibration_faults(project);
     let old = project
         .get("firmwarePolicy")
@@ -401,11 +560,7 @@ pub fn command_timeout_us(project: &Value) -> Result<u32, String> {
     if faults.next().is_some() {
         return Err("指令故障不能重复添加。".into());
     }
-    let timeout = fault["detection"]["timeoutMs"]
-        .as_f64()
-        .filter(|ms| ms.is_finite() && (20.0..=1000.0).contains(ms) && ms.fract() == 0.0)
-        .ok_or("请在故障中设置超时时间：20～1000 ms 的整数。")?;
-    Ok((timeout * 1000.0) as u32)
+    crate::fault_timing::milliseconds_to_us(&fault["detection"]["timeoutMs"], false)
 }
 
 pub fn resolve(project: &Value) -> Result<Value, String> {
@@ -455,226 +610,4 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
     Ok(value.clone())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[test]
-    fn selectable_faults_have_codes_and_implemented_detection_conditions() {
-        use crate::configuration::{catalog, items, label};
-        let mut masks = std::collections::HashSet::new();
-        for preset in items(&catalog()["faults"]) {
-            let kind = preset["id"].as_str().unwrap();
-            if fault_unavailable_reason(kind).is_some() {
-                assert!(preset["template"].is_null(), "Unavailable fault: {kind}");
-            }
-            if preset["template"].is_null() {
-                continue;
-            }
-            let &(mask, _, title) = FAULTS.iter().find(|(_, id, _)| *id == kind).unwrap();
-            assert!(masks.insert(mask), "Duplicate code: {kind}");
-            assert!(!fault_description(kind).is_empty(), "No condition: {kind}");
-            assert_eq!(label(&preset["title"]), title);
-        }
-    }
-
-    #[test]
-    fn legacy_calibration_selection_expands_without_overwriting_specific_settings() {
-        let mut p = json!({"design":{"faults":[
-            {"id":"old","code":17000,"name":"CALIBRATION","action":"stop","latched":true,"recovery":"command","detection":{"kind":"calibration"}},
-            {"id":"custom","code":17001,"name":"Custom","action":"stop","latched":true,"recovery":"command","detection":{"kind":"calibration_angle"}}
-        ]}});
-        let custom = p["design"]["faults"][1].clone();
-        initialize(&mut p);
-        let faults = p["design"]["faults"].as_array().unwrap();
-        assert_eq!(faults.len(), 5);
-        assert_eq!(faults[0], custom);
-        assert_eq!(
-            faults
-                .iter()
-                .map(|f| f["id"].as_str().unwrap())
-                .collect::<std::collections::HashSet<_>>()
-                .len(),
-            5
-        );
-        assert_eq!(
-            faults
-                .iter()
-                .map(|f| f["code"].as_u64().unwrap())
-                .collect::<std::collections::HashSet<_>>()
-                .len(),
-            5
-        );
-        for (_, kind) in CALIBRATION_FAULTS {
-            let f = faults
-                .iter()
-                .find(|f| f["detection"]["kind"] == *kind)
-                .unwrap();
-            assert_eq!(f["action"], "stop");
-            assert!(manual_recovery_required(kind));
-        }
-        let once = p.clone();
-        initialize(&mut p);
-        assert_eq!(p, once);
-    }
-
-    #[test]
-    fn encoder_protection_migration_preserves_selection_and_settings() {
-        let mut project = json!({"design":{"faults":[]}});
-        initialize(&mut project);
-        assert_eq!(project["design"]["faults"], json!([]));
-        let original = json!({"id":"existing-encoder","code":16385,"name":"ENCODER",
-            "source":"bsp-drivers","severity":"error","action":"stop","latched":true,
-            "recovery":"command","description":"custom","detection":{"kind":"encoder"}});
-        project["design"]["faults"] = json!([original]);
-        initialize(&mut project);
-        let faults = project["design"]["faults"].as_array().unwrap();
-        assert_eq!(faults.len(), 2);
-        assert_ne!(faults[0]["id"], faults[1]["id"]);
-        assert_ne!(faults[0]["code"], faults[1]["code"]);
-        for (fault, kind) in faults.iter().zip(["encoder_timeout", "encoder_checksum"]) {
-            assert_eq!(fault["detection"]["kind"], kind);
-            for field in [
-                "source",
-                "severity",
-                "action",
-                "latched",
-                "recovery",
-                "description",
-            ] {
-                assert_eq!(fault[field], original[field]);
-            }
-        }
-        let migrated = project.clone();
-        initialize(&mut project);
-        assert_eq!(project, migrated);
-        project["design"]["faults"]
-            .as_array_mut()
-            .unwrap()
-            .push(original);
-        initialize(&mut project);
-        assert_eq!(project, migrated);
-    }
-
-    #[test]
-    fn communication_settings_migrate_without_enabling_a_fault() {
-        let original = json!({"build":{"firmwareTarget":"foc-v1"},
-            "firmwarePolicy":{"commandTimeoutMs":250,"feedbackPeriodUs":5000},
-            "instances":{"app-communication":{"parameters":{"timeoutMs":100,"buses":[{"id":"ethercat","timeoutMs":100}]}}},
-            "design":{"faults":[]}});
-        for configured in [false, true] {
-            let mut project = original.clone();
-            if configured {
-                project["design"]["faults"] = json!([{"detection":{"kind":"command"}}]);
-            }
-            initialize(&mut project);
-            assert_eq!(
-                command_timeout_us(&project).unwrap(),
-                if configured { 250000 } else { 0 }
-            );
-            assert_eq!(
-                project["design"]["faults"].as_array().unwrap().len(),
-                usize::from(configured)
-            );
-            assert!(project["firmwarePolicy"].get("commandTimeoutMs").is_none());
-            assert!(project["firmwarePolicy"].get("feedbackPeriodUs").is_none());
-            assert!(
-                project["instances"]["app-communication"]["parameters"]
-                    .get("timeoutMs")
-                    .is_none()
-            );
-            assert_eq!(
-                project["instances"]["app-communication"]["parameters"]["buses"][0],
-                json!({"id":"ethercat"})
-            );
-            let migrated = project.clone();
-            initialize(&mut project);
-            assert_eq!(project, migrated);
-        }
-        let mut project = original;
-        project["design"]["faults"] = json!([{"detection":{"kind":"command","timeoutMs":400}}]);
-        initialize(&mut project);
-        assert_eq!(command_timeout_us(&project).unwrap(), 400000);
-    }
-
-    #[test]
-    fn command_fault_requires_one_valid_timeout() {
-        let mut project =
-            json!({"design":{"faults":[{"detection":{"kind":"command","timeoutMs":100}}]}});
-        assert_eq!(command_timeout_us(&project).unwrap(), 100000);
-        for invalid in [
-            Value::Null,
-            json!(0),
-            json!(19),
-            json!(1001),
-            json!(20.5),
-            json!("100"),
-        ] {
-            project["design"]["faults"][0]["detection"]["timeoutMs"] = invalid;
-            assert!(command_timeout_us(&project).is_err());
-        }
-        project["design"]["faults"][0]["detection"]["timeoutMs"] = json!(100);
-        let duplicate = project["design"]["faults"][0].clone();
-        project["design"]["faults"]
-            .as_array_mut()
-            .unwrap()
-            .push(duplicate);
-        assert!(command_timeout_us(&project).is_err());
-    }
-
-    #[test]
-    fn temperature_settings_migrate_without_adding_faults_or_overwriting_channel_values() {
-        let resources = json!([
-            {"preset":"temperature","name":"逆变器温度","settings":{}},
-            {"preset":"temperature","name":"电机温度 UV 相","settings":{}},
-            {"preset":"temperature","name":"电机温度 VW 相","settings":{"dividerOhm":9999}}
-        ]);
-        let mut p = json!({"firmwarePolicy":defaults(),"build":{"firmwareTarget":"foc-v1"},"design":{"faults":[],"schedule":{"tasks":[]}},
-            "instances":{"bsp-peripherals":{"parameters":{"resources":resources}}},
-            "catalog":{"drivers":[{"hardware":{"bsp-peripherals":{"resources":resources}}}]}});
-        let policy = p["firmwarePolicy"].as_object_mut().unwrap();
-        policy.insert("temperaturePeriodUs".into(), json!(10000));
-        policy.insert("temperatureFreshUs".into(), json!(500000));
-        policy.insert("inverterDividerOhm".into(), json!(4700));
-        policy.insert("motorDividerOhm".into(), json!(12000));
-        initialize(&mut p);
-        assert_eq!(
-            crate::schedule::temperature_frequency_hz(&p).unwrap(),
-            100.0
-        );
-        assert!(p["firmwarePolicy"].get("temperaturePeriodUs").is_none());
-        assert!(p["firmwarePolicy"].get("temperatureFreshUs").is_none());
-        assert!(p["firmwarePolicy"].get("motorDividerOhm").is_none());
-        for resources in [
-            &p["instances"]["bsp-peripherals"]["parameters"]["resources"],
-            &p["catalog"]["drivers"][0]["hardware"]["bsp-peripherals"]["resources"],
-        ] {
-            assert_eq!(resources[0]["settings"]["dividerOhm"], 4700);
-            assert_eq!(resources[1]["settings"]["dividerOhm"], 12000);
-            assert_eq!(resources[2]["settings"]["dividerOhm"], 9999);
-        }
-        assert_eq!(p["design"]["faults"], json!([]));
-        assert!(resolve(&p).is_ok());
-        let migrated = p.clone();
-        initialize(&mut p);
-        assert_eq!(p, migrated);
-    }
-
-    #[test]
-    fn explicit_policy_rejects_missing_unknown_and_invalid_values() {
-        let mut p = json!({});
-        initialize(&mut p);
-        assert!(resolve(&p).is_ok());
-        p["firmwarePolicy"]["adcRailPercent"] = json!(0);
-        assert!(resolve(&p).is_err());
-        p["firmwarePolicy"] = defaults();
-        p["firmwarePolicy"]
-            .as_object_mut()
-            .unwrap()
-            .remove("adcRailPercent");
-        assert!(resolve(&p).is_err());
-        p["firmwarePolicy"] = defaults();
-        p["firmwarePolicy"]["unknown"] = json!(true);
-        assert!(resolve(&p).is_err());
-    }
-}

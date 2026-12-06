@@ -1,26 +1,27 @@
 fn main() {
     let sources = [
-        "../../codebase/algorithms/current/current.c",
-        "../../codebase/algorithms/compensator/angle_delay.c",
-        "../../codebase/application/control/speed.c",
+        "../../codebase/firmware/algorithms/current_loop/current_controller.c",
+        "../../codebase/firmware/algorithms/current_loop/current_controller_config.c",
+        "../../codebase/firmware/algorithms/current_loop/angle_delay.c",
+        "../../codebase/firmware/application/control_loop/speed_controller.c",
         "native/controller.c",
     ];
     cc::Build::new()
         .files(sources)
-        .include("../../codebase/algorithms/current")
-        .include("../../codebase/algorithms/compensator")
-        .include("../../codebase/algorithms/modulation")
-        .include("../../codebase/application/control")
+        .include("../../codebase/firmware/algorithms/current_loop")
+        .include("../../codebase/firmware/algorithms/compensator")
+        .include("../../codebase/firmware/algorithms/modulation")
+        .include("../../codebase/firmware/application/control_loop")
         .flag_if_supported("-std=c11")
         .compile("simulation_control");
     for source in sources {
         println!("cargo:rerun-if-changed={source}");
     }
     for path in [
-        "../../codebase/algorithms/current/current.h",
-        "../../codebase/algorithms/compensator/angle_delay.h",
-        "../../codebase/algorithms/modulation",
-        "../../codebase/application/control/speed.h",
+        "../../codebase/firmware/algorithms/current_loop/current_controller.h",
+        "../../codebase/firmware/algorithms/current_loop/angle_delay.h",
+        "../../codebase/firmware/algorithms/modulation",
+        "../../codebase/firmware/application/control_loop/speed_controller.h",
     ] {
         println!("cargo:rerun-if-changed={path}");
     }

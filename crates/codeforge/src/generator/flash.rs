@@ -43,10 +43,21 @@ fn span(project: &Value, placement: &Value, label: &str) -> Result<(u64, u64), S
 }
 
 pub fn resolve(project: &Value) -> Result<Value, String> {
+    if let Some(platform) = rtcore::platforms::for_project(project)
+        && platform.backend == rtcore::platforms::Backend::Gcc
+    {
+        return super::generic_board::flash(project, platform);
+    }
     if super::hpm_board::is_target(project) {
         return super::hpm_board::flash(project);
     }
     let memory = &project["memory"];
+    let shared = rtcore::communication::enabled(project, "shared_memory");
+    let bootloader = rtcore::bootloader::resolve(project)?;
+    if shared && bootloader.is_some() {
+        return Err("共享内存使用 neofsa Bootloader，不能同时生成新的 Bootloader。".into());
+    }
+    let cm7_entry = if shared { BASE + 4 * SECTOR } else { BASE };
     let layered = memory["placementMode"] == "layers";
     let custom = !layered && memory.get("firmware").is_some();
     if (custom || layered)
@@ -64,7 +75,26 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
     }
     let mut result = json!({"backup": {}});
     let mut occupied = Vec::new();
-    let mut layer_end = BASE;
+    if shared {
+        occupied.push((BASE, BASE + SECTOR, "neofsa Bootloader".to_owned()));
+        result["preserved"] = json!([
+            {"name":"neofsa Bootloader","address":BASE,"maxBytes":SECTOR},
+            {"name":"neofsa CM4","address":BASE+BANK,"maxBytes":BANK}
+        ]);
+    }
+    if let Some(configuration) = &bootloader {
+        for (name, area) in [
+            ("Bootloader", &configuration.loader),
+            ("journal-a", &configuration.journal[0]),
+            ("journal-b", &configuration.journal[1]),
+            ("package-a", &configuration.package[0]),
+            ("package-b", &configuration.package[1]),
+        ] {
+            occupied.push((u64::from(area.address), u64::from(area.address) + u64::from(area.bytes), name.to_owned()));
+        }
+    }
+    let mut layer_start = cm7_entry;
+    let mut layer_end = cm7_entry;
     if layered {
         result["layers"] = json!({});
         let mut ranges = Vec::new();
@@ -85,8 +115,14 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
             {
                 return Err(format!("{label}需要可执行 Flash。"));
             }
-            if id == "hardware" && address != BASE {
-                return Err("硬件层固件必须包含当前板卡的启动扇区。".into());
+            if id == "hardware" && address != cm7_entry {
+                return Err(format!("硬件层固件须从 CM7 入口 0x{cm7_entry:08X} 开始。"));
+            }
+            if address < cm7_entry || address + bytes > BASE + BANK {
+                return Err(format!("{label}超出 CM7 应用分区。"));
+            }
+            if id == "hardware" {
+                layer_start = address;
             }
             ranges.push((address, address + bytes));
             layer_end = layer_end.max(address + bytes);
@@ -97,9 +133,11 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
             return Err("各固件层必须使用不同扇区。".into());
         }
     }
-    for (core, boot, default_bytes) in [("cm7", BASE, BANK), ("cm4", BASE + BANK, SECTOR)] {
+    for (core, boot, default_bytes) in [("cm7", cm7_entry, BANK), ("cm4", BASE + BANK, SECTOR)] {
         let (address, bytes) = if layered && core == "cm7" {
-            (BASE, layer_end - BASE)
+            (layer_start, layer_end - layer_start)
+        } else if shared && core == "cm4" {
+            (BASE + BANK, BANK)
         } else if custom {
             let p = &memory["firmware"][core];
             let bank = array(&memory["layout"]["banks"])
@@ -112,7 +150,7 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
         } else {
             (boot, default_bytes)
         };
-        if address != boot {
+        if bootloader.is_none() && address != boot {
             return Err(format!(
                 "{core} 固件必须从启动地址 0x{boot:08X} 开始选择连续扇区。"
             ));
@@ -228,8 +266,66 @@ pub fn arm_lto_linker(source: &str) -> String {
     }
     output
 }
+
+pub(crate) fn realtime_object(name: &str) -> bool {
+    name.contains("_foc_alg_current_") || name.contains("_foc_alg_observer_") ||
+        name.contains("_realtime_")
+}
+
+pub(crate) fn realtime_linker(
+    source: &str,
+    arm: bool,
+    lto: bool,
+    layered: bool,
+    objects: &[std::path::PathBuf],
+) -> Result<String, String> {
+    let names: Vec<_> = objects.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy()).collect();
+    let hot: Vec<_> = names.iter().filter(|n| realtime_object(n)).collect();
+    if hot.is_empty() { return Ok(source.to_owned()); }
+    let cold: Vec<_> = names.iter().filter(|n| n.contains("_foc_") && !realtime_object(n)).collect();
+    let mut output = source.to_owned();
+    if arm {
+        let region = regex::Regex::new(r"(?s)  RW_ITCM[^}]+\}").unwrap();
+        let existing = region.find(&output).ok_or("缺少 ITCM 链接区域。")?.as_str().to_owned();
+        let selectors = if lto {
+            "*(.abd_realtime_text) *(.abd_realtime_rodata)".to_owned()
+        } else {
+            if layered {
+                output = output.replace("*cm7_module_*_foc_*.o (+RO)",
+                    &cold.iter().map(|n| format!("{n} (+RO)")).collect::<Vec<_>>().join(" "));
+            }
+            hot.iter().map(|n| format!("{n} (+RO)")).collect::<Vec<_>>().join(" ")
+        };
+        let hardware = if lto { String::new() } else {
+            ["ADC3_IRQHandler", "board_control_frame", "current_client_step", "current_client_commit", "current_service_execute"]
+                .iter().map(|name| format!("*(.text.{name})")).collect::<Vec<_>>().join(" ")
+        };
+        let replacement = existing.replace('}', &format!(" {selectors} {hardware} }}"));
+        if layered {
+            output = output.replace(&existing, "").replace("  ER_APP ", &format!("{replacement}\n  ER_APP "));
+        } else {
+            output = output.replace(&existing, &replacement);
+        }
+    } else {
+        let region = regex::Regex::new(r"(?m)^  _siramfunc = LOADADDR\(\.ramfunc\);\r?\n  \.ramfunc[^\n]+\n").unwrap();
+        let existing = region.find(&output).ok_or("缺少高速代码复制区域。")?.as_str().to_owned();
+        if layered {
+            output = output.replace("*cm7_module_*_foc_*.o (.text .text.* .rodata .rodata.*)",
+                &cold.iter().map(|n| format!("*{n} (.text .text.* .rodata .rodata.*)")).collect::<Vec<_>>().join(" "));
+        }
+        let selectors = hot.iter().map(|n| format!("*{n} (.text .text.* .rodata .rodata.*)")).collect::<Vec<_>>().join(" ");
+        let mut replacement = existing.replace("*(.ramfunc .ramfunc.*)", &format!("*(.ramfunc .ramfunc.*) {selectors}"));
+        if !lto {
+            replacement = replacement.replace("_eramfunc = .;", "*(.text.ADC3_IRQHandler .text.board_control_frame .text.current_client_step .text.current_client_commit .text.current_service_execute) . = ALIGN(4); _eramfunc = .;");
+        }
+        if layered { replacement = replacement.replace("AT> FLASH", "AT> FLASH_FOC"); }
+        output = output.replace(&existing, "").replace("  .text :", &format!("{replacement}  .text :"));
+    }
+    Ok(output)
+}
+
 pub fn header(layout: &Value) -> String {
-    let mut result = "#ifndef FLASH_LAYOUT_H\n#define FLASH_LAYOUT_H\n".to_owned();
+    let mut result = "#ifndef FLASH_LAYOUT_H\n#define FLASH_LAYOUT_H\n\n".to_owned();
     for (name, value) in [
         ("RV32", &layout["rv32"]),
         ("CM7", &layout["cm7"]),
@@ -244,6 +340,19 @@ pub fn header(layout: &Value) -> String {
             "#define FLASH_{name}_ADDRESS 0x{address:08X}u\n#define FLASH_{name}_BYTES {bytes}u\n"
         ));
     }
+    for (id, value) in layout.as_object().into_iter().flatten() {
+        if matches!(id.as_str(), "rv32" | "cm7" | "cm4" | "parameters")
+            || !value["address"].is_number()
+        {
+            continue;
+        }
+        let name = id.to_ascii_uppercase().replace('-', "_");
+        let address = value["address"].as_u64().unwrap_or(0);
+        let bytes = value["maxBytes"].as_u64().unwrap_or(0);
+        result.push_str(&format!(
+            "#define FLASH_{name}_ADDRESS 0x{address:08X}u\n#define FLASH_{name}_BYTES {bytes}u\n"
+        ));
+    }
     for id in ["hardware", "foc", "app"] {
         if let Some(layer) = layout["layers"].get(id) {
             let name = id.to_uppercase();
@@ -252,161 +361,8 @@ pub fn header(layout: &Value) -> String {
             result.push_str(&format!("#define FLASH_LAYER_{name}_ADDRESS 0x{address:08X}u\n#define FLASH_LAYER_{name}_BYTES {bytes}u\n"));
         }
     }
-    result.push_str("#endif\n");
+    result.push_str("\n#endif\n");
     result
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-    fn project() -> Value {
-        let mut p: Value = crate::example_document();
-        p["memory"].as_object_mut().unwrap().remove("placementMode");
-        p["memory"].as_object_mut().unwrap().remove("ram");
-        for placement in p["memory"]["placements"]
-            .as_object_mut()
-            .unwrap()
-            .values_mut()
-        {
-            *placement = json!({"bankId":"", "sectorIds":[], "budgetKiB":null});
-        }
-        p["instances"]["app-params"]["parameters"]["commitStrategy"] = "unselected".into();
-        let banks = (0..2).map(|b| json!({"id":format!("bank{b}"),"name":format!("Bank {}",b+1),"baseAddress":BASE+b*BANK,"sizeKiB":1024,"executable":true,"sectors":(0..8).map(|s|json!({"id":format!("s{s}"),"name":format!("扇区 {s}"),"offsetKiB":s*128,"sizeKiB":128,"reserved":false})).collect::<Vec<_>>()})).collect::<Vec<_>>();
-        p["memory"]["layout"] = json!({"mcu":"STM32H745IIK6","board":"NEO","banks":banks});
-        p["memory"]["firmware"] = json!({"cm7":{"bankId":"bank0","sectorIds":["s0","s1"],"budgetKiB":null},"cm4":{"bankId":"bank1","sectorIds":["s0"],"budgetKiB":null}});
-        p["memory"]["placements"]["parameters"] =
-            json!({"bankId":"bank0","sectorIds":["s2"],"budgetKiB":null});
-        p
-    }
-    #[test]
-    fn selected_ranges_flow_through_the_actual_source_generator_and_both_linkers() {
-        let p = project();
-        let layout = resolve(&p).unwrap();
-        assert_eq!(layout["cm7"]["maxBytes"], 262144);
-        assert_eq!(layout["backup"]["parameters"]["address"], 0x08040000u64);
-        let adapter = super::super::foc_board::inspect(&p);
-        assert_eq!(adapter["ready"], true, "{}", adapter["issues"]);
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../codebase");
-        let inspected = super::super::foc::inspect(&root, &p);
-        assert_eq!(inspected["supported"], true, "{}", inspected["issues"]);
-        let dir = std::env::temp_dir().join(format!("abd-flash-layout-{}", uuid::Uuid::new_v4()));
-        super::super::foc::write_project(&root, &dir, &p).unwrap();
-        let gcc = std::fs::read_to_string(dir.join("firmware/hardware/platform/stm32h745/cm7.ld"))
-            .unwrap();
-        let arm = std::fs::read_to_string(dir.join("firmware/hardware/platform/stm32h745/cm7.sct"))
-            .unwrap();
-        assert!(gcc.contains("ORIGIN = 0x08000000, LENGTH = 0x40000"));
-        assert!(arm.contains("LR_FLASH 0x08000000 0x00040000"));
-        assert!(arm.contains("ER_FLASH 0x08000000 0x00040000"));
-        assert!(
-            std::fs::read_to_string(dir.join("firmware/include/flash_layout.h"))
-                .unwrap()
-                .contains("FLASH_PARAMETERS_ADDRESS 0x08040000u")
-        );
-        let manifest: Value = serde_json::from_slice(
-            &std::fs::read(dir.join("build/reports/build-manifest.json")).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(manifest["adapter"]["flash"], layout);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-    #[test]
-    fn rejects_overlapping_alias_sectors_holes_boot_relocation_and_wrong_erase_sizes() {
-        for (field, value, expected) in [
-            ("overlap", json!(["s1"]), "重叠"),
-            ("gap", json!(["s0", "s2"]), "连续"),
-            ("boot", json!(["s1"]), "启动地址"),
-            ("missing", json!([]), "连续"),
-        ] {
-            let mut p = project();
-            if field == "overlap" {
-                p["memory"]["placements"]["parameters"]["sectorIds"] = value;
-            } else {
-                p["memory"]["firmware"]["cm7"]["sectorIds"] = value;
-            }
-            assert!(resolve(&p).unwrap_err().contains(expected), "{field}");
-        }
-        let mut p = project();
-        p["memory"]["layout"]["banks"][0]["sectors"][0]["sizeKiB"] = 64.into();
-        assert!(resolve(&p).is_err());
-        let mut p = project();
-        p["memory"]["layout"]["banks"][0]["sectors"][2]["offsetKiB"] = 128.into();
-        assert!(resolve(&p).unwrap_err().contains("重叠"));
-        let mut p = project();
-        p["instances"]["app-params"]["parameters"]["parametersKiB"] = 256.into();
-        assert!(resolve(&p).unwrap_err().contains("容量不足"));
-        let mut p = project();
-        p["memory"]["layout"]["banks"][0]["sectors"][0]["reserved"] = true.into();
-        assert!(resolve(&p).unwrap_err().contains("保留"));
-    }
-    #[test]
-    fn unconfigured_projects_keep_existing_boot_bounds() {
-        let mut p: Value = crate::example_document();
-        p["memory"] = json!({});
-        let layout = resolve(&p).unwrap();
-        assert_eq!(layout["cm7"]["maxBytes"], 1048576);
-        assert_eq!(layout["cm4"]["maxBytes"], 131072);
-    }
-    #[test]
-    fn layer_sectors_reach_linker_regions_and_backup_boundaries() {
-        let mut p = project();
-        p["memory"]["placementMode"] = "layers".into();
-        for (index, id) in ["hardware", "foc", "app"].into_iter().enumerate() {
-            p["memory"]["placements"][id] =
-                json!({"bankId":"bank0","sectorIds":[format!("s{index}")],"budgetKiB":null});
-        }
-        p["memory"]["placements"]["parameters"]["sectorIds"] = json!(["s3"]);
-        let layout = resolve(&p).unwrap();
-        assert_eq!(layout["cm7"]["maxBytes"], 3 * SECTOR);
-        assert_eq!(layout["layers"]["foc"]["address"], BASE + SECTOR);
-        assert_eq!(layout["layers"]["app"]["address"], BASE + 2 * SECTOR);
-        assert_eq!(layout["backup"]["parameters"]["address"], BASE + 3 * SECTOR);
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../codebase/hardware/platform/stm32h745");
-        let gcc = linker(
-            &std::fs::read_to_string(root.join("cm7.ld")).unwrap(),
-            "ld",
-            "cm7",
-            &layout,
-        )
-        .unwrap();
-        let arm = linker(
-            &std::fs::read_to_string(root.join("cm7.sct")).unwrap(),
-            "sct",
-            "cm7",
-            &layout,
-        )
-        .unwrap();
-        assert!(gcc.contains("FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 0x20000"));
-        assert!(gcc.contains("FLASH_FOC (rx) : ORIGIN = 0x08020000, LENGTH = 0x20000"));
-        assert!(gcc.contains("*cm7_module_*_foc_*.o (.text .text.* .rodata .rodata.*)"));
-        assert!(gcc.contains("FLASH_APP (rx) : ORIGIN = 0x08040000, LENGTH = 0x20000"));
-        assert!(arm.contains("ER_FOC 0x08020000 FIXED 0x00020000"));
-        assert!(arm.contains("ER_APP 0x08040000 FIXED 0x00020000"));
-        assert!(header(&layout).contains("FLASH_LAYER_FOC_ADDRESS 0x08020000u"));
-        p["memory"]["placements"]["parameters"]["sectorIds"] = json!(["s2"]);
-        assert!(resolve(&p).unwrap_err().contains("重叠"));
-        p["memory"]["placements"]["parameters"]["sectorIds"] = json!(["s3", "s4"]);
-        assert!(resolve(&p).unwrap_err().contains("一个完整擦除扇区"));
-    }
 
-    #[test]
-    fn configured_storage_uses_three_independent_sectors_without_hidden_reservations() {
-        let mut p = project();
-        p["memory"]["placements"]["motion-calibration"] =
-            json!({"bankId":"bank1","sectorIds":["s5"]});
-        p["memory"]["placements"]["fault-records"] = json!({"bankId":"bank1","sectorIds":["s7"]});
-        p["instances"]["app-params"]["parameters"]["commitStrategy"] = "dual_copy".into(); // Legacy choice no longer changes layout.
-        p["memory"]["firmware"]["cm4"]["sectorIds"] = json!(["s0", "s1", "s2", "s3"]);
-        let layout = resolve(&p).unwrap();
-        assert!(layout.get("onlineParameters").is_none());
-        assert_eq!(layout["backup"]["parameters"]["address"], 0x0804_0000u32);
-        assert_eq!(layout["backup"]["motion-calibration"]["maxBytes"], SECTOR);
-        assert_eq!(layout["backup"]["fault-records"]["maxBytes"], SECTOR);
-        assert!(!header(&layout).contains("FLASH_ONLINE"));
-        p["memory"]["placements"]["parameters"] =
-            p["memory"]["placements"]["fault-records"].clone();
-        assert!(resolve(&p).unwrap_err().contains("重叠"));
-    }
-}

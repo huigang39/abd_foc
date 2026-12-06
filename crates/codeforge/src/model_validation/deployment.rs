@@ -8,7 +8,7 @@ mod ram;
 const SAFE: u64 = 9_007_199_254_740_991;
 const REGIONS: [(&str, &str, &str, &str); 6] = [
     ("hardware", "硬件", "bsp-platform", ""),
-    ("foc", "算法", "alg-lifecycle", ""),
+    ("foc", "算法", "alg-current", ""),
     ("app", "应用", "app-scheduler", ""),
     (
         "motion-calibration",
@@ -22,7 +22,21 @@ const REGIONS: [(&str, &str, &str, &str); 6] = [
 pub(super) fn exact(value: &Value, keys: &[&str]) -> Result<(), String> {
     let map = value.as_object().ok_or("部署配置必须是对象。")?;
     if map.len() != keys.len() || keys.iter().any(|key| !map.contains_key(*key)) {
-        return Err("部署配置字段缺少或含未知字段。".into());
+        let missing: Vec<_> = keys
+            .iter()
+            .filter(|key| !map.contains_key(**key))
+            .copied()
+            .collect();
+        let unknown: Vec<_> = map
+            .keys()
+            .filter(|key| !keys.contains(&key.as_str()))
+            .map(String::as_str)
+            .collect();
+        return Err(format!(
+            "部署配置字段不匹配：缺少 [{}]；未知 [{}]。",
+            missing.join("、"),
+            unknown.join("、")
+        ));
     }
     Ok(())
 }
@@ -116,11 +130,11 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
     if let Some(firmware) = memory.get("firmware") {
         keys.push("firmware");
         let entries = firmware.as_object().ok_or("固件分区必须按内核声明。")?;
-        if entries.is_empty()
-            || entries
-                .keys()
-                .any(|id| !["cm7", "cm4", "rv32"].contains(&id.as_str()))
-        {
+        if entries.is_empty() || entries.keys().any(|id| {
+            !array(&rtcore::configuration::mcu_definition(text(&project["target"]["mcu"]))["cores"])
+                .iter()
+                .any(|core| core["id"] == *id)
+        }) {
             return Err("固件分区内核无效。".into());
         }
         for p in entries.values() {
@@ -358,15 +372,27 @@ fn execution(project: &Value) -> Vec<Value> {
         .map(|module| module_core(project, text(&module["id"])))
         .filter(|core| ids.contains(core.as_str()))
         .collect();
-    if fast.len() > 1 {
+    let distributed = crate::generator::core_deployment::CoreDeployment::requested(project);
+    if distributed {
+        if let Err(error) = crate::generator::core_deployment::CoreDeployment::parse(project) {
+            push("core-deployment", "error", &error, "bsp-platform");
+        }
+    }
+    if !distributed && fast.len() > 1 {
         push(
             "fast-loop-split",
             "error",
             "算法电流环、传感器驱动及采样与 PWM 必须在同一内核执行。",
-            "alg-lifecycle",
+            "alg-current",
         );
     }
     let different = |a: &str, b: &str| {
+        if text(&project["target"]["mcu"]) == "STM32H745IIK6"
+            && (a == "app-communication" || b == "app-communication")
+            && crate::generator::foc_policy::ethercat_enabled(project)
+        {
+            return false;
+        }
         let left = module_core(project, a);
         let right = module_core(project, b);
         enabled(project, a)
@@ -380,7 +406,7 @@ fn execution(project: &Value) -> Vec<Value> {
         .filter(|link| different(text(&link["fromModule"]), text(&link["toModule"])))
         .collect::<Vec<_>>();
     for link in &links {
-        if link["handoff"] == "call" {
+        if !distributed && link["handoff"] == "call" {
             push(
                 &format!("call-{}", text(&link["id"])),
                 "error",
@@ -490,15 +516,7 @@ fn execution(project: &Value) -> Vec<Value> {
     }
     issues
 }
-fn flash_regions(
-    plan: &Value,
-) -> Vec<(
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    &Value,
-)> {
+fn flash_regions(plan: &Value) -> Vec<(&str, &str, &str, &str, &Value)> {
     let mut regions = REGIONS
         .iter()
         .filter(|(_, _, _, param)| {
@@ -506,14 +524,14 @@ fn flash_regions(
         })
         .map(|(id, label, module, param)| (*id, *label, *module, *param, &plan["placements"][id]))
         .collect::<Vec<_>>();
-    for (core, id, label) in [
-        ("cm7", "firmware:cm7", "Cortex-M7 固件"),
-        ("cm4", "firmware:cm4", "Cortex-M4 固件"),
-        ("rv32", "firmware:rv32", "RISC-V 固件"),
-    ] {
-        if plan["placementMode"] != "layers"
-            && let Some(p) = plan["firmware"].get(core)
-        {
+    if plan["placementMode"] != "layers" {
+        for (core, p) in plan["firmware"].as_object().into_iter().flatten() {
+            let (id, label) = match core.as_str() {
+                "cm7" => ("firmware:cm7", "Cortex-M7 固件"),
+                "cm4" => ("firmware:cm4", "Cortex-M4 固件"),
+                "rv32" => ("firmware:rv32", "RISC-V 固件"),
+                _ => (core.as_str(), core.as_str()),
+            };
             regions.push((id, label, "bsp-platform", "", p));
         }
     }

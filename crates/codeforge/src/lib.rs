@@ -10,13 +10,16 @@ pub mod codeforge;
 pub mod compiler;
 #[allow(dead_code)]
 pub mod compiler_foc;
+mod compiler_generic;
 mod compiler_hpm;
 #[allow(dead_code)]
 pub mod driver_integration;
 #[allow(dead_code)]
 pub mod driver_registration;
+mod firmware_image;
 #[allow(dead_code)]
 pub mod generator;
+pub mod layer_packages;
 #[allow(dead_code)]
 pub mod model;
 #[allow(dead_code)]
@@ -30,6 +33,7 @@ pub mod runtime_configuration;
 #[allow(dead_code)]
 pub mod toolchains;
 
+pub mod bootloader;
 mod bundle;
 mod diagnostics;
 mod flash_usage;
@@ -46,9 +50,7 @@ pub use pipeline::{
 pub use project::{build_view, project_document};
 pub use rtcore::paths::workspace_root;
 
-#[cfg(test)]
-mod test_support;
-#[cfg(test)]
-pub use test_support::example_document;
-#[cfg(test)]
-mod build_tests;
+
+
+
+

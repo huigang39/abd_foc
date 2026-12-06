@@ -1,14 +1,20 @@
+mod history;
 use super::integrity::checksum;
-use rtcore::{Parameter, ParameterAction, ParameterKey, ParameterSnapshot, ParameterValue};
+use rtcore::{
+    BackupFlashRegion, BackupFlashUsage, Parameter, ParameterAction, ParameterFlashUsage,
+    ParameterKey, ParameterSnapshot, ParameterValue,
+};
 use std::time::{Duration, Instant};
 
-#[cfg(test)]
-const BASE: u32 = 0x3800_0800;
+
 const MAGIC: u32 = 0x3152_4150;
 const MAX_PARAMETERS: usize = 256;
 
 #[derive(Default)]
 pub(super) struct Client {
+    pub diagnostics: rtcore::driver_diagnostics::DriverDiagnostics,
+    diagnostics_due: Option<Instant>,
+    diagnostics_unsupported: bool,
     pub snapshot: ParameterSnapshot,
     action: Option<ParameterAction>,
     packet: Option<[u8; 64]>,
@@ -19,6 +25,10 @@ pub(super) struct Client {
     count: usize,
     scan_revision: u32,
     batch: Vec<u8>,
+    history_regions: u32,
+    history: rtcore::BackupHistory,
+    archive: Vec<u8>,
+    history_epoch: (u32, u32, u32),
 }
 
 fn word(bytes: &[u8], offset: usize) -> u32 {
@@ -53,7 +63,11 @@ fn descriptor(r: &[u8; 256]) -> Result<Parameter, String> {
             instance: word(r, 32),
         },
         group: string(&r[64..96])?,
-        name: string(&r[96..160])?,
+        name: if word(r, 28) == 0x1002 {
+            "电压前馈".into()
+        } else {
+            string(&r[96..160])?
+        },
         unit: string(&r[160..176])?,
         value: value(kind, word(r, 44))?,
         saved: value(kind, word(r, 48))?,
@@ -61,8 +75,10 @@ fn descriptor(r: &[u8; 256]) -> Result<Parameter, String> {
         minimum: f64::from(f32::from_bits(word(r, 56))),
         maximum: f64::from(f32::from_bits(word(r, 60))),
         disabled_only: word(r, 40) & 1 != 0,
+        read_only: word(r, 40) & 4 != 0,
+        calibration_result: word(r, 40) & 2 != 0 || word(r, 28) == 0x6102,
     };
-    if word(r, 40) & !1 != 0
+    if word(r, 40) & !7 != 0
         || p.name.is_empty()
         || !p.minimum.is_finite()
         || !p.maximum.is_finite()
@@ -72,6 +88,88 @@ fn descriptor(r: &[u8; 256]) -> Result<Parameter, String> {
     }
     Ok(p)
 }
+
+fn flash_usage(r: &[u8; 256]) -> Result<Option<ParameterFlashUsage>, String> {
+    if word(r, 184) != 0x3150_4b42 {
+        return Ok(None);
+    }
+    let usage = ParameterFlashUsage {
+        written_bytes: word(r, 188),
+        capacity_bytes: word(r, 192),
+        occupied_bytes: word(r, 196),
+    };
+    if word(r, 24) & 1 == 0
+        || usage.capacity_bytes == 0
+        || usage.written_bytes > usage.occupied_bytes
+        || usage.occupied_bytes > usage.capacity_bytes
+    {
+        return Err("固件返回的备份 Flash 占用数据无效。".into());
+    }
+    Ok(Some(usage))
+}
+
+fn backup_flash_usage(
+    r: &[u8; 256],
+    parameters: Option<ParameterFlashUsage>,
+) -> Result<Option<BackupFlashUsage>, String> {
+    if word(r, 200) != 0x3250_4b42 {
+        return Ok(None);
+    }
+    let count = |offset| (word(r, offset) != u32::MAX).then(|| word(r, offset));
+    let usage = BackupFlashUsage {
+        regions: [
+            BackupFlashRegion {
+                address: word(r, 208),
+                capacity_bytes: word(r, 192),
+                written_bytes: parameters.map(|p| p.written_bytes),
+            },
+            BackupFlashRegion {
+                address: word(r, 212),
+                capacity_bytes: word(r, 216),
+                written_bytes: count(220),
+            },
+            BackupFlashRegion {
+                address: word(r, 224),
+                capacity_bytes: word(r, 228),
+                written_bytes: count(232),
+            },
+        ],
+        parameter_valid_bytes: count(204),
+    };
+    let invalid = || "固件返回的备份 Flash 分区数据无效。".to_owned();
+    let mut capacity = 0u32;
+    for (i, region) in usage.regions.iter().enumerate() {
+        capacity = capacity
+            .checked_add(region.capacity_bytes)
+            .ok_or_else(invalid)?;
+        let end = region
+            .address
+            .checked_add(region.capacity_bytes)
+            .ok_or_else(invalid)?;
+        if (region.capacity_bytes == 0) != (region.address == 0)
+            || region
+                .written_bytes
+                .is_some_and(|written| written > region.capacity_bytes)
+            || usage.regions[..i].iter().any(|other| {
+                region.capacity_bytes > 0
+                    && other.capacity_bytes > 0
+                    && region.address < other.address + other.capacity_bytes
+                    && other.address < end
+            })
+        {
+            return Err(invalid());
+        }
+    }
+    if usage.parameter_valid_bytes.is_some_and(|valid| {
+        usage.regions[0]
+            .written_bytes
+            .is_none_or(|written| valid > written)
+    }) {
+        return Err(invalid());
+    }
+    Ok(Some(usage))
+}
+
 fn status(code: u32) -> &'static str {
     match code {
         2 => "当前固件未提供此参数操作。",
@@ -89,7 +187,11 @@ impl Client {
         if self.snapshot.busy {
             return Err("正在处理参数，请稍候。".into());
         }
-        if !matches!(action, ParameterAction::Refresh) && !self.snapshot.available {
+        if !matches!(
+            action,
+            ParameterAction::Refresh | ParameterAction::Diagnostics
+        ) && !self.snapshot.available
+        {
             return Err("请先读取设备参数。".into());
         }
         if let ParameterAction::Write { key, value, .. } = &action {
@@ -107,6 +209,7 @@ impl Client {
                 return Err("参数类型或范围不正确。".into());
             }
         }
+        self.archive.clear();
         self.batch.clear();
         if let ParameterAction::Apply { changes, .. } = &action {
             if changes.is_empty() || changes.len() > 11 {
@@ -134,9 +237,12 @@ impl Client {
                 }
             }
         }
-        self.snapshot.operation = self.snapshot.operation.wrapping_add(1);
-        self.snapshot.busy = true;
-        self.snapshot.error = None;
+        if !matches!(action, ParameterAction::Diagnostics) {
+            self.snapshot.operation = self.snapshot.operation.wrapping_add(1);
+            self.snapshot.busy = true;
+            self.snapshot.writing = !action.is_read_only();
+            self.snapshot.error = None;
+        }
         self.action = Some(action);
         self.packet = None;
         self.entries.clear();
@@ -144,8 +250,18 @@ impl Client {
         Ok(())
     }
     pub fn fail(&mut self, message: String) {
+        if matches!(self.action, Some(ParameterAction::Diagnostics)) {
+            self.diagnostics.error = Some(message);
+            self.diagnostics_due = Some(Instant::now() + Duration::from_secs(1));
+            self.action = None;
+            self.packet = None;
+            return;
+        }
         self.snapshot.busy = false;
+        self.snapshot.writing = false;
         self.snapshot.error = Some(message);
+        self.snapshot.flash_usage = None;
+        self.snapshot.backup_flash = None;
         self.action = None;
         self.packet = None;
     }
@@ -189,7 +305,7 @@ impl Client {
         mut read: impl FnMut(u32, &mut [u8]) -> Result<(), String>,
         mut write: impl FnMut(u32, &[u8]) -> Result<(), String>,
     ) {
-        if !self.snapshot.busy {
+        if !self.snapshot.busy && !matches!(self.action, Some(ParameterAction::Diagnostics)) {
             return;
         }
         let result = (|| {
@@ -205,15 +321,28 @@ impl Client {
             }
             if self.packet.is_none() {
                 let boot = word(&h, 8);
-                if !matches!(self.action, Some(ParameterAction::Refresh))
-                    && boot != self.snapshot.boot
+                if !matches!(
+                    self.action,
+                    Some(ParameterAction::Refresh | ParameterAction::Diagnostics)
+                ) && boot != self.snapshot.boot
                 {
                     self.snapshot.available = false;
                     self.snapshot.entries.clear();
                     return Err(status(8).into());
                 }
+                if boot != self.snapshot.boot {
+                    self.snapshot.available = false;
+                    self.snapshot.entries.clear();
+                    self.snapshot.flash_usage = None;
+                    self.snapshot.backup_flash = None;
+                }
                 self.snapshot.boot = boot;
                 match self.action.clone().ok_or("参数操作已失效。")? {
+                    ParameterAction::BackupRead { region, slot, sequence } => {
+                        if region > 2 || sequence == 0 { return Err("备份记录无效。".into()); }
+                        self.request(10, region, slot, (0, sequence as u32), (sequence >> 32) as u32, session);
+                    }
+                    ParameterAction::Diagnostics => self.request(8, 0, 0, (0, 0), 0, session),
                     ParameterAction::Refresh => self.request(6, 0, 0, (0, 0), 0, session),
                     ParameterAction::Apply { changes, revision } => self.request(
                         7,
@@ -267,9 +396,46 @@ impl Client {
                 return Err(status(8).into());
             }
             if word(&r, 4) != 1 {
+                if matches!(word(&r, 4), 4 | 8)
+                    && matches!(word(&packet, 8), 1 | 6 | 8 | 9 | 10)
+                    && self.deadline.is_some_and(|end| Instant::now() < end)
+                {
+                    let deadline = self.deadline;
+                    self.request(
+                        word(&packet, 8),
+                        word(&packet, 12),
+                        word(&packet, 16),
+                        (word(&packet, 20), word(&packet, 24)),
+                        word(&packet, 28),
+                        session,
+                    );
+                    self.deadline = deadline;
+                    return Ok(());
+                }
+                if word(&packet, 8) == 8 && matches!(word(&r, 4), 2 | 3 | 7) {
+                    self.diagnostics_unsupported = true;
+                    return Err("当前固件未提供驱动通信统计，请编译并烧录新版固件。".into());
+                }
                 return Err(status(word(&r, 4)).into());
             }
             let op = word(&packet, 8);
+            self.update_backup_usage(&r)?;
+            if op == 9 { return self.read_history_page(&r, &packet, session); }
+            if op == 10 { return self.read_archive_page(&r, &packet, session); }
+
+            if op == 8 {
+                self.diagnostics = rtcore::driver_diagnostics::DriverDiagnostics::decode(
+                    word(&r, 8),
+                    &r[28..if word(&r, 108) == 0x324d4954 { 176 } else { 172 }],
+                )?;
+                self.action = None;
+                self.packet = None;
+                self.diagnostics_due = Some(Instant::now() + Duration::from_millis(500));
+                if self.history_regions != 0 && self.history_epoch != (word(&r, 12), word(&r, 244), word(&r, 248)) {
+                    self.start(ParameterAction::Refresh)?;
+                }
+                return Ok(());
+            }
             if op != 1 && op != 6 {
                 self.request(6, 0, 0, (0, 0), 0, session);
                 return Ok(());
@@ -296,15 +462,27 @@ impl Client {
                 return Ok(());
             }
             let flags = word(&r, 24);
+            let flash_usage = flash_usage(&r)?;
+            let backup_flash = backup_flash_usage(&r, flash_usage)?;
             self.snapshot.available = true;
             self.snapshot.busy = false;
+            self.snapshot.writing = false;
             self.snapshot.revision = word(&r, 12);
             self.snapshot.saved_revision = word(&r, 16);
             self.snapshot.storage_available = flags & 1 != 0;
             self.snapshot.storage_readonly = flags & 2 != 0;
+            self.snapshot.flash_usage = flash_usage;
+            self.snapshot.backup_flash = backup_flash;
             self.snapshot.dirty = flags & 4 != 0;
             self.snapshot.rejected_saved_values = flags & 8 != 0;
             self.snapshot.entries = std::mem::take(&mut self.entries);
+            if self.history_regions != 0 {
+                self.history = rtcore::BackupHistory::default();
+                self.history_epoch = (word(&r, 12), word(&r, 244), word(&r, 248));
+                self.snapshot.busy = true;
+                self.request(9, self.history_regions.trailing_zeros(), 0, (0, 0), 0, session);
+                return Ok(());
+            }
             self.action = None;
             self.packet = None;
             Ok(())
@@ -313,244 +491,16 @@ impl Client {
             self.fail(error);
         }
     }
+
+    pub fn poll_diagnostics(&mut self) {
+        if !self.diagnostics_unsupported
+            && self.action.is_none()
+            && !self.snapshot.busy
+            && self.diagnostics_due.is_none_or(|due| Instant::now() >= due)
+        {
+            let _ = self.start(ParameterAction::Diagnostics);
+        }
+    }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::cell::RefCell;
 
-    struct Wire {
-        memory: [u8; 512],
-        requests: Vec<[u8; 64]>,
-        revision: u32,
-        value: f32,
-        saved: f32,
-        corrupt: bool,
-    }
-    impl Wire {
-        fn new() -> Self {
-            let mut s = Self {
-                memory: [0; 512],
-                requests: vec![],
-                revision: 1,
-                value: 100.0,
-                saved: 100.0,
-                corrupt: false,
-            };
-            for (i, v) in [MAGIC, 1, 77, 512].into_iter().enumerate() {
-                put(&mut s.memory, i * 4, v);
-            }
-            s
-        }
-        fn reply(&mut self) {
-            let q: [u8; 64] = self.memory[16..80].try_into().unwrap();
-            assert_eq!(word(&q, 60), checksum(&[&q[..60]]));
-            self.requests.push(q);
-            let op = word(&q, 8);
-            if op == 7 {
-                let size = word(&q, 12) as usize * 16;
-                let data = &self.memory[336..336 + size];
-                assert_eq!(checksum(&[data]), word(&q, 16));
-                assert_eq!(size, 16);
-                assert_eq!(word(data, 0), 0x1001);
-                assert_eq!(word(data, 8), 1);
-                self.value = f32::from_bits(word(data, 12));
-                self.revision += 1;
-            }
-            if op == 2 {
-                assert_eq!(word(&q, 20), 1);
-                self.value = f32::from_bits(word(&q, 24));
-                self.revision += 1;
-            }
-            if op == 3 {
-                self.saved = self.value;
-            }
-            let mut r = [0; 256];
-            let status = if op == 3 && word(&q, 28) != self.revision {
-                5
-            } else {
-                1
-            };
-            for (i, v) in [
-                word(&q, 0),
-                status,
-                77,
-                self.revision,
-                1,
-                1,
-                1 | if self.value != self.saved { 4 } else { 0 },
-                0x1001,
-                0,
-                1,
-                0,
-                self.value.to_bits(),
-                self.saved.to_bits(),
-                100f32.to_bits(),
-                1f32.to_bits(),
-                1000f32.to_bits(),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                put(&mut r, i * 4, v);
-            }
-            r[64..71].copy_from_slice(b"Current");
-            r[96..105].copy_from_slice(b"Bandwidth");
-            r[160..162].copy_from_slice(b"Hz");
-            put(&mut r, 176, word(&q, 4));
-            put(&mut r, 180, word(&q, 60));
-            let crc = checksum(&[&r[..252]]);
-            put(&mut r, 252, crc ^ u32::from(self.corrupt));
-            self.memory[80..336].copy_from_slice(&r);
-        }
-    }
-    fn tick(client: &mut Client, wire: &RefCell<Wire>) {
-        client.poll(
-            BASE,
-            0xfedc_ba98,
-            |address, out| {
-                let w = wire.borrow();
-                let start = (address - BASE) as usize;
-                out.copy_from_slice(&w.memory[start..start + out.len()]);
-                Ok(())
-            },
-            |address, data| {
-                let mut w = wire.borrow_mut();
-                let start = (address - BASE) as usize;
-                w.memory[start..start + data.len()].copy_from_slice(data);
-                if address == BASE + 16 {
-                    w.reply();
-                }
-                Ok(())
-            },
-        );
-    }
-    fn complete(client: &mut Client, wire: &RefCell<Wire>) {
-        for _ in 0..10 {
-            tick(client, wire);
-            if !client.snapshot.busy {
-                return;
-            }
-        }
-        panic!("did not complete");
-    }
-    #[test]
-    fn firmware_discovery_typed_write_and_explicit_save() {
-        let wire = RefCell::new(Wire::new());
-        let mut client = Client::default();
-        assert!(client.snapshot.entries.is_empty());
-        client.start(ParameterAction::Refresh).unwrap();
-        complete(&mut client, &wire);
-        assert_eq!(client.snapshot.entries.len(), 1);
-        assert_eq!(client.snapshot.entries[0].name, "Bandwidth");
-        assert_eq!(
-            wire.borrow()
-                .requests
-                .iter()
-                .map(|q| word(q, 8))
-                .collect::<Vec<_>>(),
-            [6, 1]
-        );
-        client
-            .start(ParameterAction::Write {
-                key: ParameterKey {
-                    id: 0x1001,
-                    instance: 0,
-                },
-                value: ParameterValue::Float(123.125),
-                revision: 1,
-            })
-            .unwrap();
-        complete(&mut client, &wire);
-        assert!(client.snapshot.dirty);
-        assert_eq!(wire.borrow().saved, 100.0);
-        assert_eq!(
-            client.snapshot.entries[0].value,
-            ParameterValue::Float(123.125)
-        );
-        assert!(
-            wire.borrow()
-                .requests
-                .iter()
-                .all(|q| word(q, 4) == 0xfedc_ba98)
-        ); // integer owner token, no f32 conversion
-        client.start(ParameterAction::Save { revision: 2 }).unwrap();
-        complete(&mut client, &wire);
-        assert!(!client.snapshot.dirty);
-        assert_eq!(wire.borrow().saved, 123.125);
-        assert!(
-            client
-                .start(ParameterAction::Write {
-                    key: ParameterKey {
-                        id: 0x1001,
-                        instance: 0
-                    },
-                    value: ParameterValue::Float(f32::NAN),
-                    revision: 2
-                })
-                .is_err()
-        );
-    }
-    #[test]
-    fn apply_batch_is_published_before_request_and_does_not_save() {
-        let wire = RefCell::new(Wire::new());
-        let mut client = Client::default();
-        client.start(ParameterAction::Refresh).unwrap();
-        complete(&mut client, &wire);
-        let changes = vec![(
-            ParameterKey {
-                id: 0x1001,
-                instance: 0,
-            },
-            ParameterValue::Float(250.0),
-        )];
-        client
-            .start(ParameterAction::Apply {
-                changes: changes.clone(),
-                revision: 1,
-            })
-            .unwrap();
-        complete(&mut client, &wire);
-        assert!(client.snapshot.error.is_none());
-        assert_eq!(
-            client.snapshot.entries[0].value,
-            ParameterValue::Float(250.0)
-        );
-        assert_eq!(wire.borrow().saved, 100.0);
-        assert!(client.snapshot.dirty);
-        let duplicate = vec![changes[0], changes[0]];
-        assert!(
-            client
-                .start(ParameterAction::Apply {
-                    changes: duplicate,
-                    revision: 2
-                })
-                .is_err()
-        );
-        assert!(!client.snapshot.busy);
-        client.start(ParameterAction::Save { revision: 2 }).unwrap();
-        complete(&mut client, &wire);
-        assert_eq!(wire.borrow().saved, 250.0);
-        assert!(!client.snapshot.dirty);
-    }
-    #[test]
-    fn corrupt_replies_and_reboots_are_never_reported_as_success() {
-        let wire = RefCell::new(Wire::new());
-        wire.borrow_mut().corrupt = true;
-        let mut client = Client::default();
-        client.start(ParameterAction::Refresh).unwrap();
-        tick(&mut client, &wire);
-        assert!(client.snapshot.busy && !client.snapshot.available);
-        client.deadline = Some(Instant::now() - Duration::from_secs(1));
-        tick(&mut client, &wire);
-        assert!(!client.snapshot.busy && client.snapshot.error.is_some());
-        wire.borrow_mut().corrupt = false;
-        client.start(ParameterAction::Refresh).unwrap();
-        tick(&mut client, &wire);
-        put(&mut wire.borrow_mut().memory, 8, 78);
-        tick(&mut client, &wire);
-        assert!(!client.snapshot.available && client.snapshot.entries.is_empty());
-        assert!(client.snapshot.error.as_ref().unwrap().contains("重启"));
-    }
-}

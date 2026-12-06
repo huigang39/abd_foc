@@ -132,7 +132,12 @@ fn command_issues(p: &Value, role: &Value) -> Vec<Value> {
     let prefix = text(&role["prefix"]);
     let commands_key = format!("{prefix}Commands");
     if p[text(&role["capability"])] != "present"
-        || role["id"] == "gate" && p["gateDriverModel"] == "discrete"
+        || role["id"] == "gate" && matches!(text(&p["gateDriverModel"]), "discrete" | "DRV8353" | "DRV8353S")
+        || prefix == "torqueSensor"
+            && matches!(
+                text(&p["torqueSensorModel"]).trim_start_matches("MC_TOR_SENSOR_"),
+                "KW" | "LD" | "SMH" | "XH"
+            )
         || !SERIAL.contains(&text(&p[format!("{prefix}Interface")]))
     {
         return issues;
@@ -312,7 +317,8 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 );
             }
         }
-        if p[format!("{prefix}Timing")] == "periodic"
+        if role_id != "torque"
+            && p[format!("{prefix}Timing")] == "periodic"
             && p[format!("{prefix}RateHz")]
                 .as_f64()
                 .zip(p[format!("{prefix}TimeoutUs")].as_f64())

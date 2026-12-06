@@ -19,7 +19,9 @@ fn main() {
         .include(root.join("oshw").join(os))
         .define("EC_VER1", None)
         .warnings(false)
-        .file("native/ethercat/bridge.c");
+        .file("native/ethercat/bridge.c")
+        .file("native/ethercat/bus_health.c")
+        .file("native/ethercat/station_alias.c");
     for directory in [
         root.join("soem"),
         root.join("osal").join(os),

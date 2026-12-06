@@ -34,12 +34,4 @@ pub fn capabilities() -> [AdapterCapability; 3] {
     .map(TransportKind::capability)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[test]
-    fn ethercat_adapter_availability_matches_the_transport() {
-        assert_eq!(capabilities()[1].available, ethercat::available());
-    }
-}

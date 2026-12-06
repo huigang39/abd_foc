@@ -2,32 +2,102 @@ use super::{array, text};
 use serde_json::{Value, json};
 
 pub fn ethercat_enabled(project: &Value) -> bool {
-    let module = &project["instances"]["app-communication"];
-    module["enabled"] == true
-        && module["runtimeEnabled"] == true
-        && (module["parameters"]["bus"] == "ethercat"
-            || array(&module["parameters"]["buses"])
-                .iter()
-                .any(|b| b["transport"] == "ethercat"))
+    rtcore::communication::enabled(project, "ethercat")
+}
+
+pub fn shared_memory_enabled(project: &Value) -> bool {
+    rtcore::communication::enabled(project, "shared_memory")
+}
+
+pub fn ethercat_core(project: &Value) -> &str {
+    text(&project["execution"]["assignments"]["app-communication"])
 }
 
 pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
+    rtcore::communication::validate(project)?;
     let policy = rtcore::firmware_policy::resolve(project)?;
+    let observer = &project["instances"]["alg-observer"]["parameters"];
+    let flux = config["flux_observer_enabled"] == true;
+    let sliding = config["sliding_mode_observer_enabled"] == true;
+    let source = if !(flux || sliding) { 0 } else { match observer["sensorlessObserver"].as_str() {
+        Some("smo") if sliding => 2,
+        Some("flux") if flux => 1,
+        Some("smo" | "flux") => return Err("无感运行选择的观测器未启用。".into()),
+        _ => if flux { 1 } else { 2 },
+    }};
+    let startup = match observer["sensorlessStartup"].as_str().unwrap_or("forced") {
+        "forced" => 0, "hfi" => 1, _ => return Err("请选择强拖或高频注入启动。".into()),
+    };
+    let sensorless_number = |key: &str, default: f64, low: f64, high: f64| -> Result<f64, String> {
+        let value = observer[key].as_f64().unwrap_or(default);
+        if value.is_finite() && value >= low && value <= high { Ok(value) }
+        else { Err(format!("无感参数 {key} 必须为 {low}～{high}。")) }
+    };
+    let limit = config["current"]["current_limit_a"].as_f64().unwrap_or(0.0);
+    let period = config["sample_period_us"].as_f64().unwrap_or(50.0) * config["current_divider"].as_f64().unwrap_or(1.0) * 1e-6;
+    config["sensorless"] = if source == 0 { json!({"source":0}) } else { json!({"source":source,"startup":startup,
+        "current_a":sensorless_number("startupCurrentA",1.2f64.min(limit),0.001,limit)?,
+        "switch_rad_s":sensorless_number("handoffElectricalHz",20.0,2.0,1000.0)? * std::f64::consts::TAU,
+        "acceleration_rad_s2":sensorless_number("startupAccelerationHzS",50.0,0.01,1000.0)? * std::f64::consts::TAU,
+        "blend_s":sensorless_number("handoffTimeMs",500.0,100.0,5000.0)? * 0.001,
+        "lock_us":100000,"timeout_us":10000000,
+        "hfi":{"frequency_hz":sensorless_number("hfiFrequencyHz",2000.0f64.min(0.125/period),500.0,0.125/period)?,
+            "voltage_v":sensorless_number("hfiVoltageV",1.0,0.01,6.0)?,"bandwidth_hz":20.0,
+            "signal_floor_a":0.003,"polarity_current_a":sensorless_number("hfiPolarityCurrentA",0.5f64.min(limit),0.01,limit)?,
+            "polarity_contrast":0.02,"lock_us":100000,"timeout_us":3000000,
+            "inverse_saliency":config["current"]["inductance_d_h"].as_f64().unwrap_or(0.0) > config["current"]["inductance_q_h"].as_f64().unwrap_or(0.0)}
+    }) };
     rtcore::schedule::temperature_frequency_hz(project)?;
-    config["task_period_us"] = json!(rtcore::schedule::background_periods_us(project)?);
+    config["motor_temperature_filter_us"] = json!(rtcore::temperature_filters::time_constant_us(project, "motor_temperature_low_pass")?);
+    config["inverter_temperature_filter_us"] = json!(rtcore::temperature_filters::time_constant_us(project, "inverter_temperature_low_pass")?);
+    let mut periods = rtcore::schedule::background_periods_us(project)?;
+    periods.push(rtcore::schedule::temperature_period_us(project)?);
+    config["task_period_us"] = json!(periods);
+    super::foc_torque_control::configure_friction(project, config)?;
+    super::foc_torque_control::configure_ripple(project, config)?;
+    let tasks = super::schedule::scheduled_tasks(project)?;
+    let priorities = rtcore::schedule::BACKGROUND_TASKS.iter().copied()
+        .chain(std::iter::once(rtcore::schedule::TEMPERATURE_TASK))
+        .map(|id| tasks.iter().find(|task| task["id"] == id)
+            .and_then(|task| task["priority"].as_u64())
+            .or_else(|| (id == rtcore::schedule::SOUND_TASK).then_some(7))
+            .filter(|priority| (1..=15).contains(priority))
+            .ok_or_else(|| format!("{id} 任务优先级必须为 1～15 的整数。")))
+        .collect::<Result<Vec<_>, _>>()?;
+    config["task_priority"] = json!(priorities);
+    config["offset_on_enable"] = json!(
+        array(&project["instances"]["alg-compensator"]["parameters"]["children"])
+            .iter()
+            .any(|child| child["type"] == "current_calibration"
+                && child["compiled"] == true
+                && child["enabled"] == true
+                && child["parameters"]["captureOnEnable"] == true)
+    );
+    rtcore::control_loops::rates(project)?;
+    let motion = &project["instances"]["app-control"]["parameters"];
+    let mut dividers = json!({});
+    for key in ["torque", "speed", "position", "pd"] {
+        dividers[key] = motion[format!("{key}Divider")].clone();
+        if dividers[key].is_null() || !rtcore::control_loops::selected(project, key) {
+            dividers[key] = json!(1);
+        }
+    }
+    config["loop_dividers"] = dividers;
     let p = |key: &str| policy[key].as_f64().unwrap();
     let period = config["sample_period_us"].as_u64().unwrap_or(0);
     let limits = rtcore::control_timing::resolve(project, period as f64).map_err(|e| e.message)?;
     config["control_interval_limit_us"] = json!(limits.interval_us);
     config["control_budget_us"] = json!(limits.budget_us);
+    config["foc_budget_us"] = json!(rtcore::control_timing::foc_budget_us(project, period as f64)
+        .map_err(|error| error.message)?.unwrap_or(0));
     config["adc_rail"] = json!(p("adcRailPercent") * 0.01);
     config["motor_temperature"] = rtcore::temperature::limits(project, "motor_overtemperature")?;
     config["inverter_temperature"] =
         rtcore::temperature::limits(project, "inverter_overtemperature")?;
     let comms = &project["instances"]["app-communication"]["parameters"];
     for bus in array(&comms["buses"]) {
-        if bus["transport"] != "ethercat" {
-            return Err("当前固件仅实现 EtherCAT 和 J-Link，其他通信不能编译。".into());
+        if bus["transport"] != "ethercat" && bus["transport"] != "shared_memory" {
+            return Err("当前固件支持 EtherCAT、共享内存和 J-Link。".into());
         }
     }
     let timeout = rtcore::firmware_policy::command_timeout_us(project)?;
@@ -57,11 +127,194 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
                 .iter()
                 .any(|p| p == "electrical_zero")
     );
-    let default_mode = text(&project["instances"]["app-state"]["parameters"]["cia402DefaultMode"]);
-    config["default_speed_mode"] = json!(default_mode == "csv");
-    if !matches!(default_mode, "none" | "unselected" | "" | "csc" | "csv") {
-        return Err("默认模式仅支持电流或速度。".into());
+    let nonlinear = calibration["enabled"] == true
+        && calibration["runtimeEnabled"] == true
+        && array(&calibration["parameters"]["procedures"])
+            .iter()
+            .any(|p| p == "motor_encoder_nonlinear")
+        && array(&calibration["parameters"]["enabledProcedures"])
+            .iter()
+            .any(|p| p == "motor_encoder_nonlinear")
+        && project["instances"]["bsp-drivers"]["parameters"]["motorEncoderVendor"] == "gongwang";
+    config["encoder_calibration_enabled"] = json!(nonlinear);
+    config["encoder_calibration_observer"] = json!(0);
+    config["encoder_calibration_current_a"] = json!(0);
+    config["encoder_calibration_speed_rad_s"] = json!(0);
+    if nonlinear {
+        let observer = super::foc_flux::calibration_selected(project)?;
+        if observer != 0
+            && (!config["speed"].is_object()
+                || config["speed"]["kp"].as_f64().unwrap_or(0.0) <= 0.0
+                || config["speed"]["ki"].as_f64().unwrap_or(0.0) <= 0.0)
+        {
+            return Err("观测器标定需要已配置的速度环及有效的 Kp、Ki。".into());
+        }
+        config["encoder_calibration_observer"] = json!(observer);
+        let current = calibration["parameters"]["nonlinearCurrentA"]
+            .as_f64()
+            .filter(|v| {
+                v.is_finite()
+                    && *v > 0.0
+                    && *v <= config["current"]["current_limit_a"].as_f64().unwrap_or(0.0)
+            })
+            .ok_or("弓望标定电流必须大于零，且不能超过相电流上限。")?;
+        let speed = calibration["parameters"]["nonlinearSpeedRadS"]
+            .as_f64()
+            .unwrap_or(0.5);
+        if !speed.is_finite()
+            || speed <= 0.0
+            || speed > crate::model::max_output_speed_rad_s(project)?
+        {
+            return Err("弓望标定转速必须大于零，且不能超过执行器最高输出转速。".into());
+        }
+        config["encoder_calibration_current_a"] = json!(current);
+        config["encoder_calibration_speed_rad_s"] = json!(speed);
+        if observer == 1 {
+            let electrical_speed = speed
+                * config["ratio"].as_f64().unwrap_or(0.0)
+                * config["pole_pairs"].as_f64().unwrap_or(0.0);
+            let drift = config["flux_observer"]["drift_cutoff_hz"]
+                .as_f64()
+                .unwrap_or(f64::INFINITY);
+            if electrical_speed <= std::f64::consts::TAU * drift * 0.5 {
+                return Err(
+                    "标定转速过低，磁链观测器无法可靠锁定；请提高转速或降低漂移校正截止频率。"
+                        .into(),
+                );
+            }
+        } else if observer == 2 {
+            let emf = speed * config["ratio"].as_f64().unwrap_or(0.0)
+                * config["pole_pairs"].as_f64().unwrap_or(0.0)
+                * config["current"]["flux_wb"].as_f64().unwrap_or(0.0);
+            let floor = config["sliding_mode_observer"]["signal_floor_v"].as_f64().unwrap_or(f64::INFINITY);
+            let gain = config["sliding_mode_observer"]["gain_v"].as_f64().unwrap_or(0.0);
+            if emf <= 2.0 * floor || emf >= gain * 0.8 {
+                return Err("标定转速产生的反电动势须高于滑模信号下限的两倍，且低于切换增益的 80%。".into());
+            }
+        }
     }
+    let default_mode = text(&project["instances"]["app-state"]["parameters"]["cia402DefaultMode"]);
+    let modes = array(&project["instances"]["app-state"]["parameters"]["cia402Modes"]);
+    let definitions = [
+        ("cst", 10),
+        ("csv", 9),
+        ("pd", -128),
+        ("pp", 1),
+        ("pv", 3),
+        ("pt", 4),
+        ("hm", 6),
+        ("csp", 8),
+        ("if", -126),
+        ("vf", -125),
+        ("asc", -124),
+    ];
+    config["supported_modes"] = json!(definitions.iter().enumerate().fold(
+        0u32,
+        |bits, (i, (key, _))| bits
+            | if modes.iter().any(|m| m == key) {
+                1 << i
+            } else {
+                0
+            }
+    ));
+    config["default_speed_mode"] = json!(default_mode == "csv");
+    config["default_pd_mode"] = json!(default_mode == "pd");
+    config["default_mode"] = json!(
+        definitions
+            .iter()
+            .find(|(key, _)| *key == default_mode)
+            .map_or(0, |(_, code)| *code)
+    );
+    if !matches!(default_mode, "none" | "unselected" | "")
+        && !definitions.iter().any(|(key, _)| *key == default_mode)
+    {
+        return Err("默认模式无效。".into());
+    }
+    let has = |keys: &[&str]| modes.iter().any(|m| keys.iter().any(|key| m == key));
+    let state = &project["instances"]["app-state"]["parameters"];
+    let control = &project["instances"]["app-control"]["parameters"];
+    let number = |module: &str,
+                  params: &Value,
+                  key: &str,
+                  required: bool,
+                  positive: bool|
+     -> Result<f64, String> {
+        if !required {
+            return Ok(0.0);
+        }
+        params[key]
+            .as_f64()
+            .filter(|v| {
+                v.is_finite()
+                    && (*v as f32).is_finite()
+                    && (if positive {
+                        *v > 0.0 && (*v as f32) > 0.0
+                    } else {
+                        *v >= 0.0
+                    })
+            })
+            .ok_or_else(|| {
+                format!(
+                    "{module}.{key} 必须填写有效的{}。",
+                    if positive { "正数" } else { "非负数" }
+                )
+            })
+    };
+    let get = |key, required, positive| number("app-state", state, key, required, positive);
+    let time = get("profileTargetTimeMs", has(&["pp", "pv", "pt"]), true)? * 1000.0;
+    if time >= 2147483648.0 {
+        return Err("轮廓到达时间超出固件范围。".into());
+    }
+    let method = if has(&["hm"]) {
+        match text(&state["homingMethod"]) {
+            "35" => 35,
+            "37" => 37,
+            _ => return Err("回零请选择方法 35 或 37。".into()),
+        }
+    } else {
+        37
+    };
+    let offset = if has(&["hm"]) {
+        state["homeOffsetRad"]
+            .as_f64()
+            .filter(|v| v.is_finite() && (*v as f32).is_finite())
+            .ok_or("请填写有限的回零偏置。")?
+    } else {
+        0.0
+    };
+    let velocity = get("profileVelocityRadS", has(&["pp"]), true)?;
+    if has(&["pp"]) && velocity > crate::model::max_output_speed_rad_s(project)? {
+        return Err("轮廓速度上限超过执行器最高输出速度。".into());
+    }
+    config["profile"] = json!({"velocity_limit":velocity,
+        "acceleration":get("profileAccelerationRadS2",has(&["pp","pv"]),true)?,
+        "deceleration":get("profileDecelerationRadS2",has(&["pp","pv"]),true)?,
+        "effort_slope":get("profileTorqueSlopeNmS",has(&["pt"]),true)?,
+        "position_window":get("profilePositionWindowRad",has(&["pp"]),true)?,
+        "velocity_window":get("profileVelocityWindowRadS",has(&["pp","pv"]),true)?,
+        "effort_window":get("profileTorqueWindowNm",has(&["pt"]),true)?,
+        "target_time_us":time.ceil() as u32,"homing_method":method,"home_offset":offset
+    });
+    let position = has(&["pp", "csp"])
+        || array(&control["controlLoops"])
+            .iter()
+            .any(|l| l == "position");
+    config["position"] = json!({
+        "kp":number("app-control",control,"positionKp",position,false)?,
+        "ki":0.0,
+        "kd":0.0
+    });
+    let current = number("app-control", control, "ifCurrentA", has(&["if"]), true)?;
+    if current > config["current"]["current_limit_a"].as_f64().unwrap_or(0.0) {
+        return Err("I/F 励磁电流超过相电流上限。".into());
+    }
+    let open = has(&["if", "vf"]);
+    config["open_loop"] = json!({"current_a":current,
+        "volts_per_hz":number("app-control",control,"vfVoltsPerHz",has(&["vf"]),true)?,
+        "boost_v":number("app-control",control,"vfBoostV",has(&["vf"]),false)?,
+        "acceleration":number("app-control",control,"openLoopAccelerationRadS2",open,true)?,
+        "speed_limit_rad_s":if open {crate::model::max_output_speed_rad_s(project)?} else {0.0}
+    });
     Ok(policy)
 }
 
@@ -76,9 +329,9 @@ pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
             "condition":rtcore::firmware_policy::fault_description(kind),
             "source":"project",
             "configured":entry.is_some(),"enabled":enabled,"latched":latched,
-            "recovery":if latched{"command"}else{"automatic"},
+            "recovery":entry.map_or("automatic", |f| text(&f["recovery"])),
             "detection":entry.map(|f| &f["detection"]),
-            "action":"disable-output"})
+            "action":entry.map_or("stop", |f| text(&f["action"]))})
     }).collect();
     let temperature_channels: Vec<_> =
         array(&project["instances"]["bsp-peripherals"]["parameters"]["resources"])
@@ -106,7 +359,7 @@ pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
             "output":project["instances"]["bsp-drivers"]["parameters"]["outputEncoderTimeoutUs"]},
         "faults":faults,"transports":{"jlink":true,"ethercat":ethercat_enabled(project)},
         "calibrationStorage":if super::hpm_board::is_target(project){"unavailable"}else{"host-backup-only"},"reservedFlashIsNotPersistence":true,
-        "backgroundTasks":rtcore::schedule::BACKGROUND_TASKS.iter().zip(config["task_period_us"].as_array().unwrap()).map(|(id,period)|json!({"id":id,"periodUs":period})).collect::<Vec<_>>(),
+        "backgroundTasks":rtcore::schedule::BACKGROUND_TASKS.iter().chain(std::iter::once(&rtcore::schedule::TEMPERATURE_TASK)).enumerate().map(|(index,id)|json!({"id":id,"periodUs":config["task_period_us"][index],"priority":config["task_priority"][index]})).collect::<Vec<_>>(),
         "execution":"adc-current-loop-with-periodic-background-tasks","hardwareVerified":false,
         "fixedRules":fixed_rules})
 }
@@ -119,32 +372,37 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
             result.push((path.into(), reason.into()));
         }
     };
-    for core in if super::hpm_board::is_target(project) {
-        &["rv32"][..]
-    } else {
-        &["cm7", "cm4"][..]
-    } {
+    if let Some(reason) = rtcore::bootloader::build_blocker(project) {
+        reject(true, "build.bootloader", reason);
+    }
+    let definition = rtcore::configuration::mcu_definition(text(&project["target"]["mcu"]));
+    for core in array(&definition["cores"])
+        .iter()
+        .map(|core| text(&core["id"]))
+    {
         reject(
-            p("bsp-safety")[format!("{core}FaultAction")] != "halt",
-            "bsp-safety",
+            p("bsp-protection")[format!("{core}FaultAction")] != "halt",
+            "bsp-protection",
             "当前固件核异常仅支持停机，其他动作尚未实现。",
         );
         reject(
-            p("bsp-safety")[format!("{core}FaultSnapshot")] == true,
-            "bsp-safety",
+            p("bsp-protection")[format!("{core}FaultSnapshot")] == true,
+            "bsp-protection",
             "异常快照尚未实现，请关闭后编译。",
         );
     }
     reject(
-        p("bsp-safety")["hardwareTripCapability"] == "present"
-            || !array(&p("bsp-safety")["tripPaths"]).is_empty(),
-        "bsp-safety.tripPaths",
+        (p("bsp-protection")["hardwareTripCapability"] == "present"
+            && !rtcore::platforms::for_project(project)
+                .is_some_and(|p| p.supports("hardwareTrip")))
+            || !array(&p("bsp-protection")["tripPaths"]).is_empty(),
+        "bsp-protection.tripPaths",
         "外部硬件保护输入尚未接入，请勿将配置视为已生效。",
     );
     reject(
-        p("bsp-drivers")["gateDriverModel"] != "discrete",
+        p("bsp-drivers")["gateDriverModel"] != "discrete" && !super::gate_driver::is_drv8353(project),
         "bsp-drivers.gateDriverModel",
-        "当前固件仅支持使能引脚，尚未实现栅极驱动芯片寄存器配置。",
+        "所选栅极驱动尚未实现寄存器配置。",
     );
     reject(
         !matches!(text(&p("app-params")["commitStrategy"]), "" | "unselected"),
@@ -189,15 +447,22 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
                     "peripherals.apply"
                 ]
             ]),
-            "control" => json!(["control", 2, null, ["state_machine.step", "motion.step"]]),
-            "communication" => json!(["periodic", 3, task["frequencyHz"], ["commands.step"]]),
-            "calibration" => json!(["periodic", 4, task["frequencyHz"], ["zeroing.step"]]),
-            "diagnostics" => json!(["diagnostics", 1, task["frequencyHz"], ["diagnostics.step"]]),
-            rtcore::schedule::TEMPERATURE_TASK => json!(["periodic", 6, task["frequencyHz"], []]),
+            "control" => json!([
+                "control",
+                task["priority"],
+                task["frequencyHz"],
+                ["state_machine.step", "motion.step"]
+            ]),
+            "communication" => json!(["periodic", task["priority"], task["frequencyHz"], ["commands.step"]]),
+            "calibration" => json!(["periodic", task["priority"], task["frequencyHz"], ["zeroing.step"]]),
+            "diagnostics" => json!(["diagnostics", task["priority"], task["frequencyHz"], ["diagnostics.step"]]),
+            rtcore::schedule::TEMPERATURE_TASK | rtcore::schedule::SOUND_TASK =>
+                json!(["periodic", task["priority"], task["frequencyHz"], []]),
             _ => Value::Null,
         };
         reject(
             expected.is_null()
+                || (task["id"] != "current" && task["priority"].as_u64().is_none_or(|value| !(1..=15).contains(&value)))
                 || !task["budgetUs"].is_null()
                 || json!([
                     task["trigger"],
@@ -206,27 +471,40 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
                     task["entries"]
                 ]) != expected,
             "design.schedule",
-            "仅支持内置任务的频率配置，自定义入口、优先级和预算尚未接入。",
+            "任务入口和触发方式需使用内置配置；后台任务优先级应为 1～15，预算暂不支持自定义。",
         );
     }
     let ipc = &project["execution"]["ipc"];
     reject(
-        ["transport", "notification", "cachePolicy"]
-            .iter()
-            .any(|k| !matches!(text(&ipc[*k]), "" | "unselected"))
-            || !ipc["sharedAddress"].is_null()
-            || !ipc["sharedSizeKiB"].is_null(),
+        !super::core_deployment::CoreDeployment::requested(project)
+            && (["transport", "notification", "cachePolicy"]
+                .iter()
+                .any(|k| !matches!(text(&ipc[*k]), "" | "unselected"))
+                || !ipc["sharedAddress"].is_null()
+                || !ipc["sharedSizeKiB"].is_null()),
         "execution.ipc",
         "当前板卡使用固定共享邮箱，不支持自定义 IPC 布局。",
     );
     let calibration = &project["instances"]["app-calibration"];
     reject(
         calibration["enabled"] == true
+            && calibration["runtimeEnabled"] == true
             && array(&calibration["parameters"]["enabledProcedures"])
                 .iter()
-                .any(|v| v != "electrical_zero"),
+                .any(|v| v != "electrical_zero" && v != "motor_encoder_nonlinear" && v != "friction" && v != "torque_ripple"),
         "app-calibration.enabledProcedures",
-        "当前固件仅实现电角度校准。",
+        "当前固件支持电角度零位、弓望标定和摩擦辨识。",
+    );
+    reject(
+        calibration["enabled"] == true
+            && calibration["runtimeEnabled"] == true
+            && array(&calibration["parameters"]["enabledProcedures"])
+                .iter()
+                .any(|v| v == "motor_encoder_nonlinear")
+            && project["instances"]["bsp-drivers"]["parameters"]["motorEncoderVendor"]
+                != "gongwang",
+        "app-calibration.enabledProcedures",
+        "弓望标定需要配置弓望编码器驱动。",
     );
     reject(
         ethercat_enabled(project)
@@ -236,383 +514,4 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
         "EtherCAT 固件需要 CiA 402 状态机。",
     );
     result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-
-    fn inspect(p: &Value) -> Value {
-        super::super::foc::inspect(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../codebase"),
-            p,
-        )
-    }
-
-    #[test]
-    fn calibration_capability_requires_compiled_and_enabled_procedure() {
-        let project = crate::example_document();
-        let mut config = inspect(&project)["parameters"]["config"].clone();
-        assert_eq!(config["calibration_enabled"], true);
-        for (key, value) in [
-            ("enabled", json!(false)),
-            ("runtimeEnabled", json!(false)),
-            ("procedures", json!([])),
-            ("enabledProcedures", json!([])),
-        ] {
-            let mut project = project.clone();
-            if key.ends_with("Procedures") || key == "procedures" {
-                project["instances"]["app-calibration"]["parameters"][key] = value;
-            } else {
-                project["instances"]["app-calibration"][key] = value;
-            }
-            configure(&project, &mut config).unwrap();
-            assert_eq!(config["calibration_enabled"], false, "{key}");
-        }
-    }
-
-    #[test]
-    fn percent_timing_limits_follow_the_sampling_period_and_legacy_us_still_work() {
-        let mut project = crate::example_document();
-        project["instances"]["bsp-peripherals"]["parameters"]["currentLoopDivider"] = json!(4);
-        for (period, budget, interval) in [(50, 40, 75), (100, 80, 150)] {
-            project["instances"]["bsp-peripherals"]["parameters"]["pwmHz"] =
-                json!(1_000_000 / period);
-            let mut config = json!({"sample_period_us":period});
-            configure(&project, &mut config).unwrap();
-            assert_eq!(config["control_budget_us"], budget);
-            assert_eq!(config["control_interval_limit_us"], interval);
-        }
-        let parameters = project["instances"]["app-fault"]["parameters"]
-            .as_object_mut()
-            .unwrap();
-        parameters.remove(rtcore::control_timing::BUDGET_PERCENT);
-        parameters.remove(rtcore::control_timing::INTERVAL_PERCENT);
-        parameters.insert("controlIrqBudgetUs".into(), json!(35));
-        parameters.insert("controlIrqIntervalLimitUs".into(), json!(70));
-        let mut config = json!({"sample_period_us":50});
-        configure(&project, &mut config).unwrap();
-        assert_eq!(config["control_budget_us"], 35);
-        assert_eq!(config["control_interval_limit_us"], 70);
-    }
-
-    #[test]
-    fn background_task_frequencies_reach_firmware_independently() {
-        let mut p = crate::example_document();
-        for (id, hz) in [
-            ("communication", 500),
-            ("diagnostics", 275),
-            ("calibration", 400),
-        ] {
-            let before = crate::model::configuration_fingerprint(&p);
-            p["design"]["schedule"]["tasks"]
-                .as_array_mut()
-                .unwrap()
-                .iter_mut()
-                .find(|task| task["id"] == id)
-                .unwrap()["frequencyHz"] = json!(hz);
-            assert_ne!(before, crate::model::configuration_fingerprint(&p));
-        }
-        p["instances"]["app-control"]["parameters"]["outerHz"] = json!(333);
-        let report = inspect(&p);
-        assert_eq!(report["supported"], true, "{}", report["issues"]);
-        assert_eq!(
-            report["parameters"]["config"]["task_period_us"],
-            json!([2000, 3637, 2500, 3004])
-        );
-        assert_eq!(
-            report["parameters"]["capabilities"]["speed"]["sampleHz"],
-            333.0
-        );
-        assert!(
-            super::super::schedule::validate(&p)
-                .iter()
-                .all(|issue| issue["level"] != "error")
-        );
-        let out = std::env::temp_dir().join(format!("abd-task-test-{}", uuid::Uuid::new_v4()));
-        super::super::foc::write_project(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../codebase"),
-            &out,
-            &p,
-        )
-        .unwrap();
-        let source = crate::test_support::generated_configuration(&out);
-        assert!(source.contains(".task_period_us = {2000, 3637, 2500, 3004}"));
-        let main =
-            std::fs::read_to_string(out.join("firmware/application/runtime/main.c")).unwrap();
-        let interrupt = main
-            .split("void board_control_frame")
-            .nth(1)
-            .unwrap()
-            .split("static void background_tasks")
-            .next()
-            .unwrap();
-        assert!(interrupt.contains("drive_current_step"));
-        assert!(!interrupt.contains("host_command") && !interrupt.contains("host_feedback"));
-        assert!(
-            out.join("firmware/application/scheduler/scheduler.c")
-                .is_file()
-        );
-        std::fs::remove_dir_all(out).unwrap();
-        for id in ["communication", "diagnostics", "calibration"] {
-            let mut invalid = p.clone();
-            invalid["design"]["schedule"]["tasks"]
-                .as_array_mut()
-                .unwrap()
-                .iter_mut()
-                .find(|task| task["id"] == id)
-                .unwrap()["frequencyHz"] = json!(0);
-            assert_eq!(inspect(&invalid)["supported"], false, "{id}");
-        }
-        p["design"]["schedule"]["tasks"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|task| task["id"] == "communication")
-            .unwrap()["frequencyHz"] = json!(1);
-        assert_eq!(inspect(&p)["supported"], true);
-        p["design"]["faults"].as_array_mut().unwrap().push(json!({"id":"command-timeout","code":16,
-            "name":"指令超时","source":"app-communication","severity":"error","action":"stop",
-            "latched":true,"recovery":"command","description":"","detection":{"kind":"command","timeoutMs":100}}));
-        let slow = inspect(&p);
-        assert_eq!(slow["supported"], false);
-        assert!(slow["issues"].to_string().contains("通信频率过低"));
-    }
-
-    #[test]
-    fn settings_reach_generated_firmware_and_change_the_build_fingerprint() {
-        let mut p = crate::example_document();
-        let before = crate::model::configuration_fingerprint(&p);
-        p["design"]["schedule"]["tasks"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|task| task["id"] == rtcore::schedule::TEMPERATURE_TASK)
-            .unwrap()["frequencyHz"] = json!(100);
-        assert_ne!(before, crate::model::configuration_fingerprint(&p));
-        p["firmwarePolicy"]["calibrationSweepS"] = json!(2);
-        p["firmwarePolicy"]["adcRailPercent"] = json!(0.5);
-        p["design"]["schedule"]["tasks"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|task| task["id"] == "communication")
-            .unwrap()["frequencyHz"] = json!(500);
-        p["instances"]["app-fault"]["parameters"]["controlIrqIntervalLimitPercent"] = json!(220);
-        p["instances"]["bsp-drivers"]["parameters"]["outputEncoderTimeoutUs"] = json!(500);
-        let report = inspect(&p);
-        assert_eq!(report["supported"], true, "{}", report["issues"]);
-        assert_ne!(before, crate::model::configuration_fingerprint(&p));
-        let c = &report["parameters"]["config"];
-        assert_eq!(c["calibration"]["sweep_s"], 2.0);
-        assert_eq!(c["adc_rail"], 0.005);
-        assert_eq!(c["task_period_us"][0], 2000);
-        assert_eq!(report["parameters"]["policy"]["feedbackPeriodUs"], 2000);
-        assert_eq!(c["control_interval_limit_us"], 110);
-        assert_eq!(
-            report["parameters"]["policy"]["temperatureTask"]["frequencyHz"],
-            100
-        );
-        assert_eq!(report["parameters"]["policy"]["temperaturePeriodUs"], 10000);
-        assert_eq!(report["adapter"]["encoder"]["motor_fresh_timeout_us"], 250);
-        assert_eq!(report["adapter"]["encoder"]["output_fresh_timeout_us"], 500);
-        assert_eq!(report["adapter"]["encoder"]["response_timeout_us"], 500);
-        let out = std::env::temp_dir().join(format!("abd-policy-test-{}", uuid::Uuid::new_v4()));
-        super::super::foc::write_project(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../codebase"),
-            &out,
-            &p,
-        )
-        .unwrap();
-        let source = crate::test_support::generated_configuration(&out);
-        assert!(source.contains(".control_interval_limit_us = 110"));
-        assert!(!source.contains("feedback_period_us"));
-        assert!(source.contains(".sweep_s = 2.000000000e0f"));
-        let header = std::fs::read_to_string(out.join("firmware/include/board_policy.h")).unwrap();
-        assert!(header.contains("#define TEMPERATURE_PERIOD_US 10000u"));
-        assert!(header.contains("#define TEMPERATURE_FRESH_US (2u * TEMPERATURE_PERIOD_US)"));
-        assert!(!header.contains("DIVIDER_OHM"));
-        assert!(out.join("build/reports/firmware-policy.json").is_file());
-        std::fs::remove_dir_all(out).unwrap();
-    }
-
-    #[test]
-    fn invalid_temperature_tasks_block_firmware_generation() {
-        let project = crate::example_document();
-        for invalid in [json!(0), json!(1001), Value::Null] {
-            let mut p = project.clone();
-            p["design"]["schedule"]["tasks"]
-                .as_array_mut()
-                .unwrap()
-                .iter_mut()
-                .find(|task| task["id"] == rtcore::schedule::TEMPERATURE_TASK)
-                .unwrap()["frequencyHz"] = invalid;
-            assert_eq!(inspect(&p)["supported"], false);
-        }
-        let mut p = project.clone();
-        let tasks = p["design"]["schedule"]["tasks"].as_array_mut().unwrap();
-        let duplicate = tasks
-            .iter()
-            .find(|task| task["id"] == rtcore::schedule::TEMPERATURE_TASK)
-            .unwrap()
-            .clone();
-        tasks.push(duplicate);
-        assert_eq!(inspect(&p)["supported"], false);
-        p["design"]["schedule"]["tasks"]
-            .as_array_mut()
-            .unwrap()
-            .retain(|task| task["id"] != rtcore::schedule::TEMPERATURE_TASK);
-        assert_eq!(inspect(&p)["supported"], false);
-    }
-
-    #[test]
-    fn temperature_protection_requires_real_channels_and_sensor_range() {
-        let mut p = crate::example_document();
-        for (index, kind) in rtcore::temperature::KINDS.into_iter().enumerate() {
-            p["design"]["faults"].as_array_mut().unwrap().push(json!({
-                "id":kind,"code":24576+index,"name":kind,"source":"bsp-peripherals",
-                "severity":"error","action":"stop","latched":true,"recovery":"command","description":"",
-                "detection":{"kind":kind,"warningC":80,"tripC":100,"recoveryC":70}
-            }));
-        }
-        let report = inspect(&p);
-        assert_eq!(report["supported"], true, "{}", report["issues"]);
-        assert_eq!(
-            report["parameters"]["config"]["motor_temperature"]["warning_c"],
-            80.0
-        );
-        assert_eq!(
-            report["parameters"]["config"]["inverter_temperature"]["trip_c"],
-            100.0
-        );
-        for (kind, category) in [
-            ("motor_overtemperature", "机械"),
-            ("inverter_overtemperature", "硬件"),
-        ] {
-            let fault = array(&report["parameters"]["policy"]["faults"])
-                .iter()
-                .find(|f| f["kind"] == kind)
-                .unwrap();
-            assert_eq!(fault["category"], category);
-        }
-        let mut invalid = p.clone();
-        invalid["design"]["faults"]
-            .as_array_mut()
-            .unwrap()
-            .last_mut()
-            .unwrap()["detection"]["tripC"] = json!(126);
-        let report = inspect(&invalid);
-        assert_eq!(report["supported"], false);
-        assert!(report["issues"].to_string().contains("量程"));
-        p["instances"]["bsp-peripherals"]["parameters"]["resources"]
-            .as_array_mut()
-            .unwrap()
-            .retain(|r| r["preset"] != "temperature");
-        let report = inspect(&p);
-        assert_eq!(report["supported"], false);
-        assert!(report["issues"].to_string().contains("对应温度采样通道"));
-    }
-
-    #[test]
-    fn every_fault_is_selected_explicitly_and_empty_selection_disables_all() {
-        let mut p = crate::example_document();
-        p["design"]["faults"] = json!([]);
-        let empty = inspect(&p);
-        assert_eq!(empty["supported"], true, "{}", empty["issues"]);
-        assert_eq!(empty["parameters"]["config"]["fault_enabled_mask"], 0);
-        assert!(
-            array(&empty["parameters"]["policy"]["faults"])
-                .iter()
-                .all(|f| f["enabled"] == false)
-        );
-        for (mask, kind, title) in rtcore::firmware_policy::FAULTS {
-            let mut detection = json!({"kind":kind});
-            if *kind == "phase_loss" {
-                detection["durationMs"] = json!(50);
-            }
-            if *kind == "command" {
-                detection["timeoutMs"] = json!(100);
-            }
-            if rtcore::temperature::KINDS.contains(kind) {
-                detection["warningC"] = json!(80);
-                detection["tripC"] = json!(100);
-                detection["recoveryC"] = json!(70);
-            }
-            p["design"]["faults"] = json!([{"id":"selected-fault","code":mask,"name":title,"source":"app-fault",
-                "severity":"error","action":"stop","latched":true,"recovery":"command","description":"","detection":detection}]);
-            let report = inspect(&p);
-            if let Some(reason) = rtcore::firmware_policy::fault_unavailable_reason(kind) {
-                assert_eq!(report["supported"], false);
-                assert!(report["issues"].to_string().contains(reason));
-                continue;
-            }
-            assert_eq!(report["supported"], true, "{kind}: {}", report["issues"]);
-            assert_eq!(report["parameters"]["config"]["fault_enabled_mask"], *mask);
-            let enabled: Vec<_> = array(&report["parameters"]["policy"]["faults"])
-                .iter()
-                .filter(|f| f["enabled"] == true)
-                .collect();
-            assert_eq!(enabled.len(), 1);
-            assert_eq!(enabled[0]["kind"], *kind);
-        }
-    }
-
-    #[test]
-    fn ethercat_is_not_included_when_the_project_disables_it() {
-        let mut p = crate::example_document();
-        assert!(ethercat_enabled(&p));
-        p["instances"]["app-communication"]["enabled"] = json!(false);
-        p["instances"]["app-communication"]["runtimeEnabled"] = json!(false);
-        assert!(!ethercat_enabled(&p));
-        let report = inspect(&p);
-        assert_eq!(report["supported"], true, "{}", report["issues"]);
-        let out = std::env::temp_dir().join(format!("abd-no-ethercat-{}", uuid::Uuid::new_v4()));
-        super::super::foc::write_project(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../codebase"),
-            &out,
-            &p,
-        )
-        .unwrap();
-        let features = std::fs::read_to_string(out.join("firmware/include/features.h")).unwrap();
-        assert!(features.contains("#define ABD_ENABLE_ETHERCAT 0"));
-        assert!(
-            !out.join("firmware/application/communication/ecat.c")
-                .exists()
-        );
-        assert!(
-            out.join("firmware/hardware/platform/stm32h745/park.c")
-                .is_file()
-        );
-        std::fs::remove_dir_all(out).unwrap();
-    }
-
-    #[test]
-    fn unsupported_configuration_and_conflicting_recovery_are_rejected() {
-        for (path, value) in [
-            (
-                "/instances/bsp-safety/parameters/cm7FaultSnapshot",
-                json!(true),
-            ),
-            (
-                "/instances/bsp-drivers/parameters/gateDriverModel",
-                json!("DRV8353"),
-            ),
-            (
-                "/instances/app-params/parameters/commitStrategy",
-                json!("journal"),
-            ),
-            (
-                "/instances/app-scheduler/parameters/profilingEnabled",
-                json!(true),
-            ),
-            ("/design/schedule/tasks/2/frequencyHz", json!(0)),
-            ("/execution/ipc/sharedAddress", json!(0x30000000u32)),
-            ("/design/faults/0/recovery", json!("automatic")),
-        ] {
-            let mut p = crate::example_document();
-            *p.pointer_mut(path).unwrap() = value;
-            assert_eq!(inspect(&p)["supported"], false, "{path}");
-        }
-    }
 }

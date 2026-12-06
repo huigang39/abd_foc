@@ -13,3 +13,6 @@ regex = "1"
 ryu-js = "1"
 percent-encoding = "2"
 object = { version = "0.37", default-features = false, features = ["read", "compression"] }
+
+[dev-dependencies]
+tempfile = "3"

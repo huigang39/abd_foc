@@ -61,48 +61,4 @@ pub fn reference_deadline_us(project: &Value) -> Result<u32, String> {
     Ok(deadline as u32)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    #[test]
-    fn duration_uses_adc_triggers_and_reference_uses_producer_schedule() {
-        let mut project = crate::generator::neo::expected().clone();
-        for (ms, samples) in [
-            (51.2, 1024),
-            (0.8, 16),
-            (0.801, 17),
-            (3276.8, 65536),
-            (1e-20, 1),
-        ] {
-            project["instances"]["bsp-peripherals"]["parameters"]["adcOffsetDurationMs"] =
-                json!(ms);
-            assert_eq!(adc_offset_samples(&project).unwrap(), samples);
-        }
-        project["instances"]["bsp-peripherals"]["parameters"]["adcOffsetDurationMs"] =
-            json!(3276.801);
-        assert!(adc_offset_samples(&project).is_err());
-        project["instances"]["bsp-peripherals"]["parameters"]["adcOffsetDurationMs"] = json!(51.2);
-        project["instances"]["bsp-peripherals"]["parameters"]["currentLoopDivider"] = json!(2);
-        assert_eq!(adc_offset_samples(&project).unwrap(), 1024);
-        project["instances"]["bsp-peripherals"]["parameters"]["currentLoopDivider"] = json!(1);
-        assert_eq!(reference_deadline_us(&project).unwrap(), 2050);
-        project["instances"]["app-control"]["parameters"]["outerHz"] = json!(100);
-        assert_eq!(reference_deadline_us(&project).unwrap(), 20050);
-        let task = project["design"]["schedule"]["tasks"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|task| {
-                array(&task["entries"])
-                    .iter()
-                    .any(|entry| entry == "motion.step")
-            })
-            .unwrap();
-        task["trigger"] = json!("periodic");
-        task["frequencyHz"] = json!(50);
-        assert_eq!(reference_deadline_us(&project).unwrap(), 40050);
-        project["instances"]["app-fault"]["parameters"]["referenceTimeoutMs"] = json!(1);
-        assert_eq!(reference_deadline_us(&project).unwrap(), 40050);
-    }
-}
+

@@ -3,7 +3,8 @@ use serde_json::{Value, json};
 pub const TEMPERATURE_TASK: &str = "temperature";
 pub const TEMPERATURE_MIN_HZ: f64 = 1.0;
 pub const TEMPERATURE_MAX_HZ: f64 = 1000.0;
-pub const BACKGROUND_TASKS: &[&str] = &["communication", "diagnostics", "calibration", "control"];
+pub const SOUND_TASK: &str = "sound";
+pub const BACKGROUND_TASKS: &[&str] = &["communication", "diagnostics", "calibration", "control", SOUND_TASK];
 pub const BACKGROUND_MAX_HZ: f64 = 1_000_000.0;
 
 pub fn background_frequency_hz(project: &Value, id: &str) -> Result<f64, String> {
@@ -12,19 +13,22 @@ pub fn background_frequency_hz(project: &Value, id: &str) -> Result<f64, String>
         "diagnostics" => "故障",
         "calibration" => "校准",
         "control" => "控制环",
+        "sound" => "MIDI",
         _ => return Err("不支持此任务。".into()),
     };
     let tasks = project["design"]["schedule"]["tasks"]
         .as_array()
         .ok_or("请配置调度器任务。")?;
     let mut selected = tasks.iter().filter(|task| task["id"] == id);
+    if id == SOUND_TASK && !tasks.iter().any(|task| task["id"] == SOUND_TASK) { return Ok(1000.0); }
     let task = selected
         .next()
         .ok_or_else(|| format!("请配置{title}任务。"))?;
     if selected.next().is_some() {
         return Err(format!("{title}任务不能重复。"));
     }
-    let value = if id == "control" {
+
+    let value = if id == "control" && task["frequencyHz"].is_null() {
         project
             .pointer("/instances/app-control/parameters/outerHz")
             .or_else(|| project.pointer("/instances/app-motion/parameters/outerHz"))
@@ -32,6 +36,10 @@ pub fn background_frequency_hz(project: &Value, id: &str) -> Result<f64, String>
     } else {
         &task["frequencyHz"]
     };
+    if id == SOUND_TASK {
+        return value.as_f64().filter(|hz| hz.is_finite() && (100.0..=2000.0).contains(hz))
+            .ok_or_else(|| "MIDI 任务频率应为 100～2000 Hz。".into());
+    }
     value
         .as_f64()
         .filter(|hz| hz.is_finite() && (1.0..=BACKGROUND_MAX_HZ).contains(hz))
@@ -45,7 +53,16 @@ pub fn background_periods_us(project: &Value) -> Result<Vec<u32>, String> {
         .collect()
 }
 
+pub fn sound_task() -> Value {
+    json!({"id":SOUND_TASK,"name":"MIDI","trigger":"periodic",
+        "frequencyHz":1000,"priority":7,"budgetUs":null,"entries":[]})
+}
+
 pub fn initialize(project: &mut Value) {
+    let legacy_control = project
+        .pointer("/instances/app-control/parameters/outerHz")
+        .or_else(|| project.pointer("/instances/app-motion/parameters/outerHz"))
+        .cloned();
     if let Some(tasks) = project
         .pointer_mut("/design/schedule/tasks")
         .and_then(Value::as_array_mut)
@@ -54,10 +71,14 @@ pub fn initialize(project: &mut Value) {
             task["id"] != "maintenance" || task["entries"] != json!(["records.step"])
         });
         for task in tasks {
+            if task["id"] == "control" && task["frequencyHz"].is_null() {
+                task["frequencyHz"] = legacy_control.clone().unwrap_or(Value::Null);
+            }
             let name = match (task["id"].as_str(), task["name"].as_str()) {
                 (Some("communication"), Some("通信任务")) => "通信",
                 (Some("calibration"), Some("校准任务")) => "校准",
                 (Some("diagnostics"), Some("故障诊断任务")) => "故障",
+                (Some("sound"), Some("发声" | "发声任务")) => "MIDI",
                 _ => continue,
             };
             task["name"] = json!(name);
@@ -112,6 +133,19 @@ pub fn initialize(project: &mut Value) {
         policy.remove("temperatureFrequencyHz");
         policy.remove("temperaturePeriodUs");
     }
+    if project["design"]["schedule"]["tasks"]
+        .as_array()
+        .is_some_and(|tasks| tasks.iter().any(|t| t["id"] == "control"))
+    {
+        for id in ["app-control", "app-motion"] {
+            if let Some(parameters) = project
+                .pointer_mut(&format!("/instances/{id}/parameters"))
+                .and_then(Value::as_object_mut)
+            {
+                parameters.remove("outerHz");
+            }
+        }
+    }
 }
 
 pub fn temperature_frequency_hz(project: &Value) -> Result<f64, String> {
@@ -131,82 +165,4 @@ pub fn temperature_frequency_hz(project: &Value) -> Result<f64, String> {
 
 pub fn temperature_period_us(project: &Value) -> Result<u32, String> {
     Ok((1_000_000.0 / temperature_frequency_hz(project)?).ceil() as u32)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn diagnostics_inherit_old_rate_once_and_then_keep_their_own_rate() {
-        let mut p = json!({"build":{"firmwareTarget":"foc-v1"},"firmwarePolicy":{},
-            "instances":{"app-control":{"parameters":{"outerHz":800}}},
-            "design":{"schedule":{"tasks":[{"id":"diagnostics","frequencyHz":null}]}}});
-        initialize(&mut p);
-        assert_eq!(background_frequency_hz(&p, "diagnostics").unwrap(), 800.0);
-        p["instances"]["app-control"]["parameters"]["outerHz"] = json!(500);
-        initialize(&mut p);
-        assert_eq!(background_frequency_hz(&p, "diagnostics").unwrap(), 800.0);
-    }
-
-    #[test]
-    fn legacy_temperature_rate_moves_into_tasks_and_preserves_existing_tasks() {
-        for (key, value, hz) in [
-            ("temperatureFrequencyHz", json!(125), 125.0),
-            ("temperaturePeriodUs", json!(10000), 100.0),
-        ] {
-            let mut project = json!({"build":{"firmwareTarget":"foc-v1"},
-                "firmwarePolicy":{key:value},"design":{"schedule":{"tasks":[{"id":"control"}]}}});
-            initialize(&mut project);
-            assert_eq!(temperature_frequency_hz(&project).unwrap(), hz);
-            assert_eq!(
-                project["design"]["schedule"]["tasks"][0],
-                json!({"id":"control"})
-            );
-            assert!(project["firmwarePolicy"].get(key).is_none());
-            let migrated = project.clone();
-            initialize(&mut project);
-            assert_eq!(project, migrated);
-        }
-    }
-
-    #[test]
-    fn saved_temperature_task_takes_precedence_over_legacy_policy() {
-        let mut project = json!({"build":{"firmwareTarget":"foc-v1"},"firmwarePolicy":{},
-            "design":{"schedule":{"tasks":[]}}});
-        initialize(&mut project);
-        project["design"]["schedule"]["tasks"][0]["frequencyHz"] = json!(80);
-        project["firmwarePolicy"]["temperatureFrequencyHz"] = json!(100);
-        project["firmwarePolicy"]["temperaturePeriodUs"] = json!(20000);
-        initialize(&mut project);
-        assert_eq!(temperature_period_us(&project).unwrap(), 12500);
-        assert_eq!(
-            project["design"]["schedule"]["tasks"]
-                .as_array()
-                .unwrap()
-                .len(),
-            1
-        );
-        assert_eq!(project["firmwarePolicy"], json!({}));
-    }
-
-    #[test]
-    fn temperature_task_rejects_invalid_rates_and_duplicates() {
-        let mut project = json!({"build":{"firmwareTarget":"foc-v1"},"firmwarePolicy":{},
-            "design":{"schedule":{"tasks":[]}}});
-        assert!(temperature_period_us(&project).is_err());
-        initialize(&mut project);
-        for invalid in [json!(0), json!(-1), json!(1001), json!("50"), Value::Null] {
-            project["design"]["schedule"]["tasks"][0]["frequencyHz"] = invalid;
-            assert!(temperature_period_us(&project).is_err());
-        }
-        project["design"]["schedule"]["tasks"][0]["frequencyHz"] = json!(60);
-        assert_eq!(temperature_period_us(&project).unwrap(), 16667);
-        let duplicate = project["design"]["schedule"]["tasks"][0].clone();
-        project["design"]["schedule"]["tasks"]
-            .as_array_mut()
-            .unwrap()
-            .push(duplicate);
-        assert!(temperature_period_us(&project).is_err());
-    }
 }

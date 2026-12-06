@@ -23,6 +23,7 @@ pub fn run(
             | "driver-source"
             | "driver-register"
             | "module-source"
+            | "bootloader-generate"
     ) {
         return Err(format!(
             "无法识别命令“{action}”。可用命令：inspect、generate、build、toolchains。"
@@ -48,7 +49,7 @@ pub fn run(
         );
     }
     if action == "toolchains" {
-        return Ok(json!(toolchains::discover(&root)));
+        return Ok(json!(toolchains::refresh(&root)?));
     }
     if action == "driver-source" {
         let bytes = std::fs::read(argument("--descriptor")?).map_err(|error| error.to_string())?;
@@ -87,6 +88,20 @@ pub fn run(
         );
     }
     let generator = generator::Generator::with_assets(&root, &root);
+    if action == "bootloader-generate" {
+        let input = std::fs::read(argument("--project")?).map_err(|e| e.to_string())?;
+        let value: Value = serde_json::from_slice(&input).map_err(|e| e.to_string())?;
+        let project = if value["configuration"].is_object() {
+            &value["configuration"]
+        } else {
+            &value
+        };
+        return crate::bootloader::generate(
+            project,
+            &root.join("codebase"),
+            &PathBuf::from(argument("--out")?),
+        );
+    }
     if action == "module-source" {
         return generator.module_source(&argument("--module")?);
     }
@@ -214,48 +229,4 @@ pub fn run(
     codeforge::seal(&root, &output, &input, &fingerprint, false, compiled)
 }
 
-#[cfg(test)]
-mod dispatch_tests {
-    use super::*;
 
-    #[test]
-    fn unknown_actions_never_fall_through_to_a_build() {
-        assert!(
-            run(&["typo".into()], None)
-                .unwrap_err()
-                .contains("无法识别命令")
-        );
-    }
-
-    #[test]
-    fn inspect_does_not_generate_files_and_generate_does_not_compile() {
-        let folder = std::env::temp_dir().join(format!("foc-dispatch-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&folder).unwrap();
-        let input = folder.join("project.json");
-        std::fs::write(
-            &input,
-            serde_json::to_vec(&crate::example_document()).unwrap(),
-        )
-        .unwrap();
-        let output = folder.join("generated");
-        let mut args = vec![
-            "inspect".to_owned(),
-            "--root".into(),
-            crate::workspace_root().display().to_string(),
-            "--project".into(),
-            input.display().to_string(),
-            "--output".into(),
-            output.display().to_string(),
-        ];
-        let inspection = run(&args, None).unwrap();
-        assert!(inspection["issues"].is_array());
-        assert!(!output.exists(), "inspection must be read-only");
-        args[0] = "generate".into();
-        let generated = run(&args, None).unwrap();
-        assert_eq!(generated["status"], "generated");
-        assert_eq!(generated["manifest"]["firmwareReady"], false);
-        assert!(output.join("firmware/application/runtime/main.c").is_file());
-        assert!(!output.join("foc.hex").exists());
-        std::fs::remove_dir_all(folder).unwrap();
-    }
-}

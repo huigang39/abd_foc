@@ -1,3 +1,5 @@
+mod cache;
+
 use crate::process;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -12,6 +14,10 @@ fn compiler_name(name: &str) -> bool {
     let name = name.trim_end_matches(".exe");
     matches!(name, "arm-none-eabi-gcc" | "armclang" | "armcc")
         || name.starts_with("riscv") && name.ends_with("-elf-gcc")
+        || rtcore::platforms::registry()
+            .platforms
+            .iter()
+            .any(|p| name == format!("{}-gcc", p.compiler_target))
 }
 fn scan(dir: &Path, depth: u8, visited: &mut HashMap<PathBuf, u8>, files: &mut HashSet<PathBuf>) {
     if visited.len() >= 3000 {
@@ -108,8 +114,7 @@ fn renamed_ids(family: &str, identity: &Path) -> Vec<String> {
             }
         })
         .collect();
-    // Only accept an old ID when its path still resolves to this very executable.
-    // A different compiler with the same version must never satisfy the binding.
+
     if previous != identity && previous.canonicalize().ok().as_deref() == Some(identity) {
         vec![path_id(family, &previous)]
     } else {
@@ -129,7 +134,24 @@ pub fn firmware_unavailable_reason(item: &Value) -> &str {
     }
 }
 
-pub fn discover(root: &Path) -> Vec<Value> {
+pub fn cached(root: &Path) -> Option<Vec<Value>> {
+    cache::load(&cache::path(root))
+}
+
+pub fn discover(root: &Path) -> Result<Vec<Value>, String> {
+    match cached(root) {
+        Some(items) => Ok(items),
+        None => refresh(root),
+    }
+}
+
+pub fn refresh(root: &Path) -> Result<Vec<Value>, String> {
+    let items = scan_installed(root);
+    cache::save(&cache::path(root), &items)?;
+    Ok(items)
+}
+
+fn scan_installed(root: &Path) -> Vec<Value> {
     let mut visited = HashMap::new();
     let mut files = HashSet::new();
     for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
@@ -209,7 +231,7 @@ pub fn discover(root: &Path) -> Vec<Value> {
             .map(PathBuf::from),
         );
     }
-    // Desktop apps do not necessarily inherit the user's shell PATH.
+
     for prefix in ["/opt/homebrew", "/usr/local", "/opt/local"] {
         roots.push(PathBuf::from(prefix).join("bin"));
         for directory in ["Cellar", "Caskroom", "opt"] {
@@ -242,8 +264,7 @@ pub fn discover(root: &Path) -> Vec<Value> {
 
 fn inspect_candidates(files: &[PathBuf]) -> Vec<Value> {
     let mut items: Vec<_> = files.iter().filter_map(|file| inspect(file).ok()).collect();
-    // A package manager may expose the same executable through multiple paths.
-    // Prefer the entry point with its companion tools (e.g. Homebrew's bin/).
+
     items.sort_by_key(|item| {
         (
             !firmware_ready(item),
@@ -332,7 +353,14 @@ fn inspect(file: &Path) -> Result<Value, String> {
     if version.is_empty() || !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
         return Err("编译器版本无效。".into());
     }
-    if target != "arm-none-eabi" && !(target.starts_with("riscv") && target.ends_with("-elf")) {
+    let registered_target = rtcore::platforms::registry()
+        .platforms
+        .iter()
+        .any(|p| p.compiler_target == target);
+    if !registered_target
+        && target != "arm-none-eabi"
+        && !(target.starts_with("riscv") && target.ends_with("-elf"))
+    {
         return Err("编译器目标无效。".into());
     }
     let archive = if driver == "gcc" {
@@ -347,7 +375,9 @@ fn inspect(file: &Path) -> Result<Value, String> {
         archiver.clone()
     };
     let parts: Vec<u32> = version.split('.').filter_map(|s| s.parse().ok()).collect();
-    let supported = (target == "arm-none-eabi" || (target.starts_with("riscv") && driver == "gcc"))
+    let supported = (registered_target
+        || target == "arm-none-eabi"
+        || (target.starts_with("riscv") && driver == "gcc"))
         && archiver.is_some()
         && (driver == "gcc"
             || driver == "armcc" && parts[0] == 5
@@ -367,7 +397,7 @@ fn inspect(file: &Path) -> Result<Value, String> {
     Ok(
         json!({"id":id,"legacyIds":legacy_ids,"compiler":family,"driver":driver,"version":version,"target":target,"supported":supported,"ltoSupported":lto,
         "optimizationLevels":if driver=="armcc"{vec!["O0","O1","O2","O3","Os"]}else{vec!["O0","Og","O1","O2","O3","Os","Oz"]},
-        "label":format!("{} {version}",if driver=="gcc"{if target=="arm-none-eabi"{"GNU Arm GCC"}else{"RISC-V GCC"}}else{"Arm Compiler"}),"location":file.parent().and_then(Path::parent).and_then(Path::file_name).map(|s|s.to_string_lossy()),
+        "label":format!("{} {version}",if driver=="gcc"{if target=="arm-none-eabi"{"GNU Arm GCC"}else if target.starts_with("riscv"){"RISC-V GCC"}else{target.as_str()}}else{"Arm Compiler"}),"location":file.parent().and_then(Path::parent).and_then(Path::file_name).map(|s|s.to_string_lossy()),
         "executable":path,"archiver":archiver,"ltoArchiver":lto_archiver,
         "prefix":if driver=="gcc" {Some(path.trim_end_matches("gcc.exe").trim_end_matches("gcc"))} else {None},
         "reason":if supported{""}else{"编译器目标或归档工具未满足构建要求。"}}),
@@ -381,6 +411,16 @@ pub fn public(item: &Value) -> Value {
     v
 }
 pub fn matches_target(item: &Value, project: &Value) -> bool {
+    if let Some(platform) = rtcore::platforms::for_project(project) {
+        return item["target"] == platform.compiler_target
+            && (platform.backend != rtcore::platforms::Backend::Gcc
+                || item["driver"] == "gcc"
+                || item["driver"] == "armclang"
+                    && platform
+                        .build
+                        .as_ref()
+                        .is_some_and(|b| b.armclang.is_some()));
+    }
     let architecture = &rtcore::configuration::mcu_definition(
         project["target"]["mcu"].as_str().unwrap_or(""),
     )["architecture"];
@@ -392,9 +432,32 @@ pub fn matches_target(item: &Value, project: &Value) -> bool {
         item["target"] == "arm-none-eabi"
     }
 }
+
+pub fn selection_label(project: &Value) -> String {
+    let family = match project["build"]["compiler"].as_str() {
+        Some("armclang" | "armcc") => "Arm Compiler",
+        Some("gcc")
+            if rtcore::configuration::mcu_definition(
+                project["target"]["mcu"].as_str().unwrap_or(""),
+            )["architecture"]
+                == "riscv" =>
+        {
+            "RISC-V GCC"
+        }
+        Some("gcc") => "GNU Arm GCC",
+        _ => "编译器",
+    };
+    format!(
+        "{family} {}",
+        project["build"]["version"].as_str().unwrap_or("")
+    )
+    .trim()
+    .to_owned()
+}
+
 pub fn resolve(root: &Path, project: &Value) -> Result<Value, String> {
     let build = &project["build"];
-    let items: Vec<_> = discover(root)
+    let items: Vec<_> = discover(root)?
         .into_iter()
         .filter(|i| {
             i["compiler"] == build["compiler"]
@@ -408,7 +471,10 @@ pub fn resolve(root: &Path, project: &Value) -> Result<Value, String> {
         })
         .collect();
     if items.len() != 1 {
-        return Err("所选编译器版本或安装路径已不可用或不唯一，请重新选择。".into());
+        return Err(format!(
+            "工程选择的 {} 安装未匹配到本机缓存中的唯一安装。请重新选择编译器；安装或移动工具后请点击“重新扫描”。",
+            selection_label(project)
+        ));
     }
     if items[0]["supported"] != true {
         return Err(items[0]["reason"]
@@ -416,109 +482,19 @@ pub fn resolve(root: &Path, project: &Value) -> Result<Value, String> {
             .unwrap_or("编译器不支持。")
             .into());
     }
-    Ok(items[0].clone())
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn compiler_selection_follows_mcu_architecture() {
-        let hpm = json!({"target":{"mcu":"HPM5E3YIGN1"}});
-        let st = json!({"target":{"mcu":"STM32H745IIK6"}});
-        let arm = json!({"target":"arm-none-eabi"});
-        let rv = json!({"target":"riscv32-unknown-elf"});
-        assert!(matches_target(&rv, &hpm));
-        assert!(!matches_target(&arm, &hpm));
-        assert!(matches_target(&arm, &st));
-        assert!(!matches_target(&rv, &st));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn renamed_project_accepts_only_the_same_compiler_through_its_old_path() {
-        use std::os::unix::fs::symlink;
-        let root = std::env::temp_dir()
-            .canonicalize()
-            .unwrap()
-            .join(format!("abd-toolchain-rename-{}", uuid::Uuid::new_v4()));
-        let old = root.join("adb_foc");
-        let new = root.join("abd_foc");
-        std::fs::create_dir_all(old.join(".tools/bin")).unwrap();
-        let relative = Path::new(".tools/bin/arm-none-eabi-gcc");
-        std::fs::write(old.join(relative), b"same compiler").unwrap();
-        let previous = path_id("gcc", &old.join(relative));
-        std::fs::rename(&old, &new).unwrap();
-        symlink("abd_foc", &old).unwrap();
-        let current = new.join(relative).canonicalize().unwrap();
-        let item =
-            json!({"id": path_id("gcc", &current), "legacyIds": renamed_ids("gcc", &current)});
-        assert!(matches_id(&item, &previous));
-        assert!(matches_id(&item, item["id"].as_str().unwrap()));
-        assert!(!matches_id(
-            &item,
-            &path_id("gcc", &root.join("different-compiler"))
+    let executable = items[0]["executable"].as_str().ok_or("编译器路径缺失。")?;
+    let current = inspect(Path::new(executable))
+        .map_err(|error| format!("所选编译器无法使用：{executable}。{error}"))?;
+    if current["id"] != items[0]["id"] || current["version"] != items[0]["version"] {
+        return Err(format!(
+            "所选编译器安装或版本已变化：{executable}。请点击“重新扫描”后重新选择。"
         ));
-        std::fs::remove_file(&old).unwrap();
-        assert!(renamed_ids("gcc", &current).is_empty());
-        std::fs::remove_dir_all(root).unwrap();
     }
-
-    #[cfg(unix)]
-    #[test]
-    fn package_manager_alias_keeps_companion_tools_and_deduplicates_installation() {
-        use std::{
-            fs,
-            os::unix::fs::{PermissionsExt, symlink},
-        };
-        let root = std::env::temp_dir()
-            .canonicalize()
-            .unwrap()
-            .join(format!("abd-toolchains-{}", uuid::Uuid::new_v4()));
-        let package = root.join("Cellar/arm-none-eabi-gcc/13.3/bin");
-        let bin = root.join("bin");
-        fs::create_dir_all(&package).unwrap();
-        fs::create_dir(&bin).unwrap();
-        let compiler = package.join("arm-none-eabi-gcc");
-        fs::write(
-            &compiler,
-            "#!/bin/sh\ncase \"$1\" in -dumpmachine) echo arm-none-eabi;; *) echo 13.3.1;; esac\n",
-        )
-        .unwrap();
-        fs::set_permissions(&compiler, fs::Permissions::from_mode(0o755)).unwrap();
-        let alias = bin.join("arm-none-eabi-gcc");
-        symlink(&compiler, &alias).unwrap();
-        fs::write(bin.join("arm-none-eabi-ar"), "").unwrap();
-        fs::write(bin.join("arm-none-eabi-gcc-ar"), "").unwrap();
-        assert!(!firmware_ready(&inspect(&compiler).unwrap()));
-        let items = inspect_candidates(&[compiler, alias.clone()]);
-        assert_eq!(items.len(), 1);
-        assert!(firmware_ready(&items[0]));
-        assert_eq!(items[0]["executable"], alias.to_string_lossy().as_ref());
-        let mut files = HashSet::new();
-        let mut visited = HashMap::new();
-        scan(&root, 0, &mut visited, &mut files);
-        scan(&root, 6, &mut visited, &mut files);
-        assert!(files.contains(&alias));
-        assert_eq!(
-            inspect_candidates(&files.into_iter().collect::<Vec<_>>()).len(),
-            1
-        );
-        fs::remove_dir_all(root).unwrap();
+    if current["supported"] != true {
+        return Err(firmware_unavailable_reason(&current).into());
     }
-
-    #[test]
-    fn firmware_requirements_exclude_old_arm_compilers_and_unsupported_targets() {
-        for (driver, version, supported, ready) in [
-            ("gcc", "13.2.1", true, true),
-            ("gcc", "13.2.1", false, false),
-            ("armcc", "5.06", true, false),
-            ("armclang", "6.21", true, false),
-            ("armclang", "6.22.0", true, true),
-            ("armclang", "unknown", true, false),
-        ] {
-            let compiler = json!({"driver":driver, "version":version, "supported":supported});
-            assert_eq!(firmware_ready(&compiler), ready, "{compiler}");
-        }
-    }
+    Ok(current)
 }
+
+

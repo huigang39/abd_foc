@@ -84,14 +84,14 @@ pub fn configuration(project: &Value) -> Result<Value, String> {
     if at(project, "app-state", "stateMachine") == "cia402"
         && super::array(at(project, "app-state", "cia402Modes"))
             .iter()
-            .any(|mode| !matches!(mode.as_str(), Some("csc" | "csv" | "csp" | "cst" | "pd")))
+            .any(|mode| !matches!(mode.as_str(), Some("csv" | "csp" | "cst" | "pd")))
     {
         return Err("app-state.cia402Modes 包含尚未实现的 CiA 402 模式，不能生成该固件。".into());
     }
     let mut modes = 0u32;
     for mode in modules::motion_supported_modes(project) {
         let cia_key = match mode.as_str().unwrap_or("") {
-            "current" => "csc",
+            "current" => "cst",
             "speed" => "csv",
             "position" => "csp",
             "torque_feedback" => "cst",

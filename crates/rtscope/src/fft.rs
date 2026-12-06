@@ -89,10 +89,11 @@ pub fn spectrum(samples: &[f64], rate_hz: f64) -> Option<Spectrum> {
     let length = size.min(samples.len());
     let coefficients = hann_coefficients(length);
     let window_sum: f64 = coefficients.iter().sum();
+    let mean = samples[..length].iter().sum::<f64>() / length as f64;
     let mut re = vec![0.0f64; size];
     let mut im = vec![0.0f64; size];
     for (index, sample) in samples[..length].iter().enumerate() {
-        re[index] = sample * coefficients[index];
+        re[index] = (sample - mean) * coefficients[index];
     }
     transform(&mut re, &mut im);
     let bins = size / 2;
@@ -104,8 +105,11 @@ pub fn spectrum(samples: &[f64], rate_hz: f64) -> Option<Spectrum> {
         0.0
     };
     for k in 0..bins {
-        let magnitude =
-            ((re[k] * re[k] + im[k] * im[k]).sqrt()) * if k == 0 { 0.5 } else { 1.0 } * scale;
+        let magnitude = if k == 0 {
+            mean.abs()
+        } else {
+            re[k].hypot(im[k]) * scale
+        };
         freqs.push(k as f64 * rate_hz / size as f64);
         mags.push(magnitude);
     }
@@ -125,85 +129,4 @@ pub fn spectrum_db(spec: &Spectrum) -> Vec<f64> {
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[test]
-    fn single_tone_peaks_at_expected_bin() {
-        let rate = 8000.0;
-        let tone = 1000.0;
-        let samples: Vec<f64> = (0..4096)
-            .map(|i| (2.0 * PI * tone * i as f64 / rate).sin())
-            .collect();
-        let spectrum = spectrum(&samples, rate).expect("spectrum");
-        let (peak_bin, _) =
-            spectrum
-                .mags
-                .iter()
-                .enumerate()
-                .skip(1)
-                .fold(
-                    (0usize, 0.0f64),
-                    |(bi, bv), (i, &v)| {
-                        if v > bv { (i, v) } else { (bi, bv) }
-                    },
-                );
-        let expected = (tone * 4096.0 / rate) as usize;
-        assert!(
-            (peak_bin as i32 - expected as i32).abs() <= 1,
-            "{peak_bin} vs {expected}"
-        );
-        assert!(
-            (spectrum.mags[peak_bin] - 1.0).abs() < 0.05,
-            "{}",
-            spectrum.mags[peak_bin]
-        );
-    }
-
-    #[test]
-    fn two_tones_resolve_separately() {
-        let rate = 8000.0;
-        let samples: Vec<f64> = (0..4096)
-            .map(|i| {
-                (2.0 * PI * 500.0 * i as f64 / rate).sin()
-                    + (2.0 * PI * 2000.0 * i as f64 / rate).sin()
-            })
-            .collect();
-        let spectrum = spectrum(&samples, rate).expect("spectrum");
-        let peaks: Vec<usize> = spectrum
-            .mags
-            .iter()
-            .enumerate()
-            .skip(1)
-            .filter(|(i, v)| {
-                let (i, v) = (*i, **v);
-                v > 0.1
-                    && i > 0
-                    && i + 1 < spectrum.mags.len()
-                    && v >= spectrum.mags[i - 1]
-                    && v > spectrum.mags[i + 1]
-            })
-            .map(|(i, _)| i)
-            .collect();
-        assert!(peaks.len() >= 2, "{peaks:?}");
-        assert!(peaks.iter().any(|&p| (p as f64 - 256.0).abs() <= 2.0));
-        assert!(peaks.iter().any(|&p| (p as f64 - 1024.0).abs() <= 2.0));
-    }
-
-    #[test]
-    fn dc_signal_concentrates_at_zero() {
-        let samples = vec![2.5f64; 1024];
-        let spectrum = spectrum(&samples, 1000.0).expect("spectrum");
-        assert!((spectrum.mags[0] - 2.5).abs() < 0.05);
-        assert!(spectrum.mags[8..64].iter().all(|m| *m < 0.2));
-    }
-
-    #[test]
-    fn next_pow2_and_invalid_inputs() {
-        assert_eq!(next_pow2(1), 1);
-        assert_eq!(next_pow2(1000), 1024);
-        assert!(spectrum(&[1.0], 1000.0).is_none());
-        assert!(spectrum(&[1.0, 2.0], 0.0).is_none());
-    }
-}

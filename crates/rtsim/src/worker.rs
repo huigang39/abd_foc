@@ -85,7 +85,7 @@ impl Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         let _ = self.commands.send(Command::Shutdown);
-        // Release bounded-channel backpressure before joining, including when a window closes mid-run.
+
         self.events.take();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -186,7 +186,7 @@ impl Runner {
                     speed,
                 } => {
                     self.running = false;
-                    // Flush the old run before changing generation; report a failure to the new request.
+
                     self.id = id;
                     if let Some(r) = &mut self.recorder {
                         r.flush()?;

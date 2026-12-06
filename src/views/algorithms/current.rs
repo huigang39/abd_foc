@@ -1,10 +1,10 @@
 use super::chain::fixed_fields;
-use crate::views::form::{fields, module_fields};
-use eframe::egui;
+use crate::gui;
+use crate::views::form::{self, fields, module_fields};
 use rtcore::configuration::{self as c, Configuration, items, string};
 use serde_json::json;
 
-pub(super) fn view(ui: &mut egui::Ui, config: &mut Configuration) {
+pub(super) fn view(ui: &mut gui::Ui, config: &mut Configuration) {
     module_fields(ui, config, "alg-current", &["bandwidthHz", "decoupling"]);
     module_fields(ui, config, "bsp-peripherals", &["currentLoopDivider"]);
     fixed_fields(ui, config, "angle_delay");
@@ -34,8 +34,15 @@ pub(super) fn view(ui: &mut egui::Ui, config: &mut Configuration) {
                     .any(|alias| c::label(alias) == model)
             })
             .map(|device| c::label(&device["title"]).to_owned())
+            .or_else(|| {
+                Some(if model.is_empty() {
+                    "编码器".into()
+                } else {
+                    model.into()
+                })
+            })
     };
-    let encoder_name = encoder_device("motorEncoderCapability", "motorEncoder")
+    let encoder_name = encoder_device("encoderCapability", "motorEncoder")
         .or_else(|| encoder_device("outputEncoderCapability", "outputEncoder"));
     let mut options: Vec<_> = items(&angle_source["options"])
         .iter()
@@ -58,7 +65,14 @@ pub(super) fn view(ui: &mut egui::Ui, config: &mut Configuration) {
         && stored != "unselected"
         && !options.iter().any(|o| o["value"] == json!(stored))
     {
-        config.parameters_mut("alg-feedback")["angleSource"] = json!("forced");
+        let mut unavailable = items(&c::field("alg-feedback", "angleSource")["options"])
+            .iter()
+            .find(|option| option["value"] == stored)
+            .cloned()
+            .unwrap_or_else(|| json!({"value":stored,"label":stored}));
+        unavailable["label"] = json!(format!("{}（未配置）", c::label(&unavailable["label"])));
+        unavailable["disabled"] = json!(true);
+        options.push(unavailable);
     }
     angle_source["options"] = json!(options);
     fields(
@@ -66,5 +80,6 @@ pub(super) fn view(ui: &mut egui::Ui, config: &mut Configuration) {
         "alg-feedback-angle-source",
         &json!([angle_source]),
         config.parameters_mut("alg-feedback"),
+        &form::saved(ui)["configuration"]["instances"]["alg-feedback"]["parameters"],
     );
 }

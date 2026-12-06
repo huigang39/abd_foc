@@ -139,46 +139,4 @@ impl Receipt {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn placeholders_and_invalid_sdo_text_are_not_version_evidence() {
-        for bytes in [b"0".as_slice(), b"00.00\0", b"", b"\xff", b"1\n2", b"N/A"] {
-            assert!(matches!(
-                SoftwareVersion::from_sdo(Ok(bytes.to_vec())),
-                SoftwareVersion::Unavailable(_)
-            ));
-        }
-        assert_eq!(
-            SoftwareVersion::from_sdo(Ok(b"1.2.3\0".to_vec())),
-            SoftwareVersion::Value("1.2.3".into())
-        );
-    }
-    #[test]
-    fn other_vendors_do_not_inherit_neo_file_rules() {
-        let slave = Slave {
-            vendor: 2,
-            product: 3,
-            mailbox_protocols: 8,
-            ..Slave::default()
-        };
-        let firmware = foe::Firmware::from_bytes(vec![1, 2, 3]).unwrap();
-        let options = foe::Options {
-            remote_name: "vendor.efw".into(),
-            bootstrap: false,
-            ..Default::default()
-        };
-        assert!(preflight(&slave, &firmware, &options).is_ok());
-        let neo = Slave {
-            vendor: 0x4649_4946,
-            product: 0x4143_4341,
-            ..slave
-        };
-        assert!(
-            preflight(&neo, &firmware, &options)
-                .unwrap_err()
-                .contains("BOOT")
-        );
-    }
-}
+

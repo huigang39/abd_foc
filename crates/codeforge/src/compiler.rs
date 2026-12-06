@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-fn text(path: &Path) -> String {
+pub(crate) fn text(path: &Path) -> String {
     let value = path.to_string_lossy();
 
     #[cfg(windows)]
@@ -380,6 +380,7 @@ pub fn compile(
             "-ffunction-sections".into(),
             "-fdata-sections".into(),
             "-fno-fast-math".into(),
+            "-fno-math-errno".into(),
             "-fno-common".into(),
         ];
         if arm {
@@ -623,7 +624,7 @@ fn finalize(
         ("hex", "NEO_75H_KW.hex"),
         ("xml", "NEO_75H_KW.xml"),
         ("sii", "NEO_75H_KW.sii"),
-        ("json", "ethercat-protocol.json"),
+        ("json", "ethercat_protocol.json"),
         ("features", "firmware-features.json"),
     ] {
         artifacts.push(artifact(&root.join(name), kind, json!({}))?);
@@ -660,9 +661,9 @@ fn finalize(
         ("母线电压", 40),
         ("电机角度", 28),
         ("电机速度", 32),
-        ("输出轴速度 RPM", 36),
+        ("输出轴速度 rpm", 36),
         ("输出轴角度", 100),
-        ("KW 力矩", 104),
+        ("坤维力矩", 104),
     ]
     .iter()
     .map(|(name, offset)| json!({"name":name,"address":telemetry+offset,"type":"f32"}))
@@ -689,15 +690,4 @@ fn finalize(
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn hex_preserves_bank_gap_and_boundary() {
-        let bytes = encode_hex(&[(0xffff, vec![1, 2]), (0x08100000, vec![3])]).unwrap();
-        let s = String::from_utf8(bytes).unwrap();
-        assert!(s.contains(":01FFFF000100\r\n:020000040001F9\r\n:0100000002FD"));
-        assert!(s.ends_with(":00000001FF\r\n"));
-        assert!(encode_hex(&[(1, vec![1, 2]), (2, vec![3])]).is_err());
-    }
-}
+

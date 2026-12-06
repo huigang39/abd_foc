@@ -1,11 +1,11 @@
+use crate::gui::{self, RichText};
 use crate::{app::Workbench, theme::*, widgets as w};
-use eframe::egui::{self, RichText};
 
 impl Workbench {
-    pub(super) fn firmware_history_panel(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn firmware_history_panel(&mut self, ui: &mut gui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("固件历史").strong());
-            ui.label(format!("{} 次成功编译", self.firmware_history.len()));
+            ui.label(RichText::new("固件历史").font(heading_font(SUBHEADING_SIZE)));
+            ui.label(format!("{} 次成功编译", self.build.firmware_history.len()));
             if ui
                 .add_enabled_ui(!self.busy(), |ui| w::secondary(ui, "刷新"))
                 .inner
@@ -19,22 +19,22 @@ impl Workbench {
                     .copy_text(rtstore::firmware::directory().display().to_string());
             }
         });
-        if let Some(error) = &self.firmware_history_error {
+        if let Some(error) = &self.build.firmware_history_error {
             ui.colored_label(warn(ui.ctx()), "部分历史读取失败")
                 .on_hover_text(error);
         }
-        let fingerprint = rtstore::firmware::fingerprint(&self.project);
-        let records = self.firmware_history.clone();
-        egui::ScrollArea::vertical()
+        let fingerprint = rtstore::firmware::fingerprint(&self.configuration.project);
+        let records = self.build.firmware_history.clone();
+        gui::ScrollArea::vertical()
             .id_salt("firmware-history")
             .max_height(240.0)
-            .auto_shrink([false, true])
             .show(ui, |ui| {
                 for record in &records {
                     let available = record
                         .hex(&rtstore::firmware::directory())
                         .is_ok_and(|path| path.is_file());
                     let selected = self
+                        .build
                         .flash
                         .history
                         .as_ref()
@@ -49,7 +49,7 @@ impl Workbench {
                     w::toolbar(ui, 540.0, |ui, region| match region {
                         w::ToolbarRegion::Controls => {
                             ui.label(RichText::new(&date).monospace().size(12.0));
-                            ui.add(egui::Label::new(&record.name).truncate())
+                            ui.add(gui::Label::new(&record.name).truncate())
                                 .on_hover_text(format!(
                                     "构建：{}\n校验：{}",
                                     record.build_id, record.sha256

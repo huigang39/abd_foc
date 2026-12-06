@@ -1,13 +1,14 @@
+use crate::gui;
 use crate::{theme::*, widgets as w};
 use codeforge::FlashUsage;
-use eframe::egui;
 
-pub(super) fn show(ui: &mut egui::Ui, usage: &FlashUsage) {
-    ui.strong("固件 Flash 占用");
+pub(super) fn show(ui: &mut gui::Ui, usage: &FlashUsage) {
+    ui.label(gui::RichText::new("固件 Flash 占用").font(heading_font(SUBHEADING_SIZE)));
     bar(ui, "合计", usage.used_bytes, usage.capacity_bytes);
     if usage.regions.len() > 1 {
         w::Disclosure::new("分区占用")
             .id_salt("built-flash-usage")
+            .default_open(true)
             .show(ui, |ui| {
                 for region in &usage.regions {
                     let title = match region.id.as_str() {
@@ -25,7 +26,7 @@ pub(super) fn show(ui: &mut egui::Ui, usage: &FlashUsage) {
     }
 }
 
-fn bar(ui: &mut egui::Ui, title: &str, used: u64, capacity: u64) {
+fn bar(ui: &mut gui::Ui, title: &str, used: u64, capacity: u64) {
     let fraction = used as f64 / capacity as f64;
     ui.horizontal_wrapped(|ui| {
         ui.label(title);
@@ -44,8 +45,7 @@ fn bar(ui: &mut egui::Ui, title: &str, used: u64, capacity: u64) {
         accent(ui.ctx())
     };
     ui.add(
-        egui::ProgressBar::new(fraction.clamp(0.0, 1.0) as f32)
-            .desired_width(ui.available_width())
+        gui::ProgressBar::new(fraction.clamp(0.0, 1.0) as f32)
             .desired_height(12.0)
             .fill(color),
     )

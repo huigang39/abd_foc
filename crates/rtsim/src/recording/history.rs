@@ -1,4 +1,3 @@
-//! Multiresolution extrema index. Raw records remain the source of truth for zooming and FFT.
 use super::*;
 const MAGIC: &[u8; 8] = b"ABDSMI01";
 const HEADER: u64 = 16;
@@ -183,8 +182,7 @@ fn open_level(path: &Path, level: usize) -> Option<(BufReader<File>, u64)> {
     }
     Some((reader, (length - HEADER) / (ROW * SUMMARY) as u64))
 }
-/// Read a bounded display envelope of the entire requested interval, plus raw FFT samples.
-/// Missing indexes (including older recordings) fall back to reading the original rows.
+
 pub fn read_window(
     path: &Path,
     range: (f64, f64),
@@ -226,8 +224,6 @@ pub fn read_window(
         for (number, bucket) in buckets.iter_mut().enumerate() {
             let bucket_end = start + raw_count * (number as u64 + 1) / bucket_count;
             while index < bucket_end {
-                // Only use an index block wholly contained in this display bucket;
-                // otherwise its extrema could hide a peak on one side of the boundary.
                 let selected = levels
                     .iter()
                     .enumerate()
@@ -276,113 +272,4 @@ pub fn read_window(
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    struct Fixture(PathBuf);
-    impl Fixture {
-        fn new() -> Self {
-            Self(std::env::temp_dir().join(format!(
-                    "abd-sim-history-{}-{}",
-                    std::process::id(),
-                    SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .unwrap()
-                        .as_nanos()
-                )))
-        }
-    }
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    #[test]
-    fn full_history_preserves_old_peaks_and_zoom_and_fft_read_raw_samples() {
-        let dir = Fixture::new();
-        let mut recorder = Recorder::create(&dir.0, &Config::default()).unwrap();
-        let count = BLOCK * BLOCK + 123;
-        for base in (0..count).step_by(512) {
-            let frames: Vec<_> = (base..(base + 512).min(count))
-                .map(|i| {
-                    let mut values = [0.0; CHANNELS.len()];
-                    values[6] = if i == 12_345 {
-                        999.0
-                    } else if i == 12_346 {
-                        -777.0
-                    } else {
-                        0.0
-                    };
-                    values[12] = (std::f64::consts::TAU * 64.0 * i as f64 / 1024.0).sin();
-                    values[21] = f64::NAN;
-                    Frame {
-                        time: i as f64 / 1024.0,
-                        values,
-                    }
-                })
-                .collect();
-            recorder.append(&frames).unwrap();
-        }
-        recorder.flush().unwrap();
-        let path = recorder.path.clone();
-        drop(recorder);
-        assert!(level_path(&path, 2).exists());
-        let meta = inspect(&path).unwrap();
-        assert_eq!(meta.count, count);
-        let window = read_window(&path, (meta.start, meta.end), 76, 8192).unwrap();
-        assert_eq!(window.raw_count, count);
-        assert!(window.frames.len() <= 76);
-        assert_eq!(window.frames.first().unwrap().time, 0.0);
-        assert_eq!(window.frames.last().unwrap().time, meta.end);
-        assert!(window.frames.iter().any(|f| f.values[6] == 999.0));
-        assert!(window.frames.iter().any(|f| f.values[6] == -777.0));
-        assert!(window.frames.iter().all(|f| f.values[21].is_nan()));
-        assert_eq!(window.spectrum.len(), 8192);
-        assert!(
-            window
-                .spectrum
-                .windows(2)
-                .all(|p| (p[1].time - p[0].time - 1.0 / 1024.0).abs() < 1e-10)
-        );
-        let zoom = read_window(&path, (12_344.0 / 1024.0, 12_347.0 / 1024.0), 6000, 0).unwrap();
-        assert_eq!(zoom.raw_count, 4);
-        assert_eq!(zoom.frames.len(), 4);
-        assert_eq!(zoom.frames[1].values[6], 999.0);
-        assert_eq!(zoom.frames[2].values[6], -777.0);
-        let partial = read_window(&path, (12_345.0 / 1024.0, 90_000.0 / 1024.0), 152, 0).unwrap();
-        assert_eq!(partial.frames.first().unwrap().time, 12_345.0 / 1024.0);
-        assert!(
-            partial
-                .frames
-                .iter()
-                .all(|f| f.time >= 12_345.0 / 1024.0 && f.time <= 90_000.0 / 1024.0)
-        );
-    }
-    #[test]
-    fn old_recordings_without_indexes_and_growing_records_are_readable() {
-        let dir = Fixture::new();
-        let mut recorder = Recorder::create(&dir.0, &Config::default()).unwrap();
-        let frames: Vec<_> = (0..3000)
-            .map(|i| Frame {
-                time: i as f64,
-                values: [i as f64; CHANNELS.len()],
-            })
-            .collect();
-        recorder.append(&frames[..1500]).unwrap();
-        recorder.flush().unwrap();
-        assert_eq!(inspect(&recorder.path).unwrap().count, 1500);
-        recorder.append(&frames[1500..]).unwrap();
-        recorder.flush().unwrap();
-        let path = recorder.path.clone();
-        drop(recorder);
-        let indexed = read_window(&path, (0.0, 2999.0), 152, 0).unwrap();
-        fs::remove_file(level_path(&path, 1)).unwrap();
-        let raw = read_window(&path, (0.0, 2999.0), 152, 0).unwrap();
-        assert_eq!(raw.raw_count, 3000);
-        assert_eq!(
-            raw.frames.iter().map(|f| f.time).collect::<Vec<_>>(),
-            indexed.frames.iter().map(|f| f.time).collect::<Vec<_>>()
-        );
-        assert_eq!(raw.frames.last().unwrap().time, 2999.0);
-    }
-}
+

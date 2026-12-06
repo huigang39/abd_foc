@@ -400,8 +400,7 @@ impl Simulation {
         match result {
             Ok(config) => {
                 self.config = config;
-                // A scenario file cannot authorize loading an arbitrary native library.
-                // Always rebuild from the current local engineering project.
+
                 self.config.firmware = None;
                 self.error = None;
                 self.notice = "方案已载入，下次运行从零开始。".into();

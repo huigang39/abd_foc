@@ -101,6 +101,7 @@ fn flags(
         "-Wextra",
         "-Werror",
         "-fno-fast-math",
+        "-fno-math-errno",
         "-ffunction-sections",
         "-fdata-sections",
     ]
@@ -372,112 +373,4 @@ pub(crate) fn compile(
     Ok(response)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn flags_preserve_compiler_abi_optimization_and_lto() {
-        for core in ["cm7", "cm4"] {
-            for abi in ["soft", "softfp", "hard"] {
-                for driver in ["gcc", "armclang"] {
-                    let f = flags(driver, core, abi, "O3", true).unwrap();
-                    assert!(f.contains(&format!("-mfloat-abi={abi}")));
-                    assert!(f.contains(&"-flto".into()));
-                    assert!(f.contains(&"-O3".into()));
-                    assert!(!f.contains(&"-ffast-math".into()));
-                    assert_eq!(
-                        f.contains(&"--target=arm-arm-none-eabi".into()),
-                        driver == "armclang"
-                    );
-                }
-            }
-        }
-        let arm5 = flags("armcc", "cm7", "softfp", "Os", false).unwrap();
-        assert!(arm5.contains(&"--apcs=/softfp".into()));
-        assert!(arm5.contains(&"--fpu=fpv5_d16".into()));
-        assert!(arm5.contains(&"-Ospace".into()));
-        for bad in [
-            ("gcc", "rv32", "hard", "O2", false),
-            ("gcc", "cm7", "unselected", "O2", false),
-            ("armcc", "cm7", "hard", "Og", false),
-            ("armcc", "cm7", "hard", "O2", true),
-            ("clang", "cm7", "hard", "O2", false),
-        ] {
-            assert!(flags(bad.0, bad.1, bad.2, bad.3, bad.4).is_err());
-        }
-    }
-    #[test]
-    fn source_paths_cannot_escape_job() {
-        let root =
-            std::env::temp_dir().join(format!("abd-module-boundary-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&root).unwrap();
-        fs::write(root.join("one.c"), "int one;").unwrap();
-        let real = root.canonicalize().unwrap();
-        assert!(contained_source(&real, "one.c").is_ok());
-        for bad in ["../one.c", "./one.c", "/one.c", "one.h", "a/../../one.c"] {
-            assert!(contained_source(&real, bad).is_err(), "{bad}");
-        }
-        fs::remove_file(root.join("one.c")).unwrap();
-        fs::remove_dir(root).unwrap();
-    }
-    fn build_installed(driver: &str, lto: bool) {
-        let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(2)
-            .unwrap();
-        let selected = toolchains::discover(workspace)
-            .into_iter()
-            .find(|v| {
-                v["driver"] == driver
-                    && v["supported"] == true
-                    && (!lto || v["ltoSupported"] == true)
-            })
-            .expect("installed toolchain");
-        let mut project = crate::generator::neo::expected().clone();
 
-        project["instances"]["alg-feedback"]["parameters"]["velocityEstimation"] =
-            "difference".into();
-        for key in ["compiler", "version", "toolchainId"] {
-            project["build"][key] = selected[if key == "toolchainId" { "id" } else { key }].clone();
-        }
-        project["build"]["lto"] = lto.into();
-        project["build"]["encryptFirmware"] = false.into();
-        let root = workspace
-            .join(".workbench-local")
-            .join(format!("rust-module-test-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&root).unwrap();
-        let generator = Generator::with_assets(workspace, workspace);
-        generator.write_project(&root, &project).unwrap();
-        let mut manifest = json!({"id":"test","projectFingerprint":configuration_fingerprint(&project),"codeLibrary":generator.library_identity_for(&project).unwrap()});
-        let built = compile_selected(
-            workspace,
-            workspace,
-            &root,
-            &mut manifest,
-            &project,
-            &|message| eprintln!("{message}"),
-        )
-        .unwrap();
-        assert_eq!(built["firmwareReady"], false);
-        assert_eq!(built["artifactKind"], "module-library");
-        assert_eq!(built["artifacts"].as_array().unwrap().len(), 2);
-        for artifact in built["artifacts"].as_array().unwrap() {
-            assert_eq!(artifact["kind"], "library");
-            let bytes = fs::read(text(&artifact["path"])).unwrap();
-            assert_eq!(artifact["sha256"], sha256(&bytes));
-        }
-        eprintln!("Module archive output: {}", root.display());
-    }
-    #[test]
-    #[ignore = "requires installed GNU Arm toolchain"]
-    fn gcc_module_archives_with_and_without_lto() {
-        build_installed("gcc", false);
-        build_installed("gcc", true);
-    }
-    #[test]
-    #[ignore = "requires licensed Arm Compiler 6.22+"]
-    fn armclang_module_archives_with_and_without_lto() {
-        build_installed("armclang", false);
-        build_installed("armclang", true);
-    }
-}

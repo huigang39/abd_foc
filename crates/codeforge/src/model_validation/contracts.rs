@@ -186,7 +186,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
     )?;
     choice(
         &p["transport"],
-        &["unselected", "can", "canfd", "uart", "ethercat", "ethernet"],
+        &["unselected", "can", "canfd", "uart", "ethercat", "ethernet", "shared_memory"],
         "传输方式",
     )?;
     choice(&p["byteOrder"], &["little", "big"], "字节序")?;

@@ -1,4 +1,7 @@
 #include "ethercat.h"
+#include "process_retry.h"
+#include "station_alias.h"
+#include "bus_health.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -6,29 +9,32 @@
 #ifdef WIN32
 #include <mmsystem.h>
 #include <windows.h>
-int foc_ec_capture_failure(void);
-void foc_ec_capture_details(pcap_t *p, char *data, int capacity);
+int abd_ethercat_capture_failure(void);
+int abd_ethercat_capture_conflict(void);
+int abd_ethercat_capture_check(pcap_t *p, unsigned listen_ms, char *data, int capacity);
+void abd_ethercat_capture_details(pcap_t *p, char *data, int capacity);
 #endif
 
 #define IO_CAPACITY (16u * 1024u * 1024u)
 static uint8_t *iomap;
-static int opened, configured, expected_wkc;
+static int opened, configured, expected_wkc, ownership_lost;
+static EthercatProcessBatch process_batch;
 static char scan_error[512];
 static int valid(uint16_t slave) {
-  return opened && slave > 0 && slave <= ec_slavecount;
+  return opened && !ownership_lost && slave > 0 && slave <= ec_slavecount;
 }
 #ifndef WIN32
-int foc_ec_available(void) { return 1; }
+int abd_ethercat_available(void) { return 1; }
 #endif
 typedef struct {
   char name[128], description[128];
-} FocAdapter;
+} EthercatAdapterInfo;
 typedef struct {
   uint32_t vendor, product, revision, serial, input_bits, output_bits;
   uint16_t position, alias, state, al_code, mailbox_protocols, reserved;
   char name[128];
-} FocSlave;
-int foc_ec_adapters(FocAdapter *items, int capacity) {
+} EthercatSlaveInfo;
+int abd_ethercat_adapters(EthercatAdapterInfo *items, int capacity) {
   ec_adaptert *list = ec_find_adapters(), *p = list;
   int n = 0;
   while (p && n < capacity) {
@@ -48,6 +54,8 @@ static int open_socket(const char *interface_name) {
     return -2;
   opened = 1;
   configured = 0;
+  ownership_lost = 0;
+  memset(&process_batch, 0, sizeof(process_batch));
 #ifdef WIN32
   timeBeginPeriod(1);
 #endif
@@ -76,10 +84,16 @@ static int detect(void) {
   }
   return n;
 }
-int foc_ec_probe(const char *interface_name, uint16_t *states, int capacity) {
+int abd_ethercat_probe(const char *interface_name, uint16_t *states, int capacity) {
   int result = open_socket(interface_name);
   if (result <= 0)
     return result;
+#ifdef WIN32
+  result = abd_ethercat_capture_check(ecx_port.sockhandle, 250, scan_error,
+                                sizeof(scan_error));
+  if (result <= 0)
+    return result;
+#endif
   int n = detect();
   if (n <= 0)
     return n;
@@ -98,9 +112,9 @@ int foc_ec_probe(const char *interface_name, uint16_t *states, int capacity) {
   }
   return n;
 }
-int foc_ec_open(const char *interface_name) {
+int abd_ethercat_open(const char *interface_name) {
   uint16_t states[EC_MAXSLAVE];
-  int n = foc_ec_probe(interface_name, states, EC_MAXSLAVE);
+  int n = abd_ethercat_probe(interface_name, states, EC_MAXSLAVE);
   if (n <= 0)
     return n;
   for (int i = 0; i < n; i++) {
@@ -110,24 +124,40 @@ int foc_ec_open(const char *interface_name) {
   configured = 1;
   ecx_context.manualstatechange = 0;
   int found = ec_config_init(FALSE);
+  for (int i = 1; i <= found; ++i) {
+    if (ec_slave[i].eep_man == 0x46494946u && ec_slave[i].eep_id == 0x41434341u)
+      ec_slave[i].CoEdetails &= (uint8_t)~ECT_COEDET_SDOCA;
+  }
   if (found > 0)
     ec_statecheck(0, EC_STATE_PRE_OP, EC_TIMEOUTSTATE);
+#ifdef WIN32
+  int check = abd_ethercat_capture_check(ecx_port.sockhandle, 0, scan_error,
+                                   sizeof(scan_error));
+  if (check <= 0) {
+    ownership_lost = 1;
+    return check;
+  }
+#endif
   if (found <= 0)
     snprintf(scan_error, sizeof(scan_error),
              "BRD detected %d slaves, ec_config_init returned %d", n, found);
   return found > 0 ? found : -3;
 }
-void foc_ec_close(void) {
+void abd_ethercat_close(void) {
   if (opened) {
+#ifdef WIN32
+    ownership_lost |= abd_ethercat_capture_conflict();
+#endif
     if (iomap)
       memset(iomap, 0, IO_CAPACITY);
-    if (iomap) {
+    if (iomap && !ownership_lost) {
       ec_send_processdata();
       ec_receive_processdata(EC_TIMEOUTRET);
     }
-    if (configured) {
+    if (configured && !ownership_lost) {
       ec_slave[0].state = EC_STATE_INIT;
       ec_writestate(0);
+      ec_statecheck(0, EC_STATE_INIT, EC_TIMEOUTSTATE);
     }
     ec_close();
     opened = 0;
@@ -140,7 +170,27 @@ void foc_ec_close(void) {
   expected_wkc = 0;
   configured = 0;
 }
-int foc_ec_slave(uint16_t index, FocSlave *out) {
+int abd_ethercat_health(uint16_t expected_state) {
+  if (!opened || !configured)
+    return FOC_BUS_NO_RESPONSE;
+  int result = 1;
+#ifdef WIN32
+  result = abd_ethercat_capture_check(ecx_port.sockhandle, 0, scan_error,
+                                sizeof(scan_error));
+#endif
+  if (result > 0)
+    result = ethercat_bus_health(&ecx_context, expected_state, scan_error,
+                            sizeof(scan_error));
+#ifdef WIN32
+  if (abd_ethercat_capture_conflict())
+    result = abd_ethercat_capture_check(ecx_port.sockhandle, 0, scan_error,
+                                  sizeof(scan_error));
+#endif
+  if (result <= 0)
+    ownership_lost = 1;
+  return result;
+}
+int abd_ethercat_slave(uint16_t index, EthercatSlaveInfo *out) {
   if (!valid(index))
     return 0;
   ec_readstate();
@@ -163,16 +213,35 @@ int foc_ec_slave(uint16_t index, FocSlave *out) {
   snprintf(out->name, 128, "%s", s->name);
   return 1;
 }
-int foc_ec_state(uint16_t slave, uint16_t state) {
-  if (!opened || (!valid(slave) && slave != 0))
+int abd_ethercat_alias_begin(uint16_t slave, uint8_t *owner) {
+  return valid(slave) && owner ? ethercat_sii_begin(&ecx_context, slave, owner) : 0;
+}
+void abd_ethercat_alias_error(char *data, int capacity) {
+  if (data && capacity > 0)
+    snprintf(data, (size_t)capacity, "%s", ethercat_sii_error());
+}
+int abd_ethercat_alias_end(uint16_t slave, uint8_t owner) {
+  return valid(slave) ? ethercat_sii_end(&ecx_context, slave, owner) : 0;
+}
+int abd_ethercat_alias_header(uint16_t slave, uint8_t *data) {
+  return valid(slave) && data ? ethercat_sii_header(&ecx_context, slave, data) : 0;
+}
+int abd_ethercat_alias_word(uint16_t slave, uint16_t word, uint16_t value) {
+  return valid(slave) ? ethercat_sii_write(&ecx_context, slave, word, value) : 0;
+}
+int abd_ethercat_alias_active(uint16_t slave, uint16_t *value) {
+  return valid(slave) && value ? ethercat_sii_active_alias(&ecx_context, slave, value) : 0;
+}
+int abd_ethercat_state(uint16_t slave, uint16_t state) {
+  if (!opened || ownership_lost || (!valid(slave) && slave != 0))
     return 0;
   ec_slave[slave].state = state;
   if (ec_writestate(slave) <= 0)
     return 0;
   return ec_statecheck(slave, state, EC_TIMEOUTSTATE) == state;
 }
-int foc_ec_unmap(void) {
-  if (!opened || !foc_ec_state(0, EC_STATE_PRE_OP))
+int abd_ethercat_unmap(void) {
+  if (!opened || !abd_ethercat_state(0, EC_STATE_PRE_OP))
     return 0;
   free(iomap);
   iomap = NULL;
@@ -197,7 +266,7 @@ int foc_ec_unmap(void) {
   }
   return 1;
 }
-int foc_ec_map(void) {
+int abd_ethercat_map(void) {
   if (!opened || iomap)
     return 0;
   iomap = (uint8_t *)calloc(1, IO_CAPACITY);
@@ -218,7 +287,7 @@ int foc_ec_map(void) {
   expected_wkc = ec_group[0].outputsWKC * 2 + ec_group[0].inputsWKC;
   return expected_wkc;
 }
-int foc_ec_start(void) {
+int abd_ethercat_start(void) {
   if (!iomap)
     return 0;
   if (ec_statecheck(0, EC_STATE_SAFE_OP, EC_TIMEOUTSTATE) != EC_STATE_SAFE_OP)
@@ -236,7 +305,7 @@ int foc_ec_start(void) {
   }
   return 0;
 }
-int foc_ec_dc(uint16_t slave, uint32_t period_ns, int enable) {
+int abd_ethercat_dc(uint16_t slave, uint32_t period_ns, int enable) {
   if (!valid(slave) || !iomap)
     return 0;
   if (enable) {
@@ -248,29 +317,33 @@ int foc_ec_dc(uint16_t slave, uint32_t period_ns, int enable) {
   }
   return 1;
 }
-int foc_ec_exchange(int timeout_us) {
+int abd_ethercat_exchange(int timeout_us, int retry) {
   if (!iomap)
     return -2;
-  if (ec_send_processdata() <= 0)
-    return -3;
-  int wkc = ec_receive_processdata(timeout_us);
 #ifdef WIN32
-  int failure = foc_ec_capture_failure();
+  if (abd_ethercat_capture_conflict())
+    return FOC_BUS_FOREIGN;
+#endif
+  int wkc = ethercat_process_attempt(&ecx_context, &process_batch, timeout_us, retry);
+#ifdef WIN32
+  if (abd_ethercat_capture_conflict())
+    return FOC_BUS_FOREIGN;
+  int failure = abd_ethercat_capture_failure();
   if (failure)
     return failure == 2 ? -3 : -4;
 #endif
   return wkc;
 }
-void foc_ec_transport_details(char *data, int capacity) {
+void abd_ethercat_transport_details(char *data, int capacity) {
   if (!data || capacity <= 0)
     return;
   data[0] = 0;
 #ifdef WIN32
   if (opened)
-    foc_ec_capture_details(ecx_port.sockhandle, data, capacity);
+    abd_ethercat_capture_details(ecx_port.sockhandle, data, capacity);
 #endif
 }
-int foc_ec_inputs(uint16_t slave, uint8_t *data, int capacity) {
+int abd_ethercat_inputs(uint16_t slave, uint8_t *data, int capacity) {
   if (!valid(slave) || !iomap)
     return -1;
   int size = (ec_slave[slave].Ibits + 7) / 8;
@@ -285,7 +358,7 @@ int foc_ec_inputs(uint16_t slave, uint8_t *data, int capacity) {
   }
   return size;
 }
-int foc_ec_outputs(uint16_t slave, const uint8_t *data, int size) {
+int abd_ethercat_outputs(uint16_t slave, const uint8_t *data, int size) {
   if (!valid(slave) || !iomap || size != (ec_slave[slave].Obits + 7) / 8)
     return 0;
   for (unsigned i = 0; i < ec_slave[slave].Obits; i++) {
@@ -296,7 +369,7 @@ int foc_ec_outputs(uint16_t slave, const uint8_t *data, int size) {
   }
   return 1;
 }
-int foc_ec_sdo_read(uint16_t slave, uint16_t index, uint8_t sub, uint8_t *data,
+int abd_ethercat_sdo_read(uint16_t slave, uint16_t index, uint8_t sub, uint8_t *data,
                     int capacity) {
   if (!valid(slave))
     return -1;
@@ -304,17 +377,23 @@ int foc_ec_sdo_read(uint16_t slave, uint16_t index, uint8_t sub, uint8_t *data,
   int wkc = ec_SDOread(slave, index, sub, FALSE, &size, data, EC_TIMEOUTRXM);
   return wkc > 0 && size >= 0 && size <= capacity ? size : -1;
 }
-int foc_ec_sdo_write(uint16_t slave, uint16_t index, uint8_t sub,
+int abd_ethercat_sdo_write(uint16_t slave, uint16_t index, uint8_t sub,
                      const uint8_t *data, int size) {
   if (!valid(slave))
     return 0;
   return ec_SDOwrite(slave, index, sub, FALSE, size, (void *)data,
                      EC_TIMEOUTRXM) > 0;
 }
-void foc_ec_error(char *buffer, int capacity) {
+void abd_ethercat_error(char *buffer, int capacity) {
   if (capacity <= 0)
     return;
   buffer[0] = 0;
+#ifdef WIN32
+  if (opened && abd_ethercat_capture_conflict()) {
+    abd_ethercat_capture_check(ecx_port.sockhandle, 0, buffer, capacity);
+    return;
+  }
+#endif
   if (scan_error[0]) {
     snprintf(buffer, capacity, "%s", scan_error);
     scan_error[0] = 0;
@@ -331,10 +410,10 @@ void foc_ec_error(char *buffer, int capacity) {
       }
   }
 }
-int foc_ec_boot(uint16_t slave) {
+int abd_ethercat_boot(uint16_t slave) {
   if (!valid(slave) || !(ec_slave[slave].mbx_proto & ECT_MBXPROT_FOE))
     return 0;
-  if (!foc_ec_state(slave, EC_STATE_INIT))
+  if (!abd_ethercat_state(slave, EC_STATE_INIT))
     return 0;
   uint8_t owner = ec_slave[slave].eep_pdi;
   uint32_t rx =
@@ -363,12 +442,12 @@ int foc_ec_boot(uint16_t slave) {
       ec_FPWR(s->configadr, ECT_REG_SM1, sizeof(ec_smt), &s->SM[1],
               EC_TIMEOUTRET) <= 0)
     return 0;
-  return foc_ec_state(slave, EC_STATE_BOOT);
+  return abd_ethercat_state(slave, EC_STATE_BOOT);
 }
-int foc_ec_foe_capacity(uint16_t slave) {
+int abd_ethercat_foe_capacity(uint16_t slave) {
   return valid(slave) ? ec_slave[slave].mbx_l - 12 : 0;
 }
-int foc_ec_foe_drain(uint16_t slave) {
+int abd_ethercat_foe_drain(uint16_t slave) {
   if (!valid(slave))
     return 0;
   for (unsigned i = 0; i < 64; ++i) {
@@ -379,9 +458,9 @@ int foc_ec_foe_drain(uint16_t slave) {
   }
   return 0;
 }
-int foc_ec_foe_send(uint16_t slave, uint8_t opcode, uint32_t number,
+int abd_ethercat_foe_send(uint16_t slave, uint8_t opcode, uint32_t number,
                     const uint8_t *data, int size) {
-  if (!valid(slave) || size < 0 || size > foc_ec_foe_capacity(slave) ||
+  if (!valid(slave) || size < 0 || size > abd_ethercat_foe_capacity(slave) ||
       size > EC_MAXMBX - 12)
     return 0;
   ec_mbxbuft buffer;
@@ -399,7 +478,7 @@ int foc_ec_foe_send(uint16_t slave, uint8_t opcode, uint32_t number,
     memcpy(b + 12, data, size);
   return ec_mbxsend(slave, &buffer, EC_TIMEOUTTXM) > 0;
 }
-int foc_ec_foe_receive(uint16_t slave, uint8_t *data, int capacity) {
+int abd_ethercat_foe_receive(uint16_t slave, uint8_t *data, int capacity) {
   if (!valid(slave))
     return -1;
   ec_mbxbuft buffer;

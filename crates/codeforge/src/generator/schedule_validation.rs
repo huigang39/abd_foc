@@ -131,13 +131,12 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "电流环为 0；应用任务使用 1–15，数字越小越先派发。",
             );
         }
-        if matches!(text(&task["trigger"]), "current" | "control") && !task["frequencyHz"].is_null()
-        {
+        if task["trigger"] == "current" && !task["frequencyHz"].is_null() {
             add(
                 "source",
                 "error",
                 "任务周期有重复来源",
-                "电流环与控制环使用对应配置，不单独保存频率。",
+                "电流环频率由 PWM 和电流环分频确定。",
             );
         }
         let resolved = &scheduled[index];
@@ -173,7 +172,11 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                     "周期必须是 1 至 2,147,483,647 μs 之间的整数。",
                 );
             }
-            if array(&resolved["cores"]).len() > 1 {
+            if array(&resolved["cores"]).len() > 1
+                && !(super::super::foc::is_target(project)
+                    && !custom
+                    && super::super::core_deployment::CoreDeployment::requested(project))
+            {
                 add(
                     "cores",
                     "error",
@@ -344,33 +347,6 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                         before(&mut issues, &from, &to);
                     }
                 }
-            }
-        }
-    }
-    if let Some(control) = scheduled.iter().find(|t| t["trigger"] == "control") {
-        for task in &scheduled {
-            if task["trigger"] != "current"
-                && task["id"] != control["id"]
-                && !array(&task["entries"]).is_empty()
-                && !(array(
-                    &tasks[scheduled
-                        .iter()
-                        .position(|t| std::ptr::eq(t, task))
-                        .unwrap()]["entries"],
-                ) == [json!("diagnostics.step")])
-                && array(&task["cores"])
-                    .iter()
-                    .any(|core| array(&control["cores"]).contains(core))
-                && task["priority"].as_i64() <= control["priority"].as_i64()
-            {
-                report(
-                    &mut issues,
-                    &format!("control-priority-{}", text(&task["id"])),
-                    "error",
-                    "控制环应先于普通应用任务派发",
-                    "同核通信、校准、存储应低于控制环优先级；故障诊断可先执行。",
-                    "app-scheduler",
-                );
             }
         }
     }

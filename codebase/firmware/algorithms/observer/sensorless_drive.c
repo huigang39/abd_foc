@@ -1,0 +1,156 @@
+#include "sensorless_drive.h"
+#include "observer_math.h"
+#include <string.h>
+
+bool sensorless_drive_validate(const SensorlessConfig *config, float dt_s) {
+    return config && config->source >= 1 && config->source <= 2 && config->startup <= 1 &&
+        isfinite(config->current_a) && config->current_a > 0 &&
+        isfinite(config->switch_rad_s) && config->switch_rad_s >= 10 &&
+        isfinite(config->acceleration_rad_s2) && config->acceleration_rad_s2 > 0 &&
+        isfinite(config->blend_s) && config->blend_s >= 0.1f && config->blend_s <= 5 &&
+        config->lock_us >= 50000 && config->timeout_us >= 1000000 &&
+        config->timeout_us <= 30000000 &&
+        (!config->startup || hfi_observer_validate(&config->hfi, dt_s));
+}
+
+bool sensorless_drive_prepare(const SensorlessConfig *config, SensorlessState *state, float dt_s) {
+    if (!config || !state) return false;
+    if (!state->configuration_valid || memcmp(config, &state->configuration, sizeof(*config))) {
+        if (!sensorless_drive_validate(config, dt_s)) return false;
+        state->configuration = *config;
+        state->configuration_valid = true;
+        if (config->startup) {
+            state->hfi.configuration = config->hfi;
+            state->hfi.configuration_valid = true;
+        }
+    }
+    return true;
+}
+
+bool sensorless_drive_step(const SensorlessConfig *config, SensorlessState *state,
+                          RotorObserverFeedback observed, float alpha_a, float beta_a,
+                          float target_rad_s, float iq_a, uint32_t elapsed_us) {
+    if (!state) return false;
+    SensorlessOutput *out = &state->output;
+    const float dt = elapsed_us * 1e-6f;
+    if (!config || !elapsed_us || elapsed_us > 1000000u || !isfinite(target_rad_s) || !isfinite(iq_a)) {
+        out->error = 4;
+        return false;
+    }
+    if (!sensorless_drive_prepare(config, state, dt)) { out->error = 4; return false; }
+    if (out->error) return false;
+    if (state->elapsed_us < 30000000u) state->elapsed_us += elapsed_us;
+    out->alpha_v = out->beta_v = 0;
+    const bool observed_valid = observed.valid && isfinite(observed.angle_rad) && isfinite(observed.speed_rad_s);
+    if (fabsf(target_rad_s) >= config->switch_rad_s * 1.1f) state->high_requested = true;
+    else if (fabsf(target_rad_s) <= config->switch_rad_s * 0.7f) state->high_requested = false;
+    float low_angle, low_speed, low_id = 0, low_iq = 0;
+    bool low_valid;
+    if (state->blend >= 1 && state->high_requested && observed_valid) {
+        state->low_angle_rad = observed.angle_rad;
+        state->low_speed_rad_s = observed.speed_rad_s;
+        state->hfi_active = false;
+        low_angle = observed.angle_rad;
+        low_speed = observed.speed_rad_s;
+        low_valid = true;
+        low_iq = iq_a;
+    } else if (config->startup) {
+        if (!state->hfi_active) {
+            if (state->hfi.elapsed_us)
+                state->hfi = (HfiObserverState){.configuration=config->hfi, .configuration_valid=true};
+            if (state->blend >= 1 && observed_valid) {
+                state->hfi.angle_rad = observed.angle_rad;
+                state->hfi.speed_rad_s = observed.speed_rad_s;
+                state->hfi.initialized = true;
+                state->hfi.stage = 3;
+            }
+            state->hfi_active = true;
+        }
+        if (!hfi_observer_step(&config->hfi, &state->hfi, alpha_a, beta_a, elapsed_us, &out->hfi)) {
+            out->error = 10u + out->hfi.error;
+            return false;
+        }
+        low_angle = out->hfi.angle_rad;
+        low_speed = out->hfi.valid ? out->hfi.speed_rad_s : 0;
+        low_id = out->hfi.bias_a;
+        low_iq = out->hfi.valid ? iq_a : 0;
+        low_valid = out->hfi.valid;
+        const float injection_gain = state->high_requested ? 1 - state->blend : 1;
+        out->alpha_v = out->hfi.alpha_v * injection_gain;
+        out->beta_v = out->hfi.beta_v * injection_gain;
+    } else {
+        if (state->blend >= 1 && observed_valid) {
+            state->low_angle_rad = observer_angle_difference(observed.angle_rad +
+                asinf(fmaxf(-0.9f, fminf(0.9f, iq_a / config->current_a))));
+            state->low_speed_rad_s = observed.speed_rad_s;
+        }
+        const float target = state->elapsed_us < 300000u ? 0 : target_rad_s;
+        const float step = config->acceleration_rad_s2 * dt;
+        state->low_speed_rad_s += fmaxf(-step, fminf(step, target - state->low_speed_rad_s));
+        state->low_angle_rad = observer_angle_difference(state->low_angle_rad + state->low_speed_rad_s * dt);
+        low_angle = state->low_angle_rad;
+        low_speed = state->low_speed_rad_s;
+        low_id = config->current_a * fminf(1, state->elapsed_us * 0.00001f);
+        low_valid = true;
+    }
+    const bool fast = state->high_requested &&
+        observed_valid && fabsf(observed.speed_rad_s) >= config->switch_rad_s * 0.8f;
+    const float delta = observed_valid ? observer_angle_difference(observed.angle_rad - low_angle) : 0;
+    const bool settled = low_valid && fast && fabsf(delta) < 1.2f &&
+        fabsf(observed.speed_rad_s - low_speed) < fmaxf(10, fabsf(low_speed) * 0.2f);
+    if (!state->blend) {
+        if (settled) {
+            if (state->stable_us < config->lock_us) state->stable_us += elapsed_us;
+        }
+        else state->stable_us = 0;
+    }
+    const bool switch_high = fast && (state->blend > 0 || state->stable_us >= config->lock_us);
+    if (state->blend > 0 && !observed_valid) {
+        state->lost_us += elapsed_us;
+        if (state->lost_us >= 10000u) { out->error = 3; return false; }
+    } else state->lost_us = 0;
+    if (!switch_high && config->startup && (!low_valid || fabsf(delta) > 0.5f) && state->blend > 0) {
+        if (!observed_valid) { out->error = 3; return false; }
+    } else {
+        state->blend = fmaxf(0, fminf(1, state->blend + (switch_high ? dt : -dt) / config->blend_s));
+    }
+    if (state->high_requested && state->blend <= 0) {
+        state->startup_us += elapsed_us;
+        if (state->startup_us > config->timeout_us) { out->error = 1; return false; }
+    } else state->startup_us = 0;
+    if (state->blend <= 0) {
+        out->angle_rad = low_angle;
+        out->speed_rad_s = low_speed;
+        out->id_a = low_id;
+        out->iq_a = low_iq;
+    } else if (state->blend >= 1 && observed_valid) {
+        out->angle_rad = observed.angle_rad;
+        out->speed_rad_s = observed.speed_rad_s;
+        out->id_a = 0;
+        out->iq_a = iq_a;
+    } else {
+        const float observed_angle = observed_valid ? observed.angle_rad :
+            observer_angle_difference(out->angle_rad + out->speed_rad_s * dt);
+        const float phase = observer_angle_difference(observed_angle - low_angle);
+        out->angle_rad = observer_angle_difference(low_angle + state->blend * phase);
+        out->speed_rad_s = low_speed + state->blend * ((observed_valid ? observed.speed_rad_s : out->speed_rad_s) - low_speed);
+        const float low_phase = low_angle - out->angle_rad;
+        const float high_phase = observed_angle - out->angle_rad;
+        float low_sine, low_cosine, high_sine, high_cosine;
+        observer_sincos(low_phase, &low_sine, &low_cosine);
+        observer_sincos(high_phase, &high_sine, &high_cosine);
+        out->seed_iq_a = config->startup ? low_iq :
+            -low_id * (high_sine * low_cosine - high_cosine * low_sine);
+        out->id_a = (1 - state->blend) * (low_id * low_cosine - low_iq * low_sine)
+            - state->blend * iq_a * high_sine;
+        out->iq_a = (1 - state->blend) * (low_id * low_sine + low_iq * low_cosine)
+            + state->blend * iq_a * high_cosine;
+    }
+    out->valid = low_valid || state->blend >= 1;
+    out->blend = state->blend;
+    out->stage = !low_valid && !state->blend ? 1 : state->blend <= 0 ? 2 : state->blend < 1 ? 3 : 4;
+    if (state->position_ready) out->position_rad += observer_angle_difference(out->angle_rad - state->last_angle_rad);
+    state->last_angle_rad = out->angle_rad;
+    state->position_ready = true;
+    return true;
+}

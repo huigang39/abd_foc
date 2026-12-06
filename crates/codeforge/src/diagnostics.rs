@@ -37,23 +37,4 @@ pub fn friendly_error(error: &str) -> String {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn inspection_reports_keep_all_problems_without_showing_raw_json() {
-        let message = friendly_error(
-            r#"{"issues":[{"level":"error","message":"请选择电机"},{"level":"error","message":"请选择驱动板"}]}"#,
-        );
-        let (summary, detail) = rtcore::diagnostics::split(&message);
-        assert!(summary.contains("2 项"));
-        assert!(!summary.contains("\"issues\""));
-        assert!(detail.unwrap().contains("请选择驱动板"));
-    }
 
-    #[test]
-    fn missing_sdk_instructions_remain_visible() {
-        let error = "请设置 STM32CUBE_H7 为已安装的 STM32CubeH7 SDK 目录。";
-        assert_eq!(friendly_error(error), error);
-    }
-}

@@ -1,0 +1,1 @@
+    capabilities |= HOST_CAPABILITY_CALIBRATION_BACKUP;

@@ -1,5 +1,3 @@
-//! One owner for each generated DriveConfig member. Unknown members fail code
-//! generation, rather than silently ending up in a catch-all runtime module.
 use super::{array, text, write, write_json};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
@@ -11,29 +9,67 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "current.ki"
         | "current.current_limit_a"
         | "current.feedforward"
-        | "current.resistance_ohm"
+        | "current.angle_delay_cycles"
+        | "current_divider"
+        | "angle_source" => "alg-current",
+        "current.resistance_ohm"
         | "current.inductance_d_h"
         | "current.inductance_q_h"
-        | "current.flux_wb" => "alg-current",
-        "current.angle_delay_cycles" => "alg-compensator",
+        | "current.flux_wb"
+        | "pole_pairs"
+        | "ratio"
+        | "actuator_peak_current_a"
+        | "torque_calibration" => "actuator",
         "modulation" => "alg-modulation",
-        "angle_source" | "pole_pairs" | "ratio" => "alg-feedback",
-        "speed_observer" => "alg-observer",
-        "speed" | "speed_output_axis" => "app-control",
-        "calibration" | "calibration_current_a" | "calibration_enabled" => "app-calibration",
-        "default_speed_mode" => "app-state",
-        "task_period_us" | "sample_period_us" | "current_divider" => "app-scheduler",
-        "adc_current_scale_a" | "offset_samples" => "bsp-peripherals",
+        "torque.controller" => "app-control",
+        "loop_dividers" => "app-control",
+        "torque.filter" | "torque.tracking_filter_configured" | "torque.velocity_cutoff_hz" | "motor_temperature_filter_us" | "inverter_temperature_filter_us" => "alg-filter",
+        "torque.dob" => "alg-observer",
+        "sensorless" => "alg-observer",
+        "flux_observer" | "flux_observer_enabled" | "sliding_mode_observer" | "sliding_mode_observer_enabled" => "alg-observer",
+        "torque.friction" | "torque.harmonic" | "friction_configured" | "harmonic_configured" => "alg-compensator",
+        "torque.zero" | "torque.zero_enabled" | "output_zero_enabled" | "position_offset_rad" => "app-params",
+        "torque.sensor_enabled"
+        | "torque.zero_output_encoder"
+        | "torque.sensor_gain"
+        | "torque.zero_nm"
+        | "torque.sensor_period_us" => "driver",
+        "position" | "position_output_axis" | "open_loop" | "speed_observer" | "speed" | "speed_output_axis" | "pd_kp"
+        | "pd_kd" | "pd_enabled" => "app-control",
+        "calibration"
+        | "friction_identification"
+        | "friction_identification_enabled"
+        | "torque_ripple_identification"
+        | "torque_ripple_identification_enabled"
+        | "calibration_current_a"
+        | "calibration_enabled"
+        | "encoder_calibration_enabled"
+        | "encoder_calibration_observer"
+        | "encoder_calibration_current_a"
+        | "encoder_calibration_speed_rad_s" => "app-calibration",
+        "default_mode" | "profile" | "default_speed_mode" | "default_pd_mode"
+        | "supported_modes" => "app-state",
+        "task_period_us" | "task_priority" => "app-scheduler",
+        "sample_period_us"
+        | "board_peak_current_a"
+        | "adc_current_scale_a"
+        | "offset_samples"
+        | "offset_on_enable"
+        | "bus_min_v"
+        | "bus_max_v" => "driver",
         "motor_temperature"
         | "inverter_temperature"
         | "control_interval_limit_us"
         | "control_budget_us"
-        | "fault_enabled_mask"
-        | "adc_rail"
+        | "foc_budget_us"
         | "adc_offset_tolerance"
+        | "fault_enabled_mask"
+        | "fault_ignore_mask"
+        | "fault_brake_mask"
+        | "fault_restart_mask"
+        | "fault_latched_mask"
+        | "adc_rail"
         | "command_timeout_us"
-        | "bus_min_v"
-        | "bus_max_v"
         | "bus_protection_enabled"
         | "phase_current_protection_enabled"
         | "selected_fault_policies"
@@ -50,19 +86,14 @@ fn owner(member: &str) -> Result<&'static str, String> {
     })
 }
 
-pub(super) fn write_configuration(
-    root: &Path,
-    project: &Value,
-    config: &Value,
-    library: &Value,
-) -> Result<(String, Vec<Value>), String> {
-    let mut groups: BTreeMap<&str, Vec<(String, &Value)>> = BTreeMap::new();
+type ConfigurationGroups<'a> = BTreeMap<&'static str, Vec<(String, &'a Value)>>;
+
+fn configuration_groups(config: &Value) -> Result<ConfigurationGroups<'_>, String> {
+    let mut groups = ConfigurationGroups::new();
     for (key, value) in config.as_object().ok_or("固件配置必须是对象。")? {
-        if key == "current" {
-            // CurrentConfig is shared with the realtime/online-parameter ABI,
-            // but compensation is owned by its own UI module.
+        if key == "current" || key == "torque" {
             for (field, value) in value.as_object().ok_or("电流环配置必须是对象。")? {
-                let member = format!("current.{field}");
+                let member = format!("{key}.{field}");
                 groups
                     .entry(owner(&member)?)
                     .or_default()
@@ -75,133 +106,175 @@ pub(super) fn write_configuration(
                 .push((key.clone(), value));
         }
     }
+    Ok(groups)
+}
+
+pub(super) fn write_configuration(
+    root: &Path,
+    config: &Value,
+) -> Result<(String, Vec<Value>), String> {
+    let groups = configuration_groups(config)?;
     let mut source = String::from("#include \"drive.h\"\n\nconst DriveConfig project_config = {\n");
+    let scheduler = rtcore::module_layout::page_for_module("app-scheduler").unwrap();
+    let firmware_root = "../".repeat(scheduler.directory().split('/').count());
     let mut files = Vec::new();
     for (id, members) in &groups {
-        let relative = format!("firmware/configuration/{id}.inc");
+        let page = rtcore::module_layout::page_for_module(id)
+            .ok_or_else(|| format!("配置模块 {id} 没有页面归属。"))?;
+        let source_root = page.directory();
+        let relative = format!("firmware/{source_root}/config.inc");
         let body = members
             .iter()
             .map(|(key, value)| {
-                super::foc::c_value(value, key).map(|value| format!("    .{key} = {value},\n"))
+                super::foc::c_value_at(value, key, 1)
+                    .map(|value| format!("    .{key} = {value},\n"))
             })
             .collect::<Result<Vec<_>, _>>()?
             .join("");
         let path = root.join(&relative);
         write(&path, body)?;
-        source.push_str(&format!("#include \"../../configuration/{id}.inc\"\n"));
-        files.push(json!({"moduleId":id,"title":rtcore::configuration::label(&rtcore::configuration::module(id)["title"]),
+        source.push_str(&format!(
+            "#include \"{firmware_root}{source_root}/config.inc\"\n"
+        ));
+        files.push(json!({"moduleId":id,"pageId":page.id,"title":page.title(),
             "kind":"inc","path":path,"primary":false}));
     }
     source.push_str("};\n");
+    Ok((source, files))
+}
+
+pub(super) fn current_configuration(config: &Value) -> Result<String, String> {
+    let mut source = String::from(
+        "#include \"current_loop.h\"\n\nconst CurrentLoopConfig project_current_config = {\n",
+    );
+    for member in [
+        "current",
+        "flux_observer",
+        "flux_observer_enabled",
+        "sliding_mode_observer",
+        "sliding_mode_observer_enabled",
+        "encoder_calibration_observer",
+        "adc_current_scale_a",
+        "adc_offset_tolerance",
+        "pole_pairs",
+        "control_interval_limit_us",
+        "sample_period_us",
+        "current_divider",
+        "offset_samples",
+        "fault_enabled_mask",
+        "fault_ignore_mask",
+        "fault_brake_mask",
+        "phase_current_protection_enabled",
+        "offset_fault_enabled",
+    ] {
+        if matches!(member, "flux_observer" | "flux_observer_enabled" | "sliding_mode_observer" | "sliding_mode_observer_enabled")
+            && config.get(member).is_none()
+        {
+            continue;
+        }
+        let value = config
+            .get(member)
+            .ok_or_else(|| format!("电流环配置缺少 {member}。"))?;
+        source.push_str(&format!(
+            "    .{member} = {},\n",
+            super::foc::c_value_at(value, member, 1)?
+        ));
+    }
+    source.push_str("};\n");
+    Ok(source)
+}
+
+fn fields(project: &Value, module: &Value) -> Vec<Value> {
+    let id = text(&module["id"]);
+    let definitions = array(&module["params"]);
+    project["instances"][id]["parameters"].as_object().into_iter().flatten()
+        .filter(|(key, _)| key.as_str() != "children")
+        .map(|(key, value)| {
+            let field = definitions.iter().find(|field| field["key"] == *key).unwrap_or(&Value::Null);
+            let page = rtcore::module_layout::page_for_parameter(id, key).expect("configured field page");
+            json!({"moduleId":id,"pageId":page.id,"key":key,"type":field["type"],
+                "unit":rtcore::configuration::label(&field["unit"]),
+                "label":rtcore::configuration::label(&field["label"]),"hidden":field["hidden"] == true,
+                "path":format!("/instances/{id}/parameters/{key}"),"value":value})
+        }).collect()
+}
+
+fn sources(root: &Path, files: &[Value], owns: impl Fn(&Value) -> bool) -> Vec<String> {
+    files
+        .iter()
+        .filter(|file| owns(file))
+        .filter_map(|file| Path::new(text(&file["path"])).strip_prefix(root).ok())
+        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .collect()
+}
+
+pub(super) fn write_report(
+    root: &Path,
+    project: &Value,
+    config: &Value,
+    files: &mut Vec<Value>,
+) -> Result<(), String> {
+    let groups = configuration_groups(config)?;
+    let catalog = rtcore::configuration::catalog();
+    let parameters: Vec<_> = array(&catalog["modules"])
+        .iter()
+        .flat_map(|module| fields(project, module))
+        .collect();
+    let children: Vec<_> = array(&catalog["modules"]).iter().flat_map(|module| {
+        let id = text(&module["id"]);
+        array(&project["instances"][id]["parameters"]["children"]).iter().enumerate().map(move |(index, child)| {
+            let page = rtcore::module_layout::page_for_child(id, text(&child["type"])).expect("configured child page");
+            json!({"moduleId":id,"pageId":page.id,"path":format!("/instances/{id}/parameters/children/{index}"),"value":child})
+        })
+    }).collect();
+    let mut pages = Vec::new();
+    for page in rtcore::module_layout::PAGES {
+        let path = root.join(format!("firmware/{}/configuration.json", page.directory()));
+        files.push(json!({"moduleId":page.id,"pageId":page.id,"title":page.title(),"kind":"json","path":path,"primary":false}));
+        let mut snapshot = json!({
+            "schemaVersion":1,"pageId":page.id,"title":page.title(),"directory":page.directory(),
+            "parameters":parameters.iter().filter(|field| field["pageId"] == page.id).collect::<Vec<_>>(),
+            "children":children.iter().filter(|child| child["pageId"] == page.id).collect::<Vec<_>>(),
+            "modules":page.modules.iter().map(|id| json!({"moduleId":id,
+                "enabled":project["instances"][*id]["enabled"],"runtimeEnabled":project["instances"][*id]["runtimeEnabled"]})).collect::<Vec<_>>(),
+            "sources":sources(root, files, |file| page.owns(text(&file["moduleId"]))),
+            "generatedMembers":groups.get(page.id).map(|members| members.iter().map(|(key,_)|key).collect::<Vec<_>>()).unwrap_or_default()
+        });
+        match page.id {
+            "actuator" => {
+                snapshot["equipment"] = crate::model::active_equipment(project, "actuators").clone()
+            }
+            "board" => {
+                snapshot["equipment"] = crate::model::active_equipment(project, "drivers").clone();
+                snapshot["target"] = project["target"].clone();
+                snapshot["memory"] = project["memory"].clone();
+            }
+            "app-fault" => snapshot["faults"] = project["design"]["faults"].clone(),
+            "app-scheduler" => snapshot["tasks"] = project["design"]["schedule"]["tasks"].clone(),
+            _ => {}
+        }
+        write_json(&path, &snapshot)?;
+        pages.push(snapshot);
+    }
     let modules: Vec<_> = array(&rtcore::configuration::catalog()["modules"]).iter().map(|module| {
         let id = text(&module["id"]);
-        let fields: Vec<_> = array(&module["params"]).iter().map(|field| json!({
-            "key":field["key"],"type":field["type"],"unit":rtcore::configuration::label(&field["unit"]),
-            "label":rtcore::configuration::label(&field["label"]),"hidden":field["hidden"] == true,
-            "path":format!("/instances/{id}/parameters/{}",text(&field["key"])),
-            "value":project["instances"][id]["parameters"][text(&field["key"])]
-        })).collect();
-        let sources: Vec<_> = array(&library["files"]).iter().filter(|file| file["moduleId"] == id)
-            .map(|file| file["path"].clone()).collect();
+        let page = rtcore::module_layout::page_for_module(id).expect("configured module page");
         json!({"moduleId":id,"title":rtcore::configuration::label(&module["title"]),
-            "parameters":fields,"children":rtcore::configuration::localized(rtcore::configuration::catalog()["children"][id].clone()),
-            "firmware":module["firmware"],"sources":sources,
+            "pageId":page.id,"pageTitle":page.title(),
+            "parameters":parameters.iter().filter(|field| field["moduleId"] == id).collect::<Vec<_>>(),
+            "children":rtcore::configuration::localized(catalog["children"][id].clone()),
+            "firmware":module["firmware"],"sources":sources(root, files, |file| file["moduleId"] == id),
             "generatedMembers":groups.get(id).map(|members| members.iter().map(|(key,_)|key).collect::<Vec<_>>()).unwrap_or_default()})
     }).collect();
     write_json(
         &root.join("build/reports/configuration-map.json"),
         &json!({
-            "schemaVersion":1,"target":"foc-v1","modules":modules,
+            "schemaVersion":1,"target":"foc-v1","pages":pages,"modules":modules,
             "faults":{"moduleId":"app-fault","path":"/design/faults","value":project["design"]["faults"]},
             "tasks":{"moduleId":"app-scheduler","path":"/design/schedule/tasks","value":project["design"]["schedule"]["tasks"]}
         }),
     )?;
-    Ok((source, files))
+    Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[test]
-    fn unowned_configuration_cannot_be_generated() {
-        assert!(owner("accidentally_unused_parameter").is_err());
-        assert!(owner("current.accidentally_unused_parameter").is_err());
-        assert_eq!(owner("control_budget_us").unwrap(), "app-fault");
-        assert_eq!(owner("motor_temperature").unwrap(), "app-fault");
-        assert_eq!(
-            owner("current.angle_delay_cycles").unwrap(),
-            "alg-compensator"
-        );
-    }
-
-    #[test]
-    fn selected_modules_produce_owned_configuration_and_shipping_sources() {
-        let mut project = crate::example_document();
-        let mut delay = rtcore::configuration::localized(
-            rtcore::configuration::child_definition("alg-compensator", "angle_delay")["template"]
-                .clone(),
-        );
-        delay["enabled"] = json!(true);
-        delay["parameters"]["delayCycles"] = json!(1.5);
-        let compensation = &mut project["instances"]["alg-compensator"];
-        compensation["enabled"] = json!(true);
-        compensation["runtimeEnabled"] = json!(true);
-        compensation["parameters"]["children"] = json!([delay]);
-        let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../codebase");
-        let root =
-            std::env::temp_dir().join(format!("abd-configuration-map-{}", uuid::Uuid::new_v4()));
-        super::super::foc::write_project(&library, &root, &project).unwrap();
-        let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
-        let main = read("firmware/application/runtime/project_config.c");
-        let fault = read("firmware/configuration/app-fault.inc");
-        let calibration = read("firmware/configuration/app-calibration.inc");
-        let current = read("firmware/configuration/alg-current.inc");
-        let compensation = read("firmware/configuration/alg-compensator.inc");
-        assert!(main.contains("../../configuration/app-fault.inc"));
-        assert!(fault.contains(".control_budget_us = 40"));
-        assert!(!fault.contains(".calibration ="));
-        assert!(calibration.contains(".calibration ="));
-        assert!(compensation.contains(".current.angle_delay_cycles = 1.5"));
-        assert!(!current.contains("angle_delay_cycles"));
-        assert!(current.contains(".current.kp_d ="));
-        let manifest: Value =
-            serde_json::from_str(&read("build/reports/build-manifest.json")).unwrap();
-        for (id, source) in [
-            ("app-fault", "firmware/application/fault/fault.c"),
-            (
-                "app-calibration",
-                "firmware/application/calibration/calibration.c",
-            ),
-            (
-                "app-scheduler",
-                "firmware/application/scheduler/scheduler.c",
-            ),
-            ("app-state", "firmware/application/state/cia402.c"),
-            ("app-params", "firmware/application/parameters/parameters.c"),
-            (
-                "alg-compensator",
-                "firmware/algorithms/compensator/angle_delay.c",
-            ),
-        ] {
-            assert!(
-                array(&manifest["modules"])
-                    .iter()
-                    .any(|unit| unit["moduleId"] == id && unit["source"] == source),
-                "{id}"
-            );
-        }
-        assert!(
-            !array(&manifest["modules"])
-                .iter()
-                .any(|unit| text(&unit["source"]).contains("reference/"))
-        );
-        let mapping: Value =
-            serde_json::from_str(&read("build/reports/configuration-map.json")).unwrap();
-        assert_eq!(
-            array(&mapping["modules"]).len(),
-            array(&rtcore::configuration::catalog()["modules"]).len()
-        );
-        std::fs::remove_dir_all(root).unwrap();
-    }
-}

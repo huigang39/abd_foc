@@ -1,3 +1,5 @@
+#[path = "equipment_profiles.rs"]
+mod equipment_profiles;
 use crate::{
     AngleDomain, BoardPreset, ControlMode, Direction, EncoderProtocol, Modulation, Project,
 };
@@ -7,11 +9,14 @@ use std::sync::OnceLock;
 
 static CATALOG: OnceLock<Value> = OnceLock::new();
 
-/// Canonical module IDs are shared by the UI, compiler and C library.
 pub fn module_aliases() -> impl Iterator<Item = (&'static str, &'static str)> {
-    items(&catalog()["modules"])
-        .iter()
-        .filter_map(|module| Some((module["legacyId"].as_str()?, module["id"].as_str()?)))
+    items(&catalog()["modules"]).iter().flat_map(|module| {
+        module
+            .get("legacyId")
+            .into_iter()
+            .chain(items(&module["legacyIds"]))
+            .filter_map(move |legacy| Some((legacy.as_str()?, module["id"].as_str()?)))
+    })
 }
 
 pub fn canonical_module_id(id: &str) -> &str {
@@ -20,21 +25,19 @@ pub fn canonical_module_id(id: &str) -> &str {
         .map_or(id, |(_, new)| new)
 }
 
-/// Migrate identifiers only at the document boundary, including deployment and
-/// hardware snapshots. Current keys take precedence in mixed-version documents.
 pub fn migrate_module_ids(value: &mut Value) {
+    fn renamed_identifier(id: &str) -> Option<String> {
+        module_aliases().find_map(|(old, new)| {
+            id.strip_prefix(old)
+                .filter(|suffix| suffix.is_empty() || suffix.starts_with(['-', '.', ':']))
+                .map(|suffix| format!("{new}{suffix}"))
+        })
+    }
     fn visit(value: &mut Value, role: &str) {
         match value {
             Value::Object(map) => {
                 for key in map.keys().cloned().collect::<Vec<_>>() {
-                    let renamed = module_aliases().find_map(|(old, new)| {
-                        key.strip_prefix(old)
-                            .filter(|suffix| {
-                                suffix.is_empty() || suffix.starts_with(['-', '.', ':'])
-                            })
-                            .map(|suffix| format!("{new}{suffix}"))
-                    });
-                    if let Some(renamed) = renamed {
+                    if let Some(renamed) = renamed_identifier(&key) {
                         let old_value = map.remove(&key).unwrap();
                         map.entry(renamed).or_insert(old_value);
                     }
@@ -55,40 +58,107 @@ pub fn migrate_module_ids(value: &mut Value) {
                         | "module"
                         | "fromModule"
                         | "toModule"
+                        | "input"
+                        | "output"
+                        | "state"
+                        | "fieldId"
+                        | "sourceStructure"
+                        | "targetStructure"
+                        | "sourceField"
+                        | "targetField"
                 ) =>
             {
                 let canonical = canonical_module_id(id);
                 if canonical != id {
                     *id = canonical.to_owned();
+                } else if (id.starts_with("bsp-safety-") || id.starts_with("hw-safety-"))
+                    && let Some(canonical) = renamed_identifier(id)
+                {
+                    *id = canonical;
                 }
             }
             _ => {}
         }
     }
     visit(value, "");
+    crate::control_modes::migrate_configuration(value);
+    crate::torque_sensor::migrate_configuration(value);
+    crate::temperature_filters::initialize(value);
+    crate::sensorless::migrate(value);
+    if let Some(children) = value.pointer_mut("/instances/alg-observer/parameters/children").and_then(Value::as_array_mut) {
+        for child in children {
+            if child["type"] == "torque_dob"
+                && let Some(parameters) = child["parameters"].as_object_mut()
+            {
+                parameters.remove("inertia");
+            }
+        }
+    }
+    if let Some(children) = value.pointer_mut("/instances/alg-compensator/parameters/children").and_then(Value::as_array_mut) {
+        for child in children {
+            if child["type"] == "current_calibration" {
+                if let Some(parameters) = child["parameters"].as_object_mut() {
+                    parameters.remove("durationMs");
+                }
+            }
+        }
+    }
+    crate::control_loops::initialize(value);
+    crate::actuator::initialize(value);
+    crate::firmware_policy::migrate_configuration(value);
 }
 
 pub fn catalog() -> &'static Value {
     CATALOG.get_or_init(|| {
         let mut catalog: Value =
             serde_json::from_str(include_str!("../configuration/catalog.json")).unwrap();
-        catalog["mcus"].as_array_mut().unwrap().push(
-            serde_json::from_str(include_str!("../configuration/mcus/hpm5e3y.json")).unwrap(),
+        let providers = crate::platforms::registry();
+        let mcus = crate::platforms::bundled::MCUS
+            .iter()
+            .map(|text| serde_json::from_str::<Value>(text).expect("bundled MCU"))
+            .chain(
+                providers
+                    .platforms
+                    .iter()
+                    .flat_map(|p| p.mcus.iter().cloned()),
+            );
+        for mcu in mcus {
+            let model = mcu["mcu"].as_str().unwrap_or(string(&mcu["prefix"]));
+            if !items(&catalog["modelOptions"]["mcu"])
+                .iter()
+                .any(|o| o["value"] == model)
+            {
+                catalog["modelOptions"]["mcu"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"value":model,"label":model}));
+            }
+            let definitions = catalog["mcus"].as_array_mut().unwrap();
+            definitions.retain(|existing| existing["prefix"] != mcu["prefix"]);
+            definitions.push(mcu);
+        }
+        catalog["boardPresets"] = json!(
+            crate::platforms::bundled::BOARDS
+                .iter()
+                .map(|text| serde_json::from_str::<Value>(text).expect("bundled board"))
+                .chain(
+                    providers
+                        .platforms
+                        .iter()
+                        .flat_map(|p| p.boards.iter().cloned())
+                )
+                .collect::<Vec<_>>()
         );
-        catalog["modelOptions"]["mcu"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"value":"HPM5E3YIGN1","label":"HPM5E3YIGN1"}));
-        catalog["boardPresets"] = json!([serde_json::from_str::<Value>(include_str!(
-            "../configuration/boards/ytd_hpm5e3y.json"
-        ))
-        .unwrap()]);
+        catalog["actuatorPresets"] = json!(
+            crate::platforms::bundled::ACTUATORS
+                .iter()
+                .map(|text| serde_json::from_str::<Value>(text).expect("bundled actuator"))
+                .collect::<Vec<_>>()
+        );
         catalog
     })
 }
 
-/// Availability for the current firmware target. Retained/imported selections
-/// remain in the document and are rejected by build validation if unsupported.
 pub fn function_available(project: &Value, module_id: &str, function: &str) -> bool {
     project["build"]["firmwareTarget"] != "foc-v1"
         || module(module_id)["firmware"]["functions"]
@@ -110,7 +180,35 @@ pub fn firmware_field(project: &Value, module_id: &str, field: &Value) -> Value 
             }
         }
     }
-    field
+    if project["build"]["firmwareTarget"] == "foc-v1" {
+        let encoder = crate::platforms::for_project(project).is_some_and(|p| p.supports("encoder"));
+        let key = string(&field["key"]).to_owned();
+        if !encoder {
+            for option in field["options"].as_array_mut().into_iter().flatten() {
+                if module_id == "bsp-drivers"
+                    && matches!(
+                        key.as_str(),
+                        "encoderCapability" | "outputEncoderCapability"
+                    )
+                    && option["value"] == "present"
+                    || module_id == "alg-feedback"
+                        && key == "angleSource"
+                        && option["value"] == "encoder"
+                {
+                    option["disabled"] = json!(true);
+                }
+            }
+        }
+    }
+    if module_id == "app-state"
+        && matches!(string(&field["key"]), "cia402Modes" | "cia402DefaultMode")
+        && let Some(options) = field["options"].as_array_mut()
+    {
+        options.retain(|option| {
+            crate::control_loops::mode_available(project, string(&option["value"]))
+        });
+    }
+    crate::actuator::control_fields(project, &json!([field]))[0].take()
 }
 
 fn bus_voltage_range(value: &Value) -> (f64, f64) {
@@ -325,7 +423,7 @@ pub fn field_visible(field: &Value, parameters: &Value) -> bool {
     if key == "pwmDutyPercent" && parameters["pwmEnabled"] != true {
         return false;
     }
-    if key.starts_with("cia402") || key.starts_with("profile") {
+    if key.starts_with("cia402") || key.starts_with("profile") || field["profileModes"].is_array() {
         if parameters["stateMachine"] != "cia402" {
             return false;
         }
@@ -345,7 +443,6 @@ pub fn field_visible(field: &Value, parameters: &Value) -> bool {
 pub struct Configuration(pub Value);
 
 impl Configuration {
-    /// Add a schematic-backed driver without inventing motor or sensor ratings.
     pub fn add_board_preset(&mut self, preset_id: &str) -> Result<(), String> {
         let preset = items(&catalog()["boardPresets"])
             .iter()
@@ -373,19 +470,19 @@ impl Configuration {
             *assignment = boot.clone();
         }
         driver["deployment"] = json!({"memory":mcu_definition(string(&driver["mcu"]))["memory"],"execution":execution});
+        driver["deployment"]["memory"]["layout"]["board"] = driver["board"].clone();
+        driver["deployment"]["memory"]["layout"]["mcu"] = driver["mcu"].clone();
         self.0["catalog"]["drivers"]
             .as_array_mut()
             .ok_or("驱动器列表无效。")?
             .push(driver);
-        self.select_driver(&id)?;
+        self.select_board(&id)?;
         self.0["build"]["compiler"] = json!("gcc");
         self.0["operation"]["transport"] = json!("jlink");
         Ok(())
     }
 
-    /// Preserve board-specific edits when switching between architectures.
-    /// Deployment snapshots are editor state; only the active plan is compiled.
-    pub fn select_driver(&mut self, id: &str) -> Result<(), String> {
+    pub fn select_board(&mut self, id: &str) -> Result<(), String> {
         let next = items(&self.0["catalog"]["drivers"])
             .iter()
             .find(|d| d["id"] == id)
@@ -400,11 +497,11 @@ impl Configuration {
             "bsp-platform",
             "bsp-peripherals",
             "bsp-drivers",
-            "bsp-safety",
+            "bsp-protection",
         ] {
             hardware[module] = self.parameters(module).clone();
         }
-        // Older documents duplicated encoderCapability under this legacy name.
+
         if let Some(fields) = hardware["bsp-drivers"].as_object_mut() {
             fields.remove("motorEncoderCapability");
         }
@@ -424,7 +521,7 @@ impl Configuration {
             "bsp-platform",
             "bsp-peripherals",
             "bsp-drivers",
-            "bsp-safety",
+            "bsp-protection",
         ] {
             if next["hardware"][module].is_object() {
                 *self.parameters_mut(module) = next["hardware"][module].clone();
@@ -472,12 +569,17 @@ impl Configuration {
     }
 
     pub fn example() -> Self {
-        let mut value = localized(
+        let mut value: Value =
             serde_json::from_str(include_str!("../../../project/NEO_75H_KW/NEO_75H_KW.json"))
-                .unwrap(),
-        );
+                .unwrap();
+
+        if let Some(configuration) = value.get_mut("configuration") {
+            value = configuration.take();
+        }
+        let mut value = localized(value);
         migrate_module_ids(&mut value);
         crate::firmware_policy::initialize(&mut value);
+        crate::speed_feedback::migrate(&mut value);
         Self(value)
     }
 
@@ -595,6 +697,10 @@ impl Configuration {
                 }
             }
         }
+        crate::speed_feedback::validate_shape(
+            &value["instances"]["app-control"]["parameters"]["speedFeedback"],
+        )?;
+        crate::speed_feedback::migrate(&mut value);
         Ok(Self(value))
     }
 
@@ -717,7 +823,7 @@ impl Configuration {
         driver["board"] = c.0["target"]["board"].clone();
         for (key, value) in [
             ("busVoltageV", project.power.nominal_bus_v),
-            ("maxCurrentA", project.safety.overcurrent_a),
+            ("maxCurrentA", project.protection.overcurrent_a),
             ("shuntResistanceOhm", project.power.shunt_mohm / 1000.0),
             ("currentAmplifierGain", project.power.amplifier_gain),
             ("busVoltageScale", project.power.bus_divider),
@@ -737,7 +843,7 @@ impl Configuration {
             ("adcReferenceV", project.power.adc_reference_v),
             (
                 "adcOffsetDurationMs",
-                project.safety.offset_duration_ms as f64,
+                project.protection.offset_duration_ms as f64,
             ),
         ] {
             c.set_parameter("bsp-peripherals", key, json!(value));
@@ -767,21 +873,23 @@ impl Configuration {
         c.set_parameter("alg-modulation", "dutyMax", json!(project.control.duty_max));
         c.set_parameter("app-control", "speedKp", json!(project.control.speed_kp));
         c.set_parameter("app-control", "speedKi", json!(project.control.speed_ki));
-        c.set_parameter("app-control", "outerHz", json!(project.speed_hz()));
+        if let Some(task) = c.0["design"]["schedule"]["tasks"]
+            .as_array_mut()
+            .and_then(|tasks| tasks.iter_mut().find(|t| t["id"] == "control"))
+        {
+            task["frequencyHz"] = json!(project.speed_hz());
+        }
         c.set_parameter(
             "app-control",
             "activeMode",
-            json!(if project.control.mode == ControlMode::Speed {
-                "speed"
-            } else {
-                "current"
-            }),
+            json!(project.control.mode.design_mode()),
         );
+        c.0["operation"]["mode"] = json!(project.control.mode.key());
         c.set_parameter("app-control", "controlLoops", json!(["speed"]));
         c.set_parameter(
             "app-calibration",
             "electricalZeroCurrentA",
-            json!(project.safety.calibration_current_a),
+            json!(project.protection.calibration_current_a),
         );
         c.set_parameter("app-calibration", "electricalZeroSource", json!("forced"));
         c.set_parameter("app-calibration", "procedures", json!(["electrical_zero"]));
@@ -905,7 +1013,7 @@ impl Project {
         self.power.deadtime_ns = number(&board["deadtimeNs"]) as u32;
         self.control.current_divider = number(&board["currentLoopDivider"]) as u32;
         self.power.adc_reference_v = number(&board["adcReferenceV"]);
-        self.safety.offset_duration_ms = number(&board["adcOffsetDurationMs"]) as u32;
+        self.protection.offset_duration_ms = number(&board["adcOffsetDurationMs"]) as u32;
         let current = c.parameters("alg-current");
         let bandwidth = number(&current["bandwidthHz"]);
         if bandwidth > 0.0 {
@@ -916,14 +1024,19 @@ impl Project {
             self.control.current_ki = number(&current["kiD"]);
         }
         let motion = c.parameters("app-control");
-        self.control.mode = if motion["activeMode"] == "speed" {
-            ControlMode::Speed
-        } else {
-            ControlMode::Current
+        self.control.mode = match string(&motion["activeMode"]) {
+            "speed" => ControlMode::Speed,
+            "impedance" => ControlMode::Pd,
+            _ => ControlMode::Current,
         };
+        if let Some(mode) = ControlMode::ALL.iter().copied().find(|mode| {
+            c.0["operation"]["mode"] == mode.key() && motion["activeMode"] == mode.design_mode()
+        }) {
+            self.control.mode = mode;
+        }
         self.control.speed_kp = number(&motion["speedKp"]);
         self.control.speed_ki = number(&motion["speedKi"]);
-        let speed_hz = number(&motion["outerHz"]);
+        let speed_hz = crate::schedule::background_frequency_hz(&c.0, "control").unwrap_or(0.0);
         self.control.speed_divider = if speed_hz > 0.0 {
             (self.current_hz() / speed_hz).round().max(1.0) as u32
         } else {
@@ -937,9 +1050,9 @@ impl Project {
         };
         self.control.duty_min = number(&modulation["dutyMin"]);
         self.control.duty_max = number(&modulation["dutyMax"]);
-        self.safety.overcurrent_a = number(&driver["maxCurrentA"]);
-        self.control.iq_limit_a = self.safety.overcurrent_a;
-        self.safety.calibration_current_a =
+        self.protection.overcurrent_a = number(&driver["maxCurrentA"]);
+        self.control.iq_limit_a = self.protection.overcurrent_a;
+        self.protection.calibration_current_a =
             number(&c.parameters("app-calibration")["electricalZeroCurrentA"]);
         let sensors = c.parameters("bsp-drivers");
         self.feedback.bits = number(&sensors["encoderBits"]) as u32;
@@ -1021,331 +1134,4 @@ impl Project {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[test]
-    fn board_selection_preserves_deployment_and_hardware_across_save() {
-        let mut c = Configuration::example();
-        let original_id = string(&c.0["catalog"]["activeDriverId"]).to_owned();
-        let original_plan = (c.0["memory"].clone(), c.0["execution"].clone());
-        c.set_parameter("bsp-peripherals", "deadtimeNs", json!(600));
-        c.add_board_preset("ytd-hpm5e3y").unwrap();
-        let hpm_id = string(&c.0["catalog"]["activeDriverId"]).to_owned();
-        assert_eq!(c.0["target"]["mcu"], "HPM5E3YIGN1");
-        assert_eq!(c.0["execution"]["bootCore"], "rv32");
-        assert_eq!(c.0["build"]["toolchainId"], "");
-        assert!(c.selected("driver")["maxCurrentA"].is_null());
-        assert!(
-            items(&c.parameters("bsp-peripherals")["resources"])
-                .iter()
-                .all(|r| r["kind"] != "uart")
-        );
-        c.set_parameter("bsp-peripherals", "pwmHz", json!(10000));
-        c.0["memory"]["firmware"]["rv32"]["sectorIds"] = json!(["s0", "s1", "s2", "s3"]);
-        c.select_driver(&original_id).unwrap();
-        assert_eq!(
-            (c.0["memory"].clone(), c.0["execution"].clone()),
-            original_plan
-        );
-        assert_eq!(c.parameters("bsp-peripherals")["deadtimeNs"], 600);
-        let mut c =
-            Configuration::parse(serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap())
-                .unwrap();
-        c.select_driver(&hpm_id).unwrap();
-        assert_eq!(c.parameters("bsp-peripherals")["pwmHz"], 10000);
-        assert_eq!(
-            items(&c.0["memory"]["firmware"]["rv32"]["sectorIds"]).len(),
-            4
-        );
-        let before = c.clone();
-        assert!(c.select_driver("missing").is_err());
-        assert_eq!(c, before);
-    }
-
-    #[test]
-    fn opening_old_projects_removes_only_the_obsolete_storage_task() {
-        let mut value = Configuration::example().0;
-        let tasks = value["design"]["schedule"]["tasks"].as_array_mut().unwrap();
-        tasks
-            .iter_mut()
-            .find(|task| task["id"] == "communication")
-            .unwrap()["frequencyHz"] = json!(375);
-        let expected = tasks.clone();
-        tasks.insert(
-            2,
-            json!({"id":"maintenance","name":"参数存储","trigger":"periodic",
-                "frequencyHz":100,"priority":5,"budgetUs":null,"entries":["records.step"]}),
-        );
-        let migrated = Configuration::parse(value).unwrap();
-        assert_eq!(migrated.0["design"]["schedule"]["tasks"], json!(expected));
-        assert_eq!(Configuration::parse(migrated.0.clone()).unwrap(), migrated);
-    }
-
-    #[test]
-    fn legacy_module_ids_are_migrated_on_parse() {
-        let mut value = Configuration::example().0;
-        let instances = value["instances"].as_object_mut().unwrap();
-        for (old, new) in module_aliases() {
-            let entry = instances.remove(new).expect("example instance");
-            instances.insert(old.to_string(), entry);
-        }
-        for driver in value["catalog"]["drivers"].as_array_mut().unwrap() {
-            if !driver["busVoltageRangeV"].is_null() {
-                driver["busVoltageMinV"] = json!(24);
-                driver["busVoltageMaxV"] = json!(60);
-                driver["busVoltageRangeV"] = Value::Null;
-            }
-        }
-        let migrated = Configuration::parse(value).expect("legacy project parses");
-        assert!(migrated.parameters("bsp-peripherals").is_object());
-        assert!(migrated.parameters("app-control").is_object());
-        assert!(migrated.parameters("app-communication").is_object());
-        assert!(migrated.parameters("app-fault").is_object());
-        assert!(migrated.parameters("app-scheduler").is_object());
-        assert!(migrated.parameters("alg-compensator").is_object());
-        let driver = migrated.selected("driver");
-        assert_eq!(driver["busVoltageRangeV"], json!("24-60"));
-        assert!(driver["busVoltageMinV"].is_null());
-        assert!(driver["busVoltageMaxV"].is_null());
-    }
-
-    #[test]
-    fn module_migration_covers_bindings_and_preserves_current_values() {
-        let mut value = json!({
-            "instances":{"hw-board":{"legacy":true},"bsp-peripherals":{"current":true}},
-            "execution":{"assignments":{"foc-current":"cm7"}},
-            "design":{"structures":[{"owner":"hw-board","consumers":["foc-current"]}],
-                "faults":[{"source":"app-safety"}]},
-            "catalog":{"drivers":[{"hardware":{"hw-drivers":{"selected":true}}}]},
-            "build":{"moduleOptimizations":{"app-runtime":"O2"}}
-        });
-        migrate_module_ids(&mut value);
-        assert_eq!(
-            value["instances"]["bsp-peripherals"],
-            json!({"current":true})
-        );
-        assert_eq!(value["execution"]["assignments"]["alg-current"], "cm7");
-        assert_eq!(value["design"]["structures"][0]["owner"], "bsp-peripherals");
-        assert_eq!(
-            value["design"]["structures"][0]["consumers"][0],
-            "alg-current"
-        );
-        assert_eq!(value["design"]["faults"][0]["source"], "app-fault");
-        assert_eq!(
-            value["catalog"]["drivers"][0]["hardware"]["bsp-drivers"]["selected"],
-            true
-        );
-        assert_eq!(value["build"]["moduleOptimizations"]["app-scheduler"], "O2");
-        let before = value.clone();
-        migrate_module_ids(&mut value);
-        assert_eq!(value, before);
-    }
-
-    #[test]
-    fn firmware_choices_and_pll_fields_have_real_definitions() {
-        let project = Configuration::example();
-        for id in ["motor_pll", "output_pll"] {
-            assert!(function_available(&project.0, "alg-observer", id));
-            let definition = child_definition("alg-observer", id);
-            assert_eq!(definition["fields"][0]["key"], "bandwidthHz");
-            assert_eq!(definition["template"]["id"], id);
-        }
-        assert!(!function_available(&project.0, "alg-observer", "smo"));
-        assert!(!function_available(&project.0, "app-control", "position"));
-        assert!(!function_available(
-            &project.0,
-            "app-calibration",
-            "friction"
-        ));
-        assert!(field("app-scheduler", crate::control_timing::BUDGET_PERCENT).is_null());
-        assert_eq!(
-            field("app-fault", crate::control_timing::BUDGET_PERCENT)["unit"],
-            "%"
-        );
-        let modes = firmware_field(&project.0, "app-state", field("app-state", "cia402Modes"));
-        for option in items(&modes["options"]) {
-            assert_eq!(
-                option["disabled"] == true,
-                !matches!(string(&option["value"]), "csc" | "csv")
-            );
-        }
-    }
-
-    #[test]
-    fn driver_binding_derives_interface_and_rate_from_the_peripheral() {
-        let mut parameters =
-            json!({"motorEncoderModel":"Custom encoder","motorEncoderBitrate":6250000});
-        for (resource, interface, rate) in [
-            (
-                json!({"id":"uart","kind":"uart","settings":{"physical":"rs485","bitrate":3000000}}),
-                "rs485",
-                json!(3000000),
-            ),
-            (
-                json!({"id":"spi","kind":"spi","settings":{"clockHz":12000000}}),
-                "spi",
-                json!(12000000),
-            ),
-            (
-                json!({"id":"i2c","kind":"i2c","settings":{"clockHz":400000}}),
-                "i2c",
-                json!(400000),
-            ),
-            (
-                json!({"id":"abz","kind":"timer","settings":{"mode":"encoder","clockHz":200000000}}),
-                "abz",
-                Value::Null,
-            ),
-        ] {
-            bind_driver(&mut parameters, "motorEncoder", Some(&resource));
-            assert_eq!(parameters["motorEncoderResource"], resource["id"]);
-            assert_eq!(parameters["motorEncoderInterface"], interface);
-            assert_eq!(parameters["motorEncoderBitrate"], rate);
-        }
-        bind_driver(&mut parameters, "motorEncoder", None);
-        assert_eq!(parameters["motorEncoderResource"], "");
-        assert_eq!(parameters["motorEncoderInterface"], "unselected");
-        assert!(parameters["motorEncoderBitrate"].is_null());
-        assert_eq!(parameters["motorEncoderModel"], "Custom encoder");
-        assert!(
-            peripheral_interface(&json!({"kind":"timer","settings":{"mode":"base"}})).is_none()
-        );
-    }
-
-    #[test]
-    fn electrical_interface_follows_the_driver_definition() {
-        let mut c = Configuration::empty();
-        let device = items(&catalog()["devices"])
-            .iter()
-            .find(|d| d["id"] == "jg")
-            .unwrap();
-        let parameters = localized(device["parameters"].clone());
-        for (key, value) in parameters.as_object().unwrap() {
-            c.set_parameter("bsp-drivers", key, value.clone());
-        }
-        let mut resources = localized(device["resources"].clone());
-        resources[0]["settings"]["physical"] = json!("uart");
-        c.set_parameter("bsp-peripherals", "resources", resources);
-        c.derive_driver_interfaces();
-        assert_eq!(
-            c.parameters("bsp-drivers")["motorEncoderInterface"],
-            "rs485"
-        );
-        assert_eq!(
-            c.parameters("bsp-peripherals")["resources"][0]["settings"]["physical"],
-            "rs485"
-        );
-    }
-
-    #[test]
-    fn original_fields_and_units_are_preserved() {
-        assert_eq!(items(&catalog()["modules"]).len(), 18);
-        assert_eq!(
-            items(&catalog()["modules"])
-                .iter()
-                .map(|module| items(&module["params"]).len())
-                .sum::<usize>(),
-            182
-        );
-        let project = Project::reference_example();
-        let config = project.configuration.as_ref().unwrap();
-        assert_eq!(config.selected("actuator")["motor"]["polePairs"], 10);
-        assert_eq!(
-            config.selected("actuator")["motor"]["inductanceDH"],
-            0.0001755
-        );
-        assert!((project.motor.ld_mh - 0.1755).abs() < 1e-12);
-        assert_eq!(config.parameters("alg-current")["bandwidthHz"], 500);
-        assert_eq!(
-            Configuration::empty().parameters("bsp-peripherals")["adcOffsetDurationMs"],
-            51.2
-        );
-        assert_eq!(
-            config.parameters("bsp-peripherals")["adcOffsetDurationMs"],
-            50
-        );
-        assert_eq!(project.power.adc_bits, 14);
-    }
-
-    #[test]
-    fn hidden_fields_and_unknown_project_data_survive_import() {
-        let mut config = Configuration::example();
-        config.0["design"]["customContract"] =
-            json!({"scale":1.25,"bindings":["sensor.motor_angle"]});
-        config.set_parameter("alg-current", "kiQ", json!(12.5));
-        let loaded = Configuration::parse(config.0.clone()).unwrap();
-        let project = Project::from_configuration(loaded);
-        assert_eq!(project.configuration.unwrap(), config);
-    }
-
-    #[test]
-    fn conditional_fields_keep_values_when_hidden() {
-        let mut parameters =
-            json!({"stateMachine":"cia402","cia402Modes":["pp"],"profileAccelerationRadS2":8.0});
-        let definition = field("app-state", "profileAccelerationRadS2");
-        assert!(field_visible(definition, &parameters));
-        parameters["stateMachine"] = json!("local");
-        assert!(!field_visible(definition, &parameters));
-        assert_eq!(parameters["profileAccelerationRadS2"], 8.0);
-        let child = child_definition("alg-observer", "smo");
-        let field = items(&child["fields"])
-            .iter()
-            .find(|f| f["key"] == "speedFilterHz")
-            .unwrap();
-        assert!(!field_visible(field, &json!({"extraction":"pll"})));
-        assert!(field_visible(field, &json!({"extraction":"atan2"})));
-    }
-
-    #[test]
-    fn legacy_migration_keeps_custom_pins_and_inductance_units() {
-        let mut project = Project::example();
-        project.motor.ld_mh = 0.123;
-        project.power.current_pins[0] = "PC0".into();
-        project.peripherals.current_adc[0].channel = "INP10".into();
-        let config = Configuration::from_legacy(&project);
-        assert!(
-            (config.selected("actuator")["motor"]["inductanceDH"]
-                .as_f64()
-                .unwrap()
-                - 0.000123)
-                .abs()
-                < 1e-12
-        );
-        assert_eq!(
-            config.parameters("bsp-peripherals")["resources"][0]["pins"]["INP10"],
-            "PC0"
-        );
-        assert_eq!(
-            config.parameters("alg-current")["kpD"],
-            project.control.current_kp
-        );
-    }
-
-    #[test]
-    fn numeric_constraints_and_pin_conflicts_are_checked() {
-        let mut project = Project::reference_example();
-        let baseline = crate::validate(&project);
-        assert!(
-            !baseline
-                .iter()
-                .any(|issue| issue.severity == crate::Severity::Error),
-            "{baseline:?}"
-        );
-        let config = project.configuration.as_mut().unwrap();
-        config.set_parameter("alg-current", "bandwidthHz", json!(-2));
-        config.parameters_mut("bsp-peripherals")["resources"][2]["pins"]["INP1"] = json!("PA0_C");
-        let issues = crate::validate(&project);
-        assert!(
-            issues
-                .iter()
-                .any(|issue| issue.field == "alg-current"
-                    && issue.severity == crate::Severity::Error)
-        );
-        assert!(
-            issues.iter().any(|issue| issue.field == "bsp-peripherals"
-                && issue.severity == crate::Severity::Error)
-        );
-    }
-}

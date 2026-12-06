@@ -70,6 +70,10 @@ pub(super) fn parameter(value: &Value, field: &Value, location: &str) -> Result<
             true
         }
         "core-config" => value.is_object(),
+        "speed-feedback" => {
+            rtcore::speed_feedback::validate_shape(value)?;
+            true
+        }
         "comms-buses" => {
             check_buses(value)?;
             true
@@ -217,12 +221,20 @@ fn check_buses(value: &Value) -> Result<(), String> {
         }
         contracts::choice(
             &bus["transport"],
-            &["unselected", "can", "canfd", "uart", "ethercat", "ethernet"],
+            &[
+                "unselected",
+                "can",
+                "canfd",
+                "uart",
+                "ethercat",
+                "ethernet",
+                "shared_memory",
+            ],
             "通信总线类型",
         )?;
         contracts::choice(
             &bus["protocol"],
-            &["raw", "canopen", "ethercat"],
+            &["raw", "canopen", "ethercat", "neo_shared_memory"],
             "通信总线协议",
         )?;
         if !bus["timeoutMs"].is_null() && bus["timeoutMs"].as_f64().is_none() {
@@ -361,8 +373,7 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
             return Err(format!("模块 {id} 的启用开关必须是布尔值。"));
         }
         let fields = array(&module["params"]);
-        // Import-only fields are accepted for old projects, never exposed as
-        // another set of configurable parameters in the shared catalog.
+
         let legacy: &[&str] = match id {
             "app-scheduler" => &[
                 "controlIrqBudgetUs",
@@ -436,6 +447,8 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
             "lto",
             "encryptFirmware",
             "moduleOptimizations",
+            "layerPackages",
+            "bootloader",
             "firmwareTarget",
         ],
         "build",
@@ -469,6 +482,7 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
         }
     }
     contracts::check_shape(project)?;
+    rtcore::bootloader::resolve(project)?;
     rtcore::firmware_policy::resolve(project)?;
     deployment::check_shape(project)?;
     hardware::check_shape(project)?;

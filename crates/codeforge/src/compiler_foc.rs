@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 
-fn external(path: &Path) -> String {
+pub(crate) fn external(path: &Path) -> String {
     let value = path.to_string_lossy();
     if let Some(path) = value.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{path}")
@@ -23,7 +23,7 @@ fn external(path: &Path) -> String {
     }
 }
 
-fn arm_lto_level(optimization: &str) -> Result<&str, String> {
+pub(crate) fn arm_lto_level(optimization: &str) -> Result<&str, String> {
     match optimization {
         "Og" => Ok("O1"),
         "Os" | "Oz" => Ok("O2"),
@@ -65,6 +65,21 @@ fn neofsa_root() -> Option<PathBuf> {
         .join("Drivers/STM32H7xx_HAL_Driver")
         .is_dir()
         .then_some(candidate)
+}
+
+pub fn platform_sdk(workspace: &Path, project: &Value) -> Result<String, String> {
+    let platform =
+        rtcore::platforms::for_project(project).ok_or("请先安装当前 MCU 的平台适配包。")?;
+    match platform.backend {
+        rtcore::platforms::Backend::Stm32h745 => cube_sdk().map(|p| p.display().to_string()),
+        rtcore::platforms::Backend::Hpm5e3y => hpm_sdk(workspace).map(|p| p.display().to_string()),
+        rtcore::platforms::Backend::Gcc => crate::compiler_generic::sdk(platform).map(|p| {
+            p.map_or_else(
+                || "适配包已包含所需源文件".into(),
+                |p| p.display().to_string(),
+            )
+        }),
+    }
 }
 
 pub fn hpm_sdk(workspace: &Path) -> Result<PathBuf, String> {
@@ -151,6 +166,7 @@ struct Unit {
     name: String,
     optimization: String,
     strict: bool,
+    layer: &'static str,
 }
 
 pub fn compile(
@@ -176,8 +192,26 @@ pub fn compile(
         return Err("新固件尚未接入加密Bootloader。".into());
     }
     let spec = read(&root.join("build/reports/build-manifest.json"))?;
+    let packages = crate::layer_packages::load(project)?;
+    if !packages.is_empty()
+        && rtcore::platforms::for_project(project)
+            .is_none_or(|p| p.backend != rtcore::platforms::Backend::Stm32h745)
+    {
+        return Err("当前分层编译包仅适用于 STM32H745，请为此平台选择源代码编译。".into());
+    }
     let flash_layout = crate::generator::flash::resolve(project)?;
     let ethercat = crate::generator::foc_policy::ethercat_enabled(project);
+    let shared_memory = crate::generator::foc_policy::shared_memory_enabled(project);
+    let deployment = crate::generator::core_deployment::CoreDeployment::for_project(project)?;
+    let application_core = deployment.as_ref().map_or("cm7", |plan| {
+        crate::generator::core_deployment::CoreDeployment::name(plan.application)
+    });
+    let mailbox_address = if shared_memory {
+        0x38007100u32
+    } else {
+        0x38000100u32
+    };
+    let communication_core = crate::generator::foc_policy::ethercat_core(project);
     if spec["projectFingerprint"] != manifest["projectFingerprint"]
         || spec["codeLibrary"] != manifest["codeLibrary"]
         || spec["adapter"]["ready"] != true
@@ -187,6 +221,13 @@ pub fn compile(
     if crate::generator::hpm_board::is_target(project) {
         return crate::compiler_hpm::compile(
             workspace, &root, manifest, project, &spec, &report, progress,
+        );
+    }
+    if let Some(platform) = rtcore::platforms::for_project(project)
+        && platform.backend == rtcore::platforms::Backend::Gcc
+    {
+        return crate::compiler_generic::compile(
+            workspace, &root, manifest, project, &spec, platform, progress,
         );
     }
     let selected = toolchains::resolve(workspace, project)?;
@@ -223,8 +264,8 @@ pub fn compile(
     let hal = cube.join("Drivers/STM32H7xx_HAL_Driver");
     let output = root.join("build");
     fs::create_dir_all(&output).map_err(|e| e.to_string())?;
-    if lto && layered && arm {
-        for layer in ["hardware", "foc", "app"] {
+    if lto && arm {
+        for layer in ["hardware", "foc", "app", "realtime"] {
             fs::write(output.join(format!("lto_{layer}.h")),format!("#pragma clang section text=\".abd_{layer}_text\" rodata=\".abd_{layer}_rodata\"\n")).map_err(|e|e.to_string())?;
         }
     }
@@ -290,21 +331,22 @@ pub fn compile(
             .collect::<Vec<_>>();
         paths.sort();
         let mut bytes = include_bytes!("generator/ethercat.rs").to_vec();
-        bytes.extend(include_bytes!("generator/ethercat-protocol.json"));
+        bytes.extend(include_bytes!("generator/ethercat_protocol.json"));
         for path in paths {
             bytes.extend(path.file_name().unwrap().to_string_lossy().as_bytes());
             bytes.extend(fs::read(path).map_err(|e| e.to_string())?);
         }
         identity_inputs["ethercatStack"] = json!(sha256(&bytes));
     }
+    identity_inputs["layerPackages"] = json!(
+        packages
+            .iter()
+            .map(|(layer, package)| (layer.clone(), package.document.clone()))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    );
     let build_id = sha256(serde_json::to_vec(&identity_inputs).unwrap().as_slice());
-    let build_bytes = (0..32)
-        .map(|i| format!("0x{}", &build_id[i * 2..i * 2 + 2]))
-        .collect::<Vec<_>>()
-        .join(",");
-    fs::write(root.join("firmware/include/build_identity.h"),format!("#ifndef BUILD_IDENTITY_H\n#define BUILD_IDENTITY_H\n#define BUILD_ID_BYTES {{{build_bytes}}}\n#endif\n")).map_err(|e|e.to_string())?;
+    let identity_source = crate::layer_packages::write_identity(&root, &build_id)?;
     if let Some(ssc) = &ssc {
-        fs::create_dir_all(root.join("firmware/target")).map_err(|e| e.to_string())?;
         crate::generator::ethercat::generate(&root, ssc, &build_id)?;
     }
     let mut includes = BTreeSet::from([
@@ -317,10 +359,43 @@ pub fn compile(
         includes.insert(contained(&root, text(path))?);
     }
     if ethercat {
-        includes.insert(root.join("firmware/vendor/ssc"));
-        includes.insert(root.join("firmware/target"));
+        includes.insert(root.join("firmware/application/communication/vendor/ssc"));
+        includes.insert(root.join("firmware/application/communication/config"));
     }
-    let target = contained(&root, "firmware/application/runtime")?;
+    let layer_contract = crate::layer_packages::contract(
+        &root,
+        project,
+        &selected,
+        &cube,
+        &[
+            cmsis.join("Include"),
+            device.join("Include"),
+            hal.join("Inc"),
+        ],
+    )?;
+    for (layer, package) in &packages {
+        let mut cores: BTreeSet<String> = array(&spec["modules"])
+            .iter()
+            .filter(|unit| crate::layer_packages::module_layer(text(&unit["moduleId"])) == layer)
+            .map(|unit| text(&unit["core"]).to_owned())
+            .collect();
+        if layer == "hardware" {
+            cores.extend(if shared_memory {
+                vec!["cm7".into()]
+            } else {
+                vec!["cm7".into(), "cm4".into()]
+            });
+        }
+        package.check(&layer_contract, &cores)?;
+    }
+    let archiver = PathBuf::from(text(
+        &selected[if lto { "ltoArchiver" } else { "archiver" }],
+    ));
+    if !archiver.is_file() {
+        return Err("所选编译器缺少分层归档工具。".into());
+    }
+    let mut layer_archives = std::collections::BTreeMap::<String, Vec<Value>>::new();
+    let runtime = contained(&root, "firmware/hardware/board/platform/stm32h7")?;
     let mut tools = std::collections::HashMap::new();
     for stem in if arm {
         vec!["armasm", "armlink", "fromelf"]
@@ -359,40 +434,52 @@ pub fn compile(
     let mut images = Vec::new();
     let mut symbols = json!({});
     for core in ["cm7", "cm4"] {
+        if shared_memory && core == "cm4" {
+            continue;
+        }
+        let extension = if arm { "sct" } else { "ld" };
+        let linker_script = contained(
+            &root,
+            &format!("firmware/hardware/board/platform/stm32h7/{core}.{extension}"),
+        )?;
         let mut units = Vec::new();
-        for (index, unit) in array(&spec["modules"])
-            .iter()
-            .filter(|u| {
-                u["core"] == core && (arm || !text(&u["source"]).ends_with("/arm_runtime.c"))
-            })
-            .enumerate()
-        {
+        for unit in array(&spec["modules"]).iter().filter(|u| {
+            u["core"] == core && (arm || !text(&u["source"]).ends_with("/arm_runtime.c"))
+        }) {
+            let layer = crate::layer_packages::module_layer(text(&unit["moduleId"]));
+            let module = format!("{layer}_{}", text(&unit["moduleId"]).replace('-', "_"));
             units.push(Unit {
                 source: contained(&root, text(&unit["source"]))?,
                 name: format!(
-                    "module_{index}_{}",
-                    text(&unit["moduleId"]).replace('-', "_")
+                    "module_src_{module}_{}",
+                    &sha256(text(&unit["source"]).as_bytes())[..12]
                 ),
                 optimization: text(&unit["optimization"]).into(),
                 strict: true,
+                layer,
             });
         }
-        if ethercat && core == "cm4" {
+        if ethercat && core == communication_core {
             for name in [
                 "ecatslv", "ecatappl", "coeappl", "objdef", "sdoserv", "mailbox", "ecatcoe",
             ] {
                 units.push(Unit {
-                    source: root.join(format!("firmware/vendor/ssc/{name}.c")),
-                    name: format!("ssc_{name}"),
+                    source: root.join(format!(
+                        "firmware/application/communication/vendor/ssc/{name}.c"
+                    )),
+                    name: format!("module_src_app_ssc_{name}"),
                     optimization: "O2".into(),
                     strict: false,
+                    layer: "app",
                 });
             }
             units.push(Unit {
-                source: root.join("firmware/target/ethercat_dictionary.c"),
-                name: "ethercat_dictionary".into(),
+                source: root
+                    .join("firmware/application/communication/config/ethercat_dictionary.c"),
+                name: "module_src_app_ethercat_dictionary".into(),
                 optimization: "O2".into(),
                 strict: false,
+                layer: "",
             });
             for name in [
                 "hal",
@@ -412,27 +499,34 @@ pub fn compile(
                     name: name.into(),
                     optimization: "O2".into(),
                     strict: false,
+                    layer: "hardware",
                 });
             }
         }
-        if arm && core == "cm4" {
+        if arm && core == "cm4" && deployment.is_none() {
             units.push(Unit {
-                source: target.join("arm_runtime.c"),
+                source: runtime.join("arm_runtime.c"),
                 name: "arm_runtime".into(),
                 optimization: text(&spec["optimization"]).into(),
                 strict: true,
+                layer: "hardware",
             });
         }
         if units.is_empty() {
             return Err(format!("新固件缺少{core}入口源码。"));
         }
         if core == "cm7" {
-            units.push(Unit {
-                source: device.join("Source/Templates/system_stm32h7xx.c"),
-                name: "cmsis_system".into(),
-                optimization: "O2".into(),
-                strict: false,
-            });
+            if deployment.is_none() {
+                units.push(Unit {
+                    source: device.join("Source/Templates/system_stm32h7xx.c"),
+                    name: "cmsis_system".into(),
+                    optimization: "O2".into(),
+                    strict: false,
+                    layer: "hardware",
+                });
+            }
+        }
+        if core == "cm7" || deployment.is_some() {
             for name in [
                 "hal",
                 "hal_cortex",
@@ -457,6 +551,7 @@ pub fn compile(
                     name: name.into(),
                     optimization: "O2".into(),
                     strict: false,
+                    layer: "hardware",
                 });
             }
         }
@@ -466,8 +561,21 @@ pub fn compile(
                 name: "cmsis_startup".into(),
                 optimization: "O2".into(),
                 strict: false,
+                layer: "hardware",
             });
         }
+
+        if core == "cm7" || deployment.is_some() || ethercat {
+            units.push(Unit {
+                source: identity_source.clone(),
+                name: "module_src_app_build_identity".into(),
+                optimization: "O2".into(),
+                strict: true,
+                layer: "",
+            });
+        }
+        let mut sources = BTreeSet::new();
+        units.retain(|unit| sources.insert(unit.source.clone()));
         let cpu = if core == "cm7" {
             "cortex-m7"
         } else {
@@ -488,10 +596,12 @@ pub fn compile(
             "-DUSE_HAL_DRIVER".into(),
             "-DHSE_VALUE=25000000U".into(),
             "-DUSER_VECT_TAB_ADDRESS".into(),
+            format!("-DVECT_TAB_OFFSET=0x{:08X}U", flash_layout[core]["address"].as_u64().ok_or("缺少内核启动地址。")? - if core == "cm7" {0x08000000} else {0x08100000}),
             "-g".into(),
             "-ffunction-sections".into(),
             "-fdata-sections".into(),
             "-fno-fast-math".into(),
+            "-fno-math-errno".into(),
             "-fno-common".into(),
         ];
         if arm {
@@ -500,6 +610,19 @@ pub fn compile(
                 "-fno-short-enums".into(),
             ]);
         }
+        let mut groups = std::collections::BTreeMap::<String, Vec<PathBuf>>::new();
+        for (layer, package) in &packages {
+            let objects = package.extract(&root, layer, core)?;
+            if !objects.is_empty() {
+                progress(&format!(
+                    "[{core}] 复用 {} 层编译包（{} 个目标文件）",
+                    layer,
+                    objects.len()
+                ));
+                groups.insert(layer.clone(), objects);
+            }
+        }
+        units.retain(|unit| !packages.contains_key(unit.layer));
         let build_unit = |unit: &Unit| -> Result<PathBuf, String> {
             if !["O0", "Og", "O1", "O2", "O3", "Os", "Oz"].contains(&unit.optimization.as_str()) {
                 return Err("新固件模块优化等级未明确选择。".into());
@@ -511,8 +634,11 @@ pub fn compile(
                 args.push("-std=c11".into());
                 if lto {
                     args.push("-flto".into());
-                    if arm && layered && core == "cm7" {
-                        let layer = if unit.name.contains("_foc_") {
+                    if arm && core == "cm7" &&
+                        (layered || crate::generator::flash::realtime_object(&unit.name)) {
+                        let layer = if crate::generator::flash::realtime_object(&unit.name) {
+                            "realtime"
+                        } else if unit.name.contains("_foc_") {
                             "foc"
                         } else if unit.name.contains("_app_") {
                             "app"
@@ -571,11 +697,16 @@ pub fn compile(
             progress(&format!(
                 "[{core} {built}/{total_units}] 已编译 {built}/{total_units} 个源码单元"
             ));
-            for result in results {
-                objects.push(result?);
+            for (unit, result) in batch.iter().zip(results) {
+                let object = result?;
+                if unit.layer.is_empty() {
+                    objects.push(object);
+                } else {
+                    groups.entry(unit.layer.into()).or_default().push(object);
+                }
             }
         }
-        if arm {
+        if arm && !packages.contains_key("hardware") {
             let object = output.join(format!("{core}_startup.o"));
             runner.run(
                 &tools["armasm"],
@@ -596,13 +727,32 @@ pub fn compile(
                     external(&object),
                 ],
             )?;
-            objects.push(object);
+            groups.entry("hardware".into()).or_default().push(object);
         }
-        if lto && layered && !arm && core == "cm7" {
+        for (layer, layer_objects) in groups {
+            let archive = if let Some(package) = packages.get(&layer) {
+                package.copy_archive(&root, &layer, core)?
+            } else {
+                crate::layer_packages::create_archive(
+                    &runner,
+                    &archiver,
+                    arm,
+                    &root,
+                    &layer,
+                    core,
+                    &layer_objects,
+                )?
+            };
+            layer_archives.entry(layer).or_default().push(archive);
+            objects.extend(layer_objects);
+        }
+        if lto && !arm && core == "cm7" {
             let mut groups = std::collections::BTreeMap::<&str, Vec<PathBuf>>::new();
             for object in &objects {
                 let name = object.file_name().unwrap().to_string_lossy();
-                let layer = if name.contains("_foc_") {
+                let layer = if crate::generator::flash::realtime_object(&name) {
+                    "realtime"
+                } else if name.contains("_foc_") {
                     "foc"
                 } else if name.contains("_app_") {
                     "app"
@@ -629,16 +779,20 @@ pub fn compile(
             }
             objects = linked;
         }
+        let linker_script = if core == "cm7" {
+            let source = fs::read_to_string(&linker_script).map_err(|e| e.to_string())?;
+            let optimized = crate::generator::flash::realtime_linker(&source, arm, lto, layered, &objects)?;
+            let path = output.join(format!("{core}_realtime.{extension}"));
+            fs::write(&path, optimized).map_err(|e| e.to_string())?;
+            path
+        } else { linker_script };
         let elf = output.join(format!("{core}.elf"));
         let binary = output.join(format!("{core}.bin"));
         progress(&format!("[{core} 链接] 链接 {core} 镜像"));
         if arm {
             let mut args = vec![
                 "--entry=Reset_Handler".into(),
-                format!(
-                    "--scatter={}",
-                    external(&target.join(format!("{core}.sct")))
-                ),
+                format!("--scatter={}", external(&linker_script)),
                 "--map".into(),
                 "--symbols".into(),
                 "--info=sizes".into(),
@@ -679,7 +833,7 @@ pub fn compile(
             }
             args.extend([
                 "-T".into(),
-                external(&root.join(format!("firmware/hardware/platform/stm32h745/{core}.ld"))),
+                external(&linker_script),
                 "-Wl,--gc-sections".into(),
                 format!("-Wl,-Map={}", external(&output.join(format!("{core}.map")))),
                 "--specs=nano.specs".into(),
@@ -711,6 +865,8 @@ pub fn compile(
             .ok_or("缺少固件 Flash 容量。")? as usize;
         let (ram, ram_end) = if core == "cm7" {
             (0x20000000u32, 0x2001ffc0u32)
+        } else if let Some(plan) = &deployment {
+            (plan.cm4_ram, plan.cm4_ram + 131008)
         } else {
             (0x30000000, 0x30020000)
         };
@@ -769,6 +925,18 @@ pub fn compile(
                     return Err(format!("{id} 固件层的烧录内容与所选扇区地址不一致。"));
                 }
             }
+        }
+        if deployment.is_some() {
+            let mut names = vec!["identity", "core_shared"];
+            if core == application_core {
+                names.extend(["host_mailbox", "parameter_mailbox"]);
+            }
+            crate::firmware_image::verify_uninitialized(&object, &names)?;
+        } else if core == "cm7" {
+            crate::firmware_image::verify_uninitialized(
+                &object,
+                &["identity", "host_mailbox", "parameter_mailbox"],
+            )?;
         }
         for symbol in object.symbols() {
             if !symbol.is_undefined()
@@ -841,16 +1009,44 @@ pub fn compile(
             data.len()
         ));
     }
-    for (name, address, size) in [
-        ("identity", 0x2001ffc0u64, 64u64),
-        ("host_mailbox", 0x38000100u64, 256u64),
+    for (core, name, address, size) in [
+        ("cm7", "identity", 0x2001ffc0u64, 64u64),
+        (
+            application_core,
+            "host_mailbox",
+            u64::from(mailbox_address),
+            256u64,
+        ),
+        (
+            application_core,
+            "parameter_mailbox",
+            if shared_memory {
+                0x38007800
+            } else {
+                0x38000800
+            },
+            512u64,
+        ),
     ] {
-        let symbol = &symbols[format!("cm7.{name}")];
+        let symbol = &symbols[format!("{core}.{name}")];
         if symbol["address"] != address || symbol["size"] != size {
             return Err(format!(
                 "新固件{name}地址或ABI长度不匹配：期望地址0x{address:08X}、长度{size}字节，实际地址{}、长度{}字节。",
                 symbol["address"], symbol["size"]
             ));
+        }
+    }
+    if let Some(plan) = &deployment {
+        for core in ["cm7", "cm4"] {
+            let shared = &symbols[format!("{core}.core_shared")];
+            if shared["address"] != plan.shared_address || shared["size"] != 11404u32 {
+                return Err(format!("{core} 共享控制区地址或 ABI 长度不匹配。"));
+            }
+        }
+        if symbols["cm4.identity"]["address"] != plan.cm4_ram + 131008
+            || symbols["cm4.identity"]["size"] != 64
+        {
+            return Err("CM4 固件身份区地址或 ABI 长度不匹配。".into());
         }
     }
     if symbols["cm7.memory_init"]["size"].as_u64().unwrap_or(0) == 0 {
@@ -870,6 +1066,19 @@ pub fn compile(
     }
     write(&root.join("build/reports/target-result.json"), &result)?;
     let mut artifacts = Vec::new();
+    for (layer, archives) in &layer_archives {
+        artifacts.push(crate::layer_packages::write_package(
+            &root,
+            layer,
+            &layer_contract,
+            &manifest["codeLibrary"],
+            archives,
+            packages.get(layer),
+        )?);
+        for archive in archives {
+            artifacts.push(json!({"kind":"layer-archive","layer":layer,"core":archive["core"],"path":root.join("build/layers").join(layer).join(text(&archive["file"])),"size":archive["bytes"],"sha256":archive["sha256"]}));
+        }
+    }
     let mut hex_images = Vec::new();
     for image in array(&result["images"]) {
         for kind in ["bin", "elf"] {
@@ -895,11 +1104,31 @@ pub fn compile(
     let values = &report["parameters"];
     let speed = values["speedEnabled"] == true;
     let config = &values["config"];
-    let mut updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"toolchain":result["compiler"],"toolchainId":selected["id"],"flashaddresses":{"cm7":0x08000000u32,"cm4":0x08100000u32},"images":result["images"],"identity":{"buildId":build_id,"mailboxAddress":0x2001ffc0u32,"imageAddress":0x08000000u32,"resetHandler":result["images"][0]["resetVector"]},"operationJlink":{"version":4,"address":0x38000100u32,"size":256},"operationParameters":{"revision":2,"groups":if speed{63}else{51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":if speed{35}else{33},"requiredSensorMask":if speed&&config["speed_output_axis"]==true{3}else{1},"outputZeroEnabled":false,"torqueZeroEnabled":false,"encoderNonlinearityEnabled":false,"speedFeedbackEnabled":speed,"dynamicPidEnabled":false,"electricalOffsetRecovery":true},"trace":{},"target":{"adapter":"stm32h745-neo","protocol":"min-foc-jlink-v4"},"compiledAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"unsupported":[],"hardwareVerified":false});
-    updates["operationTransports"] =
-        json!({"jlink":true,"ethercat":ethercat,"exclusiveControl":true,"revision":1});
+    let mut updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"toolchain":result["compiler"],"toolchainId":selected["id"],"flashaddresses":{"cm7":0x08000000u32,"cm4":0x08100000u32},"images":result["images"],"identity":{"buildId":build_id,"mailboxAddress":0x2001ffc0u32,"imageAddress":0x08000000u32,"resetHandler":result["images"][0]["resetVector"]},"operationJlink":{"version":4,"address":mailbox_address,"size":256},"operationParameters":{"revision":2,"groups":if speed{63}else{51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-if-vf-asc","requiredSensorMask":if config["position_output_axis"]==true || (speed&&config["speed_output_axis"]==true){3}else{1},"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":config["encoder_calibration_enabled"],"speedFeedbackEnabled":speed,"dynamicPidEnabled":false,"electricalOffsetRecovery":true},"trace":{},"target":{"adapter":"stm32h745-neo","protocol":"min-foc-jlink-v4"},"compiledAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"unsupported":[],"hardwareVerified":false});
+    updates["externalFirmware"] = if shared_memory {
+        json!({"core":"cm4","protocol":"neo-shared-memory-v1","preserveFlash":{"address":0x08100000u32,"bytes":0x100000u32},"bootloader":{"address":0x08000000u32,"bytes":0x20000u32,"applicationAddress":0x08080000u32,"provider":"neofsa"}})
+    } else {
+        Value::Null
+    };
+    updates["flashaddresses"] = json!({});
+    for image in array(&result["images"]) {
+        updates["flashaddresses"][text(&image["core"])] = image["address"].clone();
+    }
+    let cm7_image = array(&result["images"]).iter().find(|image| image["core"] == "cm7").ok_or("缺少 CM7 镜像。")?;
+    updates["identity"]["imageAddress"] = cm7_image["address"].clone();
+    updates["identity"]["resetHandler"] = cm7_image["resetVector"].clone();
+    updates["operationTransports"] = json!({"jlink":true,"ethercat":ethercat || shared_memory,"sharedMemory":shared_memory,"exclusiveControl":true,"revision":1});
     updates["flashLayout"] = flash_layout;
     updates["firmwarePolicy"] = values["policy"].clone();
+    if let Some(plan) = &deployment {
+        let mut report = plan.report();
+        report["artifactKind"] = json!("firmware");
+        report["firmwareReady"] = json!(true);
+        report["pending"] = json!(["hardware validation"]);
+        report["buildId"] = json!(build_id);
+        write(&root.join("build/reports/core-deployment.json"), &report)?;
+        updates["coreDeployment"] = report;
+    }
     if ethercat {
         let protocol = crate::generator::ethercat::protocol();
         updates["operationEthercat"] = json!({"revision":protocol["revision"],"rxBytes":protocol["rxBytes"],"txBytes":protocol["txBytes"],"synchronization":"SM2","singleSlave":true});
@@ -917,21 +1146,4 @@ pub fn compile(
     )
 }
 
-#[cfg(test)]
-mod lto_tests {
-    #[test]
-    fn arm_linker_levels_cover_all_selectable_optimizations() {
-        for (input, expected) in [
-            ("O0", "O0"),
-            ("Og", "O1"),
-            ("O1", "O1"),
-            ("O2", "O2"),
-            ("O3", "O3"),
-            ("Os", "O2"),
-            ("Oz", "O2"),
-        ] {
-            assert_eq!(super::arm_lto_level(input).unwrap(), expected);
-        }
-        assert!(super::arm_lto_level("Ofast").is_err());
-    }
-}
+

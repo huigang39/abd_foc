@@ -1,8 +1,0 @@
-LR_FLASH 0x08100000 0x00020000 {
-  ER_FLASH 0x08100000 0x00020000 {
-    *.o (RESET, +First)
-    *(InRoot$$Sections)
-    .ANY (+RO)
-  }
-  RW_RAM 0x30000000 0x00020000 { *(.ramfunc) .ANY (+RW +ZI) }
-}

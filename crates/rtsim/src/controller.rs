@@ -26,7 +26,6 @@ unsafe extern "C" {
 pub(crate) struct Controller(std::ptr::NonNull<c_void>);
 impl Controller {
     pub fn new() -> Result<Self, String> {
-        // SAFETY: allocation and destruction are paired in this module; no aliases escape.
         std::ptr::NonNull::new(unsafe { sim_controller_create() })
             .map(Self)
             .ok_or_else(|| "无法分配控制器状态。".into())
@@ -42,7 +41,7 @@ impl Controller {
         ]
         .map(|v| v as f32);
         let mut iq = 0.0;
-        // SAFETY: wrapper reads exactly five floats and writes one float; state is exclusively borrowed.
+
         let ok = unsafe {
             sim_control_speed(
                 self.0.as_ptr(),
@@ -86,7 +85,7 @@ impl Controller {
         .map(|v| v as f32);
         let phase = phase.map(|v| v as f32);
         let mut duty = [0.5f32; 3];
-        // SAFETY: all input/output arrays match the C wrapper's documented lengths.
+
         let ok = unsafe {
             sim_control_current(
                 self.0.as_ptr(),
@@ -109,7 +108,6 @@ impl Controller {
 }
 impl Drop for Controller {
     fn drop(&mut self) {
-        // SAFETY: this is the unique owner of the allocation created above.
         unsafe { sim_controller_destroy(self.0.as_ptr()) };
     }
 }

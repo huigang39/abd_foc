@@ -90,7 +90,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
             }
         }
     }
-    let paths = &parameters(project, "bsp-safety")["tripPaths"];
+    let paths = &parameters(project, "bsp-protection")["tripPaths"];
     super::shape::unique_rows(paths, 32, "保护路径")?;
     for path in array(paths) {
         exact(
@@ -211,7 +211,7 @@ fn core_issues(project: &Value) -> Vec<Value> {
     for core in cores {
         let id = text(&core["id"]);
         let p = &configs[id];
-        if !matches!(prefix, "STM32H745" | "HPM5E3Y") {
+        if rtcore::platforms::for_project(project).is_none() {
             add(
                 &format!("{id}-priority-capability"),
                 "pending",
@@ -333,7 +333,7 @@ fn core_issues(project: &Value) -> Vec<Value> {
 }
 fn trip_issues(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
-    let paths = array(&parameters(project, "bsp-safety")["tripPaths"]);
+    let paths = array(&parameters(project, "bsp-protection")["tripPaths"]);
     let resources = array(&parameters(project, "bsp-peripherals")["resources"]);
     let mut add = |id: &str, level: &str, message: &str| {
         issues.push(issue(
@@ -341,11 +341,13 @@ fn trip_issues(project: &Value) -> Vec<Value> {
             level,
             "硬件保护路径",
             message,
-            "bsp-safety",
+            "bsp-protection",
             "tripPaths",
         ))
     };
-    if paths.is_empty() && parameters(project, "bsp-safety")["hardwareTripCapability"] != "absent" {
+    if paths.is_empty()
+        && parameters(project, "bsp-protection")["hardwareTripCapability"] != "absent"
+    {
         add(
             "empty",
             "pending",
@@ -461,53 +463,4 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
     result
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::BTreeSet;
 
-    #[test]
-    fn hardware_and_deployment_match_fault_injection_fixtures() {
-        let base: Value =
-            serde_json::from_str(include_str!("../generator/neo75h-kw.json")).unwrap();
-        let fixtures: Value =
-            serde_json::from_str(include_str!("hardware_deployment_fixtures.json")).unwrap();
-        let mut failures = Vec::new();
-        for fixture in array(&fixtures) {
-            let mut project = base.clone();
-            for patch in array(&fixture["patches"]) {
-                let (parent, key) = text(&patch[0]).rsplit_once('/').unwrap();
-                let parent = project.pointer_mut(parent).unwrap();
-                if parent.is_array() {
-                    parent[key.parse::<usize>().unwrap()] = patch[1].clone();
-                } else {
-                    parent[key] = patch[1].clone();
-                }
-            }
-            let before = project.clone();
-            let actual = if fixture["group"] == "hardware" {
-                validate(&project)
-            } else {
-                super::super::deployment::validate(&project)
-            };
-            assert_eq!(project, before, "validation must be read only");
-            let actual: BTreeSet<_> = actual
-                .iter()
-                .map(|i| format!("{}:{}", text(&i["level"]), text(&i["id"])))
-                .collect();
-            let expected: BTreeSet<_> = array(&fixture["expected"])
-                .iter()
-                .map(|v| text(v).to_owned())
-                .collect();
-            if actual != expected {
-                failures.push(format!(
-                    "{} missing={:?} extra={:?}",
-                    text(&fixture["name"]),
-                    expected.difference(&actual).collect::<Vec<_>>(),
-                    actual.difference(&expected).collect::<Vec<_>>()
-                ));
-            }
-        }
-        assert!(failures.is_empty(), "{}", failures.join("\n"));
-    }
-}

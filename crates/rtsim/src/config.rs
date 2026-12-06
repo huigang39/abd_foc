@@ -11,6 +11,52 @@ pub enum ControlMode {
     Current,
     Speed,
     Position,
+    Pd,
+    Pp,
+    Pv,
+    Pt,
+    Hm,
+    If,
+    Vf,
+    Asc,
+}
+impl ControlMode {
+    pub const ALL: [Self; 11] = [
+        Self::Current,
+        Self::Speed,
+        Self::Pd,
+        Self::Pp,
+        Self::Pv,
+        Self::Pt,
+        Self::Hm,
+        Self::Position,
+        Self::If,
+        Self::Vf,
+        Self::Asc,
+    ];
+    pub fn index(self) -> u32 {
+        Self::ALL.iter().position(|m| *m == self).unwrap() as u32
+    }
+    pub fn code(self) -> i8 {
+        [10, 9, -128, 1, 3, 4, 6, 8, -126, -125, -124][self.index() as usize]
+    }
+    pub fn label(self) -> &'static str {
+        [
+            "CST", "CSV", "PD", "PP", "PV", "PT", "HM", "CSP", "IF", "VF", "ASC",
+        ][self.index() as usize]
+    }
+    pub fn speed_target(self) -> bool {
+        matches!(self, Self::Speed | Self::Pv | Self::If | Self::Vf)
+    }
+    pub fn effort_target(self) -> bool {
+        matches!(self, Self::Current | Self::Pt)
+    }
+    pub fn position_target(self) -> bool {
+        matches!(self, Self::Position | Self::Pp | Self::Pd)
+    }
+    pub fn has_target(self) -> bool {
+        !matches!(self, Self::Hm | Self::Asc)
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Excitation {
@@ -45,7 +91,7 @@ pub struct Gear {
     pub load_inertia: f64,
     pub load_damping: f64,
     pub friction: f64,
-    /// Gravity torque amplitude; zero is a horizontal axis / balanced load.
+
     pub gravity_nm: f64,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -92,7 +138,7 @@ pub struct Experiment {
     #[serde(default)]
     pub forced_angle_rad: f64,
     pub excitation: Excitation,
-    /// A for current, output rpm for speed, output rad for position.
+
     pub amplitude: f64,
     pub start_time: f64,
     pub frequency: f64,
@@ -203,6 +249,9 @@ impl Config {
         1.0 / (self.dt() * self.experiment.sample_every as f64)
     }
     pub fn target(&self, time: f64) -> f64 {
+        if !self.control.mode.has_target() {
+            return 0.0;
+        }
         let e = &self.experiment;
         let t = time - e.start_time;
         if t < 0.0 {
@@ -224,11 +273,14 @@ impl Config {
             {
                 return Err("固件采样周期无效，请从当前工程重新构建。".into());
             }
-            if self.control.mode == ControlMode::Position
-                || (self.control.mode == ControlMode::Speed && !firmware.speed_enabled())
-            {
+            if !firmware.supports(self.control.mode) {
                 return Err("当前工程生成的固件没有启用此控制模式。".into());
             }
+        } else if !matches!(
+            self.control.mode,
+            ControlMode::Current | ControlMode::Speed | ControlMode::Position
+        ) {
+            return Err("此模式需要绑定当前工程生成的固件控制链。".into());
         }
         for value in [
             self.experiment.motor_temperature,
@@ -330,7 +382,7 @@ impl Config {
         {
             return Err("请检查占空比上下限；死区应小于 PWM 周期的 10%。".into());
         }
-        if e.start_time >= e.duration || e.duration > 3600.0 {
+        if (c.mode.has_target() && e.start_time >= e.duration) || e.duration > 3600.0 {
             return Err("指令开始时间应早于结束时间；单次仿真最长 3600 s。".into());
         }
         let fastest = if e.excitation == Excitation::Sweep {
@@ -344,14 +396,14 @@ impl Config {
                 .map_or(1.0 / self.pwm_period() / c.speed_divider as f64, |f| {
                     let cfg = &f.parameters["config"];
                     let command = cfg["task_period_us"][0].as_f64().unwrap_or(f64::INFINITY);
-                    let control = if c.mode == ControlMode::Speed {
+                    let control = if c.mode != ControlMode::Current {
                         cfg["task_period_us"][3].as_f64().unwrap_or(f64::INFINITY)
                     } else {
                         f.period() * 1e6 * cfg["current_divider"].as_f64().unwrap_or(1.0)
                     };
                     1e6 / command.max(control)
                 });
-        if e.excitation != Excitation::Step && fastest >= command_hz / 2.0 {
+        if c.mode.has_target() && e.excitation != Excitation::Step && fastest >= command_hz / 2.0 {
             return Err("激励频率应低于指令与控制更新频率的一半。".into());
         }
         let electrical = m.ld.min(m.lq) / (m.resistance + i.on_resistance);

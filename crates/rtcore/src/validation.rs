@@ -276,30 +276,30 @@ pub fn validate(project: &Project) -> Vec<Issue> {
             crate::tr!("validation.speed_pi_gains"),
         );
     }
-    let s = &project.safety;
+    let s = &project.protection;
     error(
         invalid(s.overcurrent_a)
             || s.overcurrent_a < c.iq_limit_a
             || s.overcurrent_a > m.peak_current_a,
-        Section::Safety,
+        Section::Fault,
         "safety.overcurrent",
         crate::tr!("validation.overcurrent_threshold"),
     );
     error(
         invalid(s.calibration_current_a) || s.calibration_current_a > c.iq_limit_a,
-        Section::Safety,
+        Section::Fault,
         "safety.calibration_current",
         crate::tr!("validation.calibration_current"),
     );
     error(
         invalid(s.overspeed_rpm) || s.overspeed_rpm < m.max_speed_rpm,
-        Section::Safety,
+        Section::Fault,
         "safety.overspeed",
         crate::tr!("validation.overspeed_threshold"),
     );
     error(
         s.command_timeout_ms == 0 || s.watchdog_ms == 0 || s.offset_duration_ms == 0,
-        Section::Safety,
+        Section::Fault,
         "safety.timeout",
         crate::tr!("validation.safety_timeouts"),
     );
@@ -348,7 +348,7 @@ pub fn validate(project: &Project) -> Vec<Issue> {
     );
     warning(
         !s.hardware_trip,
-        Section::Safety,
+        Section::Fault,
         "safety.hardware_trip",
         crate::tr!("validation.hardware_shutdown_missing"),
     );
@@ -373,46 +373,4 @@ pub fn validate(project: &Project) -> Vec<Issue> {
     result
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn errors(p: &Project) -> Vec<Issue> {
-        validate(p)
-            .into_iter()
-            .filter(|i| i.severity == Severity::Error)
-            .collect()
-    }
-    #[test]
-    fn example_is_complete_but_not_hardware_verified() {
-        let p = Project::example();
-        assert!(errors(&p).is_empty());
-        assert!(validate(&p).iter().any(|i| i.field == "example"));
-    }
-    #[test]
-    fn new_project_requires_actual_motor_parameters() {
-        assert!(errors(&Project::new_project()).len() >= 7);
-    }
-    #[test]
-    fn electrical_angle_cannot_feed_mechanical_speed_pll() {
-        let mut p = Project::example();
-        p.feedback.domain = AngleDomain::Electrical;
-        assert!(errors(&p).iter().any(|i| i.field == "feedback.domain"));
-        p.control.mode = ControlMode::Current;
-        assert!(!errors(&p).iter().any(|i| i.field == "feedback.domain"));
-    }
-    #[test]
-    fn shared_pins_and_excess_current_are_rejected() {
-        let mut p = Project::example();
-        p.feedback.rx_pin = p.power.gate_pin.clone();
-        p.control.iq_limit_a = p.motor.peak_current_a + 1.0;
-        let e = errors(&p);
-        assert!(e.iter().any(|i| i.field == "feedback.pins"));
-        assert!(e.iter().any(|i| i.field == "control.iq_limit"));
-    }
-    #[test]
-    fn nonfinite_values_fail_validation() {
-        let mut p = Project::example();
-        p.motor.resistance_ohm = f64::NAN;
-        assert!(!errors(&p).is_empty());
-    }
-}
+

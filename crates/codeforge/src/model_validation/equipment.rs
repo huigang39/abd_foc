@@ -13,6 +13,11 @@ const MOTOR: &[&str] = &[
     "ratedSpeedRpm",
     "maxSpeedRpm",
     "ntcModel",
+    "inertiaKgM2",
+    "ratedTorqueNm",
+    "maxTorqueNm",
+    "warningTemperatureC",
+    "maxTemperatureC",
 ];
 const REDUCER: &[&str] = &[
     "ratio",
@@ -20,6 +25,7 @@ const REDUCER: &[&str] = &[
     "backlashArcmin",
     "ratedOutputTorqueNm",
     "maxOutputTorqueNm",
+    "peakTorqueMargin",
 ];
 const DRIVER: &[&str] = &[
     "busVoltageV",
@@ -90,15 +96,51 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
         }
     }
     for actuator in array(&c["actuators"]) {
-        required(actuator, &["id", "name", "motor", "reducer"], "执行器")?;
+        let mut keys = vec!["id", "name", "motor", "reducer"];
+        if actuator.get("torqueCalibration").is_some() {
+            keys.push("torqueCalibration");
+        }
+        if let Some(enabled) = actuator.get("torqueCalibrationEnabled") {
+            if !enabled.is_boolean() { return Err("力矩标定启用状态必须是布尔值。".into()); }
+            keys.push("torqueCalibrationEnabled");
+        }
+        for optional in ["sensors", "source"] {
+            if actuator.get(optional).is_some() {
+                keys.push(optional);
+            }
+        }
+        required(actuator, &keys, "执行器")?;
+        if let Some(table) = actuator.get("torqueCalibration") {
+            let rows = table.as_array().ok_or("力矩标定必须是表格。")?;
+            if rows.len() > rtcore::actuator::MAX_TORQUE_POINTS {
+                return Err("力矩标定最多 32 行。".into());
+            }
+            for row in rows {
+                required(row, &["currentA", "torqueNm"], "力矩标定行")?;
+                numbers(row, &["currentA", "torqueNm"])?;
+            }
+        }
         strings(actuator, &["name"], "执行器")?;
         for (key, fields, optional) in [
             (
                 "motor",
                 MOTOR,
-                &["statorSlots", "ratedSpeedRpm", "ntcModel"][..],
+                &[
+                    "statorSlots",
+                    "ratedSpeedRpm",
+                    "ntcModel",
+                    "inertiaKgM2",
+                    "ratedTorqueNm",
+                    "maxTorqueNm",
+                    "warningTemperatureC",
+                    "maxTemperatureC",
+                ][..],
             ),
-            ("reducer", REDUCER, &["ratedOutputTorqueNm"][..]),
+            (
+                "reducer",
+                REDUCER,
+                &["ratedOutputTorqueNm", "peakTorqueMargin"][..],
+            ),
         ] {
             super::super::shape::exact(&actuator[key], fields, key)?;
             if fields
@@ -146,11 +188,13 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
         keys.extend(DRIVER);
         super::super::shape::exact(driver, &keys, "驱动器")?;
         strings(driver, &["name", "vendor", "mcu", "board"], "驱动器")?;
-        choice(
-            &driver["vendor"],
-            &["unselected", "st", "hpmicro", "other"],
-            "驱动器厂商",
-        )?;
+        if !["unselected", "other"].contains(&text(&driver["vendor"]))
+            && !array(&catalog()["mcus"])
+                .iter()
+                .any(|m| m["vendor"] == driver["vendor"])
+        {
+            return Err("驱动板厂商未在 MCU 能力定义中注册。".into());
+        }
         numbers(driver, DRIVER)?;
         super::super::shape::unique_rows(&driver["bindings"], 100_000, "外设绑定")?;
         for b in array(&driver["bindings"]) {
@@ -518,7 +562,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 }
             }
         }
-        if h["bsp-safety"]["resetOutputDisabled"] != true {
+        if h["bsp-protection"]["resetOutputDisabled"] != true {
             report(
                 &mut issues,
                 &format!("reset-{id}"),

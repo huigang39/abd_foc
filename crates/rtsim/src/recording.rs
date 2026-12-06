@@ -1,4 +1,3 @@
-//! Versioned raw captures keep configuration and all uniformly sampled channels.
 use crate::{CHANNELS, Config, Frame};
 use std::{
     fs::{self, File, OpenOptions},
@@ -149,7 +148,7 @@ fn decode(reader: &mut impl Read) -> Result<Frame, String> {
         values: std::array::from_fn(|n| value(n + 1)),
     })
 }
-/// Stream raw samples; never export display envelopes or round microsecond timestamps to six digits.
+
 pub fn export_csv(
     source: &Path,
     destination: &Path,

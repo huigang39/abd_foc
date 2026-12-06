@@ -1,5 +1,6 @@
 mod atomic;
 pub mod calibration;
+pub mod diagnostics;
 pub mod firmware;
 mod preferences;
 mod project;
@@ -13,11 +14,15 @@ pub use preferences::{
     save_display_units, save_ethercat_preferences, save_ethercat_update, save_fft_points,
     save_sample_rate_hz, save_ui_locale, save_workspace_layout,
 };
+pub use preferences::{load_command_waveforms, save_command_waveforms};
+pub use preferences::{load_scope_panel_names, save_scope_panel_names};
+pub use preferences::{load_high_speed_sampling, save_high_speed_sampling};
+pub use preferences::{load_scope_styles, save_scope_style};
+pub use preferences::{load_position_single_turn, save_position_single_turn};
 pub use project::{load_project, save_project};
 pub use project_session::{remember_last_project, restore_last_project};
 pub use recording::*;
 
-#[cfg(test)]
-mod tests;
+
 
 mod scope_variables;

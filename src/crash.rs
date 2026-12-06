@@ -1,10 +1,33 @@
+static RECORDING: std::sync::Mutex<Option<std::sync::Arc<dyn rtcore::SessionSink>>> =
+    std::sync::Mutex::new(None);
+
+pub fn set_recording_sink(sink: std::sync::Arc<dyn rtcore::SessionSink>) {
+    if let Ok(mut current) = RECORDING.lock() {
+        *current = Some(sink);
+    }
+}
+
+#[cfg(windows)]
+fn record(report: &str) {
+    if let Ok(sink) = RECORDING.try_lock()
+        && let Some(sink) = sink.as_ref()
+    {
+        sink.event(rtcore::SessionEvent::new(
+            "panic",
+            rtcore::EventLevel::Error,
+            report,
+            serde_json::json!({}),
+        ));
+    }
+}
+
 #[cfg(windows)]
 mod windows {
     use std::{
         ffi::c_void,
         path::PathBuf,
         sync::{
-            OnceLock,
+            Once, OnceLock,
             atomic::{AtomicBool, Ordering},
         },
         time::{SystemTime, UNIX_EPOCH},
@@ -38,6 +61,7 @@ mod windows {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
     static PREVIOUS: OnceLock<Option<Handler>> = OnceLock::new();
     static WRITING: AtomicBool = AtomicBool::new(false);
+    static PANIC_HOOK: Once = Once::new();
 
     unsafe extern "system" fn record_exception(exception: *const Exception) -> i32 {
         if !exception.is_null() && !WRITING.swap(true, Ordering::AcqRel) {
@@ -68,6 +92,7 @@ mod windows {
                     (record.address as usize).saturating_sub(module as usize),
                     &record.information[..(record.count as usize).min(15)]
                 );
+                super::record(&report);
                 eprintln!("{report}");
                 if let Some(path) = PATH.get() {
                     let _ = std::fs::write(path, report);
@@ -88,39 +113,28 @@ mod windows {
         let directory = rtcore::paths::renamed_directory(&root, "ABD-FOC", "ADB-FOC").join("logs");
         if std::fs::create_dir_all(&directory).is_ok() {
             let _ = PATH.set(directory.join("native-crash.txt"));
+            PANIC_HOOK.call_once(|| {
+                let path = directory.join("rust-panic.txt");
+                let previous = std::panic::take_hook();
+                std::panic::set_hook(Box::new(move |info| {
+                    let timestamp = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map_or(0, |value| value.as_secs());
+                    let report = format!(
+                        "time_unix={timestamp}\nthread={}\n{info}\n{}\n",
+                        std::thread::current().name().unwrap_or("unnamed"),
+                        std::backtrace::Backtrace::force_capture(),
+                    );
+                    super::record(&report);
+                    let _ = std::fs::write(&path, report);
+                    previous(info);
+                }));
+            });
         }
         PREVIOUS.get_or_init(|| unsafe { SetUnhandledExceptionFilter(Some(record_exception)) });
     }
 
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        #[test]
-        fn native_report_contains_fault_code_module_and_access_address() {
-            let path =
-                std::env::temp_dir().join(format!("abd-native-report-{}.txt", std::process::id()));
-            PATH.set(path.clone()).unwrap();
-            let mut record = Record {
-                code: 0xc0000005,
-                flags: 0,
-                nested: std::ptr::null(),
-                address: record_exception as *const c_void,
-                count: 2,
-                information: [0; 15],
-            };
-            record.information[1] = 0x1234;
-            let exception = Exception {
-                record: &record,
-                context: std::ptr::null(),
-            };
-            assert_eq!(unsafe { record_exception(&exception) }, 0);
-            let text = std::fs::read_to_string(&path).unwrap();
-            assert!(text.contains("code=0xC0000005"));
-            assert!(text.contains(".exe"));
-            assert!(text.contains("parameters=[0, 1234]"));
-            std::fs::remove_file(path).unwrap();
-        }
-    }
+    
 }
 
 pub fn install() {

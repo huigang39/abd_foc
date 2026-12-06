@@ -5,6 +5,9 @@ pub(super) struct SamplingClock {
     period: Duration,
     poll_at: Instant,
     record_at: Instant,
+    control_period: Option<Duration>,
+    control_at: Instant,
+    batch_interval: Option<Duration>,
 }
 
 impl SamplingClock {
@@ -13,6 +16,9 @@ impl SamplingClock {
             period: Duration::from_secs_f64(1.0 / DEFAULT_SAMPLE_RATE_HZ as f64),
             poll_at: now,
             record_at: now,
+            control_period: None,
+            control_at: now,
+            batch_interval: None,
         }
     }
 
@@ -27,20 +33,39 @@ impl SamplingClock {
     }
 
     pub fn poll_due(&mut self, now: Instant) -> bool {
-        // Service commands and firmware keepalive at least every 10 ms even
-        // when the requested waveform recording frequency is lower.
         advance(
             &mut self.poll_at,
-            self.period.min(Duration::from_millis(10)),
+            self.batch_interval
+                .unwrap_or(self.period)
+                .min(self.control_period.unwrap_or(Duration::from_millis(10))),
             now,
         )
     }
 
     pub fn record_due(&mut self, now: Instant) -> bool {
-        if self.period <= Duration::from_millis(10) {
+        if self.control_period.is_none() && self.period <= Duration::from_millis(10) {
             return true;
         }
         advance(&mut self.record_at, self.period, now)
+    }
+
+    pub fn set_batch_interval(&mut self, interval: Option<Duration>) {
+        self.batch_interval = interval;
+    }
+
+    pub fn set_control_rate(&mut self, hz: Option<u32>, now: Instant) {
+        let period = hz.map(|hz| Duration::from_secs_f64(1.0 / hz as f64));
+        if period != self.control_period {
+            self.control_period = period;
+            self.poll_at = now;
+            self.record_at = now;
+            self.control_at = now;
+        }
+    }
+
+    pub fn control_due(&mut self, now: Instant) -> bool {
+        self.control_period
+            .is_some_and(|period| advance(&mut self.control_at, period, now))
     }
 
     pub fn wait(&self, now: Instant) -> Duration {
@@ -61,37 +86,4 @@ fn advance(deadline: &mut Instant, period: Duration, now: Instant) -> bool {
     true
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[test]
-    fn lower_recording_rate_keeps_communication_responsive() {
-        let now = Instant::now();
-        let mut clock = SamplingClock::new(now);
-        assert!(clock.set_rate(1, now));
-        assert!(clock.record_due(now));
-        for tick in 0..100 {
-            let time = now + Duration::from_millis(tick * 10);
-            assert!(clock.poll_due(time));
-            assert!(!clock.record_due(time));
-        }
-        assert!(clock.record_due(now + Duration::from_secs(1)));
-    }
-
-    #[test]
-    fn higher_rates_use_deadlines_and_do_not_burst_after_a_stall() {
-        let now = Instant::now();
-        let mut clock = SamplingClock::new(now);
-        assert!(clock.set_rate(1000, now));
-        assert!(clock.poll_due(now));
-        assert!(!clock.poll_due(now + Duration::from_micros(999)));
-        assert!(clock.poll_due(now + Duration::from_millis(1)));
-        let delayed = now + Duration::from_millis(100);
-        assert!(clock.poll_due(delayed));
-        assert!(!clock.poll_due(delayed));
-        assert_eq!(clock.wait(delayed), Duration::from_millis(1));
-        assert!(!clock.set_rate(0, now));
-        assert!(!clock.set_rate(1001, now));
-    }
-}

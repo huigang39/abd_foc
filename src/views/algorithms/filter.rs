@@ -1,7 +1,7 @@
 use super::chain::editor;
-use eframe::egui;
+use crate::gui;
 use rtcore::configuration::Configuration;
 
-pub(super) fn view(ui: &mut egui::Ui, config: &mut Configuration) {
+pub(super) fn view(ui: &mut gui::Ui, config: &mut Configuration) {
     editor(ui, config, "alg-filter");
 }
