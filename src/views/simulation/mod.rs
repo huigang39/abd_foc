@@ -86,7 +86,7 @@ impl Workbench {
 }
 fn toolbar(ui: &mut gui::Ui, sim: &mut Simulation) -> Option<Action> {
     let mut action = None;
-    ui.container(rtui::Style::row().gap(8).items_center(), false, |ui| {
+    ui.container(crate::toolkit::Style::row().gap(8).items_center(), false, |ui| {
         if sim.running {
             w::pill(ui, "运行中", success(ui.ctx()));
         } else if sim.finished {
@@ -119,30 +119,30 @@ fn toolbar(ui: &mut gui::Ui, sim: &mut Simulation) -> Option<Action> {
         });
         ui.add_enabled_ui(!sim.pending && !sim.preparing, |ui| {
             ui.add_enabled_ui(!sim.running, |ui| {
-                if w::action(ui, rtui::IconName::RotateCcw, "重置", Tone::Ghost)
+                if w::action(ui, crate::toolkit::IconName::RotateCcw, "重置", Tone::Ghost)
                     .on_hover_text("应用当前参数，从零建立新的记录。")
                     .clicked()
                 {
                     action = Some(Action::Reset);
                 }
-                if w::action(ui, rtui::IconName::SkipForward, "单步", Tone::Secondary)
+                if w::action(ui, crate::toolkit::IconName::SkipForward, "单步", Tone::Secondary)
                     .on_hover_text("推进一个记录周期；后台计算步长不变。")
                     .clicked()
                 {
                     action = Some(Action::Step);
                 }
-                if w::action(ui, rtui::IconName::Wrench, "构建仿真固件", Tone::Ghost).clicked()
+                if w::action(ui, crate::toolkit::IconName::Wrench, "构建仿真固件", Tone::Ghost).clicked()
                 {
                     action = Some(Action::Prepare);
                 }
             });
             if sim.running {
-                if w::action(ui, rtui::IconName::Pause, "暂停仿真", Tone::Secondary).clicked() {
+                if w::action(ui, crate::toolkit::IconName::Pause, "暂停仿真", Tone::Secondary).clicked() {
                     sim.pause();
                 }
             } else if w::action(
                 ui,
-                rtui::IconName::Play,
+                crate::toolkit::IconName::Play,
                 if sim.finished {
                     "重新运行"
                 } else {

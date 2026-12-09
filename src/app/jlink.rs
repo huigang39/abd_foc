@@ -1,7 +1,7 @@
 use super::{Workbench, jobs::Outcome};
 use crate::navigation::Mode;
-use rtcore::{AppCommand, MemoryVariable, memory::MAX_WATCH_VARIABLES};
-use rtscope::Signal;
+use abd_core::{AppCommand, MemoryVariable, memory::MAX_WATCH_VARIABLES};
+use abd_core::scope::Signal;
 use std::{collections::HashSet, path::PathBuf, sync::Arc};
 
 #[derive(Default)]
@@ -78,7 +78,7 @@ impl Workbench {
             candidates.retain(|(_, path)| super::firmware::symbol_build(path).as_deref() == Some(build));
             if candidates.is_empty() {
                 if let Some(record) = self.build.firmware_history.iter().find(|record| record.build_id == build) {
-                    if let Ok(hex) = record.hex(&rtstore::firmware::directory()) {
+                    if let Ok(hex) = record.hex(&crate::store::firmware::directory()) {
                         candidates = super::firmware::symbol_files(&hex);
                     }
                 }

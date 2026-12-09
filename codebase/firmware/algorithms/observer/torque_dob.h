@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include "torque_filter.h"
 typedef struct {
-    float gain, cutoff_hz, limit_nm, inertia_output_kg_m2;
+    float gain, cutoff_hz, limit_nm, inertia_output_kg_m2, slew_nm_s;
 } TorqueDobConfig;
 typedef struct {
     float previous_speed, actual_filtered, sensor_filtered, inertia_filtered;

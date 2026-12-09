@@ -10,14 +10,17 @@ impl Workbench {
         for (mode, outcome) in self.jobs.poll() {
             self.apply(mode, outcome, ctx);
         }
+        let mode_was_switching = self.runtime.snapshot.mode_switching;
         self.runtime.snapshot = self.runtime.core.snapshot();
         self.auto_load_symbols(ctx);
         self.runtime.sound.sync_playback(self.runtime.snapshot.sound.as_ref());
         if self.runtime.sound.poll() && self.runtime.snapshot.sound.is_some() {
-            self.command(rtcore::AppCommand::StopSound);
+            self.command(abd_core::AppCommand::StopSound);
         }
         if self.connected() {
-            if self.runtime.settings.mode != self.runtime.snapshot.mode {
+            if self.runtime.settings.mode != self.runtime.snapshot.mode
+                || (mode_was_switching && !self.runtime.snapshot.mode_switching)
+            {
                 self.runtime.target = self.runtime.snapshot.target;
                 self.runtime.feedforward = Default::default();
             }
@@ -70,24 +73,24 @@ impl Drop for Workbench {
         if self.smoke_seconds.is_none()
             && let Err(error) = self.runtime.waveform.save()
         {
-            eprintln!("无法保存指令波形设置：{error}");
+            eprintln!("无法保存指令波形设置: {error}");
         }
 
         if self.remember_project_on_exit
             && self.smoke_seconds.is_none()
-            && let Err(error) = rtstore::remember_last_project(self.configuration.path.as_deref())
+            && let Err(error) = crate::store::remember_last_project(self.configuration.path.as_deref())
         {
-            eprintln!("无法记住上次工程：{error}");
+            eprintln!("无法记住上次工程: {error}");
         }
     }
 }
-impl rtui::App for Workbench {
-    fn close_requested(&mut self, _window: rtui::Window) -> bool {
+impl crate::toolkit::App for Workbench {
+    fn close_requested(&mut self, _window: crate::toolkit::Window) -> bool {
         if self.close_confirmed {
             return true;
         }
-        if self.busy() {
-            self.message_in(self.mode, "请等待当前任务结束后退出。", false);
+        if self.jobs.is_flashing() || self.runtime.ethercat.snapshot.busy {
+            self.message_in(self.mode, "正在执行硬件烧录或传输，请等待完成后退出", true);
             return false;
         }
         if self.configuration.dirty {
@@ -96,7 +99,7 @@ impl rtui::App for Workbench {
         }
         true
     }
-    fn ui(&mut self, native: &mut rtui::Ui<'_>) {
+    fn ui(&mut self, native: &mut crate::toolkit::Ui<'_>) {
         native.set_appearance(self.theme);
         self.gui.attach(native);
         self.frame_rate
@@ -112,10 +115,10 @@ impl rtui::App for Workbench {
         let released = native.input().released;
         let before = (self.mode == Mode::Configure && !self.connected() && !self.busy())
             .then(|| self.configuration.project.clone());
-        if native.shortcut_pressed(rtui::Shortcut::command('s')) {
+        if native.shortcut_pressed(crate::toolkit::Shortcut::command('s')) {
             self.save(&ctx);
         }
-        if self.mode != Mode::Configure && native.take_window_key(rtui::Key::Space) {
+        if self.mode != Mode::Configure && native.take_window_key(crate::toolkit::Key::Space) {
             if self.mode == Mode::Operate {
                 if self.runtime.sound.roll.visible || self.operation_tab == crate::navigation::OperationTab::Sound {
                     self.toggle_sound_playback();
@@ -126,14 +129,14 @@ impl rtui::App for Workbench {
                 self.simulation.freeze();
             }
         }
-        if native.key_pressed(rtui::Key::F11) {
+        if native.key_pressed(crate::toolkit::Key::F11) {
             if self.mode == Mode::Simulate {
                 self.simulation.view.fullscreen = !self.simulation.view.fullscreen;
             } else if self.mode == Mode::Operate {
                 self.scope.view.fullscreen = !self.scope.view.fullscreen;
             }
         }
-        if native.key_pressed(rtui::Key::Escape) {
+        if native.key_pressed(crate::toolkit::Key::Escape) {
             self.scope.view.fullscreen = false;
             self.simulation.view.fullscreen = false;
         }
@@ -171,6 +174,8 @@ impl rtui::App for Workbench {
                 16
             } else if self.connected() || self.runtime.ethercat.snapshot.running {
                 16
+            } else if self.status_bar_animating() {
+                25
             } else if self.busy() {
                 50
             } else {
@@ -185,7 +190,7 @@ impl rtui::App for Workbench {
             ctx.quit();
         }
         if released {
-            ctx.data_mut(|d| d.remove::<rtscope::Signal>(gui::drag::payload_id()));
+            ctx.data_mut(|d| d.remove::<abd_core::scope::Signal>(gui::drag::payload_id()));
         }
         ctx.flush(native);
         if ctx.take_quit() {

@@ -16,11 +16,18 @@ pub(super) fn draw(ui: &mut Ui, sim: &mut Simulation) {
     } else {
         sim.frozen.as_ref().unwrap_or(sim.scope.samples())
     };
+    let display = sim.history.use_disk.then_some(plots::Display::History(
+        sim.frozen.as_ref().unwrap_or(sim.scope.samples()),
+    ));
     let frame = ui.container(
-        rtui::Style::column().fill().overflow_hidden().gap(4),
+        crate::toolkit::Style::column().fill().overflow_hidden().gap(4),
         false,
         |ui| {
-            let height = (ui.available_height() - 24.0).max(120.0);
+            let dock_height = plots::statistics_dock_height(&sim.view, sim.signals.items());
+            if sim.view.statistics_dock == crate::app::scope::StatisticsDock::Top {
+                plots::statistics_docked(ui, samples, display, sim.signals.items(), &mut sim.view);
+            }
+            let height = (ui.available_height() - dock_height - 24.0).max(120.0);
             sim.view.drop_targets.clear();
             if samples.is_empty() || sim.signals.items().is_empty() {
                 let message = if sim.signals.items().is_empty() {
@@ -38,28 +45,39 @@ pub(super) fn draw(ui: &mut Ui, sim: &mut Simulation) {
                     plots::draw(
                         ui,
                         samples,
-                        sim.history.use_disk.then_some(plots::Display::History(
-                            sim.frozen.as_ref().unwrap_or(sim.scope.samples()),
-                        )),
+                        display,
                         sim.history
                             .use_disk
                             .then_some(plots::Analysis::Raw(&sim.history.spectrum)),
-                        &sim.signals,
+                        &mut sim.signals,
                         None,
                         &mut sim.view,
                         height,
                     )
                 });
             }
+            if sim.view.statistics_dock == crate::app::scope::StatisticsDock::Bottom {
+                plots::statistics_docked(ui, samples, display, sim.signals.items(), &mut sim.view);
+            }
         },
     );
-    if let Some((signal, panel, shift)) =
-        receive_scope_drop(ui, frame.response.rect, &sim.view.drop_targets)
-        && matches!(signal, rtscope::Signal::Channel { .. })
-    {
-        sim.signals.drop_on(signal, panel, shift);
-        sim.view.fit_y();
-    }
+        if let Some((signal, panel, shift)) =
+            receive_scope_drop(ui, frame.response.rect, &sim.view.drop_targets)
+            && matches!(signal, abd_core::scope::Signal::Channel { .. })
+        {
+            sim.signals.drop_on(signal, panel, shift);
+            sim.view.fit_y();
+        }
+        plots::statistics_overlay(
+            ui,
+            samples,
+            sim.history.use_disk.then_some(plots::Display::History(
+                sim.frozen.as_ref().unwrap_or(sim.scope.samples()),
+            )),
+            sim.signals.items(),
+            &mut sim.view,
+            frame.response.rect,
+        );
     if let Some(error) = &sim.history.read_error {
         ui.colored_label(crate::theme::error(ui.ctx()), "历史读取失败")
             .on_hover_text(error);
@@ -94,7 +112,7 @@ fn toolbar(ui: &mut gui::Ui, sim: &mut Simulation) {
     };
     common::toolbar(ui, status, color, |ui, part| {
         if part == common::ToolbarPart::Controls {
-            let available: Vec<_> = (0..rtsim::CHANNELS.len()).map(signal).collect();
+            let available: Vec<_> = (0..crate::simulator::CHANNELS.len()).map(signal).collect();
             for (signal, selected) in
                 common::channels(ui, &sim.signals, || available.clone(), &mut sim.view)
             {
@@ -126,14 +144,14 @@ fn toolbar(ui: &mut gui::Ui, sim: &mut Simulation) {
             && !sim.exporting
             && !sim.signals.items().is_empty();
         ui.add_enabled_ui(exportable, |ui| {
-            if w::icon_action(ui, rtui::IconName::Download, "导出", Tone::Ghost)
+            if w::icon_action(ui, crate::toolkit::IconName::Download, "导出", Tone::Ghost)
                 .on_hover_text("导出当前视野")
                 .clicked()
             {
                 sim.export_csv(false);
             }
         });
-        w::icon_menu(ui, rtui::IconName::Eye, "显示", |ui| {
+        w::icon_menu(ui, crate::toolkit::IconName::Eye, "显示", |ui| {
             common::display(ui, &mut sim.view);
             ui.separator();
             if w::menu_item(ui, "恢复默认通道", true) {
@@ -152,5 +170,6 @@ fn toolbar(ui: &mut gui::Ui, sim: &mut Simulation) {
             }
         });
         common::frequency_action(ui, &mut sim.view);
+        common::statistics_action(ui, &mut sim.view);
     });
 }

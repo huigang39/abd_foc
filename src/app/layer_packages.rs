@@ -19,7 +19,7 @@ impl Workbench {
                 else {
                     return Outcome::Cancelled;
                 };
-                match codeforge::layer_packages::selection(&path, &layer) {
+                match rtcode::layer_packages::selection(&path, &layer) {
                     Ok(package) => Outcome::LayerPackage(layer, package),
                     Err(error) => Outcome::Failed(error),
                 }
@@ -36,11 +36,11 @@ impl Workbench {
         }
         build["layerPackages"][&layer] = package;
         self.configuration.dirty = true;
-        self.configuration.issues = rtcore::validate(&self.configuration.project);
+        self.configuration.issues = abd_core::validate(&self.configuration.project);
         self.message(
             format!(
                 "已选择{}编译包 {version}",
-                codeforge::layer_packages::LAYERS
+                rtcode::layer_packages::LAYERS
                     .iter()
                     .find(|(id, _)| *id == layer)
                     .map_or("", |(_, title)| title)

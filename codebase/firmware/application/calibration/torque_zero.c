@@ -96,7 +96,9 @@ static void move(const TorqueZeroConfig *config, TorqueZeroState *state,
         : state->stage == TORQUE_ZERO_PREPARE
             ? (state->direction ? config->travel_rad : -config->travel_rad) : 0;
     const float error = state->origin + offset - input->position_rad;
-    const float tolerance = fminf(.0001f, .2f * config->position_tolerance_rad);
+    const float tolerance = state->stage == TORQUE_ZERO_APPROACH
+        ? .5f * config->position_tolerance_rad
+        : fminf(.0001f, .2f * config->position_tolerance_rad);
     float target = 0;
     if (fabsf(error) > tolerance) {
         const float velocity = fminf(config->velocity_rad_s,

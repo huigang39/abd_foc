@@ -4,16 +4,18 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 [dependencies]
-rtui = { path = "crates/rtui" }
+gpui = { version = "=0.2.2", default-features = false, features = ["font-kit", "windows-manifest"] }
+anyhow = "1"
+unicode-segmentation = "1"
+accesskit = "0.25"
 emath = "=0.33.3"
 ecolor = "=0.33.3"
-rtcore.workspace = true
+abd_core.workspace = true
 rtlink.workspace = true
-rtflash.workspace = true
-rtstore.workspace = true
+rtcode.workspace = true
 rtscope.workspace = true
-rtsim.workspace = true
-codeforge.workspace = true
+libloading.workspace = true
+rusqlite = { version = "0.43", features = ["bundled"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde_json.workspace = true
 serde.workspace = true
@@ -27,14 +29,16 @@ ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
+windows = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
+cc = "1"
 embed-resource = "=3.0.12"
 
 [workspace]
-members = [".", "crates/rtcore", "crates/rtlink", "crates/rtflash", "crates/rtstore", "crates/rtscope", "crates/rtsim", "crates/codeforge", "crates/rtui"]
+members = [".", "core", "tools/rtcode", "tools/rtlink", "tools/rtscope"]
 resolver = "2"
-exclude = ["vendor/cpui-0.1.2","vendor/egui_dock-0.18.0", "vendor/duplicate-2.0.0", "vendor/enumn-0.1.14", "vendor/emath-0.33.3"]
+exclude = ["vendor/emath-0.33.3"]
 
 [patch.crates-io]
 emath = { path = "vendor/emath-0.33.3" }
@@ -45,13 +49,10 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
-rtcore = { path = "crates/rtcore" }
-rtlink = { path = "crates/rtlink" }
-rtflash = { path = "crates/rtflash" }
-rtstore = { path = "crates/rtstore" }
-rtscope = { path = "crates/rtscope" }
-rtsim = { path = "crates/rtsim" }
-codeforge = { path = "crates/codeforge" }
+abd_core = { path = "core" }
+rtlink = { path = "tools/rtlink" }
+rtcode = { path = "tools/rtcode" }
+rtscope = { path = "tools/rtscope" }
 serde = { version = "1", features = ["derive"] }
 libloading = "0.8"
 serde_json = "1"

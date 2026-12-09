@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "pageId": "app-communication",
+  "title": "通信",
+  "directory": "application/communication",
+  "parameters": [
+    {
+      "moduleId": "app-communication",
+      "pageId": "app-communication",
+      "key": "bus",
+      "type": "select",
+      "unit": "",
+      "label": "通信总线",
+      "hidden": true,
+      "path": "/instances/app-communication/parameters/bus",
+      "value": "unselected"
+    },
+    {
+      "moduleId": "app-communication",
+      "pageId": "app-communication",
+      "key": "protocol",
+      "type": "select",
+      "unit": "",
+      "label": "通信协议",
+      "hidden": true,
+      "path": "/instances/app-communication/parameters/protocol",
+      "value": "raw"
+    },
+    {
+      "moduleId": "app-communication",
+      "pageId": "app-communication",
+      "key": "buses",
+      "type": "comms-buses",
+      "unit": "",
+      "label": "通信总线",
+      "hidden": true,
+      "path": "/instances/app-communication/parameters/buses",
+      "value": []
+    },
+    {
+      "moduleId": "app-communication",
+      "pageId": "app-communication",
+      "key": "protocolBusId",
+      "type": "comms-binding",
+      "unit": "",
+      "label": "协议绑定总线",
+      "hidden": true,
+      "path": "/instances/app-communication/parameters/protocolBusId",
+      "value": ""
+    },
+    {
+      "moduleId": "app-communication",
+      "pageId": "app-communication",
+      "key": "timeoutMs",
+      "type": null,
+      "unit": "",
+      "label": "",
+      "hidden": false,
+      "path": "/instances/app-communication/parameters/timeoutMs",
+      "value": 0
+    }
+  ],
+  "children": [],
+  "modules": [
+    {
+      "moduleId": "app-communication",
+      "enabled": false,
+      "runtimeEnabled": false
+    }
+  ],
+  "sources": [
+    "firmware/application/communication/host.h",
+    "firmware/application/communication/host.c",
+    "firmware/application/communication/host_mailbox.c",
+    "firmware/application/communication/host_fast_torque.c",
+    "firmware/application/communication/host_fast_torque.h",
+    "firmware/application/communication/host_feedback.c",
+    "firmware/application/communication/host_parameters.c",
+    "firmware/application/communication/configuration.json"
+  ],
+  "generatedMembers": []
+}

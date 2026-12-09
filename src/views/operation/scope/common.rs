@@ -3,7 +3,7 @@ use crate::{
     gui::{self, Ui},
     widgets as w,
 };
-use rtscope::{Signal, Signals};
+use abd_core::scope::{Signal, Signals};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToolbarPart {
     Controls,
@@ -18,7 +18,7 @@ pub(crate) fn toolbar(
 ) {
     let show_status = ui.available_width() >= 760.0;
     ui.container(
-        rtui::Style::row().w_fill().h(32).gap(6).items_center(),
+        crate::toolkit::Style::row().w_fill().h(32).gap(6).items_center(),
         false,
         |ui| {
             body(ui, ToolbarPart::Controls);
@@ -26,7 +26,7 @@ pub(crate) fn toolbar(
             ui.native.spacer();
             body(ui, ToolbarPart::Actions);
             if show_status {
-                ui.container(rtui::Style::row().w(64).h(32).items_center(), false, |ui| {
+                ui.container(crate::toolkit::Style::row().w(64).h(32).items_center(), false, |ui| {
                     ui.native.spacer();
                     w::pill(ui, status, color);
                 });
@@ -43,9 +43,9 @@ pub(crate) fn channels(
 ) -> Vec<(Signal, bool)> {
     let mut changes = Vec::new();
     let response = if ui.available_width() < 760.0 {
-        w::icon_action(ui, rtui::IconName::List, "通道", w::Tone::Secondary)
+        w::icon_action(ui, crate::toolkit::IconName::List, "通道", w::Tone::Secondary)
     } else {
-        w::action(ui, rtui::IconName::List, "通道", w::Tone::Secondary)
+        w::action(ui, crate::toolkit::IconName::List, "通道", w::Tone::Secondary)
     };
     let ctx = ui.ctx().clone();
     let id = ui.id().with("channels");
@@ -87,17 +87,7 @@ pub(crate) fn channels(
                         let mut selected = signals.items().contains(signal);
                         ui.push_id(signal.style_key(), |ui| {
                             ui.horizontal(|ui| {
-                                if ui
-                                    .checkbox(
-                                        &mut selected,
-                                        format!(
-                                            "{} ({})",
-                                            signal.label(),
-                                            signal.display_unit(view.units)
-                                        ),
-                                    )
-                                    .changed()
-                                {
+                                if ui.checkbox(&mut selected, signal.label()).changed() {
                                     if selected {
                                         view.hidden.remove(&signal.style_key());
                                     }
@@ -129,9 +119,9 @@ fn curve_style(ui: &mut Ui, view: &mut ScopeView, signal: &Signal) {
         for hex in [
             0x50b4d2, 0x3998db, 0x7b61c1, 0xc571b0, 0x4aa877, 0xd5a33e, 0xde7651, 0x7e8a9a,
         ] {
-            let swatch = rtui::Color::hex(hex);
+            let swatch = crate::toolkit::Color::hex(hex);
             if native
-                .button("■")
+                .button("●")
                 .text_color(swatch)
                 .ghost()
                 .size(25)
@@ -161,9 +151,9 @@ fn curve_style(ui: &mut Ui, view: &mut ScopeView, signal: &Signal) {
     ui.label("线宽");
     ui.native.slider(&mut style.width, 0.5..=4.0).step(0.5);
     for pattern in [
-        rtscope::LinePattern::Solid,
-        rtscope::LinePattern::Dashed,
-        rtscope::LinePattern::Dotted,
+        abd_core::scope::LinePattern::Solid,
+        abd_core::scope::LinePattern::Dashed,
+        abd_core::scope::LinePattern::Dotted,
     ] {
         ui.native
             .radio(&mut style.pattern, pattern, pattern.label());
@@ -178,7 +168,7 @@ fn curve_style(ui: &mut Ui, view: &mut ScopeView, signal: &Signal) {
     }
     if style != original {
         view.styles.set(signal, style);
-        view.style_error = rtstore::save_scope_style(signal, style).err();
+        view.style_error = crate::store::save_scope_style(signal, style).err();
     }
 }
 
@@ -187,7 +177,7 @@ pub(crate) fn frequency_action(ui: &mut gui::Ui, view: &mut ScopeView) {
     if gui::Response::new(
         ui.native
             .button("频域")
-            .icon(rtui::IconName::Spectrum)
+            .icon(crate::toolkit::IconName::Spectrum)
             .icon_only()
             .size(32)
             .ghost()
@@ -203,6 +193,28 @@ pub(crate) fn frequency_action(ui: &mut gui::Ui, view: &mut ScopeView) {
         } else {
             ScopeDomain::Split
         };
+    }
+}
+
+pub(crate) fn statistics_action(ui: &mut gui::Ui, view: &mut ScopeView) {
+    if gui::Response::new(
+        ui.native
+            .button("统计表")
+            .icon(crate::toolkit::IconName::Table)
+            .icon_only()
+            .size(32)
+            .ghost()
+            .selected(view.statistics)
+            .response(),
+        ui.ctx(),
+    )
+    .on_hover_text("显示或隐藏统计表悬浮窗")
+    .clicked()
+    {
+        view.statistics = !view.statistics;
+        if !view.statistics {
+            view.statistics_drag = None;
+        }
     }
 }
 
@@ -264,9 +276,9 @@ pub(crate) fn navigation_actions(ui: &mut gui::Ui, view: &mut ScopeView, paused:
     let toggle_pause = w::icon_action(
         ui,
         if paused {
-            rtui::IconName::Play
+            crate::toolkit::IconName::Play
         } else {
-            rtui::IconName::Pause
+            crate::toolkit::IconName::Pause
         },
         if paused { "继续" } else { "暂停" },
         if paused {
@@ -280,9 +292,9 @@ pub(crate) fn navigation_actions(ui: &mut gui::Ui, view: &mut ScopeView, paused:
     if w::icon_action(
         ui,
         if view.fullscreen {
-            rtui::IconName::Shrink
+            crate::toolkit::IconName::Shrink
         } else {
-            rtui::IconName::Expand
+            crate::toolkit::IconName::Expand
         },
         if view.fullscreen {
             "退出全屏"
@@ -331,7 +343,6 @@ pub(crate) fn display(ui: &mut gui::Ui, view: &mut ScopeView) -> bool {
         view.set_mode(ScopeMode::All);
         view.reset_axes();
     }
-    ui.checkbox(&mut view.statistics, "统计表");
     let previous = view.fft_points;
     if view.domain != ScopeDomain::Time {
         ui.horizontal(|ui| {
@@ -340,7 +351,7 @@ pub(crate) fn display(ui: &mut gui::Ui, view: &mut ScopeView) -> bool {
                 .width(82.0)
                 .selected_text(previous.to_string())
                 .show_ui(ui, |ui| {
-                    for points in rtscope::FFT_POINTS {
+                    for points in abd_core::scope::FFT_POINTS {
                         ui.selectable_value(&mut view.fft_points, points, points.to_string());
                     }
                 })

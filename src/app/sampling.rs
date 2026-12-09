@@ -1,7 +1,7 @@
 use super::Workbench;
 use crate::gui;
 use crate::theme::*;
-use rtcore::{AppCommand, Sample};
+use abd_core::{AppCommand, Sample};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -33,7 +33,7 @@ impl SampleRateMeter {
             self.received_at = Some(now);
             while self.times.len() > 2
                 && (sample.time - self.times[0] > 2.0
-                    || self.times.len() > rtcore::MAX_SAMPLE_RATE_HZ as usize * 2 + 2)
+                    || self.times.len() > abd_core::MAX_SAMPLE_RATE_HZ as usize * 2 + 2)
             {
                 self.times.pop_front();
             }
@@ -75,7 +75,7 @@ impl Workbench {
                 if ethercat {
                     10.0..=10_000.0
                 } else {
-                    1.0..=rtcore::MAX_SAMPLE_RATE_HZ as f64
+                    1.0..=abd_core::MAX_SAMPLE_RATE_HZ as f64
                 },
             )
             .w(84)
@@ -101,7 +101,7 @@ impl Workbench {
             } else {
                 self.runtime.sample_rate_hz = hz.round() as u32;
                 self.command(AppCommand::SetSampleRate(self.runtime.sample_rate_hz));
-                if let Err(error) = rtstore::save_sample_rate_hz(self.runtime.sample_rate_hz) {
+                if let Err(error) = crate::store::save_sample_rate_hz(self.runtime.sample_rate_hz) {
                     self.runtime_message(error, true);
                 }
             }
@@ -131,14 +131,14 @@ impl Workbench {
             if changed {
                 self.command(AppCommand::SetHighSpeedSampling(self.runtime.high_speed_sampling));
                 self.runtime.sample_rate_meter = Default::default();
-                if let Err(error) = rtstore::save_high_speed_sampling(self.runtime.high_speed_sampling) {
+                if let Err(error) = crate::store::save_high_speed_sampling(self.runtime.high_speed_sampling) {
                     self.runtime_message(error, true);
                 }
             }
             let status = &self.runtime.snapshot.sampling;
             if let Some(warning) = &status.warning {
                 let color = gui::color(warn(ui.ctx()));
-                ui.native.icon(rtui::IconName::Info).text_color(color).tooltip(warning);
+                ui.native.icon(crate::toolkit::IconName::Info).text_color(color).tooltip(warning);
             }
 
         }

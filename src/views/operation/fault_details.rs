@@ -1,10 +1,10 @@
 use crate::{app::Workbench, gui, theme, widgets as w};
-use rtcore::driver_diagnostics::{DriverDiagnostics, format_count, format_interval_us};
+use abd_core::driver_diagnostics::{DriverDiagnostics, format_count, format_interval_us};
 
 fn metric(ui: &mut gui::Ui, title: &str, value: &str, problem: bool) {
     let t = ui.native.theme();
     ui.container(
-        rtui::Style::column()
+        crate::toolkit::Style::column()
             .w_fill()
             .p(10)
             .gap(6)
@@ -28,8 +28,8 @@ fn metric(ui: &mut gui::Ui, title: &str, value: &str, problem: bool) {
 
 fn details(ui: &mut gui::Ui, data: &DriverDiagnostics, fault: Option<&str>) {
     if let Some(fault) = fault {
-        let summary = rtcore::diagnostics::split(fault).0;
-        if summary.contains("弓望标定失败") {
+        let summary = abd_core::diagnostics::split(fault).0;
+        if summary.contains("编码器标定失败") || summary.contains("弓望标定失败") {
             w::note(ui, summary, theme::error(ui.ctx()));
         }
     }
@@ -60,7 +60,7 @@ fn details(ui: &mut gui::Ui, data: &DriverDiagnostics, fault: Option<&str>) {
         let r = ui
             .native
             .button("统计说明")
-            .icon(rtui::IconName::Info)
+            .icon(crate::toolkit::IconName::Info)
             .icon_only()
             .ghost()
             .small()
@@ -75,7 +75,7 @@ fn details(ui: &mut gui::Ui, data: &DriverDiagnostics, fault: Option<&str>) {
         if let Some(timing) = &data.foc_timing {
             let t = ui.native.theme();
             ui.container(
-                rtui::Style::column().w_fill().p(12).gap(12).border(1., t.border).rounded(8),
+                crate::toolkit::Style::column().w_fill().p(12).gap(12).border(1., t.border).rounded(8),
                 false,
                 |ui| {
                     ui.horizontal(|ui| {
@@ -111,7 +111,7 @@ fn details(ui: &mut gui::Ui, data: &DriverDiagnostics, fault: Option<&str>) {
             let t = ui.native.theme();
             let color = if warning { t.warning } else { t.danger };
             ui.container(
-                rtui::Style::column()
+                crate::toolkit::Style::column()
                     .w_fill()
                     .p(12)
                     .gap(8)
@@ -128,7 +128,7 @@ fn details(ui: &mut gui::Ui, data: &DriverDiagnostics, fault: Option<&str>) {
                 |ui| {
                     ui.native.text(heading).font_semibold();
                     let mut found = false;
-                    for (_, _, title) in rtcore::firmware_policy::FAULTS
+                    for (_, _, title) in abd_core::firmware_policy::FAULTS
                         .iter()
                         .filter(|(bit, _, _)| mask & bit != 0)
                     {
@@ -157,7 +157,7 @@ fn details(ui: &mut gui::Ui, data: &DriverDiagnostics, fault: Option<&str>) {
             let t = ui.native.theme();
             ui.push_id(("driver-fault", index), |ui| {
                 ui.container(
-                    rtui::Style::column()
+                    crate::toolkit::Style::column()
                         .w_fill()
                         .p(12)
                         .gap(12)

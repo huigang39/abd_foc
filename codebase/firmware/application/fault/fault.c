@@ -113,6 +113,175 @@ static void phase_check(
     phase_window_clear(drive_state);
 }
 
+static void overspeed_reset(DriveState *drive_state) {
+    drive_state->overspeed_have_angle = false;
+    drive_state->overspeed_filtered_rad_s = 0.0f;
+    drive_state->overspeed_elapsed_us = 0u;
+}
+
+static void overspeed_check(DriveState *drive_state,
+                            const DriveFrame *sample_frame,
+                            uint32_t elapsed_us,
+                            bool running) {
+    const DriveConfig *cfg = &drive_state->config;
+    if (!cfg->overspeed_enabled || !fault_enabled(cfg, FAULT_OVERSPEED) || !running ||
+        !elapsed_us || cfg->overspeed_limit_rad_s <= 0.0f) {
+        overspeed_reset(drive_state);
+        return;
+    }
+    const float dt = (float)elapsed_us * 1e-6f;
+    float speed_abs = isfinite(drive_state->previous_output.speed_rad_s)
+                          ? fabsf(drive_state->previous_output.speed_rad_s)
+                          : 0.0f;
+    if (sample_frame->motor_valid && isfinite(sample_frame->motor_angle_rad) && cfg->ratio > 0.0f) {
+        if (!drive_state->overspeed_have_angle) {
+            drive_state->overspeed_prev_angle = sample_frame->motor_angle_rad;
+            drive_state->overspeed_have_angle = true;
+        } else {
+            const float delta =
+                remainderf(sample_frame->motor_angle_rad - drive_state->overspeed_prev_angle, TAU);
+            drive_state->overspeed_prev_angle = sample_frame->motor_angle_rad;
+            if (dt > 1e-6f && fabsf(delta) < PI * 0.9f) {
+                const float raw_out_rad_s = (delta / dt) / cfg->ratio;
+                const float alpha = dt / (0.004f + dt);
+                drive_state->overspeed_filtered_rad_s +=
+                    alpha * (raw_out_rad_s - drive_state->overspeed_filtered_rad_s);
+                const float motor_based = fabsf(drive_state->overspeed_filtered_rad_s);
+                if (motor_based > speed_abs)
+                    speed_abs = motor_based;
+            }
+        }
+    } else {
+        drive_state->overspeed_have_angle = false;
+        drive_state->overspeed_filtered_rad_s = 0.0f;
+    }
+    if (speed_abs > cfg->overspeed_limit_rad_s) {
+        const uint32_t remaining = cfg->overspeed_duration_us > drive_state->overspeed_elapsed_us
+                                       ? cfg->overspeed_duration_us - drive_state->overspeed_elapsed_us
+                                       : 0u;
+        drive_state->overspeed_elapsed_us += elapsed_us < remaining ? elapsed_us : remaining;
+        if (drive_state->overspeed_elapsed_us >= cfg->overspeed_duration_us)
+            drive_state->overspeed_active = true;
+    } else if (speed_abs < cfg->overspeed_limit_rad_s * 0.92f) {
+        drive_state->overspeed_elapsed_us = drive_state->overspeed_elapsed_us > elapsed_us
+                                                ? drive_state->overspeed_elapsed_us - elapsed_us
+                                                : 0u;
+    }
+}
+
+static void oscillation_tracker_reset(OscillationTracker *tracker) {
+    memset(tracker, 0, sizeof(*tracker));
+}
+
+static void oscillation_reset(DriveState *drive_state) {
+    oscillation_tracker_reset(&drive_state->oscillation_cmd);
+    oscillation_tracker_reset(&drive_state->oscillation_meas);
+}
+
+static bool sound_injection_active(const DriveState *drive_state, uint32_t now_us) {
+    if (drive_state->command.sound.amplitude_a > 0.0f &&
+        drive_state->command.sound.duration_us != 0u &&
+        (uint32_t)(now_us - drive_state->command.sound.received_us) <=
+            drive_state->command.sound.duration_us)
+        return true;
+    if (drive_state->sound.duration_us != 0u &&
+        (uint32_t)(now_us - drive_state->sound.received_us) <= drive_state->sound.duration_us) {
+        for (unsigned i = 0; i < SOUND_VOICE_COUNT * 2u; ++i)
+            if (drive_state->sound.voices[i].amplitude_a > 0.0f)
+                return true;
+    }
+    return false;
+}
+
+static bool oscillation_tracker_step(OscillationTracker *tracker,
+                                     float iq_a,
+                                     float amplitude_a,
+                                     uint32_t needed_reversals,
+                                     uint32_t window_us,
+                                     uint32_t now_us,
+                                     uint32_t elapsed_us) {
+    if (!isfinite(iq_a))
+        return false;
+    if (!tracker->initialized) {
+        tracker->initialized = true;
+        tracker->mean_a = iq_a;
+        tracker->sign = 0;
+        tracker->head = tracker->count = 0u;
+        return false;
+    }
+    const float dt = (float)elapsed_us * 1e-6f;
+    const float tau = fmaxf(0.04f, (float)window_us * 1e-6f * 0.35f);
+    const float alpha = dt / (tau + dt);
+    tracker->mean_a += alpha * (iq_a - tracker->mean_a);
+    const float ac_a = iq_a - tracker->mean_a;
+    int8_t next_sign = 0;
+    if (ac_a >= amplitude_a)
+        next_sign = 1;
+    else if (ac_a <= -amplitude_a)
+        next_sign = -1;
+    if (next_sign != 0 && next_sign != tracker->sign) {
+        const bool is_reversal = tracker->sign != 0;
+        tracker->sign = next_sign;
+        if (is_reversal) {
+            tracker->reversal_us[tracker->head] = now_us;
+            tracker->head = (uint8_t)((tracker->head + 1u) % OSCILLATION_MAX_REVERSALS);
+            if (tracker->count < OSCILLATION_MAX_REVERSALS)
+                ++tracker->count;
+            if (tracker->count >= needed_reversals) {
+                const uint8_t oldest_idx = (uint8_t)((tracker->head + OSCILLATION_MAX_REVERSALS -
+                                                      needed_reversals) %
+                                                     OSCILLATION_MAX_REVERSALS);
+                const uint32_t span_us = now_us - tracker->reversal_us[oldest_idx];
+                if (span_us <= window_us)
+                    return true;
+            }
+        }
+    } else if (tracker->count > 0u) {
+        const uint8_t newest_idx =
+            (uint8_t)((tracker->head + OSCILLATION_MAX_REVERSALS - 1u) % OSCILLATION_MAX_REVERSALS);
+        if ((uint32_t)(now_us - tracker->reversal_us[newest_idx]) > window_us) {
+            tracker->sign = 0;
+            tracker->head = tracker->count = 0u;
+        }
+    }
+    return false;
+}
+
+static void oscillation_check(DriveState *drive_state,
+                              uint32_t now_us,
+                              uint32_t elapsed_us,
+                              bool running) {
+    const DriveConfig *cfg = &drive_state->config;
+    if (!cfg->oscillation_enabled || !fault_enabled(cfg, FAULT_CONTROL_OSCILLATION) || !running ||
+        !elapsed_us || drive_state->calibrating || drive_state->command.calibrate ||
+        (drive_state->command.sensorless && drive_state->sample.sensorless.stage < 3u) ||
+        sound_injection_active(drive_state, now_us)) {
+        oscillation_reset(drive_state);
+        return;
+    }
+    uint32_t needed = cfg->oscillation_cycles * 2u;
+    if (needed < 4u)
+        needed = 4u;
+    if (needed > OSCILLATION_MAX_REVERSALS)
+        needed = OSCILLATION_MAX_REVERSALS;
+    if (oscillation_tracker_step(&drive_state->oscillation_cmd,
+                                 drive_state->held_iq_a,
+                                 cfg->oscillation_amplitude_a,
+                                 needed,
+                                 cfg->oscillation_window_us,
+                                 now_us,
+                                 elapsed_us) ||
+        oscillation_tracker_step(&drive_state->oscillation_meas,
+                                 drive_state->sample.output.iq_a,
+                                 cfg->oscillation_amplitude_a,
+                                 needed,
+                                 cfg->oscillation_window_us,
+                                 now_us,
+                                 elapsed_us)) {
+        drive_state->oscillation_active = true;
+    }
+}
+
 static void temperature_check(DriveState *drive_state,
                               const TemperatureProtection *protection,
                               uint32_t bit,
@@ -164,6 +333,10 @@ void fault_update_diagnostics(DriveState *drive_state,
         drive_state->was_enable = drive_state->was_calibrate = false;
         drive_state->phase_loss_active = false;
         phase_restart(drive_state);
+        drive_state->overspeed_active = false;
+        overspeed_reset(drive_state);
+        drive_state->oscillation_active = false;
+        oscillation_reset(drive_state);
         ++drive_state->reset_sequence;
         ++drive_state->mode_sequence;
 #include "composition/fault_feedback_reset.inc"
@@ -198,6 +371,16 @@ void fault_update_diagnostics(DriveState *drive_state,
                 out->gate_enabled && (cmd->enable || cmd->calibrate || drive_state->torque.zero.active));
     if (drive_config->phase_loss_enabled && drive_state->phase_loss_active)
         active |= FAULT_PHASE_LOSS;
+    overspeed_check(drive_state,
+                    sample_frame,
+                    elapsed_us,
+                    out->gate_enabled && !out->short_circuit && (cmd->enable || cmd->calibrate));
+    if (drive_config->overspeed_enabled && drive_state->overspeed_active)
+        active |= FAULT_OVERSPEED;
+    oscillation_check(
+        drive_state, now, elapsed_us, out->gate_enabled && !out->short_circuit && cmd->enable);
+    if (drive_config->oscillation_enabled && drive_state->oscillation_active)
+        active |= FAULT_CONTROL_OSCILLATION;
     if (drive_config->electrical_fault_enabled && !cmd->sensorless && !control_mode_is_open_loop(cmd->mode) &&
         cmd->mode != CONTROL_MODE_HM && drive_config->angle_source == ANGLE_ENCODER &&
         (!drive_state->aligned || !isfinite(drive_state->electrical_offset_rad) ||
@@ -211,6 +394,10 @@ void fault_update_diagnostics(DriveState *drive_state,
         latched |= FAULT_CURRENT_OFFSET;
     if (drive_config->phase_loss_latched)
         latched |= FAULT_PHASE_LOSS;
+    if (drive_config->overspeed_latched)
+        latched |= FAULT_OVERSPEED;
+    if (drive_config->oscillation_latched)
+        latched |= FAULT_CONTROL_OSCILLATION;
     if (drive_config->electrical_fault_latched && !cmd->sensorless && !control_mode_is_open_loop(cmd->mode) &&
         cmd->mode != CONTROL_MODE_HM)
         latched |= FAULT_ELECTRICAL_OFFSET;
@@ -221,7 +408,8 @@ void fault_update_diagnostics(DriveState *drive_state,
     const uint32_t policy_mask = FAULT_CURRENT | FAULT_VOLTAGE | FAULT_CURRENT_OFFSET |
                                  FAULT_UNDERVOLTAGE | FAULT_OVERVOLTAGE |
                                  FAULT_PHASE_LOSS | FAULT_ELECTRICAL_OFFSET |
-                                 FAULT_MOTOR_TEMPERATURE | FAULT_INVERTER_TEMPERATURE | FAULT_FOC_TIMEOUT;
+                                 FAULT_MOTOR_TEMPERATURE | FAULT_INVERTER_TEMPERATURE |
+                                 FAULT_FOC_TIMEOUT | FAULT_OVERSPEED | FAULT_CONTROL_OSCILLATION;
     drive_state->ignored_faults = (drive_state->ignored_faults & ~(policy_mask & ~latched)) |
                                   (active & drive_config->fault_ignore_mask);
     drive_state->policy_faults &= ~drive_config->fault_ignore_mask;

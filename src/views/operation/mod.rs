@@ -1,6 +1,7 @@
 mod control;
 mod ethercat;
 mod fault_details;
+pub(crate) mod gravity;
 mod jlink;
 mod logs;
 pub(crate) mod scope;
@@ -12,12 +13,12 @@ mod sound;
 
 use crate::gui::{self, RichText};
 use crate::{app::Workbench, theme::*, widgets as w};
-use rtcore::*;
+use abd_core::*;
 use rtlink::TransportKind;
 
 fn empty_state(ui: &mut gui::Ui, text: &str) {
     ui.container(
-        rtui::Style::column().fill().items_center().justify_center(),
+        crate::toolkit::Style::column().fill().items_center().justify_center(),
         false,
         |ui| {
             ui.label(
@@ -59,7 +60,7 @@ impl Workbench {
         let ctx = ui.ctx().clone();
         if self.connected() {
             ui.horizontal(|ui| {
-                ui.container(rtui::Style::row().w_fill().min_w(0).overflow_hidden(), false, |ui| {
+                ui.container(crate::toolkit::Style::row().w_fill().min_w(0).overflow_hidden(), false, |ui| {
                     self.runtime_connection_status(ui, &ctx);
                 });
                 self.fault_details_button(ui);
@@ -76,11 +77,13 @@ impl Workbench {
         if !capability.available {
             w::note(ui, capability.reason, warn(ui.ctx()));
         }
-        if let Some(fault) = self.runtime.snapshot.fault.clone() {
+        if self.runtime.snapshot.state != DeviceState::Calibrating
+            && let Some(fault) = self.runtime.snapshot.fault.clone()
+        {
             let theme = ui.native.theme();
-            let (summary, detail) = rtcore::diagnostics::split(&fault);
+            let (summary, detail) = abd_core::diagnostics::split(&fault);
             ui.container(
-                rtui::Style::column()
+                crate::toolkit::Style::column()
                     .w_fill()
                     .p(12)
                     .gap(6)
@@ -91,7 +94,7 @@ impl Workbench {
                 |ui| {
                     ui.horizontal(|ui| {
                         ui.native
-                            .icon(rtui::IconName::Shield)
+                            .icon(crate::toolkit::IconName::Shield)
                             .text_color(theme.danger);
                         ui.native
                             .text("当前故障")
@@ -101,7 +104,7 @@ impl Workbench {
                         self.clear_fault_button(ui);
                     });
                     for line in summary
-                        .split('；')
+                        .split(['；', ';'])
                         .map(str::trim)
                         .filter(|line| !line.is_empty())
                     {
@@ -127,7 +130,7 @@ impl Workbench {
         if self.runtime.snapshot.state == DeviceState::Fault
             && ui
                 .native
-                .button(rtcore::tr!("operation.reset_fault"))
+                .button(abd_core::tr!("operation.reset_fault"))
                 .small()
                 .w(80)
                 .disabled(!self.connected() || self.busy())
@@ -142,6 +145,7 @@ impl Workbench {
             empty_state(ui, "无数据");
             return;
         }
+        self.readout_tabs(ui);
         ui.scroll("readouts", None, |ui| {
             self.readouts(ui);
         });
@@ -160,30 +164,170 @@ impl Workbench {
     pub(crate) fn runtime_log_content(&mut self, ui: &mut gui::Ui) {
         self.log_panel(ui);
     }
+}
 
-    pub(crate) fn runtime_connection_status(&self, ui: &mut gui::Ui, ctx: &gui::Context) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RuntimeBarTone {
+    Disabled,
+    Enabled,
+    Warning,
+    Fault,
+}
+
+pub(crate) struct RuntimeBarStatus {
+    pub label: &'static str,
+    pub tone: Option<RuntimeBarTone>,
+    pub detail: String,
+    pub summary: String,
+}
+
+impl Workbench {
+    pub(crate) fn runtime_bar_status(&self) -> RuntimeBarStatus {
+        let summary = self.connection_summary();
+        if self.runtime.transport == TransportKind::Ethercat
+            && self.runtime.ethercat.snapshot.connected
+        {
+            let snapshot = &self.runtime.ethercat.snapshot;
+            let word = snapshot
+                .tx
+                .entries
+                .iter()
+                .find(|e| e.index == 0x6041 && e.subindex == 0)
+                .and_then(|e| e.read(&snapshot.inputs).ok())
+                .and_then(|s| s.parse::<u16>().ok())
+                .unwrap_or(0);
+            let cia_state = word & 0x6f;
+            let valid = snapshot
+                .tx
+                .entries
+                .iter()
+                .find(|e| e.index == 0x2200 && e.subindex == 0)
+                .and_then(|e| e.read(&snapshot.inputs).ok())
+                .and_then(|v| v.parse::<u8>().ok())
+                .unwrap_or(0);
+            let calibrating =
+                snapshot.profile == rtlink::ethercat::profile::Kind::AbdFoc && (valid & 16 != 0);
+            let fault = snapshot.running && matches!(cia_state, 8 | 15);
+            let warning = snapshot.running && (word & 0x0080 != 0);
+            let enabled = snapshot.running && cia_state == 0x27;
+            let (label, tone) = if calibrating {
+                ("校准", Some(RuntimeBarTone::Enabled))
+            } else if fault {
+                ("故障", Some(RuntimeBarTone::Fault))
+            } else if warning {
+                ("警告", Some(RuntimeBarTone::Warning))
+            } else if enabled {
+                ("使能", Some(RuntimeBarTone::Enabled))
+            } else {
+                ("失能", Some(RuntimeBarTone::Disabled))
+            };
+            return RuntimeBarStatus {
+                label,
+                tone,
+                detail: String::new(),
+                summary,
+            };
+        }
+
         let state = self.runtime.snapshot.state;
         let snapshot = &self.runtime.snapshot;
-        let (label, color) = if state == DeviceState::Disconnected {
-            ("未连接", muted(ctx))
-        } else if state == DeviceState::Fault || snapshot.fault.is_some() {
-            ("故障", error(ctx))
-        } else if snapshot.telemetry.temperature_warnings != 0
-            || (!snapshot.driver_diagnostics.stale() && snapshot.driver_diagnostics.warnings != 0)
-        {
-            ("警告", warn(ctx))
-        } else if state == DeviceState::Calibrating {
-            let zero = snapshot.active_calibration.is_some_and(|action| !action.is_calibration());
-            (if zero { "标零" } else { "校准" }, accent(ctx))
-        } else if state == DeviceState::Enabled {
-            ("使能", success(ctx))
+        if state == DeviceState::Disconnected {
+            return RuntimeBarStatus {
+                label: "未连接",
+                tone: None,
+                detail: String::new(),
+                summary,
+            };
+        }
+
+        if state == DeviceState::Calibrating {
+            return RuntimeBarStatus {
+                label: "校准",
+                tone: Some(RuntimeBarTone::Enabled),
+                detail: String::new(),
+                summary,
+            };
+        }
+
+        let diag_fresh = !snapshot.driver_diagnostics.stale();
+        let fault_mask = if diag_fresh {
+            snapshot.driver_diagnostics.faults
         } else {
-            ("失能", accent(ctx))
+            0
+        };
+        let warning_mask = if diag_fresh {
+            snapshot.driver_diagnostics.warnings
+        } else {
+            0
+        };
+        if state == DeviceState::Fault || snapshot.fault.is_some() || fault_mask != 0 {
+            let detail = snapshot
+                .fault
+                .as_deref()
+                .map(|msg| abd_core::diagnostics::split(msg).0.to_owned())
+                .unwrap_or_else(|| {
+                    abd_core::firmware_policy::FAULTS
+                        .iter()
+                        .filter(|(bit, _, _)| fault_mask & bit != 0)
+                        .map(|(_, _, title)| *title)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                });
+            return RuntimeBarStatus {
+                label: "故障",
+                tone: Some(RuntimeBarTone::Fault),
+                detail,
+                summary,
+            };
+        }
+
+        if snapshot.telemetry.temperature_warnings != 0 || warning_mask != 0 {
+            let mut items: Vec<&str> = abd_core::firmware_policy::FAULTS
+                .iter()
+                .filter(|(bit, _, _)| warning_mask & bit != 0)
+                .map(|(_, _, title)| *title)
+                .collect();
+            if items.is_empty() && snapshot.telemetry.temperature_warnings != 0 {
+                items.push("温度预警");
+            }
+            return RuntimeBarStatus {
+                label: "警告",
+                tone: Some(RuntimeBarTone::Warning),
+                detail: items.join(", "),
+                summary,
+            };
+        }
+
+        if state == DeviceState::Enabled {
+            return RuntimeBarStatus {
+                label: "使能",
+                tone: Some(RuntimeBarTone::Enabled),
+                detail: String::new(),
+                summary,
+            };
+        }
+
+        RuntimeBarStatus {
+            label: "失能",
+            tone: Some(RuntimeBarTone::Disabled),
+            detail: String::new(),
+            summary,
+        }
+    }
+
+    pub(crate) fn runtime_connection_status(&self, ui: &mut gui::Ui, ctx: &gui::Context) {
+        let status = self.runtime_bar_status();
+        let color = match status.tone {
+            None => muted(ctx),
+            Some(RuntimeBarTone::Disabled) => accent(ctx),
+            Some(RuntimeBarTone::Enabled) => success(ctx),
+            Some(RuntimeBarTone::Warning) => warn(ctx),
+            Some(RuntimeBarTone::Fault) => error(ctx),
         };
         ui.horizontal(|ui| {
             w::dot(ui, color);
-            ui.label(RichText::new(label).size(SMALL_SIZE).color(color))
-                .on_hover_text(self.connection_summary());
+            ui.label(RichText::new(status.label).size(SMALL_SIZE).color(color))
+                .on_hover_text(status.summary);
         });
     }
 
@@ -197,7 +341,7 @@ impl Workbench {
 
     fn connection_actions(&mut self, ui: &mut gui::Ui, menu: bool) {
         let action =
-            |ui: &mut gui::Ui, icon: rtui::IconName, label: &str, tone: w::Tone, enabled: bool| {
+            |ui: &mut gui::Ui, icon: crate::toolkit::IconName, label: &str, tone: w::Tone, enabled: bool| {
                 if menu {
                     let response = ui
                         .native
@@ -218,8 +362,8 @@ impl Workbench {
         if self.connected() {
             if action(
                 ui,
-                rtui::IconName::Unlink,
-                rtcore::tr!("operation.disconnect_joint"),
+                crate::toolkit::IconName::Unlink,
+                abd_core::tr!("operation.disconnect_joint"),
                 w::Tone::Danger,
                 true,
             )
@@ -230,8 +374,8 @@ impl Workbench {
         } else {
             let response = action(
                 ui,
-                rtui::IconName::Link,
-                rtcore::tr!("operation.connect_joint"),
+                crate::toolkit::IconName::Link,
+                abd_core::tr!("operation.connect_joint"),
                 w::Tone::Primary,
                 capability.available && !self.busy(),
             );
@@ -243,8 +387,8 @@ impl Workbench {
         }
         if action(
             ui,
-            rtui::IconName::Settings,
-            rtcore::tr!("operation.connection_settings"),
+            crate::toolkit::IconName::Settings,
+            abd_core::tr!("operation.connection_settings"),
             w::Tone::Secondary,
             true,
         )
@@ -264,10 +408,10 @@ impl Workbench {
         if self.runtime.transport == TransportKind::Jlink {
             let probe = match self.runtime.probe {
                 Some(serial) => format!("S/N {serial}"),
-                None => rtcore::tr!("operation.probe_missing").to_owned(),
+                None => abd_core::tr!("operation.probe_missing").to_owned(),
             };
             format!(
-                "{adapter} · {probe} · {} {} kHz · {}",
+                "{adapter} · {probe} · {} {} KHz · {}",
                 self.runtime.jlink.target.interface(),
                 self.runtime.debug_speed_khz,
                 self.runtime.jlink.target.device()

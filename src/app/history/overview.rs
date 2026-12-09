@@ -1,4 +1,4 @@
-use rtstore::scope_history::{self, ScopeMeta};
+use crate::store::scope_history::{self, ScopeMeta};
 use std::{path::PathBuf, sync::mpsc, time::{Duration, Instant}};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -9,11 +9,11 @@ struct Key {
     count: u64,
 }
 
-type ResultRow = (Key, Result<rtscope::Overview, String>);
+type ResultRow = (Key, Result<abd_core::scope::Overview, String>);
 
 #[derive(Default)]
 pub(super) struct Overview {
-    pub summary: rtscope::Overview,
+    pub summary: abd_core::scope::Overview,
     pub error: Option<String>,
     source: Option<PathBuf>,
     cached: Option<Key>,
@@ -66,7 +66,7 @@ impl Overview {
                 && f64::from_bits(previous.end) <= f64::from_bits(key.end)
         });
         let from = previous.map(|key| f64::from_bits(key.end));
-        let mut summary = if previous.is_some() { self.summary.clone() } else { rtscope::Overview::default() };
+        let mut summary = if previous.is_some() { self.summary.clone() } else { abd_core::scope::Overview::default() };
         let sample_count = meta.count;
         std::thread::spawn(move || {
             let range = (from.unwrap_or(f64::from_bits(key.start)), f64::from_bits(key.end));

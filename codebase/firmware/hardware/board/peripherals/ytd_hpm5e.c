@@ -36,37 +36,51 @@ bool board_uart_binding(const UartConfig *config, HpmUartBinding *binding) {
     *binding =
         (HpmUartBinding){.registers = config->instance == 0u ? HPM_UART0 : HPM_UART4,
                          .clock = config->instance == 0u ? clock_uart0 : clock_uart4,
-                         .clock_source = clk_src_osc24m,
-                         .clock_hz = 24000000u,
-                         .clock_divider = 1u,
+                         .clock_source = clk_src_pll1_clk0,
+                         .clock_hz = 100000000u,
+                         .clock_divider = 4u,
                          .tx_pad = IOC_PAD_PC00 + base,
                          .rx_pad = IOC_PAD_PC01 + base,
+                         .de_pad = IOC_PAD_PC02 + base,
                          .tx_function = config->instance == 0u ? IOC_PC00_FUNC_CTL_UART0_TXD
                                                                : IOC_PC16_FUNC_CTL_UART4_TXD,
                          .rx_function = config->instance == 0u ? IOC_PC01_FUNC_CTL_UART0_RXD
-                                                               : IOC_PC17_FUNC_CTL_UART4_RXD};
+                                                               : IOC_PC17_FUNC_CTL_UART4_RXD,
+                         .de_function = config->instance == 0u ? IOC_PC02_FUNC_CTL_UART0_DE
+                                                               : IOC_PC18_FUNC_CTL_UART4_DE};
     return true;
 }
 
-static BoardConfig config;
-static uint32_t period_ticks;
-static volatile uint32_t last_frame, sequence, pending, sticky_faults;
-static bool initialized, running, have_cycle;
-static uint32_t previous_cycle[2];
+#define FAST_DATA __attribute__((section(".fast_ram.bss")))
+
+static FAST_DATA BoardConfig config;
+static FAST_DATA uint32_t period_ticks;
+static FAST_DATA uint32_t half_period_u;
+static FAST_DATA float half_period_f;
+static FAST_DATA float bus_v_scale;
+static FAST_DATA volatile uint32_t last_frame, sequence, pending, sticky_faults;
+static FAST_DATA bool initialized, running;
 static const uint8_t channels[2][3] = {{5, 6, 2}, {4, 7, 3}};
 __attribute__((section(".ahb_dma"),
                aligned(32))) static volatile adc16_pmt_dma_data_t samples[2][16];
-static volatile uint16_t temperatures[2];
-static uint32_t temperature_time, temperature_sample_time;
-static float temperature_c[2];
-static bool temperature_valid[2];
+static FAST_DATA volatile uint16_t temperatures[2];
+static FAST_DATA uint32_t temperature_time, temperature_sample_time;
+static FAST_DATA float temperature_c[2];
+static FAST_DATA bool temperature_valid[2];
 
 uint32_t board_now_us(void) {
-    return (uint32_t)(mchtmr_get_count(HPM_MCHTMR) / 24u);
+    const uint64_t ticks = mchtmr_get_count(HPM_MCHTMR);
+    const uint32_t hi = (uint32_t)(ticks >> 35);
+    const uint32_t lo = (uint32_t)(ticks >> 3);
+    const uint32_t q_hi = hi / 3u;
+    const uint32_t r_hi = hi - q_hi * 3u;
+    const uint32_t q_lo = lo / 3u;
+    const uint32_t r_lo = lo - q_lo * 3u + r_hi;
+    return hi * 1431655765u + q_hi + q_lo + (r_lo >= 3u ? 1u : 0u);
 }
 
 uint32_t board_uart_clock_hz(void) {
-    return 24000000;
+    return 100000000u;
 }
 
 void board_gate_off(void) {
@@ -74,11 +88,11 @@ void board_gate_off(void) {
 }
 
 bool board_validate_config(const BoardConfig *board_config) {
-    if (!board_config || board_config->adc_clock_hz != 45000000 || board_config->adc_bits != 16 ||
+    if (!board_config || board_config->adc_clock_hz != 50000000 || board_config->adc_bits != 16 ||
         board_config->adc_reference_v != 3.3f || board_config->bus_voltage_scale != 25.0f ||
         board_config->pwm_hz < 10000 || board_config->pwm_hz > 40000 ||
-        180000000u % board_config->pwm_hz || board_config->deadtime_ns < 100 ||
-        board_config->deadtime_ns > 2000 || (board_config->deadtime_ns * 360u) % 1000u)
+        200000000u % board_config->pwm_hz || board_config->deadtime_ns < 100 ||
+        board_config->deadtime_ns > 2000 || (board_config->deadtime_ns * 400u) % 1000u)
         return false;
     for (unsigned i = 0; i < 3; ++i)
         if (board_config->phase_sample_cycles[i] != 20 &&
@@ -87,16 +101,9 @@ bool board_validate_config(const BoardConfig *board_config) {
             return false;
     const float period = 1e9f / (float)board_config->pwm_hz;
     return isfinite(board_config->duty_min) && isfinite(board_config->duty_max) &&
-           board_config->duty_min > 0 && board_config->duty_max < 1 &&
+           board_config->duty_min > 0.0f && board_config->duty_max <= 1.0f &&
            board_config->duty_min < board_config->duty_max &&
-           period * board_config->duty_min > 2 * board_config->deadtime_ns &&
-           period * (1 - board_config->duty_max) * .5f >
-               board_config->deadtime_ns + 200 +
-                   fmaxf(board_config->phase_sample_cycles[0] + (float)adc16_res_16_bits +
-                             board_config->phase_sample_cycles[2],
-                         board_config->phase_sample_cycles[1]) *
-                       1e9f / 45e6f +
-                   1e9f / 180e6f;
+           period * board_config->duty_min > 2.0f * (float)board_config->deadtime_ns;
 }
 
 static bool clocks(void) {
@@ -114,24 +121,27 @@ static bool clocks(void) {
                                    clock_xdma,
                                    clock_gpio,
                                    clock_pwm0,
+                                   clock_emds,
                                    clock_adc0,
                                    clock_adc1};
     for (unsigned i = 0; i < sizeof(clocks) / sizeof(clocks[0]); ++i)
         clock_add_to_group(clocks[i], 0);
 
-    clock_set_source_divider(clock_xpi0, clk_src_osc24m, 1);
-    clock_set_source_divider(clock_cpu0, clk_src_osc24m, 1);
-    clock_set_source_divider(clock_ahb0, clk_src_osc24m, 1);
-    if (pllctlv2_init_pll_with_freq(HPM_PLLCTLV2, PLLCTLV2_PLL_PLL0, 720000000) != status_success)
-        return false;
-    pllctlv2_set_postdiv(HPM_PLLCTLV2, PLLCTLV2_PLL_PLL0, pllctlv2_clk0, pllctlv2_div_2p0);
-    clock_set_source_divider(clock_ahb0, clk_src_pll0_clk0, 2);
-    clock_set_source_divider(clock_cpu0, clk_src_pll0_clk0, 1);
+    if (clock_get_frequency(clock_cpu0) == PLLCTL_SOC_PLL_REFCLK_FREQ) {
+        sysctl_clock_set_preset(HPM_SYSCTL, 2);
+    }
+    pllctlv2_set_pll_with_mfi_mfn(HPM_PLLCTLV2, PLLCTLV2_PLL_PLL0, 40, 0);
+    pllctlv2_set_postdiv(HPM_PLLCTLV2, PLLCTLV2_PLL_PLL0, pllctlv2_clk0, pllctlv2_div_1p0);
+    pllctlv2_set_pll_with_mfi_mfn(HPM_PLLCTLV2, PLLCTLV2_PLL_PLL1, 33, 80000000);
+    pllctlv2_set_postdiv(HPM_PLLCTLV2, PLLCTLV2_PLL_PLL1, pllctlv2_clk0, pllctlv2_div_2p0);
+    clock_set_source_divider(clock_cpu0, clk_src_pll0_clk0, 2);
+    clock_set_source_divider(clock_ahb0, clk_src_pll1_clk0, 2);
     clock_set_source_divider(clock_mchtmr0, clk_src_osc24m, 1);
     clock_set_adc_source(clock_adc0, clk_adc_src_ahb0);
     clock_set_adc_source(clock_adc1, clk_adc_src_ahb0);
-    return clock_get_frequency(clock_cpu0) == 360000000 &&
-           clock_get_frequency(clock_pwm0) == 180000000;
+    clock_update_core_clock();
+    return clock_get_frequency(clock_cpu0) == 480000000 &&
+           clock_get_frequency(clock_pwm0) == 200000000;
 }
 
 static bool adc_init_unit(ADC16_Type *adc, unsigned index) {
@@ -172,7 +182,10 @@ static bool adc_init_unit(ADC16_Type *adc, unsigned index) {
 }
 
 static bool pwm_init(void) {
-    period_ticks = 180000000u / config.pwm_hz;
+    period_ticks = 200000000u / config.pwm_hz;
+    half_period_u = period_ticks >> 1;
+    half_period_f = (float)period_ticks * 0.5f;
+    bus_v_scale = config.adc_reference_v * config.bus_voltage_scale * (1.0f / 65535.0f);
     pwmv2_pair_config_t pair = {0};
     pwmv2_cmp_config_t cmp[2] = {0};
     for (unsigned i = 0; i < 2; ++i) {
@@ -183,7 +196,7 @@ static bool pwm_init(void) {
         pair.pwm[i].invert_output = false;
         pair.pwm[i].enable_four_cmp = false;
         pair.pwm[i].update_trigger = pwm_reload_update_on_reload;
-        pair.pwm[i].dead_zone_in_half_cycle = config.deadtime_ns * 360u / 1000u;
+        pair.pwm[i].dead_zone_in_half_cycle = config.deadtime_ns * 400u / 1000u;
         cmp[i].cmp_source = cmp_value_from_shadow_val;
         cmp[i].update_trigger = pwm_shadow_register_update_on_reload;
     }
@@ -253,7 +266,6 @@ bool board_start(void) {
     pending = 0;
     sequence = 0;
     sticky_faults = 0;
-    have_cycle = false;
     running = true;
     pwmv2_enable_multi_counter_sync(HPM_PWM0, 7);
     pwmv2_start_pwm_output_sync(HPM_PWM0, 7);
@@ -261,7 +273,7 @@ bool board_start(void) {
     return true;
 }
 
-static bool short_active;
+static FAST_DATA bool short_active;
 
 void board_apply(const float duty[3], bool enable, bool short_circuit) {
     if (!running || !sequence || (sticky_faults & (BOARD_FAULT_MASK | FAULT_ADC)) || !duty ||
@@ -302,9 +314,11 @@ void board_apply(const float duty[3], bool enable, bool short_circuit) {
             sticky_faults |= FAULT_NUMERIC;
             return;
         }
-        unsigned half = (uint32_t)(duty[i] * period_ticks * .5f);
-        a[i] = period_ticks / 2 - half;
-        b[i] = period_ticks / 2 + half;
+        unsigned half = (uint32_t)(duty[i] * half_period_f);
+        if (half < 1u) half = 1u;
+        if (half >= half_period_u) half = half_period_u - 1u;
+        a[i] = half_period_u - half;
+        b[i] = half_period_u + half;
     }
     pwmv2_shadow_register_unlock(HPM_PWM0);
     for (unsigned i = 0; i < 3; ++i) {
@@ -315,39 +329,44 @@ void board_apply(const float duty[3], bool enable, bool short_circuit) {
     gate_driver_set_enabled(true);
 }
 
-static void adc_irq(ADC16_Type *adc, unsigned index) {
-    const uint32_t interrupt_started_ticks = platform_counter_read();
-    uint32_t flags = adc16_get_status_flags(adc);
+static inline void consume_adc_flags(ADC16_Type *adc, unsigned index) {
+    const uint32_t flags = adc16_get_status_flags(adc);
+    if (!flags)
+        return;
     adc16_clear_status_flags(adc, flags);
     if (flags & (adc16_event_trig_hw_conflict | adc16_event_dma_fifo_full)) {
         sticky_faults |= FAULT_ADC;
         board_gate_off();
     }
-    if (!(flags & adc16_event_trig_complete))
-        return;
-    if (pending & (1u << index)) {
-        sticky_faults |= FAULT_ADC;
-        board_gate_off();
+    if (flags & adc16_event_trig_complete) {
+        if (pending & (1u << index)) {
+            sticky_faults |= FAULT_ADC;
+            board_gate_off();
+        }
+        pending |= 1u << index;
     }
-    pending |= 1u << index;
-    if (pending != 3)
+}
+
+static void adc_irq(ADC16_Type *adc, unsigned index) {
+    const uint32_t interrupt_started_ticks = platform_counter_read();
+    consume_adc_flags(adc, index);
+    if (pending != 3u) {
+        const unsigned other = index ^ 1u;
+        consume_adc_flags(other ? HPM_ADC1 : HPM_ADC0, other);
+    }
+    if (pending != 3u)
         return;
     pending = 0;
     platform_fence();
     const uint32_t previous_faults = sticky_faults;
     sticky_faults = 0;
     for (unsigned a = 0; a < 2; ++a) {
-        uint32_t cycle = samples[a][0].cycle_bit;
         for (unsigned i = 0; i < 3; ++i) {
             if (samples[a][i].adc_ch != channels[a][i] || samples[a][i].trig_ch != 0 ||
-                samples[a][i].seq_num != i || samples[a][i].cycle_bit != cycle)
+                samples[a][i].seq_num != i || samples[a][i].cycle_bit != 1u)
                 sticky_faults |= FAULT_ADC;
         }
-        if (have_cycle && cycle == previous_cycle[a])
-            sticky_faults |= FAULT_ADC;
-        previous_cycle[a] = cycle;
     }
-    have_cycle = true;
     uint32_t now = board_now_us();
     if (sequence && (uint32_t)(now - last_frame) > BOARD_FRAME_TIMEOUT_US)
         sticky_faults |= FAULT_TIMING;
@@ -355,12 +374,12 @@ static void adc_irq(ADC16_Type *adc, unsigned index) {
     temperatures[0] = samples[0][2].result;
     temperatures[1] = samples[1][2].result;
     temperature_sample_time = now;
+    const float inv_full = 1.0f / 65535.0f;
     BoardFrame frame = {
-        .phase_adc = {(float)samples[0][0].result / 65535.0f,
-                      (float)samples[1][0].result / 65535.0f,
-                      (float)samples[0][1].result / 65535.0f},
-        .bus_v = (float)samples[1][1].result * config.adc_reference_v * config.bus_voltage_scale /
-                 65535.0f,
+        .phase_adc = {(float)samples[0][0].result * inv_full,
+                      (float)samples[1][0].result * inv_full,
+                      (float)samples[0][1].result * inv_full},
+        .bus_v = (float)samples[1][1].result * bus_v_scale,
         .now_us = now,
         .sequence = ++sequence,
         .source_faults = (previous_faults | sticky_faults) & BOARD_FAULT_MASK,
@@ -370,6 +389,10 @@ static void adc_irq(ADC16_Type *adc, unsigned index) {
             temperature_valid[0] && (uint32_t)(now - temperature_time) <= TEMPERATURE_FRESH_US,
         .motor_temperature_valid =
             temperature_valid[1] && (uint32_t)(now - temperature_time) <= TEMPERATURE_FRESH_US};
+    for (unsigned a = 0; a < 2; ++a) {
+        for (unsigned i = 0; i < 3; ++i)
+            samples[a][i].cycle_bit = 0u;
+    }
     if ((previous_faults | sticky_faults) & FAULT_ADC) {
         frame.phase_adc[0] = NAN;
         frame.inverter_temperature_valid = false;

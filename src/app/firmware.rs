@@ -9,15 +9,16 @@ use std::{
 pub(crate) struct BuildState {
     pub symbols: Vec<(String, PathBuf)>,
     pub firmware_hex: Option<PathBuf>,
-    pub firmware_history: Vec<rtstore::firmware::FirmwareRecord>,
+    pub firmware_history: Vec<crate::store::firmware::FirmwareRecord>,
     pub firmware_history_error: Option<String>,
     pub flash: super::flashing::FlashSetup,
     pub firmware_digest: Option<String>,
-    pub firmware_usage: Option<codeforge::FlashUsage>,
+    pub firmware_usage: Option<rtcode::FlashUsage>,
     pub toolchains: Vec<Value>,
-    pub environment_scan_started: bool,
+    pub environment_checked_mcu: Option<String>,
     pub toolchains_scanning: bool,
     pub environment_checks: Option<Vec<(String, bool, String)>>,
+    pub last_error: Option<String>,
 }
 
 impl BuildState {
@@ -30,11 +31,12 @@ impl BuildState {
             flash: Default::default(),
             firmware_digest: None,
             firmware_usage: None,
-            toolchains: codeforge::toolchains::cached(&rtcore::paths::workspace_root())
+            toolchains: rtcode::toolchains::cached(&abd_core::paths::workspace_root())
                 .unwrap_or_default(),
-            environment_scan_started: false,
+            environment_checked_mcu: None,
             toolchains_scanning: false,
             environment_checks: None,
+            last_error: None,
         }
     }
 }
@@ -86,10 +88,15 @@ impl Workbench {
             return;
         }
         let target_document = self.configuration.project.document().clone();
-        let platform = rtcore::platforms::for_project(&target_document);
-        let root = rtcore::paths::workspace_root();
-        self.build.environment_scan_started = true;
-        self.build.toolchains_scanning = rescan || codeforge::toolchains::cached(&root).is_none();
+        let mcu = target_document["target"]["mcu"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .to_owned();
+        let platform = abd_core::platforms::for_project(&target_document);
+        let root = abd_core::paths::workspace_root();
+        self.build.environment_checked_mcu = Some(mcu.clone());
+        self.build.toolchains_scanning = rescan || rtcode::toolchains::cached(&root).is_none();
         self.jobs.spawn(
             crate::navigation::Mode::Configure,
             ctx,
@@ -99,29 +106,38 @@ impl Workbench {
             move || {
                 let library = root.join("codebase/library.json");
                 let tools = match if rescan {
-                    codeforge::toolchains::refresh(&root)
+                    rtcode::toolchains::refresh(&root)
                 } else {
-                    codeforge::toolchains::discover(&root)
+                    rtcode::toolchains::discover(&root)
                 } {
                     Ok(tools) => tools,
                     Err(error) => return Outcome::Failed(error),
                 };
-                let compilers: Vec<_> = tools
-                    .iter()
-                    .filter(|tool| {
-                        codeforge::toolchains::firmware_ready(tool)
-                            && codeforge::toolchains::matches_target(tool, &target_document)
-                    })
-                    .map(|tool| {
-                        format!(
-                            "{} {}",
-                            tool["compiler"].as_str().unwrap_or(""),
-                            tool["version"].as_str().unwrap_or("")
-                        )
-                    })
-                    .collect();
-                let sdk = codeforge::compiler_foc::platform_sdk(&root, &target_document);
-                let jlink = rtflash::jlink_executable();
+                let mcu_selected = !mcu.is_empty();
+                let compilers: Vec<_> = if mcu_selected {
+                    tools
+                        .iter()
+                        .filter(|tool| {
+                            rtcode::toolchains::firmware_ready(tool)
+                                && rtcode::toolchains::matches_target(tool, &target_document)
+                        })
+                        .map(|tool| {
+                            format!(
+                                "{} {}",
+                                tool["compiler"].as_str().unwrap_or(""),
+                                tool["version"].as_str().unwrap_or("")
+                            )
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let sdk = if mcu_selected {
+                    rtcode::compiler_foc::platform_sdk(&root, &target_document)
+                } else {
+                    Err("请先在驱动板页面选择驱动板或 MCU".into())
+                };
+                let jlink = rtlink::flash::jlink_executable();
                 Outcome::EnvironmentChecked(
                     vec![
                         (
@@ -130,16 +146,18 @@ impl Workbench {
                             if library.is_file() {
                                 root.display().to_string()
                             } else {
-                                "请将 ABD_FOC_ROOT 指向完整项目目录。".into()
+                                "请将 ABD_FOC_ROOT 指向完整项目目录".into()
                             },
                         ),
                         (
                             "目标编译器".into(),
-                            !compilers.is_empty(),
-                            if compilers.is_empty() {
+                            mcu_selected && !compilers.is_empty(),
+                            if !mcu_selected {
+                                "请先在驱动板页面选择驱动板或 MCU".into()
+                            } else if compilers.is_empty() {
                                 platform.map_or_else(
-                                    || "当前 MCU 暂未支持，请选择已支持的型号。".into(),
-                                    |p| format!("请安装 {} 编译器。", p.compiler_target),
+                                    || "当前 MCU 暂未支持，请选择已支持的型号".into(),
+                                    |p| format!("请安装 {} 编译器", p.compiler_target),
                                 )
                             } else {
                                 compilers.join("；")
@@ -148,22 +166,26 @@ impl Workbench {
                         (
                             "平台 SDK".into(),
                             sdk.is_ok(),
-                            sdk.unwrap_or_else(|error| error),
+                            sdk.unwrap_or_else(|error| error.trim_end_matches('。').to_owned()),
                         ),
                         (
                             "平台适配".into(),
                             platform.is_some(),
-                            platform.map_or_else(
-                                || "当前 MCU 尚未适配。".into(),
-                                |p| p.name.clone(),
-                            ),
+                            if !mcu_selected {
+                                "请先在驱动板页面选择驱动板或 MCU".into()
+                            } else {
+                                platform.map_or_else(
+                                    || "当前 MCU 尚未适配".into(),
+                                    |p| p.name.clone(),
+                                )
+                            },
                         ),
                         (
                             "J-Link".into(),
                             jlink.is_some(),
                             jlink
                                 .map(|path| path.display().to_string())
-                                .unwrap_or_else(|| "请安装 SEGGER J-Link 软件。".into()),
+                                .unwrap_or_else(|| "请安装 SEGGER J-Link 软件".into()),
                         ),
                     ],
                     tools,
@@ -173,7 +195,7 @@ impl Workbench {
     }
 
     pub fn build_directory(&self) -> PathBuf {
-        rtcore::paths::project_output(
+        abd_core::paths::project_output(
             &self.configuration.project.name,
             self.configuration.path.as_deref(),
         )
@@ -183,21 +205,22 @@ impl Workbench {
         if self.busy() {
             return;
         }
+        self.build.last_error = None;
         if !generate_only
             && let Some(reason) = self.configuration.project.configuration.as_ref()
-                .and_then(|config| rtcore::bootloader::build_blocker(&config.0))
+                .and_then(|config| abd_core::bootloader::build_blocker(&config.0))
         {
             self.message(reason, true);
             self.goto_page(crate::navigation::ConfigPage::Build);
             return;
         }
-        self.configuration.issues = rtcore::validate(&self.configuration.project);
+        self.configuration.issues = abd_core::validate(&self.configuration.project);
         if self.error_count() > 0 {
             self.message("请先修正下方配置问题。", true);
             self.goto_page(crate::navigation::ConfigPage::Build);
             return;
         }
-        let digest = rtstore::firmware::fingerprint(&self.configuration.project);
+        let digest = crate::store::firmware::fingerprint(&self.configuration.project);
         let mut project = self.configuration.project.clone();
         project.ensure_configuration();
         project.sync_configuration();
@@ -223,19 +246,19 @@ impl Workbench {
                     repaint.request_repaint();
                 };
                 if generate_only {
-                    match codeforge::generate_with_progress(&project, &output, &report_progress) {
+                    match rtcode::generate_with_progress(&project, &output, &report_progress) {
                         Ok(_) => Outcome::Generated(output.join("firmware")),
-                        Err(error) => Outcome::Failed(codeforge::friendly_error(&error)),
+                        Err(error) => Outcome::Failed(rtcode::friendly_error(&error)),
                     }
                 } else {
-                    match codeforge::build_with_progress(&project, &output, &report_progress) {
+                    match rtcode::build_with_progress(&project, &output, &report_progress) {
                         Ok(report) => complete_build(
                             &report,
                             &project,
                             digest,
-                            &rtstore::firmware::directory(),
+                            &crate::store::firmware::directory(),
                         ),
-                        Err(error) => Outcome::Failed(codeforge::friendly_error(&error)),
+                        Err(error) => Outcome::Failed(rtcode::friendly_error(&error)),
                     }
                 }
             },
@@ -245,7 +268,7 @@ impl Workbench {
 
 fn complete_build(
     report: &Value,
-    project: &rtcore::Project,
+    project: &abd_core::Project,
     digest: String,
     history: &Path,
 ) -> Outcome {
@@ -265,8 +288,8 @@ fn complete_build(
     let Some(hex) = hex else {
         return Outcome::Failed("编译结束，但未找到 HEX 固件。请查看构建报告后重新编译。".into());
     };
-    let usage = codeforge::flash_usage(manifest);
-    let (hex, archive_error) = match rtstore::firmware::archive(history, manifest, Some(project)) {
+    let usage = rtcode::flash_usage(manifest);
+    let (hex, archive_error) = match crate::store::firmware::archive(history, manifest, Some(project)) {
         Ok(record) => match record.hex(history) {
             Ok(path) => (path, None),
             Err(error) => (hex, Some(error)),

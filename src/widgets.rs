@@ -14,12 +14,12 @@ pub enum Tone {
     Ghost,
     Danger,
 }
-fn variant(tone: Tone) -> rtui::ButtonVariant {
+fn variant(tone: Tone) -> crate::toolkit::ButtonVariant {
     match tone {
-        Tone::Primary => rtui::ButtonVariant::Primary,
-        Tone::Secondary => rtui::ButtonVariant::Outline,
-        Tone::Ghost => rtui::ButtonVariant::Ghost,
-        Tone::Danger => rtui::ButtonVariant::Danger,
+        Tone::Primary => crate::toolkit::ButtonVariant::Primary,
+        Tone::Secondary => crate::toolkit::ButtonVariant::Outline,
+        Tone::Ghost => crate::toolkit::ButtonVariant::Ghost,
+        Tone::Danger => crate::toolkit::ButtonVariant::Danger,
     }
 }
 pub fn button(ui: &mut Ui, label: &str, tone: Tone) -> Response {
@@ -27,12 +27,12 @@ pub fn button(ui: &mut Ui, label: &str, tone: Tone) -> Response {
     b.variant = variant(tone);
     ui.add(b)
 }
-pub fn action(ui: &mut Ui, icon: rtui::IconName, label: &str, tone: Tone) -> Response {
+pub fn action(ui: &mut Ui, icon: crate::toolkit::IconName, label: &str, tone: Tone) -> Response {
     let mut b = gui::Button::new(label).icon(icon);
     b.variant = variant(tone);
     ui.add(b)
 }
-pub fn icon_action(ui: &mut Ui, icon: rtui::IconName, label: &str, tone: Tone) -> Response {
+pub fn icon_action(ui: &mut Ui, icon: crate::toolkit::IconName, label: &str, tone: Tone) -> Response {
     Response::new(
         ui.native
             .button(label)
@@ -45,13 +45,13 @@ pub fn icon_action(ui: &mut Ui, icon: rtui::IconName, label: &str, tone: Tone) -
         ui.ctx(),
     )
 }
-pub fn icon_menu(ui: &mut Ui, icon: rtui::IconName, label: &str, body: impl FnOnce(&mut Ui)) {
+pub fn icon_menu(ui: &mut Ui, icon: crate::toolkit::IconName, label: &str, body: impl FnOnce(&mut Ui)) {
     let response = icon_action(ui, icon, label, Tone::Ghost);
     popup(ui, &response, body);
 }
 pub fn action_menu(
     ui: &mut Ui,
-    icon: rtui::IconName,
+    icon: crate::toolkit::IconName,
     label: &str,
     tone: Tone,
     body: impl FnOnce(&mut Ui),
@@ -81,7 +81,7 @@ pub fn add_button(ui: &mut Ui, label: &str) -> Response {
     ui.footer(|ui| {
         let id = ui.id().with(("add", label));
         let response = ui.native.key(id, |native| {
-            native.button(label).icon(rtui::IconName::Plus).primary().response()
+            native.button(label).icon(crate::toolkit::IconName::Plus).primary().response()
         });
         Response::new(response, ui.ctx())
     })
@@ -103,7 +103,7 @@ pub fn popover(ui: &mut Ui, r: &Response, width: f32, body: impl FnOnce(&mut Ui)
     ui.native
         .popover(&r.native)
         .w(width)
-        .align(rtui::Align::End)
+        .align(crate::toolkit::Align::End)
         .children(|native| body(&mut Ui { native, ctx, id }));
 }
 fn popup(ui: &mut Ui, r: &Response, body: impl FnOnce(&mut Ui)) {
@@ -135,7 +135,7 @@ pub fn remove_button(ui: &mut Ui, label: &str) -> Response {
     Response::new(
         ui.native
             .button(label)
-            .icon(rtui::IconName::Trash)
+            .icon(crate::toolkit::IconName::Trash)
             .danger()
             .small()
             .response(),
@@ -155,8 +155,8 @@ pub fn grid<R>(ui: &mut Ui, id: &str, body: impl FnOnce(&mut Ui) -> R) -> R {
 pub fn field<R>(ui: &mut Ui, label: &str, body: impl FnOnce(&mut Ui) -> R) -> R {
     field_modified(ui, label, false, body)
 }
-pub(crate) fn field_label(ui: &Ui) -> Option<rtui::Response> {
-    ui.data(|d| d.get_temp::<rtui::Response>(Id::new("field-label")))
+pub(crate) fn field_label(ui: &Ui) -> Option<crate::toolkit::Response> {
+    ui.data(|d| d.get_temp::<crate::toolkit::Response>(Id::new("field-label")))
 }
 pub fn field_modified<R>(
     ui: &mut Ui,
@@ -164,11 +164,13 @@ pub fn field_modified<R>(
     modified: bool,
     body: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    let stacked = ui.available_width() < 400.0;
+    let avail = ui.available_width();
+    let stacked = avail < 320.0;
+    let label_width = if avail < 430.0 { 136.0 } else { 176.0 };
     let style = if stacked {
-        rtui::Style::column().gap(6)
+        crate::toolkit::Style::column().gap(6)
     } else {
-        rtui::Style::row().gap(12).items_center()
+        crate::toolkit::Style::row().gap(10).items_center()
     };
     ui.container(style.w_fill(), false, |ui| {
         let color = if modified {
@@ -177,24 +179,36 @@ pub fn field_modified<R>(
             ui.native.theme().muted_foreground
         };
         let label_response = {
-            let text = ui.native.text(label).text_size(13).text_color(color);
-            if !stacked {
-                text.w(132).response()
+            let text = ui
+                .native
+                .text(label)
+                .text_size(13)
+                .text_color(color)
+                .truncate();
+            let response = if !stacked {
+                text.w(label_width).response()
             } else {
-                text.response()
+                text.w_fill().response()
+            };
+            if label.chars().count() > 10 {
+                ui.native.tooltip(&response, label);
             }
+            response
         };
         let previous = field_label(ui);
         ui.data_mut(|d| d.insert_temp(Id::new("field-label"), label_response));
         let result = ui
             .container(
-                rtui::Style::column().w_fill().max_w(520).gap(8),
+                crate::toolkit::Style::column()
+                    .w_fill()
+                    .min_w(0)
+                    .gap(8),
                 false,
                 |ui| ui.push_id(label, body).inner,
             )
             .inner;
         ui.data_mut(|d| {
-            d.remove::<rtui::Response>(Id::new("field-label"));
+            d.remove::<crate::toolkit::Response>(Id::new("field-label"));
             if let Some(previous) = previous {
                 d.insert_temp(Id::new("field-label"), previous);
             }
@@ -203,16 +217,35 @@ pub fn field_modified<R>(
     })
     .inner
 }
+pub const FORM_INPUT_WIDTH: f32 = 168.0;
 pub fn text(ui: &mut Ui, label: &str, value: &mut String) {
     field(ui, label, |ui| {
-        ui.native.text_input(value).w_fill();
+        ui.native.text_input(value).w(FORM_INPUT_WIDTH);
     });
 }
-pub fn value<T: rtui::Num>(ui: &mut Ui, value: &mut T, step: f64, unit: &str) -> Response {
+pub fn unit_text_px(text: &str) -> f32 {
+    text.chars()
+        .map(|ch| if ch.is_ascii() { 8.4 } else { 13.5 })
+        .sum()
+}
+
+pub fn unit_combo_width(units: &[(&str, f64)]) -> f32 {
+    let max_text = units
+        .iter()
+        .map(|(name, _)| unit_text_px(name))
+        .fold(0.0_f32, f32::max);
+    (max_text + 36.0).clamp(76.0, 128.0)
+}
+
+pub fn value<T: crate::toolkit::Num>(ui: &mut Ui, value: &mut T, step: f64, unit: &str) -> Response {
     ui.horizontal(|ui| {
-        let response = ui.add(gui::DragValue::new(value).speed(step).max_decimals(10));
+        let response = ui.add_sized(
+            [FORM_INPUT_WIDTH, CONTROL_HEIGHT],
+            gui::DragValue::new(value).speed(step).max_decimals(10),
+        );
         if !unit.is_empty() {
-            ui.native.text(unit).muted().w(65);
+            let width = (unit_text_px(unit) + 10.0).max(56.0);
+            ui.native.text(unit).text_size(12).muted().w(width);
         }
         response
     })
@@ -224,9 +257,13 @@ pub fn integer(ui: &mut Ui, label: &str, value: &mut u32, unit: &str) {
 pub fn readonly_unit(ui: &mut Ui, label: &str, value: impl Into<String>, unit: &str) {
     field(ui, label, |ui| {
         ui.horizontal(|ui| {
-            ui.native.text_input(&mut value.into()).read_only().w_fill().aria_label(label);
+            ui.native
+                .text_input(&mut value.into())
+                .read_only()
+                .w(FORM_INPUT_WIDTH)
+                .aria_label(label);
             if !unit.is_empty() {
-                ui.native.text(unit).muted().w(76);
+                ui.native.text(unit).text_size(12).muted();
             }
         });
     });
@@ -284,7 +321,7 @@ pub fn adaptive_segmented<T: Copy + PartialEq>(
 }
 pub fn pill(ui: &mut Ui, text: &str, color: Color32) {
     ui.container(
-        rtui::Style::row()
+        crate::toolkit::Style::row()
             .px(8)
             .py(2)
             .rounded(12)
@@ -309,7 +346,7 @@ pub fn nav_item(
     label: &str,
     selected: bool,
     badge: usize,
-    icon: rtui::IconName,
+    icon: crate::toolkit::IconName,
 ) -> Response {
     let mut current = selected;
     let response = ui
@@ -354,7 +391,7 @@ pub fn card_with_actions<R>(
     let theme = ui.native.theme();
     ui.native
         .container(
-            rtui::Style::column()
+            crate::toolkit::Style::column()
                 .w_fill()
                 .p(16)
                 .gap(14)
@@ -366,25 +403,25 @@ pub fn card_with_actions<R>(
             let ui = &mut Ui { native, ctx, id };
             let stacked = ui.available_width() < 520.0;
             let header = if stacked {
-                rtui::Style::column()
+                crate::toolkit::Style::column()
             } else {
-                rtui::Style::row().items_center()
+                crate::toolkit::Style::row().items_center()
             };
             ui.container(header.w_fill().gap(8), false, |ui| {
-                ui.container(rtui::Style::column().w_fill(), false, |ui| {
+                ui.container(crate::toolkit::Style::column().w_fill(), false, |ui| {
                     let r = ui.heading(title);
                     if !help.is_empty() {
                         ui.tooltip(&r, help);
                     }
                 });
-                ui.container(rtui::Style::row().gap(8).items_center().flex_wrap(), false, actions);
+                ui.container(crate::toolkit::Style::row().gap(8).items_center().flex_wrap(), false, actions);
             });
             body(ui)
         })
 }
 pub fn note(ui: &mut Ui, text: &str, c: Color32) {
     ui.container(
-        rtui::Style::column()
+        crate::toolkit::Style::column()
             .w_fill()
             .p(12)
             .rounded(6)
@@ -457,20 +494,35 @@ pub fn removable_section(
     remove: &mut bool,
     body: impl FnOnce(&mut Ui, bool),
 ) {
+    removable_section_sized(ui, id, title, font_size, false, remove, body);
+}
+pub fn removable_section_sized(
+    ui: &mut Ui,
+    id: impl Hash,
+    title: &str,
+    font_size: f32,
+    fill_height: bool,
+    remove: &mut bool,
+    body: impl FnOnce(&mut Ui, bool),
+) {
     let anchor = outline_entry(ui, &id, title);
     let id = Id::new(id);
     let key = ui.id().with(("remove-section", id));
     let targeted = outline_targeted(ui, anchor);
     let removed = std::cell::Cell::new(false);
     let t = ui.native.theme();
+    let mut card_style = crate::toolkit::Style::column()
+        .w_fill()
+        .p(14)
+        .gap(10)
+        .bg(t.surface)
+        .border(1, t.border)
+        .rounded(8);
+    if fill_height {
+        card_style = card_style.h_fill();
+    }
     ui.container(
-        rtui::Style::column()
-            .w_fill()
-            .p(14)
-            .gap(10)
-            .bg(t.surface)
-            .border(1, t.border)
-            .rounded(8),
+        card_style,
         false,
         |ui| {
             let ctx = ui.ctx().clone();
@@ -486,7 +538,7 @@ pub fn removable_section(
                             removed.set(
                                 native
                                     .button("移除")
-                                    .icon(rtui::IconName::Trash)
+                                    .icon(crate::toolkit::IconName::Trash)
                                     .danger()
                                     .small()
                                     .clicked(),
@@ -530,7 +582,7 @@ pub(crate) fn search(
 pub(crate) fn info(ui: &mut Ui, text: &str) {
     ui.native
         .button("说明")
-        .icon(rtui::IconName::Info)
+        .icon(crate::toolkit::IconName::Info)
         .icon_only()
         .ghost()
         .small()
@@ -572,7 +624,7 @@ pub fn dialog_with_actions(
         body(ui);
         ui.separator();
         ui.container(
-            rtui::Style::row()
+            crate::toolkit::Style::row()
                 .w_fill()
                 .gap(8)
                 .items_center()
@@ -601,7 +653,7 @@ fn dialog_frame(ui: &mut Ui, id: Id, title: &str, width: f32, body: impl FnOnce(
         .w(width)
         .children(|native| {
             let mut ui = Ui { native, ctx, id };
-            ui.container(rtui::Style::column().w_fill().gap(16), false, body);
+            ui.container(crate::toolkit::Style::column().w_fill().gap(16), false, body);
         });
     false
 }

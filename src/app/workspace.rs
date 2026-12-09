@@ -30,8 +30,8 @@ impl Pane {
     fn is_sidebar(self) -> bool {
         self == Self::Navigation
     }
-    fn icon(self) -> rtui::IconName {
-        use rtui::IconName as I;
+    fn icon(self) -> crate::toolkit::IconName {
+        use crate::toolkit::IconName as I;
         match self {
             Self::Navigation => I::FolderOpen,
             Self::Configuration => I::Settings,
@@ -59,7 +59,7 @@ impl Pane {
             Self::Sound => "MIDI",
             Self::Scope | Self::SimulationScope => "示波器",
             Self::Ethercat | Self::Jlink => "连接设置",
-            Self::CanFd => "CAN FD",
+            Self::CanFd => "CAN-FD",
             Self::Logs => "日志",
             Self::SimulationControl => "试验设置",
             Self::SimulationScene => "机电模型",
@@ -82,10 +82,8 @@ struct Layouts {
 impl Default for Layouts {
     fn default() -> Self {
         let tabs = |panes: &[Pane]| Node::tabs(panes.to_vec());
-        let workspace =
-            |content| Dock::new(Node::sidebar(208.0, tabs(&[Pane::Navigation]), content));
         let operation = |settings| {
-            workspace(Node::sidebar(
+            Dock::new(Node::sidebar(
                 256.0,
                 Node::split(true, 0.55, tabs(&[Pane::Control]), tabs(&[Pane::Readouts])),
                 Node::split(
@@ -99,15 +97,15 @@ impl Default for Layouts {
         Self {
             variable_pane_added: true,
             sound_pane_added: true,
-            configuration: workspace(tabs(&[Pane::Configuration])),
+            configuration: Dock::new(tabs(&[Pane::Configuration])),
             jlink: operation(Pane::Jlink),
             ethercat: operation(Pane::Ethercat),
-            canfd: workspace(Node::sidebar(
+            canfd: Dock::new(Node::sidebar(
                 256.,
                 tabs(&[Pane::Control]),
                 tabs(&[Pane::CanFd]),
             )),
-            simulation: workspace(Node::sidebar(
+            simulation: Dock::new(Node::sidebar(
                 256.0,
                 tabs(&[Pane::SimulationControl]),
                 Node::split(
@@ -121,7 +119,7 @@ impl Default for Layouts {
     }
 }
 impl Layouts {
-    fn ensure_navigation(&mut self) {
+    fn ensure_panes(&mut self) {
         if !self.sound_pane_added {
             self.jlink.add_tab(Pane::Sound, Pane::Scope);
             self.ethercat.add_tab(Pane::Sound, Pane::Scope);
@@ -139,21 +137,7 @@ impl Layouts {
             &mut self.canfd,
             &mut self.simulation,
         ] {
-            dock.separate_navigation();
-        }
-        self.sync_navigation(self.configuration.navigation_state());
-    }
-    fn sync_navigation(&mut self, state: Option<(f32, bool)>) {
-        if let Some((width, hidden)) = state {
-            for dock in [
-                &mut self.configuration,
-                &mut self.jlink,
-                &mut self.ethercat,
-                &mut self.canfd,
-                &mut self.simulation,
-            ] {
-                dock.set_navigation_state(width, hidden);
-            }
+            dock.strip_navigation();
         }
     }
 }
@@ -175,7 +159,7 @@ impl Default for Workspace {
 }
 impl Workspace {
     pub fn load() -> Self {
-        Self::from_document(rtstore::load_workspace_layout())
+        Self::from_document(crate::store::load_workspace_layout())
     }
     fn from_document(document: Option<serde_json::Value>) -> Self {
         let mut workspace = Self::default();
@@ -225,7 +209,7 @@ impl Workspace {
                 dock.sanitize();
             }
         }
-        workspace.layouts.ensure_navigation();
+        workspace.layouts.ensure_panes();
         workspace.saved = serde_json::to_value(&workspace.layouts).unwrap_or_default();
         workspace
     }
@@ -245,11 +229,11 @@ impl Workspace {
         if value == self.saved {
             return Ok(());
         }
-        let mut document = rtstore::load_workspace_layout()
+        let mut document = crate::store::load_workspace_layout()
             .filter(|v| v.is_object())
             .unwrap_or_else(|| serde_json::json!({}));
         document["gpui_v2"] = value.clone();
-        rtstore::save_workspace_layout(&document)?;
+        crate::store::save_workspace_layout(&document)?;
         self.saved = value;
         Ok(())
     }
@@ -262,7 +246,7 @@ impl Workbench {
             Mode::Simulate => self.simulation.view.fullscreen,
         };
         if fullscreen {
-            ui.container(rtui::Style::column().fill().p(12).gap(8), false, |ui| {
+            ui.container(crate::toolkit::Style::column().fill().p(12).gap(8), false, |ui| {
                 if self.mode == Mode::Simulate {
                     ui.horizontal_actions(|ui| self.simulation_toolbar(ui));
                 }
@@ -274,47 +258,61 @@ impl Workbench {
             });
             return;
         }
-        let mut ws = self.workspace.take().unwrap_or_default();
-        let titles = [(Pane::Configuration, self.page.title(), self.page.icon())];
+        let theme = ui.native.theme();
         ui.container(
-            rtui::Style::column().fill().overflow_hidden().gap(0),
+            crate::toolkit::Style::row().fill().overflow_hidden().gap(8),
             false,
             |ui| {
-                ws.current(self.mode, self.runtime.transport).draw(
-                    ui,
-                    &titles,
-                    |ui, pane, area| match area {
-                        PaneArea::Navigation => self.mode_navigation(ui, false),
-                        PaneArea::NavigationCompact => self.mode_navigation(ui, true),
-                        PaneArea::Header => self.pane_actions(ui, pane),
-                        PaneArea::Content => self.pane(ui, pane),
-                    },
+                ui.container(
+                    crate::toolkit::Style::column()
+                        .w(56)
+                        .h_fill()
+                        .bg(theme.surface)
+                        .border(1, theme.border)
+                        .rounded(8),
+                    false,
+                    |ui| self.mode_navigation(ui, true),
                 );
+                if self.mode == Mode::Configure {
+                    self.configuration_panel(ui);
+                } else {
+                    let mut ws = self.workspace.take().unwrap_or_default();
+                    ui.container(
+                        crate::toolkit::Style::column().fill().overflow_hidden().gap(0),
+                        false,
+                        |ui| {
+                            ws.current(self.mode, self.runtime.transport).draw(
+                                ui,
+                                &[],
+                                |ui, pane, area| match area {
+                                    PaneArea::Header => self.pane_actions(ui, pane),
+                                    PaneArea::Content => self.pane(ui, pane),
+                                },
+                            );
+                        },
+                    );
+                    let key = gui::Id::new("workspace-pane");
+                    if let Some(pane) = ui.data(|d| d.get_temp::<Pane>(key)) {
+                        ws.current(self.mode, self.runtime.transport).show(pane);
+                        ui.data_mut(|d| d.remove::<Pane>(key));
+                        ui.native.request_repaint();
+                    }
+                    if self.smoke_seconds.is_none()
+                        && let Err(error) = ws.save(false)
+                    {
+                        self.message(error, false);
+                    }
+                    self.workspace = Some(ws);
+                }
             },
         );
-        let key = gui::Id::new("workspace-pane");
-        if let Some(pane) = ui.data(|d| d.get_temp::<Pane>(key)) {
-            ws.current(self.mode, self.runtime.transport).show(pane);
-            ui.data_mut(|d| d.remove::<Pane>(key));
-            ui.native.request_repaint();
-        }
-        let navigation = ws
-            .current(self.mode, self.runtime.transport)
-            .navigation_state();
-        ws.layouts.sync_navigation(navigation);
-        if self.smoke_seconds.is_none()
-            && let Err(error) = ws.save(false)
-        {
-            self.message(error, false);
-        }
-        self.workspace = Some(ws);
     }
     fn pane_actions(&mut self, ui: &mut Ui, pane: Pane) {
         if pane == Pane::SimulationScene {
             if ui.available_width() < 740.0 {
                 w::action_menu(
                     ui,
-                    rtui::IconName::Play,
+                    crate::toolkit::IconName::Play,
                     "仿真控制",
                     w::Tone::Secondary,
                     |ui| {
@@ -348,13 +346,13 @@ impl Workbench {
                     rtlink::TransportKind::Jlink => self.runtime_jlink_content(ui),
                     rtlink::TransportKind::Ethercat => self.runtime_ethercat_content(ui),
                     rtlink::TransportKind::CanFd => {
-                        ui.label("CAN FD 通道尚未连接");
+                        ui.label("CAN-FD 通道尚未连接");
                     }
                 },
             ),
             Pane::Ethercat => ui.scroll("ethercat", None, |ui| self.runtime_ethercat_content(ui)),
             Pane::CanFd => {
-                ui.label("CAN FD 通道尚未连接");
+                ui.label("CAN-FD 通道尚未连接");
             }
             Pane::SimulationControl => ui.scroll("simulation-settings", None, |ui| {
                 self.simulation_control(ui)
@@ -363,18 +361,74 @@ impl Workbench {
             Pane::SimulationScope => self.simulation_scope(ui),
         }
     }
+    fn configuration_panel(&mut self, ui: &mut Ui) {
+        let t = ui.native.theme();
+        ui.container(
+            crate::toolkit::Style::column()
+                .fill()
+                .overflow_hidden()
+                .gap(0)
+                .bg(t.background)
+                .border(1, t.border)
+                .rounded(8),
+            false,
+            |ui| {
+                ui.container(
+                    crate::toolkit::Style::row()
+                        .w_fill()
+                        .h(44)
+                        .px(14)
+                        .py(2)
+                        .gap(8)
+                        .items_center()
+                        .bg(t.surface),
+                    false,
+                    |ui| {
+                        ui.native.icon(self.page.icon()).size(16).decorative();
+                        ui.native
+                            .text(self.page.title())
+                            .font_semibold()
+                            .text_size(14)
+                            .truncate();
+                        ui.native.spacer();
+                        w::action_menu(
+                            ui,
+                            crate::toolkit::IconName::TableOfContents,
+                            "目录",
+                            w::Tone::Ghost,
+                            |ui| {
+                                ui.scroll_spaced("page-outline", Some(440.0), 2.0, w::outline_menu);
+                            },
+                        );
+                    },
+                );
+                ui.separator();
+                ui.container(
+                    crate::toolkit::Style::column()
+                        .fill()
+                        .overflow_hidden()
+                        .gap(10)
+                        .px(16)
+                        .pt(10)
+                        .pb(10),
+                    false,
+                    |ui| self.configuration_workspace(ui),
+                );
+            },
+        );
+    }
     fn configuration_workspace(&mut self, ui: &mut Ui) {
         let theme = ui.native.theme();
-        ui.container(rtui::Style::row().fill().gap(16), false, |ui| {
+        ui.container(crate::toolkit::Style::row().fill().gap(16), false, |ui| {
             ui.container(
-                rtui::Style::column()
-                    .w(176)
+                crate::toolkit::Style::column()
+                    .w(184)
                     .h_fill()
                     .overflow_hidden()
                     .gap(8),
                 false,
                 |ui| {
-                    ui.native.text("配置目录").font_semibold().text_size(13);
+                    ui.native.text("配置目录").font_semibold().text_size(15);
                     self.config_nav(ui);
                 },
             );
@@ -385,7 +439,7 @@ impl Workbench {
                 .bg(theme.border)
                 .children(|_| {});
             ui.container(
-                rtui::Style::column().fill().overflow_hidden(),
+                crate::toolkit::Style::column().fill().overflow_hidden(),
                 false,
                 |ui| {
                     if self.page == crate::navigation::ConfigPage::Parameters {
@@ -398,15 +452,23 @@ impl Workbench {
         });
     }
     pub(super) fn window_menu(&mut self, ui: &mut Ui) {
+        if self.mode == Mode::Configure {
+            ui.native.menu_label("配置视图为固定布局");
+            ui.separator();
+            if w::menu_item(ui, "切换到运行视图", true) {
+                self.mode = Mode::Operate;
+                ui.native.request_repaint();
+            }
+            return;
+        }
         let options: &[Pane] = match self.mode {
-            Mode::Configure => &[Pane::Navigation, Pane::Configuration, Pane::Outline],
+            Mode::Configure => &[],
             Mode::Simulate => &[
                 Pane::SimulationControl,
                 Pane::SimulationScene,
                 Pane::SimulationScope,
             ],
             Mode::Operate => &[
-                Pane::Navigation,
                 Pane::Control,
                 Pane::Readouts,
                 Pane::Scope,
@@ -432,21 +494,13 @@ impl Workbench {
                 && let Some(previous) = ws.previous.clone()
             {
                 ws.layouts = previous;
-                ws.layouts.ensure_navigation();
+                ws.layouts.ensure_panes();
             }
             if w::menu_item(ui, "恢复默认布局", true) {
                 *ws.current(self.mode, self.runtime.transport) = Workspace::default()
                     .current(self.mode, self.runtime.transport)
                     .clone();
             }
-        }
-    }
-    pub(super) fn toggle_sidebar(&mut self) {
-        if let Some(workspace) = &mut self.workspace {
-            let dock = workspace.current(self.mode, self.runtime.transport);
-            dock.toggle_sidebar(Pane::Navigation);
-            let state = dock.navigation_state();
-            workspace.layouts.sync_navigation(state);
         }
     }
     fn show_pane(&mut self, pane: Pane) {
@@ -468,9 +522,6 @@ impl Workbench {
     pub(crate) fn open_variables(&mut self) {
         self.show_pane(Pane::Variables);
     }
-    pub(crate) fn open_sound(&mut self) {
-        self.show_pane(Pane::Sound);
-    }
     pub(crate) fn open_ethercat_settings(&mut self) {
         self.show_pane(Pane::Ethercat);
     }
@@ -482,7 +533,7 @@ impl Workbench {
             && let Some(ws) = &mut self.workspace
             && let Err(error) = ws.save(true)
         {
-            eprintln!("保存窗口布局失败：{error}");
+            eprintln!("保存窗口布局失败: {error}");
         }
     }
 }

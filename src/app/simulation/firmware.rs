@@ -1,9 +1,9 @@
 use super::{Action, Simulation};
-use rtsim::{ControlMode, Modulation, firmware::Firmware};
+use crate::simulator::{ControlMode, Modulation, firmware::Firmware};
 use std::sync::mpsc;
 
 impl Simulation {
-    pub fn request(&mut self, action: Action, project: &rtcore::Project) {
+    pub fn request(&mut self, action: Action, project: &abd_core::Project) {
         if self.preparing || self.pending {
             return;
         }
@@ -22,7 +22,7 @@ impl Simulation {
         match std::thread::Builder::new()
             .name("simulation-firmware-build".into())
             .spawn(move || {
-                let result = codeforge::simulation::prepare(&project).and_then(|v| {
+                let result = rtcode::simulation::prepare(&project).and_then(|v| {
                     serde_json::from_value(v).map_err(|e| format!("仿真固件元数据无效：{e}"))
                 });
                 let _ = tx.send(result);
@@ -44,7 +44,7 @@ impl Simulation {
             Action::Reset => self.reset(false),
         }
     }
-    pub(super) fn poll_preparation(&mut self, project: &rtcore::Project) {
+    pub(super) fn poll_preparation(&mut self, project: &abd_core::Project) {
         let Some((rx, action)) = &self.preparation else {
             return;
         };

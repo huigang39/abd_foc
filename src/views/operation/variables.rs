@@ -4,8 +4,8 @@ use crate::{
     theme::*,
     widgets as w,
 };
-use rtcore::MemoryVariable;
-use rtscope::Signal;
+use abd_core::MemoryVariable;
+use abd_core::scope::Signal;
 use std::{collections::HashSet, sync::Arc};
 
 impl Workbench {
@@ -16,7 +16,7 @@ impl Workbench {
                 if !self.build.symbols.is_empty() {
                     w::action_menu(
                         ui,
-                        rtui::IconName::Cpu,
+                        crate::toolkit::IconName::Cpu,
                         "工程符号",
                         w::Tone::Secondary,
                         |ui| {
@@ -30,7 +30,7 @@ impl Workbench {
                 }
                 if w::action(
                     ui,
-                    rtui::IconName::FolderOpen,
+                    crate::toolkit::IconName::FolderOpen,
                     "加载 ELF",
                     w::Tone::Secondary,
                 )
@@ -39,7 +39,7 @@ impl Workbench {
                     self.select_symbols(&ctx);
                 }
                 if self.runtime.jlink.path.is_some()
-                    && w::icon_action(ui, rtui::IconName::Refresh, "重新加载", w::Tone::Ghost)
+                    && w::icon_action(ui, crate::toolkit::IconName::Refresh, "重新加载", w::Tone::Ghost)
                         .clicked()
                 {
                     self.load_symbols(self.runtime.jlink.path.clone().unwrap(), &ctx);
@@ -194,7 +194,7 @@ struct VariableAction {
     plot: bool,
 }
 
-fn elide(p: &rtui::Painter<'_>, text: &str, font: rtui::Font, width: f32) -> String {
+fn elide(p: &crate::toolkit::Painter<'_>, text: &str, font: crate::toolkit::Font, width: f32) -> String {
     if p.measure(font, text) <= width {
         return text.to_owned();
     }
@@ -218,7 +218,7 @@ fn variable_row(
         ui.horizontal(|ui| {
             action.monitor = w::icon_action(
                 ui,
-                rtui::IconName::Eye,
+                crate::toolkit::IconName::Eye,
                 &format!("监视 {}", variable.name),
                 if watched {
                     w::Tone::Primary
@@ -229,13 +229,13 @@ fn variable_row(
             .clicked();
             let native = ui
                 .native
-                .canvas(rtui::Sizing::FILL, 42)
+                .canvas(crate::toolkit::Sizing::FILL, 42)
                 .focusable()
                 .aria_label(&variable.name)
                 .paint(|p| {
                     let (width, _) = p.size();
                     let theme = *p.theme();
-                    let font = rtui::Font::mono(12.5);
+                    let font = crate::toolkit::Font::mono(12.5);
                     let name = elide(p, &variable.name, font, width);
                     highlighted(p, &name, search, (0.0, 2.0), font, theme.foreground);
                     let core = variable
@@ -254,7 +254,7 @@ fn variable_row(
                         variable.scalar.label(),
                         variable.address
                     );
-                    let font = rtui::Font::mono(10.5);
+                    let font = crate::toolkit::Font::mono(10.5);
                     let detail = elide(p, &detail, font, width);
                     highlighted(
                         p,
@@ -271,7 +271,7 @@ fn variable_row(
             response.on_hover_text(&variable.name);
             let value = format_value(variable.scalar, value);
             ui.native.canvas(100, 42).aria_label(&value).paint(|p| {
-                let font = rtui::Font::mono(13.0);
+                let font = crate::toolkit::Font::mono(13.0);
                 let text = elide(p, &value, font, 96.0);
                 p.text(
                     font,
@@ -282,7 +282,7 @@ fn variable_row(
             });
             action.plot |= w::icon_action(
                 ui,
-                rtui::IconName::Chart,
+                crate::toolkit::IconName::Chart,
                 &format!("波形 {}", variable.name),
                 if plotted {
                     w::Tone::Primary
@@ -296,13 +296,13 @@ fn variable_row(
     action
 }
 
-fn format_value(scalar: rtcore::ScalarType, value: Option<f64>) -> String {
+fn format_value(scalar: abd_core::ScalarType, value: Option<f64>) -> String {
     let Some(value) = value.filter(|value| value.is_finite()) else {
         return "—".into();
     };
     match scalar {
-        rtcore::ScalarType::Bool => if value == 0.0 { "false" } else { "true" }.into(),
-        rtcore::ScalarType::F32 | rtcore::ScalarType::F64 => {
+        abd_core::ScalarType::Bool => if value == 0.0 { "false" } else { "true" }.into(),
+        abd_core::ScalarType::F32 | abd_core::ScalarType::F64 => {
             if value != 0.0 && (value.abs() < 0.0001 || value.abs() >= 1e7) {
                 format!("{value:.4e}")
             } else {
@@ -317,12 +317,12 @@ fn format_value(scalar: rtcore::ScalarType, value: Option<f64>) -> String {
 }
 
 fn highlighted(
-    p: &mut rtui::Painter<'_>,
+    p: &mut crate::toolkit::Painter<'_>,
     text: &str,
     search: &crate::search::Search,
     at: (f32, f32),
-    font: rtui::Font,
-    color: rtui::Color,
+    font: crate::toolkit::Font,
+    color: crate::toolkit::Color,
 ) {
     let (mut start, mut x) = (0, at.0);
     for range in search.highlights(text) {
@@ -332,7 +332,7 @@ fn highlighted(
         let hit = &text[range.clone()];
         let width = p.measure(font, hit);
         p.rect(
-            rtui::Rect::new(x, at.1, width, font.size + 2.0),
+            crate::toolkit::Rect::new(x, at.1, width, font.size + 2.0),
             p.theme().accent.alpha(0.18),
         );
         p.text(font, (x, at.1), hit, color);

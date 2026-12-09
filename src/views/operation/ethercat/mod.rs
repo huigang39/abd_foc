@@ -29,16 +29,13 @@ impl Workbench {
         self.ethercat_toolbar(ui, ctx);
         let snapshot = &self.runtime.ethercat.snapshot;
         if snapshot.error && !snapshot.message.is_empty() {
+            let normalized = abd_core::diagnostics::ascii_punctuation(&snapshot.message);
             ui.add_space(8.0);
             ui.colored_label(
                 error(ui.ctx()),
-                snapshot
-                    .message
-                    .split("\n\n详情：")
-                    .next()
-                    .unwrap_or(&snapshot.message),
+                abd_core::diagnostics::split(&normalized).0,
             )
-            .on_hover_text(&snapshot.message);
+            .on_hover_text(&normalized);
         }
         ui.add_space(12.0);
         self.ethercat_inventory(ui);

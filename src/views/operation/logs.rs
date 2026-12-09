@@ -1,6 +1,6 @@
 use crate::gui::{self, RichText};
 use crate::{app::Workbench, theme::*};
-use rtcore::*;
+use abd_core::*;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Default)]
@@ -52,7 +52,7 @@ fn copy_logs(logs: &[(&str, &RuntimeEvent)], keys: Option<&BTreeSet<u64>>) -> St
     logs.iter()
         .filter(|(source, entry)| {
             keys.is_none_or(|keys| {
-                keys.contains(&rtui::hash((source, entry.sequence, entry.timestamp)))
+                keys.contains(&crate::toolkit::hash((source, entry.sequence, entry.timestamp)))
             })
         })
         .map(|(source, entry)| {
@@ -62,7 +62,7 @@ fn copy_logs(logs: &[(&str, &RuntimeEvent)], keys: Option<&BTreeSet<u64>>) -> St
                 timestamp.format("%Y-%m-%d %H:%M:%S%.3f"),
                 source,
                 level_name(entry.level),
-                entry.message
+                abd_core::diagnostics::ascii_punctuation(&entry.message)
             )
         })
         .collect::<Vec<_>>()
@@ -95,7 +95,7 @@ impl Workbench {
         logs.sort_by_key(|(_, entry)| entry.timestamp);
         let order: Vec<_> = logs
             .iter()
-            .map(|(source, entry)| rtui::hash((source, entry.sequence, entry.timestamp)))
+            .map(|(source, entry)| crate::toolkit::hash((source, entry.sequence, entry.timestamp)))
             .collect();
         let mut selection = ui
             .ctx()
@@ -119,13 +119,13 @@ impl Workbench {
                     if day != Some(timestamp.date_naive()) {
                         day = Some(timestamp.date_naive());
                         let theme = ui.native.theme();
-                        ui.container(rtui::Style::row().w_fill().px(8).py(5).gap(12).items_center(), false, |ui| {
+                        ui.container(crate::toolkit::Style::row().w_fill().px(8).py(5).gap(12).items_center(), false, |ui| {
                             ui.native.text(timestamp.format("%Y-%m-%d").to_string()).mono().text_size(12).muted();
-                            ui.native.container(rtui::Style::column().w_fill().h(1).bg(theme.border.alpha(0.6)));
+                            ui.native.container(crate::toolkit::Style::column().w_fill().h(1).bg(theme.border.alpha(0.6)));
                         });
                     }
                     ui.virtualized(
-                        rtui::Style::column().w_fill(),
+                        crate::toolkit::Style::column().w_fill(),
                         (key, selection.keys.contains(&key)),
                         |ui| {
                             let color = match entry.level {
@@ -136,7 +136,7 @@ impl Workbench {
                             };
                             let theme = ui.native.theme();
                             let compact = ui.available_width() < 640.0;
-                            let mut style = if compact { rtui::Style::column().gap(6) } else { rtui::Style::row().gap(12) }
+                            let mut style = if compact { crate::toolkit::Style::column().gap(6) } else { crate::toolkit::Style::row().gap(12) }
                                 .w_fill().px(8).py(6).rounded(6);
                             if selection.keys.contains(&key) {
                                 style = style.bg(theme.accent.alpha(0.12));
@@ -151,18 +151,20 @@ impl Workbench {
                                     .interactive()
                                     .children_with_response(|native| {
                                         let mut ui = gui::Ui { native, ctx, id };
-                                        ui.container(rtui::Style::row().w(216).h(24).gap(12).items_center(), false, |ui| {
+                                        ui.container(crate::toolkit::Style::row().w(216).h(24).gap(12).items_center(), false, |ui| {
                                             ui.native.text(timestamp.format("%H:%M:%S%.3f").to_string())
                                                 .mono().text_size(12).muted().w(100);
                                             ui.native.text(*source).text_size(12).muted().w(48).truncate();
-                                            ui.container(rtui::Style::row().w(44).h(22).justify_center().items_center()
+                                            ui.container(crate::toolkit::Style::row().w(44).h(22).justify_center().items_center()
                                                 .bg(gui::color(color).alpha(0.1)).rounded(5), false, |ui| {
                                                     ui.native.text(level_name(entry.level)).text_size(11)
                                                         .text_color(gui::color(color)).font_semibold();
                                                 });
                                         });
+                                        let normalized =
+                                            abd_core::diagnostics::ascii_punctuation(&entry.message);
                                         let (summary, detail) =
-                                            rtcore::diagnostics::split(&entry.message);
+                                            abd_core::diagnostics::split(&normalized);
                                         ui.vertical(|ui| {
                                             ui.add(
                                                 gui::Label::new(
@@ -230,13 +232,13 @@ impl Workbench {
                 }
             });
         if focused {
-            if input.keys.contains(&rtui::Key::Escape) {
+            if input.keys.contains(&crate::toolkit::Key::Escape) {
                 selection = LogSelection::default();
             }
-            if input.control && input.keys.contains(&rtui::Key::Character('a')) {
+            if input.control && input.keys.contains(&crate::toolkit::Key::Character('a')) {
                 selection.keys = present;
             }
-            if input.control && input.keys.contains(&rtui::Key::Character('c')) {
+            if input.control && input.keys.contains(&crate::toolkit::Key::Character('c')) {
                 ui.ctx().copy_text(copy_logs(&logs, Some(&selection.keys)));
             }
         }

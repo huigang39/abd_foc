@@ -1,8 +1,0 @@
-[package]
-name = "rtflash"
-version.workspace = true
-edition.workspace = true
-publish.workspace = true
-[dependencies]
-rtcore.workspace = true
-rtlink.workspace = true

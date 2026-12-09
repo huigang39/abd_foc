@@ -1,4 +1,4 @@
-use rtcore::{ControlMode, waveform::Config};
+use abd_core::{ControlMode, waveform::Config};
 
 pub(crate) struct Editor {
     pub selected: bool,
@@ -22,7 +22,7 @@ impl Default for Editor {
 
 impl Editor {
     pub fn load() -> Self {
-        let [speed, current, pd] = rtstore::load_command_waveforms();
+        let [speed, current, pd] = crate::store::load_command_waveforms();
         Self {
             selected: false,
             settings_open: false,
@@ -32,13 +32,13 @@ impl Editor {
         }
     }
     pub fn save(&self) -> Result<(), String> {
-        let mut valid = rtstore::load_command_waveforms();
+        let mut valid = crate::store::load_command_waveforms();
         for (saved, draft) in valid.iter_mut().zip([&self.speed, &self.current, &self.pd]) {
             if draft.validate().is_ok() {
                 *saved = draft.clone();
             }
         }
-        rtstore::save_command_waveforms(&valid)
+        crate::store::save_command_waveforms(&valid)
     }
     pub fn config_mut(&mut self, mode: ControlMode) -> &mut Config {
         match mode {

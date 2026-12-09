@@ -4,7 +4,7 @@
 #include "drive.h"
 #include "parameter_store.h"
 #define PARAMETER_MAGIC 0x31524150u
-#define PARAMETER_MAX 128u
+#define PARAMETER_MAX 144u
 #define PARAMETER_LOG_QUEUE 32u
 
 typedef struct {
@@ -30,7 +30,8 @@ typedef struct {
 
 typedef struct {
     ParameterStore store, calibration_store, fault_store;
-    uint32_t backup_faults, backup_warnings, backup_error;
+    uint32_t backup_faults, backup_warnings, backup_error, backup_context;
+    uint32_t completed_calibrations;
     uint64_t backup_uptime_us, backup_powered_us, backup_enabled_us, backup_log_saved_us;
     uint32_t backup_uptime_sample_us;
     uint32_t backup_unexpected, backup_time_gaps, backup_log_dropped;
@@ -42,6 +43,7 @@ typedef struct {
     bool calibration_seen, backup_calibration_pending;
     bool torque_zero_seen, friction_seen, backup_friction_pending;
     bool ripple_seen, backup_ripple_pending;
+    bool backup_friction_limit_pending, backup_ripple_limit_pending, backup_parameter_cleanup;
     float backup_harmonic[10];
     float backup_observed[5], backup_migrated[10];
     bool backup_parameter_pending, backup_parameter_saving;
@@ -78,7 +80,7 @@ void parameters_service(Parameters *,
 bool parameters_saving(const Parameters *);
 bool parameters_control_saving(const Parameters *);
 void parameters_guard_power(Parameters *, DriveCommand *, bool idle, bool feedback_ready);
-void parameters_backup_init(Parameters *, DriveState *, const DriveConfig *, ParameterStorage);
+void parameters_backup_init(Parameters *, DriveState *, const DriveConfig *);
 void parameters_backup_service(Parameters *, DriveState *, bool disabled);
 void parameters_backup_poll(Parameters *);
 void parameters_backup_response(Parameters *, uint32_t response[64], const uint32_t request[16]);

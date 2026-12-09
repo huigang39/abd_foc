@@ -51,7 +51,7 @@ def write(path, document):
 
 def migrate(source):
     curves, curve_source = torque_tables(source)
-    catalog = json.loads((ROOT / "crates/rtcore/configuration/catalog.json").read_text(encoding="utf-8"))
+    catalog = json.loads((ROOT / "core/configuration/catalog.json").read_text(encoding="utf-8"))
     files = sorted((source / "CM7/FocDriver/config/actuators/NEO").glob("*.json"))
     if not files:
         raise ValueError("NEO profile directory is missing or empty")
@@ -84,17 +84,17 @@ def migrate(source):
         asset["source"] = {"project": "neofsa", "path": relative, "sha256": hashlib.sha256(original).hexdigest()}
         if asset['torqueCalibration']:
             asset['source']['torqueCalibration'] = curve_source
-        write(ROOT / "crates/rtcore/configuration/actuators" / (path.stem.lower() + ".json"),
+        write(ROOT / "core/configuration/actuators" / (path.stem.lower() + ".json"),
               {"schemaVersion": 1, "kind": "actuator", "asset": asset})
 
 
-        archive = ROOT / "project/neo_import/source" / path.name
+        archive = ROOT / "projects/neo_import/source" / path.name
         archive.parent.mkdir(parents=True, exist_ok=True)
         archive.write_bytes(original)
         entries.append({"name": path.stem, "source": asset["source"],
                         "missingMotorFields": [key for key in MOTOR if asset["motor"][key] is None],
                         "torqueSensor": asset["sensors"]["torque"], "measuredTorqueTable": bool(asset['torqueCalibration'])})
-    write(ROOT / "project/neo_import/manifest.json", {"schemaVersion": 1, "profiles": entries})
+    write(ROOT / "projects/neo_import/manifest.json", {"schemaVersion": 1, "profiles": entries})
     print(f"Imported {len(entries)} NEO actuator profiles; source data retained")
 
 if __name__ == "__main__":

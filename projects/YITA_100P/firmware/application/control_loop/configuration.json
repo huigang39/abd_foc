@@ -1,0 +1,404 @@
+{
+  "schemaVersion": 1,
+  "pageId": "app-control",
+  "title": "控制环",
+  "directory": "application/control_loop",
+  "parameters": [
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "controlLoops",
+      "type": "multiselect",
+      "unit": "",
+      "label": "已添加控制环",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/controlLoops",
+      "value": [
+        "position",
+        "speed",
+        "pd"
+      ]
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueKp",
+      "type": "number",
+      "unit": "A/(N·m)",
+      "label": "Kp",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueKp",
+      "value": null
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueKi",
+      "type": "number",
+      "unit": "A/(N·m·s)",
+      "label": "Ki",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueKi",
+      "value": null
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueKd",
+      "type": "number",
+      "unit": "A·s/(N·m)",
+      "label": "Kd",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueKd",
+      "value": null
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "speedKp",
+      "type": "number",
+      "unit": "A/(rad/s)",
+      "label": "Kp",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/speedKp",
+      "value": 7.0
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "speedKi",
+      "type": "number",
+      "unit": "A/rad",
+      "label": "Ki",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/speedKi",
+      "value": 10.0
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "speedKd",
+      "type": "number",
+      "unit": "A/(rad/s²)",
+      "label": "Kd",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/speedKd",
+      "value": 0.0
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "positionKp",
+      "type": "number",
+      "unit": "1/s",
+      "label": "Kp",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/positionKp",
+      "value": 15.0
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "positionKi",
+      "type": "number",
+      "unit": "1/s²",
+      "label": "Ki",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/positionKi",
+      "value": null
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "positionKd",
+      "type": "number",
+      "unit": "",
+      "label": "Kd",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/positionKd",
+      "value": null
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "pdKp",
+      "type": "number",
+      "unit": "N·m/rad",
+      "label": "Kp",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/pdKp",
+      "value": 0.5
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "pdKd",
+      "type": "number",
+      "unit": "N·m/(rad/s)",
+      "label": "Kd",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/pdKd",
+      "value": 0.05
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "positionFeedback",
+      "type": "select",
+      "unit": "",
+      "label": "位置反馈来源",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/positionFeedback",
+      "value": "motor_reduction"
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "positionFeedbackSignal",
+      "type": "signal-reference",
+      "unit": "",
+      "label": "旧位置反馈连接",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/positionFeedbackSignal",
+      "value": "default"
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "speedFeedbackSignal",
+      "type": "signal-reference",
+      "unit": "",
+      "label": "旧速度反馈连接",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/speedFeedbackSignal",
+      "value": "default"
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueFeedbackSignal",
+      "type": "signal-reference",
+      "unit": "",
+      "label": "旧力矩反馈连接",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueFeedbackSignal",
+      "value": "default"
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "activeMode",
+      "type": "select",
+      "unit": "",
+      "label": "当前设计模式",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/activeMode",
+      "value": "unselected"
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "commandSource",
+      "type": "select",
+      "unit": "",
+      "label": "命令来源",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/commandSource",
+      "value": "unselected"
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "controlLoopSchemaVersion",
+      "type": "number",
+      "unit": "",
+      "label": "",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/controlLoopSchemaVersion",
+      "value": 2
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueDivider",
+      "type": "number",
+      "unit": "",
+      "label": "分频系数",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/torqueDivider",
+      "value": 1
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "speedDivider",
+      "type": "number",
+      "unit": "",
+      "label": "分频系数",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/speedDivider",
+      "value": 1
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "positionDivider",
+      "type": "number",
+      "unit": "",
+      "label": "分频系数",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/positionDivider",
+      "value": 1
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "pdDivider",
+      "type": "number",
+      "unit": "",
+      "label": "分频系数",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/pdDivider",
+      "value": 1
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "speedFeedback",
+      "type": "speed-feedback",
+      "unit": "",
+      "label": "速度计算",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/speedFeedback",
+      "value": {
+        "motor_reduction": {
+          "method": "pll",
+          "bandwidthHz": 159.0,
+          "filterHz": 500.0
+        }
+      }
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "ifCurrentA",
+      "type": "number",
+      "unit": "A",
+      "label": "I/F 励磁电流",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/ifCurrentA",
+      "value": 5.0
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "vfVoltsPerHz",
+      "type": "number",
+      "unit": "V/Hz",
+      "label": "V/F 电压频率比",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/vfVoltsPerHz",
+      "value": 0.05
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "vfBoostV",
+      "type": "number",
+      "unit": "V",
+      "label": "V/F 零速补偿电压",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/vfBoostV",
+      "value": 0.2
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "openLoopAccelerationRadS2",
+      "type": "number",
+      "unit": "rad/s²",
+      "label": "开环加减速度",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/openLoopAccelerationRadS2",
+      "value": 20.0
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueReferenceCutoffHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "指令低通（0 关闭）",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueReferenceCutoffHz",
+      "value": 0
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueMeasurementCutoffHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "测量低通（0 默认200）",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueMeasurementCutoffHz",
+      "value": 200
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueRateCutoffHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "微分低通（0 默认100）",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueRateCutoffHz",
+      "value": 100
+    }
+  ],
+  "children": [],
+  "modules": [
+    {
+      "moduleId": "app-control",
+      "enabled": true,
+      "runtimeEnabled": true
+    }
+  ],
+  "sources": [
+    "firmware/application/control_loop/feedback/speed_observer.h",
+    "firmware/application/control_loop/feedback/speed_observer.c",
+    "firmware/application/control_loop/speed_controller.h",
+    "firmware/application/control_loop/speed_controller.c",
+    "firmware/application/control_loop/control.c",
+    "firmware/application/control_loop/control.h",
+    "firmware/application/control_loop/motion.c",
+    "firmware/application/control_loop/motion.h",
+    "firmware/application/control_loop/torque_controller.h",
+    "firmware/application/control_loop/torque_controller.c",
+    "firmware/application/control_loop/vibration_damping.h",
+    "firmware/application/control_loop/vibration_damping.c",
+    "firmware/application/control_loop/vibration_damping_config.c",
+    "firmware/application/control_loop/torque_inertia.h",
+    "firmware/application/control_loop/torque_inertia.c",
+    "firmware/application/control_loop/torque_inertia_config.c",
+    "firmware/application/control_loop/torque_control.h",
+    "firmware/application/control_loop/torque_control.c",
+    "firmware/application/control_loop/config.inc",
+    "firmware/application/control_loop/configuration.json"
+  ],
+  "generatedMembers": [
+    "torque.controller",
+    "torque.vibration_damping",
+    "torque.inertia",
+    "position_output_axis",
+    "pd_enabled",
+    "pd_kp",
+    "pd_kd",
+    "speed_observer",
+    "speed",
+    "speed_output_axis",
+    "loop_dividers",
+    "position",
+    "open_loop"
+  ]
+}

@@ -3,6 +3,8 @@
 #include "platform.h"
 #include "stm32h7xx_hal.h"
 
+typedef uint16_t SpiDataRegister __attribute__((may_alias));
+
 static SpiConfig configuration;
 static SPI_TypeDef *peripheral;
 static IRQn_Type interrupt_number;
@@ -28,7 +30,7 @@ static void finish(IoStatus status) {
     peripheral->IER = 0;
     peripheral->CR1 &= ~SPI_CR1_SPE;
     for (unsigned n = 0; n < 32u && (peripheral->SR & SPI_SR_RXP); ++n)
-        (void)*(volatile uint16_t *)&peripheral->RXDR;
+        (void)*(volatile SpiDataRegister *)&peripheral->RXDR;
     peripheral->IFCR = 0xffffffffu;
     gpio_write(configuration.select_port, configuration.select_pin, true);
     platform_fence();
@@ -137,9 +139,9 @@ static void interrupt(SPI_TypeDef *device) {
     }
     for (unsigned n = 0; n < 64u; ++n) {
         if ((peripheral->SR & SPI_SR_RXP) && transfer.transferred < transfer.size) {
-            receive[transfer.transferred++] = *(volatile uint16_t *)&peripheral->RXDR;
+            receive[transfer.transferred++] = *(volatile SpiDataRegister *)&peripheral->RXDR;
         } else if ((peripheral->SR & SPI_SR_TXP) && written < transfer.size) {
-            *(volatile uint16_t *)&peripheral->TXDR = transmit[written++];
+            *(volatile SpiDataRegister *)&peripheral->TXDR = transmit[written++];
         } else break;
     }
     if (written == transfer.size) peripheral->IER &= ~SPI_IER_TXPIE;

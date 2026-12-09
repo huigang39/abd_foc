@@ -29,20 +29,19 @@ bool uart_port_open(const UartConfig *config, uint32_t clock) {
     state->port.ready = false;
     state->config = *config;
     state->registers = binding.registers;
-    if (!gpio_output_start(config->de_port, config->de_pin, false))
-        return false;
     clock_add_to_group(binding.clock, 0);
     if (clock_set_source_divider(binding.clock, binding.clock_source, binding.clock_divider) !=
         status_success)
         return false;
     HPM_IOC->PAD[binding.tx_pad].FUNC_CTL = binding.tx_function;
     HPM_IOC->PAD[binding.rx_pad].FUNC_CTL = binding.rx_function;
+    HPM_IOC->PAD[binding.de_pad].FUNC_CTL = binding.de_function;
     uart_config_t hardware;
     uart_default_config(state->registers, &hardware);
     hardware.src_freq_in_hz = clock;
     hardware.baudrate = config->baud;
     hardware.fifo_enable = true;
-    hardware.rx_fifo_level = uart_rx_fifo_trg_gt_one_quarter;
+    hardware.rx_fifo_level = uart_rx_fifo_trg_not_empty;
     hardware.tx_fifo_level = uart_tx_fifo_trg_not_full;
     hardware.txidle_config.detect_enable = true;
     hardware.txidle_config.detect_irq_enable = false;
@@ -50,6 +49,10 @@ bool uart_port_open(const UartConfig *config, uint32_t clock) {
     hardware.txidle_config.threshold = 1u;
     if (uart_init(state->registers, &hardware) != status_success)
         return false;
+#if defined(HPM_IP_FEATURE_UART_DE_DELAY) && (HPM_IP_FEATURE_UART_DE_DELAY == 1)
+    uart_set_de_delay_before_start_bit(state->registers, 0);
+    uart_set_de_delay_after_stop_bit(state->registers, 0);
+#endif
     uart_enable_irq(state->registers, uart_intr_rx_data_avail_or_timeout | uart_intr_rx_line_stat);
     intc_m_enable_irq_with_priority(IRQn_UART0 + config->instance, 1u);
     return true;
@@ -61,16 +64,25 @@ bool uart_port_idle(uint8_t instance) {
 
 void uart_port_transmit(uint8_t instance) {
     UartState *state = &ports[instance];
-    gpio_write(state->config.de_port, state->config.de_pin, true);
-    uart_clear_txline_idle_flag(state->registers);
-    uart_enable_irq(state->registers, uart_intr_tx_slot_avail);
+    UartPort *port = &state->port;
+    UART_Type *uart = state->registers;
+    uart_clear_txline_idle_flag(uart);
+    for (unsigned n = 0; n < UART_SOC_FIFO_SIZE && (uart->LSR & UART_LSR_THRE_MASK); ++n) {
+        uint8_t byte;
+        if (!uart_port_next(port, &byte))
+            break;
+        uart_write_byte(uart, byte);
+    }
+    if (port->transfer.transferred == port->transfer.size)
+        uart_enable_irq(uart, uart_intr_tx_line_idle);
+    else
+        uart_enable_irq(uart, uart_intr_tx_slot_avail);
 }
 
 void uart_port_abort(uint8_t instance) {
     UartState *state = &ports[instance];
     uart_disable_irq(state->registers, uart_intr_tx_slot_avail | uart_intr_tx_line_idle);
     uart_reset_tx_fifo(state->registers);
-    gpio_write(state->config.de_port, state->config.de_pin, false);
     uart_clear_txline_idle_flag(state->registers);
 }
 
@@ -119,7 +131,6 @@ static void uart_interrupt(uint8_t instance) {
         uart_clear_txline_idle_flag(uart);
         if (uart->LSR & UART_LSR_TEMT_MASK) {
             uart_disable_irq(uart, uart_intr_tx_line_idle);
-            gpio_write(state->config.de_port, state->config.de_pin, false);
             uart_port_complete(port);
         }
     }

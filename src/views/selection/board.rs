@@ -7,7 +7,7 @@ use crate::views::form::{
     self, fields, module_fields, section, select_field, text_field, unique_id,
 };
 use crate::widgets as w;
-use rtcore::configuration::{self as c, Configuration, catalog, items, label, string};
+use abd_core::configuration::{self as c, Configuration, catalog, items, label, string};
 use serde_json::{Value, json};
 
 
@@ -16,7 +16,7 @@ fn supported_mcu_options() -> Value {
     json!(
         items(&catalog()["modelOptions"]["mcu"])
             .iter()
-            .filter(|option| rtcore::platforms::for_mcu(string(&option["value"])).is_some())
+            .filter(|option| abd_core::platforms::for_mcu(string(&option["value"])).is_some())
             .cloned()
             .collect::<Vec<_>>()
     )
@@ -38,13 +38,13 @@ impl Workbench {
         {
             let before = driver.clone();
             let definitions = json!([
-                text_field("name", rtcore::tr!("configuration.name")),
+                text_field("name", abd_core::tr!("configuration.name")),
                 select_field(
                     "mcu",
-                    rtcore::tr!("configuration.mcu_model"),
+                    abd_core::tr!("configuration.mcu_model"),
                     supported_mcu_options()
                 ),
-                text_field("board", rtcore::tr!("configuration.board_version"))
+                text_field("board", abd_core::tr!("configuration.board_version"))
             ]);
             fields(ui, "driver-identity", &definitions, driver, saved_driver);
             if driver != &before {
@@ -58,10 +58,10 @@ impl Workbench {
             let definitions = json!([
                 select_field(
                     "mcu",
-                    rtcore::tr!("configuration.mcu_model"),
+                    abd_core::tr!("configuration.mcu_model"),
                     supported_mcu_options()
                 ),
-                text_field("board", rtcore::tr!("configuration.board_version"))
+                text_field("board", abd_core::tr!("configuration.board_version"))
             ]);
             fields(
                 ui,
@@ -80,7 +80,7 @@ impl Workbench {
                 c::mcu_definition(&mcu)["architecture"].clone(),
             );
         }
-        section(ui, "clocks", rtcore::tr!("configuration.clocks"), |ui| {
+        section(ui, "clocks", abd_core::tr!("configuration.clocks"), |ui| {
             module_fields(ui, config, "bsp-platform", &["clockSource", "oscillatorHz"]);
             for core in items(&c::mcu_definition(&mcu)["cores"]) {
                 let core_id = string(&core["id"]);
@@ -91,7 +91,7 @@ impl Workbench {
                     continue;
                 };
                 let mut field = definition.clone();
-                field["label"] = json!(rtcore::tr!(
+                field["label"] = json!(abd_core::tr!(
                     "configuration.core_clock",
                     core = label(&core["label"])
                 ));
@@ -106,7 +106,7 @@ impl Workbench {
             }
         });
         resources_panel(ui, config);
-        section(ui, "bsp-drivers", rtcore::tr!("hardware.drivers"), |ui| {
+        section(ui, "bsp-drivers", abd_core::tr!("hardware.drivers"), |ui| {
             crate::views::board::drivers(ui, config)
         });
     }
@@ -130,21 +130,20 @@ pub(in crate::views) fn resources_panel(ui: &mut gui::Ui, config: &mut Configura
         .cloned();
     let driver_defs = |keys: &[&str]| {
         json!(
-            items(&catalog()["equipment"]["driver"])
-                .iter()
+            abd_core::configuration_validation::equipment_fields("driver")
+                .into_iter()
                 .filter(|f| keys.contains(&string(&f["key"])))
-                .cloned()
                 .collect::<Vec<_>>()
         )
     };
     if mcu.is_empty() {
-        ui.label(rtcore::tr!("configuration.select_mcu"));
+        ui.label(abd_core::tr!("configuration.select_mcu"));
     }
     for (group, title) in [
-        ("phase-current", rtcore::tr!("hardware.current_sampling")),
-        ("voltage", rtcore::tr!("hardware.voltage_sampling")),
-        ("temperature", rtcore::tr!("hardware.temperature_sampling")),
-        ("predriver", rtcore::tr!("hardware.predriver")),
+        ("phase-current", abd_core::tr!("hardware.current_sampling")),
+        ("voltage", abd_core::tr!("hardware.voltage_sampling")),
+        ("temperature", abd_core::tr!("hardware.temperature_sampling")),
+        ("predriver", abd_core::tr!("hardware.predriver")),
         ("pwm", "PWM"),
         ("flash", "FLASH"),
     ] {
@@ -188,9 +187,9 @@ pub(in crate::views) fn resources_panel(ui: &mut gui::Ui, config: &mut Configura
                     "count",
                     &json!([select_field(
                         "count",
-                        rtcore::tr!("hardware.channel_count"),
+                        abd_core::tr!("hardware.channel_count"),
                         json!([
-                            {"value":1,"label":rtcore::tr!("hardware.single_shunt")},{"value":2,"label":rtcore::tr!("hardware.dual_shunt")},{"value":3,"label":rtcore::tr!("hardware.triple_shunt")}
+                            {"value":1,"label":abd_core::tr!("hardware.single_shunt")},{"value":2,"label":abd_core::tr!("hardware.dual_shunt")},{"value":3,"label":abd_core::tr!("hardware.triple_shunt")}
                         ])
                     )]),
                     &mut state,
@@ -253,9 +252,14 @@ pub(in crate::views) fn resources_panel(ui: &mut gui::Ui, config: &mut Configura
                 .filter(|r| resource_group(r, &gate) == group)
             {
                 let id = string(&resource["id"]).to_owned();
+                let phase_index = index;
                 let title = if group == "phase-current" {
                     index += 1;
-                    rtcore::tr!("hardware.channel_number", number = index)
+                    format!(
+                        "{} · {} 相",
+                        abd_core::tr!("hardware.channel_number", number = index),
+                        c::phase_current_role(resource, phase_index).to_uppercase()
+                    )
                 } else {
                     resource_title(resource)
                 };
@@ -267,6 +271,9 @@ pub(in crate::views) fn resources_panel(ui: &mut gui::Ui, config: &mut Configura
                                     .font(crate::theme::heading_font(14.0))
                                     .strong(),
                             );
+                            if group == "phase-current" {
+                                phase_role_field(ui, resource, phase_index, &saved);
+                            }
                             resource_editor(ui, resource, &mcu, &snapshot, config);
                             ui.add_space(4.0);
                         });
@@ -310,14 +317,14 @@ pub(in crate::views) fn resources_panel(ui: &mut gui::Ui, config: &mut Configura
                 if locations.iter().all(|location| is_taken(label(location))) {
                     add_temperature = Some(
                         ui.add_enabled_ui(false, |ui| {
-                            w::add_button(ui, rtcore::tr!("configuration.add_temperature"))
+                            w::add_button(ui, abd_core::tr!("configuration.add_temperature"))
                         })
                         .inner,
                     );
                 } else {
                     add_temperature = Some(w::add_menu(
                         ui,
-                        rtcore::tr!("configuration.add_temperature"),
+                        abd_core::tr!("configuration.add_temperature"),
                         |ui| {
                             for location in locations {
                                 let name = label(location);
@@ -439,6 +446,38 @@ pub(in crate::views) fn add_preset<'a>(list: &'a mut Vec<Value>, preset: &str) -
     list.last_mut().unwrap()
 }
 
+fn phase_role_field(ui: &mut gui::Ui, resource: &mut Value, index: usize, saved: &Value) {
+    let current = c::phase_current_role(resource, index).to_owned();
+    let saved_resource = form::member(
+        &saved["configuration"]["instances"]["bsp-peripherals"]["parameters"]["resources"],
+        &resource["id"],
+    );
+    let saved_state = if saved_resource.is_null() {
+        json!({})
+    } else {
+        json!({"role": c::phase_current_role(saved_resource, index)})
+    };
+    let mut state = json!({"role": current});
+    fields(
+        ui,
+        "phase-role",
+        &json!([select_field(
+            "role",
+            "采样相",
+            json!([
+                {"value":"u","label":"U 相"},
+                {"value":"v","label":"V 相"},
+                {"value":"w","label":"W 相"}
+            ])
+        )]),
+        &mut state,
+        &saved_state,
+    );
+    if state["role"] != json!(current) {
+        resource["role"] = state["role"].clone();
+    }
+}
+
 fn resource_group<'a>(resource: &'a Value, gate: &str) -> &'a str {
     match string(&resource["preset"]) {
         "phase-current" => "phase-current",
@@ -485,6 +524,15 @@ pub(in crate::views) fn resource_editor(
     config: &mut Configuration,
 ) {
     let editor_id = string(&resource["id"]).to_owned();
+    let drv8353 = c::is_drv8353_spi_resource(config.parameters("bsp-drivers"), resource);
+    if drv8353 {
+        if resource["settings"]["mode"] != json!("1") {
+            resource["settings"]["mode"] = json!("1");
+        }
+        if resource["settings"]["wordBits"] != json!(16) {
+            resource["settings"]["wordBits"] = json!(16);
+        }
+    }
     let actuator_id = config.0["catalog"]["activeActuatorId"].clone();
     let saved = form::saved(ui);
     let saved_motor = &form::member(
@@ -496,7 +544,7 @@ pub(in crate::views) fn resource_editor(
         .and_then(|actuators| actuators.iter_mut().find(|a| a["id"] == actuator_id))
         .and_then(|actuator| actuator.get_mut("motor"));
     ui.push_id(editor_id, |ui| {
-        resource_editor_body(ui, resource, mcu, all, motor, saved_motor)
+        resource_editor_body(ui, resource, mcu, all, motor, saved_motor, drv8353)
     });
 }
 
@@ -515,6 +563,7 @@ fn resource_editor_body(
     all: &[Value],
     motor: Option<&mut Value>,
     saved_motor: &Value,
+    drv8353: bool,
 ) {
     let saved = form::saved(ui);
     let saved_resource = form::member(
@@ -523,13 +572,11 @@ fn resource_editor_body(
     );
     let kind = string(&resource["kind"]).to_owned();
     let routes = items(&c::mcu_definition(mcu)["routes"]);
-    let generic = rtcore::platforms::for_mcu(mcu)
-        .is_some_and(|p| p.backend == rtcore::platforms::Backend::Gcc);
+    let generic = abd_core::platforms::for_mcu(mcu)
+        .is_some_and(|p| p.backend == abd_core::platforms::Backend::Gcc);
     if generic {
         let options = match string(&resource["preset"]) {
-            "phase-current" => {
-                json!([{"value":"u","label":"U 相"},{"value":"v","label":"V 相"},{"value":"w","label":"W 相"}])
-            }
+            "phase-current" => json!([]),
             "temperature" => {
                 json!([{"value":"inverter","label":"逆变器"},{"value":"motor","label":"电机"}])
             }
@@ -572,7 +619,7 @@ fn resource_editor_body(
         let before_location = location.clone();
         let definitions = [select_field(
             "name",
-            rtcore::tr!("configuration.measurement_location"),
+            abd_core::tr!("configuration.measurement_location"),
             json!(
                 items(&catalog()["temperatureLocations"])
                     .iter()
@@ -592,7 +639,7 @@ fn resource_editor_body(
         }
         let ntc_field = json!([select_field(
             "ntcModel",
-            rtcore::tr!("configuration.ntc_model"),
+            abd_core::tr!("configuration.ntc_model"),
             catalog()["ntcModels"].clone()
         )]);
         if is_motor_temperature(resource) {
@@ -607,7 +654,7 @@ fn resource_editor_body(
                 );
             })
             .response
-            .on_disabled_hover_text(rtcore::tr!("configuration.select_actuator"));
+            .on_disabled_hover_text(abd_core::tr!("configuration.select_actuator"));
         } else {
             fields(
                 ui,
@@ -641,7 +688,7 @@ fn resource_editor_body(
                         } else {
                             string(&other["name"])
                         };
-                        rtcore::tr!(
+                        abd_core::tr!(
                             "configuration.instance_in_use",
                             instance = string(&route["instance"]),
                             owner = name
@@ -662,7 +709,7 @@ fn resource_editor_body(
             if kind == "adc" {
                 "ADC"
             } else {
-                rtcore::tr!("configuration.peripheral_instance")
+                abd_core::tr!("configuration.peripheral_instance")
             },
             opts
         )]),
@@ -708,7 +755,7 @@ fn resource_editor_body(
             "channel",
             &json!([select_field(
                 "channel",
-                rtcore::tr!("hardware.adc_channel"),
+                abd_core::tr!("hardware.adc_channel"),
                 opts
             )]),
             &mut state,
@@ -724,7 +771,7 @@ fn resource_editor_body(
                 ui,
                 resource,
                 next,
-                rtcore::tr!("hardware.sampling_pin"),
+                abd_core::tr!("hardware.sampling_pin"),
                 route,
                 all,
             );
@@ -747,7 +794,7 @@ fn resource_editor_body(
             }
         }
         if route.is_null() && signals.is_empty() {
-            ui.label(rtcore::tr!("configuration.select_peripheral"));
+            ui.label(abd_core::tr!("configuration.select_peripheral"));
         }
         for signal in signals {
             pin_field(ui, resource, &signal, &signal, route, all);
@@ -769,6 +816,7 @@ fn resource_editor_body(
         items(definitions)
             .iter()
             .filter(|field| !matches!(string(&field["key"]), "parity" | "stopBits" | "physical"))
+            .filter(|field| !(drv8353 && matches!(string(&field["key"]), "mode" | "wordBits")))
             .map(|field| {
                 let mut field = field.clone();
                 let options = &route["settings"][string(&field["key"])];
@@ -833,7 +881,7 @@ fn pin_field(
         &resource["id"],
     );
     let mut options =
-        vec![json!({"value":"none","label":rtcore::tr!("configuration.unconnected")})];
+        vec![json!({"value":"none","label":abd_core::tr!("configuration.unconnected")})];
     options.extend(items(&route["pins"][signal]).iter().map(|pin| {
         let busy = all.iter().any(|r| {
             r["pins"].as_object().is_some_and(|pins| {

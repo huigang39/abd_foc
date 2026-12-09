@@ -40,8 +40,8 @@ void control_loop_step(DriveState *drive_state, uint32_t elapsed_us) {
         fault_trip(drive_state, FAULT_TIMING, &drive_state->previous_output);
         return;
     }
-    torque_control_sample(drive_state, dt);
 #include "composition/control_feedback.inc"
+    torque_control_sample(drive_state, dt);
     if (drive_state->previous_output.position_valid && !drive_state->position_origin_ready) {
         drive_state->position_origin_ready = true;
         const double initial_position = drive_state->sample.output.output_position_valid

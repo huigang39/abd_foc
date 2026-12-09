@@ -3,14 +3,14 @@ use crate::{app::Workbench, gui, widgets as w};
 impl Workbench {
     pub(super) fn layer_packages(&mut self, ui: &mut gui::Ui, ctx: &gui::Context) {
         let available = !self.busy() && !self.connected();
-        let supported = rtcore::platforms::for_project(self.configuration.project.document())
-            .is_some_and(|platform| platform.backend == rtcore::platforms::Backend::Stm32h745);
+        let supported = abd_core::platforms::for_project(self.configuration.project.document())
+            .is_some_and(|platform| platform.backend == abd_core::platforms::Backend::Stm32h745);
         if !supported {
             return;
         }
         w::Disclosure::new("分层版本").show(ui, |ui| {
             ui.add_enabled_ui(available, |ui| {
-                for (layer, title) in codeforge::layer_packages::LAYERS {
+                for (layer, title) in rtcode::layer_packages::LAYERS {
                     let selected = self.configuration.project.document()["build"]["layerPackages"]
                         [layer]
                         .clone();

@@ -1,7 +1,7 @@
 use super::{
     Workbench, ethercat::Ethercat, jlink::JlinkSetup, sampling::SampleRateMeter, waveform,
 };
-use rtcore::*;
+use abd_core::*;
 use std::collections::VecDeque;
 
 pub(crate) struct RuntimeSession {
@@ -12,10 +12,12 @@ pub(crate) struct RuntimeSession {
     pub archived_logs: VecDeque<(String, RuntimeEvent)>,
     pub(super) last_runtime_sequence: u64,
     pub parameter_editor: crate::views::parameters::Editor,
+    pub torque_loop_stash: Option<Vec<(ParameterKey, ParameterValue)>>,
     pub target: f64,
-    pub feedforward: rtcore::MotionFeedforward,
+    pub feedforward: abd_core::MotionFeedforward,
     pub waveform: waveform::Editor,
     pub sound: super::sound::Editor,
+    pub gravity: crate::views::operation::gravity::GravityEditor,
     pub settings: RuntimeSettings,
     pub(super) sample_rate_hz: u32,
     pub(super) high_speed_sampling: bool,
@@ -83,11 +85,12 @@ impl Workbench {
         self.command(AppCommand::SetSampleRate(self.runtime.sample_rate_hz));
         self.command(AppCommand::SetHighSpeedSampling(self.runtime.high_speed_sampling));
         self.runtime.snapshot = RuntimeSnapshot::default();
+        self.runtime.torque_loop_stash = None;
         self.runtime.last_runtime_sequence = 0;
         self.runtime.target = 0.0;
         self.runtime.feedforward = Default::default();
         self.command(AppCommand::SetCalibrationStore(Box::new(
-            rtstore::calibration::LocalCalibrationStore::default(),
+            crate::store::calibration::LocalCalibrationStore::default(),
         )));
         if self.runtime.transport == rtlink::TransportKind::Jlink {
             self.command(AppCommand::SetSampleSink(self.scope.history.sink()));
@@ -112,7 +115,15 @@ impl Workbench {
     }
 
     pub fn command(&mut self, cmd: AppCommand) {
-        if matches!(cmd, AppCommand::Enable | AppCommand::StartWaveform(_) | AppCommand::StartSound(_) | AppCommand::Commission(_))
+        if matches!(
+            cmd,
+            AppCommand::Enable
+                | AppCommand::StartWaveform(_)
+                | AppCommand::StartSound(_)
+                | AppCommand::StartGravityIdentification(_)
+                | AppCommand::StartGravityCompensation(_)
+                | AppCommand::Commission(_)
+        )
             && let Some(error) = self.recording.status().error.or_else(|| self.scope.history.recording_error())
         {
             self.runtime_message(error, true);

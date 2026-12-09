@@ -1,14 +1,23 @@
 use crate::{
-    app::scope::{PlotAxes, ScopeDomain, ScopeMode, ScopeView},
+    app::scope::{PlotAxes, ScopeDomain, ScopeMode, ScopeView, StatisticsDock},
     gui::{self, Ui},
 };
-use rtcore::Sample;
-use rtscope::{LinePattern, Signal, Signals};
-use rtui::{Color, Font, Painter, Sizing};
+use abd_core::Sample;
+use abd_core::scope::{
+    LinePattern, Signal, Signals,
+    plot::{
+        PlotColor, PlotCurve, PlotFont, PlotPanelSpec, PlotRect, PlotSurface, PlotTheme,
+        format_tick_label, paint_panel,
+    },
+};
+use crate::toolkit::{Color, Font, Painter, Sizing};
 use std::{collections::VecDeque, sync::Arc};
 
-const STATISTICS_ROW_HEIGHT: f32 = 28.0;
-const STATISTICS_VISIBLE_ROWS: usize = 12;
+const STATISTICS_ROW_HEIGHT: f32 = 30.0;
+const STATISTICS_HEADER_ROW_HEIGHT: f32 = 40.0;
+const STATISTICS_VISIBLE_ROWS: usize = 8;
+const STATISTICS_HEADER_HEIGHT: f32 = 34.0;
+const STATISTICS_WINDOW_WIDTH: f32 = 820.0;
 
 pub(crate) enum Analysis<'a> {
     Raw(&'a VecDeque<Sample>),
@@ -39,24 +48,42 @@ struct Drag {
     boxed: bool,
     secondary: bool,
 }
-fn plot_rect(width: f32, height: f32) -> gui::Rect {
-    gui::Rect::from_min_max(
-        gui::pos2(70.0, 12.0),
-        gui::pos2((width - 12.0).max(71.0), (height - 30.0).max(13.0)),
+fn to_plot_color(color: Color) -> PlotColor {
+    PlotColor::rgba(
+        (color.r.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (color.g.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (color.b.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (color.a.clamp(0.0, 1.0) * 255.0).round() as u8,
     )
 }
-fn label(value: f64, step: f64) -> String {
-    if value != 0.0 && (value.abs() >= 1e7 || value.abs() < 1e-5) {
-        format!("{value:.2e}")
-    } else {
-        let digits = (1.0 - step.abs().max(1e-12).log10().floor()).clamp(0.0, 9.0) as usize;
-        format!("{value:.digits$}")
+
+fn from_plot_color(color: PlotColor) -> Color {
+    Color {
+        r: f32::from(color.r) / 255.0,
+        g: f32::from(color.g) / 255.0,
+        b: f32::from(color.b) / 255.0,
+        a: f32::from(color.a) / 255.0,
     }
+}
+
+fn to_gui_rect(rect: PlotRect) -> gui::Rect {
+    gui::Rect::from_min_max(gui::pos2(rect.min_x, rect.min_y), gui::pos2(rect.max_x, rect.max_y))
+}
+
+fn plot_rect(width: f32, height: f32) -> gui::Rect {
+    to_gui_rect(abd_core::scope::plot::plot_rect(width, height))
+}
+
+fn mini_rect(r: gui::Rect) -> gui::Rect {
+    to_gui_rect(abd_core::scope::plot::mini_rect(PlotRect::from_min_max(
+        r.min.x, r.min.y, r.max.x, r.max.y,
+    )))
 }
 
 fn zoom(range: (f64, f64), at: f64, factor: f64) -> (f64, f64) {
     (at + (range.0 - at) / factor, at + (range.1 - at) / factor)
 }
+
 fn data_at(point: (f32, f32), plot: gui::Rect, axes: &PlotAxes) -> (f64, f64) {
     (
         axes.x.0 + (point.0 - plot.min.x) as f64 / plot.width() as f64 * (axes.x.1 - axes.x.0),
@@ -64,119 +91,88 @@ fn data_at(point: (f32, f32), plot: gui::Rect, axes: &PlotAxes) -> (f64, f64) {
     )
 }
 
-fn clip(mut a: (f32, f32), mut b: (f32, f32), r: gui::Rect) -> Option<((f32, f32), (f32, f32))> {
-    if ![a.0, a.1, b.0, b.1].iter().all(|v| v.is_finite()) {
-        return None;
+struct PainterSurface<'a, 'p> {
+    painter: &'a mut Painter<'p>,
+}
+
+impl PlotSurface for PainterSurface<'_, '_> {
+    fn size(&self) -> (f32, f32) {
+        self.painter.size()
     }
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let (mut low, mut high) = (0.0_f32, 1.0_f32);
-    for (p, q) in [
-        (-dx, a.0 - r.min.x),
-        (dx, r.max.x - a.0),
-        (-dy, a.1 - r.min.y),
-        (dy, r.max.y - a.1),
-    ] {
-        if p == 0.0 {
-            if q < 0.0 {
-                return None;
-            }
+
+    fn theme(&self) -> PlotTheme {
+        let native = *self.painter.theme();
+        PlotTheme {
+            dark: native.is_dark(),
+            background: to_plot_color(native.background),
+            surface: to_plot_color(native.surface),
+            foreground: to_plot_color(native.foreground),
+            muted_foreground: to_plot_color(native.muted_foreground),
+            border: to_plot_color(native.border),
+            accent: to_plot_color(native.accent),
+        }
+    }
+
+    fn measure_text(&self, font: PlotFont, text: &str) -> f32 {
+        let native_font = if font.mono {
+            Font::mono(font.size)
         } else {
-            let t = q / p;
-            if p < 0.0 {
-                low = low.max(t);
-            } else {
-                high = high.min(t);
-            }
-            if low > high {
-                return None;
-            }
+            Font::ui(font.size)
+        };
+        self.painter.measure(native_font, text)
+    }
+
+    fn fill_rect(&mut self, rect: PlotRect, radius: f32, color: PlotColor) {
+        let native_rect =
+            crate::toolkit::Rect::new(rect.min_x, rect.min_y, rect.width(), rect.height());
+        if radius > 0.0 {
+            self.painter
+                .rounded(native_rect, radius, from_plot_color(color));
+        } else {
+            self.painter.rect(native_rect, from_plot_color(color));
         }
     }
-    b = (a.0 + high * dx, a.1 + high * dy);
-    a = (a.0 + low * dx, a.1 + low * dy);
-    Some((a, b))
+
+    fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: PlotColor) {
+        self.painter.line(from, to, width, from_plot_color(color));
+    }
+
+    fn text(&mut self, font: PlotFont, position: (f32, f32), text: &str, color: PlotColor) {
+        let native_font = if font.mono {
+            Font::mono(font.size)
+        } else {
+            Font::ui(font.size)
+        };
+        self.painter
+            .text(native_font, position, text, from_plot_color(color));
+    }
+
+    fn mark_opaque(&mut self) {
+        self.painter.opaque();
+    }
 }
-fn segment(p: &mut Painter<'_>, a: (f32, f32), b: (f32, f32), curve: &Curve, phase: &mut f32) {
-    if curve.pattern == LinePattern::Solid {
-        p.line(a, b, curve.width, curve.color);
-        return;
-    }
-    let length = (b.0 - a.0).hypot(b.1 - a.1);
-    if length < 0.001 {
-        return;
-    }
-    let (on, period) = if curve.pattern == LinePattern::Dashed {
-        (8.0, 13.0)
-    } else {
-        (1.0, 5.0)
-    };
-    let mut at = 0.0;
-    while at < length {
-        let offset = (*phase + at) % period;
-        let drawn = offset < on;
-        let next = (at + if drawn { on - offset } else { period - offset }).min(length);
-        if drawn {
-            let point = |t: f32| {
-                (
-                    a.0 + (b.0 - a.0) * t / length,
-                    a.1 + (b.1 - a.1) * t / length,
-                )
-            };
-            p.line(point(at), point(next), curve.width, curve.color);
-        }
-        if next <= at {
-            break;
-        }
-        at = next;
-    }
-    *phase = (*phase + length) % period;
-}
-fn simplify(points: &[(f32, f32)], tolerance: f32) -> Vec<(f32, f32)> {
-    if points.len() < 3 {
-        return points.to_vec();
-    }
-    let mut keep = vec![false; points.len()];
-    keep[0] = true;
-    keep[points.len() - 1] = true;
-    let mut pending = vec![(0, points.len() - 1)];
-    let limit = tolerance * tolerance;
-    while let Some((first, last)) = pending.pop() {
-        let a = points[first];
-        let b = points[last];
-        let delta = (b.0 - a.0, b.1 - a.1);
-        let length = delta.0 * delta.0 + delta.1 * delta.1;
-        let mut furthest = first;
-        let mut distance = limit;
-        for (i, p) in points.iter().enumerate().take(last).skip(first + 1) {
-            let t = if length > 0.0 {
-                (((p.0 - a.0) * delta.0 + (p.1 - a.1) * delta.1) / length).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let dx = p.0 - a.0 - t * delta.0;
-            let dy = p.1 - a.1 - t * delta.1;
-            let d = dx * dx + dy * dy;
-            if d > distance {
-                distance = d;
-                furthest = i;
-            }
-        }
-        if furthest != first {
-            keep[furthest] = true;
-            if furthest > first + 1 {
-                pending.push((first, furthest));
-            }
-            if last > furthest + 1 {
-                pending.push((furthest, last));
-            }
-        }
-    }
-    points
+
+fn to_plot_curves(curves: &[Curve]) -> Vec<PlotCurve<'_>> {
+    curves
         .iter()
-        .zip(keep)
-        .filter_map(|(&p, keep)| keep.then_some(p))
+        .map(|curve| PlotCurve {
+            label: &curve.label,
+            points: &curve.points,
+            overview: &curve.overview,
+            color: to_plot_color(curve.color),
+            width: curve.width,
+            pattern: curve.pattern,
+            point_size: curve.point_size,
+            spectrum: curve.spectrum,
+        })
         .collect()
 }
+
+fn overview_bounds(curves: &[Curve]) -> Option<((f64, f64), (f64, f64))> {
+    let shared = to_plot_curves(curves);
+    abd_core::scope::plot::overview_bounds(&shared)
+}
+
 fn paint(
     p: &mut Painter<'_>,
     axes: &PlotAxes,
@@ -188,221 +184,38 @@ fn paint(
     time_origin: Option<f64>,
 ) {
     let (w, h) = p.size();
-    let t = *p.theme();
     let r = plot_rect(w, h);
-    let font = Font::mono(11.0);
-    p.rounded(rtui::Rect::new(0.0, 0.0, w, h), 6.0, t.surface);
-    p.opaque();
-    for n in 0..=5 {
-        let f = n as f64 / 5.0;
-        let x = r.min.x + r.width() * f as f32;
-        let y = r.max.y - r.height() * f as f32;
-        if grid {
-            dash(p, (x, r.min.y), (x, r.max.y), t.border.alpha(0.7));
-            dash(p, (r.min.x, y), (r.max.x, y), t.border.alpha(0.7));
-        }
-        let value = label(
-            axes.y.0 + (axes.y.1 - axes.y.0) * f,
-            (axes.y.1 - axes.y.0) / 5.0,
-        );
-        p.text(
-            font,
-            ((r.min.x - p.measure(font, &value) - 8.0).max(0.0), y - 6.0),
-            &value,
-            t.muted_foreground,
-        );
-    }
     let ticks = if time_origin.is_some() {
         (r.width() / 110.0).floor().clamp(1.0, 5.0) as usize
     } else {
         5
     };
-    for n in 0..=ticks {
-        let fraction = n as f64 / ticks as f64;
-        let x = r.min.x + r.width() * fraction as f32;
-        let seconds = axes.x.0 + (axes.x.1 - axes.x.0) * fraction;
-        let rows = if let Some(origin) = time_origin {
+    let shared_curves = to_plot_curves(curves);
+    let formatter = |seconds: f64, step: f64| {
+        if let Some(origin) = time_origin {
             vec![
                 crate::app::scope::absolute_time(origin, seconds, "%Y-%m-%d"),
                 crate::app::scope::absolute_time(origin, seconds, "%H:%M:%S"),
             ]
         } else {
-            vec![label(seconds, (axes.x.1 - axes.x.0) / ticks as f64)]
-        };
-        for (row, value) in rows.iter().enumerate() {
-            let width = p.measure(font, value);
-            p.text(
-                font,
-                (
-                    (x - width * 0.5).clamp(0.0, (w - width).max(0.0)),
-                    r.max.y + 4.0 + row as f32 * 12.0,
-                ),
-                value,
-                t.muted_foreground,
-            );
+            vec![format_tick_label(seconds, step)]
         }
-    }
-    p.text(
-        Font::ui(10.0),
-        (r.max.x - 20.0, 0.0),
-        unit,
-        t.muted_foreground,
-    );
-    let point = |v: [f64; 2]| {
-        (
-            r.min.x + ((v[0] - axes.x.0) / (axes.x.1 - axes.x.0)) as f32 * r.width(),
-            r.max.y - ((v[1] - axes.y.0) / (axes.y.1 - axes.y.0)) as f32 * r.height(),
-        )
     };
-    for curve in curves {
-        let mut phase = 0.0;
-        let projected: Vec<_> = curve.points.iter().copied().map(point).collect();
-        let projected = if curve.spectrum {
-            projected
-        } else {
-            simplify(&projected, 0.3)
-        };
-        for pair in projected.windows(2) {
-            if let Some((a, b)) = clip(pair[0], pair[1], r) {
-                segment(p, a, b, curve, &mut phase);
-            }
-        }
-        if let Some(size) = curve.point_size {
-            let radius = size * 0.5;
-            let mut previous: Option<(f32, f32)> = None;
-            for &sample in &curve.points {
-                if !sample.iter().all(|v| v.is_finite()) {
-                    continue;
-                }
-                let (x, y) = point(sample);
-                if !r.contains(gui::pos2(x, y))
-                    || previous.is_some_and(|p| (x - p.0).abs() < size)
-                {
-                    continue;
-                }
-                p.rounded(rtui::Rect::new(x - radius, y - radius, size, size), radius, curve.color);
-                previous = Some((x, y));
-            }
-        }
-    }
-    if let Some(cursor) = cursor.filter(|x| *x >= axes.x.0 && *x <= axes.x.1) {
-        let x = point([cursor, 0.0]).0;
-        p.line(
-            (x, r.min.y),
-            (x, r.max.y),
-            1.0,
-            t.muted_foreground.alpha(0.7),
-        );
-        for curve in curves {
-            if let Some(v) = curve
-                .points
-                .iter()
-                .filter(|v| v[1].is_finite())
-                .min_by(|a, b| (a[0] - cursor).abs().total_cmp(&(b[0] - cursor).abs()))
-            {
-                let (x, y) = point(*v);
-                if r.contains(gui::pos2(x, y)) {
-                    p.rounded(rtui::Rect::new(x - 4., y - 4., 8., 8.), 4., t.surface);
-                    p.rounded(rtui::Rect::new(x - 2.5, y - 2.5, 5., 5.), 2.5, curve.color);
-                }
-            }
-        }
-    }
-    if minimap && w > 360. && h > 160. {
-        let map = mini_rect(r);
-        let bounds = overview_bounds(curves);
-        if let Some((x, y)) = bounds {
-            p.rounded(
-                rtui::Rect::new(
-                    map.min.x - 1.,
-                    map.min.y - 1.,
-                    map.width() + 2.,
-                    map.height() + 2.,
-                ),
-                4.,
-                t.border,
-            );
-            p.rounded(
-                rtui::Rect::new(map.min.x, map.min.y, map.width(), map.height()),
-                3.,
-                t.surface.alpha(0.94),
-            );
-            let project = |v: [f64; 2]| {
-                (
-                    map.min.x + ((v[0] - x.0) / (x.1 - x.0)) as f32 * map.width(),
-                    map.max.y - ((v[1] - y.0) / (y.1 - y.0)) as f32 * map.height(),
-                )
-            };
-            for c in curves {
-                let points: Vec<_> = c.overview.iter().copied().map(project).collect();
-                for pair in simplify(&points, 0.3).windows(2) {
-                    if let Some((a, b)) = clip(pair[0], pair[1], map) {
-                        p.line(a, b, 0.8, c.color.alpha(0.8));
-                    }
-                }
-            }
-            let left = project([axes.x.0, y.0]).0.clamp(map.min.x, map.max.x);
-            let right = project([axes.x.1, y.0]).0.clamp(map.min.x, map.max.x);
-            p.rect(
-                rtui::Rect::new(left, map.min.y, (right - left).max(2.), map.height()),
-                t.accent.alpha(0.14),
-            );
-            p.line((left, map.min.y), (left, map.max.y), 1., t.accent);
-            p.line((right, map.min.y), (right, map.max.y), 1., t.accent);
-        }
-    }
-}
-fn dash(p: &mut Painter<'_>, a: (f32, f32), b: (f32, f32), color: Color) {
-    let length = (b.0 - a.0).hypot(b.1 - a.1);
-    let mut at = 0.;
-    while at < length {
-        let end = (at + 3.).min(length);
-        p.line(
-            (
-                a.0 + (b.0 - a.0) * at / length,
-                a.1 + (b.1 - a.1) * at / length,
-            ),
-            (
-                a.0 + (b.0 - a.0) * end / length,
-                a.1 + (b.1 - a.1) * end / length,
-            ),
-            0.6,
-            color,
-        );
-        at += 7.;
-    }
-}
-fn mini_rect(r: gui::Rect) -> gui::Rect {
-    gui::Rect::from_min_max(
-        gui::pos2(r.max.x - 154., r.max.y - 64.),
-        gui::pos2(r.max.x - 10., r.max.y - 10.),
-    )
-}
-fn overview_bounds(curves: &[Curve]) -> Option<((f64, f64), (f64, f64))> {
-    let mut x = (f64::INFINITY, f64::NEG_INFINITY);
-    let mut y = x;
-    for p in curves
-        .iter()
-        .flat_map(|c| &c.overview)
-        .filter(|p| p[0].is_finite() && p[1].is_finite())
-    {
-        x.0 = x.0.min(p[0]);
-        x.1 = x.1.max(p[0]);
-        y.0 = y.0.min(p[1]);
-        y.1 = y.1.max(p[1]);
-    }
-    if x.1 <= x.0 {
-        return None;
-    }
-    if y.1 <= y.0 {
-        y.0 -= 0.5;
-        y.1 += 0.5;
-    } else {
-        let margin = (y.1 - y.0) * 0.08;
-        y.0 -= margin;
-        y.1 += margin;
-    }
-    Some((x, y))
+    let spec = PlotPanelSpec {
+        x_range: axes.x,
+        y_range: axes.y,
+        curves: &shared_curves,
+        unit,
+        y_unit: "",
+        cursor,
+        grid,
+        minimap,
+        top_padding: 12.0,
+        x_ticks: ticks,
+        x_label_formatter: Some(&formatter),
+    };
+    let mut surface = PainterSurface { painter: p };
+    paint_panel(&mut surface, &spec);
 }
 fn chart(
     ui: &mut Ui,
@@ -426,7 +239,7 @@ fn chart(
     let ctx = ui.ctx().clone();
     let id = ui.id().with(("plot-drag", key));
     let mut drag = ctx.data(|d| d.get_temp::<Drag>(id));
-    if ui.native.key_pressed(rtui::Key::Escape) {
+    if ui.native.key_pressed(crate::toolkit::Key::Escape) {
         view.box_zoom = false;
         drag = None;
     }
@@ -520,6 +333,9 @@ fn chart(
                         secondary,
                     });
                 }
+            }
+            if point.is_none() {
+                drag = drag.filter(|s| if s.secondary { secondary_down } else { down });
             }
             if let (Some(at), Some(mut state)) = (point, drag) {
                 let released = if state.secondary {
@@ -672,7 +488,7 @@ fn chart(
                 let x = state.origin.0.min(at.0).clamp(plot.min.x, plot.max.x);
                 let y = state.origin.1.min(at.1).clamp(plot.min.y, plot.max.y);
                 p.rect(
-                    rtui::Rect::new(
+                    crate::toolkit::Rect::new(
                         x,
                         y,
                         (state.origin.0 - at.0).abs().min(plot.width()),
@@ -705,8 +521,8 @@ pub(crate) fn draw(
     samples: &VecDeque<Sample>,
     display: Option<Display<'_>>,
     analysis_samples: Option<Analysis<'_>>,
-    signals: &Signals,
-    overview: Option<&rtscope::Overview>,
+    signals: &mut Signals,
+    overview: Option<&abd_core::scope::Overview>,
     view: &mut ScopeView,
     height: f32,
 ) {
@@ -716,7 +532,7 @@ pub(crate) fn draw(
             && !view.statistics && !matches!(display, Some(Display::History(_)))
             && !overview.is_empty()
     });
-    if ui.native.key_pressed(rtui::Key::Escape) {
+    if ui.native.key_pressed(crate::toolkit::Key::Escape) {
         view.box_zoom = false;
     }
     let live_samples = display.map(|display| match display {
@@ -725,7 +541,7 @@ pub(crate) fn draw(
     let Some(range) = view.time_range(samples) else {
         return;
     };
-    let groups = signals.panels();
+    let groups = signals.panels().to_vec();
     view.envelopes.retain(signals.items());
     view.history_envelopes.retain(signals.items());
     view.frozen_envelopes.retain(signals.items());
@@ -741,24 +557,19 @@ pub(crate) fn draw(
         }
         
     }
-    let stats_height = if view.statistics {
-        (signals.items().len().min(STATISTICS_VISIBLE_ROWS) + 1) as f32 * STATISTICS_ROW_HEIGHT
-            + 16.0
-    } else {
-        0.0
-    };
-    let h = ((height - stats_height - 106.0 * groups.len() as f32) / groups.len().max(1) as f32)
+    let h = ((height - 106.0 * groups.len() as f32) / groups.len().max(1) as f32)
         .max(if view.domain == ScopeDomain::Split {
             200.0
         } else {
             120.0
         });
     let ctx = ui.ctx().clone();
-    for (index, panel) in groups.into_iter().enumerate() {
+    let mut removed_panel = None;
+    for (index, panel) in groups.iter().enumerate() {
         let response = ui.push_id(panel.id, |ui| {
             let theme = ui.native.theme();
             ui.virtualized(
-                rtui::Style::column()
+                crate::toolkit::Style::column()
                     .w_fill()
                     .border(1., theme.border)
                     .rounded(8)
@@ -791,7 +602,9 @@ pub(crate) fn draw(
                         }
                         
                     }
-                    chart_tools(ui, view, panel, index + 1);
+                    if chart_tools(ui, view, panel, index + 1) {
+                        removed_panel = Some(panel.id);
+                    }
                     ui.horizontal_wrapped(|ui| {
                         for signal in &panel.signals {
                             let muted = ui.native.theme().muted_foreground;
@@ -800,7 +613,7 @@ pub(crate) fn draw(
                             let color = gui::color(view.color(&ctx, signal));
                             let response = ui
                                 .native
-                                .button(format!("■  {}", signal.label()))
+                                .button(format!("●  {}", signal.label()))
                                 .small()
                                 .ghost()
                                 .text_color(if shown { color } else { muted })
@@ -833,7 +646,7 @@ pub(crate) fn draw(
                         let key = format!("time:{}", panel.id);
                         let mut axes = view.axes.remove(&key).unwrap_or_default();
                         axes.x = view.time_range(samples).unwrap_or(range);
-                        let indices = rtscope::window_indices(samples, axes.x);
+                        let indices = abd_core::scope::window_indices(samples, axes.x);
                         let start = indices.start.saturating_sub(1);
                         let end = (indices.end + 1).min(samples.len());
                         let point_budget =
@@ -857,7 +670,7 @@ pub(crate) fn draw(
                                     let mut points = overview.points(signal, point_budget);
                                     points.retain(|point| point[0] >= axes.x.0 && point[0] <= axes.x.1);
                                     let last = points.last().map_or(axes.x.0, |point| point[0]);
-                                    let tail = rtscope::window_indices(samples, (last, axes.x.1));
+                                    let tail = abd_core::scope::window_indices(samples, (last, axes.x.1));
                                     points.extend(cache.window_envelope(samples, signal, tail, (last, axes.x.1), 128)
                                         .iter().copied().filter(|point| point[0] > last));
                                     points
@@ -990,71 +803,558 @@ pub(crate) fn draw(
         });
         view.drop_targets.push((panel.id, response.response.rect));
     }
-    if view.statistics {
-        
-        if view.decimated {
-            ui.label("缩小时间范围后查看统计");
+    if let Some(panel_id) = removed_panel {
+        signals.remove_panel(panel_id);
+        view.panel_names.remove(&panel_id);
+        view.axes.remove(&format!("time:{panel_id}"));
+        view.axes.remove(&format!("frequency:{panel_id}"));
+        ui.native.request_repaint();
+    }
+}
+
+fn visible_statistics_signals(signals: &[Signal], view: &ScopeView) -> Vec<Signal> {
+    signals
+        .iter()
+        .filter(|signal| !view.hidden.contains(&signal.style_key()))
+        .cloned()
+        .collect()
+}
+
+fn prepare_statistics_envelopes(
+    samples: &VecDeque<Sample>,
+    display: Option<Display<'_>>,
+    visible_signals: &[Signal],
+    view: &mut ScopeView,
+) -> (bool, bool) {
+    let frozen = matches!(display, Some(Display::Frozen(_)));
+    let live_samples = display.map(|item| match item {
+        Display::History(live) | Display::Frozen(live) => live,
+    });
+    if !samples.is_empty() && !visible_signals.is_empty() {
+        let cache = if frozen {
+            &mut view.frozen_envelopes
+        } else if live_samples.is_some() {
+            &mut view.history_envelopes
         } else {
-            ui.virtualized(rtui::Style::column().w_fill(), signals.items(), |ui| {
-                let cache = if frozen {
-                    &mut view.frozen_envelopes
-                } else if live_samples.is_some() {
-                    &mut view.history_envelopes
-                } else {
-                    &mut view.envelopes
-                };
-                cache.update_selected(samples, signals.items());
-                if let Some(live) = live_samples {
-                    view.envelopes.update_selected(live, signals.items());
-                }
+            &mut view.envelopes
+        };
+        cache.update_selected(samples, visible_signals);
+        if let Some(live) = live_samples {
+            view.envelopes.update_selected(live, visible_signals);
+        }
+    }
+    (live_samples.is_some(), frozen)
+}
+
+fn statistics_total_height(visible_count: usize) -> f32 {
+    let visible_rows = visible_count.clamp(1, STATISTICS_VISIBLE_ROWS);
+    STATISTICS_HEADER_HEIGHT
+        + 1.0
+        + STATISTICS_HEADER_ROW_HEIGHT
+        + 1.0
+        + visible_rows as f32 * STATISTICS_ROW_HEIGHT
+        + 2.0
+}
+
+pub(crate) fn statistics_dock_height(view: &ScopeView, signals: &[Signal]) -> f32 {
+    if !view.statistics || view.statistics_dock == StatisticsDock::Floating {
+        return 0.0;
+    }
+    let visible_count = signals
+        .iter()
+        .filter(|signal| !view.hidden.contains(&signal.style_key()))
+        .count();
+    statistics_total_height(visible_count) + 6.0
+}
+
+fn dock_zone_at(dock_area: gui::Rect, pointer: (f32, f32)) -> Option<StatisticsDock> {
+    if dock_area.width() < 120.0 || dock_area.height() < 120.0 {
+        return None;
+    }
+    let (px, py) = pointer;
+    if px < dock_area.min.x || px > dock_area.max.x || py < dock_area.min.y || py > dock_area.max.y
+    {
+        return None;
+    }
+    let band = (dock_area.height() * 0.22).clamp(44.0, 76.0);
+    if py <= dock_area.min.y + band {
+        Some(StatisticsDock::Top)
+    } else if py >= dock_area.max.y - band {
+        Some(StatisticsDock::Bottom)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn statistics_docked(
+    ui: &mut Ui,
+    samples: &VecDeque<Sample>,
+    display: Option<Display<'_>>,
+    signals: &[Signal],
+    view: &mut ScopeView,
+) {
+    if !view.statistics || view.statistics_dock == StatisticsDock::Floating {
+        return;
+    }
+    let visible_signals = visible_statistics_signals(signals, view);
+    let (history, frozen) = prepare_statistics_envelopes(samples, display, &visible_signals, view);
+    let range = view
+        .range
+        .or_else(|| view.time_range(samples))
+        .unwrap_or((0.0, 0.0));
+    let theme = ui.native.theme();
+    let ctx = ui.ctx().clone();
+    let (window_width, _) = ui.native.window_size();
+    let float_width = STATISTICS_WINDOW_WIDTH.min((window_width - 24.0).max(280.0));
+    let mut closed = false;
+    let mut undock_at: Option<(f32, f32)> = None;
+
+    ui.native.key("scope-statistics-docked", |native| {
+        native
+            .column()
+            .w_fill()
+            .bg(theme.surface)
+            .border(1.0, theme.border_strong)
+            .rounded(8)
+            .overflow_hidden()
+            .children(|native| {
+                native
+                    .row()
+                    .w_fill()
+                    .h(STATISTICS_HEADER_HEIGHT)
+                    .px(10)
+                    .gap(6)
+                    .bg(theme.muted)
+                    .items_center()
+                    .children(|native| {
+                        let (_, drag_handle) = native
+                            .row()
+                            .w_fill()
+                            .h_fill()
+                            .gap(6)
+                            .items_center()
+                            .interactive()
+                            .children_with_response(|native| {
+                                native
+                                    .icon(crate::toolkit::IconName::Table)
+                                    .size(14)
+                                    .text_color(theme.accent);
+                                native.text("统计表").text_size(13).font_semibold();
+                                if !signals.is_empty() {
+                                    let count_text = if visible_signals.len() == signals.len() {
+                                        format!("({} 通道)", visible_signals.len())
+                                    } else {
+                                        format!("({}/{} 通道)", visible_signals.len(), signals.len())
+                                    };
+                                    native.text(count_text).text_size(12).muted();
+                                }
+                                native.text("拖动可悬浮或停靠").text_size(11).muted();
+                                native.spacer();
+                            });
+                        if drag_handle.hovered() {
+                            native.set_cursor(crate::toolkit::CursorIcon::Grab);
+                        }
+                        if (drag_handle.pressed()
+                            || (drag_handle.hovered() && native.input().pressed))
+                            && let Some(pointer) = native.pointer()
+                        {
+                            undock_at = Some(pointer);
+                        }
+                        if native
+                            .button("关闭统计表")
+                            .icon(crate::toolkit::IconName::Close)
+                            .icon_only()
+                            .ghost()
+                            .small()
+                            .tooltip("关闭统计表")
+                            .clicked()
+                        {
+                            closed = true;
+                        }
+                    });
+                native
+                    .column()
+                    .w_fill()
+                    .h(1)
+                    .bg(theme.border)
+                    .children(|_| {});
+                let mut body_ui = Ui::new(native, ctx.clone());
                 statistics(
-                    ui,
+                    &mut body_ui,
                     samples,
-                    view.range.unwrap_or(range),
-                    signals.items(),
+                    range,
+                    &visible_signals,
+                    !signals.is_empty(),
                     view,
-                    live_samples.is_some(),
+                    history,
                     frozen,
                 );
             });
-        }
-        
+    });
+
+    if let Some((px, py)) = undock_at {
+        let ox = float_width * 0.5;
+        let oy = STATISTICS_HEADER_HEIGHT * 0.5;
+        view.statistics_dock = StatisticsDock::Floating;
+        view.statistics_pos = Some((px - ox, py - oy));
+        view.statistics_drag = Some((ox, oy));
+        ui.native.request_repaint();
+    }
+    if closed {
+        view.statistics = false;
+        view.statistics_drag = None;
+        ui.native.request_repaint();
     }
 }
+
+pub(crate) fn statistics_overlay(
+    ui: &mut Ui,
+    samples: &VecDeque<Sample>,
+    display: Option<Display<'_>>,
+    signals: &[Signal],
+    view: &mut ScopeView,
+    dock_area: gui::Rect,
+) {
+    if !view.statistics {
+        view.statistics_drag = None;
+        return;
+    }
+    if view.statistics_dock != StatisticsDock::Floating {
+        return;
+    }
+    let visible_signals = visible_statistics_signals(signals, view);
+    let (history, frozen) = prepare_statistics_envelopes(samples, display, &visible_signals, view);
+    let (window_width, window_height) = ui.native.window_size();
+    let width = STATISTICS_WINDOW_WIDTH.min((window_width - 24.0).max(280.0));
+    let total_height = statistics_total_height(visible_signals.len());
+    let max_x = (window_width - width - 12.0).max(12.0);
+    let max_y = (window_height - total_height - 32.0).max(44.0);
+    let (mut pos_x, mut pos_y) = view
+        .statistics_pos
+        .unwrap_or(((window_width - width - 28.0).max(12.0), 108.0));
+    let mut dock_preview = None;
+    if !ui.native.input().down {
+        if view.statistics_drag.is_some()
+            && let Some(pointer) = ui.native.pointer()
+            && let Some(zone) = dock_zone_at(dock_area, pointer)
+        {
+            view.statistics_dock = zone;
+            view.statistics_drag = None;
+            ui.native.request_repaint();
+            return;
+        }
+        view.statistics_drag = None;
+    } else if let (Some((ox, oy)), Some((px, py))) = (view.statistics_drag, ui.native.pointer()) {
+        pos_x = px - ox;
+        pos_y = py - oy;
+        dock_preview = dock_zone_at(dock_area, (px, py));
+        ui.native.set_cursor(crate::toolkit::CursorIcon::Grabbing);
+        ui.native.request_repaint();
+    }
+    pos_x = pos_x.clamp(12.0, max_x);
+    pos_y = pos_y.clamp(44.0, max_y);
+    view.statistics_pos = Some((pos_x, pos_y));
+
+    let range = view
+        .range
+        .or_else(|| view.time_range(samples))
+        .unwrap_or((0.0, 0.0));
+    let theme = ui.native.theme();
+    let ctx = ui.ctx().clone();
+    let mut closed = false;
+    let mut drag_started = None;
+
+    if let Some(zone) = dock_preview {
+        let preview_h = total_height.min((dock_area.height() * 0.45).max(80.0));
+        let preview_y = match zone {
+            StatisticsDock::Top => dock_area.min.y,
+            StatisticsDock::Bottom => (dock_area.max.y - preview_h).max(dock_area.min.y),
+            StatisticsDock::Floating => dock_area.min.y,
+        };
+        let label = match zone {
+            StatisticsDock::Top => "释放以停靠到顶部",
+            StatisticsDock::Bottom => "释放以停靠到底部",
+            StatisticsDock::Floating => "",
+        };
+        ui.native.key("scope-statistics-dock-preview", |native| {
+            native
+                .overlay(crate::toolkit::Place::At(dock_area.min.x, preview_y))
+                .size(dock_area.width(), preview_h)
+                .bg(theme.accent.alpha(0.14))
+                .border(2.0, theme.accent)
+                .rounded(8)
+                .items_center()
+                .justify_center()
+                .children(|native| {
+                    native
+                        .text(label)
+                        .text_size(13)
+                        .font_semibold()
+                        .text_color(theme.accent);
+                });
+        });
+    }
+
+    ui.native.key("scope-statistics-floating", |native| {
+        native
+            .overlay(crate::toolkit::Place::At(pos_x, pos_y))
+            .occlude()
+            .style(
+                crate::toolkit::Style::column()
+                    .w(width)
+                    .bg(theme.surface)
+                    .border(1.0, theme.border_strong)
+                    .rounded(10)
+                    .overflow_hidden(),
+            )
+            .children(|native| {
+                native
+                    .row()
+                    .w_fill()
+                    .h(STATISTICS_HEADER_HEIGHT)
+                    .px(10)
+                    .gap(6)
+                    .bg(theme.muted)
+                    .items_center()
+                    .children(|native| {
+                        let (_, drag_handle) = native
+                            .row()
+                            .w_fill()
+                            .h_fill()
+                            .gap(6)
+                            .items_center()
+                            .interactive()
+                            .children_with_response(|native| {
+                                native
+                                    .icon(crate::toolkit::IconName::Table)
+                                    .size(14)
+                                    .text_color(theme.accent);
+                                native.text("统计表").text_size(13).font_semibold();
+                                if !signals.is_empty() {
+                                    let count_text = if visible_signals.len() == signals.len() {
+                                        format!("({} 通道)", visible_signals.len())
+                                    } else {
+                                        format!("({}/{} 通道)", visible_signals.len(), signals.len())
+                                    };
+                                    native.text(count_text).text_size(12).muted();
+                                }
+                                native.text("拖到波形顶/底可停靠").text_size(11).muted();
+                                native.spacer();
+                            });
+                        if drag_handle.hovered() && view.statistics_drag.is_none() {
+                            native.set_cursor(crate::toolkit::CursorIcon::Grab);
+                        }
+                        if (drag_handle.pressed()
+                            || (drag_handle.hovered() && native.input().pressed))
+                            && view.statistics_drag.is_none()
+                        {
+                            if let Some((px, py)) = native.pointer() {
+                                drag_started = Some((px - pos_x, py - pos_y));
+                                native.grab(&drag_handle);
+                            }
+                        }
+                        if native
+                            .button("关闭统计表")
+                            .icon(crate::toolkit::IconName::Close)
+                            .icon_only()
+                            .ghost()
+                            .small()
+                            .tooltip("关闭统计表")
+                            .clicked()
+                        {
+                            closed = true;
+                        }
+                    });
+                native
+                    .column()
+                    .w_fill()
+                    .h(1)
+                    .bg(theme.border)
+                    .children(|_| {});
+                let mut body_ui = Ui::new(native, ctx.clone());
+                statistics(
+                    &mut body_ui,
+                    samples,
+                    range,
+                    &visible_signals,
+                    !signals.is_empty(),
+                    view,
+                    history,
+                    frozen,
+                );
+            });
+    });
+
+    if let Some(offset) = drag_started {
+        view.statistics_drag = Some(offset);
+        ui.native.request_repaint();
+    }
+    if closed {
+        view.statistics = false;
+        view.statistics_drag = None;
+        ui.native.request_repaint();
+    }
+}
+fn tracking_reference(signal: &Signal) -> Option<Signal> {
+    match signal {
+        Signal::MotorSpeed => Some(Signal::SpeedTarget),
+        Signal::QCurrent => Some(Signal::CurrentTarget),
+        Signal::Position => Some(Signal::PositionTarget),
+        Signal::LoadTorque | Signal::ElectromagneticTorque => Some(Signal::TorqueTarget),
+        _ => None,
+    }
+}
+
+fn tracking_error_stats(
+    samples: &VecDeque<Sample>,
+    signal: &Signal,
+    indices: std::ops::Range<usize>,
+    scale: f64,
+) -> Option<(f64, f64, f64)> {
+    let reference = tracking_reference(signal)?;
+    let total = indices.len();
+    if total == 0 {
+        return None;
+    }
+    let step = (total / 16_384).max(1);
+    let mut sum_sq = 0.0;
+    let mut sum_abs = 0.0;
+    let mut max_abs = 0.0f64;
+    let mut count = 0usize;
+    let mut idx = indices.start;
+    while idx < indices.end {
+        if let Some(sample) = samples.get(idx) {
+            let actual = signal.value(sample);
+            let target = reference.value(sample);
+            if actual.is_finite() && target.is_finite() {
+                let err = (actual - target) * scale;
+                let abs_err = err.abs();
+                sum_sq += err * err;
+                sum_abs += abs_err;
+                max_abs = max_abs.max(abs_err);
+                count += 1;
+            }
+        }
+        idx += step;
+    }
+    if count == 0 {
+        return None;
+    }
+    Some(((sum_sq / count as f64).sqrt(), sum_abs / count as f64, max_abs))
+}
+
 fn statistics(
     ui: &mut Ui,
     samples: &VecDeque<Sample>,
     range: (f64, f64),
     signals: &[Signal],
+    has_any_channel: bool,
     view: &ScopeView,
     history: bool,
     frozen: bool,
 ) {
-    let indices = rtscope::window_indices(samples, range);
-    gui::Grid::new("scope-statistics")
-        .num_columns(4)
-        .show(ui, |ui| {
-            for name in ["信号", "平均值", "有效值 RMS", "峰峰值"] {
-                ui.label(name);
+    let indices = abd_core::scope::window_indices(samples, range);
+    let theme = ui.native.theme();
+    let headers = [
+        ("通道", "Channel"),
+        ("平均值", "Mean"),
+        ("有效值", "RMS"),
+        ("峰峰值", "Peak-to-Peak"),
+        ("均方根误差", "RMSE"),
+        ("平均绝对误差", "MAE"),
+        ("最大绝对误差", "Max Error"),
+    ];
+    ui.container(
+        crate::toolkit::Style::column()
+            .w_fill()
+            .bg(theme.surface)
+            .overflow_hidden(),
+        false,
+        |ui| {
+            ui.container(
+                crate::toolkit::Style::row()
+                    .w_fill()
+                    .h(STATISTICS_HEADER_ROW_HEIGHT)
+                    .bg(theme.muted.alpha(0.55))
+                    .items_center(),
+                false,
+                |ui| {
+                    for (col, (zh, en)) in headers.into_iter().enumerate() {
+                        if col > 0 {
+                            ui.native
+                                .column()
+                                .w(1)
+                                .h_fill()
+                                .bg(theme.border)
+                                .children(|_| {});
+                        }
+                        ui.container(
+                            crate::toolkit::Style::column()
+                                .w_fill()
+                                .min_w(0)
+                                .h_fill()
+                                .px(10)
+                                .justify_center()
+                                .overflow_hidden(),
+                            false,
+                            |ui| {
+                                ui.native
+                                    .text(zh)
+                                    .text_size(11.5)
+                                    .font_semibold()
+                                    .muted();
+                                ui.native
+                                    .text(en)
+                                    .text_size(10)
+                                    .muted();
+                            },
+                        );
+                    }
+                },
+            );
+            ui.native
+                .column()
+                .w_fill()
+                .h(1)
+                .bg(theme.border)
+                .children(|_| {});
+            let ctx = ui.ctx().clone();
+            let id = ui.id().with("scope-statistics-rows");
+            let total_rows = signals.len();
+            if total_rows == 0 {
+                ui.container(
+                    crate::toolkit::Style::row()
+                        .w_fill()
+                        .h(STATISTICS_ROW_HEIGHT)
+                        .px(12)
+                        .items_center()
+                        .justify_center(),
+                    false,
+                    |ui| {
+                        ui.native
+                            .text(if has_any_channel {
+                                "当前通道已隐藏"
+                            } else {
+                                "暂无已选通道"
+                            })
+                            .text_size(12)
+                            .muted();
+                    },
+                );
+                return;
             }
-        });
-    let ctx = ui.ctx().clone();
-    let id = ui.id().with("scope-statistics-rows");
-    ui.native.key(id, |native| {
-        native
-            .list(signals.len())
-            .row_height(STATISTICS_ROW_HEIGHT)
-            .h(signals.len().min(STATISTICS_VISIBLE_ROWS) as f32 * STATISTICS_ROW_HEIGHT)
-            .show(|native, index| {
-                let signal = &signals[index];
-                let mut ui = Ui {
-                    native,
-                    ctx: ctx.clone(),
-                    id,
-                };
-                gui::Grid::new(signal.style_key())
-                    .num_columns(4)
-                    .show(&mut ui, |ui| {
+            ui.native.key(id, |native| {
+                native
+                    .list(total_rows)
+                    .row_height(STATISTICS_ROW_HEIGHT)
+                    .h(total_rows.min(STATISTICS_VISIBLE_ROWS) as f32 * STATISTICS_ROW_HEIGHT)
+                    .show(|native, index| {
+                        let signal = &signals[index];
+                        let mut ui = Ui {
+                            native,
+                            ctx: ctx.clone(),
+                            id,
+                        };
                         let cache = if frozen {
                             &view.frozen_envelopes
                         } else if history {
@@ -1062,22 +1362,122 @@ fn statistics(
                         } else {
                             &view.envelopes
                         };
-                        let mut stats = cache.statistics(samples, signal, indices.clone());
+                        let mut stats = if history && !frozen {
+                            view.disk_statistics
+                                .get(signal)
+                                .copied()
+                                .unwrap_or_else(|| cache.statistics(samples, signal, indices.clone()))
+                        } else {
+                            cache.statistics(samples, signal, indices.clone())
+                        };
                         let scale = signal.display_scale(view.units);
                         stats.mean *= scale;
                         stats.rms *= scale.abs();
                         stats.peak_to_peak *= scale.abs();
-                        ui.colored_label(view.color(ui.ctx(), signal), signal.label());
-                        for value in [stats.mean, stats.rms, stats.peak_to_peak] {
-                            ui.monospace(if stats.count == 0 {
-                                "—".into()
-                            } else {
-                                format!("{value:.3} {}", signal.display_unit(view.units))
-                            });
-                        }
+                        let error_metrics = tracking_error_stats(
+                            samples,
+                            signal,
+                            indices.clone(),
+                            scale,
+                        );
+                        let cells = [
+                            (stats.count > 0).then_some(stats.mean),
+                            (stats.count > 0).then_some(stats.rms),
+                            (stats.count > 0).then_some(stats.peak_to_peak),
+                            error_metrics.map(|m| m.0),
+                            error_metrics.map(|m| m.1),
+                            error_metrics.map(|m| m.2),
+                        ];
+                        let row_bg = if index % 2 == 1 {
+                            theme.muted.alpha(0.32)
+                        } else {
+                            theme.surface
+                        };
+                        let channel_color = gui::color(view.color(ui.ctx(), signal));
+                        let unit = signal.display_unit(view.units);
+                        ui.container(
+                            crate::toolkit::Style::column()
+                                .w_fill()
+                                .h(STATISTICS_ROW_HEIGHT)
+                                .bg(row_bg),
+                            false,
+                            |ui| {
+                                if index > 0 {
+                                    ui.native
+                                        .column()
+                                        .w_fill()
+                                        .h(1)
+                                        .bg(theme.border.alpha(0.75))
+                                        .children(|_| {});
+                                }
+                                ui.container(
+                                    crate::toolkit::Style::row()
+                                        .w_fill()
+                                        .h_fill()
+                                        .items_center(),
+                                    false,
+                                    |ui| {
+                                        ui.container(
+                                            crate::toolkit::Style::row()
+                                                .w_fill()
+                                                .min_w(0)
+                                                .h_fill()
+                                                .px(10)
+                                                .gap(6)
+                                                .items_center(),
+                                            false,
+                                            |ui| {
+                                                ui.native
+                                                    .text("●")
+                                                    .text_size(10)
+                                                    .text_color(channel_color);
+                                                ui.native
+                                                    .text(signal.label())
+                                                    .text_size(12)
+                                                    .font_semibold()
+                                                    .text_color(channel_color)
+                                                    .truncate()
+                                                    .w_fill();
+                                            },
+                                        );
+                                        for value in cells {
+                                            ui.native
+                                                .column()
+                                                .w(1)
+                                                .h_fill()
+                                                .bg(theme.border.alpha(0.75))
+                                                .children(|_| {});
+                                            let formatted = match value {
+                                                None => "—".into(),
+                                                Some(v) if unit.is_empty() => format!("{v:.3}"),
+                                                Some(v) => format!("{v:.3} {unit}"),
+                                            };
+                                            ui.container(
+                                                crate::toolkit::Style::row()
+                                                    .w_fill()
+                                                    .min_w(0)
+                                                    .h_fill()
+                                                    .px(10)
+                                                    .items_center(),
+                                                false,
+                                                |ui| {
+                                                    ui.native
+                                                        .text(formatted)
+                                                        .mono()
+                                                        .text_size(12)
+                                                        .truncate()
+                                                        .w_fill();
+                                                },
+                                            );
+                                        }
+                                    },
+                                );
+                            },
+                        );
                     });
             });
-    });
+        },
+    );
 }
 pub(crate) fn preview(ui: &mut Ui, points: Vec<[f64; 2]>, unit: &str, height: f32) {
     let x = points.last().map_or(1.0, |p| p[0]).max(1e-9);
@@ -1115,8 +1515,14 @@ pub(crate) fn preview(ui: &mut Ui, points: Vec<[f64; 2]>, unit: &str, height: f3
 
 
 
-fn chart_tools(ui: &mut Ui, view: &mut ScopeView, group: &rtscope::SignalPanel, index: usize) {
-    use rtui::IconName as I;
+fn chart_tools(
+    ui: &mut Ui,
+    view: &mut ScopeView,
+    group: &abd_core::scope::SignalPanel,
+    index: usize,
+) -> bool {
+    use crate::toolkit::IconName as I;
+    let mut closed = false;
     let panel = group.id;
     let mut keys: Vec<_> = group.signals.iter().map(Signal::style_key).collect();
     keys.sort();
@@ -1143,7 +1549,7 @@ fn chart_tools(ui: &mut Ui, view: &mut ScopeView, group: &rtscope::SignalPanel, 
         if view.saved_panel_names.get(&name_key) != Some(name) {
             view.saved_panel_names
                 .insert(name_key.clone(), name.clone());
-            view.style_error = rtstore::save_scope_panel_names(&view.saved_panel_names).err();
+            view.style_error = crate::store::save_scope_panel_names(&view.saved_panel_names).err();
         }
     }
     let tools = [
@@ -1184,6 +1590,9 @@ fn chart_tools(ui: &mut Ui, view: &mut ScopeView, group: &rtscope::SignalPanel, 
                     view.editing_panel_name = Some((panel, title.clone()));
                     native.open_dialog(dialog_id);
                 }
+                if native.menu_item("关闭窗口").clicked() {
+                    closed = true;
+                }
             });
             native
                 .dialog(dialog_id)
@@ -1196,7 +1605,7 @@ fn chart_tools(ui: &mut Ui, view: &mut ScopeView, group: &rtscope::SignalPanel, 
                         .filter(|(id, _)| *id == panel)
                     {
                         native.text_input(name).w_fill().aria_label("波形名称");
-                        if native.key_pressed(rtui::Key::Escape) {
+                        if native.key_pressed(crate::toolkit::Key::Escape) {
                             native.close_dialog(dialog_id);
                         }
                         native
@@ -1209,7 +1618,7 @@ fn chart_tools(ui: &mut Ui, view: &mut ScopeView, group: &rtscope::SignalPanel, 
                                     native.close_dialog(dialog_id);
                                 }
                                 if native.button("确定").primary().clicked()
-                                    || native.key_pressed(rtui::Key::Enter)
+                                    || native.key_pressed(crate::toolkit::Key::Enter)
                                 {
                                     let name: String = name
                                         .trim()
@@ -1225,7 +1634,7 @@ fn chart_tools(ui: &mut Ui, view: &mut ScopeView, group: &rtscope::SignalPanel, 
                                         view.saved_panel_names.insert(name_key.clone(), name);
                                     }
                                     view.style_error =
-                                        rtstore::save_scope_panel_names(&view.saved_panel_names)
+                                        crate::store::save_scope_panel_names(&view.saved_panel_names)
                                             .err();
                                     native.close_dialog(dialog_id);
                                 }
@@ -1284,5 +1693,18 @@ fn chart_tools(ui: &mut Ui, view: &mut ScopeView, group: &rtscope::SignalPanel, 
                     }
                 }
             }
+            native.column().w(1).h(16).bg(border).children(|_| {});
+            if native
+                .button("关闭窗口")
+                .small()
+                .icon(I::Close)
+                .icon_only()
+                .ghost()
+                .tooltip("关闭波形窗口")
+                .clicked()
+            {
+                closed = true;
+            }
         });
+    closed
 }

@@ -1,7 +1,7 @@
 use crate::gui;
 use crate::views::form::{self, fields, section};
 use crate::widgets as w;
-use rtcore::configuration::{self as c, Configuration, catalog, items, label, string};
+use abd_core::configuration::{self as c, Configuration, catalog, items, label, string};
 use serde_json::{Value, json};
 
 pub(in crate::views) fn fixed_fields(ui: &mut gui::Ui, config: &mut Configuration, kind: &str) {
@@ -42,7 +42,7 @@ pub(in crate::views) fn fixed_fields_with(
     let definition = c::child_definition(module, kind);
     let mut definitions = definition["fields"].clone();
     if kind == "angle_delay" {
-        definitions[0]["label"] = json!(rtcore::tr!("configuration.angle_delay"));
+        definitions[0]["label"] = json!(abd_core::tr!("configuration.angle_delay"));
     }
     let body = |ui: &mut gui::Ui| {
         extra(ui, config);
@@ -206,7 +206,7 @@ pub(in crate::views) fn editor(ui: &mut gui::Ui, config: &mut Configuration, mod
     };
     let mut add_sensorless = false;
     let add = w::add_menu(ui, add_label, |ui| {
-        if module == "alg-observer" && rtcore::sensorless::selection(&config.0) == "none"
+        if module == "alg-observer" && abd_core::sensorless::selection(&config.0) == "none"
             && w::menu_choice(ui, "无感", true).clicked() {
             add_sensorless = true;
             ui.close();
@@ -298,7 +298,7 @@ pub(in crate::views) fn editor(ui: &mut gui::Ui, config: &mut Configuration, mod
         let kind = match config.parameters(module)["sensorlessObserver"].as_str() {
             Some("smo") => "smo", _ => "flux",
         };
-        let _ = rtcore::sensorless::select(&mut config.0, kind);
+        let _ = abd_core::sensorless::select(&mut config.0, kind);
     }
 }
 

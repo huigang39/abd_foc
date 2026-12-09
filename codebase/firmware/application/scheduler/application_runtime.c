@@ -65,7 +65,7 @@ static void background_tasks(uint32_t now) {
     drive_state_capture(&drive, &sample);
 
     if (drive.config.torque.sensor_enabled) {
-        drive.sample.frame.load_torque_nm = drive.torque.filtered_nm;
+        drive.sample.frame.load_torque_nm = drive.torque.reported_nm;
         drive.sample.frame.load_torque_valid = torque_valid && drive.torque.valid;
     }
     for (unsigned index = 0; index < TASK_COUNT; ++index) {
@@ -141,6 +141,7 @@ static void background_tasks(uint32_t now) {
             temperature_task();
 #include "composition/main_sound_step.inc"
     }
+    calibration_settle_alignment(&drive);
     if (!drive.calibrating || !drive.command.valid || !drive.command.calibrate)
         hardware_exchange_cancel(&hardware_exchange, now);
     DriveSetpoint setpoint;

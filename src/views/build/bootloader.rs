@@ -1,5 +1,5 @@
 use crate::{app::Workbench, gui, views::form, widgets as w};
-use rtcore::configuration::{items, label, mcu_definition, string};
+use abd_core::configuration::{items, label, mcu_definition, string};
 use serde_json::json;
 
 impl Workbench {
@@ -9,10 +9,10 @@ impl Workbench {
             ui.add_enabled_ui(idle, |ui| {
                 self.configuration.project.ensure_configuration();
                 let configuration = self.configuration.project.configuration.as_mut().unwrap();
-                let neo = rtcore::communication::supports_neo_stack(&configuration.0);
+                let neo = abd_core::communication::supports_neo_stack(&configuration.0);
                 if neo {
                     let stack = |project: &serde_json::Value| {
-                        match rtcore::communication::neo_stack(project) {
+                        match abd_core::communication::neo_stack(project) {
                             Some("neofsa-cm4") => "neofsa-cm4",
                             Some("generated") if project["build"]["bootloader"]["enabled"] == true => "generated",
                             _ => "unselected",
@@ -28,7 +28,7 @@ impl Workbench {
                         ]))
                     ]), &mut values, &saved);
                     if values["stack"] != before {
-                        if let Err(error) = rtcore::communication::select_neo_stack(
+                        if let Err(error) = abd_core::communication::select_neo_stack(
                             &mut configuration.0, string(&values["stack"]),
                         ) {
                             ui.colored_label(crate::theme::error(ui.ctx()), error);

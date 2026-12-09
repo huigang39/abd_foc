@@ -258,10 +258,23 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
         state->completed = true;
         return true;
     }
-    const float levels[6] = {.02f, .05f, .1f, .2f, .5f, 1};
+    const float levels[6] = {.05f, .1f, .2f, .35f, .6f, 1};
     const float sign = (state->plateau / 6) & 1u ? -1 : 1;
-    const float target = state->phase == FRICTION_STOP ? 0 :
-        sign * config->speed_rad_s * levels[5 - state->plateau % 6];
+    if (state->phase == FRICTION_STOP) {
+        state->phase = FRICTION_FIT;
+        state->effort_nm = state->integral_nm = 0;
+        state->reference_rad_s = 0;
+        state->fit_min_rad_s = config->speed_rad_s;
+        state->fit_max_rad_s = 0;
+        for (unsigned i = 0; i < FRICTION_SPEED_SAMPLES; ++i) {
+            state->fit_min_rad_s = fminf(state->fit_min_rad_s, fabsf(state->speed[i]));
+            state->fit_max_rad_s = fmaxf(state->fit_max_rad_s, fabsf(state->speed[i]));
+        }
+        state->fit_min_rad_s *= .125f;
+        state->fit_max_rad_s *= 2;
+        return false;
+    }
+    const float target = sign * config->speed_rad_s * levels[5 - state->plateau % 6];
     const float step = config->acceleration_rad_s2 * dt;
     state->reference_rad_s += clamp(target - state->reference_rad_s, -step, step);
     if (state->reference_rad_s != target) {
@@ -278,13 +291,8 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
     const float error = state->reference_rad_s - state->filtered_speed_rad_s;
     const uint32_t adjustment_us = (uint32_t)fmaxf(10000000.f,
         3.f * config->settle_us + 2.f * config->sample_us);
-    if (!state->sampling && input->now_us - state->phase_started_us > adjustment_us) {
-        if (state->controller_scale >= 12) { fail(state, 0x54u); return false; }
-        state->controller_scale = fminf(12, state->controller_scale * 1.5f);
-        state->integral_nm = clamp(state->effort_nm -
-            config->speed_kp * state->controller_scale * error, input->minimum_nm, input->maximum_nm);
-        state->phase_started_us = input->now_us;
-        state->stable_us = 0;
+    if (!state->sampling && input->now_us - state->phase_started_us > adjustment_us * 3u) {
+        fail(state, 0x54u); return false;
     }
     const float kp = config->speed_kp * state->controller_scale;
     const float ki = config->speed_ki * sqrtf(state->controller_scale);
@@ -295,29 +303,13 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
           (effort < input->minimum_nm && increment < 0))) state->integral_nm = integral;
     state->effort_nm = clamp(kp * error + state->integral_nm,
                              input->minimum_nm, input->maximum_nm);
-    const float tolerance = state->phase == FRICTION_STOP ? .001f :
-        fmaxf(.00001f, fabsf(target) * .15f);
+    const float tolerance = fmaxf(.01f, fabsf(target) * .25f);
     const bool settled = state->reference_rad_s == target && state->speed_window_ready &&
                          fabsf(state->settled_speed_rad_s - target) <= tolerance &&
                          state->effort_nm > input->minimum_nm * .95f &&
                          state->effort_nm < input->maximum_nm * .95f;
     if (!settled && !state->sampling) {
         state->stable_us = 0;
-        return false;
-    }
-    if (state->phase == FRICTION_STOP) {
-        state->stable_us += elapsed;
-        if (state->stable_us < config->settle_us) return false;
-        state->phase = FRICTION_FIT;
-        state->effort_nm = state->integral_nm = 0;
-        state->fit_min_rad_s = config->speed_rad_s;
-        state->fit_max_rad_s = 0;
-        for (unsigned i = 0; i < FRICTION_SPEED_SAMPLES; ++i) {
-            state->fit_min_rad_s = fminf(state->fit_min_rad_s, fabsf(state->speed[i]));
-            state->fit_max_rad_s = fmaxf(state->fit_max_rad_s, fabsf(state->speed[i]));
-        }
-        state->fit_min_rad_s *= .125f;
-        state->fit_max_rad_s *= 2;
         return false;
     }
     if (!state->sampling) {
@@ -349,12 +341,9 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
         fail(state, 0x54u); return false;
     }
     if (fabsf(measured_speed - target) > tolerance ||
-        sqrt(state->torque_square / state->count) > config->residual_nm * 2 ||
-        sqrt(state->speed_square / state->count) > fmaxf(.001f, 2 * tolerance)) {
-        if (state->controller_scale >= 12) { fail(state, 0x54u); return false; }
+        sqrt(state->torque_square / state->count) > config->residual_nm * 2) {
         state->sampling = false;
         state->stable_us = 0;
-        state->phase_started_us = input->now_us - adjustment_us;
         return false;
     }
     state->speed[state->plateau] = measured_speed;

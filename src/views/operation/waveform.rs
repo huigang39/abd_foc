@@ -4,7 +4,7 @@ use crate::{
     theme::*,
     widgets::{self as w, Tone},
 };
-use rtcore::{
+use abd_core::{
     AppCommand, ControlMode, DeviceState,
     waveform::{Config, Finish, Length, Shape},
 };
@@ -146,8 +146,8 @@ impl Workbench {
 
 fn display_units(
     mode: ControlMode,
-    units: rtcore::units::DisplayUnits,
-    modes: rtcore::ControlModes,
+    units: abd_core::units::DisplayUnits,
+    modes: abd_core::ControlModes,
 ) -> (f64, &'static str) {
     if mode.speed_target() {
         (units.speed.scale(), units.speed.label())
@@ -161,7 +161,7 @@ fn display_units(
 fn compact_panel(
     ui: &mut gui::Ui,
     config: &Config,
-    active: Option<&rtcore::waveform::Status>,
+    active: Option<&abd_core::waveform::Status>,
     scale: f64,
     unit: &str,
     can_start: bool,

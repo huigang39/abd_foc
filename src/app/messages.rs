@@ -1,6 +1,6 @@
 use super::Workbench;
 use crate::navigation::Mode;
-use rtcore::{EventLevel, SessionEvent, SessionSink};
+use abd_core::{EventLevel, SessionEvent, SessionSink};
 
 impl Workbench {
     pub fn message(&mut self, message: impl Into<String>, error: bool) {

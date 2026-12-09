@@ -1,5 +1,5 @@
 use super::Workbench;
-use rtcore::{EventLevel, SessionEvent, SessionSink};
+use abd_core::{EventLevel, SessionEvent, SessionSink};
 use serde_json::json;
 
 impl Workbench {
@@ -29,8 +29,8 @@ impl Workbench {
     pub(super) fn poll_recording(&mut self) {
         let status = self.recording.status();
         let error = status.error.clone().or_else(|| self.scope.history.recording_error());
-        if error.is_some() && matches!(self.runtime.snapshot.state, rtcore::DeviceState::Enabled | rtcore::DeviceState::Calibrating) {
-            self.command(rtcore::AppCommand::Disable);
+        if error.is_some() && matches!(self.runtime.snapshot.state, abd_core::DeviceState::Enabled | abd_core::DeviceState::Calibrating) {
+            self.command(abd_core::AppCommand::Disable);
         }
         if error != self.recording_error {
             self.recording_error = error.clone();
@@ -46,7 +46,7 @@ impl Workbench {
             }));
             let visible_channels: Vec<_> = self.scope.signals.items().iter()
                 .filter(|signal| !self.scope.view.hidden.contains(&signal.style_key()))
-                .map(rtscope::Signal::csv_name)
+                .map(abd_core::scope::Signal::csv_name)
                 .collect();
             self.recording.handle("app").event(SessionEvent::new(
                 "ui_health", EventLevel::Info, "运行状态",
@@ -59,7 +59,10 @@ impl Workbench {
                     "motor_c":snapshot.telemetry.motor_temperature_c,
                     "inverter_c":snapshot.telemetry.inverter_temperature_c,
                     "database_samples":status.samples,"database_events":status.events,
-                    "database_dropped":status.dropped,"recording_error":self.recording_error,
+                    "database_dropped":status.dropped,"database_pending":status.pending,
+                    "database_buffer_bytes":status.buffer_bytes,"database_peak_buffer_bytes":status.peak_buffer_bytes,
+                    "database_last_write_us":status.last_write_us,"database_max_write_us":status.max_write_us,
+                    "recording_error":self.recording_error,
                     "history":history,"selected_channels":self.scope.signals.items().len(),
                     "visible_channels":visible_channels.len(),"visible_channel_names":visible_channels,
                     "scope_paused":self.scope.frozen.is_some(),
@@ -69,7 +72,7 @@ impl Workbench {
     }
 
     pub(super) fn recording_menu(&mut self, ui: &mut crate::gui::Ui) {
-        if ui.native.menu_item("运行记录").icon(rtui::IconName::FolderOpen).clicked()
+        if ui.native.menu_item("运行记录").icon(crate::toolkit::IconName::FolderOpen).clicked()
             && let Some(path) = self.recording.path.parent()
         {
             #[cfg(windows)]

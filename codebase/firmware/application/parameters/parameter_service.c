@@ -33,6 +33,7 @@ void parameters_service(Parameters *parameters,
         if (result > 0) {
             parameters->saved_revision = parameters->revision;
             for (unsigned i = 0; i < parameters->count; ++i) {
+                if (parameter_calibration_value(parameters->definitions[i].id)) continue;
                 parameters->saved[i] = parameters->values[i];
                 parameters->edited[i] = false;
                 parameters->reset_to_default[i] = false;
@@ -86,21 +87,16 @@ void parameters_service(Parameters *parameters,
             status = PARAMETER_READONLY;
         else {
             uint32_t length = parameter_snapshot_copy(
-                &parameters->store, parameters->buffer, drive->config.position_output_axis);
-            bool harmonic_changed = false;
-            for (unsigned i = 0; i < parameters->count; ++i)
-                if (parameters->definitions[i].id >= 0x6502u && parameters->definitions[i].id <= 0x650bu)
-                    harmonic_changed |= parameters->edited[i];
+                parameters, parameters->buffer, drive->config.position_output_axis);
             for (unsigned i = 0; i < parameters->count; ++i) {
                 const ParameterDefinition *definition = &parameters->definitions[i];
-                if (definition->flags & PARAMETER_READ_ONLY) continue;
+                if ((definition->flags & PARAMETER_READ_ONLY) || parameter_calibration_value(definition->id)) continue;
                 const float v = parameters->values[i];
 
                 uint8_t bytes[4];
                 parameter_write_u32(bytes, parameter_encode(definition, v));
                 const uint8_t *old = parameter_record(parameters->buffer, length, definition->id, 0);
-                if (!(harmonic_changed && definition->id >= 0x6502u && definition->id <= 0x650bu) &&
-                    old && parameter_read_u32(old + 8) == definition->type &&
+                if (old && parameter_read_u32(old + 8) == definition->type &&
                     parameter_read_u32(old + 12) == 4 && !memcmp(old + 24, bytes, 4))
                     continue;
                 if (!parameter_record_set(

@@ -1,0 +1,253 @@
+{
+  "schemaVersion": 1,
+  "pageId": "alg-observer",
+  "title": "观测器",
+  "directory": "algorithms/observer",
+  "parameters": [
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "angleOutput",
+      "type": "select",
+      "unit": "",
+      "label": "发布电角度",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/angleOutput",
+      "value": "none"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "speedOutput",
+      "type": "select",
+      "unit": "",
+      "label": "发布电机侧机械速度",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/speedOutput",
+      "value": "none"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "motorAngleOutput",
+      "type": "select",
+      "unit": "",
+      "label": "发布电机侧机械角度",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/motorAngleOutput",
+      "value": "none"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "outputAngleOutput",
+      "type": "select",
+      "unit": "",
+      "label": "发布输出轴侧机械角度",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/outputAngleOutput",
+      "value": "none"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "outputSpeedOutput",
+      "type": "select",
+      "unit": "",
+      "label": "发布输出轴侧机械速度",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/outputSpeedOutput",
+      "value": "none"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "torqueOutput",
+      "type": "select",
+      "unit": "",
+      "label": "发布扰动转矩",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/torqueOutput",
+      "value": "none"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "startupStrategy",
+      "type": "select",
+      "unit": "",
+      "label": "估算角度启动策略",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/startupStrategy",
+      "value": "encoder_assist"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "sensorlessObserver",
+      "type": "select",
+      "unit": "",
+      "label": "观测器",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/sensorlessObserver",
+      "value": "flux"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "sensorlessStartup",
+      "type": "select",
+      "unit": "",
+      "label": "低速启动",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/sensorlessStartup",
+      "value": "forced"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "startupCurrentA",
+      "type": "number",
+      "unit": "A",
+      "label": "强拖电流",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/startupCurrentA",
+      "value": 1.2
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "handoffElectricalHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "切换电频率",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/handoffElectricalHz",
+      "value": 40
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "startupAccelerationHzS",
+      "type": "number",
+      "unit": "Hz/s",
+      "label": "启动加速度",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/startupAccelerationHzS",
+      "value": 10
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "handoffTimeMs",
+      "type": "number",
+      "unit": "ms",
+      "label": "切换时长",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/handoffTimeMs",
+      "value": 500
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "hfiFrequencyHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "注入频率",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/hfiFrequencyHz",
+      "value": 2000
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "hfiVoltageV",
+      "type": "number",
+      "unit": "V",
+      "label": "注入电压",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/hfiVoltageV",
+      "value": 1
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "hfiPolarityCurrentA",
+      "type": "number",
+      "unit": "A",
+      "label": "极性检测电流",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/hfiPolarityCurrentA",
+      "value": 0.5
+    }
+  ],
+  "children": [
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "path": "/instances/alg-observer/parameters/children/0",
+      "value": {
+        "id": "torque_dob",
+        "type": "torque_dob",
+        "name": "负载力矩扰动观测器",
+        "compiled": true,
+        "enabled": true,
+        "routing": {},
+        "parameters": {
+          "cutoffHz": 10,
+          "gain": 1,
+          "limitNm": 30,
+          "slewNmS": 128
+        }
+      }
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "path": "/instances/alg-observer/parameters/children/1",
+      "value": {
+        "id": "flux",
+        "type": "flux",
+        "name": "磁链观测器",
+        "compiled": true,
+        "enabled": true,
+        "routing": {},
+        "parameters": {
+          "pllBandwidthHz": 50
+        }
+      }
+    }
+  ],
+  "modules": [
+    {
+      "moduleId": "alg-observer",
+      "enabled": true,
+      "runtimeEnabled": true
+    }
+  ],
+  "sources": [
+    "firmware/algorithms/observer/observer_math.h",
+    "firmware/algorithms/observer/flux_observer.h",
+    "firmware/algorithms/observer/flux_observer.c",
+    "firmware/algorithms/observer/torque_dob.h",
+    "firmware/algorithms/observer/torque_dob.c",
+    "firmware/algorithms/observer/torque_processing.h",
+    "firmware/algorithms/observer/torque_processing.c",
+    "firmware/algorithms/observer/torque_dob_config.c",
+    "firmware/algorithms/observer/observer_types.h",
+    "firmware/algorithms/observer/sliding_mode_observer.h",
+    "firmware/algorithms/observer/hfi_observer.h",
+    "firmware/algorithms/observer/hfi_observer.c",
+    "firmware/algorithms/observer/sensorless_drive.h",
+    "firmware/algorithms/observer/sensorless_drive.c",
+    "firmware/algorithms/observer/config.inc",
+    "firmware/algorithms/observer/configuration.json"
+  ],
+  "generatedMembers": [
+    "torque.dob",
+    "flux_observer_enabled",
+    "flux_observer",
+    "sliding_mode_observer_enabled",
+    "sensorless"
+  ]
+}

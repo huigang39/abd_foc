@@ -1,4 +1,4 @@
-use super::{Workbench, jobs::Outcome};
+use super::{BuildProgress, Workbench, jobs::Outcome};
 use crate::gui;
 use crate::navigation::Mode;
 use std::path::PathBuf;
@@ -7,9 +7,9 @@ use std::path::PathBuf;
 pub(crate) struct FlashSetup {
     pub file: Option<PathBuf>,
     pub built_digest: Option<String>,
-    pub history: Option<rtstore::firmware::FirmwareRecord>,
+    pub history: Option<crate::store::firmware::FirmwareRecord>,
     pub probes: Vec<u32>,
-    pub options: rtflash::FlashOptions,
+    pub options: rtlink::flash::FlashOptions,
     pub address: String,
 }
 
@@ -32,7 +32,7 @@ impl FlashSetup {
         })
     }
 
-    pub fn request(&self) -> Result<(PathBuf, rtflash::FlashOptions), String> {
+    pub fn request(&self) -> Result<(PathBuf, rtlink::flash::FlashOptions), String> {
         let file = self.file.clone().ok_or("请选择固件文件，或先编译工程。")?;
         let mut options = self.options.clone();
         options.validate()?;
@@ -86,12 +86,17 @@ impl Workbench {
         if self.busy() {
             return;
         }
+        self.build.last_error = None;
         if self.connected() || self.runtime.ethercat.snapshot.connected {
             self.message("请先断开设备连接，再烧录固件。", true);
             return;
         }
-        if let Some(reason) = self.configuration.project.configuration.as_ref()
-            .and_then(|config| rtcore::bootloader::build_blocker(&config.0))
+        if let Some(reason) = self
+            .configuration
+            .project
+            .configuration
+            .as_ref()
+            .and_then(|config| abd_core::bootloader::build_blocker(&config.0))
         {
             self.message(reason, true);
             return;
@@ -104,9 +109,9 @@ impl Workbench {
             }
         };
         if let Some(config) = &self.configuration.project.configuration {
-            use rtcore::configuration::items;
+            use abd_core::configuration::items;
             let memory = &config.0["memory"];
-            if rtcore::communication::enabled(&config.0, "shared_memory") {
+            if abd_core::communication::enabled(&config.0, "shared_memory") {
                 options.protected_regions.push(0x08000000..0x08020000);
                 options.protected_regions.push(0x08100000..0x08200000);
             }
@@ -141,15 +146,17 @@ impl Workbench {
             }
         }
         let history = self.build.flash.history.clone();
+        let (progress_tx, progress_rx) = std::sync::mpsc::channel();
+        let repaint = ctx.clone();
         self.jobs.spawn(
             Mode::Configure,
             ctx,
             "烧录固件",
-            None,
-            None,
+            Some(BuildProgress::for_flash()),
+            Some(progress_rx),
             move || {
                 if let Some(record) = history {
-                    match record.verify(&rtstore::firmware::directory()) {
+                    match record.verify(&crate::store::firmware::directory()) {
                         Ok(verified) if verified == file => {}
                         Ok(_) => {
                             return Outcome::Failed("所选固件已变化，请重新选择历史记录。".into());
@@ -157,7 +164,11 @@ impl Workbench {
                         Err(error) => return Outcome::Failed(error),
                     }
                 }
-                match rtflash::flash_with_options(&file, options) {
+                let progress = |line: &str| {
+                    let _ = progress_tx.send(line.to_owned());
+                    repaint.request_repaint();
+                };
+                match rtlink::flash::flash_with_progress(&file, options, &progress) {
                     Ok(log) => Outcome::Flashed(log),
                     Err(error) => Outcome::Failed(error),
                 }
@@ -165,5 +176,3 @@ impl Workbench {
         );
     }
 }
-
-

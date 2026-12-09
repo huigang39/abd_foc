@@ -2,8 +2,8 @@ mod session;
 pub(crate) use session::ScopeSession;
 pub(crate) use session::available_scope_signals;
 
-use rtcore::Sample;
-use rtscope::{Signal, Spectrum};
+use abd_core::Sample;
+use abd_core::scope::{Signal, Spectrum};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     sync::{
@@ -43,6 +43,14 @@ impl Default for PlotAxes {
             fit_y: true,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StatisticsDock {
+    #[default]
+    Floating,
+    Top,
+    Bottom,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,10 +93,10 @@ pub struct ScopeView {
     pub panel_names: HashMap<u64, String>,
     pub saved_panel_names: std::collections::BTreeMap<String, String>,
     pub editing_panel_name: Option<(u64, String)>,
-    pub readout_mean: rtscope::ReadoutMean,
-    pub readout_history_mean: rtscope::ReadoutMean,
-    pub frozen_readout: Option<rtscope::ReadoutSnapshot>,
-    pub readout_snapshot_mean: rtscope::ReadoutMean,
+    pub readout_mean: abd_core::scope::ReadoutMean,
+    pub readout_history_mean: abd_core::scope::ReadoutMean,
+    pub frozen_readout: Option<abd_core::scope::ReadoutSnapshot>,
+    pub readout_snapshot_mean: abd_core::scope::ReadoutMean,
 
 
 
@@ -96,18 +104,19 @@ pub struct ScopeView {
 
 
 
-    pub envelopes: rtscope::analysis::EnvelopeCache,
-    pub history_envelopes: rtscope::analysis::EnvelopeCache,
-    pub frozen_envelopes: rtscope::analysis::EnvelopeCache,
-    pub overview_envelopes: rtscope::analysis::EnvelopeCache,
-    pub readout_envelopes: rtscope::analysis::EnvelopeCache,
-    pub frozen_readout_envelopes: rtscope::analysis::EnvelopeCache,
-    frequency_cache: rtscope::analysis::SpectrumCache,
+    pub envelopes: abd_core::scope::analysis::EnvelopeCache,
+    pub history_envelopes: abd_core::scope::analysis::EnvelopeCache,
+    pub frozen_envelopes: abd_core::scope::analysis::EnvelopeCache,
+    pub overview_envelopes: abd_core::scope::analysis::EnvelopeCache,
+    pub readout_envelopes: abd_core::scope::analysis::EnvelopeCache,
+    pub frozen_readout_envelopes: abd_core::scope::analysis::EnvelopeCache,
+    frequency_cache: abd_core::scope::analysis::SpectrumCache,
     frequency_generation: u64,
-    pub styles: rtscope::Styles,
+    pub styles: abd_core::scope::Styles,
     pub style_error: Option<String>,
-    pub units: rtcore::units::DisplayUnits,
+    pub units: abd_core::units::DisplayUnits,
     pub position_single_turn: bool,
+    pub readout_commands: bool,
     pub domain: ScopeDomain,
     pub mode: ScopeMode,
     pub window_seconds: f64,
@@ -116,7 +125,11 @@ pub struct ScopeView {
     pub history_bounds: Option<(f64, f64)>,
     pub drop_targets: Vec<(u64, crate::gui::Rect)>,
     pub decimated: bool,
+    pub disk_statistics: HashMap<Signal, abd_core::scope::Statistics>,
     pub statistics: bool,
+    pub statistics_dock: StatisticsDock,
+    pub statistics_pos: Option<(f32, f32)>,
+    pub statistics_drag: Option<(f32, f32)>,
     pub auto_y: bool,
     pub fullscreen: bool,
     pub grid: bool,
@@ -140,7 +153,7 @@ impl Default for ScopeView {
     fn default() -> Self {
         Self {
             panel_names: HashMap::new(),
-            saved_panel_names: rtstore::load_scope_panel_names(),
+            saved_panel_names: crate::store::load_scope_panel_names(),
             editing_panel_name: None,
             readout_mean: Default::default(),
             readout_history_mean: Default::default(),
@@ -161,10 +174,11 @@ impl Default for ScopeView {
             frozen_readout_envelopes: Default::default(),
             frequency_cache: Default::default(),
             frequency_generation: 0,
-            styles: rtstore::load_scope_styles(),
+            styles: crate::store::load_scope_styles(),
             style_error: None,
             units: Default::default(),
-            position_single_turn: rtstore::load_position_single_turn(),
+            position_single_turn: crate::store::load_position_single_turn(),
+            readout_commands: false,
             domain: ScopeDomain::Time,
             mode: ScopeMode::Follow,
             window_seconds: 10.0,
@@ -173,7 +187,11 @@ impl Default for ScopeView {
             history_bounds: None,
             drop_targets: Vec::new(),
             decimated: false,
+            disk_statistics: HashMap::new(),
             statistics: false,
+            statistics_dock: StatisticsDock::default(),
+            statistics_pos: None,
+            statistics_drag: None,
             auto_y: true,
             fullscreen: false,
             grid: true,
@@ -184,7 +202,7 @@ impl Default for ScopeView {
             axes: HashMap::new(),
             range: None,
             epoch: 0,
-            fft_points: rtscope::DEFAULT_FFT_POINTS,
+            fft_points: abd_core::scope::DEFAULT_FFT_POINTS,
             fft_available: 0,
             spectra: Vec::new(),
             spectrum_key: None,
@@ -322,6 +340,7 @@ impl ScopeView {
         self.readout_snapshot_mean = Default::default();
         self.envelopes.clear();
         self.history_envelopes.clear();
+        self.disk_statistics.clear();
         self.frozen_envelopes.clear();
         self.overview_envelopes.clear();
         self.readout_envelopes.clear();
@@ -374,9 +393,9 @@ impl ScopeView {
         if completed.is_some() {
             self.spectrum_pending = None;
         }
-        let indices = rtscope::spectrum_indices(samples, range, self.fft_points);
+        let indices = abd_core::scope::spectrum_indices(samples, range, self.fft_points);
         self.fft_available = indices.len();
-        if !rtscope::FFT_POINTS.contains(&self.fft_points) || indices.len() < self.fft_points {
+        if !abd_core::scope::FFT_POINTS.contains(&self.fft_points) || indices.len() < self.fft_points {
             self.replace_spectra(Vec::new());
             self.spectrum_key = None;
             if let Some((_, _, spectra)) = completed {
@@ -465,7 +484,7 @@ impl ScopeView {
                     .range(indices.clone())
                     .map(|sample| signal.value(sample))
                     .collect();
-                rtscope::spectrum(&values, rate).map(|spectrum| (signal.clone(), spectrum))
+                abd_core::scope::spectrum(&values, rate).map(|spectrum| (signal.clone(), spectrum))
             })
             .collect();
         self.replace_spectra(spectra);
@@ -498,7 +517,7 @@ impl ScopeView {
             .back()
             .map_or(f64::from_bits(capture.key.1), |sample| sample.time);
         let end = f64::from_bits(capture.key.2);
-        let mut available = rtscope::window_indices(samples, (start, end));
+        let mut available = abd_core::scope::window_indices(samples, (start, end));
         if !capture.samples.is_empty()
             && samples
                 .get(available.start)
@@ -547,7 +566,7 @@ impl ScopeView {
                         .range(selected.clone())
                         .map(|sample| signal.value(sample))
                         .collect();
-                    rtscope::spectrum(&values, rate).map(|spectrum| (signal.clone(), spectrum))
+                    abd_core::scope::spectrum(&values, rate).map(|spectrum| (signal.clone(), spectrum))
                 })
                 .collect();
             let _ = tx.send((epoch, key, spectra));

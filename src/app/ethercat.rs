@@ -10,7 +10,7 @@ pub struct Ethercat {
     pub controller: Arc<Controller>,
     pub connect_requested: bool,
     pub snapshot: Snapshot,
-    pub logs: VecDeque<rtcore::RuntimeEvent>,
+    pub logs: VecDeque<abd_core::RuntimeEvent>,
     pub adapters: Vec<Adapter>,
     pub interface: String,
     pub esi: Esi,
@@ -48,9 +48,9 @@ pub struct Ethercat {
 }
 impl Default for Ethercat {
     fn default() -> Self {
-        let preferences = rtstore::load_ethercat_preferences();
+        let preferences = crate::store::load_ethercat_preferences();
         let mut esi = Esi {
-            devices: codeforge::generator::ethercat::compatible_esi()
+            devices: rtcode::generator::ethercat::compatible_esi()
                 .iter()
                 .flat_map(|xml| Esi::parse(xml).unwrap_or_default().devices)
                 .collect(),
@@ -66,7 +66,7 @@ impl Default for Ethercat {
                 Err(error) => failures.push(format!("{}：{error}", path.display())),
             }
         }
-        let last_update = match rtstore::load_ethercat_update().and_then(|value| {
+        let last_update = match crate::store::load_ethercat_update().and_then(|value| {
             value
                 .map(serde_json::from_value)
                 .transpose()
@@ -145,7 +145,7 @@ impl Workbench {
     }
 
     pub(crate) fn save_ethercat_preferences(&mut self) {
-        if let Err(error) = rtstore::save_ethercat_preferences(&rtstore::EthercatPreferences {
+        if let Err(error) = crate::store::save_ethercat_preferences(&crate::store::EthercatPreferences {
             esi_files: self.runtime.ethercat.esi_files.clone(),
             interface: self.runtime.ethercat.interface.clone(),
             cycle_us: self.runtime.ethercat.cycle_us,
@@ -254,7 +254,7 @@ impl Workbench {
                         | rtlink::ethercat::profile::Kind::FsaNeo
                 )
             {
-                self.command(rtcore::AppCommand::Connect(self.runtime.settings));
+                self.command(abd_core::AppCommand::Connect(self.runtime.settings));
             }
         }
         let mut record_error = None;
@@ -264,10 +264,10 @@ impl Workbench {
         {
             let result = serde_json::to_value(receipt)
                 .map_err(|error| error.to_string())
-                .and_then(|value| rtstore::save_ethercat_update(&value));
+                .and_then(|value| crate::store::save_ethercat_update(&value));
             self.runtime.ethercat.last_update = Some(receipt.clone());
             if let Err(error) = result {
-                record_error = Some(format!("传输记录未保存。\n\n详情：\n{error}"));
+                record_error = Some(abd_core::diagnostics::message("传输记录未保存", "", error));
             }
         }
         let state = &self.runtime.ethercat.snapshot;
@@ -281,14 +281,17 @@ impl Workbench {
         }
         if state.notice_id != self.runtime.ethercat.last_notice {
             self.runtime.ethercat.last_notice = state.notice_id;
-            let (message, error) = (state.message.clone(), state.error);
-            self.runtime.ethercat.logs.push_back(rtcore::RuntimeEvent {
+            let (message, error) = (
+                abd_core::diagnostics::ascii_punctuation(&state.message),
+                state.error,
+            );
+            self.runtime.ethercat.logs.push_back(abd_core::RuntimeEvent {
                 sequence: state.notice_id,
                 timestamp: state.notice_time.unwrap_or_else(std::time::SystemTime::now),
                 level: if error {
-                    rtcore::EventLevel::Error
+                    abd_core::EventLevel::Error
                 } else {
-                    rtcore::EventLevel::Info
+                    abd_core::EventLevel::Info
                 },
                 message: message.clone(),
             });

@@ -1,0 +1,12 @@
+    .current.resistance_ohm = 0.09583333f,
+    .current.inductance_d_h = 8.963334e-5f,
+    .current.inductance_q_h = 9.32e-5f,
+    .current.flux_wb = 0.006063f,
+    .pole_pairs = 14.0f,
+    .ratio = 22.1538f,
+    .actuator_peak_current_a = 80.0f,
+    .torque_calibration = {
+        .count = 0,
+        .current_a = {0.0f},
+        .torque_nm = {0.0f},
+    },

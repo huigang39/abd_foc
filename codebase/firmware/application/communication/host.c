@@ -28,6 +28,7 @@ static uint32_t blocking_faults(int8_t code, uint32_t faults, bool sensorless) {
 
 static void init(HostState *host_state, volatile HostMailbox *mailbox, uint32_t version) {
     memset(host_state, 0, sizeof(*host_state));
+    host_fast_torque_init(&host_state->fast_torque);
     const HostMailbox empty = {0};
     *mailbox = empty;
     host_state->statusword = 0x40u;
@@ -130,8 +131,6 @@ static void accept(HostState *host_state,
         (drive_config->fault_enabled_mask & FAULT_SENSORLESS) &&
         (mode == 9 || mode == 3 || drive_config->sensorless.startup == 1) &&
         mode != -126 && mode != -125 && mode != -124 && mode != 6;
-    if (flags == 0 && sensorless != host_state->sensorless && previous->gate_enabled)
-        valid = false;
     const bool sound_voice = values[11] >= 14000000.0f && values[11] <= 14016383.0f;
     const bool sound_settings = values[11] == 14070000.0f;
     const bool sound = flags == 0 && (sound_voice || sound_settings ||
@@ -349,6 +348,27 @@ DriveCommand host_command(HostState *host_state,
         host_state->calibration_requested = false;
     const bool live = host_state->owner != 0u && !host_state->timed_out && !host_state->command_bad;
 
+    HostFastTorqueSlot fast;
+    const bool fast_enabled = live && host_state->enable_requested && !faults &&
+        !host_state->calibration_requested && !previous->calibrating &&
+        host_state->mode == 10 && drive_config->torque.controller.enabled &&
+        drive_config->torque_calibration.count != 0;
+    const float fast_limit = drive_config->torque.controller.limit_nm > 0 ?
+        drive_config->torque.controller.limit_nm : 10.0f;
+    if (host_fast_torque_read(&host_state->fast_torque, host_state->owner,
+                             host_state->last_commit, fast_enabled, fast_limit, &fast)) {
+        float iq = 0;
+        if (actuator_effort_to_current(&drive_config->torque_calibration, fast.torque_nm,
+                                      drive_config->current.current_limit_a, &iq)) {
+            host_state->effort = fast.torque_nm;
+            host_state->iq_a = iq;
+            host_state->command_commit = fast.commit;
+            host_state->command_session = fast.session;
+            host_state->last_command_us = now;
+            host_fast_torque_accepted(&host_state->fast_torque, now);
+        }
+    }
+
     if (!live || !host_state->enable_requested) {
         host_state->sound = (SoundReference){0};
     }
@@ -416,7 +436,8 @@ DriveCommand host_dual_command(HostState *primary_host,
         reject_busy(primary_host, primary_mailbox);
         return host_command(secondary_host, secondary_mailbox, now, config, previous);
     }
-    if (previous->gate_enabled || previous->calibrating) {
+    if ((previous->gate_enabled && !(previous->short_circuit && previous->faults)) ||
+        previous->calibrating) {
         reject_busy(primary_host, primary_mailbox);
         reject_busy(secondary_host, secondary_mailbox);
         return (DriveCommand){0};

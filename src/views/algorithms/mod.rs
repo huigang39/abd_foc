@@ -7,7 +7,7 @@ mod observer;
 
 use crate::gui;
 use crate::navigation::ConfigModule;
-use rtcore::configuration::Configuration;
+use abd_core::configuration::Configuration;
 
 
 

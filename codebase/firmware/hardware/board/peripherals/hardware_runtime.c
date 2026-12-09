@@ -210,6 +210,8 @@ void board_control_frame(const BoardFrame *raw) {
         return;
     const uint32_t started_us = board_now_us();
     const EncoderSnapshot encoder = encoder_sample(raw->now_us);
+    if (configuration.encoder_enabled)
+        encoder_control_step(raw->now_us);
     const TorqueSensorSnapshot torque = torque_sensor_sample(raw->now_us);
     const uint32_t torque_errors = torque_sensor_take_errors(raw->now_us);
     const uint32_t torque_faults =

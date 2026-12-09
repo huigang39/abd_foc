@@ -1,6 +1,6 @@
 use super::*;
-use rtcore::{BackupField, BackupSlot, ParameterSnapshot};
-use rtui::{Color, Font, Painter, Style};
+use abd_core::{BackupField, BackupSlot, ParameterSnapshot};
+use crate::toolkit::{Color, Font, Painter, Style};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 const TITLES: [&str; 3] = ["参数", "校准", "日志"];
@@ -13,7 +13,7 @@ pub(super) fn show(ui: &mut gui::Ui, snapshot: &ParameterSnapshot,
     }
     let Some(backup) = snapshot.backup_flash else {
         if let Some(usage) = snapshot.flash_usage.filter(|v| v.capacity_bytes > 0) {
-            ring(ui, 0, rtcore::BackupFlashRegion { address: 0, capacity_bytes: usage.capacity_bytes,
+            ring(ui, 0, abd_core::BackupFlashRegion { address: 0, capacity_bytes: usage.capacity_bytes,
                 written_bytes: Some(usage.written_bytes) }, &[], snapshot.busy, selected);
         } else {
             ui.native.text("暂无设备占用数据").muted();
@@ -44,13 +44,20 @@ pub(super) fn show(ui: &mut gui::Ui, snapshot: &ParameterSnapshot,
     });
     if let Some((region, slot, sequence)) = *selected {
         ui.add_space(16.0);
+        if let Some(slot) = snapshot.backup_history.as_ref()
+            .and_then(|history| history.regions.get(region as usize))
+            .and_then(|slots| slots.iter().find(|entry| entry.slot == slot && entry.state == 2)) {
+            ui.native.text(format!("{} · 槽位 {}", TITLES[region as usize], slot.slot + 1)).font_semibold();
+            let warning = ui.native.theme().warning;
+            ui.native.text(slot.problem_description()).text_color(warning);
+            return action;
+        }
         ui.native.text(format!("{} · 备份 #{sequence}", TITLES[region as usize])).font_semibold();
         if let Some(record) = snapshot.backup_record.as_ref().filter(|r|
             (r.region, r.slot, r.sequence) == (region, slot, sequence)) {
             let mut groups: BTreeMap<String, Vec<DisplayField>> = BTreeMap::new();
             for field in record.fields.iter().filter(|field| {
                     field.key.id != 0x5101
-                        && (region != 1 || (0x9101..=0x9103).contains(&field.key.id))
                         && !(0xa005..=0xa014).contains(&field.key.id)
                         && (field.key.id != 0xa015 || !record.fields.iter().any(|f| f.key.id == 0xa020))
                         && (field.key.id != 0xa026 || field.bytes.iter().any(|byte| *byte != 0))
@@ -103,13 +110,13 @@ fn arc(p: &mut Painter<'_>, center: (f32, f32), radius: f32, start: f32, end: f3
     }
 }
 
-fn ring(ui: &mut gui::Ui, index: usize, region: rtcore::BackupFlashRegion, slots: &[BackupSlot],
+fn ring(ui: &mut gui::Ui, index: usize, region: abd_core::BackupFlashRegion, slots: &[BackupSlot],
         busy: bool, selected: &mut Option<(u32, u32, u64)>) -> Option<ParameterAction> {
     ui.native.text(TITLES[index]).font_semibold();
     let pointer = ui.native.input().pointer;
     let height = ui.available_width().min(300.0).max(200.0);
     let mut clicked = None;
-    ui.native.canvas(rtui::Sizing::FILL, height).aria_label(format!("{}备份环", TITLES[index]))
+    ui.native.canvas(crate::toolkit::Sizing::FILL, height).aria_label(format!("{}备份环", TITLES[index]))
         .aria_value(format!("{} 条有效备份", slots.iter().filter(|s| s.state == 1).count()))
         .paint(|p| {
             let (width, height) = p.size();
@@ -129,50 +136,59 @@ fn ring(ui: &mut gui::Ui, index: usize, region: rtcore::BackupFlashRegion, slots
                 let end = (i + 1) as f32 * sweep - FRAC_PI_2 - 0.02;
                 let slot = slots.get(i);
                 let valid = slot.is_some_and(|s| s.state == 1);
-                let chosen = slot.is_some_and(|s| *selected == Some((index as u32, s.slot, s.sequence)));
+                let chosen = slot.is_some_and(|s| *selected == Some((index as u32, s.slot, if s.state == 1 { s.sequence } else { 0 })));
                 let color = if chosen { theme.accent } else if valid { theme.accent.alpha(if hovered == Some(i) { 0.6 } else { 0.28 }) }
-                    else if slot.is_some_and(|s| s.state == 2) { theme.warning.alpha(0.35) }
+                    else if slot.is_some_and(|s| s.state == 2) { theme.warning.alpha(if hovered == Some(i) { 0.6 } else { 0.35 }) }
                     else { theme.border.alpha(0.65) };
                 arc(p, center, radius, start, end, 32.0, color);
                 if let Some(slot) = slot.filter(|s| s.state != 0) {
-                    let text = if valid { slot.sequence.to_string() } else { "?".into() };
+                    let text = if valid { slot.sequence.to_string() } else { String::new() };
                     let text = if text.len() > 6 { "…".to_string() } else { text };
                     let middle = (start + end) * 0.5;
                     let font = Font::mono(11.0);
                     p.text(font, (center.0 + radius * middle.cos() - p.measure(font, &text) * 0.5,
                                   center.1 + radius * middle.sin() - 7.0), &text,
                            if chosen { Color::rgb(1.0, 1.0, 1.0) } else { theme.foreground });
-                    if !busy && hovered == Some(i) && p.response().clicked() && valid {
-                        clicked = Some((index as u32, slot.slot, slot.sequence));
+                    if !busy && hovered == Some(i) && p.response().clicked() {
+                        clicked = Some((index as u32, slot.slot, if valid { slot.sequence } else { 0 }));
                     }
                 }
             }
-            let center_text = if slots.is_empty() { if busy { "读取中" } else if region.written_bytes == Some(0) { "无备份" } else { "固件不支持" }.to_string() }
-                else { format!("{} 份", slots.iter().filter(|s| s.state == 1).count()) };
+            let valid = slots.iter().filter(|s| s.state == 1).count();
+            let invalid = slots.iter().filter(|s| s.state == 2).count();
+            let center_text = if slots.is_empty() { if busy { "读取中" } else if region.written_bytes == Some(0) { "无备份" } else { "未读取" }.to_string() }
+                else if valid == 0 && invalid > 0 { "备份异常".to_owned() }
+                else { format!("{valid} 份") };
             let font = Font::ui(22.0);
-            p.text(font, (center.0 - p.measure(font, &center_text) * 0.5, center.1 - 16.0), &center_text, theme.foreground);
+            p.text(font, (center.0 - p.measure(font, &center_text) * 0.5, center.1 - 16.0), &center_text,
+                if valid == 0 && invalid > 0 { theme.warning } else { theme.foreground });
         });
     if !slots.is_empty() {
         let occupied = slots.iter().filter(|slot| slot.state != 0).count();
+        let invalid = slots.iter().filter(|slot| slot.state == 2).count();
         ui.native.text(format!("槽位 {occupied} / {} · {:.1}%", slots.len(),
             100.0 * occupied as f64 / slots.len() as f64)).text_size(12).muted();
+        if invalid > 0 {
+            let warning = ui.native.theme().warning;
+            ui.native.text(format!("{} 份有效备份 · {invalid} 个异常槽位", occupied - invalid)).text_size(12).text_color(warning);
+        }
     }
     let usage = match region.written_bytes {
         Some(written) => format!("已写入 {} · 分区 {}", bytes(written), bytes(region.capacity_bytes)),
         None => format!("分区 {}", bytes(region.capacity_bytes)),
     };
     ui.native.text(usage).text_size(12).muted();
-    clicked.map(|key @ (region, slot, sequence)| {
+    clicked.and_then(|key @ (region, slot, sequence)| {
         *selected = Some(key);
-        ParameterAction::BackupRead { region, slot, sequence }
+        (sequence != 0).then_some(ParameterAction::BackupRead { region, slot, sequence })
     })
 }
 
 fn fault_names(bits: u32) -> String {
     if bits == 0 { return "无".into(); }
-    let mut names: Vec<String> = rtcore::firmware_policy::FAULTS.iter()
+    let mut names: Vec<String> = abd_core::firmware_policy::FAULTS.iter()
         .filter(|(bit, _, _)| bits & bit != 0).map(|(_, _, title)| (*title).to_owned()).collect();
-    let known = rtcore::firmware_policy::FAULTS.iter().fold(0, |mask, (bit, _, _)| mask | bit);
+    let known = abd_core::firmware_policy::FAULTS.iter().fold(0, |mask, (bit, _, _)| mask | bit);
     for bit in 0..32 { if bits & !known & (1 << bit) != 0 { names.push(format!("未识别状态（位 {bit}）")); } }
     names.join("、")
 }
@@ -240,9 +256,9 @@ fn display_field(field: &BackupField, snapshot: &ParameterSnapshot) -> DisplayFi
         0x650b => Some(("负载力矩倍频", "8 阶 sin", "N*m")),
         0x9101 => Some(("编码器", "电角度零位", "rad")),
         0x9102 => Some(("编码器", "电机编码器方向", "")),
-        0x9103 => Some(("编码器", "出轴编码器方向", "")),
-        0x9104 => Some(("编码器", "出轴方向已校准", "")),
-        0x9105 | 0x5102 => Some(("出轴编码器", "零位", "rad")),
+        0x9103 => Some(("编码器", "输出轴编码器方向", "")),
+        0x9104 => Some(("编码器", "输出轴方向已校准", "")),
+        0x9105 | 0x5102 => Some(("输出轴编码器", "零位", "rad")),
         0x9106 | 0x6102 => Some(("力矩传感器", "零位", "N·m")),
         0x9107 => Some(("编码器", "电角度已校准", "")),
         0x9108 => Some(("力矩传感器", "增益系数", "")),
@@ -252,7 +268,7 @@ fn display_field(field: &BackupField, snapshot: &ParameterSnapshot) -> DisplayFi
         0x6202 => Some(("摩擦补偿", "库仑摩擦", "N·m")),
         0x6203 => Some(("摩擦补偿", "粘性系数", "N·m·s/rad")),
         0x6204 => Some(("摩擦补偿", "过渡速度", "rad/s")),
-        0x6205 => Some(("摩擦补偿", "补偿上限", "N·m")),
+        0x6205 => Some(("摩擦补偿", "限幅", "N·m")),
         0x6206 => Some(("摩擦补偿", "变化率", "N·m/s")),
         0x6207 => Some(("摩擦补偿", "正向静摩擦", "N·m")),
         0x6208 => Some(("摩擦补偿", "反向静摩擦", "N·m")),
@@ -278,10 +294,11 @@ fn display_field(field: &BackupField, snapshot: &ParameterSnapshot) -> DisplayFi
         (group.to_owned(), name.to_owned(), unit.to_owned())
     } else if let Some(parameter) = snapshot.entries.iter().find(|p| p.key == field.key) {
         let group = if parameter.group == "调制" { "调制器" } else { &parameter.group };
-        (group.to_owned(), parameter.name.clone(), rtcore::units::display_label(&parameter.unit).replace("N*m", "N·m"))
+        (group.to_owned(), parameter.name.clone(), abd_core::units::display_label(&parameter.unit).replace("N*m", "N·m"))
     } else {
         ("其他".into(), format!("扩展字段 {} · {}", field.key.id, field.key.instance), String::new())
     };
+    let unit = abd_core::units::display_label(&unit).replace("N*m", "N·m").replace("N·m*s", "N·m·s");
     let mut value = match (field.kind, bits) {
         (0, _) if field.bytes.is_empty() => "默认值".into(),
         (1, Some(bits)) if matches!(field.key.id, 0x9102 | 0x9103) => {
@@ -303,7 +320,7 @@ fn display_field(field: &BackupField, snapshot: &ParameterSnapshot) -> DisplayFi
         (3, Some(bits)) if field.key.id == 0xa027 => [
             (1, "尚未收到有效力矩数据"), (2, "力矩数值非有限"),
             (4, "力矩采样时间间隔无效"), (8, "电机编码器速度不可用"),
-            (16, "出轴编码器速度不可用"), (32, "倍频补偿计算未通过数值检查"),
+            (16, "输出轴编码器速度不可用"), (32, "倍频补偿计算未通过数值检查"),
             (64, "力矩滤波计算未通过数值检查"), (128, "力矩反馈计算未通过数值检查"),
             (256, "力矩电流转换失败"), (512, "负载力矩扰动观测器计算失败"),
         ].iter().filter(|(mask, _)| bits & mask != 0).map(|(_, name)| *name).collect::<Vec<_>>().join("；"),

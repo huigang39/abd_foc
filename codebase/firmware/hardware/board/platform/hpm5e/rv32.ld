@@ -61,12 +61,12 @@ SECTIONS
 
     .text (__vector_load_addr__ + SIZEOF(.vectors)) : {
         . = ALIGN(8);
-        *(EXCLUDE_FILE (nx*.o*) .text)
-        *(EXCLUDE_FILE (nx*.o*) .text*)
-        *(EXCLUDE_FILE (nx*.o*) .rodata)
-        *(EXCLUDE_FILE (nx*.o*) .rodata*)
-        *(EXCLUDE_FILE (nx*.o*) .srodata)
-        *(EXCLUDE_FILE (nx*.o*) .srodata*)
+        *(EXCLUDE_FILE (nx*.o* *libm*.a:* *libgcc*.a:*) .text)
+        *(EXCLUDE_FILE (nx*.o* *libm*.a:* *libgcc*.a:*) .text*)
+        *(EXCLUDE_FILE (nx*.o* *libm*.a:* *libgcc*.a:*) .rodata)
+        *(EXCLUDE_FILE (nx*.o* *libm*.a:* *libgcc*.a:*) .rodata*)
+        *(EXCLUDE_FILE (nx*.o* *libm*.a:* *libgcc*.a:*) .srodata)
+        *(EXCLUDE_FILE (nx*.o* *libm*.a:* *libgcc*.a:*) .srodata*)
 
         *(.hash)
         *(.dyn*)
@@ -184,6 +184,8 @@ SECTIONS
         PROVIDE(__ramfunc_start__ = .);
         *(.fast)
         *(.fast.*)
+        *libm*.a:*(.text .text.* .rodata .rodata.* .srodata .srodata.*)
+        *libgcc*.a:*(.text .text.* .rodata .rodata.* .srodata .srodata.*)
         nx*.o*(.text)
         nx*.o*(.text*)
         nx*.o*(.rodata)

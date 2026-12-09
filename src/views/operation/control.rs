@@ -1,7 +1,7 @@
 use super::control_card;
 use crate::gui::{self, RichText};
 use crate::{app::Workbench, theme::*, widgets as w};
-use rtcore::*;
+use abd_core::*;
 
 fn target_input(ui: &mut gui::Ui, value: &mut f64) -> bool {
     ui.native
@@ -48,6 +48,88 @@ fn mode_selector(ui: &mut gui::Ui, mode: &mut ControlMode, modes: ControlModes) 
 }
 
 impl Workbench {
+    pub(crate) fn torque_closed_loop_supported(&self) -> bool {
+        self.runtime.snapshot.parameters.available
+            && self
+                .runtime
+                .snapshot
+                .parameters
+                .entries
+                .iter()
+                .any(|p| matches!(p.key.id, 0x6000 | 0x6001))
+    }
+
+    pub(crate) fn torque_closed_loop_enabled(&self) -> bool {
+        let entries = &self.runtime.snapshot.parameters.entries;
+        if let Some(entry) = entries.iter().find(|p| p.key.id == 0x6000) {
+            return entry.value.number() != 0.0;
+        }
+        self.runtime.torque_loop_stash.is_none()
+            && entries.iter().any(|p| {
+                matches!(p.key.id, 0x6001 | 0x6002 | 0x6003) && p.value.number() != 0.0
+            })
+    }
+
+    pub(crate) fn set_torque_closed_loop(&mut self, enabled: bool) {
+        let snapshot = self.runtime.snapshot.parameters.clone();
+        if !snapshot.available {
+            return;
+        }
+        let output_enabled = self.runtime.snapshot.state == DeviceState::Enabled;
+        self.runtime.parameter_editor.sync(&snapshot);
+        let revision = self.runtime.parameter_editor.revision;
+        if let Some(entry) = snapshot.entries.iter().find(|p| p.key.id == 0x6000) {
+            let action = ParameterAction::Write {
+                key: entry.key,
+                value: ParameterValue::Bool(enabled),
+                revision,
+            };
+            self.runtime.parameter_editor.submitted(&snapshot, &action);
+            self.command(AppCommand::Parameters(action));
+            return;
+        }
+        const IDS: [u32; 5] = [0x6001, 0x6002, 0x6003, 0x6701, 0x6a01];
+        let writable = |p: &Parameter| !output_enabled || !p.disabled_only;
+        let changes: Vec<_> = if !enabled {
+            let saved: Vec<_> = snapshot
+                .entries
+                .iter()
+                .filter(|p| IDS.contains(&p.key.id))
+                .map(|p| (p.key, p.value))
+                .collect();
+            self.runtime.torque_loop_stash = Some(saved);
+            snapshot
+                .entries
+                .iter()
+                .filter(|p| IDS.contains(&p.key.id) && writable(p) && p.value.number() != 0.0)
+                .map(|p| (p.key, ParameterValue::Float(0.0)))
+                .collect()
+        } else if let Some(saved) = self.runtime.torque_loop_stash.take() {
+            saved
+                .into_iter()
+                .filter(|(key, _)| {
+                    snapshot
+                        .entries
+                        .iter()
+                        .find(|p| p.key == *key)
+                        .is_some_and(writable)
+                })
+                .collect()
+        } else {
+            snapshot
+                .entries
+                .iter()
+                .filter(|p| IDS.contains(&p.key.id) && writable(p))
+                .map(|p| (p.key, p.default))
+                .collect()
+        };
+        if !changes.is_empty() {
+            let action = ParameterAction::Apply { changes, revision };
+            self.runtime.parameter_editor.submitted(&snapshot, &action);
+            self.command(AppCommand::Parameters(action));
+        }
+    }
+
     fn motion_auxiliary_inputs(&mut self, ui: &mut gui::Ui) {
         let mode = self.runtime.settings.mode;
         if !matches!(
@@ -118,9 +200,10 @@ impl Workbench {
         if self.runtime.snapshot.sensorless_supported {
             let mut sensorless = self.runtime.snapshot.sensorless;
             ui.add_enabled_ui(
-                !matches!(state, DeviceState::Enabled | DeviceState::Calibrating)
+                state != DeviceState::Calibrating
                     && !self.busy()
-                    && !self.runtime.snapshot.mode_switching,
+                    && !self.runtime.snapshot.mode_switching
+                    && !self.runtime.snapshot.parameters.writing,
                 |ui| {
                     if w::segmented_fill(ui, &mut sensorless, &[(false, "有感"), (true, "无感")])
                     {
@@ -128,6 +211,26 @@ impl Workbench {
                     }
                 },
             );
+        }
+        let torque_loop_supported = self.torque_closed_loop_supported();
+        let mut torque_closed_loop = self.torque_closed_loop_enabled();
+        if torque_loop_supported {
+            let can_toggle = !self.busy()
+                && !self.runtime.snapshot.mode_switching
+                && !self.runtime.snapshot.parameters.busy
+                && self.runtime.parameter_editor.pending.is_none()
+                && state != DeviceState::Calibrating;
+            ui.add_enabled_ui(can_toggle, |ui| {
+                if w::segmented_fill(
+                    ui,
+                    &mut torque_closed_loop,
+                    &[(true, "力矩闭环"), (false, "力矩开环")],
+                ) {
+                    self.set_torque_closed_loop(torque_closed_loop);
+                }
+            })
+            .response
+            .on_disabled_hover_text("请等待当前校准或参数操作完成");
         }
         let speed = self.runtime.settings.mode.speed_target();
         control_card(ui, "", "", |ui| {
@@ -149,11 +252,9 @@ impl Workbench {
             ui.add_space(SPACE_SM);
             if !self.runtime.settings.mode.has_target() {
                 self.runtime.waveform.selected = false;
-                ui.label(if self.runtime.settings.mode == ControlMode::Hm {
-                    "启用后将当前位置设为配置的回零偏置；电机不通电。再次回零请先失能。"
-                } else {
-                    "启用后接通三相下桥臂进行主动短接制动，失能后释放。"
-                });
+                if self.runtime.settings.mode == ControlMode::Hm {
+                    ui.label("启用后将当前位置设为配置的回零偏置；电机不通电。再次回零请先失能。");
+                }
                 return;
             }
             ui.add_enabled_ui(self.runtime.snapshot.waveform.is_none(), |ui| {
@@ -174,7 +275,7 @@ impl Workbench {
             }
             let mut units = self.scope.view.units;
             let (label, unit) = if speed {
-                (rtcore::tr!("operation.target_speed"), units.speed.label())
+                (abd_core::tr!("operation.target_speed"), units.speed.label())
             } else if self.runtime.settings.mode.position_target() {
                 ("输出轴位置给定", units.position.label())
             } else {
@@ -214,13 +315,26 @@ impl Workbench {
                 }
                 send = ui
                     .native
-                    .button(rtcore::tr!("operation.send_command"))
+                    .button(abd_core::tr!("operation.send_command"))
                     .w(96)
                     .h(36)
                     .primary()
                     .disabled(!can_send)
                     .clicked();
             });
+            if torque_loop_supported
+                && !torque_closed_loop
+                && self.runtime.settings.mode.effort_target()
+                && let Some(project_json) =
+                    self.configuration.project.configuration.as_ref().map(|c| &c.0)
+                && let Some(iq) =
+                    abd_core::actuator::project_current_at_torque(project_json, self.runtime.target)
+            {
+                ui.native
+                    .text(format!("换算电流: {iq:.3} A"))
+                    .text_size(12)
+                    .muted();
+            }
             self.set_display_units(units);
             self.motion_auxiliary_inputs(ui);
             if send {
@@ -233,7 +347,7 @@ impl Workbench {
         ui.footer(|ui| {
             let enable = ui
                 .native
-                .button(rtcore::tr!("operation.enable"))
+                .button(abd_core::tr!("operation.enable"))
                 .w_fill()
                 .h(36)
                 .success()
@@ -252,10 +366,10 @@ impl Workbench {
             }
             if ui
                 .native
-                .button(rtcore::tr!("operation.disable"))
+                .button(abd_core::tr!("operation.disable"))
                 .w_fill()
                 .h(36)
-                .variant(rtui::ButtonVariant::Danger)
+                .variant(crate::toolkit::ButtonVariant::Danger)
                 .disabled(!self.connected())
                 .clicked()
             {

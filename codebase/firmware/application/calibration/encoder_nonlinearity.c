@@ -47,9 +47,8 @@ void encoder_nonlinearity_step(DriveState *state, uint32_t elapsed_us) {
         state->calibration_time_s = -config->calibration.start_s;
         state->calibration_angle_rad = 0;
         state->calibration_error = 0;
+        calibration_stage_alignment(state);
         state->calibrating = state->was_calibrate = true;
-        state->aligned = false;
-        state->output_direction_ready = false;
         ++state->mode_sequence;
     }
     if (!state->calibrating)
@@ -75,6 +74,11 @@ void encoder_nonlinearity_step(DriveState *state, uint32_t elapsed_us) {
             return;
         }
         if (frame->encoder_calibration_completed) {
+            calibration_commit_alignment(state);
+            if (state->aligned) {
+                state->faults &= ~(uint32_t)FAULT_ELECTRICAL_OFFSET;
+                state->policy_faults &= ~(uint32_t)FAULT_ELECTRICAL_OFFSET;
+            }
             state->calibrating = false;
             state->encoder_calibration_progress = 1000u | (5u << 16);
             drive_state_disable(state, out);

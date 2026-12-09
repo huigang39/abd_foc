@@ -1,17 +1,17 @@
 use crate::gui;
 use crate::views::form::{self, unique_id};
 use crate::widgets as w;
-use rtcore::configuration::{Configuration, items, string};
+use abd_core::configuration::{Configuration, items, string};
 use serde_json::json;
 
 pub(in crate::views) fn communication(ui: &mut gui::Ui, config: &mut Configuration) {
-    let previous_stack = rtcore::communication::neo_stack(&config.0);
+    let previous_stack = abd_core::communication::neo_stack(&config.0);
     let mut params = config.parameters("app-communication").clone();
     let buses = params["buses"].as_array_mut().unwrap();
     let had_buses = !buses.is_empty();
     let ethercat_supported =
-        rtcore::platforms::for_project(&config.0).is_some_and(|p| p.supports("ethercat"));
-    let shared_supported = rtcore::communication::supports_shared_memory(&config.0);
+        abd_core::platforms::for_project(&config.0).is_some_and(|p| p.supports("ethercat"));
+    let shared_supported = abd_core::communication::supports_shared_memory(&config.0);
     if !ethercat_supported && buses.iter().any(|bus| bus["transport"] == "ethercat") {
         ui.colored_label(
             gui::Color32::from_rgb(210, 55, 55),
@@ -64,7 +64,7 @@ pub(in crate::views) fn communication(ui: &mut gui::Ui, config: &mut Configurati
     if let Some(id) = remove {
         buses.retain(|b| b["id"] != id);
     }
-    let add = w::add_menu(ui, rtcore::tr!("configuration.add_bus"), |ui| {
+    let add = w::add_menu(ui, abd_core::tr!("configuration.add_bus"), |ui| {
         let occupied = !buses.is_empty();
         if w::menu_item(ui, "EtherCAT", !occupied && ethercat_supported) {
             let id = unique_id(buses, "comms");
@@ -115,8 +115,8 @@ pub(in crate::views) fn communication(ui: &mut gui::Ui, config: &mut Configurati
         config.0["instances"]["app-communication"]["enabled"] = json!(enabled);
         config.0["instances"]["app-communication"]["runtimeEnabled"] = json!(enabled);
         *config.parameters_mut("app-communication") = params;
-        if rtcore::communication::neo_stack(&config.0) != previous_stack {
-            rtcore::communication::configure_neo_stack(&mut config.0);
+        if abd_core::communication::neo_stack(&config.0) != previous_stack {
+            abd_core::communication::configure_neo_stack(&mut config.0);
         }
     }
 }

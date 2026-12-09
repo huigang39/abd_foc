@@ -1,0 +1,24 @@
+[package]
+name = "rtlink"
+version = "0.1.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Unified embedded motor/actuator communication, online parameter tuning, high-speed telemetry/DWARF sampling, and firmware flashing CLI over J-Link and EtherCAT"
+keywords = ["jlink", "ethercat", "embedded", "foc", "cli"]
+categories = ["command-line-utilities", "embedded", "hardware-support"]
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+libloading = "0.8"
+roxmltree = "0.20"
+sha2 = "0.10"
+crc32fast = "1"
+object = { version = "0.37", default-features = false, features = ["read", "compression"] }
+gimli = { version = "0.34", default-features = false, features = ["read", "std"] }
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+tempfile = "3"

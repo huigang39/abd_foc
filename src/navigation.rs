@@ -1,4 +1,4 @@
-use rtcore::Section;
+use abd_core::Section;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mode {
@@ -58,9 +58,9 @@ impl ConfigModule {
 
     pub fn title(self) -> &'static str {
         if self == Self::Drivers {
-            rtcore::tr!("hardware.drivers")
+            abd_core::tr!("hardware.drivers")
         } else {
-            rtcore::module_layout::page_for_module(self.id())
+            abd_core::module_layout::page_for_module(self.id())
                 .expect("configuration page")
                 .title()
         }
@@ -78,8 +78,8 @@ pub enum ConfigPage {
 }
 
 impl ConfigPage {
-    pub fn icon(self) -> rtui::IconName {
-        use rtui::IconName as I;
+    pub fn icon(self) -> crate::toolkit::IconName {
+        use crate::toolkit::IconName as I;
         match self {
             Self::Overview => I::Home,
             Self::Actuator => I::Gear,
@@ -105,29 +105,29 @@ impl ConfigPage {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Overview => rtcore::tr!("project.overview"),
-            Self::Actuator => rtcore::tr!("selection.actuator"),
-            Self::Board => rtcore::tr!("selection.driver"),
+            Self::Overview => abd_core::tr!("project.overview"),
+            Self::Actuator => abd_core::tr!("selection.actuator"),
+            Self::Board => abd_core::tr!("selection.driver"),
             Self::Module(module) => module.title(),
-            Self::Build => rtcore::tr!("project.build"),
+            Self::Build => abd_core::tr!("project.build"),
             Self::Parameters => "配参",
         }
     }
 
     pub fn description(self) -> &'static str {
         match self {
-            Self::Overview => rtcore::tr!("page.overview_description"),
-            Self::Actuator => rtcore::tr!("page.actuator_description"),
-            Self::Board => rtcore::tr!("page.driver_description"),
+            Self::Overview => abd_core::tr!("page.overview_description"),
+            Self::Actuator => abd_core::tr!("page.actuator_description"),
+            Self::Board => abd_core::tr!("page.driver_description"),
             Self::Module(_) => "",
-            Self::Build => rtcore::tr!("page.build_description"),
+            Self::Build => abd_core::tr!("page.build_description"),
             Self::Parameters => "",
         }
     }
 }
 
 pub fn nav_groups() -> Vec<(&'static str, Vec<ConfigPage>)> {
-    use rtcore::module_layout::{Group, PAGES};
+    use abd_core::module_layout::{Group, PAGES};
     let modules = |group| {
         PAGES
             .iter()
@@ -137,23 +137,23 @@ pub fn nav_groups() -> Vec<(&'static str, Vec<ConfigPage>)> {
     };
     vec![
         (
-            rtcore::tr!("nav.project"),
+            abd_core::tr!("nav.project"),
             vec![
                 ConfigPage::Overview,
                 ConfigPage::Build,
                 ConfigPage::Parameters,
             ],
         ),
-        (rtcore::tr!("project.selection"), modules(Group::Hardware)),
-        (rtcore::tr!("project.algorithm"), modules(Group::Algorithm)),
+        (abd_core::tr!("project.selection"), modules(Group::Hardware)),
+        (abd_core::tr!("project.algorithm"), modules(Group::Algorithm)),
         (
-            rtcore::tr!("project.application"),
+            abd_core::tr!("project.application"),
             modules(Group::Application),
         ),
     ]
 }
 
-fn configuration_page(page: &rtcore::module_layout::Page) -> ConfigPage {
+fn configuration_page(page: &abd_core::module_layout::Page) -> ConfigPage {
     match page.id {
         "actuator" => ConfigPage::Actuator,
         "board" => ConfigPage::Board,
@@ -169,7 +169,7 @@ fn configuration_page(page: &rtcore::module_layout::Page) -> ConfigPage {
 
 pub fn page_for_issue(section: Section, field: &str) -> ConfigPage {
     use ConfigModule::*;
-    if let Some(page) = rtcore::module_layout::page_for_module(field) {
+    if let Some(page) = abd_core::module_layout::page_for_module(field) {
         return configuration_page(page);
     }
     match section {
@@ -205,7 +205,7 @@ pub fn page_for_issue(section: Section, field: &str) -> ConfigPage {
 pub enum OperationTab {
     Telemetry,
     Calibration,
-    Zero,
+    Gravity,
     Sound,
 }
 
@@ -213,8 +213,8 @@ impl OperationTab {
     pub fn title(self) -> &'static str {
         match self {
             Self::Telemetry => "运动",
-            Self::Calibration => rtcore::tr!("operation.calibration"),
-            Self::Zero => rtcore::tr!("operation.zero"),
+            Self::Calibration => abd_core::tr!("operation.calibration"),
+            Self::Gravity => "重力补偿",
             Self::Sound => "MIDI",
         }
     }

@@ -5,19 +5,19 @@ use crate::{
     theme::*,
     widgets::{self as w, Tone},
 };
-use rtcore::*;
+use abd_core::*;
 
 impl Workbench {
     pub fn project_overview(&mut self, ui: &mut gui::Ui, ctx: &gui::Context) {
         let idle = !self.busy();
         let mut project_action = None;
         let mut hardware_page = None;
-        w::card_with_actions(ui, rtcore::tr!("project.info"), "", |ui| {
+        w::card_with_actions(ui, abd_core::tr!("project.info"), "", |ui| {
             ui.add_enabled_ui(idle, |ui| {
-                if w::action(ui, rtui::IconName::FilePlus, rtcore::tr!("project.new"), Tone::Ghost).clicked() {
+                if w::action(ui, crate::toolkit::IconName::FilePlus, abd_core::tr!("project.new"), Tone::Ghost).clicked() {
                     project_action = Some(Action::New);
                 }
-                if w::action(ui, rtui::IconName::FolderOpen, rtcore::tr!("project.open"), Tone::Ghost).clicked() {
+                if w::action(ui, crate::toolkit::IconName::FolderOpen, abd_core::tr!("project.open"), Tone::Ghost).clicked() {
                     project_action = Some(Action::Open);
                 }
             });
@@ -28,12 +28,12 @@ impl Workbench {
                 let columns = ((ui.available_width() + 16.0) / 256.0).floor().clamp(1.0, 3.0) as u32;
                 ui.native.grid_cols(columns).w_fill().gap(16).children(|native| {
                     native.column().w_fill().gap(6).children(|native| {
-                        native.text(rtcore::tr!("project.name")).text_size(13)
+                        native.text(abd_core::tr!("project.name")).text_size(13)
                             .text_color(if modified { theme.accent } else { theme.muted_foreground });
                         native.text_input(&mut self.configuration.project.name).w_fill();
                     });
                     for (label, value, page) in [
-                        (rtcore::tr!("device.actuator"), self.configuration.project.motor.name.as_str(), ConfigPage::Actuator),
+                        (abd_core::tr!("device.actuator"), self.configuration.project.motor.name.as_str(), ConfigPage::Actuator),
                         ("驱动板", self.configuration.project.target.preset.label(), ConfigPage::Board),
                     ] {
                         native.column().w_fill().gap(6).children(|native| {
@@ -62,7 +62,7 @@ impl Workbench {
                     native.column().w_fill().p(10).gap(4).bg(theme.muted).rounded(6).children(|native| {
                         native.text(group).muted().text_size(12);
                         for (title, page) in entries {
-                            if native.button(title).icon(page.map_or(rtui::IconName::Monitor, ConfigPage::icon))
+                            if native.button(title).icon(page.map_or(crate::toolkit::IconName::Monitor, ConfigPage::icon))
                                 .ghost().w_fill().align_start().h(34).clicked() {
                                 destination = Some(page);
                             }
@@ -79,18 +79,18 @@ impl Workbench {
             }
         });
         ui.add_space(12.0);
-        w::card(ui, rtcore::tr!("project.checks"), "", |ui| {
+        w::card(ui, abd_core::tr!("project.checks"), "", |ui| {
             let errors = self.error_count();
             if errors == 0 {
                 w::note(
                     ui,
-                    rtcore::tr!("workbench.basic_checks_passed"),
+                    abd_core::tr!("workbench.basic_checks_passed"),
                     success(ctx),
                 );
             } else {
                 w::note(
                     ui,
-                    &rtcore::tr!("workbench.issues_to_fix", errors = errors),
+                    &abd_core::tr!("workbench.issues_to_fix", errors = errors),
                     error(ctx),
                 );
                 if w::secondary(ui, "定位第一个问题").clicked()
@@ -137,7 +137,7 @@ impl Workbench {
                     ui.add(gui::Label::new(RichText::new(&issue.message).size(13.0)).wrap());
                     ui.horizontal(|ui| {
                         ui.horizontal_actions(|ui| {
-                            if w::small(ui, rtcore::tr!("workbench.go_to_issue"), Tone::Secondary)
+                            if w::small(ui, abd_core::tr!("workbench.go_to_issue"), Tone::Secondary)
                                 .clicked()
                             {
                                 self.goto_issue(issue);

@@ -4,7 +4,7 @@ use crate::{
     theme::*,
     widgets::{self as w, Tone},
 };
-use rtcore::*;
+use abd_core::*;
 
 impl Workbench {
     pub(crate) fn restart_device_button(&mut self, ui: &mut gui::Ui) {
@@ -16,7 +16,7 @@ impl Workbench {
         if ui
             .native
             .button(label)
-            .icon(rtui::IconName::RotateCcw)
+            .icon(crate::toolkit::IconName::RotateCcw)
             .small()
             .disabled(self.busy() || self.runtime.snapshot.parameters.writing)
             .clicked()
@@ -30,7 +30,7 @@ impl Workbench {
             |ui| {
                 self.probe_picker(ui);
                 w::grid(ui, "connection-settings", |ui| {
-                    w::field(ui, rtcore::tr!("operation.target_chip"), |ui| {
+                    w::field(ui, abd_core::tr!("operation.target_chip"), |ui| {
                         w::combo("runtime-target")
                             .selected_text(self.runtime.jlink.target.device())
                             .show_ui(ui, |ui| {
@@ -60,7 +60,7 @@ impl Workbench {
                 if ui
                     .native
                     .button("复位设备")
-                    .icon(rtui::IconName::Refresh)
+                    .icon(crate::toolkit::IconName::Refresh)
                     .disabled(
                         !capability.available || self.busy() || self.runtime.snapshot.parameters.writing,
                     )
@@ -89,157 +89,252 @@ impl Workbench {
             ) {
                 self.push_connection();
             }
-            if w::action(ui, rtui::IconName::Refresh, "刷新", Tone::Secondary).clicked() {
+            if w::action(ui, crate::toolkit::IconName::Refresh, "刷新", Tone::Secondary).clicked() {
                 self.refresh_probes();
             }
         }));
     }
 
-    pub(super) fn calibration_tab(&mut self, ui: &mut gui::Ui) {
-        let state = self.runtime.snapshot.state;
-        if state == DeviceState::Calibrating {
-            let label = self
-                .runtime
-                .snapshot
-                .active_calibration
-                .map_or("校准", CommissioningAction::label);
-            let started = self.runtime.snapshot.calibration_started;
-            let original = self.runtime.snapshot.active_calibration == Some(CommissioningAction::OriginalEncoder);
-            let zero = self.runtime.snapshot.active_calibration.is_some_and(|action| !action.is_calibration());
-            let status = if started {
-                "进行中"
-            } else {
-                "等待设备启动"
-            };
-            ui.container(rtui::Style::row().w_fill().gap(12).items_center(), false, |ui| {
-                ui.native.text(format!("{label} · {status}")).w_fill().font_semibold();
-                if started && !original {
-                    ui.native.text(format!("{:.0}%", self.runtime.snapshot.calibration_progress.clamp(0.0, 1.0) * 100.0)).muted();
-                }
-            });
-            ui.add_space(6.0);
-            if started && !original {
-                ui.add(
-                    gui::ProgressBar::new(
-                        self.runtime.snapshot.calibration_progress.clamp(0.0, 1.0),
-                    ),
-                );
-            } else {
-                ui.spinner();
-            }
-            if w::button(ui, if original { "停止校准" } else if zero { "取消标零" } else { "取消校准" }, w::Tone::Danger).clicked() {
+    fn commission_button(
+        &mut self,
+        ui: &mut gui::Ui,
+        action: CommissioningAction,
+        label: &str,
+        allowed: bool,
+        hint: &str,
+    ) {
+        let calibrating = self.runtime.snapshot.state == DeviceState::Calibrating;
+        if calibrating && self.runtime.snapshot.active_calibration == Some(action) {
+            if w::block(ui, "取消", Tone::Danger)
+                .on_hover_text(action.label())
+                .clicked()
+            {
                 self.command(AppCommand::Disable);
             }
             return;
         }
-        let allowed =
-            matches!(state, DeviceState::Connected | DeviceState::Ready) && self.connected();
-        let capabilities = self.runtime.snapshot.commissioning;
-        if capabilities.supports(CommissioningAction::Gongwang) {
-            ui.label("弓望标定");
-            ui.add_enabled_ui(allowed, |ui| {
-                ui.container(rtui::Style::row().w_fill().gap(8), false, |ui| {
-                    for (action, name) in [
-                        (CommissioningAction::Gongwang, "全部"),
-                        (CommissioningAction::EncoderMotor, "电机轴"),
-                        (CommissioningAction::EncoderOutput, "出轴"),
-                    ] {
-                        if w::block(ui, name, Tone::Primary).clicked() {
-                            self.command(AppCommand::Commission(action));
-                        }
-                    }
-                });
-            });
-            ui.add_space(SPACE_SM);
-        }
-        for action in capabilities.actions().filter(|action| action.is_calibration() &&
-            !matches!(action, CommissioningAction::Gongwang | CommissioningAction::EncoderOutput |
-                CommissioningAction::EncoderMotor)) {
-            ui.add_enabled_ui(allowed, |ui| {
-                if w::block(ui, action.label(), Tone::Primary).clicked() {
-                    self.command(AppCommand::Commission(action));
-                }
-            });
-            ui.add_space(SPACE_SM);
-        }
-        if self.runtime.snapshot.calibration_restore_available
-            || self.runtime.snapshot.calibration_backup.is_some()
-        {
-            self.calibration_backup_controls(ui, allowed);
-        }
-
-    }
-
-    fn calibration_backup_controls(&mut self, ui: &mut gui::Ui, allowed: bool) {
-        if !self.runtime.snapshot.backup_status.is_empty() {
-            ui.label(&self.runtime.snapshot.backup_status)
-                .on_hover_text(
-                    "备份保存在本机，连接相同芯片和固件时自动恢复。更换电机或编码器后请重新校准。",
-                );
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.add_enabled_ui(self.runtime.snapshot.calibration_backup.is_some(), |ui| {
-                if w::secondary(ui, "导出备份").clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .set_file_name("calibration.json")
-                        .add_filter("校准备份", &["json"])
-                        .save_file()
-                    && let Some(backup) = &self.runtime.snapshot.calibration_backup
-                {
-                    match rtstore::calibration::save(&path, backup) {
-                        Ok(()) => self.runtime_message("校准备份已导出。", false),
-                        Err(error) => self.runtime_message(error, true),
-                    }
-                }
-            });
-            ui.add_enabled_ui(
-                allowed && self.runtime.snapshot.calibration_restore_available,
-                |ui| {
-                    if w::secondary(ui, "恢复备份").clicked()
-                        && let Some(path) = rfd::FileDialog::new()
-                            .add_filter("校准备份", &["json"])
-                            .pick_file()
-                    {
-                        match rtstore::calibration::load(&path) {
-                            Ok(backup) => self.command(AppCommand::RestoreCalibration(backup)),
-                            Err(error) => self.runtime_message(error, true),
-                        }
-                    }
-                },
-            );
+        let tone = if self.connected() && self.runtime.snapshot.is_calibrated(action) {
+            Tone::Secondary
+        } else {
+            Tone::Primary
+        };
+        ui.add_enabled_ui(allowed && !calibrating, |ui| {
+            if w::block(ui, label, tone)
+                .on_hover_text(hint)
+                .clicked()
+            {
+                self.command(AppCommand::Commission(action));
+            }
         });
     }
 
-    pub(super) fn zero_tab(&mut self, ui: &mut gui::Ui) {
-        if self.runtime.snapshot.state == DeviceState::Calibrating {
-            self.calibration_tab(ui);
-            return;
-        }
-        let allowed = matches!(
-            self.runtime.snapshot.state,
-            DeviceState::Connected | DeviceState::Ready
-        ) && self.connected();
-        for action in self
-            .runtime
-            .snapshot
-            .commissioning
-            .actions()
-            .filter(|action| !action.is_calibration())
+    fn unknown_commission_cancel(&mut self, ui: &mut gui::Ui) {
+        if self.runtime.snapshot.state == DeviceState::Calibrating
+            && self.runtime.snapshot.active_calibration.is_none()
         {
-            ui.add_enabled_ui(allowed, |ui| {
-                if w::block(ui, action.label(), Tone::Primary)
-                    .on_hover_text(if action == rtcore::CommissioningAction::LoadTorqueZero {
-                        "卸载后执行正反转标零，完成后自动保存。"
-                    } else {
-                        ""
-                    })
-                    .clicked()
-                {
-                    self.command(AppCommand::Commission(action));
-                }
-            });
+            if w::block(ui, "取消", Tone::Danger).clicked() {
+                self.command(AppCommand::Disable);
+            }
             ui.add_space(SPACE_SM);
         }
+    }
+
+    pub(super) fn calibration_tab(&mut self, ui: &mut gui::Ui) {
+        let state = self.runtime.snapshot.state;
+        self.unknown_commission_cancel(ui);
+        let allowed =
+            matches!(state, DeviceState::Connected | DeviceState::Ready) && self.connected();
+        let capabilities = self.runtime.snapshot.commissioning;
+        let theme = ui.native.theme();
+
+        let has_gongwang = capabilities.supports(CommissioningAction::Gongwang);
+        let has_electrical = capabilities.supports(CommissioningAction::ElectricalZero);
+        let has_legacy_encoder = capabilities.supports(CommissioningAction::OriginalEncoder)
+            || capabilities.supports(CommissioningAction::Jingang);
+        if has_gongwang || has_electrical || has_legacy_encoder {
+            ui.container(
+                crate::toolkit::Style::column()
+                    .w_fill()
+                    .p(10)
+                    .gap(8)
+                    .bg(theme.surface)
+                    .border(1.0, theme.border)
+                    .rounded(8),
+                false,
+                |ui| {
+                    ui.native
+                        .text("编码器")
+                        .text_size(13)
+                        .font_semibold()
+                        .muted();
+                    if has_gongwang {
+                        ui.container(
+                            crate::toolkit::Style::row().w_fill().gap(8),
+                            false,
+                            |ui| {
+                                for (action, label) in [
+                                    (CommissioningAction::Gongwang, "全部标定"),
+                                    (CommissioningAction::EncoderMotor, "电机轴"),
+                                    (CommissioningAction::EncoderOutput, "输出轴"),
+                                ] {
+                                    ui.container(
+                                        crate::toolkit::Style::column().w_fill().min_w(0),
+                                        false,
+                                        |ui| {
+                                            self.commission_button(ui, action, label, allowed, "");
+                                        },
+                                    );
+                                }
+                            },
+                        );
+                    }
+                    for action in [
+                        CommissioningAction::OriginalEncoder,
+                        CommissioningAction::Jingang,
+                    ] {
+                        if capabilities.supports(action) {
+                            self.commission_button(ui, action, action.label(), allowed, "");
+                        }
+                    }
+                    if has_electrical {
+                        self.commission_button(
+                            ui,
+                            CommissioningAction::ElectricalZero,
+                            "电角度零位",
+                            allowed,
+                            "",
+                        );
+                    }
+                },
+            );
+            ui.add_space(SPACE_SM);
+        }
+
+        let has_torque_zero = capabilities.supports(CommissioningAction::LoadTorqueZero);
+        let has_torque_ripple = capabilities.supports(CommissioningAction::TorqueRipple);
+        if has_torque_zero || has_torque_ripple {
+            ui.container(
+                crate::toolkit::Style::column()
+                    .w_fill()
+                    .p(10)
+                    .gap(8)
+                    .bg(theme.surface)
+                    .border(1.0, theme.border)
+                    .rounded(8),
+                false,
+                |ui| {
+                    ui.native
+                        .text("力矩传感器")
+                        .text_size(13)
+                        .font_semibold()
+                        .muted();
+                    if has_torque_zero {
+                        self.commission_button(
+                            ui,
+                            CommissioningAction::LoadTorqueZero,
+                            "负载力矩零位",
+                            allowed,
+                            "卸载后执行正反转标零, 完成后自动保存",
+                        );
+                    }
+                    if has_torque_ripple {
+                        self.commission_button(
+                            ui,
+                            CommissioningAction::TorqueRipple,
+                            "倍频辨识",
+                            allowed,
+                            "",
+                        );
+                    }
+                },
+            );
+            ui.add_space(SPACE_SM);
+        }
+
+        if capabilities.supports(CommissioningAction::Friction) {
+            self.commission_button(
+                ui,
+                CommissioningAction::Friction,
+                CommissioningAction::Friction.label(),
+                allowed,
+                "",
+            );
+            ui.add_space(SPACE_SM);
+        }
+
+        if self.runtime.snapshot.calibration_restore_available
+            || self.runtime.snapshot.calibration_backup.is_some()
+        {
+            self.calibration_backup_controls(ui, allowed && state != DeviceState::Calibrating);
+        }
+    }
+
+    fn calibration_backup_controls(&mut self, ui: &mut gui::Ui, allowed: bool) {
+        let can_export = self.runtime.snapshot.calibration_backup.is_some();
+        let can_restore = allowed && self.runtime.snapshot.calibration_restore_available;
+        let ctx = ui.ctx().clone();
+        ui.footer(|ui| {
+            if ui
+                .native
+                .button("导出备份")
+                .outline()
+                .w_fill()
+                .h(36)
+                .disabled(!can_export)
+                .clicked()
+                && let Some(backup) = self.runtime.snapshot.calibration_backup.clone()
+            {
+                self.jobs.spawn(
+                    crate::navigation::Mode::Operate,
+                    &ctx,
+                    "导出校准备份",
+                    None,
+                    None,
+                    move || {
+                        let Some(path) = rfd::FileDialog::new()
+                            .set_file_name("calibration.json")
+                            .add_filter("校准备份", &["json"])
+                            .save_file()
+                        else {
+                            return crate::app::Outcome::Cancelled;
+                        };
+                        match crate::store::calibration::save(&path, &backup) {
+                            Ok(()) => crate::app::Outcome::Exported(path),
+                            Err(error) => crate::app::Outcome::Failed(error),
+                        }
+                    },
+                );
+            }
+            if ui
+                .native
+                .button("恢复备份")
+                .outline()
+                .w_fill()
+                .h(36)
+                .disabled(!can_restore)
+                .clicked()
+            {
+                self.jobs.spawn(
+                    crate::navigation::Mode::Operate,
+                    &ctx,
+                    "恢复校准备份",
+                    None,
+                    None,
+                    move || {
+                        let Some(path) = rfd::FileDialog::new()
+                            .add_filter("校准备份", &["json"])
+                            .pick_file()
+                        else {
+                            return crate::app::Outcome::Cancelled;
+                        };
+                        match crate::store::calibration::load(&path) {
+                            Ok(backup) => crate::app::Outcome::CalibrationLoaded(backup),
+                            Err(error) => crate::app::Outcome::Failed(error),
+                        }
+                    },
+                );
+            }
+        });
     }
 }
 

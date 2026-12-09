@@ -33,7 +33,7 @@ pub(in crate::views) fn saved(ui: &gui::Ui) -> Arc<Value> {
 }
 
 pub(in crate::views) fn member<'a>(values: &'a Value, id: &Value) -> &'a Value {
-    rtcore::configuration::items(values)
+    abd_core::configuration::items(values)
         .iter()
         .find(|value| value["id"] == *id)
         .unwrap_or(&Value::Null)

@@ -57,7 +57,7 @@ impl Workbench {
         } else {
             "应用更新"
         };
-        if ui.native.menu_item(label).icon(rtui::IconName::Download).clicked() {
+        if ui.native.menu_item(label).icon(crate::toolkit::IconName::Download).clicked() {
             self.app_update.visible = true;
             if self.app_update.service.latest.is_none() && !self.app_update.service.busy() {
                 self.app_update.service.check(ctx);
@@ -114,11 +114,11 @@ impl Workbench {
         let mut action = 0;
         let dismissed = w::dialog_with_actions(ui, "app-update", "应用更新", 600.0, |ui| {
             let theme = ui.native.theme();
-            ui.container(rtui::Style::row().w_fill().gap(12).items_center(), false, |ui| {
-                ui.container(rtui::Style::row().w(48).h(48).items_center().justify_center().rounded(10).bg(theme.accent.alpha(0.12)), false, |ui| {
-                    ui.native.icon(rtui::IconName::Download).size(24).text_color(theme.accent);
+            ui.container(crate::toolkit::Style::row().w_fill().gap(12).items_center(), false, |ui| {
+                ui.container(crate::toolkit::Style::row().w(48).h(48).items_center().justify_center().rounded(10).bg(theme.accent.alpha(0.12)), false, |ui| {
+                    ui.native.icon(crate::toolkit::IconName::Download).size(24).text_color(theme.accent);
                 });
-                ui.container(rtui::Style::column().gap(4), false, |ui| {
+                ui.container(crate::toolkit::Style::column().gap(4), false, |ui| {
                     ui.native.text("ABD-FOC").text_size(20).font_semibold();
                     let version = panel.service.latest.as_ref().map_or_else(
                         || format!("v{}", updates::manifest::CURRENT_VERSION),
@@ -126,7 +126,7 @@ impl Workbench {
                     ui.native.text(version).muted();
                 });
             });
-            ui.container(rtui::Style::column().w_fill().p(14).gap(8).rounded(8).bg(theme.muted.alpha(0.55)), false, |ui| {
+            ui.container(crate::toolkit::Style::column().w_fill().p(14).gap(8).rounded(8).bg(theme.muted.alpha(0.55)), false, |ui| {
                 match &panel.service.status {
                     Status::Idle => { ui.native.text("等待检查"); }
                     Status::Checking => { ui.horizontal(|ui| { ui.spinner(); ui.native.text("正在检查更新"); }); }
@@ -179,8 +179,8 @@ impl Workbench {
                 if ui.native.button(if installed { "安装并重启" } else { "退出并安装" }).primary()
                     .disabled(blocker.is_some() || confirm_pending || !cfg!(all(windows, target_arch = "x86_64"))).clicked() { action = 3; }
             } else if available {
-                if ui.native.button("下载更新").icon(rtui::IconName::Download).primary().disabled(busy).clicked() { action = 4; }
-            } else if ui.native.button("检查更新").icon(rtui::IconName::Refresh).primary().disabled(busy).clicked() { action = 5; }
+                if ui.native.button("下载更新").icon(crate::toolkit::IconName::Download).primary().disabled(busy).clicked() { action = 4; }
+            } else if ui.native.button("检查更新").icon(crate::toolkit::IconName::Refresh).primary().disabled(busy).clicked() { action = 5; }
         });
         match action {
             2 => panel.service.cancel(),

@@ -1,7 +1,7 @@
 mod overview;
 use super::scope::{ScopeDomain, ScopeMode, ScopeView};
-use rtcore::{AppCommand, CoreHandle, Sample, SampleSink};
-use rtstore::scope_history::{self, ScopeMeta, ScopeWriter};
+use abd_core::{AppCommand, CoreHandle, Sample, SampleSink};
+use crate::store::scope_history::{self, ScopeMeta, ScopeWriter};
 use std::{
     collections::VecDeque,
     path::PathBuf,
@@ -140,7 +140,8 @@ struct QueryData {
     samples: Vec<Sample>,
     count: u64,
     spectrum: Vec<Sample>,
-    available: Vec<rtscope::Signal>,
+    available: Vec<abd_core::scope::Signal>,
+    statistics: std::collections::HashMap<abd_core::scope::Signal, abd_core::scope::Statistics>,
 }
 type QueryResult = (QueryKey, Result<QueryData, String>);
 type RetiredSamples = (VecDeque<Sample>, Arc<VecDeque<Sample>>);
@@ -172,7 +173,7 @@ pub struct History {
     pub directory: PathBuf,
     pub samples: VecDeque<Sample>,
     pub spectrum_samples: Arc<VecDeque<Sample>>,
-    pub available: Vec<rtscope::Signal>,
+    pub available: Vec<abd_core::scope::Signal>,
     pub use_disk: bool,
     pub opened: Option<ScopeMeta>,
     pub paused_end: Option<f64>,
@@ -197,7 +198,7 @@ impl History {
     }
 
     pub fn detached() -> Self {
-        let directory = rtcore::paths::data_directory().join("history");
+        let directory = abd_core::paths::data_directory().join("history");
         Self::create(directory)
     }
 
@@ -330,7 +331,7 @@ impl History {
         self.status.lock().unwrap().error.clone()
     }
 
-    pub fn overview(&self) -> &rtscope::Overview {
+    pub fn overview(&self) -> &abd_core::scope::Overview {
         &self.overview.summary
     }
 
@@ -370,9 +371,6 @@ impl History {
 
     pub fn accepts_live_time(&self, time: f64) -> bool {
         self.display_start.is_none_or(|start| time > start)
-    }
-    pub fn loading(&self) -> bool {
-        self.pending.is_some()
     }
 
     pub fn displaying_disk(&self) -> bool {
@@ -419,6 +417,7 @@ impl History {
         let Some(meta) = self.meta() else {
             self.use_disk = false;
             view.decimated = false;
+            view.disk_statistics.clear();
             view.history_bounds = None;
             return;
         };
@@ -469,6 +468,7 @@ impl History {
                 match result {
                     Ok(data) => {
                         view.history_envelopes.clear();
+                        view.disk_statistics = data.statistics;
                         self.decimated = data.count > data.samples.len() as u64;
                         retired.0 = std::mem::replace(&mut self.samples, data.samples.into());
                         retired.1 = std::mem::replace(
@@ -495,6 +495,7 @@ impl History {
         }
         view.decimated = full_overview || (self.use_disk && self.decimated);
         if !self.use_disk {
+            view.disk_statistics.clear();
             return;
         }
         let key = (
@@ -523,7 +524,9 @@ impl History {
         thread::spawn(move || {
             let result = (|| {
                 let samples = scope_history::read_window(&meta.path, range, DISPLAY_SAMPLE_BUDGET)?;
-                let mut catalog = rtscope::SignalCatalog::default();
+                let statistics =
+                    scope_history::read_statistics(&meta.path, range, &samples).unwrap_or_default();
+                let mut catalog = abd_core::scope::SignalCatalog::default();
                 for sample in &samples {
                     catalog.observe(sample);
                 }
@@ -536,6 +539,7 @@ impl History {
                     } else {
                         scope_history::read_tail(&meta.path, range, key.4)?
                     },
+                    statistics,
                 })
             })();
             if tx.send((key, result)).is_ok() {

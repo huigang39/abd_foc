@@ -57,7 +57,11 @@ static inline float parameter_decode(const ParameterDefinition *definition, uint
 }
 
 void parameter_catalog_init(Parameters *, const DriveConfig *);
-uint32_t parameter_snapshot_copy(const ParameterStore *, uint8_t *, bool output_axis);
+bool parameter_calibration_value(uint32_t id);
+bool parameter_model_complete(const ParameterStore *, uint32_t first, uint32_t last);
+const ParameterStore *parameter_value_store(const Parameters *, uint32_t id);
+uint32_t parameter_snapshot_copy(const Parameters *, uint8_t *, bool output_axis);
+void parameters_backup_open(Parameters *, const DriveConfig *, ParameterStorage);
 float parameter_config_value(const DriveConfig *, uint32_t id);
 void parameter_config_assign(DriveConfig *, uint32_t id, float value);
 bool parameter_value_valid(const ParameterDefinition *, float value);

@@ -1,0 +1,1946 @@
+{
+  "schemaVersion": 1,
+  "pageId": "board",
+  "title": "驱动板",
+  "directory": "hardware/board",
+  "parameters": [
+    {
+      "moduleId": "bsp-platform",
+      "pageId": "board",
+      "key": "architecture",
+      "type": "select",
+      "unit": "",
+      "label": "架构",
+      "hidden": true,
+      "path": "/instances/bsp-platform/parameters/architecture",
+      "value": "arm"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "pageId": "board",
+      "key": "clockSource",
+      "type": "select",
+      "unit": "",
+      "label": "主时钟来源",
+      "hidden": false,
+      "path": "/instances/bsp-platform/parameters/clockSource",
+      "value": "external"
+    },
+    {
+      "moduleId": "bsp-platform",
+      "pageId": "board",
+      "key": "oscillatorHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "输入时钟",
+      "hidden": false,
+      "path": "/instances/bsp-platform/parameters/oscillatorHz",
+      "value": 25000000
+    },
+    {
+      "moduleId": "bsp-platform",
+      "pageId": "board",
+      "key": "busClockHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "总线时钟",
+      "hidden": false,
+      "path": "/instances/bsp-platform/parameters/busClockHz",
+      "value": 200000000
+    },
+    {
+      "moduleId": "bsp-platform",
+      "pageId": "board",
+      "key": "timerClockHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "控制定时器时钟",
+      "hidden": false,
+      "path": "/instances/bsp-platform/parameters/timerClockHz",
+      "value": 200000000
+    },
+    {
+      "moduleId": "bsp-platform",
+      "pageId": "board",
+      "key": "coreConfigs",
+      "type": "core-config",
+      "unit": "",
+      "label": "各核配置",
+      "hidden": true,
+      "path": "/instances/bsp-platform/parameters/coreConfigs",
+      "value": {
+        "cm7": {
+          "clockHz": 400000000,
+          "systemTickHz": 1000,
+          "irqPriorityBits": 4,
+          "controlIrqPriority": "realtime",
+          "communicationIrqPriority": null,
+          "floatAbi": "hard",
+          "instructionCache": "enabled",
+          "dataCache": "enabled"
+        },
+        "cm4": {
+          "clockHz": 200000000,
+          "systemTickHz": 1000,
+          "irqPriorityBits": 4,
+          "controlIrqPriority": "realtime",
+          "communicationIrqPriority": null,
+          "floatAbi": "hard",
+          "instructionCache": "disabled",
+          "dataCache": "disabled"
+        }
+      }
+    },
+    {
+      "moduleId": "bsp-platform",
+      "pageId": "board",
+      "key": "flashKiB",
+      "type": "number",
+      "unit": "KiB",
+      "label": "可规划的 Flash 总容量",
+      "hidden": false,
+      "path": "/instances/bsp-platform/parameters/flashKiB",
+      "value": 2048
+    },
+    {
+      "moduleId": "bsp-platform",
+      "pageId": "board",
+      "key": "eraseKiB",
+      "type": "number",
+      "unit": "KiB",
+      "label": "规划擦除粒度",
+      "hidden": false,
+      "path": "/instances/bsp-platform/parameters/eraseKiB",
+      "value": 128
+    },
+    {
+      "moduleId": "bsp-platform",
+      "pageId": "board",
+      "key": "firmwareReserveKiB",
+      "type": "number",
+      "unit": "KiB",
+      "label": "代码与升级预留",
+      "hidden": false,
+      "path": "/instances/bsp-platform/parameters/firmwareReserveKiB",
+      "value": 896
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "pageId": "board",
+      "key": "resources",
+      "type": "resource-list",
+      "unit": "",
+      "label": "PCBA 外设资源",
+      "hidden": true,
+      "path": "/instances/bsp-peripherals/parameters/resources",
+      "value": [
+        {
+          "id": "HRTIM1",
+          "name": "三相PWM",
+          "kind": "pwm",
+          "instance": "HRTIM1",
+          "pins": {
+            "A1": "PC6",
+            "A2": "PC7",
+            "B1": "PC8",
+            "B2": "PA8",
+            "C1": "PA9",
+            "C2": "PA10"
+          },
+          "settings": {
+            "mode": "pwm",
+            "alignment": "center",
+            "polarity": "high"
+          },
+          "preset": "pwm"
+        },
+        {
+          "id": "ADC1",
+          "name": "U相电流",
+          "kind": "adc",
+          "instance": "ADC1",
+          "pins": {
+            "INP0": "PA0_C"
+          },
+          "settings": {
+            "sampleCycles": 1.5,
+            "trigger": "HRTIM1",
+            "currentGain": 0.025,
+            "adcBits": 14
+          },
+          "preset": "phase-current"
+        },
+        {
+          "id": "ADC2",
+          "name": "V相电流",
+          "kind": "adc",
+          "instance": "ADC2",
+          "pins": {
+            "INP1": "PA1_C"
+          },
+          "settings": {
+            "sampleCycles": 1.5,
+            "trigger": "HRTIM1",
+            "currentGain": 0.025,
+            "adcBits": 14
+          },
+          "preset": "phase-current"
+        },
+        {
+          "id": "ADC3",
+          "name": "W相电流",
+          "kind": "adc",
+          "instance": "ADC3",
+          "pins": {
+            "INP1": "PC3_C"
+          },
+          "settings": {
+            "sampleCycles": 1.5,
+            "trigger": "HRTIM1",
+            "currentGain": 0.025,
+            "adcBits": 14
+          },
+          "preset": "phase-current"
+        },
+        {
+          "id": "ADC3-bus-voltage",
+          "name": "母线电压",
+          "kind": "adc",
+          "instance": "ADC3",
+          "pins": {
+            "INP9": "PF4"
+          },
+          "settings": {
+            "sampleCycles": 1.5,
+            "trigger": "HRTIM1",
+            "currentGain": null,
+            "adcBits": 14
+          },
+          "preset": "bus-voltage"
+        },
+        {
+          "id": "USART2",
+          "name": "双编码器接口",
+          "kind": "uart",
+          "instance": "USART2",
+          "pins": {
+            "TX": "PD5",
+            "RX": "PD6",
+            "DE": "PD4"
+          },
+          "settings": {
+            "bitrate": 6250000,
+            "physical": "rs485",
+            "parity": "none",
+            "stopBits": "1"
+          }
+        },
+        {
+          "id": "GATE_DISABLE",
+          "name": "门极禁止",
+          "kind": "gpio",
+          "instance": "GPIO",
+          "pins": {
+            "IO": "PE1"
+          },
+          "settings": {
+            "direction": "output",
+            "pull": "none",
+            "initialLevel": "high"
+          }
+        },
+        {
+          "id": "inverter-temperature",
+          "name": "逆变器温度",
+          "kind": "adc",
+          "instance": "ADC2",
+          "pins": {
+            "INP15": "PA3"
+          },
+          "settings": {
+            "adcBits": 14,
+            "sampleCycles": 32.5,
+            "trigger": "",
+            "currentGain": null,
+            "ntcModel": "NCP15XV103J03RC",
+            "dividerOhm": 3300
+          },
+          "preset": "temperature"
+        },
+        {
+          "id": "common-temperature",
+          "name": "电机温度 UV 相",
+          "kind": "adc",
+          "instance": "ADC1",
+          "pins": {
+            "INP16": "PA0"
+          },
+          "settings": {
+            "adcBits": 14,
+            "sampleCycles": 32.5,
+            "trigger": "",
+            "currentGain": null,
+            "dividerOhm": 10000
+          },
+          "preset": "temperature"
+        },
+        {
+          "id": "ld-uart",
+          "name": "蓝点力矩传感器",
+          "kind": "uart",
+          "instance": "USART3",
+          "pins": {
+            "TX": "PD8",
+            "RX": "PD9",
+            "DE": "PD12"
+          },
+          "settings": {
+            "bitrate": 256000,
+            "physical": "rs485",
+            "parity": "none",
+            "stopBits": "1"
+          }
+        }
+      ]
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "pageId": "board",
+      "key": "currentTopology",
+      "type": "select",
+      "unit": "",
+      "label": "电流采样拓扑",
+      "hidden": true,
+      "path": "/instances/bsp-peripherals/parameters/currentTopology",
+      "value": "three_shunt"
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "pageId": "board",
+      "key": "busVoltageV",
+      "type": "number",
+      "unit": "V",
+      "label": "设计母线电压",
+      "hidden": true,
+      "path": "/instances/bsp-peripherals/parameters/busVoltageV",
+      "value": 48
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "pageId": "board",
+      "key": "currentGain",
+      "type": "number",
+      "unit": "V/A",
+      "label": "电流测量链增益",
+      "hidden": true,
+      "path": "/instances/bsp-peripherals/parameters/currentGain",
+      "value": 0.025
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "pageId": "board",
+      "key": "adcOffsetDurationMs",
+      "type": "number",
+      "unit": "ms",
+      "label": "零偏采样时长",
+      "hidden": false,
+      "path": "/instances/bsp-peripherals/parameters/adcOffsetDurationMs",
+      "value": 50
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "pageId": "board",
+      "key": "adcReferenceV",
+      "type": "number",
+      "unit": "V",
+      "label": "ADC 参考电压",
+      "hidden": true,
+      "path": "/instances/bsp-peripherals/parameters/adcReferenceV",
+      "value": 3.3
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "pageId": "board",
+      "key": "pwmHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "PWM 频率",
+      "hidden": false,
+      "path": "/instances/bsp-peripherals/parameters/pwmHz",
+      "value": 20000
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "pageId": "board",
+      "key": "adcBits",
+      "type": "integer",
+      "unit": "bit",
+      "label": "ADC 分辨率",
+      "hidden": true,
+      "path": "/instances/bsp-peripherals/parameters/adcBits",
+      "value": 14
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "pageId": "board",
+      "key": "adcClockHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "ADC 时钟",
+      "hidden": true,
+      "path": "/instances/bsp-peripherals/parameters/adcClockHz",
+      "value": null
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "pageId": "board",
+      "key": "deadtimeNs",
+      "type": "number",
+      "unit": "ns",
+      "label": "PWM 死区",
+      "hidden": false,
+      "path": "/instances/bsp-peripherals/parameters/deadtimeNs",
+      "value": 500
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "encoderCapability",
+      "type": "select",
+      "unit": "",
+      "label": "使用状态",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/encoderCapability",
+      "value": "present"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderType",
+      "type": "select",
+      "unit": "",
+      "label": "编码器类型",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderType",
+      "value": "absolute"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderVendor",
+      "type": "select",
+      "unit": "",
+      "label": "厂商 / 方案",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderVendor",
+      "value": "gongwang"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderHallMode",
+      "type": "select",
+      "unit": "",
+      "label": "霍尔方案",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderHallMode",
+      "value": "unselected"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderModel",
+      "type": "text",
+      "unit": "",
+      "label": "器件型号",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderModel",
+      "value": "MC_ENCODER_GW_OUTER"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderInterface",
+      "type": "select",
+      "unit": "",
+      "label": "通信方式",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderInterface",
+      "value": "uart"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderResource",
+      "type": "text",
+      "unit": "",
+      "label": "外设接口",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderResource",
+      "value": "USART2"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderCommands",
+      "type": "command-list",
+      "unit": "",
+      "label": "接收命令",
+      "hidden": true,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderCommands",
+      "value": [
+        {
+          "id": "motor-data",
+          "name": "读取双角度",
+          "purpose": "data",
+          "mode": "request_response",
+          "requestHex": "3B",
+          "periodUs": null,
+          "startupDelayUs": 200000,
+          "headerHex": "3B",
+          "footerHex": "",
+          "frameBytes": 9,
+          "dataOffset": 1,
+          "dataType": "unsigned",
+          "dataBits": 24,
+          "byteOrder": "little",
+          "valueScale": 0.000047936899621426287,
+          "valueOffset": 0,
+          "checksum": "xor8",
+          "checksumStart": 0,
+          "statusOffset": 7,
+          "statusMask": 0,
+          "statusExpected": 0
+        }
+      ]
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderAngleDomain",
+      "type": "select",
+      "unit": "",
+      "label": "输出角度语义",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderAngleDomain",
+      "value": "mechanical"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "encoderBits",
+      "type": "integer",
+      "unit": "bit",
+      "label": "有效分辨率",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/encoderBits",
+      "value": 17
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderCountsPerRev",
+      "type": "integer",
+      "unit": "",
+      "label": "每圈有效计数",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderCountsPerRev",
+      "value": 131072
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderDirection",
+      "type": "select",
+      "unit": "",
+      "label": "方向处理",
+      "hidden": true,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderDirection",
+      "value": "calibration"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderTiming",
+      "type": "select",
+      "unit": "",
+      "label": "更新方式",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderTiming",
+      "value": "fast"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderRateHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "更新频率",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderRateHz",
+      "value": 20000
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderTimeoutUs",
+      "type": "number",
+      "unit": "μs",
+      "label": "数据有效期",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderTimeoutUs",
+      "value": 250
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderBitrate",
+      "type": "number",
+      "unit": "",
+      "label": "接口速率 / 时钟",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderBitrate",
+      "value": 6250000
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderSinResource",
+      "type": "text",
+      "unit": "",
+      "label": "sin 采样通道",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderSinResource",
+      "value": ""
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderCosResource",
+      "type": "text",
+      "unit": "",
+      "label": "cos 采样通道",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderCosResource",
+      "value": ""
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderAmplitudeMin",
+      "type": "number",
+      "unit": "",
+      "label": "有效幅值下限",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderAmplitudeMin",
+      "value": null
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderAmplitudeMax",
+      "type": "number",
+      "unit": "",
+      "label": "有效幅值上限",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderAmplitudeMax",
+      "value": null
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderCapability",
+      "type": "select",
+      "unit": "",
+      "label": "使用状态",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderCapability",
+      "value": "present"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderType",
+      "type": "select",
+      "unit": "",
+      "label": "编码器类型",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderType",
+      "value": "absolute"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderVendor",
+      "type": "select",
+      "unit": "",
+      "label": "厂商 / 方案",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderVendor",
+      "value": "gongwang"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderHallMode",
+      "type": "select",
+      "unit": "",
+      "label": "霍尔方案",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderHallMode",
+      "value": "unselected"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderModel",
+      "type": "text",
+      "unit": "",
+      "label": "器件型号",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderModel",
+      "value": "MC_ENCODER_GW_INNER"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderInterface",
+      "type": "select",
+      "unit": "",
+      "label": "通信方式",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderInterface",
+      "value": "uart"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderResource",
+      "type": "text",
+      "unit": "",
+      "label": "外设接口",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderResource",
+      "value": "USART2"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderCommands",
+      "type": "command-list",
+      "unit": "",
+      "label": "接收命令",
+      "hidden": true,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderCommands",
+      "value": [
+        {
+          "id": "output-data",
+          "name": "读取双角度",
+          "purpose": "data",
+          "mode": "request_response",
+          "requestHex": "3B",
+          "periodUs": null,
+          "startupDelayUs": 200000,
+          "headerHex": "3B",
+          "footerHex": "",
+          "frameBytes": 9,
+          "dataOffset": 4,
+          "dataType": "unsigned",
+          "dataBits": 24,
+          "byteOrder": "little",
+          "valueScale": 0.000011984224905356658,
+          "valueOffset": 0,
+          "checksum": "xor8",
+          "checksumStart": 0,
+          "statusOffset": 7,
+          "statusMask": 0,
+          "statusExpected": 0
+        }
+      ]
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderAngleDomain",
+      "type": "select",
+      "unit": "",
+      "label": "输出角度语义",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderAngleDomain",
+      "value": "mechanical"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderBits",
+      "type": "integer",
+      "unit": "bit",
+      "label": "有效分辨率",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderBits",
+      "value": 19
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderCountsPerRev",
+      "type": "integer",
+      "unit": "",
+      "label": "每圈有效计数",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderCountsPerRev",
+      "value": 524288
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderDirection",
+      "type": "select",
+      "unit": "",
+      "label": "方向处理",
+      "hidden": true,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderDirection",
+      "value": "positive"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderTiming",
+      "type": "select",
+      "unit": "",
+      "label": "更新方式",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderTiming",
+      "value": "fast"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderRateHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "更新频率",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderRateHz",
+      "value": 20000
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderTimeoutUs",
+      "type": "number",
+      "unit": "μs",
+      "label": "数据有效期",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderTimeoutUs",
+      "value": 250
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderBitrate",
+      "type": "number",
+      "unit": "",
+      "label": "接口速率 / 时钟",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderBitrate",
+      "value": 6250000
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderSinResource",
+      "type": "text",
+      "unit": "",
+      "label": "sin 采样通道",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderSinResource",
+      "value": ""
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderCosResource",
+      "type": "text",
+      "unit": "",
+      "label": "cos 采样通道",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderCosResource",
+      "value": ""
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderAmplitudeMin",
+      "type": "number",
+      "unit": "",
+      "label": "有效幅值下限",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderAmplitudeMin",
+      "value": null
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "outputEncoderAmplitudeMax",
+      "type": "number",
+      "unit": "",
+      "label": "有效幅值上限",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/outputEncoderAmplitudeMax",
+      "value": null
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "torqueCapability",
+      "type": "select",
+      "unit": "",
+      "label": "使用状态",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/torqueCapability",
+      "value": "present"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "torqueSensorModel",
+      "type": "text",
+      "unit": "",
+      "label": "器件型号",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/torqueSensorModel",
+      "value": "MC_TOR_SENSOR_LD"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "torqueSensorInterface",
+      "type": "select",
+      "unit": "",
+      "label": "通信方式",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/torqueSensorInterface",
+      "value": "rs485"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "torqueSensorResource",
+      "type": "text",
+      "unit": "",
+      "label": "外设接口",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/torqueSensorResource",
+      "value": "ld-uart"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "torqueSensorCommands",
+      "type": "command-list",
+      "unit": "",
+      "label": "接收命令",
+      "hidden": true,
+      "path": "/instances/bsp-drivers/parameters/torqueSensorCommands",
+      "value": []
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "torqueSensorUnit",
+      "type": "select",
+      "unit": "",
+      "label": "接口输出单位",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/torqueSensorUnit",
+      "value": "nm"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "torqueSensorRangeNm",
+      "type": "number",
+      "unit": "N·m",
+      "label": "额定量程",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/torqueSensorRangeNm",
+      "value": null
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "torqueSensorScale",
+      "type": "number",
+      "unit": "N·m/原始单位",
+      "label": "换算系数",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/torqueSensorScale",
+      "value": null
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "torqueSensorTiming",
+      "type": "select",
+      "unit": "",
+      "label": "更新方式",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/torqueSensorTiming",
+      "value": "periodic"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "torqueSensorBitrate",
+      "type": "number",
+      "unit": "",
+      "label": "接口速率 / 时钟",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/torqueSensorBitrate",
+      "value": 256000
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "gateDriverCapability",
+      "type": "select",
+      "unit": "",
+      "label": "使用状态",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/gateDriverCapability",
+      "value": "present"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "gateDriverModel",
+      "type": "text",
+      "unit": "",
+      "label": "器件型号",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/gateDriverModel",
+      "value": "discrete"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "gateDriverEnablePin",
+      "type": "text",
+      "unit": "",
+      "label": "使能引脚",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/gateDriverEnablePin",
+      "value": "PE1"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "gateDriverEnableLevel",
+      "type": "select",
+      "unit": "",
+      "label": "使能有效电平",
+      "hidden": true,
+      "path": "/instances/bsp-drivers/parameters/gateDriverEnableLevel",
+      "value": "low"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "gateDriverSourceHighMa",
+      "type": "select",
+      "unit": "",
+      "label": "高边开通电流",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/gateDriverSourceHighMa",
+      "value": "unselected"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "gateDriverSinkHighMa",
+      "type": "select",
+      "unit": "",
+      "label": "高边关断电流",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/gateDriverSinkHighMa",
+      "value": "unselected"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "gateDriverSourceLowMa",
+      "type": "select",
+      "unit": "",
+      "label": "低边开通电流",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/gateDriverSourceLowMa",
+      "value": "unselected"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "gateDriverSinkLowMa",
+      "type": "select",
+      "unit": "",
+      "label": "低边关断电流",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/gateDriverSinkLowMa",
+      "value": "unselected"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "gateDriverInterface",
+      "type": "select",
+      "unit": "",
+      "label": "通信方式",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/gateDriverInterface",
+      "value": "unselected"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "gateDriverResource",
+      "type": "text",
+      "unit": "",
+      "label": "外设接口",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/gateDriverResource",
+      "value": ""
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "gateDriverCommands",
+      "type": "command-list",
+      "unit": "",
+      "label": "接收命令",
+      "hidden": true,
+      "path": "/instances/bsp-drivers/parameters/gateDriverCommands",
+      "value": []
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "gateDriverTimeoutUs",
+      "type": "number",
+      "unit": "μs",
+      "label": "数据有效期",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/gateDriverTimeoutUs",
+      "value": null
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "gateDriverBitrate",
+      "type": "number",
+      "unit": "",
+      "label": "接口速率 / 时钟",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/gateDriverBitrate",
+      "value": null
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "hallCapability",
+      "type": "select",
+      "unit": "",
+      "label": "旧霍尔声明",
+      "hidden": true,
+      "path": "/instances/bsp-drivers/parameters/hallCapability",
+      "value": "unconfirmed"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "customDrivers",
+      "type": "custom-driver-list",
+      "unit": "",
+      "label": "其他驱动",
+      "hidden": true,
+      "path": "/instances/bsp-drivers/parameters/customDrivers",
+      "value": []
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "motorEncoderCapability",
+      "type": null,
+      "unit": "",
+      "label": "",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/motorEncoderCapability",
+      "value": "present"
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "pageId": "board",
+      "key": "torqueSensorGain",
+      "type": "number",
+      "unit": "",
+      "label": "增益系数",
+      "hidden": false,
+      "path": "/instances/bsp-drivers/parameters/torqueSensorGain",
+      "value": -1.1939
+    },
+    {
+      "moduleId": "bsp-protection",
+      "pageId": "board",
+      "key": "cm7FaultAction",
+      "type": "select",
+      "unit": "",
+      "label": "异常后处理",
+      "hidden": false,
+      "path": "/instances/bsp-protection/parameters/cm7FaultAction",
+      "value": "halt"
+    },
+    {
+      "moduleId": "bsp-protection",
+      "pageId": "board",
+      "key": "cm7FaultSnapshot",
+      "type": "boolean",
+      "unit": "",
+      "label": "保存异常快照",
+      "hidden": false,
+      "path": "/instances/bsp-protection/parameters/cm7FaultSnapshot",
+      "value": false
+    },
+    {
+      "moduleId": "bsp-protection",
+      "pageId": "board",
+      "key": "cm4FaultAction",
+      "type": "select",
+      "unit": "",
+      "label": "异常后处理",
+      "hidden": false,
+      "path": "/instances/bsp-protection/parameters/cm4FaultAction",
+      "value": "halt"
+    },
+    {
+      "moduleId": "bsp-protection",
+      "pageId": "board",
+      "key": "cm4FaultSnapshot",
+      "type": "boolean",
+      "unit": "",
+      "label": "保存异常快照",
+      "hidden": false,
+      "path": "/instances/bsp-protection/parameters/cm4FaultSnapshot",
+      "value": false
+    },
+    {
+      "moduleId": "bsp-protection",
+      "pageId": "board",
+      "key": "rv32FaultAction",
+      "type": "select",
+      "unit": "",
+      "label": "异常后处理",
+      "hidden": false,
+      "path": "/instances/bsp-protection/parameters/rv32FaultAction",
+      "value": "halt"
+    },
+    {
+      "moduleId": "bsp-protection",
+      "pageId": "board",
+      "key": "rv32FaultSnapshot",
+      "type": "boolean",
+      "unit": "",
+      "label": "保存异常快照",
+      "hidden": false,
+      "path": "/instances/bsp-protection/parameters/rv32FaultSnapshot",
+      "value": true
+    },
+    {
+      "moduleId": "bsp-protection",
+      "pageId": "board",
+      "key": "hardwareTripCapability",
+      "type": "select",
+      "unit": "",
+      "label": "独立硬件关断路径",
+      "hidden": true,
+      "path": "/instances/bsp-protection/parameters/hardwareTripCapability",
+      "value": "absent"
+    },
+    {
+      "moduleId": "bsp-protection",
+      "pageId": "board",
+      "key": "tripPaths",
+      "type": "trip-list",
+      "unit": "",
+      "label": "硬件保护路径",
+      "hidden": true,
+      "path": "/instances/bsp-protection/parameters/tripPaths",
+      "value": []
+    },
+    {
+      "moduleId": "bsp-protection",
+      "pageId": "board",
+      "key": "resetOutputDisabled",
+      "type": "boolean",
+      "unit": "",
+      "label": "复位时默认关闭输出",
+      "hidden": true,
+      "path": "/instances/bsp-protection/parameters/resetOutputDisabled",
+      "value": true
+    }
+  ],
+  "children": [],
+  "modules": [
+    {
+      "moduleId": "bsp-platform",
+      "enabled": true,
+      "runtimeEnabled": true
+    },
+    {
+      "moduleId": "bsp-peripherals",
+      "enabled": true,
+      "runtimeEnabled": true
+    },
+    {
+      "moduleId": "bsp-drivers",
+      "enabled": true,
+      "runtimeEnabled": true
+    },
+    {
+      "moduleId": "bsp-protection",
+      "enabled": true,
+      "runtimeEnabled": true
+    }
+  ],
+  "sources": [
+    "firmware/hardware/board/peripherals/board_peripherals.h",
+    "firmware/hardware/board/platform/stm32h7/platform_startup.c",
+    "firmware/hardware/board/platform/stm32h7/platform_startup.h",
+    "firmware/hardware/board/platform/stm32h7/memory.c",
+    "firmware/hardware/board/peripherals/neo.c",
+    "firmware/hardware/board/platform/stm32h7/stm32h7xx_hal_conf.h",
+    "firmware/hardware/board/drivers/encoder/encoder.h",
+    "firmware/hardware/board/drivers/encoder/encoder.c",
+    "firmware/hardware/board/platform/stm32h7/arm_runtime.c",
+    "firmware/hardware/board/platform/stm32h7/cm7.ld",
+    "firmware/hardware/board/platform/stm32h7/cm7.sct",
+    "firmware/hardware/board/platform/stm32h7/cm4.ld",
+    "firmware/hardware/board/platform/stm32h7/cm4.sct",
+    "firmware/hardware/board/peripherals/neo_config.c",
+    "firmware/hardware/board/peripherals/ntc.c",
+    "firmware/hardware/board/peripherals/ntc.h",
+    "firmware/hardware/board/drivers/torque_sensor/torque_sensor.h",
+    "firmware/hardware/board/drivers/torque_sensor/torque_sensor.c",
+    "firmware/hardware/board/platform/stm32h7/uart.c",
+    "firmware/hardware/board/platform/async_io.h",
+    "firmware/hardware/board/platform/uart_port.h",
+    "firmware/hardware/board/platform/uart.c",
+    "firmware/hardware/board/platform/uart.h",
+    "firmware/hardware/board/drivers/encoder/gw.c",
+    "firmware/hardware/board/drivers/torque_sensor/ld.c",
+    "firmware/hardware/board/platform/stm32h7/gpio.c",
+    "firmware/hardware/board/drivers/gate_driver/gate_driver.h",
+    "firmware/hardware/board/drivers/gate_driver/gpio_gate_driver.c",
+    "firmware/hardware/board/platform/gpio.h",
+    "firmware/hardware/board/platform/stm32h7/platform_ram.c",
+    "firmware/hardware/board/platform/stm32h7/platform_ram.h",
+    "firmware/hardware/board/platform/stm32h7/parameter_flash.c",
+    "firmware/hardware/board/platform/parameter_flash.h",
+    "firmware/hardware/board/protection/board_protection.c",
+    "firmware/hardware/board/platform/stm32h7/exception.c",
+    "firmware/hardware/board/protection/board_protection.h",
+    "firmware/hardware/board/platform/platform.h",
+    "firmware/hardware/board/platform/stm32h7/runtime.c",
+    "firmware/hardware/board/platform/platform_memory.h",
+    "firmware/hardware/board/platform/stm32h7/platform_port.h",
+    "firmware/hardware/board/platform/stm32h7/shared_memory.h",
+    "firmware/hardware/board/peripherals/board_resources.h",
+    "firmware/hardware/board/drivers/driver_statistics.h",
+    "firmware/hardware/board/peripherals/board_binding.h",
+    "firmware/hardware/board/platform/stm32h7/neo_shared_memory.c",
+    "firmware/hardware/board/platform/core_exchange.c",
+    "firmware/hardware/board/platform/core_exchange.h",
+    "firmware/hardware/board/platform/core_session.c",
+    "firmware/hardware/board/platform/core_session.h",
+    "firmware/hardware/board/platform/core_maintenance.c",
+    "firmware/hardware/board/platform/core_maintenance.h",
+    "firmware/hardware/board/platform/core_runtime.c",
+    "firmware/hardware/board/platform/core_runtime.h",
+    "firmware/hardware/board/peripherals/current_client.h",
+    "firmware/hardware/board/peripherals/current_client.c",
+    "firmware/hardware/board/peripherals/hardware_transport.h",
+    "firmware/hardware/board/peripherals/hardware_service.h",
+    "firmware/hardware/board/peripherals/hardware_service.c",
+    "firmware/hardware/board/peripherals/hardware_runtime.h",
+    "firmware/hardware/board/peripherals/hardware_runtime.c",
+    "firmware/hardware/board/platform/core_call.h",
+    "firmware/hardware/board/platform/core_call.c",
+    "firmware/hardware/board/platform/stm32h7/core_interrupt.h",
+    "firmware/hardware/board/platform/stm32h7/core_interrupt.c",
+    "firmware/hardware/board/platform/core_shared.h",
+    "firmware/hardware/board/platform/stm32h7/platform_reset.c",
+    "firmware/hardware/board/config/flash_layout.h",
+    "firmware/hardware/board/config/board_policy.h",
+    "firmware/hardware/board/drivers/driver_project_config.c",
+    "firmware/hardware/board/peripherals/board_project_config.c",
+    "firmware/hardware/board/configuration.json"
+  ],
+  "generatedMembers": [],
+  "equipment": {
+    "id": "neo-driver",
+    "name": "NEO_75H_LD",
+    "vendor": "st",
+    "mcu": "STM32H745IIK6",
+    "board": "NEO",
+    "busVoltageV": 48,
+    "busVoltageMinV": 24.0,
+    "busVoltageMaxV": 60.0,
+    "maxCurrentA": 33.234,
+    "pwmHz": 20000,
+    "adcBits": 14,
+    "adcClockHz": null,
+    "deadtimeNs": 500,
+    "flashKiB": 2048,
+    "eraseKiB": 128,
+    "firmwareReserveKiB": 896,
+    "phaseCurrentScale": 40.0,
+    "terminalVoltageScale": 21.000000853333336,
+    "busVoltageScale": 19.000000015515152,
+    "bindings": [],
+    "hardware": {
+      "bsp-peripherals": {
+        "resources": [
+          {
+            "id": "HRTIM1",
+            "name": "三相PWM",
+            "kind": "pwm",
+            "instance": "HRTIM1",
+            "pins": {
+              "A1": "PC6",
+              "A2": "PC7",
+              "B1": "PC8",
+              "B2": "PA8",
+              "C1": "PA9",
+              "C2": "PA10"
+            },
+            "settings": {
+              "mode": "pwm",
+              "alignment": "center",
+              "polarity": "high"
+            },
+            "preset": "pwm"
+          },
+          {
+            "id": "ADC1",
+            "name": "U相电流",
+            "kind": "adc",
+            "instance": "ADC1",
+            "pins": {
+              "INP0": "PA0_C"
+            },
+            "settings": {
+              "sampleCycles": 1.5,
+              "trigger": "HRTIM1",
+              "currentGain": 0.025,
+              "adcBits": 14
+            },
+            "preset": "phase-current"
+          },
+          {
+            "id": "ADC2",
+            "name": "V相电流",
+            "kind": "adc",
+            "instance": "ADC2",
+            "pins": {
+              "INP1": "PA1_C"
+            },
+            "settings": {
+              "sampleCycles": 1.5,
+              "trigger": "HRTIM1",
+              "currentGain": 0.025,
+              "adcBits": 14
+            },
+            "preset": "phase-current"
+          },
+          {
+            "id": "ADC3",
+            "name": "W相电流",
+            "kind": "adc",
+            "instance": "ADC3",
+            "pins": {
+              "INP1": "PC3_C"
+            },
+            "settings": {
+              "sampleCycles": 1.5,
+              "trigger": "HRTIM1",
+              "currentGain": 0.025,
+              "adcBits": 14
+            },
+            "preset": "phase-current"
+          },
+          {
+            "id": "ADC3-bus-voltage",
+            "name": "母线电压",
+            "kind": "adc",
+            "instance": "ADC3",
+            "pins": {
+              "INP9": "PF4"
+            },
+            "settings": {
+              "sampleCycles": 1.5,
+              "trigger": "HRTIM1",
+              "currentGain": null,
+              "adcBits": 14
+            },
+            "preset": "bus-voltage"
+          },
+          {
+            "id": "USART2",
+            "name": "双编码器接口",
+            "kind": "uart",
+            "instance": "USART2",
+            "pins": {
+              "TX": "PD5",
+              "RX": "PD6",
+              "DE": "PD4"
+            },
+            "settings": {
+              "bitrate": 6250000,
+              "physical": "rs485",
+              "parity": "none",
+              "stopBits": "1"
+            }
+          },
+          {
+            "id": "GATE_DISABLE",
+            "name": "门极禁止",
+            "kind": "gpio",
+            "instance": "GPIO",
+            "pins": {
+              "IO": "PE1"
+            },
+            "settings": {
+              "direction": "output",
+              "pull": "none",
+              "initialLevel": "high"
+            }
+          },
+          {
+            "id": "inverter-temperature",
+            "name": "逆变器温度",
+            "kind": "adc",
+            "instance": "ADC2",
+            "pins": {
+              "INP15": "PA3"
+            },
+            "settings": {
+              "adcBits": 14,
+              "sampleCycles": 32.5,
+              "trigger": "",
+              "currentGain": null,
+              "ntcModel": "NCP15XV103J03RC",
+              "dividerOhm": 3300
+            },
+            "preset": "temperature"
+          },
+          {
+            "id": "common-temperature",
+            "name": "电机温度 UV 相",
+            "kind": "adc",
+            "instance": "ADC1",
+            "pins": {
+              "INP16": "PA0"
+            },
+            "settings": {
+              "adcBits": 14,
+              "sampleCycles": 32.5,
+              "trigger": "",
+              "currentGain": null,
+              "dividerOhm": 10000
+            },
+            "preset": "temperature"
+          },
+          {
+            "id": "ld-uart",
+            "name": "蓝点力矩传感器",
+            "kind": "uart",
+            "instance": "USART3",
+            "pins": {
+              "TX": "PD8",
+              "RX": "PD9",
+              "DE": "PD12"
+            },
+            "settings": {
+              "bitrate": 256000,
+              "physical": "rs485",
+              "parity": "none",
+              "stopBits": "1"
+            }
+          }
+        ],
+        "currentTopology": "three_shunt",
+        "busVoltageV": 48,
+        "currentGain": 0.025,
+        "adcOffsetDurationMs": 50,
+        "adcReferenceV": 3.3,
+        "pwmHz": 20000,
+        "currentLoopDivider": 1,
+        "adcBits": 14,
+        "adcClockHz": null,
+        "deadtimeNs": 500
+      },
+      "bsp-drivers": {
+        "encoderCapability": "present",
+        "motorEncoderType": "absolute",
+        "motorEncoderVendor": "gongwang",
+        "motorEncoderHallMode": "unselected",
+        "motorEncoderModel": "MC_ENCODER_GW_OUTER",
+        "motorEncoderInterface": "uart",
+        "motorEncoderResource": "USART2",
+        "motorEncoderCommands": [
+          {
+            "id": "motor-data",
+            "name": "读取双角度",
+            "purpose": "data",
+            "mode": "request_response",
+            "requestHex": "3B",
+            "periodUs": null,
+            "startupDelayUs": 200000,
+            "headerHex": "3B",
+            "footerHex": "",
+            "frameBytes": 9,
+            "dataOffset": 1,
+            "dataType": "unsigned",
+            "dataBits": 24,
+            "byteOrder": "little",
+            "valueScale": 0.000047936899621426287,
+            "valueOffset": 0,
+            "checksum": "xor8",
+            "checksumStart": 0,
+            "statusOffset": 7,
+            "statusMask": 0,
+            "statusExpected": 0
+          }
+        ],
+        "motorEncoderAngleDomain": "mechanical",
+        "encoderBits": 17,
+        "motorEncoderCountsPerRev": 131072,
+        "motorEncoderDirection": "calibration",
+        "motorEncoderTiming": "fast",
+        "motorEncoderRateHz": 20000,
+        "motorEncoderTimeoutUs": 250,
+        "motorEncoderBitrate": 6250000,
+        "motorEncoderSinResource": "",
+        "motorEncoderCosResource": "",
+        "motorEncoderAmplitudeMin": null,
+        "motorEncoderAmplitudeMax": null,
+        "outputEncoderCapability": "present",
+        "outputEncoderType": "absolute",
+        "outputEncoderVendor": "gongwang",
+        "outputEncoderHallMode": "unselected",
+        "outputEncoderModel": "MC_ENCODER_GW_INNER",
+        "outputEncoderInterface": "uart",
+        "outputEncoderResource": "USART2",
+        "outputEncoderCommands": [
+          {
+            "id": "output-data",
+            "name": "读取双角度",
+            "purpose": "data",
+            "mode": "request_response",
+            "requestHex": "3B",
+            "periodUs": null,
+            "startupDelayUs": 200000,
+            "headerHex": "3B",
+            "footerHex": "",
+            "frameBytes": 9,
+            "dataOffset": 4,
+            "dataType": "unsigned",
+            "dataBits": 24,
+            "byteOrder": "little",
+            "valueScale": 0.000011984224905356658,
+            "valueOffset": 0,
+            "checksum": "xor8",
+            "checksumStart": 0,
+            "statusOffset": 7,
+            "statusMask": 0,
+            "statusExpected": 0
+          }
+        ],
+        "outputEncoderAngleDomain": "mechanical",
+        "outputEncoderBits": 19,
+        "outputEncoderCountsPerRev": 524288,
+        "outputEncoderDirection": "positive",
+        "outputEncoderTiming": "fast",
+        "outputEncoderRateHz": 20000,
+        "outputEncoderTimeoutUs": 250,
+        "outputEncoderBitrate": 6250000,
+        "outputEncoderSinResource": "",
+        "outputEncoderCosResource": "",
+        "outputEncoderAmplitudeMin": null,
+        "outputEncoderAmplitudeMax": null,
+        "torqueCapability": "present",
+        "torqueSensorModel": "MC_TOR_SENSOR_LD",
+        "torqueSensorInterface": "rs485",
+        "torqueSensorResource": "ld-uart",
+        "torqueSensorCommands": [],
+        "torqueSensorUnit": "nm",
+        "torqueSensorRangeNm": null,
+        "torqueSensorScale": null,
+        "torqueSensorTiming": "periodic",
+        "torqueSensorBitrate": 256000,
+        "gateDriverCapability": "present",
+        "gateDriverModel": "discrete",
+        "gateDriverEnablePin": "PE1",
+        "gateDriverEnableLevel": "low",
+        "gateDriverSourceHighMa": "unselected",
+        "gateDriverSinkHighMa": "unselected",
+        "gateDriverSourceLowMa": "unselected",
+        "gateDriverSinkLowMa": "unselected",
+        "gateDriverInterface": "unselected",
+        "gateDriverResource": "",
+        "gateDriverCommands": [],
+        "gateDriverTimeoutUs": null,
+        "gateDriverBitrate": null,
+        "hallCapability": "unconfirmed",
+        "customDrivers": [],
+        "torqueSensorGain": 1.22
+      },
+      "bsp-platform": {
+        "architecture": "arm",
+        "clockSource": "external",
+        "oscillatorHz": 25000000,
+        "busClockHz": 200000000,
+        "timerClockHz": 200000000,
+        "coreConfigs": {
+          "cm7": {
+            "clockHz": 400000000,
+            "systemTickHz": 1000,
+            "irqPriorityBits": 4,
+            "controlIrqPriority": "realtime",
+            "communicationIrqPriority": null,
+            "floatAbi": "hard",
+            "instructionCache": "enabled",
+            "dataCache": "enabled"
+          },
+          "cm4": {
+            "clockHz": 200000000,
+            "systemTickHz": 1000,
+            "irqPriorityBits": 4,
+            "controlIrqPriority": "realtime",
+            "communicationIrqPriority": null,
+            "floatAbi": "hard",
+            "instructionCache": "disabled",
+            "dataCache": "disabled"
+          }
+        },
+        "flashKiB": 2048,
+        "eraseKiB": 128,
+        "firmwareReserveKiB": 896
+      },
+      "bsp-protection": {
+        "cm7FaultAction": "halt",
+        "cm7FaultSnapshot": false,
+        "cm4FaultAction": "halt",
+        "cm4FaultSnapshot": false,
+        "rv32FaultAction": "halt",
+        "rv32FaultSnapshot": true,
+        "hardwareTripCapability": "absent",
+        "tripPaths": [],
+        "resetOutputDisabled": true
+      }
+    },
+    "memoryLayout": {
+      "mcu": "",
+      "board": "",
+      "banks": []
+    },
+    "currentAmplifierGain": 10,
+    "shuntResistanceOhm": 0.0025
+  },
+  "target": {
+    "vendor": "st",
+    "mcu": "STM32H745IIK6",
+    "board": "NEO"
+  },
+  "memory": {
+    "layout": {
+      "mcu": "STM32H745IIK6",
+      "board": "NEO",
+      "banks": [
+        {
+          "id": "internal-flash-1",
+          "name": "Bank 1",
+          "baseAddress": 134217728,
+          "sizeKiB": 1024,
+          "executable": true,
+          "sectors": [
+            {
+              "id": "bank1-sector0",
+              "name": "Sector 0",
+              "offsetKiB": 0,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector1",
+              "name": "Sector 1",
+              "offsetKiB": 128,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector2",
+              "name": "Sector 2",
+              "offsetKiB": 256,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector3",
+              "name": "Sector 3",
+              "offsetKiB": 384,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector4",
+              "name": "Sector 4",
+              "offsetKiB": 512,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector5",
+              "name": "Sector 5",
+              "offsetKiB": 640,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector6",
+              "name": "Sector 6",
+              "offsetKiB": 768,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector7",
+              "name": "Sector 7",
+              "offsetKiB": 896,
+              "sizeKiB": 128,
+              "reserved": false
+            }
+          ]
+        },
+        {
+          "id": "internal-flash-2",
+          "name": "Bank 2",
+          "baseAddress": 135266304,
+          "sizeKiB": 1024,
+          "executable": true,
+          "sectors": [
+            {
+              "id": "bank2-sector0",
+              "name": "Sector 0",
+              "offsetKiB": 0,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector1",
+              "name": "Sector 1",
+              "offsetKiB": 128,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector2",
+              "name": "Sector 2",
+              "offsetKiB": 256,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector3",
+              "name": "Sector 3",
+              "offsetKiB": 384,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector4",
+              "name": "Sector 4",
+              "offsetKiB": 512,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector5",
+              "name": "Sector 5",
+              "offsetKiB": 640,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector6",
+              "name": "Sector 6",
+              "offsetKiB": 768,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector7",
+              "name": "Sector 7",
+              "offsetKiB": 896,
+              "sizeKiB": 128,
+              "reserved": false
+            }
+          ]
+        }
+      ]
+    },
+    "placements": {
+      "hardware": {
+        "bankId": "internal-flash-1",
+        "sectorIds": [
+          "bank1-sector4"
+        ],
+        "budgetKiB": null
+      },
+      "foc": {
+        "bankId": "internal-flash-1",
+        "sectorIds": [
+          "bank1-sector5"
+        ],
+        "budgetKiB": null
+      },
+      "app": {
+        "bankId": "internal-flash-1",
+        "sectorIds": [
+          "bank1-sector6"
+        ],
+        "budgetKiB": null
+      },
+      "motion-calibration": {
+        "bankId": "internal-flash-1",
+        "sectorIds": [
+          "bank1-sector2"
+        ],
+        "budgetKiB": null
+      },
+      "parameters": {
+        "bankId": "internal-flash-1",
+        "sectorIds": [
+          "bank1-sector1"
+        ],
+        "budgetKiB": null
+      },
+      "fault-records": {
+        "bankId": "internal-flash-1",
+        "sectorIds": [
+          "bank1-sector3"
+        ],
+        "budgetKiB": null
+      }
+    },
+    "placementMode": "layers"
+  }
+}

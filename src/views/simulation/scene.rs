@@ -19,7 +19,7 @@ pub(super) fn draw(ui: &mut gui::Ui, sim: &mut Simulation) {
                 Component::Inverter => format!(
                     "{:.1} V · {}",
                     cfg.inverter.bus_voltage,
-                    if cfg.inverter.fidelity == rtsim::Fidelity::Average {
+                    if cfg.inverter.fidelity == crate::simulator::Fidelity::Average {
                         "平均"
                     } else {
                         "开关"
@@ -32,19 +32,19 @@ pub(super) fn draw(ui: &mut gui::Ui, sim: &mut Simulation) {
             let selected = sim.selected == component;
             let r = ui
                 .native
-                .canvas(rtui::Sizing::FILL, 72)
+                .canvas(crate::toolkit::Sizing::FILL, 72)
                 .focusable()
                 .aria_label(component.label())
                 .paint(|p| {
                     let (w, h) = p.size();
                     let t = *p.theme();
                     p.rounded(
-                        rtui::Rect::new(0.0, 0.0, w, h),
+                        crate::toolkit::Rect::new(0.0, 0.0, w, h),
                         6.0,
                         if selected { t.accent } else { t.border },
                     );
                     p.rounded(
-                        rtui::Rect::new(1.0, 1.0, w - 2.0, h - 2.0),
+                        crate::toolkit::Rect::new(1.0, 1.0, w - 2.0, h - 2.0),
                         5.0,
                         if selected {
                             t.surface.mix(t.accent, 0.08)
@@ -53,7 +53,7 @@ pub(super) fn draw(ui: &mut gui::Ui, sim: &mut Simulation) {
                         },
                     );
                     let color = if selected { t.accent } else { t.foreground };
-                    let font = rtui::Font::ui(13.0);
+                    let font = crate::toolkit::Font::ui(13.0);
                     p.text(
                         font,
                         ((w - p.measure(font, component.label())) * 0.5, 15.0),

@@ -301,6 +301,7 @@ static uint8_t uart_instance;
 static bool uart_ready;
 static bool calibration_owned;
 static bool calibration_handoff;
+static bool sync_driven;
 static uint32_t calibration_handoff_us;
 
 static bool received(void *context, uint8_t byte, uint32_t now_us) {
@@ -322,6 +323,7 @@ static void resume_sampling(uint32_t now_us) {
     platform_irq_restore(interrupt_state);
     calibration_owned = false;
     calibration_handoff = false;
+    sync_driven = false;
 }
 
 void encoder_resume(uint32_t now_us) {
@@ -367,6 +369,7 @@ bool encoder_start(const EncoderConfig *config,
                    uint32_t kernel_hz,
                    uint32_t now_us) {
     uart_ready = false;
+    sync_driven = false;
     if (!encoder_init(&cell, config, now_us) || uart == NULL || uart->baud == 0u ||
         !uart_start(uart, kernel_hz))
         return false;
@@ -393,6 +396,8 @@ void encoder_service(uint32_t now_us) {
             resume_sampling(now_us);
         return;
     }
+    if (sync_driven)
+        return;
     const uint32_t interrupt_state = platform_irq_save();
     uart_service(uart_instance, now_us);
     uint8_t bytes[16u];
@@ -435,6 +440,37 @@ void encoder_service(uint32_t now_us) {
         if (!uart_send(uart_instance, &request, 1u, now_us))
             encoder_transport_error(&cell);
         uart_service(uart_instance, now_us);
+    }
+    platform_irq_restore(interrupt_state);
+}
+
+void encoder_control_step(uint32_t now_us) {
+    if (!uart_ready || calibration_owned)
+        return;
+    sync_driven = true;
+    const uint32_t interrupt_state = platform_irq_save();
+    uart_service(uart_instance, now_us);
+    if (uart_failed(uart_instance)) {
+        driver_count(&cell.statistics.uart_errors);
+        receive_error(&cell, now_us, false);
+        cell.waiting = false;
+        cell.used = 0u;
+        uart_recover(uart_instance);
+        platform_irq_restore(interrupt_state);
+        return;
+    }
+    if (!uart_busy(uart_instance)) {
+        const uint32_t effective_now =
+            cell.requested && !cell.waiting &&
+                    (uint32_t)(now_us - cell.request_us) < ENCODER_TIME_HALF
+                ? now_us + 4u
+                : now_us;
+        uint8_t request;
+        if (encoder_poll(&cell, effective_now, &request)) {
+            cell.request_us = now_us;
+            if (!uart_submit(uart_instance, &request, 1u, now_us, 2000u))
+                encoder_transport_error(&cell);
+        }
     }
     platform_irq_restore(interrupt_state);
 }

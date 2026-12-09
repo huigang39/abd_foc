@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "pageId": "alg-compensator",
+  "title": "补偿器",
+  "directory": "algorithms/compensator",
+  "parameters": [
+    {
+      "moduleId": "alg-compensator",
+      "pageId": "alg-compensator",
+      "key": "frictionModel",
+      "type": "select",
+      "unit": "",
+      "label": "摩擦模型",
+      "hidden": false,
+      "path": "/instances/alg-compensator/parameters/frictionModel",
+      "value": "unselected"
+    },
+    {
+      "moduleId": "alg-compensator",
+      "pageId": "alg-compensator",
+      "key": "frictionSource",
+      "type": "select",
+      "unit": "",
+      "label": "补偿参数来源",
+      "hidden": false,
+      "path": "/instances/alg-compensator/parameters/frictionSource",
+      "value": "unselected"
+    },
+    {
+      "moduleId": "alg-compensator",
+      "pageId": "alg-compensator",
+      "key": "viscousNmPerRadS",
+      "type": "number",
+      "unit": "N·m/(rad/s)",
+      "label": "电机侧黏性摩擦系数",
+      "hidden": false,
+      "path": "/instances/alg-compensator/parameters/viscousNmPerRadS",
+      "value": null
+    },
+    {
+      "moduleId": "alg-compensator",
+      "pageId": "alg-compensator",
+      "key": "coulombNm",
+      "type": "number",
+      "unit": "N·m",
+      "label": "电机侧库仑摩擦力矩",
+      "hidden": false,
+      "path": "/instances/alg-compensator/parameters/coulombNm",
+      "value": null
+    },
+    {
+      "moduleId": "alg-compensator",
+      "pageId": "alg-compensator",
+      "key": "transitionRadS",
+      "type": "number",
+      "unit": "rad/s",
+      "label": "过零平滑速度",
+      "hidden": false,
+      "path": "/instances/alg-compensator/parameters/transitionRadS",
+      "value": null
+    },
+    {
+      "moduleId": "alg-compensator",
+      "pageId": "alg-compensator",
+      "key": "maxCompensationNm",
+      "type": "number",
+      "unit": "N·m",
+      "label": "电机侧补偿力矩上限",
+      "hidden": false,
+      "path": "/instances/alg-compensator/parameters/maxCompensationNm",
+      "value": null
+    }
+  ],
+  "children": [],
+  "modules": [
+    {
+      "moduleId": "alg-compensator",
+      "enabled": true,
+      "runtimeEnabled": true
+    }
+  ],
+  "sources": [
+    "firmware/algorithms/compensator/friction.h",
+    "firmware/algorithms/compensator/friction.c",
+    "firmware/algorithms/compensator/torque_harmonic.h",
+    "firmware/algorithms/compensator/torque_harmonic.c",
+    "firmware/algorithms/compensator/friction_config.c",
+    "firmware/algorithms/compensator/torque_harmonic_config.c",
+    "firmware/algorithms/compensator/config.inc",
+    "firmware/algorithms/compensator/configuration.json"
+  ],
+  "generatedMembers": [
+    "torque.harmonic",
+    "torque.friction",
+    "friction_configured",
+    "harmonic_configured"
+  ]
+}

@@ -253,6 +253,17 @@ bool ntc_temperature(uint32_t model, float fraction, float divider, float *tempe
     if (!temperature || !isfinite(fraction) || fraction <= 0.0f || fraction >= 1.0f ||
         !isfinite(divider) || divider <= 0.0f)
         return false;
+    const float resistance = divider * (1.0f - fraction) / fraction;
+    if (!isfinite(resistance) || resistance <= 0.0f)
+        return false;
+    if (model == NTC_B3900_100K) {
+        const float kelvin = 1.0f / (1.0f / 298.15f + logf(resistance / 100000.0f) / 3900.0f);
+        const float celsius = kelvin - 273.15f;
+        if (!isfinite(celsius) || celsius < -40.0f || celsius > 200.0f)
+            return false;
+        *temperature = celsius;
+        return true;
+    }
     const float *table;
     unsigned count;
     float start, step;
@@ -278,8 +289,7 @@ bool ntc_temperature(uint32_t model, float fraction, float divider, float *tempe
     default:
         return false;
     }
-    const float resistance = divider * (1.0f - fraction) / fraction;
-    if (!isfinite(resistance) || resistance > table[0] || resistance < table[count - 1])
+    if (resistance > table[0] || resistance < table[count - 1])
         return false;
     unsigned left = 0, right = count - 1;
     while (right - left > 1) {

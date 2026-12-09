@@ -1,7 +1,7 @@
 use super::{BuildProgress, Workbench};
 use crate::gui;
 use crate::navigation::Mode;
-use rtcore::Project;
+use abd_core::Project;
 use std::{
     path::PathBuf,
     sync::mpsc::{self, Receiver, Sender},
@@ -21,10 +21,12 @@ pub enum Outcome {
     Loaded(PathBuf, Box<Project>),
     LayerPackage(String, serde_json::Value),
     Exported(PathBuf),
+    CalibrationLoaded(abd_core::CalibrationBackup),
+    HistoryOpened(PathBuf),
     Built {
         hex: PathBuf,
         digest: String,
-        usage: Option<codeforge::FlashUsage>,
+        usage: Option<rtcode::FlashUsage>,
         archive_error: Option<String>,
     },
     Generated(PathBuf),
@@ -61,6 +63,12 @@ impl Jobs {
 
     pub fn busy(&self) -> bool {
         self.active.is_some()
+    }
+
+    pub fn is_flashing(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|active| active.title == "烧录固件")
     }
 
     pub fn title(&self, mode: Mode) -> Option<&'static str> {
@@ -104,7 +112,7 @@ impl Jobs {
                 repaint.request_repaint();
             });
         if let Err(error) = result {
-            let _ = self.tx.send(Outcome::Failed(rtcore::diagnostics::message(
+            let _ = self.tx.send(Outcome::Failed(abd_core::diagnostics::message(
                 format!("无法开始{title}。"),
                 "请关闭不需要的程序后重试。",
                 error.to_string(),
@@ -186,14 +194,22 @@ impl Workbench {
                 self.runtime.ethercat.firmware_preview = preview;
             }
             Outcome::EnvironmentChecked(checks, toolchains) => {
+                if let Some(configuration) = self.configuration.project.configuration.as_mut() {
+                    rtcode::select_toolchain(&mut configuration.0, &toolchains);
+                }
                 self.build.toolchains = toolchains;
                 self.build.toolchains_scanning = false;
                 self.build.environment_checks = Some(checks);
             }
             Outcome::Saved(path, project) => {
+                if self.smoke_seconds.is_none()
+                    && let Ok(recent) = crate::store::record_recent_project(&path)
+                {
+                    self.recent_projects = recent;
+                }
                 self.configuration.saved(path.clone(), *project);
                 self.remember_project_on_exit = true;
-                self.message(rtcore::tr!("project.saved", path = path.display()), false);
+                self.message(abd_core::tr!("project.saved", path = path.display()), false);
                 if let Some(action) = self.after_save.take() {
                     if self.configuration.dirty {
                         self.pending = Some(action);
@@ -204,14 +220,23 @@ impl Workbench {
             }
             Outcome::Loaded(path, project) => {
                 self.replace_project(*project, Some(path), false);
-                self.message(rtcore::tr!("workbench.project_opened"), false);
+                self.message(abd_core::tr!("workbench.project_opened"), false);
             }
             Outcome::Exported(path) => {
                 self.message_in(
                     mode,
-                    rtcore::tr!("workbench.exported_path", path = path.display()),
+                    abd_core::tr!("workbench.exported_path", path = path.display()),
                     false,
                 );
+            }
+            Outcome::CalibrationLoaded(backup) => {
+                self.command(abd_core::AppCommand::RestoreCalibration(backup));
+            }
+            Outcome::HistoryOpened(path) => {
+                match self.scope.history.open(path) {
+                    Ok(()) => self.scope.clear_frozen(),
+                    Err(error) => self.runtime_message(error, true),
+                }
             }
             Outcome::Built {
                 hex,
@@ -219,8 +244,9 @@ impl Workbench {
                 usage,
                 archive_error,
             } => {
+                self.build.last_error = None;
                 self.refresh_firmware_history();
-                if digest == rtstore::firmware::fingerprint(&self.configuration.project) {
+                if digest == crate::store::firmware::fingerprint(&self.configuration.project) {
                     self.build.flash.file = Some(hex.clone());
                     self.build.flash.built_digest = Some(digest.clone());
                     self.build.flash.history = self
@@ -228,7 +254,7 @@ impl Workbench {
                         .firmware_history
                         .iter()
                         .find(|r| {
-                            r.hex(&rtstore::firmware::directory()).ok().as_ref() == Some(&hex)
+                            r.hex(&crate::store::firmware::directory()).ok().as_ref() == Some(&hex)
                         })
                         .cloned();
                     self.build.flash.options.device = rtlink::jlink::Target::for_mcu(
@@ -244,7 +270,7 @@ impl Workbench {
                     self.build.firmware_digest = Some(digest);
                     self.build.firmware_usage = usage;
                     self.message(
-                        rtcore::tr!("build.firmware_ready", path = hex.display()),
+                        abd_core::tr!("build.firmware_ready", path = hex.display()),
                         false,
                     );
                 } else {
@@ -255,14 +281,16 @@ impl Workbench {
                 }
             }
             Outcome::Generated(dir) => {
+                self.build.last_error = None;
                 self.message(
-                    rtcore::tr!("build.firmware_generated", path = dir.display()),
+                    abd_core::tr!("build.firmware_generated", path = dir.display()),
                     false,
                 );
             }
             Outcome::Flashed(script) => {
+                self.build.last_error = None;
                 self.message(
-                    rtcore::tr!("build.firmware_flashed", path = script.display()),
+                    abd_core::tr!("build.firmware_flashed", path = script.display()),
                     false,
                 );
             }
@@ -282,6 +310,9 @@ impl Workbench {
             Outcome::Failed(error) => {
                 self.build.toolchains_scanning = false;
                 self.after_save = None;
+                if mode == Mode::Configure {
+                    self.build.last_error = Some(error.clone());
+                }
                 self.message_in(mode, error, true);
             }
         }
@@ -295,7 +326,7 @@ fn run_task(title: &str, task: impl FnOnce() -> Outcome) -> Outcome {
             .map(String::as_str)
             .or_else(|| payload.downcast_ref::<&str>().copied())
             .unwrap_or("未知内部异常");
-        Outcome::Failed(rtcore::diagnostics::message(
+        Outcome::Failed(abd_core::diagnostics::message(
             format!("{title}意外中断。"),
             "请重试；如果仍然失败，请复制详情以便排查。",
             detail,

@@ -190,7 +190,7 @@ impl Workbench {
                 .into_iter()
                 .flatten()
             {
-                ui.label(rtcore::diagnostics::split(error).0)
+                ui.label(abd_core::diagnostics::split(error).0)
                     .on_hover_text(error);
             }
             if w::secondary(ui, "复制记录").clicked()

@@ -1,7 +1,7 @@
 use super::scope::{ScopeMode, ScopeView};
-use rtcore::Sample;
-use rtscope::{ScopeBuffer, Signal, Signals};
-use rtsim::{Command, Config, Event, Fidelity, Frame, Worker};
+use abd_core::Sample;
+use abd_core::scope::{ScopeBuffer, Signal, Signals};
+use crate::simulator::{Command, Config, Event, Fidelity, Frame, Worker};
 use std::{collections::VecDeque, path::PathBuf, sync::mpsc, time::Instant};
 mod firmware;
 mod history;
@@ -45,7 +45,7 @@ pub struct Simulation {
     pub selected: Component,
     pub preparing: bool,
     preparation: Option<(
-        mpsc::Receiver<Result<rtsim::firmware::Firmware, String>>,
+        mpsc::Receiver<Result<crate::simulator::firmware::Firmware, String>>,
         Action,
     )>,
     pub scope: ScopeBuffer,
@@ -98,14 +98,14 @@ impl Default for Simulation {
             export: None,
             exporting: false,
         };
-        sim.config.control.mode = rtsim::ControlMode::Current;
+        sim.config.control.mode = crate::simulator::ControlMode::Current;
         sim.config.experiment.amplitude = 2.0;
         sim.default_channels();
         sim
     }
 }
 pub fn signal(index: usize) -> Signal {
-    let ch = rtsim::CHANNELS[index];
+    let ch = crate::simulator::CHANNELS[index];
     Signal::Channel {
         index,
         name: ch.label,
@@ -116,7 +116,7 @@ pub fn signal(index: usize) -> Signal {
 impl Simulation {
     pub fn default_channels(&mut self) {
         self.signals = Signals::default();
-        let groups: &[&[usize]] = if self.config.control.mode == rtsim::ControlMode::Current {
+        let groups: &[&[usize]] = if self.config.control.mode == crate::simulator::ControlMode::Current {
             &[&[6, 7, 32], &[1, 33], &[9, 10]]
         } else {
             &[&[1, 26, 33], &[6, 7, 32], &[9, 10]]
@@ -143,7 +143,7 @@ impl Simulation {
             }
         }
     }
-    pub fn poll(&mut self, project: &rtcore::Project) {
+    pub fn poll(&mut self, project: &abd_core::Project) {
         self.poll_preparation(project);
         let events = self.worker.as_ref().map(Worker::poll).unwrap_or_default();
         for event in events {
@@ -205,7 +205,7 @@ impl Simulation {
         let result = (|| {
             if self.worker.is_none() {
                 self.worker = Some(Worker::spawn(
-                    rtcore::paths::data_directory().join("simulations"),
+                    abd_core::paths::data_directory().join("simulations"),
                 )?);
             }
             self.worker.as_ref().unwrap().send(command)
@@ -332,7 +332,7 @@ impl Simulation {
         match std::thread::Builder::new()
             .name("simulation-export".into())
             .spawn(move || {
-                let _ = tx.send(rtsim::recording::export_csv(
+                let _ = tx.send(crate::simulator::recording::export_csv(
                     &source,
                     &destination,
                     &channels,
@@ -349,7 +349,7 @@ impl Simulation {
     }
     pub fn open_history(&mut self) {
         let Some(path) = rfd::FileDialog::new()
-            .set_directory(rtcore::paths::data_directory().join("simulations"))
+            .set_directory(abd_core::paths::data_directory().join("simulations"))
             .add_filter("仿真记录", &["simtrace"])
             .pick_file()
         else {
@@ -408,7 +408,7 @@ impl Simulation {
             Err(e) => self.error = Some(e),
         }
     }
-    pub fn load_project(&mut self, project: &rtcore::Project) {
+    pub fn load_project(&mut self, project: &abd_core::Project) {
         let document = project.document();
         let mut count = 0;
         let id = document.pointer("/catalog/activeActuatorId");

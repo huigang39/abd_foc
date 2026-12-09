@@ -1,0 +1,31 @@
+#include "current_loop.h"
+
+const CurrentLoopConfig project_current_config = {
+    .current = {
+        .kp_d = 0.56318283f,
+        .kp_q = 0.58559287f,
+        .ki = 602.1386f,
+        .current_limit_a = 78.045f,
+        .feedforward = true,
+        .resistance_ohm = 0.09583333f,
+        .inductance_d_h = 8.963334e-5f,
+        .inductance_q_h = 9.32e-5f,
+        .flux_wb = 0.006063f,
+        .angle_delay_cycles = 1.5f,
+    },
+    .flux_observer_enabled = false,
+    .sliding_mode_observer_enabled = false,
+    .encoder_calibration_observer = 0.0f,
+    .adc_current_scale_a = {165.0f, 165.0f, 165.0f},
+    .adc_offset_tolerance = 0.025f,
+    .pole_pairs = 14.0f,
+    .control_interval_limit_us = 96,
+    .sample_period_us = 64,
+    .current_divider = 1,
+    .offset_samples = 800,
+    .fault_enabled_mask = 0,
+    .fault_ignore_mask = 0,
+    .fault_brake_mask = 0,
+    .phase_current_protection_enabled = false,
+    .offset_fault_enabled = false,
+};

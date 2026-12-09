@@ -1,13 +1,13 @@
 use super::chain::editor;
 use crate::views::form;
 use crate::{gui, widgets as w};
-use rtcore::configuration::{self as c, Configuration, items};
+use abd_core::configuration::{self as c, Configuration, items};
 use serde_json::json;
 
 pub(super) fn view(ui: &mut gui::Ui, config: &mut Configuration) {
     let saved = form::saved(ui);
     let mut remove = false;
-    if rtcore::sensorless::selection(&config.0) != "none" {
+    if abd_core::sensorless::selection(&config.0) != "none" {
         w::removable_section(
             ui,
             "sensorless-startup",
@@ -18,7 +18,7 @@ pub(super) fn view(ui: &mut gui::Ui, config: &mut Configuration) {
                 if remove {
                     return;
                 }
-                let before = rtcore::sensorless::selection(&config.0).to_owned();
+                let before = abd_core::sensorless::selection(&config.0).to_owned();
                 form::fields(
                     ui,
                     "sensorless-observer",
@@ -33,7 +33,7 @@ pub(super) fn view(ui: &mut gui::Ui, config: &mut Configuration) {
                 let kind =
                     c::string(&config.parameters("alg-observer")["sensorlessObserver"]).to_owned();
                 if kind != before {
-                    if let Err(error) = rtcore::sensorless::select(&mut config.0, &kind) {
+                    if let Err(error) = abd_core::sensorless::select(&mut config.0, &kind) {
                         ui.label(error);
                         return;
                     }
@@ -118,7 +118,7 @@ pub(super) fn view(ui: &mut gui::Ui, config: &mut Configuration) {
         );
     }
     if remove {
-        let _ = rtcore::sensorless::select(&mut config.0, "none");
+        let _ = abd_core::sensorless::select(&mut config.0, "none");
     }
     editor(ui, config, "alg-observer");
 }

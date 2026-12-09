@@ -8,7 +8,11 @@
 bool torque_control_validate(const TorqueControlConfig *config) {
     if (!config || !torque_controller_validate(&config->controller) ||
         !torque_filter_validate(&config->filter) || !torque_dob_validate(&config->dob) ||
-        !torque_harmonic_validate(&config->harmonic) || !friction_validate(&config->friction))
+        !torque_harmonic_validate(&config->harmonic) || !friction_validate(&config->friction) ||
+        !vibration_damping_validate(&config->vibration_damping) ||
+        !torque_inertia_validate(&config->inertia) ||
+        !isfinite(config->output_velocity_cutoff_hz) || config->output_velocity_cutoff_hz < 0 ||
+        config->output_velocity_cutoff_hz > 200)
         return false;
     return (!(config->sensor_enabled || config->friction.gain != 0) ||
             (isfinite(config->velocity_cutoff_hz) && config->velocity_cutoff_hz > 0)) &&
@@ -16,19 +20,26 @@ bool torque_control_validate(const TorqueControlConfig *config) {
                                         isfinite(config->zero_nm) && config->sensor_period_us > 0 &&
                                         config->sensor_period_us < 0x80000000u)) &&
            (!config->controller.enabled || config->sensor_enabled) &&
-           (config->dob.gain == 0 || config->controller.enabled) &&
            (!config->zero_enabled ||
             (config->sensor_enabled && torque_zero_validate(&config->zero)));
 }
 
 void torque_control_reset_output(TorqueControlState *state) {
     state->controller.reference_nm = 0;
+    state->controller.filtered_reference_nm = 0;
     state->controller.limited = false;
     state->friction.output_nm = 0;
     state->compensation_nm = 0;
+    state->damping_nm = 0;
+    state->inertia_nm = 0;
+    state->lms_w[0] = state->lms_w[1] = state->lms_w[2] = state->lms_w[3] = 0;
+    state->lms_slow_nm = 0;
+    state->lms_ready = false;
     state->motion_reference_valid = false;
     state->reference_speed_rad_s = 0;
     torque_dob_reset(&state->dob);
+    vibration_damping_reset(&state->vibration_damping);
+    torque_inertia_reset(&state->inertia);
 }
 
 void torque_control_sample(DriveState *drive, float dt) {
@@ -49,6 +60,9 @@ void torque_control_sample(DriveState *drive, float dt) {
     const bool motor_ready = motor_valid && state->angles_ready;
     const bool output_ready = output_valid && state->output_ready;
     const float k = TAU * config->velocity_cutoff_hz * dt, alpha = k / (1 + k);
+    const float output_hz = config->output_velocity_cutoff_hz > 0
+        ? config->output_velocity_cutoff_hz : config->velocity_cutoff_hz;
+    const float output_k = TAU * output_hz * dt, output_alpha = output_k / (1 + output_k);
     if (motor_ready)
         state->motor_speed +=
             alpha * (remainderf(frame->motor_angle_rad - state->previous_motor, TAU) *
@@ -58,7 +72,7 @@ void torque_control_sample(DriveState *drive, float dt) {
         state->motor_speed = 0;
     if (output_ready)
         state->output_speed +=
-            alpha * (remainderf(frame->output_angle_rad - state->previous_output, TAU) *
+            output_alpha * (remainderf(frame->output_angle_rad - state->previous_output, TAU) *
                          drive->output_encoder_direction / dt -
                      state->output_speed);
     else
@@ -134,6 +148,7 @@ void torque_control_sample(DriveState *drive, float dt) {
         if (preparing) state->zero.previous_us = frame->now_us;
         if (!preparing && torque_zero_step(&config->zero, &state->zero, &input, &config->zero_nm)) {
             torque_filter_reset(&state->filter);
+            torque_filter_reset(&state->report_filter);
             torque_controller_reset(&state->controller);
             torque_control_reset_output(state);
             state->sample_ready = false;
@@ -153,6 +168,7 @@ void torque_control_sample(DriveState *drive, float dt) {
         state->valid = false;
         state->sample_ready = false;
         torque_filter_reset(&state->filter);
+        torque_filter_reset(&state->report_filter);
         torque_controller_reset(&state->controller);
         torque_control_reset_output(state);
         frame->load_torque_valid = false;
@@ -178,23 +194,73 @@ void torque_control_sample(DriveState *drive, float dt) {
         if (!sensorless && !state->feedback_error && !algorithm_harmonic_correction(
                 &config->harmonic, phase, state->motor_speed, state->sample_dt, &correction))
             state->feedback_error = TORQUE_FEEDBACK_HARMONIC;
+        const float omega_in = state->pll_speed_ready
+                                   ? state->pll_speed_rad_s
+                                   : (motor_ready ? state->motor_speed / drive->config.ratio : 0.0f);
+        if (!state->feedback_error &&
+            !torque_inertia_step(&config->inertia, &state->inertia,
+                                 omega_in, state->sample_dt, &state->inertia_nm))
+            state->feedback_error = TORQUE_FEEDBACK_INERTIA;
         state->corrected_nm =
-            (frame->raw_load_torque_nm - config->zero_nm) * config->sensor_gain - correction;
+            (frame->raw_load_torque_nm - config->zero_nm) * config->sensor_gain -
+            correction;
         if (!isfinite(state->corrected_nm)) state->feedback_error |= TORQUE_FEEDBACK_NUMBER;
+        state->filtered_nm = state->corrected_nm;
+        float reported_raw_nm = state->corrected_nm - state->inertia_nm;
+        if (!sensorless && !state->feedback_error && config->harmonic.gain > 0.0f && motor_ready) {
+            const float p2 = 2.0f * phase;
+            const float c2 = cosf(p2), s2 = sinf(p2);
+            const float c4 = c2 * c2 - s2 * s2, s4 = 2.0f * s2 * c2;
+            const float abs_wm = fabsf(state->motor_speed);
+            const float f2 = abs_wm / TAU * 2.0f * state->sample_dt;
+            const float f4 = abs_wm / TAU * 4.0f * state->sample_dt;
+            const float fade2 = fmaxf(0.0f, fminf(1.0f, (0.45f - f2) / 0.1f));
+            const float fade4 = fmaxf(0.0f, fminf(1.0f, (0.45f - f4) / 0.1f));
+            const float lms_corr = fade2 * (state->lms_w[0] * c2 + state->lms_w[1] * s2) +
+                                   fade4 * (state->lms_w[2] * c4 + state->lms_w[3] * s4);
+            reported_raw_nm -= lms_corr;
+            if (!state->lms_ready) {
+                state->lms_slow_nm = reported_raw_nm;
+                state->lms_ready = true;
+            } else if (abs_wm > 0.05f && abs_wm < 30.0f) {
+                const float dphi = abs_wm * state->sample_dt;
+                const float alpha = fminf(1.0f, dphi * 0.5f);
+                state->lms_slow_nm += alpha * (reported_raw_nm - state->lms_slow_nm);
+                const float err = fmaxf(-0.30f, fminf(0.30f, reported_raw_nm - state->lms_slow_nm));
+                const float step = fminf(0.05f, 0.8f * dphi);
+                const float decay = 1.0f - fminf(0.02f, 0.02f * dphi);
+                const float u[4] = {fade2 * c2, fade2 * s2, fade4 * c4, fade4 * s4};
+                for (unsigned k = 0; k < 4u; ++k) {
+                    const float wk = state->lms_w[k] * decay + step * err * u[k];
+                    state->lms_w[k] = fmaxf(-0.20f, fminf(0.20f, wk));
+                }
+            }
+        } else {
+            state->lms_w[0] = state->lms_w[1] = state->lms_w[2] = state->lms_w[3] = 0;
+            state->lms_ready = false;
+        }
         if (!state->feedback_error && !algorithm_filter_step(&config->filter,
-                                  &state->filter,
-                                  state->corrected_nm,
+                                  &state->report_filter,
+                                  reported_raw_nm,
                                   state->motor_speed,
                                   state->sample_dt,
-                                  &state->filtered_nm))
+                                  &state->reported_nm))
             state->feedback_error = TORQUE_FEEDBACK_FILTER;
         if (!state->feedback_error &&
-            !torque_controller_feedback(&state->controller, state->filtered_nm, state->sample_dt))
+            !torque_controller_feedback(&config->controller, &state->controller, state->filtered_nm, state->sample_dt))
             state->feedback_error = TORQUE_FEEDBACK_CONTROLLER;
+        if (!state->feedback_error &&
+            !vibration_damping_step(&config->vibration_damping, &state->vibration_damping,
+                                    state->filtered_nm,
+                                    motor_ready ? state->motor_speed / drive->config.ratio : 0.0f,
+                                    state->sample_dt, &state->damping_nm))
+            state->feedback_error = TORQUE_FEEDBACK_VIBRATION;
         state->valid = state->feedback_error == 0;
     }
-    frame->load_torque_nm = state->filtered_nm;
-    if ((config->controller.kv > 0 || config->dob.gain > 0) && !motor_ready)
+    frame->load_torque_nm = state->reported_nm;
+    if ((config->controller.kv > 0 || config->dob.gain > 0 ||
+         (config->vibration_damping.gain > 0 && config->vibration_damping.velocity_gain > 0)) &&
+        !motor_ready)
         state->feedback_error |= TORQUE_FEEDBACK_MOTOR;
     if (config->controller.kv > 0 && !output_ready)
         state->feedback_error |= TORQUE_FEEDBACK_OUTPUT;
@@ -235,16 +301,16 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
     const DriveConfig *drive_config = &drive->config;
     const TorqueControlConfig *config = &drive_config->torque;
     TorqueControlState *state = &drive->torque;
-    float friction = 0;
-    if (!algorithm_friction_step(&config->friction,
-                                 &state->friction,
-                                 state->motor_speed / drive_config->ratio,
-                                 state->reference_speed_rad_s,
-                                 state->motion_reference_valid,
-                                 dt,
-                                 &friction))
-        return false;
     if (config->controller.enabled) {
+        float friction = 0;
+        if (!algorithm_friction_step(&config->friction,
+                                     &state->friction,
+                                     state->motor_speed / drive_config->ratio,
+                                     state->reference_speed_rad_s,
+                                     state->motion_reference_valid,
+                                     dt,
+                                     &friction))
+            return false;
         if (!state->valid || !drive_config->torque_calibration.count)
             return false;
         float minimum = 0, maximum = 0;
@@ -263,8 +329,22 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
                                     dt,
                                     &effort))
             return false;
-    } else {
+        if (config->vibration_damping.gain > 0.0f) {
+            effort = fmaxf(minimum, fminf(maximum, effort + state->damping_nm));
+        }
+    } else if (!project_config.torque.controller.enabled) {
+        float friction = 0;
+        if (!algorithm_friction_step(&config->friction,
+                                     &state->friction,
+                                     state->motor_speed / drive_config->ratio,
+                                     state->reference_speed_rad_s,
+                                     state->motion_reference_valid,
+                                     dt,
+                                     &friction))
+            return false;
         effort += friction;
+        if (state->valid && config->vibration_damping.gain > 0.0f)
+            effort += state->damping_nm;
     }
     return actuator_effort_to_current(&drive_config->torque_calibration,
                                       effort,

@@ -1,6 +1,6 @@
 use crate::gui;
 use crate::views::form::{self, fields, select_field};
-use rtcore::configuration::{self as c, Configuration, catalog, items, label, string};
+use abd_core::configuration::{self as c, Configuration, catalog, items, label, string};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 
@@ -175,7 +175,7 @@ pub(in crate::views) fn show(ui: &mut gui::Ui, config: &mut Configuration) {
     if bootloader {
         memory.to_mut()["bootloaderReserved"] = config.0["build"]["bootloader"]["regions"].clone();
     }
-    let shared = rtcore::communication::enabled(&config.0, "shared_memory");
+    let shared = abd_core::communication::enabled(&config.0, "shared_memory");
     if shared {
         memory.to_mut()["bootloaderReserved"] = json!({
             "legacy-bootloader":{"bankId":"internal-flash-1","sectorIds":["bank1-sector0"]},
@@ -183,7 +183,7 @@ pub(in crate::views) fn show(ui: &mut gui::Ui, config: &mut Configuration) {
         });
     }
     if items(&memory["layout"]["banks"]).is_empty() {
-        ui.label(rtcore::tr!("configuration.flash_unavailable"));
+        ui.label(abd_core::tr!("configuration.flash_unavailable"));
         return;
     }
     let regions = regions(&memory, definition);
@@ -253,7 +253,7 @@ fn single_picker(ui: &mut gui::Ui, editor: &Editor<'_>, region: &Region) -> Opti
     let mut options = vec![json!({"value":"unassigned","label":"未分配"})];
     if ids.len() > 1 {
         options.push(
-            json!({"value":"multiple","label":rtcore::tr!("configuration.multiple_sectors")}),
+            json!({"value":"multiple","label":abd_core::tr!("configuration.multiple_sectors")}),
         );
     }
     let supported = region.firmware || editor.rules["storageSupported"] != false;

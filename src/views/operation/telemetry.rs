@@ -5,21 +5,28 @@ use crate::{
     theme::*,
     widgets::{self as w},
 };
-use rtcore::units::{DisplayUnits, PositionUnit, SpeedUnit};
-use rtscope::Signal;
+use abd_core::units::{DisplayUnits, PositionUnit, SpeedUnit};
+use abd_core::scope::Signal;
 
 impl Workbench {
     pub(super) fn operation_tabs(&mut self, ui: &mut gui::Ui) {
         let capabilities = self.runtime.snapshot.commissioning;
         let mut options = vec![(OperationTab::Telemetry, "运动")];
-        if capabilities.actions().any(|action| action.is_calibration()) {
-            options.push((OperationTab::Calibration, OperationTab::Calibration.title()));
-        }
         if capabilities
             .actions()
-            .any(|action| !action.is_calibration())
+            .any(|action| action != abd_core::CommissioningAction::OutputZero)
+            || self.runtime.snapshot.calibration_restore_available
+            || self.runtime.snapshot.calibration_backup.is_some()
         {
-            options.push((OperationTab::Zero, OperationTab::Zero.title()));
+            options.push((OperationTab::Calibration, OperationTab::Calibration.title()));
+        }
+        if self
+            .runtime
+            .snapshot
+            .control_modes
+            .supports(abd_core::ControlMode::Current)
+        {
+            options.push((OperationTab::Gravity, OperationTab::Gravity.title()));
         }
         if self.runtime.snapshot.sound_supported {
             options.push((OperationTab::Sound, "MIDI"));
@@ -28,12 +35,11 @@ impl Workbench {
             self.operation_tab = OperationTab::Telemetry;
         }
         let theme = ui.native.theme();
-        ui.container(rtui::Style::column().w_fill().p(6).bg(theme.surface)
+        ui.container(crate::toolkit::Style::column().w_fill().p(6).bg(theme.surface)
             .border(1, theme.border).rounded(8), false, |ui| {
             let mut tab = self.operation_tab;
             if w::segmented_fill(ui, &mut tab, &options) {
                 self.operation_tab = tab;
-                if tab == OperationTab::Sound { self.open_sound(); }
             }
         });
     }
@@ -42,9 +48,29 @@ impl Workbench {
         match self.operation_tab {
             OperationTab::Telemetry => self.control_panel(ui, &ui.ctx().clone()),
             OperationTab::Calibration => self.calibration_tab(ui),
-            OperationTab::Zero => self.zero_tab(ui),
+            OperationTab::Gravity => self.gravity_panel(ui),
             OperationTab::Sound => self.sound_panel(ui),
         }
+    }
+
+    pub(super) fn readout_tabs(&mut self, ui: &mut gui::Ui) {
+        let theme = ui.native.theme();
+        ui.container(
+            crate::toolkit::Style::column()
+                .w_fill()
+                .p(6)
+                .bg(theme.surface)
+                .border(1, theme.border)
+                .rounded(8),
+            false,
+            |ui| {
+                w::segmented_fill(
+                    ui,
+                    &mut self.scope.view.readout_commands,
+                    &[(false, "反馈"), (true, "指令")],
+                );
+            },
+        );
     }
 
     pub(super) fn readouts(&mut self, ui: &mut gui::Ui) {
@@ -102,12 +128,12 @@ impl Workbench {
         }
         for (bit, title, reading) in [
             (
-                rtcore::temperature::MOTOR_FAULT,
+                abd_core::temperature::MOTOR_FAULT,
                 "电机",
                 sample.motor_temperature_c,
             ),
             (
-                rtcore::temperature::INVERTER_FAULT,
+                abd_core::temperature::INVERTER_FAULT,
                 "逆变器",
                 sample.inverter_temperature_c,
             ),
@@ -163,101 +189,108 @@ impl Workbench {
         }
         
         
-        for (commands, title) in [(false, "反馈"), (true, "指令")] {
-            if !signals.iter().any(|signal| signal.is_command() == commands) {
-                continue;
-            }
-            crate::widgets::Disclosure::new(title)
-                .id_salt(("telemetry-group", commands))
-                .default_open(true)
-                .show(ui, |ui| {
-                    for signal in signals
-                        .iter()
-                        .filter(|s| s.is_command() == commands)
-                        .cloned()
-                    {
-                        let latest = signal.display_value(&sample, units);
-                        let value = if matches!(
-                            signal,
-                            Signal::CommandMode | Signal::CommandControlword | Signal::CommandLive
-                        ) || !latest.is_finite()
-                        {
-                            latest
-                        } else {
-                            let mut average = if disk {
-                                self.scope.view.readout_history_mean.value(&signal)
-                            } else if frozen {
-                                self.scope.view.frozen_readout.map_or(f64::NAN, |values| values.value(&signal))
-                            } else {
-                                self.scope.view.readout_mean.value(&signal)
-                            };
-                            if !average.is_finite() {
-                                average = self.scope.view.readout_snapshot_mean.value(&signal);
-                            }
-                            let average = average * signal.display_scale(units);
-                            if average.is_finite() { average } else { latest }
-                        };
-                        let wrapped = signal == Signal::Position && self.scope.view.position_single_turn;
-                        let period = units.position.from_radians(std::f64::consts::TAU);
-                        let value = if wrapped { value.rem_euclid(period) } else { value };
-                        let text = if !value.is_finite() {
-                            "---".into()
-                        } else {
-                            match signal {
-                                Signal::CommandMode => sample
-                                    .command_mode
-                                    .and_then(rtcore::ControlMode::from_code)
-                                    .map(|mode| mode.label().to_owned())
-                                    .unwrap_or_else(|| format!("{value:.0}")),
-
-                                Signal::CommandControlword => format!("0X{:04X}", value as u16),
-                                Signal::CommandSequence => format!("{value:.0}"),
-                                Signal::CommandLive => {
-                                    if value != 0.0 {
-                                        "TRUE".into()
-                                    } else {
-                                        "FALSE".into()
-                                    }
-                                }
-                                _ => format!("{value:.3}"),
-                            }
-                        };
-                        let samples = if self.sampling() {
-                            self.scope.buffer.samples()
-                        } else {
-                            self.visible_samples()
-                        };
-                        let range = 0..samples.len();
-                        let budget = (ui.available_width() as usize * 2).clamp(192, 1024);
-                        let points = if self.scope.history.opened.is_none() {
-                            self.scope.buffer.overview(&signal, budget)
-                        } else if indexed {
-                            let cache = if frozen {
-                                &self.scope.view.frozen_readout_envelopes
-                            } else {
-                                &self.scope.view.readout_envelopes
-                            };
-                            cache.envelope(samples, &signal, range, budget)
-                        } else {
-                            rtscope::analysis::envelope_in(samples, signal.clone(), range, budget)
-                        }
-                        .into_iter()
-                        .map(|v| [v[0], v[1] * signal.display_scale(units)])
-                        .collect::<Vec<_>>();
-                        let color = gui::color(self.scope.view.color(ui.ctx(), &signal));
-                        let previous_wrap = self.scope.view.position_single_turn;
-                        if readout_row(ui, signal.clone(), &text, &mut units,
-                            &mut self.scope.view.position_single_turn, color, &points) {
-                            self.add_scope_signal(signal, None, false);
-                        }
-                        if previous_wrap != self.scope.view.position_single_turn {
-                            if let Err(error) = rtstore::save_position_single_turn(self.scope.view.position_single_turn) {
-                                self.scope.view.style_error = Some(error);
-                            }
-                        }
+        let show_commands = self.scope.view.readout_commands;
+        let filtered: Vec<_> = signals
+            .iter()
+            .filter(|s| s.is_command() == show_commands)
+            .cloned()
+            .collect();
+        if filtered.is_empty() {
+            super::empty_state(ui, "无数据");
+        } else {
+            for signal in filtered {
+                let latest = signal.display_value(&sample, units);
+                let value = if matches!(
+                    signal,
+                    Signal::CommandMode | Signal::CommandControlword | Signal::CommandLive
+                ) || !latest.is_finite()
+                {
+                    latest
+                } else {
+                    let mut average = if disk {
+                        self.scope.view.readout_history_mean.value(&signal)
+                    } else if frozen {
+                        self.scope
+                            .view
+                            .frozen_readout
+                            .map_or(f64::NAN, |values| values.value(&signal))
+                    } else {
+                        self.scope.view.readout_mean.value(&signal)
+                    };
+                    if !average.is_finite() {
+                        average = self.scope.view.readout_snapshot_mean.value(&signal);
                     }
-                });
-            ui.add_space(8.0);
+                    let average = average * signal.display_scale(units);
+                    if average.is_finite() { average } else { latest }
+                };
+                let wrapped = signal == Signal::Position && self.scope.view.position_single_turn;
+                let period = units.position.from_radians(std::f64::consts::TAU);
+                let value = if wrapped { value.rem_euclid(period) } else { value };
+                let text = if !value.is_finite() {
+                    "---".into()
+                } else {
+                    match signal {
+                        Signal::CommandMode => sample
+                            .command_mode
+                            .and_then(abd_core::ControlMode::from_code)
+                            .map(|mode| mode.label().to_owned())
+                            .unwrap_or_else(|| format!("{value:.0}")),
+
+                        Signal::CommandControlword => format!("0X{:04X}", value as u16),
+                        Signal::CommandSequence => format!("{value:.0}"),
+                        Signal::CommandLive => {
+                            if value != 0.0 {
+                                "TRUE".into()
+                            } else {
+                                "FALSE".into()
+                            }
+                        }
+                        _ => format!("{value:.3}"),
+                    }
+                };
+                let samples = if self.sampling() {
+                    self.scope.buffer.samples()
+                } else {
+                    self.visible_samples()
+                };
+                let range = 0..samples.len();
+                let budget = (ui.available_width() as usize * 2).clamp(192, 1024);
+                let points = if self.scope.history.opened.is_none() {
+                    self.scope.buffer.overview(&signal, budget)
+                } else if indexed {
+                    let cache = if frozen {
+                        &self.scope.view.frozen_readout_envelopes
+                    } else {
+                        &self.scope.view.readout_envelopes
+                    };
+                    cache.envelope(samples, &signal, range, budget)
+                } else {
+                    abd_core::scope::analysis::envelope_in(samples, signal.clone(), range, budget)
+                }
+                .into_iter()
+                .map(|v| [v[0], v[1] * signal.display_scale(units)])
+                .collect::<Vec<_>>();
+                let color = gui::color(self.scope.view.color(ui.ctx(), &signal));
+                let previous_wrap = self.scope.view.position_single_turn;
+                if readout_row(
+                    ui,
+                    signal.clone(),
+                    &text,
+                    &mut units,
+                    &mut self.scope.view.position_single_turn,
+                    color,
+                    &points,
+                ) {
+                    self.add_scope_signal(signal, None, false);
+                }
+                if previous_wrap != self.scope.view.position_single_turn {
+                    if let Err(error) =
+                        crate::store::save_position_single_turn(self.scope.view.position_single_turn)
+                    {
+                        self.scope.view.style_error = Some(error);
+                    }
+                }
+            }
         }
         self.set_display_units(units);
         
@@ -270,13 +303,13 @@ fn readout_row(
     value: &str,
     units: &mut DisplayUnits,
     position_single_turn: &mut bool,
-    color: rtui::Color,
+    color: crate::toolkit::Color,
     points: &[[f64; 2]],
 ) -> bool {
     let theme = ui.native.theme();
     ui.push_id(signal.style_key(), |ui| {
         ui.container(
-            rtui::Style::column()
+            crate::toolkit::Style::column()
                 .w_fill()
                 .p(6)
                 .gap(4)
@@ -314,7 +347,7 @@ fn readout_row(
                 });
                 let native = ui
                     .native
-                    .canvas(rtui::Sizing::FILL, 36)
+                    .canvas(crate::toolkit::Sizing::FILL, 36)
                     .focusable()
                     .aria_label(format!("{} {value}", signal.readout_label()))
                     .paint(|p| {
@@ -326,19 +359,19 @@ fn readout_row(
                         let size = if digital {
                             let maximum = 21.0_f32;
                             maximum.min(
-                                (tile - 16.) / p.measure(rtui::Font::digital(1.0), value).max(1.0),
+                                (tile - 16.) / p.measure(crate::toolkit::Font::digital(1.0), value).max(1.0),
                             )
                         } else {
                             18.0_f32
                                 .min((tile - 12.) / (value.chars().count().max(1) as f32 * 0.65))
                         };
                         let font = if digital {
-                            rtui::Font::digital(size)
+                            crate::toolkit::Font::digital(size)
                         } else {
-                            rtui::Font::ui(size)
+                            crate::toolkit::Font::ui(size)
                         };
                         p.rounded(
-                            rtui::Rect::new(0., 0., tile, height),
+                            crate::toolkit::Rect::new(0., 0., tile, height),
                             5.,
                             color.mix(theme.surface, if theme.is_dark() { 0.7 } else { 0.72 }),
                         );
@@ -352,7 +385,7 @@ fn readout_row(
                             theme.foreground,
                         );
                         let left = tile + 8.;
-                        let graph = rtui::Rect::new(left, 2., (width - left).max(1.), height - 4.);
+                        let graph = crate::toolkit::Rect::new(left, 2., (width - left).max(1.), height - 4.);
                         p.rounded(graph, 3., theme.background);
                         let period = units.position.from_radians(std::f64::consts::TAU);
                         let wrapped = signal == Signal::Position && *position_single_turn;
@@ -395,11 +428,8 @@ fn readout_row(
                                         - ((point[1] - low) / span) as f32 * (graph.h - 8.),
                                 )
                             };
-                            for pair in points.windows(2) {
-                                if pair.iter().all(|p| p[1].is_finite()) &&
-                                    (!wrapped || (pair[1][1] - pair[0][1]).abs() <= period * 0.5) {
-                                    p.line(project(&pair[0]), project(&pair[1]), 1.2, color);
-                                }
+                            for pair in finite.windows(2) {
+                                p.line(project(pair[0]), project(pair[1]), 1.2, color);
                             }
                         } else {
                             p.line(
@@ -435,7 +465,7 @@ fn readout_unit<T: Copy + PartialEq>(ui: &mut gui::Ui, current: &mut T, options:
     let r = ui
         .native
         .button(label)
-        .icon(rtui::IconName::ChevronDown)
+        .icon(crate::toolkit::IconName::ChevronDown)
         .icon_trailing()
         .ghost()
         .h(20)
@@ -445,7 +475,7 @@ fn readout_unit<T: Copy + PartialEq>(ui: &mut gui::Ui, current: &mut T, options:
     ui.native
         .dropdown_menu(&r)
         .w(112)
-        .align(rtui::Align::End)
+        .align(crate::toolkit::Align::End)
         .children(|native| {
             for (value, label) in options {
                 if native

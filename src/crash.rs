@@ -1,7 +1,7 @@
-static RECORDING: std::sync::Mutex<Option<std::sync::Arc<dyn rtcore::SessionSink>>> =
+static RECORDING: std::sync::Mutex<Option<std::sync::Arc<dyn abd_core::SessionSink>>> =
     std::sync::Mutex::new(None);
 
-pub fn set_recording_sink(sink: std::sync::Arc<dyn rtcore::SessionSink>) {
+pub fn set_recording_sink(sink: std::sync::Arc<dyn abd_core::SessionSink>) {
     if let Ok(mut current) = RECORDING.lock() {
         *current = Some(sink);
     }
@@ -12,9 +12,9 @@ fn record(report: &str) {
     if let Ok(sink) = RECORDING.try_lock()
         && let Some(sink) = sink.as_ref()
     {
-        sink.event(rtcore::SessionEvent::new(
+        sink.event(abd_core::SessionEvent::new(
             "panic",
-            rtcore::EventLevel::Error,
+            abd_core::EventLevel::Error,
             report,
             serde_json::json!({}),
         ));
@@ -110,7 +110,7 @@ mod windows {
         let root = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
-        let directory = rtcore::paths::renamed_directory(&root, "ABD-FOC", "ADB-FOC").join("logs");
+        let directory = abd_core::paths::renamed_directory(&root, "ABD-FOC", "ADB-FOC").join("logs");
         if std::fs::create_dir_all(&directory).is_ok() {
             let _ = PATH.set(directory.join("native-crash.txt"));
             PANIC_HOOK.call_once(|| {

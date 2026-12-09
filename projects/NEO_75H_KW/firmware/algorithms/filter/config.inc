@@ -1,0 +1,10 @@
+    .torque.velocity_cutoff_hz = 200.0f,
+    .torque.output_velocity_cutoff_hz = 20.0f,
+    .torque.tracking_filter_configured = false,
+    .torque.filter = {
+        .cutoff_hz = 400.0f,
+        .tracking_q = 1.0f,
+        .motor_orders = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    },
+    .motor_temperature_filter_us = 198944,
+    .inverter_temperature_filter_us = 198944,

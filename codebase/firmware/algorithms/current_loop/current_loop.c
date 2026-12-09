@@ -409,15 +409,16 @@ void current_loop_step(CurrentLoopState *realtime,
     const float voltage_limit = modulation_voltage_limit(&ref->modulation, sample_frame->bus_v);
 #include "composition/current_sound_step.inc"
     const bool controlled = ref->forced
-        ? current_controller_step(&ref->current,
-                                 &realtime->current,
-                                 controller_phase_a,
-                                 angle,
-                                 id_a,
-                                 iq_a,
-                                 voltage_limit,
-                                 dt,
-                                 &current)
+        ? current_controller_step_with_speed(&ref->current,
+                                             &realtime->current,
+                                             controller_phase_a,
+                                             angle,
+                                             ref->electrical_speed_rad_s,
+                                             id_a,
+                                             iq_a,
+                                             voltage_limit,
+                                             dt,
+                                             &current)
         : current_controller_step_with_speed(&ref->current, &realtime->current,
                                               controller_phase_a, angle,
                                               (ref->sensorless ? realtime->sensorless.output.speed_rad_s :

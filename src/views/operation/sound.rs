@@ -1,5 +1,5 @@
 use crate::{app::Workbench, gui, widgets as w};
-use rtcore::{AppCommand, DeviceState};
+use abd_core::{AppCommand, DeviceState};
 mod piano;
 
 impl Workbench {
@@ -31,10 +31,10 @@ impl Workbench {
         let status = self.runtime.snapshot.sound.as_ref();
         let playing = status.is_some();
         let text = match status { Some(s) if !s.paused => "暂停", Some(_) => "继续", None => "播放" };
-        ui.horizontal(|ui| {
+        ui.footer(|ui| {
             let button = ui.native.button(text).primary().h(36).w_fill().disabled(!playing && !self.can_play_sound());
             if button.clicked() { self.toggle_sound_playback(); }
-            let button = ui.native.button("停止").variant(rtui::ButtonVariant::Danger).h(36).w_fill().disabled(!playing);
+            let button = ui.native.button("停止").variant(crate::toolkit::ButtonVariant::Danger).h(36).w_fill().disabled(!playing);
             if button.clicked() {
                 self.runtime.sound.reset_position();
                 self.command(AppCommand::StopSound);
@@ -47,6 +47,10 @@ impl Workbench {
         let loading = self.runtime.sound.loading();
         ui.horizontal(|ui| {
             ui.native.text(if self.runtime.sound.name.is_empty() { "MIDI" } else { &self.runtime.sound.name }).w_fill();
+            if ui.native.button("示例").disabled(loading || self.busy()).clicked() {
+                self.runtime.sound.select_demo();
+                if playing { self.command(AppCommand::StopSound); }
+            }
             if ui.native.button("选择文件").disabled(loading || self.busy()).clicked() {
                 self.runtime.sound.select_file();
             }
@@ -106,7 +110,7 @@ impl Workbench {
                     ui.native.slider(&mut settings.sustain, 0.0..=1.0).step(0.01).h(24).w_fill();
                 });
                 w::Disclosure::new("频响").id_salt("midi-equalizer").default_open(false).show(ui, |ui| {
-                    for (hz, value) in rtcore::sound::EQUALIZER_HZ.iter().zip(settings.equalizer_db.iter_mut()) {
+                    for (hz, value) in abd_core::sound::EQUALIZER_HZ.iter().zip(settings.equalizer_db.iter_mut()) {
                         w::field(ui, &format!("{hz:.0} Hz"), |ui| { ui.horizontal(|ui| {
                             ui.native.slider(value, -12.0..=12.0).step(0.5).h(24).w_fill();
                             ui.native.text(format!("{value:+.1} dB")).w(76).muted();

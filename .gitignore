@@ -1,4 +1,9 @@
 /target/
 /.tools/
+/.abd-foc/
+/ABD-FOC/
+/dist/
 *.DS_Store
-/project/*/build/
+/projects/*/build/
+/**/__pycache__/
+*.pyc

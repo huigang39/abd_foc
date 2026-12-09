@@ -9,13 +9,18 @@ bool torque_controller_validate(const TorqueControllerConfig *config) {
          isfinite(config->ks) && config->ks >= 0 &&
          isfinite(config->kv) && config->kv >= 0 &&
          isfinite(config->slew_nm_s) && config->slew_nm_s >= 0 &&
+         isfinite(config->reference_cutoff_hz) && config->reference_cutoff_hz >= 0 &&
+         isfinite(config->measurement_cutoff_hz) && config->measurement_cutoff_hz >= 0 &&
+         config->measurement_cutoff_hz <= 450 &&
+         isfinite(config->rate_cutoff_hz) && config->rate_cutoff_hz >= 0 && config->rate_cutoff_hz <= 450 &&
          isfinite(config->limit_nm) && config->limit_nm >= 0));
 }
 void torque_controller_reset(TorqueControllerState *state) {
     memset(state, 0, sizeof *state);
 }
-bool torque_controller_feedback(TorqueControllerState *state, float measured_nm, float sample_dt) {
-    if (!isfinite(measured_nm) || !isfinite(sample_dt) || sample_dt <= 0)
+bool torque_controller_feedback(const TorqueControllerConfig *config, TorqueControllerState *state,
+                                float measured_nm, float sample_dt) {
+    if (!config || !torque_controller_validate(config) || !isfinite(measured_nm) || !isfinite(sample_dt) || sample_dt <= 0)
         return false;
     if (!state->ready) {
         state->measured_nm = measured_nm;
@@ -24,7 +29,9 @@ bool torque_controller_feedback(TorqueControllerState *state, float measured_nm,
         return true;
     }
     const float previous = state->measured_nm;
-    const float kt = TAU * 200.0f * sample_dt, ks = TAU * 100.0f * sample_dt;
+    const float measurement_hz = config->measurement_cutoff_hz > 0 ? config->measurement_cutoff_hz : 200.0f;
+    const float rate_hz = config->rate_cutoff_hz > 0 ? config->rate_cutoff_hz : 100.0f;
+    const float kt = TAU * measurement_hz * sample_dt, ks = TAU * rate_hz * sample_dt;
     state->measured_nm += kt / (1 + kt) * (measured_nm - state->measured_nm);
     const float rate = (state->measured_nm - previous) / sample_dt;
     state->measured_rate_nm_s += ks / (1 + ks) * (rate - state->measured_rate_nm_s);
@@ -42,9 +49,15 @@ bool torque_controller_step(const TorqueControllerConfig *config, TorqueControll
         maximum_nm = fminf(maximum_nm, config->limit_nm);
     }
     const float target = fmaxf(minimum_nm, fminf(maximum_nm, requested_nm));
+    if (config->reference_cutoff_hz > 0) {
+        const float k = TAU * config->reference_cutoff_hz * dt;
+        state->filtered_reference_nm += k / (1 + k) * (target - state->filtered_reference_nm);
+    } else {
+        state->filtered_reference_nm = target;
+    }
     const float step = config->slew_nm_s * dt;
     state->reference_nm = config->slew_nm_s > 0 ? state->reference_nm +
-        fmaxf(-step, fminf(step, target - state->reference_nm)) : target;
+        fmaxf(-step, fminf(step, state->filtered_reference_nm - state->reference_nm)) : state->filtered_reference_nm;
     const float raw = state->reference_nm + config->kt * (state->reference_nm - state->measured_nm) -
         config->ks * state->measured_rate_nm_s - config->kv * relative_speed_rad_s + compensation_nm;
     if (!isfinite(raw))

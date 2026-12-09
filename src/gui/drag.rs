@@ -16,10 +16,10 @@ pub fn source<T: Clone + Send + Sync + 'static>(ui: &mut Ui, response: &Response
             && (x - sx).hypot(y - sy) > 4.0
         {
             ui.data_mut(|d| d.insert_temp(payload_id(), payload));
-            ui.native.set_cursor(rtui::CursorIcon::Grabbing);
+            ui.native.set_cursor(crate::toolkit::CursorIcon::Grabbing);
         }
     } else if response.hovered() {
-        ui.native.set_cursor(rtui::CursorIcon::Grab);
+        ui.native.set_cursor(crate::toolkit::CursorIcon::Grab);
     }
 }
 pub fn take<T: Clone + Send + Sync + 'static>(ui: &mut Ui, area: Rect) -> Option<T> {

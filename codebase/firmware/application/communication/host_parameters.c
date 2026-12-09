@@ -54,7 +54,7 @@ void host_parameters(HostState *host_state, DriveState *drive, const DriveConfig
         case 2:
             if (write) {
                 if (!isfinite(v[0]) || v[0] <= drive_config.modulation.duty_min ||
-                    v[0] > limits->modulation.duty_max) {
+                    v[0] > 1.0f) {
                     status = 3u;
                     break;
                 }

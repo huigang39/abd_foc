@@ -1,11 +1,11 @@
 use super::{Color32, Context, Data, Id, Rect, Vec2, pos2, vec2};
 use std::{fmt::Display, hash::Hash};
 
-pub fn color(c: Color32) -> rtui::Color {
+pub fn color(c: Color32) -> crate::toolkit::Color {
     let [r, g, b, a] = c.to_srgba_unmultiplied();
-    rtui::Color::hex(((r as u32) << 16) | ((g as u32) << 8) | b as u32).alpha(a as f32 / 255.0)
+    crate::toolkit::Color::hex(((r as u32) << 16) | ((g as u32) << 8) | b as u32).alpha(a as f32 / 255.0)
 }
-pub fn rect(r: rtui::Rect) -> Rect {
+pub fn rect(r: crate::toolkit::Rect) -> Rect {
     Rect::from_min_size(pos2(r.x, r.y), vec2(r.w, r.h))
 }
 
@@ -31,9 +31,6 @@ impl RichText {
     pub fn size(mut self, size: f32) -> Self {
         self.size = Some(size);
         self
-    }
-    pub fn small(self) -> Self {
-        self.size(12.0)
     }
     pub fn strong(mut self) -> Self {
         self.strong = true;
@@ -81,14 +78,14 @@ impl FontId {
 }
 
 pub struct Response {
-    pub native: rtui::Response,
+    pub native: crate::toolkit::Response,
     pub rect: Rect,
     pub id: Id,
     changed: bool,
     ctx: Context,
 }
 impl Response {
-    pub fn new(native: rtui::Response, ctx: &Context) -> Self {
+    pub fn new(native: crate::toolkit::Response, ctx: &Context) -> Self {
         Self {
             ctx: ctx.clone(),
             rect: rect(native.rect()),
@@ -129,12 +126,12 @@ pub struct InnerResponse<R> {
 }
 
 pub struct Ui<'u, 'a> {
-    pub native: &'u mut rtui::Ui<'a>,
+    pub native: &'u mut crate::toolkit::Ui<'a>,
     pub(crate) ctx: Context,
     pub(crate) id: Id,
 }
 impl<'u, 'a> Ui<'u, 'a> {
-    pub fn new(native: &'u mut rtui::Ui<'a>, ctx: Context) -> Self {
+    pub fn new(native: &'u mut crate::toolkit::Ui<'a>, ctx: Context) -> Self {
         Self {
             native,
             ctx,
@@ -233,14 +230,14 @@ impl<'u, 'a> Ui<'u, 'a> {
         }
     }
     pub fn horizontal<R>(&mut self, f: impl FnOnce(&mut Ui<'_, '_>) -> R) -> InnerResponse<R> {
-        self.container(rtui::Style::row().w_fill().gap(8).items_center(), false, f)
+        self.container(crate::toolkit::Style::row().w_fill().gap(8).items_center(), false, f)
     }
     pub fn horizontal_actions<R>(
         &mut self,
         f: impl FnOnce(&mut Ui<'_, '_>) -> R,
     ) -> InnerResponse<R> {
         self.container(
-            rtui::Style::row()
+            crate::toolkit::Style::row()
                 .w_fill()
                 .gap(8)
                 .items_center()
@@ -251,14 +248,14 @@ impl<'u, 'a> Ui<'u, 'a> {
         )
     }
     pub fn horizontal_top<R>(&mut self, f: impl FnOnce(&mut Ui<'_, '_>) -> R) -> InnerResponse<R> {
-        self.container(rtui::Style::row().w_fill().gap(8).items_start(), false, f)
+        self.container(crate::toolkit::Style::row().w_fill().gap(8).items_start(), false, f)
     }
     pub fn horizontal_wrapped<R>(
         &mut self,
         f: impl FnOnce(&mut Ui<'_, '_>) -> R,
     ) -> InnerResponse<R> {
         self.container(
-            rtui::Style::row()
+            crate::toolkit::Style::row()
                 .w_fill()
                 .gap(8)
                 .flex_wrap()
@@ -268,23 +265,23 @@ impl<'u, 'a> Ui<'u, 'a> {
         )
     }
     pub fn vertical<R>(&mut self, f: impl FnOnce(&mut Ui<'_, '_>) -> R) -> InnerResponse<R> {
-        self.container(rtui::Style::column().w_fill().gap(8), false, f)
+        self.container(crate::toolkit::Style::column().w_fill().gap(8), false, f)
     }
     pub fn add_enabled_ui<R>(
         &mut self,
         enabled: bool,
         f: impl FnOnce(&mut Ui<'_, '_>) -> R,
     ) -> InnerResponse<R> {
-        let style = if self.native.layout_direction() == rtui::Direction::Row {
-            rtui::Style::row().items_center()
+        let style = if self.native.layout_direction() == crate::toolkit::Direction::Row {
+            crate::toolkit::Style::row().items_center()
         } else {
-            rtui::Style::column().w_fill()
+            crate::toolkit::Style::column().w_fill()
         };
         self.container(style.gap(8), !enabled, f)
     }
     pub fn container<R>(
         &mut self,
-        style: rtui::Style,
+        style: crate::toolkit::Style,
         disabled: bool,
         f: impl FnOnce(&mut Ui<'_, '_>) -> R,
     ) -> InnerResponse<R> {
@@ -310,7 +307,7 @@ impl<'u, 'a> Ui<'u, 'a> {
     }
     pub fn virtualized<R>(
         &mut self,
-        style: rtui::Style,
+        style: crate::toolkit::Style,
         key: impl Hash,
         f: impl FnOnce(&mut Ui<'_, '_>) -> R,
     ) -> InnerResponse<Option<R>> {
@@ -355,7 +352,7 @@ impl<'u, 'a> Ui<'u, 'a> {
         let ctx = self.ctx.clone();
         let id = self.id.with(id);
         let theme = self.native.theme();
-        let style = rtui::Style::row()
+        let style = crate::toolkit::Style::row()
             .w_fill()
             .p(10)
             .gap(8)
@@ -373,17 +370,6 @@ impl<'u, 'a> Ui<'u, 'a> {
         let ctx = self.ctx.clone();
         let id = self.id;
         self.native.footer(|native| f(&mut Ui { native, ctx, id }))
-    }
-    pub fn allocate_ui<R>(
-        &mut self,
-        size: Vec2,
-        f: impl FnOnce(&mut Ui<'_, '_>) -> R,
-    ) -> InnerResponse<R> {
-        self.container(
-            rtui::Style::column().w(size.x).min_h(size.y).gap(8),
-            false,
-            f,
-        )
     }
     pub fn separator(&mut self) {
         self.native.separator();
@@ -414,6 +400,7 @@ pub struct ComboBox {
     text: String,
     description: Option<String>,
     width: Option<f32>,
+    popup_width: Option<f32>,
     keep_open: bool,
 }
 impl ComboBox {
@@ -423,6 +410,7 @@ impl ComboBox {
             text: String::new(),
             description: None,
             width: None,
+            popup_width: None,
             keep_open: false,
         }
     }
@@ -432,6 +420,10 @@ impl ComboBox {
     }
     pub fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
+        self
+    }
+    pub fn popup_width(mut self, width: f32) -> Self {
+        self.popup_width = Some(width);
         self
     }
     pub fn selected_description(mut self, text: impl Into<String>) -> Self {
@@ -451,7 +443,7 @@ impl ComboBox {
         let id = ui.id.with(self.id);
         let padding = if self.width.unwrap_or(ui.available_width()) <= 128.0 { 8 } else { 12 };
         let (inner, response) = ui.native.key(id, |native| {
-            let width = self.width.map_or(rtui::Sizing::FILL, Into::into);
+            let width = self.width.map_or(crate::toolkit::Sizing::FILL, Into::into);
             let title = self.text;
             let response = native.stack().w(width).h(32).children(|native| {
                 let response = native
@@ -471,19 +463,32 @@ impl ComboBox {
                         if let Some(description) = self.description {
                             native.text(description).muted().truncate();
                         }
-                        native.icon(rtui::IconName::ChevronDown).size(14);
+                        native.icon(crate::toolkit::IconName::ChevronDown).size(14);
                     });
                 response
             });
+            let max_popup_w = (native.window_size().0 - 32.0).max(180.0);
+            let popup_w = self
+                .popup_width
+                .unwrap_or(0.0)
+                .max(response.rect().w)
+                .max(120.0)
+                .min(max_popup_w);
             let inner = if self.keep_open {
                 native
                     .popover(&response)
-                    .w(response.rect().w.max(120.0))
-                    .children(|native| f(&mut Ui { native, ctx, id }))
+                    .w(popup_w)
+                    .children(|native| {
+                        let mut out = None;
+                        native.column().w_fill().p(4).gap(4).children(|native| {
+                            out = Some(f(&mut Ui { native, ctx, id }));
+                        });
+                        out.unwrap()
+                    })
             } else {
                 native
                     .dropdown_menu(&response)
-                    .w(response.rect().w.max(120.0))
+                    .w(popup_w)
                     .children(|native| f(&mut Ui { native, ctx, id }))
             };
             (inner, response)
@@ -497,14 +502,12 @@ impl ComboBox {
 pub struct Label {
     text: RichText,
     truncate: bool,
-    selectable: bool,
 }
 impl Label {
     pub fn new(text: impl Into<RichText>) -> Self {
         Self {
             text: text.into(),
             truncate: false,
-            selectable: false,
         }
     }
     pub fn truncate(mut self) -> Self {
@@ -513,10 +516,6 @@ impl Label {
     }
     pub fn wrap(mut self) -> Self {
         self.truncate = false;
-        self
-    }
-    pub fn selectable(mut self, selectable: bool) -> Self {
-        self.selectable = selectable;
         self
     }
 }
@@ -542,16 +541,13 @@ impl Widget for Label {
         if self.truncate {
             item = item.truncate();
         }
-        if self.selectable {
-            item = item.selectable();
-        }
         Response::new(item.response(), &ui.ctx)
     }
 }
 pub struct Button {
     text: RichText,
-    icon: Option<rtui::IconName>,
-    pub variant: rtui::ButtonVariant,
+    icon: Option<crate::toolkit::IconName>,
+    pub variant: crate::toolkit::ButtonVariant,
     pub full: bool,
     pub small: bool,
     pub left: bool,
@@ -561,7 +557,7 @@ impl Button {
         Self {
             text: text.into(),
             icon: None,
-            variant: rtui::ButtonVariant::Outline,
+            variant: crate::toolkit::ButtonVariant::Outline,
             full: false,
             small: false,
             left: false,
@@ -569,11 +565,11 @@ impl Button {
     }
     pub fn selected(mut self, selected: bool) -> Self {
         if selected {
-            self.variant = rtui::ButtonVariant::Primary;
+            self.variant = crate::toolkit::ButtonVariant::Primary;
         }
         self
     }
-    pub fn icon(mut self, icon: rtui::IconName) -> Self {
+    pub fn icon(mut self, icon: crate::toolkit::IconName) -> Self {
         self.icon = Some(icon);
         self
     }
@@ -582,7 +578,7 @@ impl Widget for Button {
     fn show(self, ui: &mut Ui<'_, '_>, width: Option<f32>, enabled: bool) -> Response {
         let text = self.text;
         let ctx = ui.ctx.clone();
-        let show = |native: &mut rtui::Ui<'_>, label: &str| {
+        let show = |native: &mut crate::toolkit::Ui<'_>, label: &str| {
             let mut b = native
                 .button(label)
                 .aria_label(&text.text)
@@ -607,7 +603,7 @@ impl Widget for Button {
             let t = ui.native.theme();
             let c = if !enabled {
                 t.muted_foreground
-            } else if self.variant == rtui::ButtonVariant::Primary {
+            } else if self.variant == crate::toolkit::ButtonVariant::Primary {
                 t.accent_foreground
             } else {
                 t.foreground
@@ -651,7 +647,6 @@ pub struct TextEdit<'a> {
     placeholder: String,
     multiline: bool,
     rows: u32,
-    width: Option<f32>,
     password: bool,
 }
 impl<'a> TextEdit<'a> {
@@ -661,16 +656,11 @@ impl<'a> TextEdit<'a> {
             placeholder: String::new(),
             multiline: false,
             rows: 4,
-            width: None,
             password: false,
         }
     }
     pub fn hint_text(mut self, text: impl Display) -> Self {
         self.placeholder = text.to_string();
-        self
-    }
-    pub fn desired_width(mut self, width: f32) -> Self {
-        self.width = Some(width);
         self
     }
     pub fn password(mut self, password: bool) -> Self {
@@ -691,7 +681,7 @@ impl Widget for TextEdit<'_> {
         if self.password {
             item = item.password();
         }
-        item = if let Some(width) = width.or(self.width).filter(|w| w.is_finite()) {
+        item = if let Some(width) = width.filter(|w| w.is_finite()) {
             item.w(width)
         } else {
             item.w_fill()
@@ -707,7 +697,7 @@ pub struct DragValue<'a, T> {
     decimals: usize,
     suffix: String,
 }
-impl<'a, T: rtui::Num> DragValue<'a, T> {
+impl<'a, T: crate::toolkit::Num> DragValue<'a, T> {
     pub fn new(value: &'a mut T) -> Self {
         Self {
             value,
@@ -737,11 +727,11 @@ impl<'a, T: rtui::Num> DragValue<'a, T> {
         self
     }
 }
-impl<T: rtui::Num> Widget for DragValue<'_, T> {
+impl<T: crate::toolkit::Num> Widget for DragValue<'_, T> {
     fn show(self, ui: &mut Ui<'_, '_>, width: Option<f32>, enabled: bool) -> Response {
         let total = width.unwrap_or(105.0) + if self.suffix.is_empty() { 0.0 } else { 25.0 };
         ui.container(
-            rtui::Style::row().w(total).gap(6).items_center(),
+            crate::toolkit::Style::row().w(total).gap(6).items_center(),
             false,
             |ui| {
                 let item = ui

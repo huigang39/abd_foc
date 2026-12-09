@@ -1,6 +1,6 @@
 use crate::gui;
 use crate::{theme::*, widgets as w};
-use codeforge::FlashUsage;
+use rtcode::FlashUsage;
 
 pub(super) fn show(ui: &mut gui::Ui, usage: &FlashUsage) {
     ui.label(gui::RichText::new("固件 Flash 占用").font(heading_font(SUBHEADING_SIZE)));
@@ -31,7 +31,7 @@ fn bar(ui: &mut gui::Ui, title: &str, used: u64, capacity: u64) {
     ui.horizontal_wrapped(|ui| {
         ui.label(title);
         ui.label(format!(
-            "{:.1} / {:.1} KiB · {:.1}%",
+            "{:.1} / {:.1} KB ({:.1}%)",
             used as f64 / 1024.0,
             capacity as f64 / 1024.0,
             fraction * 100.0,

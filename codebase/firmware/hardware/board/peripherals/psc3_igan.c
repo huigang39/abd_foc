@@ -136,7 +136,7 @@ static void adc_irq(void) {
 bool board_validate_config(const BoardConfig *c) {
     return c && (c->pwm_hz == 50000u || c->pwm_hz == 100000u) && c->adc_bits == 12u &&
            c->adc_reference_v == 3.3f && c->adc_clock_hz == 180000000u && c->deadtime_ns == 80u &&
-           c->duty_min >= .1f && c->duty_max <= .9f && c->duty_min < c->duty_max;
+           c->duty_min > 0.0f && c->duty_max <= 1.0f && c->duty_min < c->duty_max;
 }
 
 static bool pwm_init(uint32_t number, const cy_stc_tcpwm_pwm_config_t *source) {

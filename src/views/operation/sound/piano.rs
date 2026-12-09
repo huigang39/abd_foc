@@ -1,5 +1,5 @@
 use crate::{app::Workbench, gui};
-use rtui::{Font, Rect, Sizing};
+use crate::toolkit::{Font, Rect, Sizing};
 
 fn stamp(seconds: f64) -> String {
     let seconds = seconds.max(0.0).round() as u64;
@@ -154,7 +154,7 @@ impl Workbench {
         if consumed_wheel { ui.native.grab_wheel(&response); }
         if let Some(position_us) = seek {
             self.runtime.sound.position_us = position_us;
-            if self.runtime.snapshot.sound.is_some() { self.command(rtcore::AppCommand::SeekSound(position_us)); }
+            if self.runtime.snapshot.sound.is_some() { self.command(abd_core::AppCommand::SeekSound(position_us)); }
         }
         let max_start = (duration - self.runtime.sound.roll.span_s).max(0.0);
         if ui.native.slider(&mut self.runtime.sound.roll.start_s, 0.0..=max_start.max(0.001))

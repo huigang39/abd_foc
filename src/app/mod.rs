@@ -23,6 +23,7 @@ mod update;
 pub(crate) mod waveform;
 mod workspace;
 
+pub use jobs::Outcome;
 pub use progress::BuildProgress;
 pub use project::Action;
 
@@ -53,6 +54,7 @@ pub struct Workbench {
     after_save: Option<Action>,
     close_confirmed: bool,
     remember_project_on_exit: bool,
+    pub(crate) recent_projects: Vec<std::path::PathBuf>,
     pub(crate) notifications: Notifications,
     pub(crate) runtime_notifications: Notifications,
     pub(crate) jobs: Jobs,
@@ -62,5 +64,5 @@ pub struct Workbench {
     smoke_seconds: Option<f64>,
     recording_error: Option<String>,
     diagnostics_sampled: Instant,
-    recording: rtstore::diagnostics::Recorder,
+    recording: crate::store::diagnostics::Recorder,
 }

@@ -9,15 +9,15 @@ pub(crate) fn empty_scope(ui: &mut Ui, height: f32, message: &str, frequency: bo
 }
 pub(super) fn placeholder(ui: &mut Ui, height: f32, message: &str) {
     let height = height.max(60.0);
-    let style = rtui::Style {
-        direction: rtui::Direction::Stack,
-        ..rtui::Style::column().w_fill().h(height)
+    let style = crate::toolkit::Style {
+        direction: crate::toolkit::Direction::Stack,
+        ..crate::toolkit::Style::column().w_fill().h(height)
     };
     ui.container(style, false, |ui| {
-        ui.native.canvas(rtui::Sizing::FILL, height).paint(|p| {
+        ui.native.canvas(crate::toolkit::Sizing::FILL, height).paint(|p| {
             let (w, h) = p.size();
             let t = *p.theme();
-            p.rounded(rtui::Rect::new(0.0, 0.0, w, h), 4.0, t.background);
+            p.rounded(crate::toolkit::Rect::new(0.0, 0.0, w, h), 4.0, t.background);
             p.opaque();
             for i in 1..10 {
                 let x = w * i as f32 / 10.0;
@@ -32,7 +32,7 @@ pub(super) fn placeholder(ui: &mut Ui, height: f32, message: &str) {
             super::super::empty_state(ui, message);
         } else {
             ui.container(
-                rtui::Style::column().fill().items_center().justify_center(),
+                crate::toolkit::Style::column().fill().items_center().justify_center(),
                 false,
                 |ui| {
                     ui.native.text(message).text_size(13).muted();

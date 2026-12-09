@@ -39,7 +39,21 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         (drive_config->phase_loss_enabled &&
          (!drive_config->selected_fault_policies || !drive_config->phase_loss_latched ||
           drive_config->phase_loss_duration_us == 0 ||
-          drive_config->phase_loss_duration_us > 10000000u)))
+          drive_config->phase_loss_duration_us > 10000000u)) ||
+        (drive_config->overspeed_enabled &&
+         (!drive_config->selected_fault_policies || !drive_config->overspeed_latched ||
+          !positive(drive_config->overspeed_limit_rad_s) ||
+          drive_config->overspeed_limit_rad_s > 10000.0f ||
+          drive_config->overspeed_duration_us < 1000u ||
+          drive_config->overspeed_duration_us > 10000000u)) ||
+        (drive_config->oscillation_enabled &&
+         (!drive_config->selected_fault_policies || !drive_config->oscillation_latched ||
+          !positive(drive_config->oscillation_amplitude_a) ||
+          drive_config->oscillation_amplitude_a > 500.0f ||
+          drive_config->oscillation_cycles < 2u ||
+          drive_config->oscillation_cycles > 32u ||
+          drive_config->oscillation_window_us < 20000u ||
+          drive_config->oscillation_window_us > 10000000u)))
         return false;
     if ((drive_config->fault_enabled_mask & ~(uint32_t)FAULT_ALL) ||
         ((drive_config->fault_ignore_mask | drive_config->fault_brake_mask |

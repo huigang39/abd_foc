@@ -1,6 +1,6 @@
 use crate::app::scope::{ScopeDomain, ScopeView};
-use rtcore::Sample;
-use rtsim::recording::{self, Metadata, Window};
+use abd_core::Sample;
+use crate::simulator::recording::{self, Metadata, Window};
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},

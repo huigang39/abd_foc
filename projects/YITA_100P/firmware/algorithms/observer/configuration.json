@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "pageId": "alg-observer",
+  "title": "观测器",
+  "directory": "algorithms/observer",
+  "parameters": [
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "angleOutput",
+      "type": "select",
+      "unit": "",
+      "label": "发布电角度",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/angleOutput",
+      "value": "none"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "speedOutput",
+      "type": "select",
+      "unit": "",
+      "label": "发布电机侧机械速度",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/speedOutput",
+      "value": "none"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "motorAngleOutput",
+      "type": "select",
+      "unit": "",
+      "label": "发布电机侧机械角度",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/motorAngleOutput",
+      "value": "none"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "outputAngleOutput",
+      "type": "select",
+      "unit": "",
+      "label": "发布输出轴侧机械角度",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/outputAngleOutput",
+      "value": "none"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "outputSpeedOutput",
+      "type": "select",
+      "unit": "",
+      "label": "发布输出轴侧机械速度",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/outputSpeedOutput",
+      "value": "none"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "torqueOutput",
+      "type": "select",
+      "unit": "",
+      "label": "发布扰动转矩",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/torqueOutput",
+      "value": "none"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "startupStrategy",
+      "type": "select",
+      "unit": "",
+      "label": "估算角度启动策略",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/startupStrategy",
+      "value": "unselected"
+    },
+    {
+      "moduleId": "alg-observer",
+      "pageId": "alg-observer",
+      "key": "sensorlessObserver",
+      "type": "select",
+      "unit": "",
+      "label": "观测器",
+      "hidden": false,
+      "path": "/instances/alg-observer/parameters/sensorlessObserver",
+      "value": "flux"
+    }
+  ],
+  "children": [],
+  "modules": [
+    {
+      "moduleId": "alg-observer",
+      "enabled": false,
+      "runtimeEnabled": false
+    }
+  ],
+  "sources": [
+    "firmware/algorithms/observer/observer_math.h",
+    "firmware/algorithms/observer/flux_observer.h",
+    "firmware/algorithms/observer/torque_dob.h",
+    "firmware/algorithms/observer/torque_dob.c",
+    "firmware/algorithms/observer/torque_processing.h",
+    "firmware/algorithms/observer/torque_processing.c",
+    "firmware/algorithms/observer/torque_dob_config.c",
+    "firmware/algorithms/observer/observer_types.h",
+    "firmware/algorithms/observer/sliding_mode_observer.h",
+    "firmware/algorithms/observer/hfi_observer.h",
+    "firmware/algorithms/observer/sensorless_drive.h",
+    "firmware/algorithms/observer/config.inc",
+    "firmware/algorithms/observer/configuration.json"
+  ],
+  "generatedMembers": [
+    "torque.dob",
+    "flux_observer_enabled",
+    "sliding_mode_observer_enabled",
+    "sensorless"
+  ]
+}

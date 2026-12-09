@@ -1,11 +1,11 @@
 use super::Workbench;
-use rtstore::firmware::{self, FirmwareRecord};
+use crate::store::firmware::{self, FirmwareRecord};
 
 impl Workbench {
     pub(crate) fn refresh_firmware_history(&mut self) {
         let root = firmware::directory();
         let mut previous = vec![self.build_directory()];
-        let workspace = rtcore::paths::workspace_root();
+        let workspace = abd_core::paths::workspace_root();
         for directory in [workspace.join("target/firmware"), workspace.join("project")] {
             if let Ok(entries) = std::fs::read_dir(directory) {
                 for entry in entries.flatten() {
@@ -78,8 +78,8 @@ impl Workbench {
 pub(super) fn read_flash_usage(
     record: &FirmwareRecord,
     root: &std::path::Path,
-) -> Option<codeforge::FlashUsage> {
+) -> Option<rtcode::FlashUsage> {
     let path = record.folder(root).ok()?.join("manifest.json");
     let manifest = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-    codeforge::flash_usage(&manifest)
+    rtcode::flash_usage(&manifest)
 }

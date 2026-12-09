@@ -1,7 +1,7 @@
 use crate::gui;
 use crate::views::form::{self, fields, module_fields};
 use crate::widgets as w;
-use rtcore::configuration::{self as c, Configuration, catalog, items, label, string};
+use abd_core::configuration::{self as c, Configuration, catalog, items, label, string};
 use serde_json::json;
 
 pub(in crate::views) fn calibration(ui: &mut gui::Ui, config: &mut Configuration) {
@@ -9,7 +9,7 @@ pub(in crate::views) fn calibration(ui: &mut gui::Ui, config: &mut Configuration
     let before = selected.clone();
     let mut enabled = items(&config.parameters("app-calibration")["enabledProcedures"]).to_vec();
     let gongwang = config.parameters("bsp-drivers")["motorEncoderVendor"] == "gongwang";
-    let mut choices = vec![json!({"value":"forced","label":rtcore::tr!("configuration.forced")})];
+    let mut choices = vec![json!({"value":"forced","label":abd_core::tr!("configuration.forced")})];
     for child in items(&config.parameters("alg-observer")["children"])
         .iter()
         .filter(|child| {
@@ -32,11 +32,7 @@ pub(in crate::views) fn calibration(ui: &mut gui::Ui, config: &mut Configuration
         w::removable_section(
             ui,
             string(&item["id"]),
-            if gongwang && item["id"] == "nonlinear" {
-                "弓望标定"
-            } else {
-                label(&item["title"])
-            },
+            label(&item["title"]),
             14.0,
             &mut remove,
             |ui, remove| {
@@ -88,7 +84,7 @@ pub(in crate::views) fn calibration(ui: &mut gui::Ui, config: &mut Configuration
             enabled.retain(|p| !items(&item["procedures"]).contains(p));
         }
     }
-    let add = w::add_menu(ui, rtcore::tr!("configuration.add_calibration"), |ui| {
+    let add = w::add_menu(ui, abd_core::tr!("configuration.add_calibration"), |ui| {
         for item in items(&catalog()["calibration"]) {
             if !items(&item["procedures"])
                 .iter()
@@ -130,7 +126,7 @@ pub(in crate::views) fn calibration(ui: &mut gui::Ui, config: &mut Configuration
 
 fn electrical_speed(ui: &mut gui::Ui, config: &mut Configuration) {
     let coefficient = |project: &serde_json::Value| {
-        let actuator = rtcore::actuator::selected(project);
+        let actuator = abd_core::actuator::selected(project);
         let poles = actuator["motor"]["polePairs"].as_f64()?;
         let ratio = actuator["reducer"]["ratio"].as_f64()?;
         (poles > 0.0 && ratio >= 1.0).then_some(1.5 * std::f64::consts::TAU / (poles * ratio))
@@ -139,14 +135,14 @@ fn electrical_speed(ui: &mut gui::Ui, config: &mut Configuration) {
     let sweep = config.0["firmwarePolicy"]["calibrationSweepS"].as_f64().unwrap_or(1.0);
     let saved = form::saved(ui);
     let saved_sweep = saved["configuration"]["firmwarePolicy"]["calibrationSweepS"].as_f64().unwrap_or(1.0);
-    let saved_actuator = rtcore::actuator::selected(&saved["configuration"]);
+    let saved_actuator = abd_core::actuator::selected(&saved["configuration"]);
     let saved_coefficient = 1.5 * std::f64::consts::TAU /
         (saved_actuator["motor"]["polePairs"].as_f64().unwrap_or(1.0) * saved_actuator["reducer"]["ratio"].as_f64().unwrap_or(1.0));
     let mut values = json!({"speed": coefficient / sweep});
     let before = values.clone();
     let mut field = form::number_field("speed", "强拖速度（峰值）", "rad/s");
     field["min"] = json!(coefficient / 30.0);
-    field["max"] = json!((coefficient / 0.01).min(codeforge::model::max_output_speed_rad_s(&config.0).unwrap_or(coefficient / 0.01)));
+    field["max"] = json!((coefficient / 0.01).min(rtcode::model::max_output_speed_rad_s(&config.0).unwrap_or(coefficient / 0.01)));
     fields(ui, "sweep-speed", &json!([field]), &mut values, &json!({"speed": saved_coefficient / saved_sweep}));
     if values != before && let Some(speed) = values["speed"].as_f64().filter(|v| *v > 0.0) {
         config.0["firmwarePolicy"]["calibrationSweepS"] = json!(coefficient / speed);

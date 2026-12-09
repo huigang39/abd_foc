@@ -6,8 +6,6 @@ use crate::{
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PaneArea {
-    Navigation,
-    NavigationCompact,
     Header,
     Content,
 }
@@ -181,8 +179,6 @@ pub struct Dock {
     pub root: Node,
     #[serde(default)]
     pub floating: Vec<Floating>,
-    #[serde(default)]
-    hidden_sidebar: Option<Pane>,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Zone {
@@ -205,30 +201,21 @@ impl Dock {
         Self {
             root,
             floating: Vec::new(),
-            hidden_sidebar: None,
         }
     }
     pub fn has(&self, p: Pane) -> bool {
-        if self.hidden_sidebar == Some(p) {
-            return false;
-        }
         self.root.has(p) || self.floating.iter().any(|f| f.node.has(p))
     }
-    pub fn toggle_sidebar(&mut self, p: Pane) {
-        if self.hidden_sidebar == Some(p) {
-            self.hidden_sidebar = None;
-        } else if self.root.has(p) {
-            self.hidden_sidebar = Some(p);
-        } else {
-            self.show(p);
+    pub fn strip_navigation(&mut self) {
+        self.root.remove(Pane::Navigation);
+        for floating in &mut self.floating {
+            floating.node.remove(Pane::Navigation);
         }
-    }
-    pub fn separate_navigation(&mut self) {
-        let legacy_columns = !self.root.has(Pane::Navigation)
-            && matches!(&self.root, Node::Split { vertical: false, first, second, .. }
-                if matches!(first.as_ref(), Node::Tabs { tabs, .. } if tabs == &[Pane::Control])
-                && matches!(second.as_ref(), Node::Split { vertical: false, first, .. }
-                    if matches!(first.as_ref(), Node::Tabs { tabs, .. } if tabs == &[Pane::Readouts])));
+        self.floating.retain(|f| !matches!(f.node, Node::Empty));
+        let legacy_columns = matches!(&self.root, Node::Split { vertical: false, first, second, .. }
+            if matches!(first.as_ref(), Node::Tabs { tabs, .. } if tabs == &[Pane::Control])
+            && matches!(second.as_ref(), Node::Split { vertical: false, first, .. }
+                if matches!(first.as_ref(), Node::Tabs { tabs, .. } if tabs == &[Pane::Readouts])));
         if legacy_columns {
             let Node::Split { first, second, .. } = std::mem::replace(&mut self.root, Node::Empty)
             else {
@@ -244,73 +231,26 @@ impl Dock {
             };
             self.root = Node::sidebar(256., Node::split(true, 0.55, *first, *readouts), *content);
         }
-        if self.hidden_sidebar.is_some() {
-            self.hidden_sidebar = Some(Pane::Navigation);
-        }
-        self.pin_sidebar(Pane::Navigation);
-    }
-    pub fn navigation_state(&self) -> Option<(f32, bool)> {
-        match &self.root {
-            Node::Split {
-                first_px: Some(width),
-                first,
-                ..
-            } if first.has(Pane::Navigation) => {
-                Some((*width, self.hidden_sidebar == Some(Pane::Navigation)))
-            }
-            _ => None,
-        }
-    }
-    pub fn set_navigation_state(&mut self, width: f32, hidden: bool) {
-        if let Node::Split {
-            first_px, first, ..
-        } = &mut self.root
-            && first.has(Pane::Navigation)
-        {
-            *first_px = Some(width);
-            self.hidden_sidebar = hidden.then_some(Pane::Navigation);
-        }
-    }
-    fn pin_sidebar(&mut self, pane: Pane) {
-        if matches!(&self.root, Node::Split { vertical: false, first_px: Some(_), first, .. } if matches!(first.as_ref(), Node::Tabs { tabs, .. } if tabs == &[pane]))
-        {
-            return;
-        }
-        self.root.remove(pane);
-        for floating in &mut self.floating {
-            floating.node.remove(pane);
-        }
-        self.floating.retain(|f| !matches!(f.node, Node::Empty));
-        let content = std::mem::replace(&mut self.root, Node::Empty);
-        self.root = Node::sidebar(208., Node::tabs(vec![pane]), content);
     }
     pub fn show(&mut self, p: Pane) {
-        if self.hidden_sidebar == Some(p) {
-            self.hidden_sidebar = None;
+        if p.is_sidebar() {
+            return;
         }
         if self.root.select(p) || self.floating.iter_mut().any(|f| f.node.select(p)) {
             return;
         }
-        if p.is_sidebar() {
-            self.pin_sidebar(p);
-            return;
-        }
-        let content = matches!(p, Pane::Jlink | Pane::Ethercat | Pane::CanFd | Pane::Variables | Pane::Sound)
-            .then(|| {
-                [Pane::Configuration, Pane::Scope]
-                    .into_iter()
-                    .find(|pane| self.root.has(*pane))
-            })
-            .flatten();
+        let content = matches!(
+            p,
+            Pane::Jlink | Pane::Ethercat | Pane::CanFd | Pane::Variables | Pane::Sound
+        )
+        .then(|| {
+            [Pane::Configuration, Pane::Scope]
+                .into_iter()
+                .find(|pane| self.root.has(*pane))
+        })
+        .flatten();
         if let Some(target) = content.or_else(|| self.root.first()) {
             self.root.insert(p, target, Zone::Center);
-        } else if self.root.has(Pane::Navigation) {
-            let state = self.navigation_state();
-            self.root = Node::tabs(vec![p]);
-            self.pin_sidebar(Pane::Navigation);
-            if let Some((width, hidden)) = state {
-                self.set_navigation_state(width, hidden);
-            }
         } else {
             self.root = Node::tabs(vec![p]);
         }
@@ -322,33 +262,28 @@ impl Dock {
                     tabs.push(pane);
                     true
                 }
-                Node::Split { first, second, .. } => append(first, pane, target) || append(second, pane, target),
+                Node::Split { first, second, .. } => {
+                    append(first, pane, target) || append(second, pane, target)
+                }
                 _ => false,
             }
         }
-        if !self.has(pane) && !append(&mut self.root, pane, target)
-            && !self.floating.iter_mut().any(|floating| append(&mut floating.node, pane, target)) {
+        if !self.has(pane)
+            && !append(&mut self.root, pane, target)
+            && !self
+                .floating
+                .iter_mut()
+                .any(|floating| append(&mut floating.node, pane, target))
+        {
             self.show(pane);
         }
     }
     pub fn hide(&mut self, p: Pane) {
-        if p.is_sidebar() && self.root.has(p) {
-            self.hidden_sidebar = Some(p);
-            return;
-        }
-        let navigation = self.navigation_state();
-        if self.hidden_sidebar == Some(p) {
-            self.hidden_sidebar = None;
-        }
         self.root.remove(p);
         for f in &mut self.floating {
             f.node.remove(p);
         }
         self.floating.retain(|f| !matches!(f.node, Node::Empty));
-        if let Some((width, hidden)) = navigation {
-            self.pin_sidebar(Pane::Navigation);
-            self.set_navigation_state(width, hidden);
-        }
     }
     fn apply(&mut self, change: Change) {
         match change {
@@ -379,9 +314,11 @@ impl Dock {
         }
     }
     pub fn sanitize(&mut self) {
+        self.root.remove(Pane::Navigation);
         let mut seen = std::collections::HashSet::new();
         self.root.retain_unique(&mut seen);
         for f in &mut self.floating {
+            f.node.remove(Pane::Navigation);
             f.node.retain_unique(&mut seen);
             for (v, default) in [
                 (&mut f.x, 100.0),
@@ -401,7 +338,7 @@ impl Dock {
     pub fn draw(
         &mut self,
         ui: &mut Ui,
-        titles: &[(Pane, &str, rtui::IconName)],
+        titles: &[(Pane, &str, crate::toolkit::IconName)],
         mut body: impl FnMut(&mut Ui, Pane, PaneArea),
     ) {
         let mut changes = Vec::new();
@@ -416,7 +353,6 @@ impl Dock {
             &mut targets,
             &mut body,
             titles,
-            self.hidden_sidebar,
         );
         for (index, floating) in self.floating.iter_mut().enumerate() {
             let key = Id::new(("floating", index));
@@ -430,9 +366,9 @@ impl Dock {
             ui.native.key(key, |native| {
                 let theme = native.theme();
                 native
-                    .overlay(rtui::Place::At(floating.x, floating.y))
+                    .overlay(crate::toolkit::Place::At(floating.x, floating.y))
                     .style(
-                        rtui::Style::column()
+                        crate::toolkit::Style::column()
                             .w(floating.width)
                             .h(floating.height)
                             .p(5)
@@ -449,7 +385,7 @@ impl Dock {
                         };
                         let handle = ui
                             .native
-                            .canvas(rtui::Sizing::FILL, 14)
+                            .canvas(crate::toolkit::Sizing::FILL, 14)
                             .aria_label("移动浮动面板")
                             .paint(|p| {
                                 let (w, h) = p.size();
@@ -471,7 +407,6 @@ impl Dock {
                             &mut targets,
                             &mut body,
                             titles,
-                            None,
                         );
                         let mut resize = None;
                         ui.native.row().w_fill().justify_end().children(|native| {
@@ -505,9 +440,9 @@ impl Dock {
                 let area = preview(*rect, zone);
                 let color = ui.native.theme().accent.alpha(0.18);
                 ui.native
-                    .overlay(rtui::Place::At(area.left(), area.top()))
+                    .overlay(crate::toolkit::Place::At(area.left(), area.top()))
                     .style(
-                        rtui::Style::column()
+                        crate::toolkit::Style::column()
                             .w(area.width())
                             .h(area.height())
                             .bg(color)
@@ -555,7 +490,6 @@ impl Dock {
         let mut dock = Self {
             root: root?,
             floating,
-            hidden_sidebar: None,
         };
         dock.sanitize();
         Some(dock)
@@ -588,7 +522,7 @@ fn legacy_tree(value: &serde_json::Value) -> Option<Node> {
     }
     node(value["nodes"].as_array()?, 0, 0)
 }
-fn drag_delta(ui: &mut Ui, response: &rtui::Response, key: Id) -> (f32, f32) {
+fn drag_delta(ui: &mut Ui, response: &crate::toolkit::Response, key: Id) -> (f32, f32) {
     ui.native.grab(response);
     let pressed = ui.native.input().pressed;
     let Some(at) = ui.native.pointer() else {
@@ -637,8 +571,7 @@ fn render(
     changes: &mut Vec<Change>,
     targets: &mut Vec<(Pane, Rect)>,
     body: &mut impl FnMut(&mut Ui, Pane, PaneArea),
-    titles: &[(Pane, &str, rtui::IconName)],
-    hidden_sidebar: Option<Pane>,
+    titles: &[(Pane, &str, crate::toolkit::IconName)],
 ) {
     match node {
         Node::Empty => {
@@ -661,49 +594,21 @@ fn render(
             });
             let intended = size;
             let sidebar = first_px.is_some() && !*vertical;
-            let hidden = hidden_sidebar.is_some_and(|p| first.has(p));
-            if sidebar {
-                let visibility = ui
-                    .native
-                    .animate((key, "sidebar-visibility"), if hidden { 0. } else { 1. });
-                size = 56. + (size - 56.) * visibility;
-            }
             let old = size;
             let ctx = ui.ctx().clone();
             let vertical = *vertical;
             ui.native.key(key, |native| {
-                let split = native.resizable(&mut size).min(if hidden {
-                    56
-                } else if vertical {
-                    100
-                } else {
-                    160
-                });
+                let split = native.resizable(&mut size).min(if vertical { 100 } else { 160 });
                 let split = if vertical { split.vertical() } else { split };
                 split
                     .first(|native| {
-                        if let Some(pane) = hidden_sidebar.filter(|p| first.has(*p)) {
-                            let theme = native.theme();
-                            native.column().fill().bg(theme.surface).border(1, theme.border).rounded(8).children(|native| {
-                                body(
-                                    &mut Ui {
-                                        native,
-                                        ctx: ctx.clone(),
-                                        id: key.with("compact"),
-                                    },
-                                    pane,
-                                    PaneArea::NavigationCompact,
-                                );
-                            });
-                            return;
-                        }
                         if old < 1. {
                             return;
                         }
                         let frame = if sidebar {
-                            rtui::Style::column().w(intended).h_fill()
+                            crate::toolkit::Style::column().w(intended).h_fill()
                         } else {
-                            rtui::Style::column().fill()
+                            crate::toolkit::Style::column().fill()
                         };
                         native.container(frame).children(|native| {
                             render(
@@ -718,7 +623,6 @@ fn render(
                                 targets,
                                 body,
                                 titles,
-                                hidden_sidebar,
                             )
                         });
                     })
@@ -735,7 +639,6 @@ fn render(
                             targets,
                             body,
                             titles,
-                            hidden_sidebar,
                         )
                     });
             });
@@ -756,31 +659,10 @@ fn render(
             }
             *active = (*active).min(tabs.len() - 1);
             let t = ui.native.theme();
-            if tabs.as_slice() == [Pane::Navigation] {
-                ui.container(
-                    rtui::Style::column()
-                        .fill()
-                        .overflow_hidden()
-                        .gap(0)
-                        .bg(t.surface)
-                        .border(1, t.border)
-                        .rounded(8),
-                    false,
-                    |ui| {
-                        body(ui, Pane::Navigation, PaneArea::Navigation);
-                        ui.container(
-                            rtui::Style::column().fill().overflow_hidden().p(8).gap(2),
-                            false,
-                            |ui| body(ui, Pane::Navigation, PaneArea::Content),
-                        );
-                    },
-                );
-                return;
-            }
             let mut selected = *active;
             let configuration = tabs.len() == 1 && tabs[0] == Pane::Configuration;
             let panel = ui.container(
-                rtui::Style::column()
+                crate::toolkit::Style::column()
                     .fill()
                     .overflow_hidden()
                     .gap(0)
@@ -794,7 +676,7 @@ fn render(
                 false,
                 |ui| {
                     ui.container(
-                        rtui::Style::row()
+                        crate::toolkit::Style::row()
                             .w_fill()
                             .h(44)
                             .px(10)
@@ -884,7 +766,7 @@ fn render(
                             if tabs[selected] == Pane::Configuration {
                                 w::action_menu(
                                     ui,
-                                    rtui::IconName::TableOfContents,
+                                    crate::toolkit::IconName::TableOfContents,
                                     "目录",
                                     w::Tone::Ghost,
                                     |ui| {
@@ -910,7 +792,7 @@ fn render(
                                 id: Id::new(("pane", pane)),
                             };
                             ui.container(
-                                rtui::Style::column()
+                                crate::toolkit::Style::column()
                                     .fill()
                                     .overflow_hidden()
                                     .gap(10)

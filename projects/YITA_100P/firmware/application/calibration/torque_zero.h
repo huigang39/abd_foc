@@ -1,0 +1,64 @@
+#ifndef ABD_APPLICATION_CALIBRATION_TORQUE_ZERO_H
+#define ABD_APPLICATION_CALIBRATION_TORQUE_ZERO_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct {
+    uint32_t samples, timeout_us, settle_us, sample_us;
+    uint32_t pairs, warmup_cycles;
+    float max_speed_rad_s, max_std_nm, max_drift_nm;
+    float travel_rad, travel_limit_rad, velocity_rad_s, acceleration_rad_s2;
+    float position_tolerance_rad, sample_current_a, speed_kp, speed_ki;
+    float pair_gap_nm, repeat_nm, direction_repeat_nm;
+} TorqueZeroConfig;
+
+typedef enum {
+    TORQUE_ZERO_IDLE,
+    TORQUE_ZERO_WARMUP,
+    TORQUE_ZERO_PREPARE,
+    TORQUE_ZERO_APPROACH,
+    TORQUE_ZERO_SETTLE,
+    TORQUE_ZERO_SAMPLE,
+    TORQUE_ZERO_COMPLETE
+} TorqueZeroStage;
+
+typedef struct {
+    uint32_t count, started_us, previous_us, settled_us, sample_started_us;
+    uint32_t previous_sequence, last_sample_us, pair, direction, warmup_leg;
+    double mean, square, time_mean, time_square, time_torque, result_sum;
+    float origin, velocity, integral, effort, current_square_a2;
+    float means[2], direction_min[2], direction_max[2], result_min, result_max;
+    float pair_means[8][2];
+    TorqueZeroStage stage;
+    uint8_t error;
+    bool active, failed, completed, have_sequence, driving, repeat_pending;
+} TorqueZeroState;
+
+typedef struct {
+    uint32_t now_us, sequence;
+    float position_rad, speed_rad_s, raw_nm, id_a, iq_a, minimum_effort, maximum_effort;
+    bool valid, stationary, pwm_enabled;
+} TorqueZeroInput;
+
+typedef struct {
+    float motor_speed_rad_s, output_speed_rad_s;
+} TorqueZeroMotion;
+
+bool torque_zero_validate(const TorqueZeroConfig *config);
+bool torque_zero_stationary(const TorqueZeroConfig *config,
+                            TorqueZeroMotion *state,
+                            float motor_speed_rad_s,
+                            float output_speed_rad_s,
+                            bool motor_valid,
+                            bool output_valid,
+                            float dt_s);
+bool torque_zero_begin(const TorqueZeroConfig *config, TorqueZeroState *state,
+                       const TorqueZeroInput *input);
+void torque_zero_cancel(TorqueZeroState *state);
+
+bool torque_zero_step(const TorqueZeroConfig *config, TorqueZeroState *state,
+                      const TorqueZeroInput *input, float *zero_nm);
+uint32_t torque_zero_progress(const TorqueZeroConfig *config, const TorqueZeroState *state);
+
+#endif

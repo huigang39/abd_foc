@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "pageId": "app-fault",
+  "title": "故障",
+  "directory": "application/fault",
+  "parameters": [
+    {
+      "moduleId": "app-fault",
+      "pageId": "app-fault",
+      "key": "busVoltageProtectionEnabled",
+      "type": "boolean",
+      "unit": "",
+      "label": "母线电压范围保护",
+      "hidden": true,
+      "path": "/instances/app-fault/parameters/busVoltageProtectionEnabled",
+      "value": false
+    },
+    {
+      "moduleId": "app-fault",
+      "pageId": "app-fault",
+      "key": "phaseCurrentProtectionEnabled",
+      "type": "boolean",
+      "unit": "",
+      "label": "相电流幅值保护",
+      "hidden": true,
+      "path": "/instances/app-fault/parameters/phaseCurrentProtectionEnabled",
+      "value": false
+    },
+    {
+      "moduleId": "app-fault",
+      "pageId": "app-fault",
+      "key": "adcOffsetTolerancePercent",
+      "type": "number",
+      "unit": "%",
+      "label": "零偏故障阈值",
+      "hidden": true,
+      "path": "/instances/app-fault/parameters/adcOffsetTolerancePercent",
+      "value": 2.5
+    },
+    {
+      "moduleId": "app-fault",
+      "pageId": "app-fault",
+      "key": "faultAction",
+      "type": "select",
+      "unit": "",
+      "label": "运行故障动作",
+      "hidden": true,
+      "path": "/instances/app-fault/parameters/faultAction",
+      "value": "disable"
+    },
+    {
+      "moduleId": "app-fault",
+      "pageId": "app-fault",
+      "key": "controlIrqBudgetPercent",
+      "type": "number",
+      "unit": "%",
+      "label": "控制中断执行预算",
+      "hidden": true,
+      "path": "/instances/app-fault/parameters/controlIrqBudgetPercent",
+      "value": 80
+    },
+    {
+      "moduleId": "app-fault",
+      "pageId": "app-fault",
+      "key": "controlIrqIntervalLimitPercent",
+      "type": "number",
+      "unit": "%",
+      "label": "控制中断最大间隔",
+      "hidden": true,
+      "path": "/instances/app-fault/parameters/controlIrqIntervalLimitPercent",
+      "value": 150
+    }
+  ],
+  "children": [],
+  "modules": [
+    {
+      "moduleId": "app-fault",
+      "enabled": true,
+      "runtimeEnabled": true
+    }
+  ],
+  "sources": [
+    "firmware/application/fault/fault_flags.h",
+    "firmware/application/fault/fault.c",
+    "firmware/application/fault/temperature.c",
+    "firmware/application/fault/temperature.h",
+    "firmware/application/fault/fault.h",
+    "firmware/application/fault/config.inc",
+    "firmware/application/fault/configuration.json"
+  ],
+  "generatedMembers": [
+    "adc_offset_tolerance",
+    "bus_protection_enabled",
+    "phase_current_protection_enabled",
+    "fault_enabled_mask",
+    "fault_restart_mask",
+    "fault_latched_mask",
+    "fault_ignore_mask",
+    "fault_brake_mask",
+    "selected_fault_policies",
+    "bus_fault_latched",
+    "offset_fault_enabled",
+    "phase_loss_enabled",
+    "electrical_fault_enabled",
+    "phase_loss_duration_us",
+    "current_fault_latched",
+    "offset_fault_latched",
+    "phase_loss_latched",
+    "electrical_fault_latched",
+    "control_interval_limit_us",
+    "control_budget_us",
+    "foc_budget_us",
+    "adc_rail",
+    "motor_temperature",
+    "inverter_temperature",
+    "command_timeout_us"
+  ],
+  "faults": []
+}

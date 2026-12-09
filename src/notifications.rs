@@ -5,7 +5,7 @@ use crate::{
     theme::*,
     widgets as w,
 };
-use rtcore::EventLevel;
+use abd_core::EventLevel;
 use std::collections::VecDeque;
 #[derive(Clone)]
 struct Notice {
@@ -35,7 +35,7 @@ pub struct Notifications {
 
 impl Notifications {
     pub fn push(&mut self, level: EventLevel, message: impl Into<String>, now: f64) {
-        let message = message.into();
+        let message = abd_core::diagnostics::ascii_punctuation(&message.into());
         let duplicate = self.entries.iter().position(|entry| {
             entry.level == level && entry.message == message && now - entry.created <= 5.0
         });
@@ -95,9 +95,9 @@ impl Notifications {
             ui.native.key(("notification-toast", center, id), |native| {
                 let top = native.animate("top", 68.0 + slot as f32 * 120.0);
                 let left = window_width - width - 16.0 + (1.0 - progress) * (width + 16.0);
-                let (close, response) = native.overlay(rtui::Place::At(left, top))
+                let (close, response) = native.overlay(crate::toolkit::Place::At(left, top))
                     .occlude()
-                    .style(rtui::Style::column().w(width).h(112).p(12).gap(6)
+                    .style(crate::toolkit::Style::column().w(width).h(112).p(12).gap(6)
                         .bg(theme.surface).border(1, gui::color(tint(color, 90))).rounded(10)
                         .overflow_hidden())
                     .children_with_response(|native| {
@@ -111,10 +111,10 @@ impl Notifications {
                                 ui.native.text(format!("×{}", notice.count)).text_size(12).muted();
                             }
                             ui.native.spacer();
-                            close = ui.native.button("关闭提醒").icon(rtui::IconName::Close)
+                            close = ui.native.button("关闭提醒").icon(crate::toolkit::IconName::Close)
                                 .icon_only().ghost().small().clicked();
                         });
-                        let (summary, _) = rtcore::diagnostics::split(&notice.message);
+                        let (summary, _) = abd_core::diagnostics::split(&notice.message);
                         ui.native.text(summary).w_fill().text_size(13);
                         close
                     });
@@ -141,13 +141,13 @@ impl Notifications {
         let trigger = gui::Response::new(
             ui.native
                 .button("通知中心")
-                .icon(rtui::IconName::Bell)
+                .icon(crate::toolkit::IconName::Bell)
                 .icon_only()
                 .ghost()
                 .size(32)
                 .indicator(count > 0)
                 .tooltip(if count > 0 {
-                    format!("通知 · {count} 条未读")
+                    format!("通知 ({count} 条未读)")
                 } else {
                     "通知".into()
                 })
@@ -163,9 +163,9 @@ impl Notifications {
         w::popover(ui, &trigger, 400., |ui| self.panel(ui, now, height));
     }
     fn panel(&mut self, ui: &mut gui::Ui, now: f64, height: f32) {
-        ui.container(rtui::Style::column().w_fill().p(6).gap(12), false, |ui| {
+        ui.container(crate::toolkit::Style::column().w_fill().p(6).gap(12), false, |ui| {
             ui.horizontal(|ui| {
-                ui.native.icon(rtui::IconName::Bell);
+                ui.native.icon(crate::toolkit::IconName::Bell);
                 ui.native.text("通知中心").font_semibold();
                 let count = self.unread_count();
                 if count > 0 {
@@ -175,7 +175,7 @@ impl Notifications {
                 if ui
                     .native
                     .button("关闭通知")
-                    .icon(rtui::IconName::Close)
+                    .icon(crate::toolkit::IconName::Close)
                     .icon_only()
                     .small()
                     .ghost()
@@ -202,7 +202,7 @@ impl Notifications {
             };
             if !self.entries.iter().any(visible) {
                 ui.container(
-                    rtui::Style::column()
+                    crate::toolkit::Style::column()
                         .w_fill()
                         .h(130)
                         .gap(10)
@@ -210,7 +210,7 @@ impl Notifications {
                         .justify_center(),
                     false,
                     |ui| {
-                        ui.native.icon(rtui::IconName::Bell).size(28).muted();
+                        ui.native.icon(crate::toolkit::IconName::Bell).size(28).muted();
                         ui.weak(match self.filter {
                             Filter::All => "暂无通知",
                             Filter::Unread => "没有未读通知",
@@ -230,7 +230,7 @@ impl Notifications {
                             let color = level_color(ui.ctx(), notice.level);
                             let theme = ui.native.theme();
                             ui.container(
-                                rtui::Style::column().w_fill().p(10).gap(8).rounded(6).bg(
+                                crate::toolkit::Style::column().w_fill().p(10).gap(8).rounded(6).bg(
                                     if notice.read {
                                         theme.surface
                                     } else {
@@ -247,7 +247,7 @@ impl Notifications {
                                         ui.native.spacer();
                                         ui.weak(if notice.count > 1 {
                                             format!(
-                                                "{} · {} 次",
+                                                "{}, {} 次",
                                                 age(now - notice.created),
                                                 notice.count
                                             )
@@ -256,7 +256,7 @@ impl Notifications {
                                         });
                                     });
                                     let (summary, detail) =
-                                        rtcore::diagnostics::split(&notice.message);
+                                        abd_core::diagnostics::split(&notice.message);
                                     ui.native
                                         .text(summary)
                                         .w_fill()
@@ -273,7 +273,7 @@ impl Notifications {
                                         if ui
                                             .native
                                             .button("复制")
-                                            .icon(rtui::IconName::Copy)
+                                            .icon(crate::toolkit::IconName::Copy)
                                             .icon_only()
                                             .ghost()
                                             .small()
@@ -285,7 +285,7 @@ impl Notifications {
                                         if ui
                                             .native
                                             .button("标为已读")
-                                            .icon(rtui::IconName::CheckCheck)
+                                            .icon(crate::toolkit::IconName::CheckCheck)
                                             .icon_only()
                                             .ghost()
                                             .small()
@@ -307,7 +307,7 @@ impl Notifications {
                 if ui
                     .native
                     .button("清空")
-                    .icon(rtui::IconName::Trash)
+                    .icon(crate::toolkit::IconName::Trash)
                     .danger()
                     .small()
                     .disabled(self.entries.is_empty())
@@ -319,7 +319,7 @@ impl Notifications {
                 if ui
                     .native
                     .button("全部已读")
-                    .icon(rtui::IconName::CheckCheck)
+                    .icon(crate::toolkit::IconName::CheckCheck)
                     .ghost()
                     .small()
                     .disabled(self.unread_count() == 0)
@@ -342,21 +342,21 @@ fn level_color(ctx: &gui::Context, level: EventLevel) -> Color32 {
 
 fn level_title(level: EventLevel) -> &'static str {
     match level {
-        EventLevel::Info => rtcore::tr!("notifications.info"),
-        EventLevel::Success => rtcore::tr!("notifications.success"),
-        EventLevel::Warning => rtcore::tr!("notifications.warning"),
-        EventLevel::Error => rtcore::tr!("notifications.error"),
+        EventLevel::Info => abd_core::tr!("notifications.info"),
+        EventLevel::Success => abd_core::tr!("notifications.success"),
+        EventLevel::Warning => abd_core::tr!("notifications.warning"),
+        EventLevel::Error => abd_core::tr!("notifications.error"),
     }
 }
 
 fn age(seconds: f64) -> String {
     let seconds = seconds.max(0.0) as u64;
     if seconds < 10 {
-        rtcore::tr!("notifications.just_now").to_owned()
+        abd_core::tr!("notifications.just_now").to_owned()
     } else if seconds < 60 {
-        rtcore::tr!("notifications.seconds_ago", seconds = seconds)
+        abd_core::tr!("notifications.seconds_ago", seconds = seconds)
     } else {
-        rtcore::tr!("notifications.minutes_ago", minutes = seconds / 60)
+        abd_core::tr!("notifications.minutes_ago", minutes = seconds / 60)
     }
 }
 

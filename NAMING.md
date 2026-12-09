@@ -1,8 +1,24 @@
-# 命名规范
+# 工程结构与命名规范
 
-本规范适用于 App、Rust crates、固件代码库、测试、脚本和自有资源。第三方库、厂商 SDK、用户工程名及生成产物由各自的来源管理；生成器必须输出与代码库相同的模块名称。
+本规范适用于仓库目录、桌面主程序、工具库与 CLI、固件代码库、工程目录、测试、脚本和自有资源。第三方库、厂商 SDK、用户工程名及生成产物由各自的来源管理；生成器必须输出与代码库一致的模块名称。
 
-## 基本规则
+## 仓库目录划分
+
+| 顶层目录 | 职责说明 |
+| --- | --- |
+| `src/` | 桌面工作台主程序（`abd_foc`），包含 `app/`、`views/`、`gui/`、`toolkit/`、`widgets/`、`store/`、`simulator/`、`notifications/`、`updates/` 等模块 |
+| `core/` | 公共基础核心库（Cargo 包名 `abd_core`），承载配置 Schema、硬件目录、协议模型与运行时抽象，供 `src/` 与 `tools/*` 共同依赖 |
+| `tools/rtcode/` | 配置校验、C 固件/Bootloader 源码生成与交叉编译工具库及 CLI（可执行文件 `rtcode`） |
+| `tools/rtlink/` | J-Link、EtherCAT、CAN-FD 通信、在线参数配置、控制采样与固件烧录工具库及 CLI（可执行文件 `rtlink`） |
+| `tools/rtscope/` | 波形信号处理、统计、FFT 频谱、桌面 UI 与无头共用的绘图引擎及 SVG/PNG 波形绘制 CLI（可执行文件 `rtscope`） |
+| `codebase/` | 嵌入式 C 代码库模板，包含 `firmware/`、`bootloader/` 与源码组合清单 `library.json` |
+| `projects/` | 执行器工程目录，每个工程子目录直接平铺 `<工程名>.json`（Schema v2）、生成的 `firmware/` 源码目录与 `build/` 编译产物目录（不嵌套多层隐藏目录） |
+| `assets/` | 静态资源目录，包含 `fonts/`、`icons/`、`locales/`（BCP 47 多语言文件）、`midi/` 与应用图标资源 |
+| `scripts/` | 脚本目录：根目录存放仓库级资源与导入脚本，`scripts/packaging/` 存放安装包构建脚本与配置，`scripts/bench/` 存放台架实验与分析脚本 |
+| `tests/` | 单元测试目录，其中 `tests/firmware/` 存放主机侧 C 固件算法与通信单测 |
+| `vendor/` | 仍在使用的本地第三方补丁与平台 SDK 资源 |
+
+## 基本命名规则
 
 | 对象 | 规则 | 示例 |
 | --- | --- | --- |
@@ -22,7 +38,7 @@
 - `board` 表示驱动板；`board/drivers` 表示连接在板上的器件驱动，不能混用二者。
 - `board/protection` 提供与 MCU 无关的硬件紧急关断。异常向量及寄存器操作位于 `board/platform/<platform>`，按可共享底层实现的平台命名，如 `stm32h7`、`hpm5e`、`psc3`，不按完整芯片料号复制目录。具体型号、内核、Flash/RAM、引脚复用和已验证能力放 MCU 配置；启动和链接的芯片差异由选定构建配方处理。
 - 板卡接线、门极极性、ADC/PWM 绑定以及板卡允许的 GPIO/UART 路由放 `board/peripherals` 的板型实现（`neo`、`ytd_hpm5e`、`psc3_igan`）。平台公共收发引擎通过绑定接口取得这些信息。目录共用不表示该系列全部型号已适配；未验证的型号不得自动匹配为可用。
-- 项目自有 App、固件、测试和脚本不写源码注释，说明放文档。模块实现由 `library.json` 中的组合清单选择，不使用模块开关宏；组合片段放所属模块的 `composition/`，按职责命名并登记归属。
+- 项目自有 App、工具库、固件、测试和脚本不写源码注释，说明放文档。模块实现由 `library.json` 中的组合清单选择，不使用模块开关宏；组合片段放所属模块的 `composition/`，按职责命名并登记归属。
 - 电流调节器位于 `algorithms/current_loop/current_controller.*`，实时装配位于 `current_loop.*`，采样反馈位于 `feedback/`。
 - 速度控制器和编码器测速位于 `application/control_loop`；测速使用 `SpeedObserver*`，与电气观测器区分。
 - 状态机位于 `application/state_machine`，控制模式定义为 `control_mode.*`。
@@ -35,10 +51,4 @@
 
 工程文档的既有字段和协议标识不是 C 标识符。JSON 字段遵循已有 schema；校验算法标识 `xor8`、`crc16_modbus`、模式编码、参数 ID、PDO/邮箱布局保持兼容。Rust 的 `ProtectionSettings` 通过 Serde 保留旧 `safety` 存储字段，旧 `Safety` 页面值也继续可读。`bsp-safety` 和更早的 `hw-safety` 只在导入时迁移为 `bsp-protection`，新生成目录使用规范名称。
 
-重命名必须同步源码清单、头文件引用、生成器、构建脚本、测试和文档。生成目录通过重新生成更新，不能手工修改；生成器依据旧清单清理过期源码并保留用户文件。
-
-## 检查
-
-运行 `python scripts/check_naming.py` 检查自有文件路径、C 函数和类型、主要状态参数、头文件保护及固件源码清单；运行 `python scripts/check_source_policy.py` 检查源码注释和模块开关宏。Rust 标识符继续由编译器与 `cargo clippy --workspace --all-targets -- -D warnings` 检查。
-
-涉及固件接口或目录时，还需运行工作区测试、`tests/firmware/run.ps1`、`tests/firmware/run_parameters.ps1` 和所涉及 MCU 的实际交叉编译。外部平台包必须通过相同生成与链接检查。
+重命名必须同步源码清单、头文件引用、生成器、构建脚本、测试和文档。工程子目录下的 `firmware/` 与 `build/` 通过 `rtcode` 重新生成更新，不能手工修改；生成器依据 `build/reports/source-inventory.json` 清理过期源码并保留用户工程文件。

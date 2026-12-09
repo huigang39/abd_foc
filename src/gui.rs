@@ -10,7 +10,7 @@ pub use layout::*;
 pub mod drag;
 pub use ecolor::Color32;
 pub use emath::{Rect, Vec2, pos2, vec2};
-pub use rtui::Appearance as ThemePreference;
+pub use crate::toolkit::Appearance as ThemePreference;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct Id(u64);
@@ -51,16 +51,16 @@ pub struct Context(Arc<State>);
 
 #[derive(Default)]
 struct State {
-    waker: Mutex<Option<rtui::Waker>>,
+    waker: Mutex<Option<crate::toolkit::Waker>>,
     quit: AtomicBool,
     data: Mutex<Data>,
-    theme: Mutex<Option<rtui::Theme>>,
-    tooltips: Mutex<Vec<(rtui::Response, String)>>,
+    theme: Mutex<Option<crate::toolkit::Theme>>,
+    tooltips: Mutex<Vec<(crate::toolkit::Response, String)>>,
     clipboard: Mutex<Option<String>>,
 }
 
 impl Context {
-    pub fn attach(&self, ui: &rtui::Ui<'_>) {
+    pub fn attach(&self, ui: &crate::toolkit::Ui<'_>) {
         *self.0.waker.lock().unwrap() = Some(ui.waker());
         *self.0.theme.lock().unwrap() = Some(ui.theme());
     }
@@ -76,13 +76,13 @@ impl Context {
     pub fn take_quit(&self) -> bool {
         self.0.quit.swap(false, Ordering::Relaxed)
     }
-    pub fn tooltip(&self, response: rtui::Response, text: String) {
+    pub fn tooltip(&self, response: crate::toolkit::Response, text: String) {
         self.0.tooltips.lock().unwrap().push((response, text));
     }
     pub fn copy_text(&self, text: impl Into<String>) {
         *self.0.clipboard.lock().unwrap() = Some(text.into());
     }
-    pub fn flush(&self, ui: &mut rtui::Ui<'_>) {
+    pub fn flush(&self, ui: &mut crate::toolkit::Ui<'_>) {
         for (response, text) in self.0.tooltips.lock().unwrap().drain(..) {
             ui.tooltip(&response, text);
         }
@@ -96,12 +96,12 @@ impl Context {
     pub fn data_mut<R>(&self, f: impl FnOnce(&mut Data) -> R) -> R {
         f(&mut self.0.data.lock().unwrap())
     }
-    pub fn theme(&self) -> rtui::Theme {
+    pub fn theme(&self) -> crate::toolkit::Theme {
         self.0
             .theme
             .lock()
             .unwrap()
-            .unwrap_or_else(rtui::Theme::light)
+            .unwrap_or_else(crate::toolkit::Theme::light)
     }
 }
 

@@ -1,7 +1,7 @@
 use crate::gui;
 use crate::views::form::{self, choice, unique_id};
 use crate::{theme::*, widgets as w};
-use rtcore::configuration::{self as c, Configuration, catalog, items};
+use abd_core::configuration::{self as c, Configuration, catalog, items};
 use serde_json::json;
 
 fn asset_keys(kind: &str) -> (&'static str, &'static str, &'static str) {
@@ -25,7 +25,7 @@ pub(in crate::views) fn asset_picker(ui: &mut gui::Ui, config: &mut Configuratio
     let mut action = "";
     let mut preset_id = None;
     w::field(ui, "当前配置", |ui| ui.horizontal(|ui| {
-        ui.container(rtui::Style::column().w_fill(), false, |ui| {
+        ui.container(crate::toolkit::Style::column().w_fill(), false, |ui| {
             choice(ui, kind, &mut selected, &opts);
         });
         if selected != before {
@@ -43,16 +43,16 @@ pub(in crate::views) fn asset_picker(ui: &mut gui::Ui, config: &mut Configuratio
                 } else {
                     "添加驱动板"
                 })
-                .icon(rtui::IconName::Plus)
+                .icon(crate::toolkit::IconName::Plus)
                 .clicked()
             {
                 action = "添加";
             }
             ui.native.menu_separator();
             for (label, icon) in [
-                ("复制配置", rtui::IconName::Copy),
-                ("导入配置", rtui::IconName::FolderOpen),
-                ("导出配置", rtui::IconName::Save),
+                ("复制配置", crate::toolkit::IconName::Copy),
+                ("导入配置", crate::toolkit::IconName::FolderOpen),
+                ("导出配置", crate::toolkit::IconName::Save),
             ] {
                 if ui.native.menu_item(label).icon(icon).clicked() {
                     action = label;
@@ -65,7 +65,7 @@ pub(in crate::views) fn asset_picker(ui: &mut gui::Ui, config: &mut Configuratio
                     if ui
                         .native
                         .menu_item(c::label(&preset["name"]))
-                        .icon(rtui::IconName::Cpu)
+                        .icon(crate::toolkit::IconName::Cpu)
                         .clicked()
                     {
                         preset_id = Some(c::string(&preset["id"]).to_owned());
@@ -112,9 +112,9 @@ fn add_asset(config: &mut Configuration, kind: &str) {
     let id = unique_id(items(&config.0["catalog"][collection]), kind);
     asset["id"] = json!(id);
     asset["name"] = json!(if kind == "actuator" {
-        rtcore::tr!("selection.actuator")
+        abd_core::tr!("selection.actuator")
     } else {
-        rtcore::tr!("selection.driver")
+        abd_core::tr!("selection.driver")
     });
     config.0["catalog"][collection]
         .as_array_mut()
@@ -168,8 +168,8 @@ fn profile_actions(ui: &mut gui::Ui, config: &mut Configuration, kind: &str, act
                 .map_err(|e| format!("JSON 格式无效：{e}"))?;
             let mut candidate = config.clone();
             candidate.import_equipment(kind, document)?;
-            let view = codeforge::build_view(&candidate.0);
-            if let Some(problem) = codeforge::model_validation::validate_project(&view)
+            let view = rtcode::build_view(&candidate.0);
+            if let Some(problem) = rtcode::model_validation::validate_project(&view)
                 .iter()
                 .find(|i| i["id"] == "project-format")
             {
@@ -198,7 +198,7 @@ fn profile_actions(ui: &mut gui::Ui, config: &mut Configuration, kind: &str, act
     }
     if kind == "driver" {
         let mcu = c::string(&config.0["target"]["mcu"]);
-        if !mcu.is_empty() && rtcore::platforms::for_mcu(mcu).is_none() {
+        if !mcu.is_empty() && abd_core::platforms::for_mcu(mcu).is_none() {
             ui.colored_label(
                 gui::Color32::from_rgb(210, 55, 55),
                 "此 MCU 暂未支持，请选择已支持的型号",

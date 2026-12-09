@@ -38,12 +38,12 @@ impl From<i8> for Margin {
     }
 }
 pub struct Frame {
-    style: rtui::Style,
+    style: crate::toolkit::Style,
 }
 impl Frame {
     pub fn new() -> Self {
         Self {
-            style: rtui::Style::column().w_fill().gap(8),
+            style: crate::toolkit::Style::column().w_fill().gap(8),
         }
     }
     pub fn fill(mut self, c: Color32) -> Self {
@@ -140,7 +140,7 @@ impl ScrollArea {
             ui.native.key(id, |native| {
                 let scroll = native.scroll().w_fill().gap(self.gap).follow_end(self.follow);
                 let scroll = if let Some(h) = self.height {
-                    scroll.max_h(h)
+                    scroll.max_h(h).pr(14)
                 } else {
                     scroll.h_fill()
                 };
@@ -187,7 +187,7 @@ impl super::Widget for ProgressBar {
     fn show(self, ui: &mut Ui, width: Option<f32>, _enabled: bool) -> Response {
         let theme = ui.native.theme();
         let fill = self.fill.map(color).unwrap_or(theme.accent);
-        let width = width.or(self.width).map_or(rtui::Sizing::FILL, Into::into);
+        let width = width.or(self.width).map_or(crate::toolkit::Sizing::FILL, Into::into);
         let response = ui
             .native
             .canvas(width, self.height)
@@ -195,9 +195,9 @@ impl super::Widget for ProgressBar {
             .aria_value(format!("{:.0}%", self.fraction * 100.0))
             .paint(|p| {
                 let (w, h) = p.size();
-                p.rounded(rtui::Rect::new(0.0, 0.0, w, h), 4.0, theme.muted);
+                p.rounded(crate::toolkit::Rect::new(0.0, 0.0, w, h), 4.0, theme.muted);
                 p.rounded(
-                    rtui::Rect::new(0.0, 0.0, w * self.fraction.clamp(0.0, 1.0), h),
+                    crate::toolkit::Rect::new(0.0, 0.0, w * self.fraction.clamp(0.0, 1.0), h),
                     4.0,
                     fill,
                 );

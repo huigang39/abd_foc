@@ -10,11 +10,11 @@ static inline void platform_counter_start(void) {
 }
 
 static inline uint32_t platform_counter_read(void) {
-    return (uint32_t)mchtmr_get_count(HPM_MCHTMR);
+    return (uint32_t)read_csr(CSR_MCYCLE);
 }
 
 static inline uint32_t platform_counter_hz(void) {
-    return 24000000u;
+    return 480000000u;
 }
 
 static inline uint32_t platform_irq_save(void) {

@@ -7,7 +7,7 @@ use crate::{
     navigation::{ConfigPage, Mode, OperationTab},
     notifications::Notifications,
 };
-use rtcore::*;
+use abd_core::*;
 use std::time::Instant;
 
 impl Workbench {
@@ -28,7 +28,7 @@ impl Workbench {
         let restored = if smoke_seconds.is_some() {
             Ok(None)
         } else {
-            rtstore::restore_last_project()
+            crate::store::restore_last_project()
         };
         let (mut project, path, restore_error) = match restored {
             Ok(Some((path, project))) => (project, Some(path), None),
@@ -50,8 +50,8 @@ impl Workbench {
         let jlink_target = rtlink::jlink::Target::for_mcu(
             project.document()["target"]["mcu"].as_str().unwrap_or(""),
         );
-        let recording = rtstore::diagnostics::Recorder::start(
-            rtstore::diagnostics::database_path(),
+        let recording = crate::store::diagnostics::Recorder::start(
+            crate::store::diagnostics::database_path(),
             serde_json::json!({"app_version":env!("CARGO_PKG_VERSION"),"os":std::env::consts::OS}),
         );
         crate::crash::set_recording_sink(std::sync::Arc::new(recording.handle("app")));
@@ -61,8 +61,8 @@ impl Workbench {
         let _ = core.send(AppCommand::SetSessionSink(std::sync::Arc::new(
             recording.handle("jlink"),
         )));
-        let sample_rate_hz = rtstore::load_sample_rate_hz();
-        let high_speed_sampling = rtstore::load_high_speed_sampling();
+        let sample_rate_hz = crate::store::load_sample_rate_hz();
+        let high_speed_sampling = crate::store::load_high_speed_sampling();
         let _ = core.send(AppCommand::SetSampleRate(sample_rate_hz));
         let _ = core.send(AppCommand::SetHighSpeedSampling(high_speed_sampling));
         let history = history::History::new(&core);
@@ -72,7 +72,7 @@ impl Workbench {
             .controller
             .set_session_sink(std::sync::Arc::new(recording.handle("ethercat")));
         let _ = core.send(AppCommand::SetCalibrationStore(Box::new(
-            rtstore::calibration::LocalCalibrationStore::default(),
+            crate::store::calibration::LocalCalibrationStore::default(),
         )));
         let mut app = Self {
             gui,
@@ -81,7 +81,9 @@ impl Workbench {
             build: firmware::BuildState::new(),
             runtime: runtime::RuntimeSession {
                 sound: Default::default(),
+                gravity: Default::default(),
                 parameter_editor: Default::default(),
+                torque_loop_stash: None,
                 core,
                 snapshot: RuntimeSnapshot::default(),
                 archived_logs: Default::default(),
@@ -123,6 +125,11 @@ impl Workbench {
             after_save: None,
             close_confirmed: false,
             remember_project_on_exit: restore_error.is_none(),
+            recent_projects: if smoke_seconds.is_some() {
+                Vec::new()
+            } else {
+                crate::store::load_recent_projects()
+            },
             notifications: Notifications::default(),
             runtime_notifications: Notifications::default(),
             jobs: Jobs::new(),
@@ -138,8 +145,8 @@ impl Workbench {
             app.message(format!("未能恢复上次工程。{error}"), true);
         }
         app.simulation.load_project(&app.configuration.project);
-        app.scope.view.units = rtstore::load_display_units();
-        app.scope.view.fft_points = rtstore::load_fft_points();
+        app.scope.view.units = crate::store::load_display_units();
+        app.scope.view.fft_points = crate::store::load_fft_points();
         let page = value("--page").and_then(|v| {
             Section::ALL.into_iter().find(|section| {
                 format!("{section:?}").to_lowercase() == v
@@ -184,8 +191,8 @@ impl Workbench {
                 .collect();
             app.scope.buffer.push(samples.iter().cloned());
             app.scope.frozen = Some(std::sync::Arc::new(samples));
-            app.scope.signals = rtscope::Signals::standard();
-            app.scope.signals.add(rtscope::Signal::SpeedTarget);
+            app.scope.signals = abd_core::scope::Signals::standard();
+            app.scope.signals.add(abd_core::scope::Signal::SpeedTarget);
             app.scope.view.set_mode(super::scope::ScopeMode::All);
             app.runtime_notifications
                 .push(EventLevel::Success, "界面预览已加载", 0.);

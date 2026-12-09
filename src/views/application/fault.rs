@@ -1,8 +1,8 @@
 use crate::gui;
 use crate::views::form::{self, fields, options, select_field, unique_id};
 use crate::widgets as w;
-use rtcore::configuration::{self as c, Configuration, catalog, items, label, string};
-use rtcore::firmware_policy::{FAULT_CATEGORIES, fault_category};
+use abd_core::configuration::{self as c, Configuration, catalog, items, label, string};
+use abd_core::firmware_policy::{FAULT_CATEGORIES, fault_category};
 use serde_json::json;
 
 pub(in crate::views) fn fault(ui: &mut gui::Ui, config: &mut Configuration) {
@@ -12,15 +12,15 @@ pub(in crate::views) fn fault(ui: &mut gui::Ui, config: &mut Configuration) {
             let kind = string(&preset["id"]);
             (
                 kind,
-                rtcore::firmware_policy::fault_availability(&config.0, kind),
+                abd_core::firmware_policy::fault_availability(&config.0, kind),
             )
         })
         .collect();
-    let period = rtcore::control_timing::period_us(&config.0);
+    let period = abd_core::control_timing::period_us(&config.0);
     let mut timing = config.parameters("app-fault").clone();
     let timing_before = timing.clone();
     let separate_foc = items(&config.0["design"]["faults"]).iter()
-        .any(|fault| fault["detection"]["kind"] == rtcore::control_timing::FOC_FAULT);
+        .any(|fault| fault["detection"]["kind"] == abd_core::control_timing::FOC_FAULT);
     if items(&config.0["design"]["faults"])
         .iter()
         .any(|f| f["detection"]["kind"] == "adc")
@@ -75,7 +75,7 @@ pub(in crate::views) fn fault(ui: &mut gui::Ui, config: &mut Configuration) {
                             ui.colored_label(crate::theme::palette(ui.ctx()).danger, reason);
                             return;
                         }
-                        if let Some(mask) = rtcore::firmware_policy::fault_mask(kind) {
+                        if let Some(mask) = abd_core::firmware_policy::fault_mask(kind) {
                             ui.monospace(format!("故障码（位掩码）：0x{mask:08X}"));
                         }
                         if kind == "phase_current_offset" {
@@ -90,7 +90,7 @@ pub(in crate::views) fn fault(ui: &mut gui::Ui, config: &mut Configuration) {
                             );
                         }
                         if kind == "timing" {
-                            use rtcore::control_timing::{BUDGET_PERCENT, INTERVAL_PERCENT};
+                            use abd_core::control_timing::{BUDGET_PERCENT, INTERVAL_PERCENT};
                             let definitions: Vec<_> = [BUDGET_PERCENT, INTERVAL_PERCENT]
                                 .into_iter()
                                 .filter(|key| *key != BUDGET_PERCENT || !separate_foc)
@@ -110,7 +110,7 @@ pub(in crate::views) fn fault(ui: &mut gui::Ui, config: &mut Configuration) {
                             if let Some(period) = period {
                                 let project =
                                     json!({"instances":{"app-fault":{"parameters":timing}}});
-                                match rtcore::control_timing::resolve(&project, period) {
+                                match abd_core::control_timing::resolve(&project, period) {
                                     Ok(limits) => {
                                         let mut value = json!({"interval": limits.interval_us});
                                         fields(ui, "interval-time", &json!([{
@@ -137,10 +137,10 @@ pub(in crate::views) fn fault(ui: &mut gui::Ui, config: &mut Configuration) {
                                 &saved_fault["detection"],
                             );
                         }
-                        if fault["detection"]["kind"] == rtcore::control_timing::FOC_FAULT {
+                        if fault["detection"]["kind"] == abd_core::control_timing::FOC_FAULT {
                             if let Some(period) = period {
                                 let project = json!({"design":{"faults":[fault]}});
-                                match rtcore::control_timing::foc_budget_us(&project, period) {
+                                match abd_core::control_timing::foc_budget_us(&project, period) {
                                     Ok(Some(budget)) => {
                                         let mut value = json!({"period":period,"budget":budget});
                                         fields(ui, "foc-time", &json!([
@@ -159,7 +159,7 @@ pub(in crate::views) fn fault(ui: &mut gui::Ui, config: &mut Configuration) {
                             ("brake", "ASC"),
                         ]);
                         let before = fault["recovery"].clone();
-                        let recovery = if rtcore::firmware_policy::manual_recovery_required(string(
+                        let recovery = if abd_core::firmware_policy::manual_recovery_required(string(
                             &fault["detection"]["kind"],
                         )) {
                             options(&[("command", "手动恢复"), ("power_cycle", "重启恢复")])
@@ -172,7 +172,7 @@ pub(in crate::views) fn fault(ui: &mut gui::Ui, config: &mut Configuration) {
                             &json!([
                                 select_field(
                                     "action",
-                                    rtcore::tr!("configuration.fault_action"),
+                                    abd_core::tr!("configuration.fault_action"),
                                     actions
                                 ),
                                 select_field("recovery", "恢复方式", recovery)
@@ -198,7 +198,7 @@ pub(in crate::views) fn fault(ui: &mut gui::Ui, config: &mut Configuration) {
     if let Some(id) = remove {
         faults.retain(|f| f["id"] != id);
     }
-    let add = w::add_menu(ui, rtcore::tr!("configuration.add_fault"), |ui| {
+    let add = w::add_menu(ui, abd_core::tr!("configuration.add_fault"), |ui| {
         for category in FAULT_CATEGORIES {
             let available: Vec<_> = items(&catalog()["faults"])
                 .iter()
@@ -233,6 +233,10 @@ pub(in crate::views) fn fault(ui: &mut gui::Ui, config: &mut Configuration) {
             }
         }
     });
+    let fault_count = faults.len();
+    let _ = fault_count;
+    abd_core::firmware_policy::migrate_configuration(&mut config.0);
+    let faults = config.0["design"]["faults"].as_array().unwrap();
     form::mark_changed(
         ui,
         &add,

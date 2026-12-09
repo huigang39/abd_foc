@@ -2,7 +2,7 @@ mod backup;
 mod grouping;
 use crate::gui::{self, RichText};
 use crate::{app::Workbench, theme::*, widgets as w};
-use rtcore::{
+use abd_core::{
     AppCommand, DeviceState, ParameterAction, ParameterKey,
     ParameterValue,
 };
@@ -11,16 +11,16 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(crate) struct Editor {
     boot: u32,
-    revision: u32,
+    pub(crate) revision: u32,
     values: BTreeMap<ParameterKey, f64>,
-    pending: Option<u64>,
+    pub(crate) pending: Option<u64>,
     prior_error: Option<String>,
     pending_keys: Vec<ParameterKey>,
     backup_selection: Option<(u32, u32, u64)>,
 }
 
 impl Editor {
-    fn sync(&mut self, snapshot: &rtcore::ParameterSnapshot) {
+    pub(crate) fn sync(&mut self, snapshot: &abd_core::ParameterSnapshot) {
         if self.boot != snapshot.boot {
             *self = Editor {
                 boot: snapshot.boot,
@@ -45,7 +45,7 @@ impl Editor {
             self.revision = snapshot.revision;
         }
     }
-    fn submitted(&mut self, snapshot: &rtcore::ParameterSnapshot, action: &ParameterAction) {
+    pub(crate) fn submitted(&mut self, snapshot: &abd_core::ParameterSnapshot, action: &ParameterAction) {
         self.pending_keys = match action {
             ParameterAction::Apply { changes, .. } => changes.iter().map(|(key, _)| *key).collect(),
             ParameterAction::Write { key, .. } => vec![*key],
@@ -74,16 +74,16 @@ impl Workbench {
         }.to_owned()
     }
 
-    fn parameter_fields(&mut self, ui: &mut gui::Ui, parameters: &[&rtcore::Parameter], enabled: bool) {
+    fn parameter_fields(&mut self, ui: &mut gui::Ui, parameters: &[&abd_core::Parameter], enabled: bool) {
         let ctx = ui.ctx().clone();
         let stacked = ui.available_width() < 440.0;
         let field_width = ui.available_width();
         for parameter in parameters.iter().filter(|p| p.key.id != 0x4020) {
         ui.push_id(parameter.key, |ui| {
             ui.container(if stacked {
-                rtui::Style::column().w_fill().gap(4)
+                crate::toolkit::Style::column().w_fill().gap(4)
             } else {
-                rtui::Style::row().w_fill().gap(8).items_center()
+                crate::toolkit::Style::row().w_fill().gap(8).items_center()
             }, false, |ui| {
                 let mut v = self
                     .runtime
@@ -102,10 +102,11 @@ impl Workbench {
                         } else {
                             ink(&ctx)
                         }),
-                    ),
+                    )
+                    .truncate(),
                 );
-                ui.container(rtui::Style::row().w_fill().gap(8).items_center(), false, |ui| {
-                let unit = rtcore::units::display_label(&parameter.unit);
+                ui.container(crate::toolkit::Style::row().w_fill().gap(8).items_center(), false, |ui| {
+                let unit = abd_core::units::display_label(&parameter.unit);
                 let unit_width = (unit.chars().count() as f32 * 7.5).min(120.0);
                 let input_width = if stacked {
                     (field_width - unit_width - 12.0).clamp(80.0, 240.0)
@@ -173,7 +174,7 @@ impl Workbench {
                     "默认：{}{}{}{}",
                     parameter.default.number(),
                     if parameter.unit.is_empty() { "" } else { " " },
-                    rtcore::units::display_label(&parameter.unit),
+                    abd_core::units::display_label(&parameter.unit),
                     if parameter.disabled_only {
                         "；失能后可应用"
                     } else {
@@ -186,7 +187,7 @@ impl Workbench {
         }
     }
 
-    fn sensorless_parameter_fields(&mut self, ui: &mut gui::Ui, parameters: &[&rtcore::Parameter], enabled: bool) {
+    fn sensorless_parameter_fields(&mut self, ui: &mut gui::Ui, parameters: &[&abd_core::Parameter], enabled: bool) {
         let fields: Vec<_> = parameters.iter().copied()
             .filter(|p| !matches!(p.group.as_str(), "磁链观测器" | "滑模观测器")).collect();
         self.parameter_fields(ui, &fields, enabled);
@@ -310,7 +311,7 @@ impl Workbench {
         let theme = ui.native.theme();
         ui.add_space(SPACE_SM);
         ui.container(
-            rtui::Style::column()
+            crate::toolkit::Style::column()
                 .w_fill()
                 .p(10)
                 .bg(theme.surface)
@@ -331,7 +332,7 @@ impl Workbench {
                         |ui| {
                             if w::action(
                                 ui,
-                                rtui::IconName::CheckCheck,
+                                crate::toolkit::IconName::CheckCheck,
                                 "应用",
                                 w::Tone::Primary,
                             )
@@ -360,7 +361,7 @@ impl Workbench {
                         |ui| {
                             if w::action(
                                 ui,
-                                rtui::IconName::Save,
+                                crate::toolkit::IconName::Save,
                                 "保存",
                                 w::Tone::Secondary,
                             )
@@ -378,7 +379,7 @@ impl Workbench {
                         },
                     );
                     ui.add_enabled_ui(!busy, |ui| {
-                        if w::icon_action(ui, rtui::IconName::Refresh, "刷新", w::Tone::Ghost)
+                        if w::icon_action(ui, crate::toolkit::IconName::Refresh, "刷新", w::Tone::Ghost)
                             .clicked()
                         {
                             action = Some(ParameterAction::Refresh);
@@ -441,37 +442,62 @@ impl Workbench {
         let groups = tuning_groups(self.runtime.settings.mode);
         let mut action = None;
         for (title, ids) in groups {
+            if title == "力矩环"
+                && self.torque_closed_loop_supported()
+                && !self.torque_closed_loop_enabled()
+            {
+                continue;
+            }
             let parameters: Vec<_> = snapshot.entries.iter().filter(|p| ids.contains(&p.key.id) && !p.calibration_result).collect();
             if parameters.is_empty() { continue; }
             w::Disclosure::new(title).id_salt(("live-loop", title)).default_open(true).show(ui, |ui| {
                 let busy = snapshot.busy || self.runtime.parameter_editor.pending.is_some() || self.busy() || self.runtime.snapshot.mode_switching;
+                let compact = ui.available_width() < 500.0;
+                ui.container(crate::toolkit::Style::row().w_fill().gap(8).items_stretch(), false, |ui| {
+                ui.vertical(|ui| {
                 for parameter in &parameters {
                     ui.push_id(("live-parameter", parameter.key), |ui| {
                         let editor = &mut self.runtime.parameter_editor;
                         let mut value = editor.values.get(&parameter.key).copied().unwrap_or(parameter.value.number());
                         let dirty = value != parameter.value.number();
-                        ui.container(rtui::Style::row().w_fill().gap(8).items_center(), false, |ui| {
-                            let theme = ui.native.theme();
-                            ui.native.text(&parameter.name).w(34).text_color(if dirty { theme.accent } else { theme.foreground });
-                            let decimals = parameter_decimals(value);
-                            let response = ui.native.number_input(&mut value, parameter.minimum..=parameter.maximum).w_fill().decimals(decimals)
-                                .trim_zeros().steppers_hidden().disabled(busy || (parameter.disabled_only && self.runtime.snapshot.state == DeviceState::Enabled)).aria_label(format!("{title} {}", parameter.name)).response();
-                            ui.native.text(rtcore::units::display_label(&parameter.unit)).text_size(11).muted().w(98).truncate().tooltip(&parameter.unit);
+                        let theme = ui.native.theme();
+                        let label_color = if dirty { theme.accent } else { theme.foreground };
+                        let decimals = parameter_decimals(value);
+                        let disabled = busy || (parameter.disabled_only && self.runtime.snapshot.state == DeviceState::Enabled);
+                        let mut input = |ui: &mut gui::Ui| ui.native.number_input(&mut value, parameter.minimum..=parameter.maximum).w_fill().h(36).decimals(decimals)
+                            .trim_zeros().steppers_hidden().disabled(disabled).aria_label(format!("{title} {}", parameter.name)).response();
+                        let response = if compact {
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.native.text(&parameter.name).w(34).text_color(label_color);
+                                    ui.native.text(abd_core::units::display_label(&parameter.unit)).w_fill().text_size(11).muted().truncate().tooltip(&parameter.unit);
+                                });
+                                input(ui)
+                            }).inner
+                        } else {
+                            ui.horizontal(|ui| {
+                                ui.native.text(&parameter.name).w(34).text_color(label_color);
+                                let response = input(ui);
+                                ui.native.text(abd_core::units::display_label(&parameter.unit)).text_size(11).muted().w(98).truncate().tooltip(&parameter.unit);
+                                response
+                            }).inner
+                        };
                             if response.changed() {
                                 value = f64::from(value as f32);
                                 if value == parameter.value.number() { editor.values.remove(&parameter.key); }
                                 else { editor.values.insert(parameter.key, value); }
                             }
-                        });
                     });
                 }
+                });
                 let changes: Vec<_> = parameters.iter().filter_map(|p| {
                     let value = self.runtime.parameter_editor.values.get(&p.key).copied()?;
                     (value != p.value.number()).then_some((p.key, ParameterValue::Float(value as f32)))
                 }).collect();
-                if ui.native.button("应用").primary().w_fill().disabled(busy || changes.is_empty() || action.is_some()).aria_label(format!("应用{title}")).clicked() {
+                if ui.native.button("下发参数").primary().w(112).h(crate::toolkit::Sizing::Fit).disabled(busy || changes.is_empty() || action.is_some()).aria_label(format!("下发{title}参数")).clicked() {
                     action = Some(ParameterAction::Apply { changes, revision: self.runtime.parameter_editor.revision });
                 }
+                });
             });
         }
         if let Some(action) = action {
@@ -481,8 +507,8 @@ impl Workbench {
     }
 }
 
-fn tuning_groups(mode: rtcore::ControlMode) -> Vec<(&'static str, &'static [u32])> {
-    use rtcore::ControlMode;
+fn tuning_groups(mode: abd_core::ControlMode) -> Vec<(&'static str, &'static [u32])> {
+    use abd_core::ControlMode;
     let position = ("位置环", &[0x4201][..]);
     let speed = ("速度环", &[0x4001, 0x4002, 0x4011, 0x4012][..]);
     let torque = ("力矩环", &[0x6001, 0x6002, 0x6003][..]);

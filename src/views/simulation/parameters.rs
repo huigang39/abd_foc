@@ -1,7 +1,7 @@
 use crate::app::simulation::{Component, Simulation};
 use crate::gui;
 use crate::widgets as w;
-use rtsim::{ControlMode, Excitation, Fidelity};
+use crate::simulator::{ControlMode, Excitation, Fidelity};
 
 type UnitSelection<'a> = (&'a [(&'a str, f64)], &'a str, f64);
 
@@ -59,7 +59,7 @@ fn value_with_units(
             .w_fill();
         if let Some((units, _, _)) = family {
             w::combo(unit_id)
-                .width(if unit == "Wb" { 116. } else { 76. })
+                .width(w::unit_combo_width(units))
                 .selected_text(selected.as_str())
                 .show_ui(ui, |ui| {
                     for (name, _) in units {
@@ -216,7 +216,7 @@ pub(super) fn draw(ui: &mut gui::Ui, sim: &mut Simulation) {
                     .on_hover_text("来自工程固件配置");
                 ui.label(format!(
                     "调制：{}",
-                    if sim.config.inverter.modulation == rtsim::Modulation::Spwm {
+                    if sim.config.inverter.modulation == crate::simulator::Modulation::Spwm {
                         "SPWM"
                     } else {
                         "SVPWM"
@@ -246,7 +246,7 @@ pub(super) fn draw(ui: &mut gui::Ui, sim: &mut Simulation) {
             value(ui, "相电阻 Rs", &mut m.resistance, "Ω", 0.001);
             scaled(ui, "电感 Ld", &mut m.ld, 1000.0, "mH", 0.001);
             scaled(ui, "电感 Lq", &mut m.lq, 1000.0, "mH", 0.001);
-            let flux_units = rtcore::units::flux_wb_per_vrms_krpm(m.pole_pairs as f64)
+            let flux_units = abd_core::units::flux_wb_per_vrms_krpm(m.pole_pairs as f64)
                 .map(|factor| [("Wb", 1.), ("Vrms/krpm", factor)]);
             value_with_units(
                 ui,
@@ -320,7 +320,7 @@ pub(super) fn draw(ui: &mut gui::Ui, sim: &mut Simulation) {
         ));
         ui.label(format!(
             "记录 {:.1} MB/s",
-            sim.config.sample_hz() * ((rtsim::CHANNELS.len() + 1) * 8) as f64 / 1e6
+            sim.config.sample_hz() * ((crate::simulator::CHANNELS.len() + 1) * 8) as f64 / 1e6
         ))
         .on_hover_text("每秒仿真时间的原始数据量；全部采样写入磁盘；内存缓存最近 200000 点，全览和缩放按需读取完整记录。");
         if let Some(path) = &sim.path {

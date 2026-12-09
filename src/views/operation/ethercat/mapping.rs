@@ -5,7 +5,7 @@ use rtlink::ethercat::{
     session::Command,
     telemetry::{Channel, Mapping},
 };
-use rtscope::Signal;
+use abd_core::scope::Signal;
 
 const CHANNELS: [(Channel, Signal); 16] = [
     (Channel::Speed, Signal::MotorSpeed),

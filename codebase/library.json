@@ -277,6 +277,20 @@
       "feature": "board-common"
     },
     {
+      "path": "firmware/application/communication/host_fast_torque.c",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/communication/host_fast_torque.h",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
       "path": "firmware/application/communication/host_feedback.c",
       "moduleId": "app-communication",
       "executionModule": "app-scheduler",
@@ -1047,6 +1061,36 @@
     },
     {
       "path": "firmware/application/control_loop/torque_controller.c",
+      "moduleId": "app-control",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/control_loop/vibration_damping.h",
+      "moduleId": "app-control",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/control_loop/vibration_damping.c",
+      "moduleId": "app-control",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/control_loop/vibration_damping_config.c",
+      "moduleId": "app-control",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/control_loop/torque_inertia.h",
+      "moduleId": "app-control",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/control_loop/torque_inertia.c",
+      "moduleId": "app-control",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/control_loop/torque_inertia_config.c",
       "moduleId": "app-control",
       "layer": "application"
     },

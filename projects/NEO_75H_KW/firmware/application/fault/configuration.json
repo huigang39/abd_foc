@@ -1,0 +1,372 @@
+{
+  "schemaVersion": 1,
+  "pageId": "app-fault",
+  "title": "故障",
+  "directory": "application/fault",
+  "parameters": [
+    {
+      "moduleId": "app-fault",
+      "pageId": "app-fault",
+      "key": "busVoltageProtectionEnabled",
+      "type": "boolean",
+      "unit": "",
+      "label": "母线电压范围保护",
+      "hidden": true,
+      "path": "/instances/app-fault/parameters/busVoltageProtectionEnabled",
+      "value": true
+    },
+    {
+      "moduleId": "app-fault",
+      "pageId": "app-fault",
+      "key": "phaseCurrentProtectionEnabled",
+      "type": "boolean",
+      "unit": "",
+      "label": "相电流幅值保护",
+      "hidden": true,
+      "path": "/instances/app-fault/parameters/phaseCurrentProtectionEnabled",
+      "value": true
+    },
+    {
+      "moduleId": "app-fault",
+      "pageId": "app-fault",
+      "key": "adcOffsetTolerancePercent",
+      "type": "number",
+      "unit": "%",
+      "label": "零偏故障阈值",
+      "hidden": true,
+      "path": "/instances/app-fault/parameters/adcOffsetTolerancePercent",
+      "value": 2.5
+    },
+    {
+      "moduleId": "app-fault",
+      "pageId": "app-fault",
+      "key": "faultAction",
+      "type": "select",
+      "unit": "",
+      "label": "运行故障动作",
+      "hidden": true,
+      "path": "/instances/app-fault/parameters/faultAction",
+      "value": "disable"
+    },
+    {
+      "moduleId": "app-fault",
+      "pageId": "app-fault",
+      "key": "controlIrqBudgetPercent",
+      "type": "number",
+      "unit": "%",
+      "label": "控制中断执行预算",
+      "hidden": true,
+      "path": "/instances/app-fault/parameters/controlIrqBudgetPercent",
+      "value": 80.0
+    },
+    {
+      "moduleId": "app-fault",
+      "pageId": "app-fault",
+      "key": "controlIrqIntervalLimitPercent",
+      "type": "number",
+      "unit": "%",
+      "label": "控制中断最大间隔",
+      "hidden": true,
+      "path": "/instances/app-fault/parameters/controlIrqIntervalLimitPercent",
+      "value": 150.0
+    }
+  ],
+  "children": [],
+  "modules": [
+    {
+      "moduleId": "app-fault",
+      "enabled": true,
+      "runtimeEnabled": true
+    }
+  ],
+  "sources": [
+    "firmware/application/fault/fault_flags.h",
+    "firmware/application/fault/fault.c",
+    "firmware/application/fault/temperature.c",
+    "firmware/application/fault/temperature.h",
+    "firmware/application/fault/fault.h",
+    "firmware/application/fault/config.inc",
+    "firmware/application/fault/configuration.json"
+  ],
+  "generatedMembers": [
+    "adc_offset_tolerance",
+    "bus_protection_enabled",
+    "phase_current_protection_enabled",
+    "fault_enabled_mask",
+    "fault_restart_mask",
+    "fault_latched_mask",
+    "fault_ignore_mask",
+    "fault_brake_mask",
+    "selected_fault_policies",
+    "bus_fault_latched",
+    "offset_fault_enabled",
+    "phase_loss_enabled",
+    "electrical_fault_enabled",
+    "phase_loss_duration_us",
+    "overspeed_enabled",
+    "overspeed_limit_rad_s",
+    "overspeed_duration_us",
+    "oscillation_enabled",
+    "oscillation_amplitude_a",
+    "oscillation_cycles",
+    "oscillation_window_us",
+    "current_fault_latched",
+    "offset_fault_latched",
+    "phase_loss_latched",
+    "electrical_fault_latched",
+    "overspeed_latched",
+    "oscillation_latched",
+    "control_interval_limit_us",
+    "control_budget_us",
+    "foc_budget_us",
+    "adc_rail",
+    "motor_temperature",
+    "inverter_temperature",
+    "command_timeout_us"
+  ],
+  "faults": [
+    {
+      "id": "fault-inverter_overtemperature",
+      "code": 16387,
+      "name": "INVERTER_OVERTEMPERATURE",
+      "source": "bsp-peripherals",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "",
+      "detection": {
+        "kind": "inverter_overtemperature",
+        "warningC": 80.0,
+        "tripC": 105.0,
+        "recoveryC": 70.0
+      }
+    },
+    {
+      "id": "fault-foc-interrupt-timeout",
+      "code": 16388,
+      "name": "FOC_INTERRUPT_TIMEOUT",
+      "source": "app-scheduler",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "",
+      "detection": {
+        "kind": "foc_interrupt_timeout",
+        "marginPercent": 20
+      }
+    },
+    {
+      "id": "fault-overcurrent",
+      "code": 4097,
+      "name": "过流",
+      "source": "app-fault",
+      "severity": "critical",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "phase_current"
+      },
+      "description": "相电流超过限幅触发停机；复位需命令授权。"
+    },
+    {
+      "id": "fault-electrical-offset",
+      "code": 12289,
+      "name": "电角度偏置",
+      "source": "app-fault",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "encoder_electrical_offset"
+      },
+      "description": "电角度偏置校准失效；重新校准后才能恢复换相角度。"
+    },
+    {
+      "id": "fault-current-offset",
+      "code": 16385,
+      "name": "相电流偏置错误",
+      "source": "app-fault",
+      "severity": "error",
+      "action": "stop",
+      "latched": false,
+      "recovery": "automatic",
+      "detection": {
+        "kind": "phase_current_offset"
+      },
+      "description": "相电流零偏超出容差；重新采集零偏后恢复。"
+    },
+    {
+      "id": "motor_overtemperature-1",
+      "code": 16386,
+      "name": "MOTOR_OVERTEMPERATURE",
+      "source": "bsp-peripherals",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "",
+      "detection": {
+        "kind": "motor_overtemperature",
+        "warningC": 80.0,
+        "tripC": 120.0,
+        "recoveryC": 70.0
+      }
+    },
+    {
+      "id": "fault-torque_zero",
+      "code": 25001,
+      "name": "TORQUE_ZERO",
+      "source": "bsp-drivers",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "",
+      "detection": {
+        "kind": "torque_zero"
+      }
+    },
+    {
+      "id": "fault-torque_timeout",
+      "code": 25002,
+      "name": "TORQUE_TIMEOUT",
+      "source": "bsp-drivers",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "",
+      "detection": {
+        "kind": "torque_timeout",
+        "timeoutMs": 5.0
+      }
+    },
+    {
+      "id": "fault-torque_checksum",
+      "code": 25003,
+      "name": "TORQUE_CHECKSUM",
+      "source": "bsp-drivers",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "",
+      "detection": {
+        "kind": "torque_checksum",
+        "failureDurationMs": 0.0
+      }
+    },
+    {
+      "id": "fault-encoder_timeout",
+      "code": 25004,
+      "name": "ENCODER_TIMEOUT",
+      "source": "bsp-drivers",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "",
+      "detection": {
+        "kind": "encoder_timeout",
+        "motorTimeoutMs": 2,
+        "outputTimeoutMs": 2
+      }
+    },
+    {
+      "id": "fault-encoder_checksum",
+      "code": 25005,
+      "name": "ENCODER_CHECKSUM",
+      "source": "bsp-drivers",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "",
+      "detection": {
+        "kind": "encoder_checksum",
+        "failureDurationMs": 0
+      }
+    },
+    {
+      "id": "fault-sensorless",
+      "code": 16389,
+      "name": "SENSORLESS",
+      "source": "alg-observer",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "",
+      "detection": {
+        "kind": "sensorless"
+      }
+    },
+    {
+      "id": "fault-overvoltage-bus_undervoltage",
+      "code": 16390,
+      "name": "母线欠压",
+      "source": "app-fault",
+      "severity": "critical",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "bus_undervoltage",
+        "thresholdV": 24.0
+      },
+      "description": "母线电压低于欠压阈值。"
+    },
+    {
+      "id": "fault-overvoltage-bus_overvoltage",
+      "code": 16391,
+      "name": "母线过压",
+      "source": "app-fault",
+      "severity": "critical",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "bus_overvoltage",
+        "thresholdV": 60.0
+      },
+      "description": "母线电压高于过压阈值。"
+    },
+    {
+      "id": "fault-overspeed",
+      "code": 16392,
+      "name": "超速保护",
+      "source": "app-fault",
+      "severity": "critical",
+      "action": "brake",
+      "latched": true,
+      "recovery": "command",
+      "description": "输出轴或电机换算转速持续超过配置的超速阈值达到触发时间，立即执行配置的保护动作（默认 ASC 主动短路制动），检查控制极性、反馈或指令后手动复位。",
+      "detection": {
+        "kind": "overspeed",
+        "maxSpeedRadS": 23.5,
+        "durationMs": 15.0
+      }
+    },
+    {
+      "id": "fault-control-oscillation",
+      "code": 16393,
+      "name": "振荡保护",
+      "source": "app-fault",
+      "severity": "critical",
+      "action": "brake",
+      "latched": true,
+      "recovery": "command",
+      "description": "使能运行期间，q 轴电流指令或采样电流在检测窗口内发生超过配置幅值与周数的高频往复振荡，立即执行配置的保护动作（默认 ASC 主动短路制动），适当降低控制环增益后手动复位。",
+      "detection": {
+        "kind": "control_oscillation",
+        "amplitudeA": 5.0,
+        "minCycles": 4,
+        "windowMs": 250.0
+      }
+    }
+  ]
+}

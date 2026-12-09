@@ -1,7 +1,7 @@
 use crate::gui;
 use crate::views::form::{self, fields, text_field, unique_id};
 use crate::widgets as w;
-use rtcore::configuration::{self as c, Configuration, catalog, items, label, string};
+use abd_core::configuration::{self as c, Configuration, catalog, items, label, string};
 use serde_json::{Value, json};
 
 pub(in crate::views) fn drivers(ui: &mut gui::Ui, config: &mut Configuration) {
@@ -78,7 +78,7 @@ pub(in crate::views) fn drivers(ui: &mut gui::Ui, config: &mut Configuration) {
                 .collect();
             params[capability] = json!("absent");
             if prefix == "torqueSensor" {
-                rtcore::control_loops::set_loop(&mut config.0, "torque", false);
+                abd_core::control_loops::set_loop(&mut config.0, "torque", false);
             }
             if prefix == "motorEncoder" {
                 if shared {
@@ -100,7 +100,7 @@ pub(in crate::views) fn drivers(ui: &mut gui::Ui, config: &mut Configuration) {
                 &driver["id"],
             );
             let title = if string(&driver["model"]).is_empty() {
-                rtcore::tr!("configuration.other_driver")
+                abd_core::tr!("configuration.other_driver")
             } else {
                 string(&driver["model"])
             }
@@ -119,7 +119,7 @@ pub(in crate::views) fn drivers(ui: &mut gui::Ui, config: &mut Configuration) {
                     fields(
                         ui,
                         &id,
-                        &json!([text_field("model", rtcore::tr!("configuration.model"))]),
+                        &json!([text_field("model", abd_core::tr!("configuration.model"))]),
                         driver,
                         saved_driver,
                     );
@@ -167,11 +167,11 @@ pub(in crate::views) fn drivers(ui: &mut gui::Ui, config: &mut Configuration) {
         );
         form::identities(&selected)
     };
-    let add = w::add_menu(ui, rtcore::tr!("configuration.add_driver"), |ui| {
+    let add = w::add_menu(ui, abd_core::tr!("configuration.add_driver"), |ui| {
         let categories = [
-            ("encoder", rtcore::tr!("hardware.category_encoder")),
-            ("torque", rtcore::tr!("hardware.category_torque")),
-            ("gate", rtcore::tr!("hardware.category_gate")),
+            ("encoder", abd_core::tr!("hardware.category_encoder")),
+            ("torque", abd_core::tr!("hardware.category_torque")),
+            ("gate", abd_core::tr!("hardware.category_gate")),
         ];
         for (category, title) in categories {
             let devices: Vec<_> = items(&catalog()["devices"])
@@ -197,7 +197,7 @@ pub(in crate::views) fn drivers(ui: &mut gui::Ui, config: &mut Configuration) {
                 let occupied = params[string(&role["capability"])] == "present"
                     && !(prefix == "gateDriver" && params["gateDriverModel"] == "discrete");
                 let response = w::menu_choice(ui, label(&device["title"]), !occupied)
-                    .on_disabled_hover_text(rtcore::tr!("configuration.role_occupied"));
+                    .on_disabled_hover_text(abd_core::tr!("configuration.role_occupied"));
                 if response.clicked() {
                     add_device(&mut params, list, device, prefix);
                     ui.close();

@@ -54,7 +54,8 @@ bool torque_dob_step(const TorqueDobConfig *config,
         state->estimate_nm = fmaxf(-limit, fminf(limit, state->estimate_nm));
     }
     const float target = limited ? 0 : config->gain * state->estimate_nm;
-    const float step = 0.1f * physical_limit_nm * dt;
+    const float slew_nm_s = config->slew_nm_s > 0 ? config->slew_nm_s : 0.1f * physical_limit_nm;
+    const float step = slew_nm_s * dt;
     state->compensation_nm += fmaxf(-step, fminf(step, target - state->compensation_nm));
     *compensation_nm = state->compensation_nm;
     return isfinite(*compensation_nm);

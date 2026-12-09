@@ -63,46 +63,58 @@ impl Workbench {
             if common::navigation_actions(ui, &mut self.scope.view, paused) {
                 self.toggle_scope_pause();
             }
-            if w::icon_action(ui, rtui::IconName::Trash, "清空波形", Tone::Ghost)
+            if w::icon_action(ui, crate::toolkit::IconName::Trash, "清空波形", Tone::Ghost)
                 .on_hover_text("清空当前波形，保留历史记录")
                 .clicked()
             {
                 self.scope.clear_display();
             }
             ui.add_enabled_ui(!self.visible_samples().is_empty() && !self.busy(), |ui| {
-                if w::icon_action(ui, rtui::IconName::Download, "导出", Tone::Ghost)
+                if w::icon_action(ui, crate::toolkit::IconName::Download, "导出", Tone::Ghost)
                     .on_hover_text("导出当前视野")
                     .clicked()
                 {
                     self.export_csv(ctx);
                 }
             });
-            w::icon_menu(ui, rtui::IconName::Eye, "显示", |ui| {
+            w::icon_menu(ui, crate::toolkit::IconName::Eye, "显示", |ui| {
                 self.scope_display_menu(ui)
             });
             common::frequency_action(ui, &mut self.scope.view);
+            common::statistics_action(ui, &mut self.scope.view);
         });
     }
 
     fn scope_display_menu(&mut self, ui: &mut gui::Ui) {
         if common::display(ui, &mut self.scope.view)
-            && let Err(error) = rtstore::save_fft_points(self.scope.view.fft_points)
+            && let Err(error) = crate::store::save_fft_points(self.scope.view.fft_points)
         {
             self.runtime_message(error, true);
         }
         ui.separator();
-        if w::menu_item(ui, "打开历史", true)
-            && let Some(path) = rfd::FileDialog::new()
-                .set_directory(&self.scope.history.directory)
-                .add_filter("波形历史", &["scope"])
-                .pick_file()
-        {
-            match self.scope.history.open(path) {
-                Ok(()) => self.scope.clear_frozen(),
-                Err(error) => self.runtime_message(error, true),
-            }
+        let viewing_history = self.scope.history.opened.is_some();
+        let ctx = ui.ctx().clone();
+        if w::menu_item(ui, "打开历史波形...", true) {
+            let directory = self.scope.history.directory.clone();
+            self.jobs.spawn(
+                crate::navigation::Mode::Operate,
+                &ctx,
+                "打开历史波形",
+                None,
+                None,
+                move || {
+                    let Some(path) = rfd::FileDialog::new()
+                        .set_directory(&directory)
+                        .add_filter("波形历史", &["scope"])
+                        .pick_file()
+                    else {
+                        return crate::app::Outcome::Cancelled;
+                    };
+                    crate::app::Outcome::HistoryOpened(path)
+                },
+            );
         }
-        if w::menu_item(ui, "回到实时", true) {
+        if w::menu_item(ui, "返回实时采样", viewing_history || self.scope.frozen.is_some()) {
             self.scope.history.live();
             self.scope.clear_frozen();
             self.scope.view.set_mode(ScopeMode::Follow);

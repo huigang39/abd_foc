@@ -13,9 +13,9 @@ impl Workbench {
             .and_then(|c| c.0["build"]["toolchainId"].as_str())
             .unwrap_or("");
         self.build.toolchains.iter().any(|tool| {
-            codeforge::toolchains::matches_id(tool, selected)
-                && codeforge::toolchains::firmware_ready(tool)
-                && codeforge::toolchains::matches_target(
+            rtcode::toolchains::matches_id(tool, selected)
+                && rtcode::toolchains::firmware_ready(tool)
+                && rtcode::toolchains::matches_target(
                     tool,
                     self.configuration.project.document(),
                 )
@@ -31,7 +31,7 @@ impl Workbench {
                 let target_document = self.configuration.project.document().clone();
                 let missing_label = format!(
                     "{}（本机未匹配）",
-                    codeforge::toolchains::selection_label(&target_document)
+                    rtcode::toolchains::selection_label(&target_document)
                 );
                 let build =
                     &mut self.configuration.project.configuration.as_mut().unwrap().0["build"];
@@ -40,26 +40,26 @@ impl Workbench {
                     .build
                     .toolchains
                     .iter()
-                    .find(|tool| codeforge::toolchains::matches_id(tool, &selected));
+                    .find(|tool| rtcode::toolchains::matches_id(tool, &selected));
                 let text = current
                     .map(|tool| tool["label"].as_str().unwrap_or(""))
                     .unwrap_or(if self.build.toolchains_scanning {
-                        "正在扫描…"
+                        "正在扫描本机编译器…"
                     } else if selected.is_empty() {
                         "选择本机编译器"
                     } else {
                         &missing_label
                     });
                 ui.container(
-                    rtui::Style::column().w_fill(),
+                    crate::toolkit::Style::column().w_fill(),
                     !idle || connected || self.build.toolchains.is_empty(),
                     |ui| {
                         let response = gui::ComboBox::from_id_salt("local-toolchain")
                             .selected_text(text)
                             .show_ui(ui, |ui| {
                                 for tool in &self.build.toolchains {
-                                    let ready = codeforge::toolchains::firmware_ready(tool)
-                                        && codeforge::toolchains::matches_target(
+                                    let ready = rtcode::toolchains::firmware_ready(tool)
+                                        && rtcode::toolchains::matches_target(
                                             tool,
                                             &target_document,
                                         );
@@ -67,7 +67,7 @@ impl Workbench {
                                         .native
                                         .menu_item(tool["label"].as_str().unwrap_or(""))
                                         .option()
-                                        .selected(codeforge::toolchains::matches_id(
+                                        .selected(rtcode::toolchains::matches_id(
                                             tool, &selected,
                                         ))
                                         .disabled(!ready)
@@ -83,7 +83,7 @@ impl Workbench {
                                         }
                                     }
                                     let reason =
-                                        codeforge::toolchains::firmware_unavailable_reason(tool);
+                                        rtcode::toolchains::firmware_unavailable_reason(tool);
                                     let help = if ready {
                                         path.to_owned()
                                     } else {
@@ -106,9 +106,19 @@ impl Workbench {
                         );
                     },
                 );
-                ui.add_enabled_ui(idle, |ui| {
-                    if w::action(ui, rtui::IconName::Refresh, "重新扫描", w::Tone::Secondary)
-                        .clicked()
+                ui.add_enabled_ui(idle && !self.build.toolchains_scanning, |ui| {
+                    let scan_label = if self.build.toolchains_scanning {
+                        "扫描中…"
+                    } else {
+                        "重新扫描"
+                    };
+                    if w::action(
+                        ui,
+                        crate::toolkit::IconName::Refresh,
+                        scan_label,
+                        w::Tone::Secondary,
+                    )
+                    .clicked()
                     {
                         self.check_build_environment(ctx, true);
                     }
@@ -120,17 +130,14 @@ impl Workbench {
                 .as_str()
                 .unwrap_or("");
         if self.build.toolchains_scanning {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label("正在查找本机编译器…");
-            });
+            return;
         } else if let Some(tool) = self
             .build
             .toolchains
             .iter()
-            .find(|tool| codeforge::toolchains::matches_id(tool, selected))
+            .find(|tool| rtcode::toolchains::matches_id(tool, selected))
         {
-            let reason = codeforge::toolchains::firmware_unavailable_reason(tool);
+            let reason = rtcode::toolchains::firmware_unavailable_reason(tool);
             if !reason.is_empty() {
                 w::note(ui, reason, warn(ctx));
             }
@@ -139,7 +146,7 @@ impl Workbench {
                 ui,
                 &format!(
                     "工程保存的 {} 安装未匹配到本机列表。请重新选择并保存工程；安装或移动编译器后可点击“重新扫描”。",
-                    codeforge::toolchains::selection_label(self.configuration.project.document())
+                    rtcode::toolchains::selection_label(self.configuration.project.document())
                 ),
                 warn(ctx),
             );

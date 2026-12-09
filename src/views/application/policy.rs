@@ -1,21 +1,21 @@
 use crate::gui;
 use crate::views::form;
 use crate::views::form::fields;
-use rtcore::configuration::Configuration;
+use abd_core::configuration::Configuration;
 use serde_json::json;
 
 pub(super) fn group(ui: &mut gui::Ui, config: &mut Configuration, group: &str, title: &str) {
     let saved_policy = form::saved(ui)["configuration"]
         .get("firmwarePolicy")
         .cloned()
-        .unwrap_or_else(rtcore::firmware_policy::defaults);
+        .unwrap_or_else(abd_core::firmware_policy::defaults);
     let mut values = config
         .0
         .get("firmwarePolicy")
         .cloned()
-        .unwrap_or_else(rtcore::firmware_policy::defaults);
+        .unwrap_or_else(abd_core::firmware_policy::defaults);
     let before = values.clone();
-    let definitions = rtcore::firmware_policy::fields();
+    let definitions = abd_core::firmware_policy::fields();
     let selected: Vec<_> = definitions
         .as_array()
         .unwrap()

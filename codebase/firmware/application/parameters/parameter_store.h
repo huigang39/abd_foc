@@ -21,9 +21,19 @@ typedef struct {
 
 typedef struct {
     uint64_t sequence;
-    uint32_t length, checksum, written_bytes;
+    uint32_t length, checksum, written_bytes, problem;
     bool valid;
 } ParameterSnapshot;
+
+enum {
+    PARAMETER_SNAPSHOT_READ_ERROR = 1,
+    PARAMETER_SNAPSHOT_UNKNOWN_FORMAT = 2,
+    PARAMETER_SNAPSHOT_INCOMPLETE = 3,
+    PARAMETER_SNAPSHOT_VERSION = 4,
+    PARAMETER_SNAPSHOT_HEADER_CHECKSUM = 5,
+    PARAMETER_SNAPSHOT_DATA_CHECKSUM = 6,
+    PARAMETER_SNAPSHOT_RECORD_INVALID = 7
+};
 
 typedef struct ParameterStorage {
     void *context;

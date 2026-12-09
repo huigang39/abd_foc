@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "pageId": "app-calibration",
+  "title": "校准",
+  "directory": "application/calibration",
+  "parameters": [
+    {
+      "moduleId": "app-calibration",
+      "pageId": "app-calibration",
+      "key": "procedures",
+      "type": "multiselect",
+      "unit": "",
+      "label": "校准项目",
+      "hidden": true,
+      "path": "/instances/app-calibration/parameters/procedures",
+      "value": [
+        "electrical_zero",
+        "motor_encoder_nonlinear",
+        "friction",
+        "torque_ripple"
+      ]
+    },
+    {
+      "moduleId": "app-calibration",
+      "pageId": "app-calibration",
+      "key": "enabledProcedures",
+      "type": "multiselect",
+      "unit": "",
+      "label": "运行允许的校准项目",
+      "hidden": true,
+      "path": "/instances/app-calibration/parameters/enabledProcedures",
+      "value": [
+        "electrical_zero",
+        "motor_encoder_nonlinear",
+        "friction",
+        "torque_ripple"
+      ]
+    },
+    {
+      "moduleId": "app-calibration",
+      "pageId": "app-calibration",
+      "key": "electricalZeroSource",
+      "type": "text",
+      "unit": "",
+      "label": "校准方式",
+      "hidden": true,
+      "path": "/instances/app-calibration/parameters/electricalZeroSource",
+      "value": "forced"
+    },
+    {
+      "moduleId": "app-calibration",
+      "pageId": "app-calibration",
+      "key": "electricalZeroCurrentA",
+      "type": "number",
+      "unit": "A",
+      "label": "强拖电流",
+      "hidden": true,
+      "path": "/instances/app-calibration/parameters/electricalZeroCurrentA",
+      "value": 2.0
+    },
+    {
+      "moduleId": "app-calibration",
+      "pageId": "app-calibration",
+      "key": "nonlinearSource",
+      "type": "text",
+      "unit": "",
+      "label": "校准方式",
+      "hidden": true,
+      "path": "/instances/app-calibration/parameters/nonlinearSource",
+      "value": "observer:flux:flux.angle"
+    },
+    {
+      "moduleId": "app-calibration",
+      "pageId": "app-calibration",
+      "key": "nonlinearCurrentA",
+      "type": "number",
+      "unit": "A",
+      "label": "强拖电流",
+      "hidden": true,
+      "path": "/instances/app-calibration/parameters/nonlinearCurrentA",
+      "value": 1.2
+    },
+    {
+      "moduleId": "app-calibration",
+      "pageId": "app-calibration",
+      "key": "maxCurrentA",
+      "type": "number",
+      "unit": "A",
+      "label": "旧校准电流",
+      "hidden": true,
+      "path": "/instances/app-calibration/parameters/maxCurrentA",
+      "value": null
+    },
+    {
+      "moduleId": "app-calibration",
+      "pageId": "app-calibration",
+      "key": "nonlinearSpeedRadS",
+      "type": "number",
+      "unit": "rad/s",
+      "label": "标定转速",
+      "hidden": false,
+      "path": "/instances/app-calibration/parameters/nonlinearSpeedRadS",
+      "value": 0.3
+    },
+    {
+      "moduleId": "app-calibration",
+      "pageId": "app-calibration",
+      "key": "frictionCurrentA",
+      "type": "number",
+      "unit": "A",
+      "label": "电流上限",
+      "hidden": false,
+      "path": "/instances/app-calibration/parameters/frictionCurrentA",
+      "value": 2.0
+    },
+    {
+      "moduleId": "app-calibration",
+      "pageId": "app-calibration",
+      "key": "frictionSpeedRadS",
+      "type": "number",
+      "unit": "rad/s",
+      "label": "最高速度",
+      "hidden": false,
+      "path": "/instances/app-calibration/parameters/frictionSpeedRadS",
+      "value": 0.5
+    },
+    {
+      "moduleId": "app-calibration",
+      "pageId": "app-calibration",
+      "key": "rippleCurrentA",
+      "type": "number",
+      "unit": "A",
+      "label": "电流上限",
+      "hidden": false,
+      "path": "/instances/app-calibration/parameters/rippleCurrentA",
+      "value": 2.0
+    },
+    {
+      "moduleId": "app-calibration",
+      "pageId": "app-calibration",
+      "key": "rippleSpeedRadS",
+      "type": "number",
+      "unit": "rad/s",
+      "label": "扫描速度",
+      "hidden": false,
+      "path": "/instances/app-calibration/parameters/rippleSpeedRadS",
+      "value": 0.08726646259971647
+    }
+  ],
+  "children": [],
+  "modules": [
+    {
+      "moduleId": "app-calibration",
+      "enabled": true,
+      "runtimeEnabled": true
+    }
+  ],
+  "sources": [
+    "firmware/application/calibration/calibration.c",
+    "firmware/application/calibration/calibration.h",
+    "firmware/application/calibration/alignment.c",
+    "firmware/application/calibration/torque_zero.h",
+    "firmware/application/calibration/torque_zero.c",
+    "firmware/application/calibration/encoder_nonlinearity.c",
+    "firmware/application/calibration/sensorless_calibration.h",
+    "firmware/application/calibration/sensorless_calibration.c",
+    "firmware/application/calibration/friction_identification.h",
+    "firmware/application/calibration/friction_identification.c",
+    "firmware/application/calibration/friction_calibration.c",
+    "firmware/application/calibration/torque_ripple_identification.h",
+    "firmware/application/calibration/torque_ripple_identification.c",
+    "firmware/application/calibration/torque_ripple_calibration.c",
+    "firmware/application/calibration/config.inc",
+    "firmware/application/calibration/configuration.json"
+  ],
+  "generatedMembers": [
+    "calibration_current_a",
+    "friction_identification_enabled",
+    "friction_identification",
+    "torque_ripple_identification_enabled",
+    "torque_ripple_identification",
+    "calibration",
+    "calibration_enabled",
+    "encoder_calibration_enabled",
+    "encoder_calibration_observer",
+    "encoder_calibration_current_a",
+    "encoder_calibration_speed_rad_s"
+  ]
+}

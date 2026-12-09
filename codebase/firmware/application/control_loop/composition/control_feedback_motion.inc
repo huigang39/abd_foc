@@ -29,6 +29,9 @@
         speed.valid
             ? speed.velocity_rad_s / (drive_config->speed_output_axis ? 1.0f : drive_config->ratio)
             : 0;
+    drive_state->torque.pll_speed_ready = !drive_config->speed_output_axis && speed.valid;
+    drive_state->torque.pll_speed_rad_s =
+        drive_state->torque.pll_speed_ready ? speed.velocity_rad_s / drive_config->ratio : 0;
     if (cmd->sensorless) {
         const SensorlessOutput *estimated = &drive_state->sample.sensorless;
         const double position = estimated->position_rad / (drive_config->pole_pairs * drive_config->ratio);
@@ -47,5 +50,13 @@
                     (cmd->speed_rad_s - drive_state->previous_output.speed_rad_s);
         }
         drive_state->sensorless_stage = estimated->stage;
-    } else drive_state->sensorless_stage = 0;
+    } else {
+        if (drive_state->sensorless_active && position_valid && drive_state->position_origin_ready) {
+            const double prev_raw = drive_state->previous_output.position_rad -
+                drive_config->position_offset_rad - drive_state->position_turn_offset_rad;
+            if (isfinite(prev_raw))
+                drive_state->position_turn_offset_rad += prev_raw - drive_state->position_rad;
+        }
+        drive_state->sensorless_stage = 0;
+    }
     drive_state->sensorless_active = cmd->sensorless;

@@ -29,7 +29,7 @@ pub fn launch(downloaded: &Downloaded) -> Result<(), String> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
         network::verify(&downloaded.path, &downloaded.release.artifact)?;
-        let directory = rtcore::paths::data_directory().join("updates");
+        let directory = abd_core::paths::data_directory().join("updates");
         std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
         let mut command = std::process::Command::new(&downloaded.path);
         command

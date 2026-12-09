@@ -1,7 +1,7 @@
 use super::chain::fixed_fields;
 use crate::gui;
 use crate::views::form::{self, fields, module_fields};
-use rtcore::configuration::{self as c, Configuration, items, string};
+use abd_core::configuration::{self as c, Configuration, items, string};
 use serde_json::json;
 
 pub(super) fn view(ui: &mut gui::Ui, config: &mut Configuration) {

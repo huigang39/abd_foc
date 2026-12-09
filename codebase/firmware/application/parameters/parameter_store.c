@@ -184,27 +184,48 @@ void parameter_store_init(ParameterStore *store, ParameterStorage io) {
         for (uint32_t off = 0; off < PARAMETER_SLOT_BYTES; off += 32) {
             if (!io.read(io.context, base + off, word, sizeof(word))) {
                 store->usage_valid = false;
+                snapshot->problem = PARAMETER_SNAPSHOT_READ_ERROR;
                 blank = false;
             } else if (!erased(word, sizeof(word))) {
                 store->written_bytes += sizeof(word);
+                snapshot->written_bytes += sizeof(word);
                 blank = false;
             }
         }
         if (blank)
             continue;
         snapshot->valid = false;
-        snapshot->written_bytes = UINT32_MAX;
         store->occupied |= 1u << slot;
-        if (!io.read(io.context, base + COMMIT_OFFSET, commit, 32) ||
-            parameter_read_u32(commit) != COMMIT_MAGIC ||
-            parameter_crc(commit, 28) != parameter_read_u32(commit + 28))
+        if (snapshot->problem || !io.read(io.context, base + COMMIT_OFFSET, commit, 32) ||
+            !io.read(io.context, base, header, 32)) {
+            snapshot->problem = PARAMETER_SNAPSHOT_READ_ERROR;
+            snapshot->written_bytes = UINT32_MAX;
+            store->usage_valid = false;
             continue;
-        if (!io.read(io.context, base, header, 32) ||
-            parameter_read_u32(header) != SNAPSHOT_MAGIC ||
-            parameter_crc(header, 28) != parameter_read_u32(header + 28))
+        }
+        if (parameter_read_u32(header) != SNAPSHOT_MAGIC) {
+            snapshot->problem = PARAMETER_SNAPSHOT_UNKNOWN_FORMAT;
             continue;
-
-        if (parameter_read_u32(header + 4) != 1 || parameter_read_u32(commit + 4) != 1) {
+        }
+        if (parameter_crc(header, 28) != parameter_read_u32(header + 28)) {
+            snapshot->problem = PARAMETER_SNAPSHOT_HEADER_CHECKSUM;
+            continue;
+        }
+        if (parameter_read_u32(header + 4) != 1) {
+            snapshot->problem = PARAMETER_SNAPSHOT_VERSION;
+            store->readonly = true;
+            continue;
+        }
+        if (parameter_read_u32(commit) != COMMIT_MAGIC) {
+            snapshot->problem = PARAMETER_SNAPSHOT_INCOMPLETE;
+            continue;
+        }
+        if (parameter_crc(commit, 28) != parameter_read_u32(commit + 28)) {
+            snapshot->problem = PARAMETER_SNAPSHOT_HEADER_CHECKSUM;
+            continue;
+        }
+        if (parameter_read_u32(commit + 4) != 1) {
+            snapshot->problem = PARAMETER_SNAPSHOT_VERSION;
             store->readonly = true;
             continue;
         }
@@ -212,11 +233,22 @@ void parameter_store_init(ParameterStore *store, ParameterStorage io) {
         const uint64_t generation = parameter_read_u64(header + 8);
         if (size > PARAMETER_DATA_MAX || !generation || generation == UINT64_MAX ||
             parameter_read_u64(commit + 8) != generation ||
-            parameter_read_u32(commit + 16) != parameter_read_u32(header + 20) ||
-            !io.read(io.context, base + 32, store->pending, size) ||
-            parameter_crc(store->pending, size) != parameter_read_u32(header + 20) ||
-            !parameter_records_valid(store->pending, size))
+            parameter_read_u32(commit + 16) != parameter_read_u32(header + 20)) {
+            snapshot->problem = PARAMETER_SNAPSHOT_RECORD_INVALID;
             continue;
+        }
+        if (!io.read(io.context, base + 32, store->pending, size)) {
+            snapshot->problem = PARAMETER_SNAPSHOT_READ_ERROR;
+            continue;
+        }
+        if (parameter_crc(store->pending, size) != parameter_read_u32(header + 20)) {
+            snapshot->problem = PARAMETER_SNAPSHOT_DATA_CHECKSUM;
+            continue;
+        }
+        if (!parameter_records_valid(store->pending, size)) {
+            snapshot->problem = PARAMETER_SNAPSHOT_RECORD_INVALID;
+            continue;
+        }
         *snapshot = (ParameterSnapshot){
             .sequence = generation,
             .length = size,

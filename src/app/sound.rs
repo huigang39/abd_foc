@@ -1,4 +1,4 @@
-use rtcore::sound::{Playback, Song};
+use abd_core::sound::{Playback, Song};
 use std::{io::Read, path::Path, sync::mpsc};
 
 type LoadResult = Result<Option<(String, Song)>, String>;
@@ -18,8 +18,8 @@ impl Default for PianoView {
 }
 
 pub(crate) struct Editor {
-    pub injection: rtcore::sound::Injection,
-    pub synthesis: rtcore::sound::Synthesis,
+    pub injection: abd_core::sound::Injection,
+    pub synthesis: abd_core::sound::Synthesis,
     pub roll: PianoView,
     pub name: String,
     pub song: Option<Song>,
@@ -37,19 +37,37 @@ pub(crate) struct Editor {
 
 impl Default for Editor {
     fn default() -> Self {
-        Self { name: String::new(), song: None, track: 0, amplitude_a: 0.25,
+        let mut editor = Self { name: String::new(), song: None, track: 0, amplitude_a: 0.25,
             synthesis: Default::default(), injection: Default::default(), roll: Default::default(),
             transpose: 0.0, rate: 1.0, volume: 1.0, position_us: 0, error: None,
-            was_playing: false, stopping: false, pending: None }
+            was_playing: false, stopping: false, pending: None };
+        editor.select_demo();
+        editor
     }
 }
 
 impl Editor {
+    pub fn select_demo(&mut self) {
+        if self.loading() { return; }
+        match Song::parse(include_bytes!("../../assets/midi/nokia.mid")) {
+            Ok(song) => self.set_song("Nokia 经典铃声".into(), song),
+            Err(error) => self.error = Some(error),
+        }
+    }
+
+    fn set_song(&mut self, name: String, song: Song) {
+        self.name = name;
+        self.reset_position();
+        self.track = song.tracks.iter().position(|track| !track.segments.is_empty()).unwrap_or(0);
+        self.song = Some(song);
+        self.error = None;
+    }
+
     pub fn loading(&self) -> bool { self.pending.is_some() }
 
     pub fn stopping(&self) -> bool { self.stopping }
 
-    pub fn sync_playback(&mut self, status: Option<&rtcore::sound::Status>) {
+    pub fn sync_playback(&mut self, status: Option<&abd_core::sound::Status>) {
         match status {
             Some(status) if !self.stopping => self.position_us = status.elapsed_us,
             None => {
@@ -95,10 +113,7 @@ impl Editor {
         self.pending = None;
         match result {
             Ok(Some((name, song))) => {
-                self.name = name;
-                self.reset_position();
-                self.track = song.tracks.iter().position(|track| !track.segments.is_empty()).unwrap_or(0);
-                self.song = Some(song);
+                self.set_song(name, song);
                 true
             }
             Ok(None) => false,

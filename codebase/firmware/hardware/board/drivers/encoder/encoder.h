@@ -77,6 +77,7 @@ bool encoder_start(const EncoderConfig *config,
                    uint32_t kernel_hz,
                    uint32_t now_us);
 void encoder_service(uint32_t now_us);
+void encoder_control_step(uint32_t now_us);
 void encoder_resume(uint32_t now_us);
 EncoderSnapshot encoder_sample(uint32_t now_us);
 DriverStatistics encoder_statistics(uint32_t now_us);

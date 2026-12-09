@@ -1,7 +1,7 @@
 mod modified;
 use crate::{gui, widgets as w};
 pub(super) use modified::{identities, mark_changed, member, saved, with_saved};
-use rtcore::configuration::{self as c, Configuration, items, label, string};
+use abd_core::configuration::{self as c, Configuration, items, label, string};
 use serde_json::{Value, json};
 pub(super) fn section(
     ui: &mut gui::Ui,
@@ -14,7 +14,7 @@ pub(super) fn section(
     let depth_key = gui::Id::new("form-section-depth");
     let depth = ui.data(|d| d.get_temp::<usize>(depth_key)).unwrap_or(0);
     let style = if depth == 0 {
-        rtui::Style::column()
+        crate::toolkit::Style::column()
             .w_fill()
             .p(14)
             .gap(10)
@@ -22,7 +22,7 @@ pub(super) fn section(
             .border(1, t.border)
             .rounded(8)
     } else {
-        rtui::Style::column().w_fill().py(6).gap(8)
+        crate::toolkit::Style::column().w_fill().py(6).gap(8)
     };
     ui.container(style, false, |ui| {
         if depth > 0 {
@@ -65,13 +65,14 @@ pub(super) fn options(values: &[(&str, &str)]) -> Value {
 type UnitFamily<'a> = &'a [(&'static str, f64)];
 
 const UNIT_FAMILIES: &[UnitFamily<'static>] = &[
-    &[("Hz", 1.0), ("kHz", 1e3), ("MHz", 1e6)],
+    &[("Hz", 1.0), ("KHz", 1e3), ("MHz", 1e6)],
     &[("ns", 1e-9), ("μs", 1e-6), ("ms", 1e-3), ("s", 1.0)],
-    &[("mV", 1e-3), ("V", 1.0)],
-    &[("mA", 1e-3), ("A", 1.0)],
-    &[("mΩ", 1e-3), ("Ω", 1.0), ("kΩ", 1e3)],
+    &[("mV", 1e-3), ("V", 1.0), ("KV", 1e3)],
+    &[("mA", 1e-3), ("A", 1.0), ("KA", 1e3)],
+    &[("mΩ", 1e-3), ("Ω", 1.0), ("KΩ", 1e3), ("MΩ", 1e6)],
     &[("μH", 1e-6), ("mH", 1e-3), ("H", 1.0)],
-    &[("bit/s", 1.0), ("kbit/s", 1e3), ("Mbit/s", 1e6)],
+    &[("bit/s", 1.0), ("Kbit/s", 1e3), ("Mbit/s", 1e6)],
+    &[("Hz/s", 1.0), ("KHz/s", 1e3), ("MHz/s", 1e6)],
     &[
         ("arcsec", 1.0 / 3600.0),
         ("arcmin", 1.0 / 60.0),
@@ -88,6 +89,13 @@ const UNIT_FAMILIES: &[UnitFamily<'static>] = &[
 ];
 
 const UNIT_ALIASES: &[(&str, &str)] = &[
+    ("kHz", "KHz"),
+    ("kΩ", "KΩ"),
+    ("kOhm", "KΩ"),
+    ("kbit/s", "Kbit/s"),
+    ("kHz/s", "KHz/s"),
+    ("kV", "KV"),
+    ("kA", "KA"),
     ("us", "μs"),
     ("uH", "μH"),
     ("µH", "μH"),
@@ -122,13 +130,75 @@ fn is_clock_field(key: &str) -> bool {
     key == "oscillatorHz" || key == "clockHz" || key.ends_with("ClockHz")
 }
 
+fn value_magnitude(value: &Value) -> Option<f64> {
+    if let Some(n) = value.as_f64() {
+        return n.is_finite().then_some(n.abs());
+    }
+    if let Some(arr) = value.as_array() {
+        let mut max: Option<f64> = None;
+        for item in arr {
+            if let Some(n) = item.as_f64().filter(|n| n.is_finite()) {
+                max = Some(max.map_or(n.abs(), |m| m.max(n.abs())));
+            }
+        }
+        return max;
+    }
+    None
+}
+
+fn auto_default_unit<'a>(
+    family: UnitFamily<'a>,
+    default_unit: &'a str,
+    base_factor: f64,
+    key: &str,
+    value: &Value,
+    field_scale: f64,
+) -> &'a str {
+    let scale = if field_scale.is_finite() && field_scale > 0.0 {
+        field_scale
+    } else {
+        1.0
+    };
+    if let Some(mag) = value_magnitude(value)
+        && mag > 0.0
+    {
+        let si_mag = (mag / scale) * base_factor;
+        if si_mag >= 1e6
+            && let Some((name, _)) = family
+                .iter()
+                .find(|(name, f)| (*f - 1e6).abs() < 1e-3 && name.starts_with('M'))
+        {
+            return name;
+        }
+        if si_mag >= 1e3
+            && let Some((name, _)) = family
+                .iter()
+                .find(|(name, f)| (*f - 1e3).abs() < 1e-3 && name.starts_with('K'))
+        {
+            return name;
+        }
+    }
+    if default_unit == "Hz" && is_clock_field(key) {
+        return "MHz";
+    }
+    default_unit
+}
+
 pub(super) fn begin_form(ui: &gui::Ui) {
     ui.data_mut(|d| d.insert_temp(gui::Id::new("form-active"), true));
 }
 pub(super) fn grid(ui: &mut gui::Ui, id: impl std::hash::Hash, body: impl FnOnce(&mut gui::Ui)) {
-    ui.container(rtui::Style::column().w_fill().max_w(1120), false, |ui| {
-        let columns = if ui.available_width() >= 920.0 { 2 } else { 1 };
+    let grid_key = gui::Id::new("in-form-grid");
+    let nested = ui.data(|d| d.get_temp::<bool>(grid_key)).unwrap_or(false);
+    ui.container(crate::toolkit::Style::column().w_fill(), false, |ui| {
+        let columns = if !nested && ui.available_width() >= 820.0 {
+            2
+        } else {
+            1
+        };
+        ui.data_mut(|d| d.insert_temp(grid_key, true));
         gui::Grid::new(id).num_columns(columns).show(ui, body);
+        ui.data_mut(|d| d.insert_temp(grid_key, nested));
     });
 }
 pub(super) fn fields(
@@ -139,7 +209,9 @@ pub(super) fn fields(
     baseline: &Value,
 ) {
     ui.push_id(id, |ui| {
-        let count = items(definitions).iter().filter(|field| c::field_visible(field, values)).count();
+        let nested = ui
+            .data(|d| d.get_temp::<bool>(gui::Id::new("in-form-grid")))
+            .unwrap_or(false);
         let render_fields = |ui: &mut gui::Ui| {
             for field in items(definitions) {
                 if c::field_visible(field, values) {
@@ -147,7 +219,7 @@ pub(super) fn fields(
                 }
             }
         };
-        if count <= 1 {
+        if nested {
             let mut render_fields = render_fields;
             render_fields(ui);
         } else {
@@ -164,8 +236,8 @@ fn field_row(ui: &mut gui::Ui, field: &Value, values: &mut Value, baseline: &Val
     let before = value.clone();
     let saved = baseline.get(key).unwrap_or(&field["defaultValue"]);
     let flux_units =
-        rtcore::units::flux_wb_per_vrms_krpm(values["polePairs"].as_f64().unwrap_or(0.))
-            .map(|factor| [("Wb", 1.0), ("Vrms/krpm", factor)]);
+        abd_core::units::flux_wb_per_vrms_krpm(values["polePairs"].as_f64().unwrap_or(0.))
+            .map(|factor| [("Wb", 1.0), ("Vrms/Krpm", factor)]);
     let family = if matches!(string(&field["type"]), "number" | "integer" | "range") {
         if key == "fluxWb" {
             flux_units
@@ -179,19 +251,29 @@ fn field_row(ui: &mut gui::Ui, field: &Value, values: &mut Value, baseline: &Val
     } else {
         None
     };
-    let unit_id = ui.id().with(("unit", key));
-    let mut unit = family.map(|(_, default, _)| {
-        ui.data(|d| d.get_temp::<String>(unit_id))
-            .filter(|unit| family.is_some_and(|(f, _, _)| f.iter().any(|(name, _)| *name == unit)))
-            .unwrap_or_else(|| {
-                if default == "Hz" && is_clock_field(key) {
-                    "MHz".into()
+    let field_scale = field["scale"].as_f64().unwrap_or(1.0);
+    let project_epoch = ui
+        .data(|d| d.get_temp::<u64>(gui::Id::new("project-unit-epoch")))
+        .unwrap_or(0);
+    let unit_id = ui.id().with(("unit", project_epoch, key));
+    let draft_focused = ui
+        .data(|d| d.get_temp::<Draft>(ui.id().with(key)))
+        .is_some_and(|draft| draft.focused);
+    let mut unit = family.map(|(f, default, base)| {
+        ui.data(|d| d.get_temp::<(String, bool)>(unit_id))
+            .filter(|(saved_unit, _)| f.iter().any(|(name, _)| *name == saved_unit))
+            .and_then(|(saved_unit, manual)| {
+                if manual || draft_focused {
+                    Some(saved_unit)
                 } else {
-                    default.into()
+                    None
                 }
             })
+            .unwrap_or_else(|| {
+                auto_default_unit(f, default, base, key, &value, field_scale).into()
+            })
     });
-    let scale = field["scale"].as_f64().unwrap_or(1.0)
+    let scale = field_scale
         * match (family, unit.as_deref()) {
             (Some((f, _, base)), Some(unit)) => family_factor(f, unit) / base,
             _ => 1.0,
@@ -199,7 +281,11 @@ fn field_row(ui: &mut gui::Ui, field: &Value, values: &mut Value, baseline: &Val
     let boolean_changed = field["type"] == "boolean" && !modified::equivalent(&value, saved);
     w::field_modified(ui, label(&field["label"]), boolean_changed, |ui| {
         ui.horizontal(|ui| {
-            let style = rtui::Style::column().w_fill().min_w(40).rounded(6);
+            let style = crate::toolkit::Style::column()
+                .w_fill()
+                .min_w(40)
+                .max_w(w::FORM_INPUT_WIDTH)
+                .rounded(6);
             ui.container(style, false, |ui| {
                 ui.push_id(key, |ui| {
                     let response = match string(&field["type"]) {
@@ -237,7 +323,12 @@ fn field_row(ui: &mut gui::Ui, field: &Value, values: &mut Value, baseline: &Val
                         }
                         "multiselect" => {
                             let mut selected = items(&value).to_vec();
+                            let popup_w = items(&field["options"])
+                                .iter()
+                                .map(|o| w::unit_text_px(label(&o["label"])) + 56.0)
+                                .fold(w::FORM_INPUT_WIDTH, f32::max);
                             let r = w::combo(key)
+                                .popup_width(popup_w)
                                 .close_behavior(gui::PopupCloseBehavior::CloseOnClickOutside)
                                 .selected_text(format!("选择项目 · 已选 {}", selected.len()))
                                 .show_ui(ui, |ui| {
@@ -296,19 +387,38 @@ fn field_row(ui: &mut gui::Ui, field: &Value, values: &mut Value, baseline: &Val
                     if !description.is_empty() {
                         ui.tooltip(&response, description);
                     }
+                    if let Some(error) = field_error(field, &value) {
+                        ui.native.mark_invalid(&response.native);
+                        let danger = ui.native.theme().danger;
+                        if let Some(label) = w::field_label(ui) {
+                            ui.native.highlight(&label, danger);
+                        }
+                        ui.tooltip(&response, error);
+                    }
                 });
             });
             if family.is_some() || !label(&field["unit"]).is_empty() {
-                let unit_width = family.map_or(76.0, |(units, _, _)| {
-                    let longest = units.iter().map(|(unit, _)| unit.chars().count()).max().unwrap_or(1);
-                    (longest as f32 * 8.0 + 32.0).clamp(72.0, 116.0)
+                let raw_unit = label(&field["unit"]);
+                let display_static_unit = abd_core::units::display_label(if matches!(raw_unit, "N·m/A" | "N.m/A") {
+                    "Nm/A"
+                } else {
+                    raw_unit
                 });
+                let unit_width = family.map_or_else(
+                    || (w::unit_text_px(&display_static_unit) + 12.0).clamp(52.0, 132.0),
+                    |(units, _, _)| w::unit_combo_width(units),
+                );
                 ui.container(
-                    rtui::Style::column().w(unit_width).h(crate::theme::CONTROL_HEIGHT).justify_center(),
+                    crate::toolkit::Style::column()
+                        .w(unit_width)
+                        .h(crate::theme::CONTROL_HEIGHT)
+                        .justify_center(),
                     false,
                     |ui| {
                         if let (Some((family, _, _)), Some(unit)) = (family, unit.as_mut()) {
+                            let prev_unit = unit.clone();
                             let response = w::combo(unit_id)
+                                .width(unit_width)
                                 .selected_text(unit.as_str())
                                 .show_ui(ui, |ui| {
                                     for (name, _) in family {
@@ -318,13 +428,16 @@ fn field_row(ui: &mut gui::Ui, field: &Value, values: &mut Value, baseline: &Val
                                 .response;
                             if key == "fluxWb" {
                                 response
-                                    .on_hover_text("线间反电动势有效值 / 机械转速；按电机极对数换算。");
+                                    .on_hover_text("线间反电动势有效值 / 机械转速; 按电机极对数换算");
                             }
-                            ui.data_mut(|d| d.insert_temp(unit_id, unit.clone()));
+                            if *unit != prev_unit {
+                                ui.data_mut(|d| d.insert_temp(unit_id, (unit.clone(), true)));
+                            } else if ui.data(|d| d.get_temp::<(String, bool)>(unit_id)).is_none() {
+                                ui.data_mut(|d| d.insert_temp(unit_id, (unit.clone(), false)));
+                            }
                         } else {
-                            let unit = label(&field["unit"]);
-                            ui.container(rtui::Style::row().w_fill().px(10), false, |ui| {
-                                ui.weak(if matches!(unit, "N·m/A" | "N.m/A") { "Nm/A" } else { unit });
+                            ui.container(crate::toolkit::Style::row().w_fill().px(2), false, |ui| {
+                                ui.native.text(display_static_unit).text_size(12).muted();
                             });
                         }
                     },
@@ -336,6 +449,25 @@ fn field_row(ui: &mut gui::Ui, field: &Value, values: &mut Value, baseline: &Val
         values[key] = value;
         ui.native.request_repaint();
     }
+}
+fn field_error(field: &Value, value: &Value) -> Option<String> {
+    let kind = string(&field["type"]);
+    if matches!(kind, "readonly" | "boolean" | "range") {
+        return None;
+    }
+    let error = abd_core::configuration_validation::check_field_error(
+        field,
+        value,
+        field["required"] == true,
+    );
+    if error.is_some() {
+        return error;
+    }
+    (kind == "select"
+        && items(&field["options"])
+            .iter()
+            .any(|o| o["value"] == *value && o["disabled"] == true))
+    .then(|| abd_core::tr!("configuration.invalid_value", field = label(&field["label"])).to_string())
 }
 #[derive(Clone)]
 struct Draft {
@@ -398,17 +530,28 @@ pub(super) fn numeric(
             })
             .unwrap_or(Value::Null);
     }
+    let focused = response.has_focus();
+    if focused {
+        ui.data_mut(|d| d.insert_temp(gui::Id::new(("active-numeric-field", key)), true));
+    }
     ui.data_mut(|d| {
         d.insert_temp(
             id,
             Draft {
                 source: value.clone(),
                 text: draft,
-                focused: response.has_focus(),
+                focused,
             },
         )
     });
     response
+}
+
+pub(in crate::views) fn take_numeric_field_focused(ui: &mut gui::Ui, key: &str) -> bool {
+    let flag_id = gui::Id::new(("active-numeric-field", key));
+    let active = ui.data(|d| d.get_temp::<bool>(flag_id)).unwrap_or(false);
+    ui.data_mut(|d| d.insert_temp(flag_id, false));
+    active
 }
 fn range_input(ui: &mut gui::Ui, key: &str, value: &mut Value, scale: f64) -> gui::Response {
     let stored = string(value);
@@ -497,7 +640,13 @@ pub(super) fn choice(
                     .unwrap_or_else(|| value.to_string())
             }
         });
+    let popup_w = items(options)
+        .iter()
+        .filter(|o| o["hidden"] != true)
+        .map(|o| w::unit_text_px(label(&o["label"])) + 48.0)
+        .fold(w::FORM_INPUT_WIDTH, f32::max);
     w::combo(id)
+        .popup_width(popup_w)
         .selected_text(selected)
         .show_ui(ui, |ui| {
             for option in items(options) {

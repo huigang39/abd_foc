@@ -1,28 +1,61 @@
 #include "parameter_internal.h"
+#include <math.h>
 
-static bool model_snapshot_valid(const Parameters *parameters, uint32_t first, uint32_t last) {
+bool parameter_calibration_value(uint32_t id) {
+    return (id >= 0x6202u && id <= 0x6209u && id != 0x6205u) ||
+           (id >= 0x6503u && id <= 0x650bu);
+}
+
+bool parameter_model_complete(const ParameterStore *store, uint32_t first, uint32_t last) {
+    if (!store) return false;
     uint64_t generation = 0;
     for (uint32_t id = first; id <= last; ++id) {
-        const uint8_t *record = parameter_record(parameters->store.data,
-                                                parameters->store.length, id, 0);
+        if (!parameter_calibration_value(id)) continue;
+        const uint8_t *record = parameter_record(store->data, store->length, id, 0);
         if (!record || parameter_read_u32(record + 8) != PARAMETER_FLOAT32 ||
-            parameter_read_u32(record + 12) != 4) return false;
+            parameter_read_u32(record + 12) != 4 ||
+            !isfinite(parameter_float_value(parameter_read_u32(record + 24)))) return false;
         const uint64_t current = parameter_read_u64(record + 16);
         if (current < 2 || (generation && current != generation)) return false;
         generation = current;
     }
+    return generation != 0;
+}
+
+const ParameterStore *parameter_value_store(const Parameters *parameters, uint32_t id) {
+    if (!parameter_calibration_value(id)) return &parameters->store;
+    const uint32_t first = id < 0x6500u ? 0x6202u : 0x6503u;
+    const uint32_t last = id < 0x6500u ? 0x6209u : 0x650bu;
+    const ParameterStore *store = &parameters->calibration_store;
+    for (uint32_t key = first; key <= last; ++key) {
+        if (!parameter_calibration_value(key) || !parameter_record(store->data, store->length, key, 0))
+            continue;
+        return store->tag == 0x324c4143u && store->context == parameters->backup_context &&
+               parameter_model_complete(store, first, last) ? store : NULL;
+    }
+    return &parameters->store;
+}
+
+static bool model_snapshot_valid(const Parameters *parameters, uint32_t first, uint32_t last) {
+    if (!parameter_model_complete(parameter_value_store(parameters, first), first, last)) return false;
     for (unsigned i = 0; i < parameters->count; ++i)
         if (parameters->definitions[i].id >= first &&
-            parameters->definitions[i].id <= last && parameters->rejected[i]) return false;
+            parameters->definitions[i].id <= last &&
+            parameter_calibration_value(parameters->definitions[i].id) && parameters->rejected[i]) return false;
     return true;
 }
 
-uint32_t parameter_snapshot_copy(const ParameterStore *store, uint8_t *data, bool output_axis) {
+uint32_t parameter_snapshot_copy(const Parameters *parameters, uint8_t *data, bool output_axis) {
+    const ParameterStore *store = &parameters->store;
     uint32_t length = 0;
     for (uint32_t offset = 0; offset < store->length;) {
         const uint8_t *record = store->data + offset;
+        const uint32_t id = parameter_read_u32(record);
         const uint32_t bytes = PARAMETER_RECORD_HEADER + parameter_read_u32(record + 12);
-        if (!output_axis || parameter_read_u32(record) != 0x5101u || parameter_read_u32(record + 4)) {
+        const bool migrated = parameter_calibration_value(id) &&
+            parameter_value_store(parameters, id) == &parameters->calibration_store;
+        if (parameter_read_u32(record + 4) ||
+            (!migrated && (!output_axis || id != 0x5101u))) {
             memcpy(data + length, record, bytes);
             length += bytes;
         }
@@ -43,11 +76,12 @@ void parameters_init(Parameters *parameters,
     parameters->save_client = -1;
     parameter_catalog_init(parameters, limits);
     parameter_store_init(&parameters->store, io);
+    parameters_backup_open(parameters, limits, io);
     DriveConfig candidate = *limits;
     for (unsigned i = 0; i < parameters->count; ++i) {
         const ParameterDefinition *definition = &parameters->definitions[i];
-        const uint8_t *record =
-            parameter_record(parameters->store.data, parameters->store.length, definition->id, 0);
+        const ParameterStore *store = parameter_value_store(parameters, definition->id);
+        const uint8_t *record = store ? parameter_record(store->data, store->length, definition->id, 0) : NULL;
         float v = definition->default_value;
         if (record && !(definition->flags & PARAMETER_READ_ONLY)) {
             if (parameter_read_u32(record + 8) == 0 && parameter_read_u32(record + 12) == 0) {
@@ -78,12 +112,15 @@ void parameters_init(Parameters *parameters,
             }
     }
     bool harmonic_changed = false;
-    for (uint32_t id = 0x6502u; id <= 0x650bu; ++id)
+    for (uint32_t id = 0x6503u; id <= 0x650bu; ++id)
         harmonic_changed |= parameter_config_value(&candidate, id) != parameter_config_value(limits, id);
-    if (harmonic_changed && !model_snapshot_valid(parameters, 0x6502u, 0x650bu)) {
+    if (harmonic_changed && !model_snapshot_valid(parameters, 0x6503u, 0x650bu)) {
+        const float gain = candidate.torque.harmonic.gain, limit = candidate.torque.harmonic.limit_nm;
         candidate.torque.harmonic = limits->torque.harmonic;
+        candidate.torque.harmonic.gain = gain;
+        candidate.torque.harmonic.limit_nm = limit;
         for (unsigned i = 0; i < parameters->count; ++i)
-            if (parameters->definitions[i].id >= 0x6501u && parameters->definitions[i].id <= 0x650bu) {
+            if (parameters->definitions[i].id >= 0x6503u && parameters->definitions[i].id <= 0x650bu) {
                 parameters->values[i] = parameters->saved[i] = parameters->definitions[i].default_value;
                 parameters->rejected[i] = true;
             }
@@ -95,7 +132,7 @@ void parameters_init(Parameters *parameters,
         for (unsigned i = 0; i < parameters->count; ++i)
             parameters->values[i] = parameters->saved[i] = parameters->definitions[i].default_value;
     }
-    parameters_backup_init(parameters, drive, limits, io);
+    parameters_backup_init(parameters, drive, limits);
     for (unsigned i = 0; i < parameters->count; ++i) {
         parameters->observed[i] =
             parameter_config_value(&drive->config, parameters->definitions[i].id);

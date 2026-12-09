@@ -18,7 +18,7 @@ bool board_validate_config(const BoardConfig *config) {
         config->bus_voltage_scale <= 0.0f ||
         !isfinite(config->bus_voltage_scale * config->adc_reference_v) ||
         !isfinite(config->duty_min) || !isfinite(config->duty_max) || config->duty_min <= 0.0f ||
-        config->duty_max >= 1.0f || config->duty_min >= config->duty_max ||
+        config->duty_max > 1.0f || config->duty_min >= config->duty_max ||
         !valid_sample_time(config->bus_sample_cycles))
         return false;
     for (unsigned i = 0; i < 3; ++i) {
@@ -38,12 +38,7 @@ bool board_validate_config(const BoardConfig *config) {
         config->adc_bits != 14U && config->adc_bits != 16U)
         return false;
     const float period_ns = 1.0e9f / (float)config->pwm_hz;
-    const float acquisition_ns =
-        (config->phase_sample_cycles[0] + 2.0f) * (1.0e9f / (float)BOARD_ADC_HZ);
-
-    if ((float)config->deadtime_ns + 200.0f + acquisition_ns >=
-            period_ns * (1.0f - config->duty_max) * 0.5f ||
-        period_ns * config->duty_min <= 2.0f * (float)config->deadtime_ns)
+    if (period_ns * config->duty_min <= 2.0f * (float)config->deadtime_ns)
         return false;
     const float sequence_ns = (config->phase_sample_cycles[0] + config->bus_sample_cycles +
                                (float)config->adc_bits + 5.0f) *

@@ -12,39 +12,13 @@ pub const CONTROL_HEIGHT: f32 = 32.0;
 pub const COMPACT_HEIGHT: f32 = 28.0;
 pub const RADIUS: u8 = 6;
 pub const MOTION_SECONDS: f32 = 0.14;
-const SCOPE_COLORS: [Color32; 9] = [
-    Color32::from_rgb(111, 219, 166),
-    Color32::from_rgb(117, 185, 247),
-    Color32::from_rgb(235, 193, 109),
-    Color32::from_rgb(214, 134, 224),
-    Color32::from_rgb(237, 137, 108),
-    Color32::from_rgb(74, 190, 192),
-    Color32::from_rgb(166, 152, 237),
-    Color32::from_rgb(205, 162, 107),
-    Color32::from_rgb(213, 118, 162),
-];
-
 pub fn scope_color(ctx: &Context, index: usize) -> Color32 {
-    if ctx.theme().is_dark() {
-        SCOPE_COLORS[index % SCOPE_COLORS.len()]
-    } else {
-        const COLORS: [Color32; 9] = [
-            Color32::from_rgb(35, 132, 96),
-            Color32::from_rgb(50, 102, 181),
-            Color32::from_rgb(154, 108, 24),
-            Color32::from_rgb(147, 77, 165),
-            Color32::from_rgb(183, 83, 52),
-            Color32::from_rgb(30, 128, 136),
-            Color32::from_rgb(107, 90, 174),
-            Color32::from_rgb(139, 102, 62),
-            Color32::from_rgb(170, 74, 111),
-        ];
-        COLORS[index % COLORS.len()]
-    }
+    let [r, g, b] = abd_core::scope::plot::palette_rgb(ctx.theme().is_dark(), index);
+    Color32::from_rgb(r, g, b)
 }
 
-pub fn themes() -> (rtui::Theme, rtui::Theme) {
-    let common = |base: rtui::Theme| rtui::Theme {
+pub fn themes() -> (crate::toolkit::Theme, crate::toolkit::Theme) {
+    let common = |base: crate::toolkit::Theme| crate::toolkit::Theme {
         font_size: BODY_SIZE,
         font_size_sm: SMALL_SIZE,
         font_size_heading: SECTION_SIZE,
@@ -57,33 +31,33 @@ pub fn themes() -> (rtui::Theme, rtui::Theme) {
         ..base
     };
     (
-        common(rtui::Theme {
-            background: rtui::Color::hex(0xf3f5f7),
-            surface: rtui::Color::hex(0xfcfcfc),
-            border: rtui::Color::hex(0xd5d7da),
-            muted: rtui::Color::hex(0xf2f3f4),
-            muted_foreground: rtui::Color::hex(0x929aa3),
-            foreground: rtui::Color::hex(0x5c626b),
-            ..rtui::Theme::light()
-                .with_base_color(rtui::BaseColor::Slate)
+        common(crate::toolkit::Theme {
+            background: crate::toolkit::Color::hex(0xf3f5f7),
+            surface: crate::toolkit::Color::hex(0xfcfcfc),
+            border: crate::toolkit::Color::hex(0xd5d7da),
+            muted: crate::toolkit::Color::hex(0xf2f3f4),
+            muted_foreground: crate::toolkit::Color::hex(0x929aa3),
+            foreground: crate::toolkit::Color::hex(0x5c626b),
+            ..crate::toolkit::Theme::light()
+                .with_base_color(crate::toolkit::BaseColor::Slate)
                 .with_radius(6.0)
-                .with_accent(rtui::Color::hex(0x8057cf))
+                .with_accent(crate::toolkit::Color::hex(0x8057cf))
         }),
-        common(rtui::Theme {
-            background: rtui::Color::hex(0x10141c),
-            surface: rtui::Color::hex(0x151a24),
-            border: rtui::Color::hex(0x303744),
-            muted: rtui::Color::hex(0x1e2531),
-            muted_foreground: rtui::Color::hex(0x8993a5),
-            foreground: rtui::Color::hex(0xd0d6df),
-            ..rtui::Theme::dark()
-                .with_base_color(rtui::BaseColor::Slate)
+        common(crate::toolkit::Theme {
+            background: crate::toolkit::Color::hex(0x10141c),
+            surface: crate::toolkit::Color::hex(0x151a24),
+            border: crate::toolkit::Color::hex(0x303744),
+            muted: crate::toolkit::Color::hex(0x1e2531),
+            muted_foreground: crate::toolkit::Color::hex(0x8993a5),
+            foreground: crate::toolkit::Color::hex(0xd0d6df),
+            ..crate::toolkit::Theme::dark()
+                .with_base_color(crate::toolkit::BaseColor::Slate)
                 .with_radius(6.0)
-                .with_accent(rtui::Color::hex(0xb396ef))
+                .with_accent(crate::toolkit::Color::hex(0xb396ef))
         }),
     )
 }
-fn native(c: rtui::Color) -> Color32 {
+fn native(c: crate::toolkit::Color) -> Color32 {
     Color32::from_rgba_unmultiplied(
         (c.r * 255.0).round() as u8,
         (c.g * 255.0).round() as u8,

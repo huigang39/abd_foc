@@ -47,7 +47,7 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, S
 }
 
 fn preferences_path() -> PathBuf {
-    rtcore::paths::data_directory().join("app-update.json")
+    abd_core::paths::data_directory().join("app-update.json")
 }
 
 impl Preferences {
@@ -73,7 +73,7 @@ impl Preferences {
 
     pub fn save(&self) -> Result<(), String> {
         manifest::validate_url(&self.source)?;
-        rtstore::write_atomic(
+        crate::store::write_atomic(
             &preferences_path(),
             &serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?,
         )
@@ -162,7 +162,7 @@ impl Updater {
         };
         self.downloaded = None;
         self.status = Status::Downloading(0);
-        let directory = rtcore::paths::data_directory().join("updates/packages");
+        let directory = abd_core::paths::data_directory().join("updates/packages");
         self.spawn(ctx, move |sender, cancel, ctx| {
             let result = network::download(&release, &directory, &cancel, |bytes| {
                 let _ = sender.send(Event::Progress(bytes));

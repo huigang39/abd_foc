@@ -3,6 +3,7 @@
 
 #include "drive.h"
 #include "low_pass.h"
+#include "host_fast_torque.h"
 #define HOST_LEGACY_LEASE_US 1000000u
 #define HOST_STATUS_STORAGE_BUSY 5u
 #define HOST_CAPABILITIES_V1 0x43410000u
@@ -91,6 +92,7 @@ typedef struct {
     uint32_t parameter_request, parameter_sequence, parameter_status;
     uint32_t parameter_group, parameter_operation;
     float parameter_input[8], parameter_values[8];
+    volatile HostFastTorque fast_torque;
 } HostState;
 
 void host_init(HostState *state, volatile HostMailbox *mailbox);

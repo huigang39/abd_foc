@@ -1,0 +1,18 @@
+[package]
+name = "rtcode"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+[dependencies]
+abd_core.workspace = true
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2.workspace = true
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+regex = "1"
+ryu-js = "1"
+percent-encoding = "2"
+object = { version = "0.37", default-features = false, features = ["read", "compression"] }
+
+[dev-dependencies]
+tempfile = "3"

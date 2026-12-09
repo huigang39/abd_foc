@@ -3,7 +3,7 @@ use crate::views::form::{
     self, fields, module_fields, number_field, section, select_field, text_field, unique_id,
 };
 use crate::widgets as w;
-use rtcore::configuration::{Configuration, items, label, string};
+use abd_core::configuration::{Configuration, items, label, string};
 use serde_json::{Value, json};
 
 pub(in crate::views) fn scheduler(ui: &mut gui::Ui, config: &mut Configuration) {
@@ -13,6 +13,11 @@ pub(in crate::views) fn scheduler(ui: &mut gui::Ui, config: &mut Configuration) 
     let fixed = config.0["build"]["firmwareTarget"] == "foc-v1";
     let mut tasks = items(&config.0["design"]["schedule"]["tasks"]).to_vec();
     let before = tasks.clone();
+    let editing_key = gui::Id::new("scheduler-priority-editing");
+    let was_editing = ui.data(|d| d.get_temp::<bool>(editing_key)).unwrap_or(false);
+    if !was_editing {
+        abd_core::schedule::sort_tasks(&mut tasks);
+    }
     let mut remove = None;
     for task in &mut tasks {
         let id = string(&task["id"]).to_owned();
@@ -20,9 +25,9 @@ pub(in crate::views) fn scheduler(ui: &mut gui::Ui, config: &mut Configuration) 
         if !fixed && id == "current" {
             continue;
         }
-        let temperature = id == rtcore::schedule::TEMPERATURE_TASK;
-        let sound = id == rtcore::schedule::SOUND_TASK;
-        let background = rtcore::schedule::BACKGROUND_TASKS.contains(&id.as_str());
+        let temperature = id == abd_core::schedule::TEMPERATURE_TASK;
+        let sound = id == abd_core::schedule::SOUND_TASK;
+        let background = abd_core::schedule::BACKGROUND_TASKS.contains(&id.as_str());
         let custom =
             !temperature && !background && items(&task["entries"]).is_empty() && task["trigger"] == "periodic";
         let (actual_frequency, execution_hint) = execution(config, &id);
@@ -59,7 +64,7 @@ pub(in crate::views) fn scheduler(ui: &mut gui::Ui, config: &mut Configuration) 
                 fields(
                     ui,
                     "name",
-                    &json!([text_field("name", rtcore::tr!("configuration.task_name"))]),
+                    &json!([text_field("name", abd_core::tr!("configuration.task_name"))]),
                     task,
                     saved_task,
                 );
@@ -79,7 +84,7 @@ pub(in crate::views) fn scheduler(ui: &mut gui::Ui, config: &mut Configuration) 
                         "rate",
                         &json!([number_field(
                             "frequencyHz",
-                            rtcore::tr!("configuration.schedule_frequency"),
+                            abd_core::tr!("configuration.schedule_frequency"),
                             "Hz"
                         )]),
                         &mut values,
@@ -92,18 +97,18 @@ pub(in crate::views) fn scheduler(ui: &mut gui::Ui, config: &mut Configuration) 
             }
             let mut field = number_field(
                 "frequencyHz",
-                rtcore::tr!("configuration.schedule_frequency"),
+                abd_core::tr!("configuration.schedule_frequency"),
                 "Hz",
             );
-            if id == rtcore::schedule::SOUND_TASK {
+            if id == abd_core::schedule::SOUND_TASK {
                 field["min"] = json!(100);
                 field["max"] = json!(2000);
             } else if temperature {
-                field["min"] = json!(rtcore::schedule::TEMPERATURE_MIN_HZ);
-                field["max"] = json!(rtcore::schedule::TEMPERATURE_MAX_HZ);
+                field["min"] = json!(abd_core::schedule::TEMPERATURE_MIN_HZ);
+                field["max"] = json!(abd_core::schedule::TEMPERATURE_MAX_HZ);
             } else if background {
                 field["min"] = json!(1);
-                field["max"] = json!(rtcore::schedule::BACKGROUND_MAX_HZ);
+                field["max"] = json!(abd_core::schedule::BACKGROUND_MAX_HZ);
             }
             fields(ui, "rate", &json!([field]), &mut values, &saved_rate);
             });
@@ -134,18 +139,23 @@ pub(in crate::views) fn scheduler(ui: &mut gui::Ui, config: &mut Configuration) 
     if let Some(id) = remove {
         tasks.retain(|t| t["id"] != id);
     }
+    let editing_priority = form::take_numeric_field_focused(ui, "priority");
+    ui.data_mut(|d| d.insert_temp(editing_key, editing_priority));
+    if !editing_priority {
+        abd_core::schedule::sort_tasks(&mut tasks);
+    }
     if !fixed {
         section(
             ui,
             "performance",
-            rtcore::tr!("configuration.performance_logs"),
+            abd_core::tr!("configuration.performance_logs"),
             |ui| module_fields(ui, config, "app-scheduler", &[]),
         );
     }
-    let sound_selected = tasks.iter().any(|task| task["id"] == rtcore::schedule::SOUND_TASK);
+    let sound_selected = tasks.iter().any(|task| task["id"] == abd_core::schedule::SOUND_TASK);
     let add = ui
         .add_enabled_ui((!fixed || !sound_selected) && tasks.len() < 16, |ui| {
-            w::add_button(ui, if fixed { "添加 MIDI 任务" } else { rtcore::tr!("configuration.add_task") })
+            w::add_button(ui, if fixed { "添加 MIDI 任务" } else { abd_core::tr!("configuration.add_task") })
         })
         .inner
         .on_disabled_hover_text(if fixed {
@@ -155,14 +165,15 @@ pub(in crate::views) fn scheduler(ui: &mut gui::Ui, config: &mut Configuration) 
         });
     if add.clicked() {
         if fixed {
-            tasks.push(rtcore::schedule::sound_task());
+            tasks.push(abd_core::schedule::sound_task());
         } else {
         let id = unique_id(&tasks, "user-task");
         let priority = (1..16)
             .find(|p| !tasks.iter().any(|t| t["priority"] == *p))
             .unwrap_or(15);
-        tasks.push(json!({"id":id,"name":rtcore::tr!("configuration.custom_task"),"trigger":"periodic","frequencyHz":1000,"priority":priority,"budgetUs":null,"entries":[]}));
+        tasks.push(json!({"id":id,"name":abd_core::tr!("configuration.custom_task"),"trigger":"periodic","frequencyHz":1000,"priority":priority,"budgetUs":null,"entries":[]}));
         }
+        abd_core::schedule::sort_tasks(&mut tasks);
     }
     form::mark_changed(
         ui,
@@ -171,7 +182,13 @@ pub(in crate::views) fn scheduler(ui: &mut gui::Ui, config: &mut Configuration) 
         &form::identities(items(&saved_config.0["design"]["schedule"]["tasks"])),
     );
     if tasks != before {
-        if tasks.iter().zip(&before).any(|(task, saved)| task["priority"] != saved["priority"]) {
+        let priority_changed = tasks.iter().any(|task| {
+            before
+                .iter()
+                .find(|prev| prev["id"] == task["id"])
+                .is_some_and(|prev| prev["priority"] != task["priority"])
+        });
+        if priority_changed {
             config.0["instances"]["app-scheduler"]["parameters"]["schedulingAlgorithm"] = json!("fixed_priority");
         }
         config.0["design"]["schedule"]["tasks"] = json!(tasks);
@@ -179,7 +196,7 @@ pub(in crate::views) fn scheduler(ui: &mut gui::Ui, config: &mut Configuration) 
 }
 
 fn execution_fields(ui: &mut gui::Ui, config: &mut Configuration) {
-    let mcu = rtcore::configuration::mcu_definition(string(&config.0["target"]["mcu"]));
+    let mcu = abd_core::configuration::mcu_definition(string(&config.0["target"]["mcu"]));
     let cores = items(&mcu["cores"]);
     if cores.len() < 2 {
         return;
@@ -192,21 +209,21 @@ fn execution_fields(ui: &mut gui::Ui, config: &mut Configuration) {
     let mut values = json!({});
     let mut baseline = json!({});
     let saved = form::saved(ui);
-    for (id, _) in rtcore::execution::LAYERS {
-        values[id] = json!(rtcore::execution::layer_core(&config.0, id));
-        baseline[id] = json!(rtcore::execution::layer_core(&saved["configuration"], id));
+    for (id, _) in abd_core::execution::LAYERS {
+        values[id] = json!(abd_core::execution::layer_core(&config.0, id));
+        baseline[id] = json!(abd_core::execution::layer_core(&saved["configuration"], id));
     }
     let before = values.clone();
     section(ui, "execution-layers", "运行内核", |ui| {
-        let definitions: Vec<_> = rtcore::execution::LAYERS
+        let definitions: Vec<_> = abd_core::execution::LAYERS
             .iter()
             .map(|(id, title)| select_field(id, title, json!(options)))
             .collect();
         fields(ui, "cores", &json!(definitions), &mut values, &baseline);
     });
-    for (id, _) in rtcore::execution::LAYERS {
+    for (id, _) in abd_core::execution::LAYERS {
         if values[id] != before[id] {
-            rtcore::execution::assign_layer(&mut config.0, id, string(&values[id]));
+            abd_core::execution::assign_layer(&mut config.0, id, string(&values[id]));
         }
     }
 }
@@ -221,7 +238,7 @@ fn execution(config: &Configuration, id: &str) -> (Option<f64>, &'static str) {
     match id {
         "current" => (current, "由 PWM 和分频确定"),
         "control" => (
-            rtcore::schedule::background_frequency_hz(&config.0, "control").ok(),
+            abd_core::schedule::background_frequency_hz(&config.0, "control").ok(),
             "控制环分频的基准频率",
         ),
         _ => (None, "未接入"),
