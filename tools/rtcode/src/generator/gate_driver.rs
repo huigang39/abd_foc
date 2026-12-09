@@ -25,7 +25,10 @@ pub fn source(project: &Value) -> Result<String, String> {
     let resource = resources.iter().find(|r| r["id"] == parameters["gateDriverResource"])
         .ok_or("DRV8353 未绑定 SPI 外设。")?;
     let pins = &resource["pins"];
-    if project["target"]["board"] != "NEO" || project["target"]["mcu"] != "STM32H745IIK6" ||
+    if project["target"]["board"] != "NEO"
+        || abd_core::configuration::canonical_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
+            != "STM32H745"
+        ||
         parameters["gateDriverEnablePin"] != "PE1" || parameters["gateDriverEnableLevel"] != "high" ||
         parameters["gateDriverInterface"] != "spi" || resource["kind"] != "spi" ||
         resource["instance"] != "SPI2" || pins["SCK"] != "PB13" ||

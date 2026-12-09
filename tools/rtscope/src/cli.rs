@@ -71,12 +71,42 @@ pub fn schema() -> Value {
                     "[--rate-hz <hz>]"
                 ],
                 "description": "Render publication-grade multi-panel time-domain & FFT spectrum waveforms to PNG or SVG using the shared ABD-FOC scope plot engine"
+            },
+            {
+                "name": "live",
+                "args": [
+                    "[--tail <path.csv>]",
+                    "[--udp <port>]",
+                    "[--stdin]",
+                    "[--demo]",
+                    "[--panel <col1,col2...>...]",
+                    "[--widget <key:switch|slider|select|number:...>...]",
+                    "[--controls <controls.json>]",
+                    "[--mcu <id>]",
+                    "[--probe <serial>]",
+                    "[--speed-khz <khz>]",
+                    "[--transport <jlink|ethercat>]",
+                    "[--interface <nic>]",
+                    "[--slave <pos>]",
+                    "[--host <127.0.0.1>]",
+                    "[--port <8088>]",
+                    "[--rate-hz <hz>]",
+                    "[--window-s <10>]",
+                    "[--max-points <20000>]",
+                    "[--title <text>]",
+                    "[--no-open]"
+                ],
+                "description": "Launch a zero-dependency browser real-time oscilloscope (HTTP+SSE) streaming from CSV tail, UDP, stdin pipe, HTTP POST /ingest, or built-in demo"
             }
         ],
         "examples": [
             "rtscope inspect --input samples.csv",
             "rtscope analyze --input samples.csv --reference command_torque_nm --measured load_torque_nm --fft",
-            "rtscope plot --input samples.csv --panel command_torque_nm:dashed,load_torque_nm --panel iq_a,speed_rad_s --fft-panel load_torque_nm --fft-max-hz 100 --title \"NEO_75H_LD 力矩跟踪与频谱\" --output report.png"
+            "rtscope plot --input samples.csv --panel command_torque_nm:dashed,load_torque_nm --panel iq_a,speed_rad_s --fft-panel load_torque_nm --fft-max-hz 100 --title \"NEO_75H_LD 力矩跟踪与频谱\" --output report.png",
+            "rtscope live --demo",
+            "rtscope live --tail samples.csv --panel command_torque_nm,load_torque_nm --panel iq_a,speed_rpm --window-s 10",
+            "rtscope live --tail samples.csv --mcu hpm5e --widget \"0x6201:switch:摩擦补偿开关\" --widget \"0x6202:slider:0:1.5:0.05:摩擦增益\" --widget \"0x6000:select:0=开环,1=闭环:控制环路\"",
+            "rtscope live --udp 9870 --port 8088"
         ]
     })
 }
@@ -991,6 +1021,110 @@ fn run_plot(args: &[String]) -> Result<Value, String> {
     }))
 }
 
+fn run_live_command(args: &[String]) -> Result<Value, String> {
+    let host = find_option(args, "--host").unwrap_or_else(|| "127.0.0.1".into());
+    let port = match find_option(args, "--port") {
+        Some(raw) => {
+            let p = parse_u32(&raw, "--port")?;
+            u16::try_from(p).map_err(|_| format!("--port “{raw}”超出有效端口范围 (0–65535)。"))?
+        }
+        None => 8088,
+    };
+    let tail = find_option(args, "--tail").map(PathBuf::from);
+    let udp = match find_option(args, "--udp") {
+        Some(raw) => {
+            let p = parse_u32(&raw, "--udp")?;
+            Some(
+                u16::try_from(p)
+                    .map_err(|_| format!("--udp “{raw}”超出有效端口范围 (0–65535)。"))?,
+            )
+        }
+        None => None,
+    };
+    let demo = has_flag(args, "--demo");
+    let explicit_stdin = has_flag(args, "--stdin");
+    let stdin = explicit_stdin
+        || (tail.is_none() && udp.is_none() && !demo && !std::io::IsTerminal::is_terminal(&std::io::stdin()));
+    let rate_hz = match find_option(args, "--rate-hz") {
+        Some(raw) => Some(parse_f64(&raw, "--rate-hz")?),
+        None => None,
+    };
+    let window_s = match find_option(args, "--window-s") {
+        Some(raw) => parse_f64(&raw, "--window-s")?,
+        None => 10.0,
+    };
+    let max_points = match find_option(args, "--max-points") {
+        Some(raw) => parse_u32(&raw, "--max-points")? as usize,
+        None => 20_000,
+    };
+    let title = find_option(args, "--title").unwrap_or_else(|| "rtscope live".into());
+    let panels: Vec<Vec<String>> = collect_options(args, "--panel")
+        .into_iter()
+        .map(|spec| {
+            spec.split(',')
+                .map(|s| s.split(':').next().unwrap_or(s).trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .filter(|list| !list.is_empty())
+        .collect();
+    let open_browser = !has_flag(args, "--no-open");
+    let mut controls = Vec::new();
+    if let Some(ctrl_path) = find_option(args, "--controls") {
+        let text = std::fs::read_to_string(&ctrl_path)
+            .map_err(|e| format!("无法读取 --controls 文件 {ctrl_path}：{e}"))?;
+        let parsed: Value = serde_json::from_str(&text)
+            .map_err(|e| format!("--controls JSON 格式错误：{e}"))?;
+        controls.extend(crate::live::normalize_controls_json(&parsed)?);
+    }
+    for spec in collect_options(args, "--widget") {
+        controls.push(crate::live::parse_widget_spec(&spec)?);
+    }
+    let rtlink_mcu = find_option(args, "--mcu").or_else(|| find_option(args, "--rtlink-mcu"));
+    let rtlink_probe = find_option(args, "--probe")
+        .or_else(|| find_option(args, "--serial"))
+        .or_else(|| find_option(args, "--rtlink-probe"));
+    let rtlink_speed_khz = match find_option(args, "--speed-khz")
+        .or_else(|| find_option(args, "--rtlink-speed-khz"))
+    {
+        Some(raw) => Some(parse_f64(&raw, "--speed-khz")? as u32),
+        None => None,
+    };
+    let rtlink_transport =
+        find_option(args, "--transport").or_else(|| find_option(args, "--rtlink-transport"));
+    let rtlink_interface =
+        find_option(args, "--interface").or_else(|| find_option(args, "--rtlink-interface"));
+    let rtlink_slave = match find_option(args, "--slave").or_else(|| find_option(args, "--rtlink-slave")) {
+        Some(raw) => {
+            let s = parse_u32(&raw, "--slave")?;
+            Some(u16::try_from(s).map_err(|_| format!("--slave “{raw}”超出范围。"))?)
+        }
+        None => None,
+    };
+
+    crate::live::run_live(crate::live::LiveConfig {
+        host,
+        port,
+        tail,
+        udp,
+        stdin,
+        demo,
+        rate_hz,
+        window_s,
+        max_points,
+        title,
+        panels,
+        controls,
+        open_browser,
+        rtlink_mcu,
+        rtlink_probe,
+        rtlink_speed_khz,
+        rtlink_transport,
+        rtlink_interface,
+        rtlink_slave,
+    })
+}
+
 pub fn run(args: &[String]) -> Result<Value, String> {
     let command = args.first().map(String::as_str).unwrap_or("");
     match command {
@@ -1002,6 +1136,7 @@ pub fn run(args: &[String]) -> Result<Value, String> {
         "inspect" => run_inspect(&args[1..]),
         "analyze" => run_analyze(&args[1..]),
         "plot" => run_plot(&args[1..]),
+        "live" => run_live_command(&args[1..]),
         _ => Err(format!(
             "无法识别命令“{command}”。运行 `rtscope schema` 查看所有可用命令与参数。"
         )),

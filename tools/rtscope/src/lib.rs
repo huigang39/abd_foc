@@ -3,6 +3,7 @@ pub mod cli;
 pub mod cli_format;
 pub mod fft;
 pub use fft::*;
+pub mod live;
 pub mod plot;
 pub mod svg;
 

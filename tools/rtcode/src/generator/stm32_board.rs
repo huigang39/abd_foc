@@ -36,8 +36,8 @@ pub fn inspect(project: &Value) -> Value {
         }
     };
     equal(
-        &project["target"]["mcu"],
-        json!("STM32H745IIK6"),
+        &json!(abd_core::configuration::canonical_mcu(text(&project["target"]["mcu"]))),
+        json!("STM32H745"),
         "target.mcu",
     );
     equal(&project["target"]["board"], json!("NEO"), "target.board");

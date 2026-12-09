@@ -251,8 +251,8 @@ fn run_catalog(args: &[String]) -> Result<Value, String> {
     let filter_id = find_option(args, "--id");
     let platforms = parse_bundled(abd_core::platforms::bundled::PLATFORMS);
     let mcus = parse_bundled(abd_core::platforms::bundled::MCUS);
-    let boards = parse_bundled(abd_core::platforms::bundled::BOARDS);
-    let actuators = parse_bundled(abd_core::platforms::bundled::ACTUATORS);
+    let boards = abd_core::configuration::load_presets("boards");
+    let actuators = abd_core::configuration::load_presets("actuators");
     let catalog = abd_core::configuration::catalog();
     let modules = catalog["modules"].as_array().cloned().unwrap_or_default();
 
@@ -273,16 +273,56 @@ fn run_catalog(args: &[String]) -> Result<Value, String> {
 
     match kind {
         "summary" => Ok(json!({
-            "platforms": platforms.iter().map(|item| json!({"id": item["id"], "vendor": item["vendor"], "name": item["name"]})).collect::<Vec<_>>(),
-            "mcus": mcus.iter().map(|item| json!({"id": item["id"], "model": item["model"], "platform": item["platform"], "vendor": item["vendor"]})).collect::<Vec<_>>(),
-            "boards": boards.iter().map(|item| json!({"id": item["id"], "name": item["name"], "mcu": item["mcu"], "vendor": item["vendor"]})).collect::<Vec<_>>(),
-            "actuators": actuators.iter().map(|item| json!({"id": item["id"], "name": item["name"], "gearRatio": item["gearRatio"], "peakCurrentA": item["motor"]["peakCurrentA"]})).collect::<Vec<_>>(),
-            "modules": modules.iter().map(|item| json!({"id": item["id"], "name": item["name"], "layer": item["layer"]})).collect::<Vec<_>>()
+            "platforms": platforms.iter().map(|item| json!({
+                "id": item["id"],
+                "name": item["name"],
+                "backend": item["backend"],
+                "mcuPrefixes": item["mcuPrefixes"]
+            })).collect::<Vec<_>>(),
+            "mcus": mcus.iter().map(|item| json!({
+                "mcu": item["mcu"],
+                "prefix": item["prefix"],
+                "architecture": item["architecture"],
+                "vendor": item["vendor"]
+            })).collect::<Vec<_>>(),
+            "boards": boards.iter().map(|item| json!({
+                "id": item["id"],
+                "name": item["name"],
+                "mcu": item["driver"]["mcu"],
+                "vendor": item["driver"]["vendor"]
+            })).collect::<Vec<_>>(),
+            "actuators": actuators.iter().map(|item| {
+                let asset = if item["asset"].is_object() { &item["asset"] } else { item };
+                json!({
+                    "id": asset["id"],
+                    "name": asset["name"],
+                    "gearRatio": asset["reducer"]["ratio"],
+                    "peakCurrentA": asset["motor"]["peakCurrentA"]
+                })
+            }).collect::<Vec<_>>(),
+            "modules": modules.iter().map(|item| json!({
+                "id": item["id"],
+                "title": abd_core::configuration::label(&item["title"]),
+                "layer": item["layer"]
+            })).collect::<Vec<_>>()
         })),
         "platforms" => select_by_id(platforms, "id"),
-        "mcus" => select_by_id(mcus, "id"),
+        "mcus" => select_by_id(mcus, "mcu"),
         "boards" => select_by_id(boards, "id"),
-        "actuators" => select_by_id(actuators, "id"),
+        "actuators" => {
+            if let Some(target) = &filter_id {
+                actuators
+                    .into_iter()
+                    .find(|item| {
+                        let asset = if item["asset"].is_object() { &item["asset"] } else { item };
+                        asset["id"].as_str() == Some(target.as_str())
+                            || asset["name"].as_str() == Some(target.as_str())
+                    })
+                    .ok_or_else(|| format!("未找到标识为“{target}”的 actuators 定义。"))
+            } else {
+                Ok(Value::Array(actuators))
+            }
+        }
         "modules" => select_by_id(modules, "id"),
         _ => Err(format!(
             "未知 catalog 类型“{kind}”。可选：summary、platforms、mcus、boards、actuators、modules。"

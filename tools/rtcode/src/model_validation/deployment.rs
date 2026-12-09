@@ -387,7 +387,7 @@ fn execution(project: &Value) -> Vec<Value> {
         );
     }
     let different = |a: &str, b: &str| {
-        if text(&project["target"]["mcu"]) == "STM32H745IIK6"
+        if abd_core::configuration::canonical_mcu(text(&project["target"]["mcu"])) == "STM32H745"
             && (a == "app-communication" || b == "app-communication")
             && crate::generator::foc_policy::ethercat_enabled(project)
         {

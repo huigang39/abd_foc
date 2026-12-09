@@ -2,7 +2,8 @@ use crate::configuration::{items, mcu_definition, string};
 use serde_json::{Value, json};
 
 pub fn supports_neo_stack(project: &Value) -> bool {
-    project["target"]["mcu"] == "STM32H745IIK6" && project["target"]["board"] == "NEO"
+    crate::configuration::canonical_mcu(string(&project["target"]["mcu"])) == "STM32H745"
+        && project["target"]["board"] == "NEO"
 }
 
 pub fn neo_stack(project: &Value) -> Option<&'static str> {
@@ -62,11 +63,11 @@ pub fn configure_neo_stack(project: &mut Value) {
     let Some(stack) = neo_stack(project) else {
         return;
     };
-    let definition = mcu_definition("STM32H745IIK6");
+    let definition = mcu_definition("STM32H745");
     if items(&project["memory"]["layout"]["banks"]).is_empty() {
         project["memory"]["layout"] = definition["memory"]["layout"].clone();
         project["memory"]["layout"]["board"] = json!("NEO");
-        project["memory"]["layout"]["mcu"] = json!("STM32H745IIK6");
+        project["memory"]["layout"]["mcu"] = json!("STM32H745");
     }
     let placement = |bank: u8, sectors: &[u8]| {
         json!({
@@ -161,7 +162,9 @@ pub fn validate(project: &Value) -> Result<(), String> {
                 .into(),
         );
     }
-    if project["target"]["mcu"] != "STM32H745IIK6" || project["target"]["board"] != "NEO" {
+    if crate::configuration::canonical_mcu(string(&project["target"]["mcu"])) != "STM32H745"
+        || project["target"]["board"] != "NEO"
+    {
         return Err("当前共享内存协议适配 NEO 的 STM32H745 CM4 通信固件。".into());
     }
     if project["execution"]["assignments"]["app-communication"] != "cm7" {

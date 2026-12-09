@@ -417,6 +417,7 @@ pub fn read_statistics(
     let mut sq_sums = [0.0_f64; CHANNELS];
     let mut mins = [f64::INFINITY; CHANNELS];
     let mut maxs = [f64::NEG_INFINITY; CHANNELS];
+    let mut lasts = [f64::NAN; CHANNELS];
     let mut counts = [0usize; CHANNELS];
     for sample in envelope_samples {
         if sample.time < range.0 || sample.time > range.1 {
@@ -448,9 +449,22 @@ pub fn read_statistics(
                 sq_sums[i] += v * v;
                 mins[i] = mins[i].min(v);
                 maxs[i] = maxs[i].max(v);
+                lasts[i] = v;
             }
         }
         row += step;
+    }
+    if step > 1 && end > start {
+        reader.seek_row(end - 1)?;
+        reader.reader.read_exact(&mut bytes[..row_bytes]).map_err(fail)?;
+        for i in 0..channels {
+            let v = f64::from_le_bytes(bytes[32 + i * 8..40 + i * 8].try_into().unwrap());
+            if v.is_finite() {
+                mins[i] = mins[i].min(v);
+                maxs[i] = maxs[i].max(v);
+                lasts[i] = v;
+            }
+        }
     }
     for (i, signal) in Signal::ALL.iter().take(channels).enumerate() {
         if counts[i] > 0 {
@@ -458,7 +472,10 @@ pub fn read_statistics(
             out.insert(
                 signal.clone(),
                 abd_core::scope::Statistics {
+                    latest: lasts[i],
                     mean: sums[i] / n,
+                    max: maxs[i],
+                    min: mins[i],
                     rms: (sq_sums[i] / n).sqrt(),
                     peak_to_peak: (maxs[i] - mins[i]).max(0.0),
                     count: counts[i],

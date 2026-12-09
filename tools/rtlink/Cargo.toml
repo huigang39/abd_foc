@@ -1,6 +1,6 @@
 [package]
 name = "rtlink"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 description = "Unified embedded motor/actuator communication, online parameter tuning, high-speed telemetry/DWARF sampling, and firmware flashing CLI over J-Link and EtherCAT"

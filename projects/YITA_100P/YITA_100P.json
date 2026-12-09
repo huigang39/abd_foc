@@ -6,7 +6,7 @@
   "updatedAt": "2026-12-08T02:45:00.000Z",
   "target": {
     "vendor": "hpmicro",
-    "mcu": "HPM5E3YIGN1",
+    "mcu": "HPM5E3Y",
     "board": "YTD-DRV-HPMMAIN62H-V101"
   },
   "instances": {
@@ -4651,7 +4651,7 @@
         "id": "ytd-hpm5e3y-1",
         "name": "YTD HPM5E3Y",
         "vendor": "hpmicro",
-        "mcu": "HPM5E3YIGN1",
+        "mcu": "HPM5E3Y",
         "board": "YTD-DRV-HPMMAIN62H-V101",
         "busVoltageV": 48.0,
         "maxCurrentA": 80.0,
@@ -4902,7 +4902,7 @@
           }
         },
         "memoryLayout": {
-          "mcu": "HPM5E3YIGN1",
+          "mcu": "HPM5E3Y",
           "board": "YTD-DRV-HPMMAIN62H-V101",
           "banks": [
             {
@@ -6712,7 +6712,7 @@
         "deployment": {
           "memory": {
             "layout": {
-              "mcu": "HPM5E3YIGN1",
+              "mcu": "HPM5E3Y",
               "board": "YTD-DRV-HPMMAIN62H-V101",
               "banks": [
                 {
@@ -8785,7 +8785,7 @@
             }
           },
           "execution": {
-            "mcu": "HPM5E3YIGN1",
+            "mcu": "HPM5E3Y",
             "bootCore": "rv32",
             "assignments": {
               "app-scheduler": "rv32",
@@ -8874,7 +8874,7 @@
   },
   "memory": {
     "layout": {
-      "mcu": "HPM5E3YIGN1",
+      "mcu": "HPM5E3Y",
       "board": "YTD-DRV-HPMMAIN62H-V101",
       "banks": [
         {
@@ -10947,7 +10947,7 @@
     }
   },
   "execution": {
-    "mcu": "HPM5E3YIGN1",
+    "mcu": "HPM5E3Y",
     "bootCore": "rv32",
     "assignments": {
       "app-scheduler": "rv32",

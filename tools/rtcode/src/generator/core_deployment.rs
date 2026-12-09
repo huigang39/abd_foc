@@ -35,7 +35,7 @@ fn integer(value: &Value, label: &str) -> Result<u32, String> {
 
 impl CoreDeployment {
     pub fn requested(project: &Value) -> bool {
-        project["target"]["mcu"] == "STM32H745IIK6"
+        abd_core::configuration::canonical_mcu(text(&project["target"]["mcu"])) == "STM32H745"
             && !super::foc_policy::shared_memory_enabled(project)
             && std::iter::once(&project["execution"]["bootCore"])
                 .chain(
@@ -69,7 +69,7 @@ impl CoreDeployment {
     }
 
     pub fn parse(project: &Value) -> Result<Self, String> {
-        if project["target"]["mcu"] != "STM32H745IIK6" {
+        if abd_core::configuration::canonical_mcu(text(&project["target"]["mcu"])) != "STM32H745" {
             return Err("双核控制入口需要 STM32H745 平台。".into());
         }
         if super::foc_policy::shared_memory_enabled(project) {

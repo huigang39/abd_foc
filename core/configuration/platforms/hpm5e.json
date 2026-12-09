@@ -1,18 +1,28 @@
 {
   "schema": 1,
-  "id": "hpm5e3y",
-  "name": "HPM5E3Y",
-  "backend": "hpm5e3y",
+  "id": "hpm5e",
+  "name": "HPM5E",
+  "backend": "hpm5e",
   "mcuPrefixes": [
-    "HPM5E3Y"
+    "HPM5E"
   ],
   "controlCore": "rv32",
   "sourceFeature": "hpm5e3y-ytd",
   "singleCore": true,
   "bootloader": {
-    "cores": [{"id":"rv32","code":3}],
-    "programBytes": {"xpi0":256},
-    "entry": {"kind":"fixed","address":2147483648}
+    "cores": [
+      {
+        "id": "rv32",
+        "code": 3
+      }
+    ],
+    "programBytes": {
+      "xpi0": 256
+    },
+    "entry": {
+      "kind": "fixed",
+      "address": 2147483648
+    }
   },
   "capabilities": [],
   "debug": {

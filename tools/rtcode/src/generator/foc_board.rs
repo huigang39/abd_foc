@@ -9,8 +9,8 @@ pub fn effective_core_configs(project: &Value) -> Value {
 }
 pub fn effective_memory_policy(project: &Value) -> Value {
     match platforms::for_project(project).map(|p| p.backend) {
-        Some(Backend::Stm32h745) => super::stm32_board::effective_memory_policy(project),
-        Some(Backend::Hpm5e3y) => super::hpm_board::memory_policy(project),
+        Some(Backend::Stm32h7) => super::stm32_board::effective_memory_policy(project),
+        Some(Backend::Hpm5e) => super::hpm_board::memory_policy(project),
         Some(Backend::Gcc) => platforms::for_project(project)
             .unwrap()
             .memory_policy
@@ -23,8 +23,8 @@ pub fn inspect(project: &Value) -> Value {
         return json!({"ready":false,"issues":[issue("platform-missing", "当前 MCU 暂未支持，请选择已支持的型号；自定义支持可在“帮助 → 开发者设置”中导入。", "bsp-platform")]});
     };
     let mut report = match platform.backend {
-        Backend::Stm32h745 => super::stm32_board::inspect(project),
-        Backend::Hpm5e3y => super::hpm_board::inspect(project),
+        Backend::Stm32h7 => super::stm32_board::inspect(project),
+        Backend::Hpm5e => super::hpm_board::inspect(project),
         Backend::Gcc => super::generic_board::inspect(project, platform),
     };
     let mut issues = array(&report["issues"]).to_vec();

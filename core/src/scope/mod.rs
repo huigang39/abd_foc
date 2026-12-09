@@ -351,17 +351,24 @@ impl Signals {
 
 #[derive(Clone, Copy, Default)]
 pub struct Statistics {
+    pub latest: f64,
     pub mean: f64,
+    pub max: f64,
+    pub min: f64,
     pub rms: f64,
     pub peak_to_peak: f64,
     pub count: usize,
 }
 pub fn statistics(values: impl Iterator<Item = f64>) -> Statistics {
-    let mut s = Statistics::default();
+    let mut s = Statistics {
+        latest: f64::NAN,
+        ..Statistics::default()
+    };
     let mut min = f64::INFINITY;
     let mut max = f64::NEG_INFINITY;
     for x in values.filter(|x| x.is_finite()) {
         s.count += 1;
+        s.latest = x;
         s.mean += x;
         s.rms += x * x;
         min = min.min(x);
@@ -369,6 +376,8 @@ pub fn statistics(values: impl Iterator<Item = f64>) -> Statistics {
     }
     if s.count > 0 {
         s.mean /= s.count as f64;
+        s.max = max;
+        s.min = min;
         s.rms = (s.rms / s.count as f64).sqrt();
         s.peak_to_peak = max - min;
     }

@@ -41,6 +41,44 @@ mod tests {
         assert_eq!(document.pointer(output_filter), Some(&json!(20)));
         assert_eq!(document.pointer(observer), Some(&json!(8)));
     }
+
+    #[test]
+    fn normalized_platforms_mcus_and_external_presets_load_cleanly() {
+        let cat = catalog();
+        let mcu_options: Vec<&str> = items(&cat["modelOptions"]["mcu"])
+            .iter()
+            .filter_map(|o| o["value"].as_str())
+            .collect();
+        assert_eq!(mcu_options, vec!["HPM5E3Y", "PSC3M5", "STM32H745"]);
+
+        let reg = crate::platforms::registry();
+        let platform_ids: Vec<&str> = reg.platforms.iter().map(|p| p.id.as_str()).collect();
+        assert!(platform_ids.contains(&"stm32h7"));
+        assert!(platform_ids.contains(&"hpm5e"));
+        assert!(platform_ids.contains(&"psc3"));
+        assert_eq!(crate::platforms::for_mcu("STM32H745").map(|p| p.id.as_str()), Some("stm32h7"));
+        assert_eq!(crate::platforms::for_mcu("HPM5E3Y").map(|p| p.id.as_str()), Some("hpm5e"));
+        assert_eq!(crate::platforms::for_mcu("PSC3M5").map(|p| p.id.as_str()), Some("psc3"));
+
+        let board_ids: Vec<&str> = items(&cat["boardPresets"])
+            .iter()
+            .filter_map(|b| b["id"].as_str())
+            .collect();
+        assert!(board_ids.contains(&"neo"));
+        assert!(board_ids.contains(&"ytd-hpm5e3y"));
+        assert!(board_ids.contains(&"psc3-igan"));
+        assert_eq!(items(&cat["actuatorPresets"]).len(), 16);
+
+        let mut legacy = json!({
+            "target": {"vendor": "st", "mcu": "STM32H745IIK6", "board": "NEO"},
+            "memory": {"layout": {"mcu": "HPM5E3YIGN1"}},
+            "catalog": {"drivers": [{"mcu": "PSC3M5FDS2LGQ1"}]}
+        });
+        migrate_module_ids(&mut legacy);
+        assert_eq!(legacy["target"]["mcu"], "STM32H745");
+        assert_eq!(legacy["memory"]["layout"]["mcu"], "HPM5E3Y");
+        assert_eq!(legacy["catalog"]["drivers"][0]["mcu"], "PSC3M5");
+    }
 }
 
 pub fn module_aliases() -> impl Iterator<Item = (&'static str, &'static str)> {
@@ -51,6 +89,105 @@ pub fn module_aliases() -> impl Iterator<Item = (&'static str, &'static str)> {
             .chain(items(&module["legacyIds"]))
             .filter_map(move |legacy| Some((legacy.as_str()?, module["id"].as_str()?)))
     })
+}
+
+pub fn canonical_mcu(raw: &str) -> &str {
+    match raw.trim() {
+        "STM32H745IIK6" | "STM32H745II" | "STM32H745" => "STM32H745",
+        "HPM5E3YIGN1" | "HPM5E3YxGNx" | "HPM5E3Y" => "HPM5E3Y",
+        "PSC3M5FDS2LGQ1" | "PSC3M5" => "PSC3M5",
+        other => other,
+    }
+}
+
+pub fn load_presets(subdir: &str) -> Vec<Value> {
+    let mut dirs = Vec::new();
+    if let Some(custom) = std::env::var_os("ABD_FOC_PRESETS_DIR") {
+        dirs.push(std::path::PathBuf::from(custom));
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        dirs.push(cwd.join("presets"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let mut cursor = exe.parent();
+        while let Some(dir) = cursor {
+            dirs.push(dir.join("presets"));
+            cursor = dir.parent();
+        }
+    }
+    dirs.push(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../presets"));
+    dirs.push(crate::paths::data_directory().join("presets"));
+
+    let mut seen_dirs = std::collections::BTreeSet::new();
+    let mut seen_ids = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for base in dirs {
+        let target = base.join(subdir);
+        let Ok(canon) = target.canonicalize() else {
+            continue;
+        };
+        if !seen_dirs.insert(canon.clone()) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&canon) else {
+            continue;
+        };
+        let mut paths: Vec<_> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json")))
+            .collect();
+        paths.sort();
+        for path in paths {
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let Ok(mut val) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
+            migrate_mcu_fields(&mut val);
+            let id = val
+                .get("id")
+                .and_then(Value::as_str)
+                .or_else(|| val.pointer("/asset/id").and_then(Value::as_str))
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    path.file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned()
+                });
+            if seen_ids.insert(id) {
+                out.push(val);
+            }
+        }
+    }
+    out
+}
+
+fn migrate_mcu_fields(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (k, v) in map.iter_mut() {
+                if k == "mcu"
+                    && let Value::String(s) = v
+                {
+                    let next = canonical_mcu(s);
+                    if next != s {
+                        *s = next.to_owned();
+                    }
+                } else {
+                    migrate_mcu_fields(v);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                migrate_mcu_fields(item);
+            }
+        }
+        _ => {}
+    }
 }
 
 pub fn canonical_module_id(id: &str) -> &str {
@@ -147,6 +284,12 @@ pub fn migrate_module_ids(value: &mut Value) {
                     *id = canonical;
                 }
             }
+            Value::String(s) if role == "mcu" => {
+                let next = canonical_mcu(s);
+                if next != s {
+                    *s = next.to_owned();
+                }
+            }
             _ => {}
         }
     }
@@ -235,24 +378,14 @@ pub fn catalog() -> &'static Value {
             definitions.retain(|existing| existing["prefix"] != mcu["prefix"]);
             definitions.push(mcu);
         }
-        catalog["boardPresets"] = json!(
-            crate::platforms::bundled::BOARDS
-                .iter()
-                .map(|text| serde_json::from_str::<Value>(text).expect("bundled board"))
-                .chain(
-                    providers
-                        .platforms
-                        .iter()
-                        .flat_map(|p| p.boards.iter().cloned())
-                )
-                .collect::<Vec<_>>()
-        );
-        catalog["actuatorPresets"] = json!(
-            crate::platforms::bundled::ACTUATORS
-                .iter()
-                .map(|text| serde_json::from_str::<Value>(text).expect("bundled actuator"))
-                .collect::<Vec<_>>()
-        );
+        let mut board_presets = load_presets("boards");
+        for board in providers.platforms.iter().flat_map(|p| p.boards.iter()) {
+            if !board_presets.iter().any(|existing| existing["id"] == board["id"]) {
+                board_presets.push(board.clone());
+            }
+        }
+        catalog["boardPresets"] = json!(board_presets);
+        catalog["actuatorPresets"] = json!(load_presets("actuators"));
         catalog
     })
 }

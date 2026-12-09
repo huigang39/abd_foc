@@ -4,7 +4,8 @@ use std::borrow::Cow;
 
 pub fn with_legacy_neo_irq_timing(project: &Value) -> Cow<'_, Value> {
     if project["build"]["firmwareTarget"] != "neo75h-kw-v1"
-        || project["target"]["mcu"] != "STM32H745IIK6"
+        || abd_core::configuration::canonical_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
+            != "STM32H745"
         || project["target"]["board"] != "NEO"
     {
         return Cow::Borrowed(project);

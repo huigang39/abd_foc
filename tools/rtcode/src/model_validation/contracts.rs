@@ -41,7 +41,8 @@ fn rows<'a>(value: &'a Value, path: &str) -> Result<&'a [Value], String> {
 }
 pub(super) fn native(project: &Value) -> bool {
     project["build"]["firmwareTarget"] == "neo75h-kw-v1"
-        && project["target"]["mcu"] == "STM32H745IIK6"
+        && abd_core::configuration::canonical_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
+            == "STM32H745"
         && project["target"]["board"] == "NEO"
 }
 pub(super) fn check_shape(project: &Value) -> Result<(), String> {

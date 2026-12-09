@@ -34,8 +34,10 @@ pub struct DebugTarget {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Backend {
-    Stm32h745,
-    Hpm5e3y,
+    #[serde(alias = "stm32h745")]
+    Stm32h7,
+    #[serde(alias = "hpm5e3y")]
+    Hpm5e,
     Gcc,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -231,11 +233,10 @@ impl Platform {
             if !self.single_core || self.communication_core.is_some() {
                 return Err("通用构建目前要求单核运行；多核平台需提供专用构建后端。".into());
             }
-            if self.mcus.is_empty()
-                || self
-                    .mcus
-                    .iter()
-                    .any(|m| !self.matches(m["prefix"].as_str().unwrap_or("")))
+            if self
+                .mcus
+                .iter()
+                .any(|m| !self.matches(m["prefix"].as_str().unwrap_or("")))
             {
                 return Err("平台适配包缺少匹配的 MCU 能力定义。".into());
             }
@@ -548,10 +549,7 @@ impl Registry {
         }) {
             return Err("平台标识或 MCU 型号范围与已安装适配包重叠。".into());
         }
-        let builtins: Vec<Value> = bundled::BOARDS
-            .iter()
-            .map(|s| serde_json::from_str(s).expect("bundled board"))
-            .collect();
+        let builtins = crate::configuration::load_presets("boards");
         for board in &platform.boards {
             if builtins
                 .iter()

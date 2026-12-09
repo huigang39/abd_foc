@@ -219,6 +219,7 @@ try {
     New-Item -ItemType Directory -Path $payload, $OutputDirectory -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $buildDirectory "$buildTarget/release/abd_foc.exe") -Destination $payload
     Copy-Item -LiteralPath (Join-Path $repoRoot 'codebase') -Destination $payload -Recurse
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'presets') -Destination $payload -Recurse
     New-Item -ItemType Directory -Path (Join-Path $payload 'demos') -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot 'assets/midi') -Destination (Join-Path $payload 'demos') -Recurse
     New-Item -ItemType Directory -Path (Join-Path $payload 'vendor') -Force | Out-Null

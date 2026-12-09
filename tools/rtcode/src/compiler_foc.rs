@@ -71,10 +71,10 @@ pub fn platform_sdk(workspace: &Path, project: &Value) -> Result<String, String>
     let platform =
         abd_core::platforms::for_project(project).ok_or("请先安装当前 MCU 的平台适配包。")?;
     match platform.backend {
-        abd_core::platforms::Backend::Stm32h745 => {
+        abd_core::platforms::Backend::Stm32h7 => {
             cube_sdk(workspace).map(|p| p.display().to_string())
         }
-        abd_core::platforms::Backend::Hpm5e3y => hpm_sdk(workspace).map(|p| p.display().to_string()),
+        abd_core::platforms::Backend::Hpm5e => hpm_sdk(workspace).map(|p| p.display().to_string()),
         abd_core::platforms::Backend::Gcc => {
             crate::compiler_generic::sdk(workspace, platform).map(|p| {
                 p.map_or_else(
@@ -237,7 +237,7 @@ pub fn compile(
     let packages = crate::layer_packages::load(project)?;
     if !packages.is_empty()
         && abd_core::platforms::for_project(project)
-            .is_none_or(|p| p.backend != abd_core::platforms::Backend::Stm32h745)
+            .is_none_or(|p| p.backend != abd_core::platforms::Backend::Stm32h7)
     {
         return Err("当前分层编译包仅适用于 STM32H745，请为此平台选择源代码编译。".into());
     }

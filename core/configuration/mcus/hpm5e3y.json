@@ -10,7 +10,7 @@
     }
   ],
   "source": "https://www.hpmicro.com/product-center/microcontroller/hpm5e00",
-  "mcu": "HPM5E3YIGN1",
+  "mcu": "HPM5E3Y",
   "flashRules": {
     "firmware": {
       "rv32": {
@@ -304,7 +304,7 @@
   },
   "memory": {
     "layout": {
-      "mcu": "HPM5E3YIGN1",
+      "mcu": "HPM5E3Y",
       "board": "YTD-DRV-HPMMAIN62H-V101",
       "banks": [
         {

@@ -470,7 +470,10 @@ impl EnvelopeCache {
         };
         let start = samples[range.start].time;
         let end = samples[range.end - 1].time;
-        let mut total = crate::scope::Statistics::default();
+        let mut total = crate::scope::Statistics {
+            latest: f64::NAN,
+            ..crate::scope::Statistics::default()
+        };
         let read = value_reader(signal, samples.get(range.start));
         let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
         let mut covered = None;
@@ -511,7 +514,15 @@ impl EnvelopeCache {
             }
         }
         if total.count > 0 {
+            total.latest = samples
+                .range(range)
+                .rev()
+                .map(&read)
+                .find(|v| v.is_finite())
+                .unwrap_or(f64::NAN);
             total.mean /= total.count as f64;
+            total.max = high;
+            total.min = low;
             total.rms = (total.rms / total.count as f64).sqrt();
             total.peak_to_peak = high - low;
         }

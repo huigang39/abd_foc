@@ -1,9 +1,9 @@
 [package]
 name = "rtscope"
-version = "0.1.1"
+version = "0.1.6"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "Waveform signal analyzer, FFT spectrum analyzer, step/Bode evaluator, and headless multi-panel SVG/PNG plotter CLI"
+description = "Real-time browser oscilloscope, waveform signal analyzer, FFT spectrum analyzer, step/Bode evaluator, and headless multi-panel SVG/PNG plotter CLI"
 keywords = ["waveform", "fft", "bode", "plot", "cli"]
 categories = ["command-line-utilities", "science", "visualization"]
 

@@ -6,7 +6,7 @@
   "updatedAt": "2026-11-18T08:27:46.322Z",
   "target": {
     "vendor": "st",
-    "mcu": "STM32H745IIK6",
+    "mcu": "STM32H745",
     "board": "NEO"
   },
   "instances": {
@@ -5150,7 +5150,7 @@
         "id": "neo-driver",
         "name": "NEO_65H_LD",
         "vendor": "st",
-        "mcu": "STM32H745IIK6",
+        "mcu": "STM32H745",
         "board": "NEO",
         "busVoltageV": 48,
         "busVoltageMinV": null,
@@ -5592,7 +5592,7 @@
   },
   "memory": {
     "layout": {
-      "mcu": "STM32H745IIK6",
+      "mcu": "STM32H745",
       "board": "NEO",
       "banks": [
         {
@@ -5774,7 +5774,7 @@
     "placementMode": "layers"
   },
   "execution": {
-    "mcu": "STM32H745IIK6",
+    "mcu": "STM32H745",
     "bootCore": "cm7",
     "assignments": {
       "app-state": "cm7",

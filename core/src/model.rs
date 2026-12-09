@@ -234,7 +234,7 @@ impl Project {
             example: true,
             target: Target {
                 preset: BoardPreset::NeoH745,
-                mcu: "STM32H745IIK6".into(),
+                mcu: "STM32H745".into(),
                 hse_mhz: 25.0,
                 core_mhz: 400.0,
                 flash_kib: 2048,

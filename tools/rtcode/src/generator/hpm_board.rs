@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 pub const ADAPTER: &str = "hpm5e3y-ytd";
 pub fn is_target(p: &Value) -> bool {
     abd_core::platforms::for_project(p)
-        .is_some_and(|p| p.backend == abd_core::platforms::Backend::Hpm5e3y)
+        .is_some_and(|p| p.backend == abd_core::platforms::Backend::Hpm5e)
 }
 pub fn memory_policy(_p: &Value) -> Value {
     json!({"version":"hpm5e3y-default-cache-v3","mode":"platform-default","rv32":{"instructionCache":true,"dataCache":true},"regions":[{"address":0xF0200000u32,"size":32768,"cacheable":false,"bufferable":false,"shareable":true},{"address":0x01200000u32,"size":262144,"cacheable":true,"writePolicy":"write-back","shareable":false}],"adcTransport":"dual-adc-preemption-dma-ahb-sram","privateState":"axi-sram","debugMailbox":"ahb-sram","hardwareVerified":true})
@@ -410,7 +410,7 @@ pub fn flash(p: &Value) -> Result<Value, String> {
     if memory["placementMode"] == "layers" {
         return Err("HPM 固件使用单核连续 Flash 分区，请选择固件分配模式。".into());
     }
-    let definition = abd_core::configuration::mcu_definition("HPM5E3YIGN1");
+    let definition = abd_core::configuration::mcu_definition("HPM5E3Y");
     let def = &definition["memory"];
     if memory["layout"] != def["layout"] {
         return Err("HPM5E3Y 片内 Flash 为 0x80000000 起的 1 MiB、4 KiB 擦除扇区。".into());

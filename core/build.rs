@@ -86,12 +86,12 @@ fn check_data_keys(value: &serde_json::Value, messages: &BTreeMap<String, String
 fn main() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("..");
     let definitions = root.join("core/configuration");
+    let locales = root.join("assets/locales");
+    let default = catalog(&locales.join("zh-CN.json"));
     let mut bundled = String::new();
     for (directory, constant) in [
         ("platforms", "PLATFORMS"),
         ("mcus", "MCUS"),
-        ("boards", "BOARDS"),
-        ("actuators", "ACTUATORS"),
     ] {
         let directory = definitions.join(directory);
         println!("cargo:rerun-if-changed={}", directory.display());
@@ -104,8 +104,11 @@ fn main() {
         paths.sort();
         bundled.push_str(&format!("pub const {constant}: &[&str] = &[\n"));
         for path in paths {
+            println!("cargo:rerun-if-changed={}", path.display());
             let content = fs::read_to_string(&path).unwrap();
-            serde_json::from_str::<serde_json::Value>(&content).expect("hardware definition JSON");
+            let parsed = serde_json::from_str::<serde_json::Value>(&content)
+                .expect("hardware definition JSON");
+            check_data_keys(&parsed, &default.messages);
             bundled.push_str(&format!("{content:?},\n"));
         }
         bundled.push_str("];\n");
@@ -115,8 +118,6 @@ fn main() {
         bundled,
     )
     .unwrap();
-    let locales = root.join("assets/locales");
-    let default = catalog(&locales.join("zh-CN.json"));
     for (_filename, path) in [
         (
             "catalog.json",

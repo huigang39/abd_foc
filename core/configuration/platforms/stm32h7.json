@@ -1,19 +1,34 @@
 {
   "schema": 1,
-  "id": "stm32h745",
-  "name": "STM32H745",
-  "backend": "stm32h745",
+  "id": "stm32h7",
+  "name": "STM32H7",
+  "backend": "stm32h7",
   "mcuPrefixes": [
-    "STM32H745"
+    "STM32H7"
   ],
   "controlCore": "cm7",
   "communicationCore": "cm4",
   "sourceFeature": "stm32h745-neo",
   "singleCore": false,
   "bootloader": {
-    "cores": [{"id":"cm7","code":1},{"id":"cm4","code":2}],
-    "programBytes": {"internal-flash-1":32,"internal-flash-2":32},
-    "entry": {"kind":"optionBytes","alignment":65536}
+    "cores": [
+      {
+        "id": "cm7",
+        "code": 1
+      },
+      {
+        "id": "cm4",
+        "code": 2
+      }
+    ],
+    "programBytes": {
+      "internal-flash-1": 32,
+      "internal-flash-2": 32
+    },
+    "entry": {
+      "kind": "optionBytes",
+      "alignment": 65536
+    }
   },
   "capabilities": [
     "ethercat",

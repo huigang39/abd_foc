@@ -4,7 +4,7 @@ impl Workbench {
     pub(super) fn layer_packages(&mut self, ui: &mut gui::Ui, ctx: &gui::Context) {
         let available = !self.busy() && !self.connected();
         let supported = abd_core::platforms::for_project(self.configuration.project.document())
-            .is_some_and(|platform| platform.backend == abd_core::platforms::Backend::Stm32h745);
+            .is_some_and(|platform| platform.backend == abd_core::platforms::Backend::Stm32h7);
         if !supported {
             return;
         }

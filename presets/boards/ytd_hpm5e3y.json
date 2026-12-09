@@ -5,7 +5,7 @@
     "id": "ytd-hpm5e3y",
     "name": "YTD HPM5E3Y",
     "vendor": "hpmicro",
-    "mcu": "HPM5E3YIGN1",
+    "mcu": "HPM5E3Y",
     "board": "YTD-DRV-HPMMAIN62H-V101",
     "busVoltageV": null,
     "maxCurrentA": null,
@@ -256,7 +256,7 @@
       }
     },
     "memoryLayout": {
-      "mcu": "HPM5E3YIGN1",
+      "mcu": "HPM5E3Y",
       "board": "YTD-DRV-HPMMAIN62H-V101",
       "banks": [
         {

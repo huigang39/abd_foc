@@ -72,10 +72,15 @@ pub fn builtin_platforms() -> &'static [PlatformDebugInfo] {
     LIST.get_or_init(|| {
         vec![
             PlatformDebugInfo {
-                id: "stm32h745".into(),
-                name: "STM32H745".into(),
-                backend: "stm32h745".into(),
-                mcus: vec!["STM32H745".into(), "STM32H745II".into(), "STM32H745IIK6".into()],
+                id: "stm32h7".into(),
+                name: "STM32H7".into(),
+                backend: "stm32h7".into(),
+                mcus: vec![
+                    "STM32H7".into(),
+                    "STM32H745".into(),
+                    "STM32H745II".into(),
+                    "STM32H745IIK6".into(),
+                ],
                 capabilities: vec!["calibrationBackup".into()],
                 debug: DebugTarget {
                     device: "STM32H745II".into(),
@@ -90,10 +95,15 @@ pub fn builtin_platforms() -> &'static [PlatformDebugInfo] {
                 },
             },
             PlatformDebugInfo {
-                id: "hpm5e3y".into(),
-                name: "HPM5E3Y".into(),
-                backend: "hpm5e3y".into(),
-                mcus: vec!["HPM5E3Y".into(), "HPM5E3YIGN1".into(), "HPM5E3YxGNx".into()],
+                id: "hpm5e".into(),
+                name: "HPM5E".into(),
+                backend: "hpm5e".into(),
+                mcus: vec![
+                    "HPM5E".into(),
+                    "HPM5E3Y".into(),
+                    "HPM5E3YIGN1".into(),
+                    "HPM5E3YxGNx".into(),
+                ],
                 capabilities: vec![],
                 debug: DebugTarget {
                     device: "HPM5E3YxGNx".into(),
@@ -111,7 +121,7 @@ pub fn builtin_platforms() -> &'static [PlatformDebugInfo] {
                 id: "psc3".into(),
                 name: "PSC3".into(),
                 backend: "gcc".into(),
-                mcus: vec!["PSC3".into(), "PSC3M5FDS2LGQ1".into()],
+                mcus: vec!["PSC3".into(), "PSC3M5".into(), "PSC3M5FDS2LGQ1".into()],
                 capabilities: vec![],
                 debug: DebugTarget {
                     device: "PSC3M5FDS2LGQ1".into(),
@@ -133,6 +143,7 @@ pub fn find_by_id(id: &str) -> Option<&'static PlatformDebugInfo> {
     builtin_platforms()
         .iter()
         .find(|p| p.id.eq_ignore_ascii_case(id))
+        .or_else(|| find_for_mcu(id))
 }
 
 pub fn find_for_mcu(mcu: &str) -> Option<&'static PlatformDebugInfo> {

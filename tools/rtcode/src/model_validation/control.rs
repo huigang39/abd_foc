@@ -715,7 +715,8 @@ fn comms(project: &Value, issues: &mut Vec<Value>) {
         issues.push(value);
     };
     let foc_jlink = project["build"]["firmwareTarget"] == "foc-v1"
-        && project["target"]["mcu"] == "STM32H745IIK6"
+        && abd_core::configuration::canonical_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
+            == "STM32H745"
         && project["target"]["board"] == "NEO"
         && project["operation"]["transport"] == "jlink";
     if buses.is_empty() && !foc_jlink {

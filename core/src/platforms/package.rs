@@ -13,6 +13,9 @@ pub(super) fn read(root: &Path) -> Result<Platform, String> {
     if platform.backend != Backend::Gcc {
         return Err("外部平台包须使用通用 GCC 构建接口。".into());
     }
+    if platform.mcus.is_empty() {
+        return Err("平台适配包缺少匹配的 MCU 能力定义。".into());
+    }
     platform.root = Some(root.canonicalize().map_err(|e| e.to_string())?);
     let build = platform.build.as_ref().unwrap();
     for path in build

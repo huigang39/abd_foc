@@ -94,7 +94,7 @@ pub fn generate(project: &Value, library: &Path, output: &Path) -> Result<Value,
     )?;
     let mut platform_storage = json!({"provided":false,"runtimeIntegrated":false});
     let mut platform_startup = json!({"provided":false,"runtimeIntegrated":false});
-    if configuration.platform == "stm32h745" {
+    if matches!(configuration.platform.as_str(), "stm32h7" | "stm32h745") {
         let source = library.join("firmware/hardware/board/platform/stm32h7");
         for name in [
             "boot_flash.h",

@@ -60,7 +60,9 @@ pub fn validate(project: &Project) -> Vec<Issue> {
     );
     error(
         t.preset == BoardPreset::NeoH745
-            && (t.mcu != "STM32H745IIK6" || t.hse_mhz != 25.0 || t.core_mhz != 400.0),
+            && (crate::configuration::canonical_mcu(&t.mcu) != "STM32H745"
+                || t.hse_mhz != 25.0
+                || t.core_mhz != 400.0),
         Section::Target,
         "target.preset",
         crate::tr!("validation.neo_board_requirements"),

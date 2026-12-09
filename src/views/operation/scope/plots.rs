@@ -17,7 +17,7 @@ const STATISTICS_ROW_HEIGHT: f32 = 30.0;
 const STATISTICS_HEADER_ROW_HEIGHT: f32 = 40.0;
 const STATISTICS_VISIBLE_ROWS: usize = 8;
 const STATISTICS_HEADER_HEIGHT: f32 = 34.0;
-const STATISTICS_WINDOW_WIDTH: f32 = 820.0;
+const STATISTICS_WINDOW_WIDTH: f32 = 1080.0;
 
 pub(crate) enum Analysis<'a> {
     Raw(&'a VecDeque<Sample>),
@@ -1257,7 +1257,10 @@ fn statistics(
     let theme = ui.native.theme();
     let headers = [
         ("通道", "Channel"),
+        ("最新", "Latest"),
         ("平均值", "Mean"),
+        ("最大值", "Max"),
+        ("最小值", "Min"),
         ("有效值", "RMS"),
         ("峰峰值", "Peak-to-Peak"),
         ("均方根误差", "RMSE"),
@@ -1371,6 +1374,12 @@ fn statistics(
                             cache.statistics(samples, signal, indices.clone())
                         };
                         let scale = signal.display_scale(view.units);
+                        let (scaled_max, scaled_min) = if scale >= 0.0 {
+                            (stats.max * scale, stats.min * scale)
+                        } else {
+                            (stats.min * scale, stats.max * scale)
+                        };
+                        let latest = stats.latest * scale;
                         stats.mean *= scale;
                         stats.rms *= scale.abs();
                         stats.peak_to_peak *= scale.abs();
@@ -1381,7 +1390,10 @@ fn statistics(
                             scale,
                         );
                         let cells = [
+                            (stats.count > 0 && latest.is_finite()).then_some(latest),
                             (stats.count > 0).then_some(stats.mean),
+                            (stats.count > 0).then_some(scaled_max),
+                            (stats.count > 0).then_some(scaled_min),
                             (stats.count > 0).then_some(stats.rms),
                             (stats.count > 0).then_some(stats.peak_to_peak),
                             error_metrics.map(|m| m.0),
