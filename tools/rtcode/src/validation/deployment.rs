@@ -131,7 +131,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
         keys.push("firmware");
         let entries = firmware.as_object().ok_or("固件分区必须按内核声明")?;
         if entries.is_empty() || entries.keys().any(|id| {
-            !array(&abd_core::configuration::mcu_definition(text(&project["target"]["mcu"]))["cores"])
+            !array(&crate::configuration::mcu_definition(text(&project["target"]["mcu"]))["cores"])
                 .iter()
                 .any(|core| core["id"] == *id)
         }) {
@@ -386,7 +386,7 @@ fn execution(project: &Value) -> Vec<Value> {
         );
     }
     let different = |a: &str, b: &str| {
-        if abd_core::configuration::canonical_mcu(text(&project["target"]["mcu"])) == "STM32H745"
+        if crate::configuration::canonical_mcu(text(&project["target"]["mcu"])) == "STM32H745"
             && (a == "app-communication" || b == "app-communication")
             && crate::generator::foc_policy::ethercat_enabled(project)
         {
@@ -719,7 +719,15 @@ fn flash(project: &Value) -> Vec<Value> {
             push("budget-missing", "pending", "容量预算待填写");
         }
         let selected = array(&p["sectorIds"]);
-        if (plan["placementMode"] == "layers" || !param.is_empty()) && selected.len() > 1 {
+        let single_sector_only = !param.is_empty()
+            || (plan["placementMode"] == "layers"
+                && banks
+                    .iter()
+                    .find(|bank| bank["id"] == p["bankId"])
+                    .and_then(|bank| array(&bank["sectors"]).first())
+                    .and_then(|sector| sector["sizeKiB"].as_f64())
+                    .is_none_or(|kib| kib >= 64.0));
+        if single_sector_only && selected.len() > 1 {
             push(
                 "single-sector",
                 "error",

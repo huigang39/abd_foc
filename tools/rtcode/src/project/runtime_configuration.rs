@@ -1,93 +1,118 @@
 use serde_json::{Value, json};
-use std::sync::OnceLock;
+use std::sync::RwLock;
+
+static METADATA_CACHE: RwLock<Option<&'static Value>> = RwLock::new(None);
+static CATALOG_CACHE: RwLock<Option<&'static Value>> = RwLock::new(None);
+
+fn build_metadata() -> Value {
+    let mut metadata: Value = serde_json::from_str(include_str!("model_metadata.json"))
+        .expect("bundled model metadata");
+    let catalog = catalog();
+    let tuple_fields = |fields: &Value| -> Value {
+        json!(
+            array(fields)
+                .iter()
+                .map(|field| {
+                    let mut constraints = field.clone();
+                    for key in ["key", "label", "unit"] {
+                        constraints.as_object_mut().unwrap().remove(key);
+                    }
+                    json!([field["key"], field["label"], field["unit"], constraints])
+                })
+                .collect::<Vec<_>>()
+        )
+    };
+    metadata["mcuFamilies"] = catalog["mcus"].clone();
+    let vendors: std::collections::BTreeSet<_> = array(&catalog["mcus"])
+        .iter()
+        .filter_map(|m| m["vendor"].as_str())
+        .collect();
+    if let Some(field) = metadata["targetFields"]
+        .as_array_mut()
+        .and_then(|fields| fields.iter_mut().find(|f| f["key"] == "vendor"))
+    {
+        for vendor in vendors {
+            if !array(&field["options"])
+                .iter()
+                .any(|o| o["value"] == vendor)
+            {
+                field["options"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"value":vendor,"label":vendor}));
+            }
+        }
+    }
+
+    metadata["childTypes"] = catalog["children"].clone();
+    let mut fixed = Vec::new();
+    for (_, children) in metadata["childTypes"].as_object_mut().unwrap() {
+        for child in children.as_array_mut().unwrap() {
+            child["fields"] = tuple_fields(&child["fields"]);
+            if child["fixedFunction"] == true {
+                fixed.push(child.clone());
+            }
+        }
+    }
+    metadata["fixedFunctions"] = json!(fixed);
+    metadata["calibrationDrives"] = catalog["calibrationDrives"].clone();
+    let mut faults = array(&metadata["legacyFaultPresets"]).to_vec();
+    faults.extend(array(&catalog["faults"]).iter().map(|preset| {
+        json!({"id":preset["id"],"title":preset["title"],"source":preset["source"],
+            "fields":preset["fields"]})
+    }));
+    metadata["faultPresets"] = json!(faults);
+    metadata
+}
+
+fn build_catalog() -> Value {
+    let mut catalog =
+        crate::configuration::localized(crate::configuration::catalog().clone());
+    let contracts: Value = serde_json::from_str(include_str!("../generator/schemas/contracts.json"))
+        .expect("bundled C contracts");
+    for module in catalog["modules"].as_array_mut().unwrap() {
+        let id = text(&module["id"]).to_owned();
+        if let Some(extra) = contracts["modules"][&id].as_object() {
+            module.as_object_mut().unwrap().extend(extra.clone());
+        }
+    }
+    catalog["entries"] = contracts["entries"].clone();
+    catalog["sensorParams"] = catalog["modules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == "hw-drivers")
+        .unwrap()["params"]
+        .clone();
+    catalog
+}
 
 pub(crate) fn metadata() -> &'static Value {
-    static DATA: OnceLock<Value> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let mut metadata: Value = serde_json::from_str(include_str!("model_metadata.json"))
-            .expect("bundled model metadata");
-        let catalog = catalog();
-        let tuple_fields = |fields: &Value| -> Value {
-            json!(
-                array(fields)
-                    .iter()
-                    .map(|field| {
-                        let mut constraints = field.clone();
-                        for key in ["key", "label", "unit"] {
-                            constraints.as_object_mut().unwrap().remove(key);
-                        }
-                        json!([field["key"], field["label"], field["unit"], constraints])
-                    })
-                    .collect::<Vec<_>>()
-            )
-        };
-        metadata["mcuFamilies"] = catalog["mcus"].clone();
-        let vendors: std::collections::BTreeSet<_> = array(&catalog["mcus"])
-            .iter()
-            .filter_map(|m| m["vendor"].as_str())
-            .collect();
-        if let Some(field) = metadata["targetFields"]
-            .as_array_mut()
-            .and_then(|fields| fields.iter_mut().find(|f| f["key"] == "vendor"))
-        {
-            for vendor in vendors {
-                if !array(&field["options"])
-                    .iter()
-                    .any(|o| o["value"] == vendor)
-                {
-                    field["options"]
-                        .as_array_mut()
-                        .unwrap()
-                        .push(json!({"value":vendor,"label":vendor}));
-                }
-            }
-        }
-
-        metadata["childTypes"] = catalog["children"].clone();
-        let mut fixed = Vec::new();
-        for (_, children) in metadata["childTypes"].as_object_mut().unwrap() {
-            for child in children.as_array_mut().unwrap() {
-                child["fields"] = tuple_fields(&child["fields"]);
-                if child["fixedFunction"] == true {
-                    fixed.push(child.clone());
-                }
-            }
-        }
-        metadata["fixedFunctions"] = json!(fixed);
-        metadata["calibrationDrives"] = catalog["calibrationDrives"].clone();
-        let mut faults = array(&metadata["legacyFaultPresets"]).to_vec();
-        faults.extend(array(&catalog["faults"]).iter().map(|preset| {
-            json!({"id":preset["id"],"title":preset["title"],"source":preset["source"],
-                "fields":preset["fields"]})
-        }));
-        metadata["faultPresets"] = json!(faults);
-        metadata
-    })
+    if let Some(cached) = *METADATA_CACHE.read().unwrap() {
+        return cached;
+    }
+    // Build catalog before locking METADATA_CACHE so locks never nest
+    let _ = catalog();
+    let built = Box::leak(Box::new(build_metadata()));
+    let mut guard = METADATA_CACHE.write().unwrap();
+    *guard.get_or_insert(built)
 }
 
 pub(crate) fn catalog() -> &'static Value {
-    static DATA: OnceLock<Value> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let mut catalog =
-            abd_core::configuration::localized(abd_core::configuration::catalog().clone());
-        let contracts: Value = serde_json::from_str(include_str!("../generator/schemas/contracts.json"))
-            .expect("bundled C contracts");
-        for module in catalog["modules"].as_array_mut().unwrap() {
-            let id = text(&module["id"]).to_owned();
-            if let Some(extra) = contracts["modules"][&id].as_object() {
-                module.as_object_mut().unwrap().extend(extra.clone());
-            }
-        }
-        catalog["entries"] = contracts["entries"].clone();
-        catalog["sensorParams"] = catalog["modules"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|m| m["id"] == "hw-drivers")
-            .unwrap()["params"]
-            .clone();
-        catalog
-    })
+    if let Some(cached) = *CATALOG_CACHE.read().unwrap() {
+        return cached;
+    }
+    let built = Box::leak(Box::new(build_catalog()));
+    let mut guard = CATALOG_CACHE.write().unwrap();
+    *guard.get_or_insert(built)
+}
+
+pub fn reload_schemas() {
+    crate::configuration::reload_workspace_schemas();
+    let next_cat: &'static Value = Box::leak(Box::new(build_catalog()));
+    *CATALOG_CACHE.write().unwrap() = Some(next_cat);
+    let next_meta: &'static Value = Box::leak(Box::new(build_metadata()));
+    *METADATA_CACHE.write().unwrap() = Some(next_meta);
 }
 
 pub(crate) fn array(value: &Value) -> &[Value] {

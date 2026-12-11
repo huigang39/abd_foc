@@ -694,7 +694,7 @@ pub mod neo_runtime {
             return Err("驱动器最高母线电压必须大于最低母线电压".into());
         }
         let samples = crate::generator::timing::adc_offset_samples(project)?;
-        let limits = abd_core::control_timing::resolve(project, 50.0)
+        let limits = crate::control_timing::resolve(project, 50.0)
             .map_err(|e| format!("app-scheduler.{} {}", e.key, e.message))?;
         let irq_budget = limits.budget_us;
         let irq_interval = limits.interval_us;
@@ -702,13 +702,13 @@ pub mod neo_runtime {
             let key = if at(
                 project,
                 "app-scheduler",
-                abd_core::control_timing::INTERVAL_PERCENT,
+                crate::control_timing::INTERVAL_PERCENT,
             )
             .is_null()
             {
                 "controlIrqIntervalLimitUs"
             } else {
-                abd_core::control_timing::INTERVAL_PERCENT
+                crate::control_timing::INTERVAL_PERCENT
             };
             return Err(format!(
                 "app-scheduler.{key} NEO 固定目标的最大间隔不能超过 200%(100 μs)"

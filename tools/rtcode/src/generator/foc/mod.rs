@@ -18,7 +18,7 @@ pub fn is_target(project: &Value) -> bool {
     project["build"]["firmwareTarget"] == TARGET
 }
 pub fn locate(workspace: &Path, assets: &Path) -> PathBuf {
-    let configured = abd_core::paths::resolve_codebase(workspace);
+    let configured = crate::paths::resolve_codebase(workspace);
     if configured.join("library.json").is_file() {
         return configured;
     }
@@ -40,7 +40,7 @@ pub fn library_identity(root: &Path) -> Result<Value, String> {
     Ok(Library::open(root)?.identity)
 }
 pub fn module_source(root: &Path, id: &str) -> Result<Value, String> {
-    let id = abd_core::configuration::canonical_module_id(id);
+    let id = crate::configuration::canonical_module_id(id);
     let library = Library::open(root)?;
     let files: Vec<_> = array(&library.manifest["files"])
         .iter()
@@ -123,12 +123,12 @@ fn boolean(value: &Value, path: &str, errors: &mut Vec<Value>) -> bool {
 }
 pub fn direct_fault_supported(project: &Value, fault: &Value) -> bool {
     is_target(project)
-        && abd_core::firmware_policy::fault_mask(text(&fault["detection"]["kind"])).is_some()
-        && abd_core::firmware_policy::fault_availability(project, text(&fault["detection"]["kind"]))
+        && crate::firmware_policy::fault_mask(text(&fault["detection"]["kind"])).is_some()
+        && crate::firmware_policy::fault_availability(project, text(&fault["detection"]["kind"]))
             .is_none()
         && matches!(text(&fault["action"]), "stop" | "brake" | "none")
         && fault["latched"].is_boolean()
-        && (!abd_core::firmware_policy::manual_recovery_required(text(&fault["detection"]["kind"]))
+        && (!crate::firmware_policy::manual_recovery_required(text(&fault["detection"]["kind"]))
             || fault["latched"] == true)
         && ((fault["latched"] == true && matches!(text(&fault["recovery"]), "command" | "power_cycle"))
             || (fault["latched"] == false && fault["recovery"] == "automatic"))
@@ -141,9 +141,9 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         if !direct_fault_supported(project, fault) {
             let kind = text(&fault["detection"]["kind"]);
             let message =
-                if let Some(reason) = abd_core::firmware_policy::fault_availability(project, kind) {
+                if let Some(reason) = crate::firmware_policy::fault_availability(project, kind) {
                     reason
-                } else if abd_core::firmware_policy::manual_recovery_required(kind)
+                } else if crate::firmware_policy::manual_recovery_required(kind)
                     && (fault["recovery"] == "automatic" || fault["latched"] != true)
                 {
                     "此故障仅支持手动恢复或重启恢复"
@@ -233,7 +233,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     let modulation = params("algo-modulation");
     let fault_parameters = params("app-fault");
     let actuator = crate::model::active_equipment(project, "actuators");
-    let torque_curve = match abd_core::actuator::enabled_torque_curve(actuator) {
+    let torque_curve = match crate::actuator::enabled_torque_curve(actuator) {
         Ok(points) => points,
         Err(error) => {
             errors.push(problem("actuator.torqueCalibration", error));
@@ -378,7 +378,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         .iter()
         .filter(|resource| resource["kind"] == "adc" && resource["preset"] == "phase-current")
         .enumerate()
-        .map(|(index, resource)| (abd_core::configuration::phase_current_role(resource, index), resource))
+        .map(|(index, resource)| (crate::configuration::phase_current_role(resource, index), resource))
         .collect();
     indexed.sort_by_key(|(role, _)| *role);
     let currents: Vec<_> = indexed.into_iter().map(|(_, resource)| resource).collect();
@@ -432,7 +432,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         true,
         &mut errors,
     );
-    let rail = abd_core::firmware_policy::resolve(project)
+    let rail = crate::firmware_policy::resolve(project)
         .ok()
         .and_then(|p| p["adcRailPercent"].as_f64())
         .unwrap_or(0.2)
@@ -457,7 +457,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     );
     if !torque_curve.is_empty() && limit > 0.0 {
         for current in [-limit, limit] {
-            let torque = abd_core::actuator::torque_at_current(&torque_curve, current) as f32;
+            let torque = crate::actuator::torque_at_current(&torque_curve, current) as f32;
             if !torque.is_finite() || torque == 0.0 {
                 errors.push(problem(
                     "actuator.torqueCalibration",
@@ -617,7 +617,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     let faults = array(&project["design"]["faults"]);
     let mut fault_mask = 0u32;
     for fault in faults {
-        if let Some(mask) = abd_core::firmware_policy::fault_mask(text(&fault["detection"]["kind"])) {
+        if let Some(mask) = crate::firmware_policy::fault_mask(text(&fault["detection"]["kind"])) {
             if fault_mask & mask != 0 {
                 errors.push(problem("design.faults", "同一种故障不能重复添加"));
             }
@@ -626,16 +626,16 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     }
     config["fault_enabled_mask"] = json!(fault_mask);
     config["fault_restart_mask"] = json!(faults.iter().filter(|f| f["recovery"] == "power_cycle").fold(
-        0u32, |mask, f| mask | abd_core::firmware_policy::fault_mask(text(&f["detection"]["kind"])).unwrap_or(0)
+        0u32, |mask, f| mask | crate::firmware_policy::fault_mask(text(&f["detection"]["kind"])).unwrap_or(0)
     ));
     config["fault_latched_mask"] = json!(faults.iter().filter(|f| f["latched"] == true).fold(
-        0u32, |mask, f| mask | abd_core::firmware_policy::fault_mask(text(&f["detection"]["kind"])).unwrap_or(0)
+        0u32, |mask, f| mask | crate::firmware_policy::fault_mask(text(&f["detection"]["kind"])).unwrap_or(0)
     ));
     for (action, key) in [("none", "fault_ignore_mask"), ("brake", "fault_brake_mask")] {
         config[key] = json!(faults.iter().filter(|f| f["action"] == action).fold(
             0u32,
             |mask, f| mask
-                | abd_core::firmware_policy::fault_mask(text(&f["detection"]["kind"])).unwrap_or(0)
+                | crate::firmware_policy::fault_mask(text(&f["detection"]["kind"])).unwrap_or(0)
         ));
     }
     let selected = faults.iter().all(|f| !f["detection"].is_null());
@@ -787,7 +787,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
 
     if speed {
         let motion = params("app-control");
-        let outer = match abd_core::schedule::background_frequency_hz(project, "control") {
+        let outer = match crate::schedule::background_frequency_hz(project, "control") {
             Ok(hz) => hz,
             Err(error) => {
                 errors.push(problem("app-scheduler", error));
@@ -873,7 +873,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 0.0
             });
         }
-        let torque = |current| abd_core::actuator::torque_at_current(&torque_curve, current);
+        let torque = |current| crate::actuator::torque_at_current(&torque_curve, current);
         let output_limit = torque(limit).min(-torque(-limit));
         config["speed"] = json!({"kp":gains[0],"ki":gains[1],"kd":0.0,"output_limit":output_limit,"speed_limit_rad_s":speed_limit});
         config["speed_output_axis"] = json!(output_axis);
@@ -918,7 +918,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             ) {
                 continue;
             }
-            if abd_core::configuration::function_available(project, module, text(&child["type"]))
+            if crate::configuration::function_available(project, module, text(&child["type"]))
                 && module == "algo-compensator"
                 && child["type"] == "angle_delay"
             {
@@ -1143,7 +1143,7 @@ pub fn write_project(
 
     let adapter = crate::generator::foc_board::inspect(project);
     let board_ready = adapter["ready"] == true;
-    let platform = abd_core::platforms::for_project(project);
+    let platform = crate::platforms::for_project(project);
     let deployment = crate::generator::core_deployment::CoreDeployment::for_project(project)?;
     let board_core = deployment.as_ref().map_or_else(
         || platform.map_or("", |p| p.control_core.as_str()),
@@ -1153,10 +1153,10 @@ pub fn write_project(
     let single_core = platform.is_some_and(|p| p.single_core);
     let ethercat = crate::generator::foc_policy::ethercat_enabled(project);
     let shared_memory = crate::generator::foc_policy::shared_memory_enabled(project);
-    let cm4_external = abd_core::deployment::inspect(project).is_core_external("cm4");
+    let cm4_external = crate::deployment::inspect(project).is_core_external("cm4");
     let communication_core = crate::generator::foc_policy::ethercat_core(project);
     let components = crate::generator::source_composition::Components {
-        sound: array(&project["design"]["schedule"]["tasks"]).iter().any(|task| task["id"] == abd_core::schedule::SOUND_TASK),
+        sound: array(&project["design"]["schedule"]["tasks"]).iter().any(|task| task["id"] == crate::schedule::SOUND_TASK),
         speed,
         speed_difference: values["capabilities"]["speed"]["method"] == "difference",
         ethercat,
@@ -1246,7 +1246,7 @@ pub fn write_project(
         let content = composition.render(source)?.into_bytes();
         if board_ready
             && matches!(kind, "ld" | "sct")
-            && !platform.is_some_and(|p| p.backend == abd_core::platforms::Backend::Generic)
+            && !platform.is_some_and(|p| p.backend == crate::platforms::Backend::Generic)
         {
             let core = Path::new(relative)
                 .file_stem()
@@ -1304,7 +1304,7 @@ pub fn write_project(
                 .and_then(Value::as_str)
                 .unwrap_or(assignment)
         };
-        let page = abd_core::module_layout::page_for_module(id);
+        let page = crate::module_layout::page_for_module(id);
         let mut execution_cores = crate::generator::foc_library::execution_cores(
             file,
             &project["execution"]["assignments"],
@@ -1337,7 +1337,7 @@ pub fn write_project(
         )?;
     }
     if board_ready
-        && let Some(platform) = platform.filter(|p| p.backend == abd_core::platforms::Backend::Generic)
+        && let Some(platform) = platform.filter(|p| p.backend == crate::platforms::Backend::Generic)
     {
         crate::generator::generic_board::append_sources(
             root,
@@ -1420,7 +1420,7 @@ pub fn write_project(
             (Some(row), true) => {
                 let pin = |key: &str| -> (u8, u8) {
                     let name = text(&row["pins"][key]);
-                    if platform.is_some_and(|p| p.backend == abd_core::platforms::Backend::Generic) {
+                    if platform.is_some_and(|p| p.backend == crate::platforms::Backend::Generic) {
                         return crate::generator::generic_board::pin(project, name).unwrap_or((0, 0));
                     }
                     let bytes = name.as_bytes();
@@ -1435,7 +1435,7 @@ pub fn write_project(
                     (port, number)
                 };
                 let instance: u8 =
-                    if platform.is_some_and(|p| p.backend == abd_core::platforms::Backend::Generic) {
+                    if platform.is_some_and(|p| p.backend == crate::platforms::Backend::Generic) {
                         crate::generator::generic_board::instance(project, text(&row["instance"])).unwrap_or(0)
                     } else {
                         text(&row["instance"])
@@ -1470,7 +1470,7 @@ pub fn write_project(
             .map(|rest| String::from_utf8_lossy(rest).parse().unwrap_or(0))
             .unwrap_or(0);
         let (gate_port, gate_number) =
-            if platform.is_some_and(|p| p.backend == abd_core::platforms::Backend::Generic) {
+            if platform.is_some_and(|p| p.backend == crate::platforms::Backend::Generic) {
                 crate::generator::generic_board::pin(project, gate_pin).unwrap_or((0, 0))
             } else {
                 (gate_port, gate_number)

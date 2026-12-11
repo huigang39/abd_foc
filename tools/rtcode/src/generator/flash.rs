@@ -43,8 +43,8 @@ fn span(project: &Value, placement: &Value, label: &str) -> Result<(u64, u64), S
 }
 
 pub fn resolve(project: &Value) -> Result<Value, String> {
-    if let Some(platform) = abd_core::platforms::for_project(project)
-        && platform.backend == abd_core::platforms::Backend::Generic
+    if let Some(platform) = crate::platforms::for_project(project)
+        && platform.backend == crate::platforms::Backend::Generic
     {
         return super::generic_board::flash(project, platform);
     }
@@ -52,15 +52,15 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
         return super::hpm_board::flash(project);
     }
     let memory = &project["memory"];
-    let dep = abd_core::deployment::inspect(project);
-    let boot_external = dep.boot == abd_core::deployment::BootMode::External;
+    let dep = crate::deployment::inspect(project);
+    let boot_external = dep.boot == crate::deployment::BootMode::External;
     let cm4_external = dep.is_core_external("cm4");
-    let bootloader = abd_core::bootloader::resolve(project)?;
+    let bootloader = crate::bootloader::resolve(project)?;
     if (boot_external || cm4_external) && bootloader.is_some() {
         return Err("存在外部保留引导或外部保留内核时, 不能同时启用 ABD 生成的整片 Bootloader".into());
     }
     let cm7_entry = if boot_external {
-        abd_core::deployment::primary_entry_address(project)
+        crate::deployment::primary_entry_address(project)
             .filter(|addr| *addr >= BASE + SECTOR && *addr < BASE + BANK)
             .unwrap_or(BASE + 4 * SECTOR)
     } else {

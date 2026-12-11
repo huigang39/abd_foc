@@ -35,9 +35,9 @@ fn integer(value: &Value, label: &str) -> Result<u32, String> {
 
 impl CoreDeployment {
     pub fn requested(project: &Value) -> bool {
-        abd_core::configuration::canonical_mcu(text(&project["target"]["mcu"])) == "STM32H745"
+        crate::configuration::canonical_mcu(text(&project["target"]["mcu"])) == "STM32H745"
             && !super::foc_policy::shared_memory_enabled(project)
-            && !abd_core::deployment::inspect(project).has_external_core()
+            && !crate::deployment::inspect(project).has_external_core()
             && std::iter::once(&project["execution"]["bootCore"])
                 .chain(
                     ["hw-peripherals", "algo-current", "app-scheduler"]
@@ -70,11 +70,11 @@ impl CoreDeployment {
     }
 
     pub fn parse(project: &Value) -> Result<Self, String> {
-        if abd_core::configuration::canonical_mcu(text(&project["target"]["mcu"])) != "STM32H745" {
+        if crate::configuration::canonical_mcu(text(&project["target"]["mcu"])) != "STM32H745" {
             return Err("双核控制入口需要 STM32H745 平台".into());
         }
         if super::foc_policy::shared_memory_enabled(project)
-            || abd_core::deployment::inspect(project).has_external_core()
+            || crate::deployment::inspect(project).has_external_core()
         {
             return Err("存在外部保留内核时不能启用跨核控制入口".into());
         }
@@ -82,7 +82,7 @@ impl CoreDeployment {
         let hardware = core(&assignments["hw-peripherals"])?;
         let algorithm = core(&assignments["algo-current"])?;
         let application = core(&assignments["app-scheduler"])?;
-        for module in array(&abd_core::configuration::catalog()["modules"]) {
+        for module in array(&crate::configuration::catalog()["modules"]) {
             let id = text(&module["id"]);
             if id == "app-communication" {
                 continue;
@@ -207,7 +207,7 @@ impl CoreDeployment {
             .iter()
             .map(|value| integer(value, "调度周期"))
             .collect::<Result<Vec<_>, _>>()?;
-        if periods.len() != abd_core::schedule::BACKGROUND_TASKS.len() + 1
+        if periods.len() != crate::schedule::BACKGROUND_TASKS.len() + 1
             || periods
                 .iter()
                 .any(|period| *period == 0 || *period >= 0x80000000)

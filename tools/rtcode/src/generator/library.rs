@@ -10,7 +10,7 @@ pub struct Library {
 }
 impl Library {
     pub fn locate(workspace: &Path, assets: &Path) -> PathBuf {
-        let configured = abd_core::paths::resolve_codebase(workspace);
+        let configured = crate::paths::resolve_codebase(workspace);
         if configured.join("library.json").is_file() {
             return configured;
         }

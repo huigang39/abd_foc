@@ -12,11 +12,11 @@ pub(crate) mod bundle {
         pub contents: String,
     }
 
-    pub fn configuration_bundle(p: &abd_core::Project) -> Result<Vec<BundleFile>, String> {
-        let issues = abd_core::validation::validate(p);
+    pub fn configuration_bundle(p: &crate::Project) -> Result<Vec<BundleFile>, String> {
+        let issues = crate::config_validation::validate(p);
         if issues
             .iter()
-            .any(|issue| issue.severity == abd_core::Severity::Error)
+            .any(|issue| issue.severity == crate::Severity::Error)
         {
             return Err("工程配置存在错误,请先在配置检查中解决后再导出".into());
         }
@@ -192,7 +192,7 @@ pub mod flash_usage {
                 return None;
             }
             let mut spans = Vec::new();
-            if core == "cm7" && layout["layers"].is_object() {
+            if matches!(core, "cm7" | "rv32") && layout["layers"].is_object() {
                 for (id, region) in layout["layers"].as_object()? {
                     let (start, end) = bounds(region)?;
                     if start < core_bounds.0 || end > core_bounds.1 {
@@ -340,11 +340,11 @@ pub mod seal {
             artifact["name"] = name.into();
         }
         if !generate_only {
-            let dep = abd_core::deployment::inspect(&project);
-            let shared_memory = abd_core::communication::enabled(&project, "shared_memory");
-            abd_core::communication::validate(&project)?;
+            let dep = crate::deployment::inspect(&project);
+            let shared_memory = crate::communication::enabled(&project, "shared_memory");
+            crate::communication::validate(&project)?;
             let platform =
-                abd_core::platforms::for_project(&project).ok_or("当前 MCU 缺少平台适配包")?;
+                crate::platforms::for_project(&project).ok_or("当前 MCU 缺少平台适配包")?;
             for core in std::iter::once(platform.control_core.as_str())
                 .chain(platform.communication_core.as_deref())
             {

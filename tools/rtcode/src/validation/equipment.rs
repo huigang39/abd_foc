@@ -112,7 +112,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
         required(actuator, &keys, "执行器")?;
         if let Some(table) = actuator.get("torqueCalibration") {
             let rows = table.as_array().ok_or("力矩标定必须是表格")?;
-            if rows.len() > abd_core::actuator::MAX_TORQUE_POINTS {
+            if rows.len() > crate::actuator::MAX_TORQUE_POINTS {
                 return Err("力矩标定最多 32 行".into());
             }
             for row in rows {

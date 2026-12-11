@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 pub const ADAPTER: &str = "stm32h745-neo";
 pub fn effective_core_configs(project: &Value) -> Value {
     let mut cores = project["instances"]["hw-platform"]["parameters"]["coreConfigs"].clone();
-    abd_core::cache_policy::apply(text(&project["target"]["mcu"]), &mut cores);
+    crate::cache_policy::apply(text(&project["target"]["mcu"]), &mut cores);
     cores
 }
 
@@ -36,7 +36,7 @@ pub fn inspect(project: &Value) -> Value {
         }
     };
     equal(
-        &json!(abd_core::configuration::canonical_mcu(text(&project["target"]["mcu"]))),
+        &json!(crate::configuration::canonical_mcu(text(&project["target"]["mcu"]))),
         json!("STM32H745"),
         "target.mcu",
     );
@@ -121,7 +121,7 @@ pub fn inspect(project: &Value) -> Value {
         ("ADC3", "INP1", "PC3_C", "w"),
     ] {
         if let Some(position) = phase.iter().position(|r| r["instance"] == instance)
-            && abd_core::configuration::phase_current_role(phase[position], position) != role
+            && crate::configuration::phase_current_role(phase[position], position) != role
         {
             issues.push(issue(
                 &format!("hw-peripherals.resources.{}", text(&phase[position]["id"])),
@@ -628,7 +628,7 @@ pub fn inspect(project: &Value) -> Value {
             _ => None,
         };
         if let Some((min, max)) = range {
-            if let Ok(limits) = abd_core::temperature::limits(project, kind)
+            if let Ok(limits) = crate::temperature::limits(project, kind)
                 && ["recovery_c", "warning_c", "trip_c"]
                     .iter()
                     .any(|key| limits[*key].as_f64().is_none_or(|v| v < min || v > max))

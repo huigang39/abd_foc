@@ -1,4 +1,4 @@
-use crate::web::{HubState, normalize_controls_json};
+use crate::hub::{HubState, normalize_controls_json};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -424,7 +424,7 @@ impl GuiBridgeHost {
                 .map(|d| d.as_millis() as u64)
                 .unwrap_or(0);
             let doc = json!({
-                "app": "abd_foc",
+                "app": "rtstudio",
                 "pid": pid,
                 "port": port,
                 "startedUnixMs": started_ms
@@ -597,7 +597,7 @@ fn handle_host_conn(mut stream: TcpStream, inner: &Arc<Mutex<HostInner>>, wake: 
                 "200 OK",
                 &json!({
                     "ok": true,
-                    "app": "abd_foc",
+                    "app": "rtstudio",
                     "pid": std::process::id(),
                     "active": active,
                     "source": source
@@ -946,7 +946,7 @@ pub fn bridge_post_json(port: u16, path: &str, body: &Value) -> Result<Value, St
         &SocketAddr::from(([127, 0, 0, 1], port)),
         Duration::from_millis(500),
     )
-    .map_err(|e| format!("无法连接 abd_foc GUI 本地端口 127.0.0.1:{port}: {e}"))?;
+    .map_err(|e| format!("无法连接 rtstudio GUI 本地端口 127.0.0.1:{port}: {e}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
     let req = format!(
@@ -955,14 +955,14 @@ pub fn bridge_post_json(port: u16, path: &str, body: &Value) -> Result<Value, St
     );
     stream
         .write_all(req.as_bytes())
-        .map_err(|e| format!("发送请求至 abd_foc GUI 失败: {e}"))?;
+        .map_err(|e| format!("发送请求至 rtstudio GUI 失败: {e}"))?;
     let mut resp = String::new();
     stream
         .read_to_string(&mut resp)
-        .map_err(|e| format!("读取 abd_foc GUI 响应失败: {e}"))?;
+        .map_err(|e| format!("读取 rtstudio GUI 响应失败: {e}"))?;
     let body_text = resp.split("\r\n\r\n").nth(1).unwrap_or("");
     serde_json::from_str::<Value>(body_text)
-        .map_err(|e| format!("解析 abd_foc GUI 响应 JSON 失败: {e}"))
+        .map_err(|e| format!("解析 rtstudio GUI 响应 JSON 失败: {e}"))
 }
 
 pub fn probe_gui_health(port: u16) -> bool {
@@ -1000,8 +1000,8 @@ pub fn discover_gui_port() -> Option<u16> {
     }
 }
 
-fn find_abd_foc_executable() -> Option<PathBuf> {
-    let bin_name = if cfg!(windows) { "abd_foc.exe" } else { "abd_foc" };
+pub fn find_rtstudio_executable() -> Option<PathBuf> {
+    let bin_name = if cfg!(windows) { "rtstudio.exe" } else { "rtstudio" };
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
@@ -1041,7 +1041,7 @@ pub fn ensure_gui_running(open_if_missing: bool, explicit_port: Option<u16>) -> 
             return Ok(p);
         }
         return Err(format!(
-            "无法连接指定的 abd_foc GUI 端口 127.0.0.1:{p}, 请确认上位机已启动"
+            "无法连接指定的 rtstudio GUI 端口 127.0.0.1:{p}, 请确认上位机已启动"
         ));
     }
     if let Some(p) = discover_gui_port() {
@@ -1049,19 +1049,19 @@ pub fn ensure_gui_running(open_if_missing: bool, explicit_port: Option<u16>) -> 
     }
     if !open_if_missing {
         return Err(
-            "未检测到正在运行的 abd_foc GUI 上位机(请先打开 abd_foc, 或去掉 --no-open 自动启动)"
+            "未检测到正在运行的 rtstudio GUI 上位机(请先打开 rtstudio, 或去掉 --no-open 自动启动)"
                 .into(),
         );
     }
-    let exe = find_abd_foc_executable()
-        .ok_or_else(|| "未找到 abd_foc 可执行程序".to_owned())?;
+    let exe = find_rtstudio_executable()
+        .ok_or_else(|| "未找到 rtstudio 可执行程序".to_owned())?;
     Command::new(&exe)
         .arg("--operate")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("自动启动 abd_foc ({}) 失败: {e}", exe.display()))?;
+        .map_err(|e| format!("自动启动 rtstudio ({}) 失败: {e}", exe.display()))?;
 
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
@@ -1070,7 +1070,7 @@ pub fn ensure_gui_running(open_if_missing: bool, explicit_port: Option<u16>) -> 
             return Ok(p);
         }
     }
-    Err("已启动 abd_foc, 但等待 GUI 本地桥接服务就绪超时".into())
+    Err("已启动 rtstudio, 但等待 GUI 本地桥接服务就绪超时".into())
 }
 
 #[cfg(test)]

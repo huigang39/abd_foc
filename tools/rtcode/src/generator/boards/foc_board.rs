@@ -1,10 +1,10 @@
 use crate::generator::{array, issue};
-use abd_core::platforms::{self, Backend};
+use crate::platforms::{self, Backend};
 use serde_json::{Value, json};
 
 pub fn effective_core_configs(project: &Value) -> Value {
     let mut cores = project["instances"]["hw-platform"]["parameters"]["coreConfigs"].clone();
-    abd_core::cache_policy::apply(project["target"]["mcu"].as_str().unwrap_or(""), &mut cores);
+    crate::cache_policy::apply(project["target"]["mcu"].as_str().unwrap_or(""), &mut cores);
     cores
 }
 pub fn effective_memory_policy(project: &Value) -> Value {
@@ -50,7 +50,7 @@ pub fn inspect(project: &Value) -> Value {
             ),
         ] {
             let fallback = report["encoder"][output].as_u64().unwrap_or(default) as u32;
-            match abd_core::fault_timing::resolve(project, kind, key, fallback) {
+            match crate::fault_timing::resolve(project, kind, key, fallback) {
                 Ok(us) => report["encoder"][output] = json!(us),
                 Err(message) => issues.push(issue(
                     "fault-time",

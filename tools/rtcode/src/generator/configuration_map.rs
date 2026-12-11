@@ -125,11 +125,11 @@ pub(crate) fn write_configuration(
 ) -> Result<(String, Vec<Value>), String> {
     let groups = configuration_groups(config)?;
     let mut source = String::from("#include \"drive.h\"\n\nconst DriveConfig project_config = {\n");
-    let scheduler = abd_core::module_layout::page_for_module("app-scheduler").unwrap();
+    let scheduler = crate::module_layout::page_for_module("app-scheduler").unwrap();
     let firmware_root = "../".repeat(scheduler.directory().split('/').count());
     let mut files = Vec::new();
     for (id, members) in &groups {
-        let page = abd_core::module_layout::page_for_module(id)
+        let page = crate::module_layout::page_for_module(id)
             .ok_or_else(|| format!("配置模块 {id} 没有页面归属"))?;
         let source_root = page.directory();
         let relative = format!("firmware/{source_root}/config.inc");
@@ -201,10 +201,10 @@ fn fields(project: &Value, module: &Value) -> Vec<Value> {
         .filter(|(key, _)| key.as_str() != "children")
         .map(|(key, value)| {
             let field = definitions.iter().find(|field| field["key"] == *key).unwrap_or(&Value::Null);
-            let page = abd_core::module_layout::page_for_parameter(id, key).expect("configured field page");
+            let page = crate::module_layout::page_for_parameter(id, key).expect("configured field page");
             json!({"moduleId":id,"pageId":page.id,"key":key,"type":field["type"],
-                "unit":abd_core::configuration::label(&field["unit"]),
-                "label":abd_core::configuration::label(&field["label"]),"hidden":field["hidden"] == true,
+                "unit":crate::configuration::label(&field["unit"]),
+                "label":crate::configuration::label(&field["label"]),"hidden":field["hidden"] == true,
                 "path":format!("/instances/{id}/parameters/{key}"),"value":value})
         }).collect()
 }
@@ -225,7 +225,7 @@ pub(crate) fn write_report(
     files: &mut Vec<Value>,
 ) -> Result<(), String> {
     let groups = configuration_groups(config)?;
-    let catalog = abd_core::configuration::catalog();
+    let catalog = crate::configuration::catalog();
     let parameters: Vec<_> = array(&catalog["modules"])
         .iter()
         .flat_map(|module| fields(project, module))
@@ -233,12 +233,12 @@ pub(crate) fn write_report(
     let children: Vec<_> = array(&catalog["modules"]).iter().flat_map(|module| {
         let id = text(&module["id"]);
         array(&project["instances"][id]["parameters"]["children"]).iter().enumerate().map(move |(index, child)| {
-            let page = abd_core::module_layout::page_for_child(id, text(&child["type"])).expect("configured child page");
+            let page = crate::module_layout::page_for_child(id, text(&child["type"])).expect("configured child page");
             json!({"moduleId":id,"pageId":page.id,"path":format!("/instances/{id}/parameters/children/{index}"),"value":child})
         })
     }).collect();
     let mut pages = Vec::new();
-    for page in abd_core::module_layout::PAGES {
+    for page in crate::module_layout::PAGES {
         let path = root.join(format!("firmware/{}/configuration.json", page.directory()));
         files.push(json!({"moduleId":page.id,"pageId":page.id,"title":page.title(),"kind":"json","path":path,"primary":false}));
         let mut snapshot = json!({
@@ -266,13 +266,13 @@ pub(crate) fn write_report(
         write_json(&path, &snapshot)?;
         pages.push(snapshot);
     }
-    let modules: Vec<_> = array(&abd_core::configuration::catalog()["modules"]).iter().map(|module| {
+    let modules: Vec<_> = array(&crate::configuration::catalog()["modules"]).iter().map(|module| {
         let id = text(&module["id"]);
-        let page = abd_core::module_layout::page_for_module(id).expect("configured module page");
-        json!({"moduleId":id,"title":abd_core::configuration::label(&module["title"]),
+        let page = crate::module_layout::page_for_module(id).expect("configured module page");
+        json!({"moduleId":id,"title":crate::configuration::label(&module["title"]),
             "pageId":page.id,"pageTitle":page.title(),
             "parameters":parameters.iter().filter(|field| field["moduleId"] == id).collect::<Vec<_>>(),
-            "children":abd_core::configuration::localized(catalog["children"][id].clone()),
+            "children":crate::configuration::localized(catalog["children"][id].clone()),
             "firmware":module["firmware"],"sources":sources(root, files, |file| file["moduleId"] == id),
             "generatedMembers":groups.get(id).map(|members| members.iter().map(|(key,_)|key).collect::<Vec<_>>()).unwrap_or_default()})
     }).collect();

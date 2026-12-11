@@ -71,7 +71,7 @@ pub(super) fn parameter(value: &Value, field: &Value, location: &str) -> Result<
         }
         "core-config" => value.is_object(),
         "speed-feedback" => {
-            abd_core::speed_feedback::validate_shape(value)?;
+            crate::speed_feedback::validate_shape(value)?;
             true
         }
         "comms-buses" => {
@@ -485,9 +485,9 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
         }
     }
     contracts::check_shape(project)?;
-    abd_core::deployment::validate_shape(project)?;
-    abd_core::bootloader::resolve(project)?;
-    abd_core::firmware_policy::resolve(project)?;
+    crate::deployment::validate_shape(project)?;
+    crate::bootloader::resolve(project)?;
+    crate::firmware_policy::resolve(project)?;
     deployment::check_shape(project)?;
     hardware::check_shape(project)?;
     host::check(project)?;

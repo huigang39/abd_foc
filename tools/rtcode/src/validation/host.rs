@@ -55,7 +55,7 @@ pub(super) fn build(value: &Value) -> Result<(), String> {
         choice(target, &["", "neo75h-kw-v1", "foc-v1"], "固件装配目标")?;
     }
     if let Some(bootloader) = value.get("bootloader") {
-        serde_json::from_value::<abd_core::bootloader::BootSettings>(bootloader.clone())
+        serde_json::from_value::<crate::bootloader::BootSettings>(bootloader.clone())
             .map_err(|e| format!("Bootloader 配置无效: {e}"))?;
     }
     if let Some(map) = value.get("layerPackages") {

@@ -88,7 +88,9 @@ pub fn schema() -> Value {
                     {"name": "run", "args": ["[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--plan <plan.json>]", "[--duration-ms <ms>]", "[--hz <default_hz>]", "[--csv <out.csv>]", "[--hold]", "[--udp <host:port>]", "[--listen-udp <port>]", "[--gui]"], "description": tr("Run cyclic TxPDO/RxPDO exchange (pass --dmr to stream directly over an existing `rtlink connect` J-Link session without re-handshaking SWD/JTAG; pass --gui to stream to abd_foc GUI)", "运行周期多频 TxPDO 采样与 RxPDO 信号发送 (传 --dmr 可直接复用现有 `rtlink connect` 会话不断开重握手 SWD/JTAG; 传 --gui 直接推流到 abd_foc GUI)")}
                 ]
             },
-            {"name": "gui", "args": ["[--profile <profile.json>]", "[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--widget <key:switch|slider|select|number:...>...]", "[--controls <controls.json>]", "[--panel <c1,c2...>...]", "[--duration-ms <0>]", "[--no-open]"], "description": tr("Stream live PDO telemetry, waveforms, statistics, logs, and custom control widgets directly into abd_foc Desktop GUI", "将实时数据读数, 示波器波形, 统计, 日志及通用自定义控制控件 (开关/滑块/枚举下拉/输入框) 直接双向接入 abd_foc 上位机 GUI")},
+            {"name": "gui", "args": ["[--profile <profile.json>]", "[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--widget <key:switch|slider|select|number:...>...]", "[--controls <controls.json>]", "[--panel <c1,c2...>...]", "[--duration-ms <0>]", "[--no-open]"], "description": tr("Launch or attach to rtstudio Desktop GUI and stream live PDO telemetry, waveforms, and custom controls", "启动或附着到 rtstudio 上位机 GUI 并推流实时数据, 波形与自定义控件")},
+            {"name": "daemon", "args": ["[--port <port>]", "[--profile <profile.json>]", "[--scope-port <port>]"], "description": tr("Run shared background rtlink JSON-RPC daemon for concurrent rtstudio GUI and CLI access", "运行共享后台 rtlink JSON-RPC 守护进程, 支持 rtstudio GUI 与终端 CLI 并发无冲突访问")},
+            {"name": "midi", "args": ["--file <song.mid>"], "description": tr("Inspect MIDI excitation notes and piano-roll vector canvas preview", "解析 MIDI 激励乐曲音符与钢琴卷帘矢量预览帧")},
             {"name": "tui", "args": ["[--profile <profile.json>]", "[--device <chip>]", "[--elf <fw.elf>]", "[--watch <target>...]"], "description": tr("Launch interactive terminal UI for device discovery, unified SDO/PDO monitoring, and online editing", "启动交互式终端界面: 设备发现, SDO/PDO 实时监控趋势与在线改值")}
         ],
         "examples": [
@@ -556,7 +558,49 @@ pub fn run(
         "alias" | "foe-ota" => ethercat_cli::run(args, progress),
         "sdo" => model_cli::run_sdo(&args[1..], progress),
         "pdo" => model_cli::run_pdo(&args[1..], progress),
-        "gui" => model_cli::run_gui(&args[1..], progress),
+        "gui" => {
+            if args.len() <= 2 && find_option(args, "--txpdo").is_none() {
+                if let Some(exe) = crate::gui_bridge::find_rtstudio_executable() {
+                    let mut cmd = std::process::Command::new(&exe);
+                    cmd.arg("--operate");
+                    if let Some(prof) = find_option(args, "--profile") {
+                        cmd.arg("--profile").arg(&prof);
+                    }
+                    let child = cmd
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                        .map_err(|e| format!("启动 rtstudio ({}) 失败: {e}", exe.display()))?;
+                    return Ok(json!({
+                        "status": "launched",
+                        "gui": "rtstudio",
+                        "pid": child.id()
+                    }));
+                }
+            }
+            model_cli::run_gui(&args[1..], progress)
+        }
+        "daemon" => {
+            let port = find_option(args, "--port")
+                .and_then(|s| s.parse::<u16>().ok())
+                .unwrap_or(0);
+            let scope_port = find_option(args, "--scope-port").and_then(|s| s.parse::<u16>().ok());
+            let prof = find_option(args, "--profile");
+            crate::daemon::run_daemon(port, prof.as_deref().map(Path::new), scope_port)
+        }
+        "midi" => {
+            let track = match find_option(args, "--file") {
+                Some(p) => crate::midi::MidiTrackData::load_file(Path::new(&p))?,
+                None => crate::midi::MidiTrackData::default(),
+            };
+            Ok(json!({
+                "title": track.title,
+                "durationS": track.duration_s,
+                "noteCount": track.notes.len(),
+                "canvas": track.build_piano_roll_canvas(0.0, false)
+            }))
+        }
         "tui" => crate::tui::run(&args[1..]),
         "flash-inspect" | "flash-write" | "flash-erase" | "flash-backup" | "flash-verify" => {
             let sub = command.strip_prefix("flash-").unwrap_or(command).to_owned();

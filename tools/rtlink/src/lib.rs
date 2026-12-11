@@ -1,10 +1,12 @@
 pub mod canfd;
 pub mod cli;
+pub mod daemon;
 pub mod duration;
 pub mod ethercat;
 pub mod gui_bridge;
 pub mod jlink;
 pub mod memory;
+pub mod midi;
 pub mod profile;
 pub mod session;
 pub mod stream;

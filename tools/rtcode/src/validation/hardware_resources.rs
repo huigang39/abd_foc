@@ -349,8 +349,8 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         let core = platform["coreConfigs"]["cm7"]["clockHz"]
             .as_f64()
             .unwrap_or(0.0);
-        let code = if abd_core::platforms::for_project(project)
-            .is_some_and(|p| p.backend == abd_core::platforms::Backend::Generic)
+        let code = if crate::platforms::for_project(project)
+            .is_some_and(|p| p.backend == crate::platforms::Backend::Generic)
         {
             None
         } else if !family.is_some_and(|f| f["prefix"] == "STM32H745") {

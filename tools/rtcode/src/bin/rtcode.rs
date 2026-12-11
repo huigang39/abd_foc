@@ -44,10 +44,10 @@ fn emit(
         } else if file_is_json {
             serde_json::to_string_pretty(value).map_err(|error| error.to_string())?
         } else {
-            abd_core::cli_format::render_cli_output(
+            rtcode::cli_format::render_cli_output(
                 "rtcode",
                 value,
-                abd_core::cli_format::Palette { color: false },
+                rtcode::cli_format::Palette { color: false },
             )
         };
         std::fs::write(path, file_text.as_bytes()).map_err(|error| error.to_string())?;
@@ -57,10 +57,10 @@ fn emit(
     } else if json_mode {
         serde_json::to_string_pretty(value).map_err(|error| error.to_string())?
     } else {
-        abd_core::cli_format::render_cli_output(
+        rtcode::cli_format::render_cli_output(
             "rtcode",
             value,
-            abd_core::cli_format::Palette::auto(no_color),
+            rtcode::cli_format::Palette::auto(no_color),
         )
     };
     println!("{rendered}");
@@ -75,15 +75,22 @@ fn main() {
     let quiet = raw_args.iter().any(|arg| arg == "--quiet");
     let output_file = find_option(&raw_args, "--output-file");
     let args = strip_format_flags(&raw_args);
+    if args.first().map(String::as_str) == Some("serve") && find_option(&args, "--port").is_none() {
+        if let Err(error) = rtcode::cli::run(&args, None) {
+            eprintln!("{}", rtcode::core_diagnostics::ascii_punctuation(&error));
+            std::process::exit(1);
+        }
+        return;
+    }
     let progress = |message: &str| {
         if !quiet {
-            eprintln!("{}", abd_core::diagnostics::ascii_punctuation(message));
+            eprintln!("{}", rtcode::core_diagnostics::ascii_punctuation(message));
         }
     };
     match rtcode::cli::run(&args, Some(&progress)) {
         Ok(value) => {
             if let Err(error) = emit(&value, json_mode, compact, no_color, output_file.as_deref()) {
-                eprintln!("{}", abd_core::diagnostics::ascii_punctuation(&error));
+                eprintln!("{}", rtcode::core_diagnostics::ascii_punctuation(&error));
                 std::process::exit(1);
             }
         }
@@ -94,7 +101,7 @@ fn main() {
                 }
                 Err(_) => serde_json::json!({
                     "ok": false,
-                    "error": abd_core::diagnostics::ascii_punctuation(&error)
+                    "error": rtcode::core_diagnostics::ascii_punctuation(&error)
                 }),
             };
             let _ = emit(&payload, json_mode, compact, no_color, output_file.as_deref());

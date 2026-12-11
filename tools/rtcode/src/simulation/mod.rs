@@ -1,3 +1,5 @@
+pub mod solver;
+
 use crate::compiler::text as command_path;
 use serde_json::{Value, json};
 use std::{
@@ -6,10 +8,10 @@ use std::{
     process::Command,
 };
 
-pub fn prepare(project: &abd_core::Project) -> Result<Value, String> {
+pub fn prepare(project: &crate::Project) -> Result<Value, String> {
     let workspace = crate::workspace_root();
     let document = crate::build_view(&project.configuration_document());
-    let library = abd_core::paths::resolve_codebase(&workspace);
+    let library = crate::paths::resolve_codebase(&workspace);
     let report = crate::generator::foc::inspect(&library, &document);
     if report["sourceReady"] != true {
         return Err(format!(
@@ -26,7 +28,7 @@ pub fn prepare(project: &abd_core::Project) -> Result<Value, String> {
     let sim_base = if workspace.join("Cargo.toml").is_file() {
         workspace.join("target/simulation")
     } else {
-        abd_core::paths::data_directory().join("build/simulation")
+        crate::paths::data_directory().join("build/simulation")
     };
     let root = sim_base.join(uuid::Uuid::new_v4().to_string());
     let generated = crate::generator::foc::generate(&library, &root, &document)?;

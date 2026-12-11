@@ -1,5 +1,5 @@
 use crate::generator::{array, at, issue, text};
-use abd_core::platforms::Platform;
+use crate::platforms::Platform;
 use serde_json::{Value, json};
 
 fn unsigned(value: &Value) -> Option<u32> {
@@ -341,7 +341,7 @@ pub fn flash(project: &Value, platform: &Platform) -> Result<Value, String> {
     if memory["placementMode"] == "layers" {
         return Err("此平台使用连续固件分区, 请选择固件分配模式".into());
     }
-    let mcu = abd_core::configuration::mcu_definition(text(&project["target"]["mcu"]));
+    let mcu = crate::configuration::mcu_definition(text(&project["target"]["mcu"]));
     if memory["layout"]["banks"] != mcu["memory"]["layout"]["banks"] {
         return Err("Flash 布局与平台包的芯片定义不一致, 请重新选择驱动板".into());
     }
@@ -432,7 +432,7 @@ pub fn flash(project: &Value, platform: &Platform) -> Result<Value, String> {
 }
 
 pub fn pin(project: &Value, name: &str) -> Option<(u8, u8)> {
-    let mcu = abd_core::configuration::mcu_definition(text(&project["target"]["mcu"]));
+    let mcu = crate::configuration::mcu_definition(text(&project["target"]["mcu"]));
     let codes = &mcu["pinCodes"][name];
     Some((
         u8::try_from(codes[0].as_u64()?).ok()?,
@@ -441,7 +441,7 @@ pub fn pin(project: &Value, name: &str) -> Option<(u8, u8)> {
 }
 pub fn instance(project: &Value, name: &str) -> Option<u8> {
     u8::try_from(
-        abd_core::configuration::mcu_definition(text(&project["target"]["mcu"]))["instanceCodes"]
+        crate::configuration::mcu_definition(text(&project["target"]["mcu"]))["instanceCodes"]
             [name]
             .as_u64()?,
     )
@@ -455,7 +455,7 @@ pub fn fingerprint(platform: &Platform) -> Result<String, String> {
         ));
     };
     let mut hashes = std::collections::BTreeMap::new();
-    for (path, relative) in abd_core::platforms::package_files(root)? {
+    for (path, relative) in crate::platforms::package_files(root)? {
         hashes.insert(
             relative.to_string_lossy().replace('\\', "/"),
             crate::compiler::sha256(&std::fs::read(path).map_err(|e| e.to_string())?),
@@ -491,7 +491,7 @@ pub fn append_sources(
         "firmware".into()
     };
     let package_files = if let Some(directory) = platform.root.as_deref() {
-        abd_core::platforms::package_files(directory)?
+        crate::platforms::package_files(directory)?
     } else {
         std::iter::once(&build.linker)
             .chain(build.armclang.iter().map(|a| &a.linker))

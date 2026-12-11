@@ -41,6 +41,18 @@ pub struct ProfileConnection {
     pub protected_regions: Vec<String>,
     #[serde(default)]
     pub live_attach: Option<LiveAttach>,
+    #[serde(default)]
+    pub supports_ethercat: bool,
+    #[serde(default)]
+    pub mailbox_address: Option<String>,
+    #[serde(default)]
+    pub parameters_address: Option<String>,
+    #[serde(default)]
+    pub identity_address: Option<String>,
+    #[serde(default)]
+    pub uid_address: Option<String>,
+    #[serde(default)]
+    pub uid_bytes: Option<usize>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -120,6 +132,8 @@ pub struct PdoProfile {
 #[serde(rename_all = "camelCase")]
 pub struct DeviceProfile {
     #[serde(default)]
+    pub schema: Option<String>,
+    #[serde(default)]
     pub name: String,
     #[serde(default)]
     pub description: Option<String>,
@@ -129,6 +143,10 @@ pub struct DeviceProfile {
     pub sdo: Vec<ObjectEntry>,
     #[serde(default)]
     pub pdo: PdoProfile,
+    #[serde(default)]
+    pub panels: Vec<Value>,
+    #[serde(default)]
+    pub workflows: Vec<Value>,
     #[serde(skip)]
     pub base_dir: Option<PathBuf>,
 }

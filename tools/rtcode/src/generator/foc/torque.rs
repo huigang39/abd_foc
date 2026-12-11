@@ -31,8 +31,8 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
         add("torqueSensorResource", "请选择力矩传感器的独立 UART 外设");
         return json!({"enabled":false});
     };
-    let generic = abd_core::platforms::for_project(project)
-        .is_some_and(|p| p.backend == abd_core::platforms::Backend::Generic);
+    let generic = crate::platforms::for_project(project)
+        .is_some_and(|p| p.backend == crate::platforms::Backend::Generic);
     if (!generic && resource["instance"] != "USART3")
         || resource["kind"] != "uart"
         || sensors["torqueSensorInterface"] != "rs485"
@@ -129,18 +129,18 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
             },
         );
     }
-    let fresh = abd_core::fault_timing::resolve(
+    let fresh = crate::fault_timing::resolve(
         project,
         "torque_timeout",
         "timeoutMs",
-        abd_core::torque_sensor::FRESHNESS_US,
+        crate::torque_sensor::FRESHNESS_US,
     )
     .unwrap_or_else(|e| {
         add("timeoutMs", &e);
         0
     });
     let checksum =
-        abd_core::fault_timing::resolve(project, "torque_checksum", "failureDurationMs", 0)
+        crate::fault_timing::resolve(project, "torque_checksum", "failureDurationMs", 0)
             .unwrap_or_else(|e| {
                 add("failureDurationMs", &e);
                 0
@@ -166,7 +166,7 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
     } else {
         3
     };
-    json!({"enabled":true,"sensor":{"model":model,"startup_delay_us":2 * abd_core::torque_sensor::SAMPLE_PERIOD_US,"retry_us":100000,"fresh_us":fresh,"checksum_failure_us":checksum},"uart":{"instance":instance,"baud":baud,"tx_port":tx.0,"tx_pin":tx.1,"rx_port":rx.0,"rx_pin":rx.1,"rs485":true,"de_port":de.0,"de_pin":de.1}})
+    json!({"enabled":true,"sensor":{"model":model,"startup_delay_us":2 * crate::torque_sensor::SAMPLE_PERIOD_US,"retry_us":100000,"fresh_us":fresh,"checksum_failure_us":checksum},"uart":{"instance":instance,"baud":baud,"tx_port":tx.0,"tx_pin":tx.1,"rx_port":rx.0,"rx_pin":rx.1,"rs485":true,"de_port":de.0,"de_pin":de.1}})
 }
 
 

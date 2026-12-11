@@ -22,7 +22,7 @@ fn add(
 }
 pub(crate) fn capabilities(project: &Value) -> Value {
     let mut issues = Vec::new();
-    for (key, error) in abd_core::control_loops::validate(project) {
+    for (key, error) in crate::control_loops::validate(project) {
         let module = if key.starts_with("cia402") { "app-state" } else { "app-control" };
         add(&mut issues, &format!("topology-{key}"), "控制配置不一致", error,
             &format!("{module}.{key}"), module, key, None);
@@ -56,7 +56,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     };
     for id in loops.iter().filter(|id| {
         !matches!(id.as_str(), "speed" | "position" | "pd" | "torque")
-            || !abd_core::configuration::function_available(project, "app-control", id)
+            || !crate::configuration::function_available(project, "app-control", id)
     }) {
         add(
             &mut issues,
@@ -209,7 +209,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
             return json!({"ready":false,"speed":speed,"issues":issues});
         }
     };
-    let settings = abd_core::speed_feedback::settings(project, source_key);
+    let settings = crate::speed_feedback::settings(project, source_key);
     let method = text(&settings["method"]);
     let base = format!("app-control.speedFeedback.{source_key}");
     speed["axis"] = json!(axis);
@@ -250,7 +250,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     let divider = board["currentLoopDivider"].as_f64().unwrap_or(0.0);
     let background = crate::generator::foc::is_target(project);
     let rate = if background {
-        abd_core::schedule::background_frequency_hz(project, "control").unwrap_or(0.0)
+        crate::schedule::background_frequency_hz(project, "control").unwrap_or(0.0)
     } else if pwm.is_finite()
         && pwm > 0.0
         && divider >= 1.0

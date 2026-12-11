@@ -19,11 +19,20 @@ mod diagnostics {
         } else if !writing
             && (lower.contains("failed to initialized dap")
                 || lower.contains("cannot connect to target")
-                || lower.contains("cannot connect to cpu"))
+                || lower.contains("cannot connect to cpu")
+                || lower.contains("could not find core in jtag chain")
+                || lower.contains("no idcode detected")
+                || lower.contains("failed to identify target")
+                || lower.contains("totalirlen = ?,"))
         {
             (
                 "无法连接芯片, 尚未开始烧录",
-                "请检查 SWDIO, SWCLK, GND, NRST 接线, 并关闭占用探针的调试软件",
+                "请检查调试接口(SWD / JTAG)、GND、NRST 接线与目标供电, 并关闭占用探针的调试软件",
+            )
+        } else if !writing && (lower.contains("unknown device") || lower.contains("\ndevice>")) {
+            (
+                "J-Link 未识别所选芯片型号, 尚未开始烧录",
+                "请核对 J-Link 目标芯片型号, 或升级 SEGGER J-Link 驱动软件包",
             )
         } else if !writing
             && (lower.contains("cannot connect to j-link")
@@ -38,7 +47,7 @@ mod diagnostics {
         } else if lower.contains("verify failed") || lower.contains("verification failed") {
             (
                 "固件写入后校验失败",
-                "请降低 SWD 速度, 并检查固件地址与芯片型号",
+                "请降低调试时钟频率, 并检查固件地址与芯片型号",
             )
         } else if writing {
             (

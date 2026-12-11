@@ -7,7 +7,7 @@ mod cache {
 
     pub(super) fn path(root: &Path) -> PathBuf {
         let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-        abd_core::paths::data_directory()
+        crate::paths::data_directory()
             .join("toolchains")
             .join(format!("{}.json", super::path_id("workspace", &root)))
     }
@@ -76,7 +76,7 @@ fn compiler_name(name: &str) -> bool {
     let name = name.trim_end_matches(".exe");
     matches!(name, "arm-none-eabi-gcc" | "armclang" | "armcc")
         || name.starts_with("riscv") && name.ends_with("-elf-gcc")
-        || abd_core::platforms::registry()
+        || crate::platforms::registry()
             .platforms
             .iter()
             .any(|p| name == format!("{}-gcc", p.compiler_target))
@@ -454,7 +454,7 @@ fn inspect(file: &Path) -> Result<Value, String> {
     if version.is_empty() || !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
         return Err("编译器版本无效".into());
     }
-    let registered_target = abd_core::platforms::registry()
+    let registered_target = crate::platforms::registry()
         .platforms
         .iter()
         .any(|p| p.compiler_target == target);
@@ -513,9 +513,9 @@ pub fn public(item: &Value) -> Value {
     v
 }
 pub fn matches_target(item: &Value, project: &Value) -> bool {
-    if let Some(platform) = abd_core::platforms::for_project(project) {
+    if let Some(platform) = crate::platforms::for_project(project) {
         return item["target"] == platform.compiler_target
-            && (platform.backend != abd_core::platforms::Backend::Generic
+            && (platform.backend != crate::platforms::Backend::Generic
                 || item["driver"] == "gcc"
                 || item["driver"] == "armclang"
                     && platform
@@ -523,7 +523,7 @@ pub fn matches_target(item: &Value, project: &Value) -> bool {
                         .as_ref()
                         .is_some_and(|b| b.armclang.is_some()));
     }
-    let architecture = &abd_core::configuration::mcu_definition(
+    let architecture = &crate::configuration::mcu_definition(
         project["target"]["mcu"].as_str().unwrap_or(""),
     )["architecture"];
     if architecture == "riscv" {
@@ -539,7 +539,7 @@ pub fn selection_label(project: &Value) -> String {
     let family = match project["build"]["compiler"].as_str() {
         Some("armclang" | "armcc") => "Arm Compiler",
         Some("gcc")
-            if abd_core::configuration::mcu_definition(
+            if crate::configuration::mcu_definition(
                 project["target"]["mcu"].as_str().unwrap_or(""),
             )["architecture"]
                 == "riscv" =>

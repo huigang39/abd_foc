@@ -430,8 +430,8 @@ pub fn discover_gui_port() -> Option<u16> {
     }
 }
 
-fn find_abd_foc_executable() -> Option<PathBuf> {
-    let bin_name = if cfg!(windows) { "abd_foc.exe" } else { "abd_foc" };
+pub fn find_rtstudio_executable() -> Option<PathBuf> {
+    let bin_name = if cfg!(windows) { "rtstudio.exe" } else { "rtstudio" };
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
@@ -471,7 +471,7 @@ pub fn ensure_gui_running(open_if_missing: bool, explicit_port: Option<u16>) -> 
             return Ok(p);
         }
         return Err(format!(
-            "无法连接指定的 abd_foc GUI 端口 127.0.0.1:{p}, 请确认上位机已启动"
+            "无法连接指定的 rtstudio GUI 端口 127.0.0.1:{p}, 请确认上位机已启动"
         ));
     }
     if let Some(p) = discover_gui_port() {
@@ -479,19 +479,19 @@ pub fn ensure_gui_running(open_if_missing: bool, explicit_port: Option<u16>) -> 
     }
     if !open_if_missing {
         return Err(
-            "未检测到正在运行的 abd_foc GUI 上位机(请先打开 abd_foc, 或去掉 --no-open 自动启动)"
+            "未检测到正在运行的 rtstudio GUI 上位机(请先打开 rtstudio, 或去掉 --no-open 自动启动)"
                 .into(),
         );
     }
-    let exe = find_abd_foc_executable()
-        .ok_or_else(|| "未找到 abd_foc 可执行程序".to_owned())?;
+    let exe = find_rtstudio_executable()
+        .ok_or_else(|| "未找到 rtstudio 可执行程序".to_owned())?;
     Command::new(&exe)
         .arg("--operate")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("自动启动 abd_foc ({}) 失败: {e}", exe.display()))?;
+        .map_err(|e| format!("自动启动 rtstudio ({}) 失败: {e}", exe.display()))?;
 
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
@@ -500,7 +500,7 @@ pub fn ensure_gui_running(open_if_missing: bool, explicit_port: Option<u16>) -> 
             return Ok(p);
         }
     }
-    Err("已启动 abd_foc, 但等待 GUI 本地桥接服务就绪超时".into())
+    Err("已启动 rtstudio, 但等待 GUI 本地桥接服务就绪超时".into())
 }
 
 impl GuiStreamClient {

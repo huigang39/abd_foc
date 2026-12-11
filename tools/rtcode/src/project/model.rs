@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 pub fn with_legacy_neo_irq_timing(project: &Value) -> Cow<'_, Value> {
     if project["build"]["firmwareTarget"] != "neo75h-kw-v1"
-        || abd_core::configuration::canonical_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
+        || crate::configuration::canonical_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
             != "STM32H745"
         || project["target"]["board"] != "NEO"
     {
@@ -14,9 +14,9 @@ pub fn with_legacy_neo_irq_timing(project: &Value) -> Cow<'_, Value> {
         return Cow::Borrowed(project);
     };
     if (parameters.contains_key("controlIrqBudgetUs")
-        || parameters.contains_key(abd_core::control_timing::BUDGET_PERCENT))
+        || parameters.contains_key(crate::control_timing::BUDGET_PERCENT))
         && (parameters.contains_key("controlIrqIntervalLimitUs")
-            || parameters.contains_key(abd_core::control_timing::INTERVAL_PERCENT))
+            || parameters.contains_key(crate::control_timing::INTERVAL_PERCENT))
     {
         return Cow::Borrowed(project);
     }
@@ -24,10 +24,10 @@ pub fn with_legacy_neo_irq_timing(project: &Value) -> Cow<'_, Value> {
     let parameters = migrated["instances"]["app-scheduler"]["parameters"]
         .as_object_mut()
         .unwrap();
-    if !parameters.contains_key(abd_core::control_timing::BUDGET_PERCENT) {
+    if !parameters.contains_key(crate::control_timing::BUDGET_PERCENT) {
         parameters.entry("controlIrqBudgetUs").or_insert(json!(40));
     }
-    if !parameters.contains_key(abd_core::control_timing::INTERVAL_PERCENT) {
+    if !parameters.contains_key(crate::control_timing::INTERVAL_PERCENT) {
         parameters
             .entry("controlIrqIntervalLimitUs")
             .or_insert(json!(75));

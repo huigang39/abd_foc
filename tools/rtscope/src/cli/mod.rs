@@ -18,8 +18,8 @@ pub fn schema() -> Value {
         "tool": "rtscope",
         "version": env!("CARGO_PKG_VERSION"),
         "description": tr(
-            "Real-time waveform oscilloscope (Web, Desktop GUI & TUI), FFT spectrum analyzer, and headless multi-panel SVG/PNG plotter CLI",
-            "实时波形示波器 (Web 网页, Desktop GUI 上位机与 TUI 终端), FFT 频谱分析与多面板无头 SVG/PNG 绘图工具"
+            "Real-time waveform oscilloscope (rtstudio Desktop GUI, shared Daemon & TUI), FFT spectrum analyzer, and headless multi-panel SVG/PNG plotter CLI",
+            "实时波形示波器 (rtstudio 上位机 GUI, 共享 Daemon 与 TUI 终端), FFT 频谱分析与多面板无头 SVG/PNG 绘图工具"
         ),
         "globalFlags": [
             {"flag": "--lang <en|zh>", "description": tr("CLI display language (default: en)", "命令行显示语言 (默认: en)")},
@@ -79,36 +79,6 @@ pub fn schema() -> Value {
                 "description": tr("Render publication-grade multi-panel time-domain & FFT spectrum waveforms to PNG or SVG", "渲染高分辨率多面板时域与 FFT 频谱图像到 PNG 或 SVG")
             },
             {
-                "name": "web",
-                "args": [
-                    "[--tail <path.csv>]",
-                    "[--udp <port>]",
-                    "[--stdin]",
-                    "[--demo]",
-                    "[--theme <dark|light>]",
-                    "[--panel <col1,col2...>...]",
-                    "[--widget <key:switch|slider|select|number:...>...]",
-                    "[--controls <controls.json>]",
-                    "[--device <chip>]",
-                    "[--elf <firmware.elf>]",
-                    "[--profile <profile.json>]",
-                    "[--udp-tx <host:port>]",
-                    "[--probe <serial>]",
-                    "[--speed-khz <khz>]",
-                    "[--transport <jlink|ethercat>]",
-                    "[--interface <nic|SWD|JTAG>]",
-                    "[--slave <pos>]",
-                    "[--host <127.0.0.1>]",
-                    "[--port <8088>]",
-                    "[--rate-hz <hz>]",
-                    "[--window-s <10>]",
-                    "[--max-points <20000>]",
-                    "[--title <text>]",
-                    "[--no-open]"
-                ],
-                "description": tr("Launch browser Web real-time oscilloscope (HTTP+SSE, Dark/Light themes, triggers, dual cursors, FFT, and live control writeback via rtlink)", "启动浏览器 Web 实时示波器 (支持深浅双主题, 边沿触发, 双测量游标, FFT 频谱及通过 rtlink 在线控制写回)")
-            },
-            {
                 "name": "gui",
                 "args": [
                     "[--tail <path.csv>]",
@@ -133,7 +103,12 @@ pub fn schema() -> Value {
                     "[--title <text>]",
                     "[--no-open]"
                 ],
-                "description": tr("Stream real-time waveforms, telemetry, logs, statistics, and custom controls (switch/slider/select/number) directly into abd_foc Desktop GUI", "将实时波形, 数据读数, 统计, 日志及通用自定义控制控件 (开关/滑块/枚举下拉/数值) 直接推流到 abd_foc 上位机 GUI")
+                "description": tr("Launch rtstudio Desktop GUI oscilloscope (or stream real-time waveforms, telemetry, statistics, and custom controls into rtstudio)", "启动 rtstudio 原生桌面示波器 GUI (或将实时波形, 统计与自定义控件推流至 rtstudio)")
+            },
+            {
+                "name": "daemon",
+                "args": ["[--port <port>]", "[--window-s <10>]"],
+                "description": tr("Run shared background rtscope JSON-RPC daemon handling ring buffering, FFT, calibration characteristic curves, and pixel decimation", "运行共享后台 rtscope JSON-RPC 守护进程: 环形缓冲, FFT 频谱, 校准特性曲线拟合与屏幕像素级包络抽稀")
             },
             {
                 "name": "tui",
@@ -1108,7 +1083,7 @@ fn run_plot(args: &[String]) -> Result<Value, String> {
     }))
 }
 
-fn build_web_or_gui_config(args: &[String], default_title: &str) -> Result<crate::web::WebConfig, String> {
+fn build_gui_config(args: &[String], default_title: &str) -> Result<crate::hub::WebConfig, String> {
     let host = find_option(args, "--host").unwrap_or_else(|| "127.0.0.1".into());
     let port = match find_option(args, "--port") {
         Some(raw) => {
@@ -1162,10 +1137,10 @@ fn build_web_or_gui_config(args: &[String], default_title: &str) -> Result<crate
             .map_err(|e| format!("无法读取 --controls 文件 {ctrl_path}: {e}"))?;
         let parsed: Value = serde_json::from_str(&text)
             .map_err(|e| format!("--controls JSON 格式错误: {e}"))?;
-        controls.extend(crate::web::normalize_controls_json(&parsed)?);
+        controls.extend(crate::hub::normalize_controls_json(&parsed)?);
     }
     for spec in collect_options(args, "--widget") {
-        controls.push(crate::web::parse_widget_spec(&spec)?);
+        controls.push(crate::hub::parse_widget_spec(&spec)?);
     }
     let rtlink_device = find_option(args, "--device")
         .or_else(|| find_option(args, "--rtlink-device"));
@@ -1201,7 +1176,7 @@ fn build_web_or_gui_config(args: &[String], default_title: &str) -> Result<crate
         }
     });
 
-    Ok(crate::web::WebConfig {
+    Ok(crate::hub::WebConfig {
         host,
         port,
         tail,
@@ -1229,11 +1204,31 @@ fn build_web_or_gui_config(args: &[String], default_title: &str) -> Result<crate
     })
 }
 
-fn run_web_command(args: &[String]) -> Result<Value, String> {
-    crate::web::run_web(build_web_or_gui_config(args, "rtscope web")?)
-}
-
 fn run_gui_command(args: &[String]) -> Result<Value, String> {
+    let has_stream_source = find_option(args, "--tail").is_some()
+        || find_option(args, "--udp").is_some()
+        || has_flag(args, "--stdin")
+        || has_flag(args, "--demo");
+    if !has_stream_source {
+        if let Some(exe) = crate::gui_bridge::find_rtstudio_executable() {
+            let mut cmd = std::process::Command::new(&exe);
+            cmd.arg("--operate");
+            if let Some(prof) = find_option(args, "--profile") {
+                cmd.arg("--profile").arg(&prof);
+            }
+            let child = cmd
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("启动 rtstudio ({}) 失败: {e}", exe.display()))?;
+            return Ok(json!({
+                "status": "launched",
+                "gui": "rtstudio",
+                "pid": child.id()
+            }));
+        }
+    }
     let explicit_gui_port = match find_option(args, "--gui-port") {
         Some(raw) => {
             let p = parse_u32(&raw, "--gui-port")?;
@@ -1241,7 +1236,22 @@ fn run_gui_command(args: &[String]) -> Result<Value, String> {
         }
         None => None,
     };
-    crate::web::run_gui(build_web_or_gui_config(args, "rtscope gui")?, explicit_gui_port)
+    crate::hub::run_gui(build_gui_config(args, "rtscope gui")?, explicit_gui_port)
+}
+
+fn run_daemon_command(args: &[String]) -> Result<Value, String> {
+    let port = match find_option(args, "--port") {
+        Some(raw) => {
+            let p = parse_u32(&raw, "--port")?;
+            u16::try_from(p).map_err(|_| format!("--port \"{raw}\"超出有效端口范围"))?
+        }
+        None => 0,
+    };
+    let window_s = match find_option(args, "--window-s") {
+        Some(raw) => parse_f64(&raw, "--window-s")?,
+        None => 10.0,
+    };
+    crate::daemon::run_daemon(port, window_s)
 }
 
 fn run_fault_command(args: &[String], default_warning: bool) -> Result<Value, String> {
@@ -1336,8 +1346,8 @@ pub fn run(args: &[String]) -> Result<Value, String> {
         "inspect" => run_inspect(&args[1..]),
         "analyze" => run_analyze(&args[1..]),
         "plot" => run_plot(&args[1..]),
-        "web" => run_web_command(&args[1..]),
         "gui" => run_gui_command(&args[1..]),
+        "daemon" => run_daemon_command(&args[1..]),
         "tui" => crate::tui::run_cli(&args[1..]),
         "fault" => run_fault_command(&args[1..], false),
         "warning" => run_fault_command(&args[1..], true),

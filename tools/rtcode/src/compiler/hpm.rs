@@ -92,7 +92,7 @@ pub(crate) fn validate_sdk_dir(candidate: &Path) -> Result<PathBuf, String> {
 }
 
 pub(crate) fn sdk(workspace: &Path) -> Result<PathBuf, String> {
-    if let Some(configured) = abd_core::paths::configured_sdk("hpm5e") {
+    if let Some(configured) = crate::paths::configured_sdk("hpm5e") {
         return validate_sdk_dir(&configured);
     }
     let candidate = std::env::var_os("HPM_SDK_BASE")
@@ -195,11 +195,13 @@ pub(crate) fn compile(
             text(&unit["source"]).to_owned(),
             sha256(&fs::read(&src).map_err(|e| e.to_string())?),
         );
+        let layer = crate::layer_packages::module_layer(text(&unit["moduleId"]));
         sources.push((
             src,
-            format!("module_{i}"),
+            format!("module_{i}_{layer}"),
             text(&unit["optimization"]).to_owned(),
             true,
+            layer,
         ));
     }
     for (i, rel) in sdk_sources.iter().enumerate() {
@@ -208,12 +210,16 @@ pub(crate) fn compile(
             format!("sdk/{rel}"),
             sha256(&fs::read(&src).map_err(|e| e.to_string())?),
         );
-        sources.push((src, format!("sdk_{i}"), "O2".into(), false));
+        sources.push((src, format!("sdk_{i}"), "O2".into(), false, "hw"));
     }
     let layout = crate::generator::hpm_board::flash(project)?;
+    let flash_base = layout["rv32"]["address"]
+        .as_u64()
+        .ok_or("缺少固件 Flash 分区起始地址")?;
     let flash_bytes = layout["rv32"]["maxBytes"]
         .as_u64()
         .ok_or("缺少固件 Flash 分区容量")?;
+    let layered = layout.get("layers").is_some_and(Value::is_object);
     let linker = file(root, "firmware/hardware/board/platform/hpm5e/rv32.ld")?;
     hashes.insert(
         "linker".into(),
@@ -226,6 +232,7 @@ pub(crate) fn compile(
         "build_identity".into(),
         "O2".into(),
         true,
+        "hw",
     ));
     let lto = spec["lto"].as_bool().ok_or("请设置 LTO 开关")?;
     let mut base = vec![
@@ -243,9 +250,6 @@ pub(crate) fn compile(
         "-D__HPM5E3Y__=1".into(),
         "-DHPM_BUILD_TYPE=flash_xip".into(),
     ];
-    if lto {
-        base.push("-flto=auto".into());
-    }
     for path in includes {
         base.push(format!("-I{}", external(&path)));
     }
@@ -256,12 +260,15 @@ pub(crate) fn compile(
     progress(&format!(
         "[rv32 0/{total_units}] 开始编译源文件 (共 {total_units} 个)"
     ));
-    let build_unit = |(source, name, opt, strict): &(PathBuf, String, String, bool)| -> Result<(PathBuf, bool, bool), String> {
+    let build_unit = |(source, name, opt, strict, layer): &(PathBuf, String, String, bool, &'static str)| -> Result<(PathBuf, bool, &'static str, bool), String> {
         if !["O0", "Og", "O1", "O2", "O3", "Os", "Oz"].contains(&opt.as_str()) {
             return Err(format!("不支持优化级别 {opt}"));
         }
         let obj = obj_dir.join(format!("{name}.o"));
         let mut args = base.clone();
+        if lto && *strict {
+            args.push("-flto=auto".into());
+        }
         args.push(format!("-{opt}"));
         if source.extension().is_some_and(|e| e == "c") {
             args.push("-std=gnu11".into());
@@ -304,7 +311,14 @@ pub(crate) fn compile(
             false
         };
         let relative = source.to_string_lossy().replace('\\', "/");
-        let is_fast = relative.contains("/algorithms/")
+        let is_fast_algo = if layered {
+            relative.contains("/algorithms/current_loop/")
+                || relative.contains("/algorithms/modulation/")
+                || relative.contains("/algorithms/observer/")
+        } else {
+            relative.contains("/algorithms/")
+        };
+        let is_fast = is_fast_algo
             || relative.contains("/application/control_loop/")
             || relative.contains("/application/fault/")
             || relative.contains("/application/state_machine/")
@@ -322,10 +336,12 @@ pub(crate) fn compile(
             || relative.ends_with("/hardware/board/platform/hpm5e/gpio.c")
             || relative.ends_with("/hardware/board/platform/hpm5e/memory.c")
             || relative.ends_with("/hardware/board/platform/hpm5e/uart.c");
-        Ok((obj, is_fast, was_cached))
+        Ok((obj, is_fast, *layer, was_cached))
     };
     let mut objects = Vec::new();
     let mut fast_objects = Vec::new();
+    let mut algo_objects = Vec::new();
+    let mut app_objects = Vec::new();
     let mut built = 0usize;
     let mut reused = 0usize;
     let jobs = crate::incremental::parallel_jobs();
@@ -342,12 +358,16 @@ pub(crate) fn compile(
             "[rv32 {built}/{total_units}] 编译源文件 ({built}/{total_units})"
         ));
         for result in results {
-            let (obj, is_fast, was_cached) = result?;
+            let (obj, is_fast, layer, was_cached) = result?;
             if was_cached {
                 reused += 1;
             }
             if is_fast {
                 fast_objects.push(obj.clone());
+            } else if layered && layer == "algo" {
+                algo_objects.push(obj.clone());
+            } else if layered && layer == "app" {
+                app_objects.push(obj.clone());
             }
             objects.push(obj);
         }
@@ -359,72 +379,163 @@ pub(crate) fn compile(
         ));
     }
     progress("[rv32 链接] 链接固件镜像");
-    if lto && !fast_objects.is_empty() {
-        let combined = build.join("obj-rv32/realtime.o");
-        let combined_sig = build.join("obj-rv32/realtime.link.sig");
-        let mut args = base.clone();
-        args.extend([
-            "-r".into(),
-            "-nostdlib".into(),
-            "-flinker-output=nolto-rel".into(),
-            "-Wl,--wrap=memcpy,--wrap=memset,--wrap=memmove".into(),
-            format!("-{}", text(&spec["optimization"])),
-        ]);
-        args.extend(fast_objects.iter().map(|p| external(p)));
-        args.extend(["-o".into(), external(&combined)]);
-        if crate::incremental::is_link_up_to_date(
-            &file_cache,
-            &combined,
-            &combined,
-            &combined_sig,
-            &compiler_key,
-            &args,
-            &linker,
-            &fast_objects,
-        ) {
-            runner.record(&compiler, &args);
-        } else {
-            runner.run(&compiler, args.clone())?;
-            crate::incremental::save_link_signature(
+    if lto {
+        let mut partial_link = |group_name: &str, group: &mut Vec<PathBuf>| -> Result<(), String> {
+            if group.is_empty() {
+                return Ok(());
+            }
+            let combined = build.join(format!("obj-rv32/{group_name}.o"));
+            let combined_sig = build.join(format!("obj-rv32/{group_name}.link.sig"));
+            let mut args = base.clone();
+            args.extend([
+                "-flto=auto".into(),
+                "-r".into(),
+                "-nostdlib".into(),
+                "-flinker-output=nolto-rel".into(),
+                "-Wl,--wrap=memcpy,--wrap=memset,--wrap=memmove".into(),
+                format!("-{}", text(&spec["optimization"])),
+            ]);
+            args.extend(group.iter().map(|p| external(p)));
+            args.extend(["-o".into(), external(&combined)]);
+            if crate::incremental::is_link_up_to_date(
                 &file_cache,
+                &combined,
+                &combined,
                 &combined_sig,
                 &compiler_key,
                 &args,
                 &linker,
-                &fast_objects,
-            );
+                group,
+            ) {
+                runner.record(&compiler, &args);
+            } else {
+                runner.run(&compiler, args.clone())?;
+                crate::incremental::save_link_signature(
+                    &file_cache,
+                    &combined_sig,
+                    &compiler_key,
+                    &args,
+                    &linker,
+                    group,
+                );
+            }
+            objects.retain(|p| !group.contains(p));
+            objects.push(combined.clone());
+            *group = vec![combined];
+            Ok(())
+        };
+        partial_link("realtime", &mut fast_objects)?;
+        if layered {
+            partial_link("layer_algo", &mut algo_objects)?;
+            partial_link("layer_app", &mut app_objects)?;
         }
-        objects.retain(|p| !fast_objects.contains(p));
-        objects.push(combined.clone());
-        fast_objects = vec![combined];
     }
-    let linker = if fast_objects.is_empty() {
+    let linker = if fast_objects.is_empty() && !layered && flash_base == 0x80000000 {
         linker
     } else {
-        let source = fs::read_to_string(&linker).map_err(|e| e.to_string())?;
-        let names = fast_objects
+        let mut optimized = fs::read_to_string(&linker).map_err(|e| e.to_string())?;
+        let fast_names = fast_objects
             .iter()
-            .map(|p| p.file_name().unwrap().to_string_lossy())
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
             .collect::<Vec<_>>();
-        let excluded = format!(
-            "EXCLUDE_FILE (nx*.o* *libm*.a:* *libgcc*.a:* {})",
-            names
-                .iter()
-                .map(|s| format!("*{s}"))
-                .collect::<Vec<_>>()
-                .join(" ")
-        );
-        let selectors = names
+        let algo_names = algo_objects
             .iter()
-            .map(|name| format!("*{name} (.text .text.* .rodata .rodata.* .srodata .srodata.*)"))
-            .collect::<Vec<_>>()
-            .join("\n        ");
-        let optimized = source
-            .replace("EXCLUDE_FILE (nx*.o* *libm*.a:* *libgcc*.a:*)", &excluded)
-            .replace(
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        let app_names = app_objects
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        let mut all_excluded = Vec::new();
+        for name in fast_names
+            .iter()
+            .chain(algo_names.iter())
+            .chain(app_names.iter())
+        {
+            all_excluded.push(format!("*{name}"));
+        }
+        if !all_excluded.is_empty() {
+            let excluded = format!(
+                "EXCLUDE_FILE (nx*.o* *libm*.a:* *libgcc*.a:* {})",
+                all_excluded.join(" ")
+            );
+            optimized = optimized.replace(
+                "EXCLUDE_FILE (nx*.o* *libm*.a:* *libgcc*.a:*)",
+                &excluded,
+            );
+        }
+        if !fast_names.is_empty() {
+            let selectors = fast_names
+                .iter()
+                .map(|name| format!("*{name} (.text .text.* .rodata .rodata.* .srodata .srodata.*)"))
+                .collect::<Vec<_>>()
+                .join("\n        ");
+            optimized = optimized.replace(
                 "        *(.fast)",
                 &format!("        {selectors}\n        *(.fast)"),
             );
+        }
+        let replace_flash_line = |text: &str, replacement: &str| -> Result<String, String> {
+            let mut found = false;
+            let mut lines = Vec::new();
+            for line in text.lines() {
+                if !found && line.trim_start().starts_with("FLASH (rx)") {
+                    lines.push(replacement.to_owned());
+                    found = true;
+                } else {
+                    lines.push(line.to_owned());
+                }
+            }
+            if !found {
+                return Err("HPM 链接脚本缺少 FLASH (rx) 内存声明".into());
+            }
+            Ok(lines.join("\n") + "\n")
+        };
+        if layered {
+            let hw_addr = layout["layers"]["hw"]["address"]
+                .as_u64()
+                .ok_or("缺少硬件层起始地址")?;
+            let hw_bytes = layout["layers"]["hw"]["maxBytes"]
+                .as_u64()
+                .ok_or("缺少硬件层容量")?;
+            let algo_addr = layout["layers"]["algo"]["address"]
+                .as_u64()
+                .ok_or("缺少算法层起始地址")?;
+            let algo_bytes = layout["layers"]["algo"]["maxBytes"]
+                .as_u64()
+                .ok_or("缺少算法层容量")?;
+            let app_addr = layout["layers"]["app"]["address"]
+                .as_u64()
+                .ok_or("缺少应用层起始地址")?;
+            let app_bytes = layout["layers"]["app"]["maxBytes"]
+                .as_u64()
+                .ok_or("缺少应用层容量")?;
+            optimized = replace_flash_line(
+                &optimized,
+                &format!(
+                    "    FLASH (rx) : ORIGIN = 0x{hw_addr:08X}, LENGTH = 0x{hw_bytes:X}\n    FLASH_ALGO (rx) : ORIGIN = 0x{algo_addr:08X}, LENGTH = 0x{algo_bytes:X}\n    FLASH_APP (rx) : ORIGIN = 0x{app_addr:08X}, LENGTH = 0x{app_bytes:X}"
+                ),
+            )?;
+            let algo_sel = algo_names
+                .iter()
+                .map(|name| format!("        *{name} (.text .text.* .rodata .rodata.* .srodata .srodata.*)"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let app_sel = app_names
+                .iter()
+                .map(|name| format!("        *{name} (.text .text.* .rodata .rodata.* .srodata .srodata.*)"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let layer_sections = format!(
+                "    .text_algo ORIGIN(FLASH_ALGO) : ALIGN(8) {{\n        . = ALIGN(8);\n{algo_sel}\n        LONG(0x4F474C41)\n        . = ALIGN(8);\n    }} > FLASH_ALGO\n\n    .text_app ORIGIN(FLASH_APP) : ALIGN(8) {{\n        . = ALIGN(8);\n{app_sel}\n        LONG(0x5F505041)\n        . = ALIGN(8);\n    }} > FLASH_APP\n\n    .bss (NOLOAD) :"
+            );
+            optimized = optimized.replacen("    .bss (NOLOAD) :", &layer_sections, 1);
+        } else if flash_base != 0x80000000 {
+            optimized = replace_flash_line(
+                &optimized,
+                &format!("    FLASH (rx) : ORIGIN = 0x{flash_base:08X}, LENGTH = 0x{flash_bytes:X}"),
+            )?;
+        }
         let path = build.join("rv32_realtime.ld");
         fs::write(&path, optimized).map_err(|e| e.to_string())?;
         path
@@ -434,7 +545,10 @@ pub(crate) fn compile(
     let link_sig = build.join("obj-rv32/rv32.link.sig");
     let map = build.join("rv32.map");
     let mut args = base.clone();
-    args.extend(["-nostartfiles".into(),"--specs=nano.specs".into(),"--specs=nosys.specs".into(),format!("-T{}",external(&linker)),format!("-Wl,-Map={},--gc-sections,--defsym=_stack_size=16384,--defsym=_heap_size=4096,--defsym=_noncacheable_size=0,--defsym=_flash_size={flash_bytes}",external(&map))]);
+    if lto {
+        args.push("-flto=auto".into());
+    }
+    args.extend(["-nostartfiles".into(),"--specs=nano.specs".into(),"--specs=nosys.specs".into(),format!("-T{}",external(&linker)),format!("-Wl,-Map={},--gc-sections,--undefined=main,--defsym=_stack_size=16384,--defsym=_heap_size=4096,--defsym=_noncacheable_size=0,--defsym=_flash_size={flash_bytes}",external(&map))]);
     args.extend(objects.iter().map(|o| external(o)));
     args.extend(
         [
@@ -472,7 +586,7 @@ pub(crate) fn compile(
     }
     let elf_bytes = fs::read(&elf).map_err(|e| e.to_string())?;
     let obj = object::File::parse(elf_bytes.as_slice()).map_err(|e| e.to_string())?;
-    if obj.architecture() != object::Architecture::Riscv32 || obj.entry() != 0x80003000 {
+    if obj.architecture() != object::Architecture::Riscv32 || obj.entry() != flash_base + 0x3000 {
         return Err("HPM ELF 架构或 ROM 启动入口不符".into());
     }
     let mut symbols = json!({});
@@ -502,16 +616,126 @@ pub(crate) fn compile(
     }
     if obj
         .section_by_name(".boot_header")
-        .is_none_or(|s| s.address() != 0x80001000)
+        .is_none_or(|s| s.address() != flash_base + 0x1000)
         || obj
             .section_by_name(".nor_cfg_option")
-            .is_none_or(|s| s.address() != 0x80000400)
+            .is_none_or(|s| s.address() != flash_base + 0x400)
     {
         return Err("HPM ROM 启动头缺失".into());
     }
-    let binary = flash_image(&elf_bytes, 0x80000000, flash_bytes)?;
+    let main_addr = symbols["rv32.main"]["address"].as_u64().unwrap_or(0);
+    if main_addr == 0 {
+        return Err("HPM 固件缺少 main 入口符号".into());
+    }
+    let binary = flash_image(&elf_bytes, flash_base as u32, flash_bytes)?;
+    if layered {
+        let app_addr = layout["layers"]["app"]["address"]
+            .as_u64()
+            .ok_or("缺少应用层起始地址")?;
+        let app_cap = layout["layers"]["app"]["maxBytes"]
+            .as_u64()
+            .ok_or("缺少应用层容量")?;
+        if main_addr < app_addr || main_addr >= app_addr + app_cap {
+            return Err("HPM main 入口未链接至应用层分区".into());
+        }
+        for id in ["algo", "app"] {
+            let section_name = format!(".text_{id}");
+            let section = obj
+                .section_by_name(&section_name)
+                .ok_or_else(|| format!("缺少 {id} 固件层代码区域"))?;
+            let expected = layout["layers"][id]["address"]
+                .as_u64()
+                .ok_or("缺少固件层地址")?;
+            let capacity = layout["layers"][id]["maxBytes"]
+                .as_u64()
+                .ok_or("缺少固件层容量")?;
+            let bytes = section.data().map_err(|e| e.to_string())?;
+            if id == "app" && !app_objects.is_empty() && bytes.len() <= 8 {
+                return Err("app 固件层代码为空".into());
+            }
+            let offset = expected
+                .checked_sub(flash_base)
+                .ok_or("固件层地址早于镜像起始地址")? as usize;
+            if section.address() != expected
+                || bytes.len() as u64 > capacity
+                || binary.get(offset..offset + bytes.len()) != Some(bytes)
+            {
+                return Err(format!("{id} 固件层的烧录内容与所选扇区地址不一致"));
+            }
+        }
+    }
     fs::write(&bin, &binary).map_err(|e| e.to_string())?;
-    let hex = encode_hex(&[(0x80000000, binary.clone())])?;
+    let u16_at = |offset: usize| -> Result<usize, String> {
+        Ok(u16::from_le_bytes(
+            elf_bytes
+                .get(offset..offset + 2)
+                .ok_or("ELF header truncated")?
+                .try_into()
+                .unwrap(),
+        ) as usize)
+    };
+    let u32_at = |offset: usize| -> Result<u64, String> {
+        Ok(u32::from_le_bytes(
+            elf_bytes
+                .get(offset..offset + 4)
+                .ok_or("ELF header truncated")?
+                .try_into()
+                .unwrap(),
+        ) as u64)
+    };
+    let phoff = u32_at(28)? as usize;
+    let phsize = u16_at(42)?;
+    let phcount = u16_at(44)?;
+    if phsize < 32 {
+        return Err("ELF program header size invalid".into());
+    }
+    let mut flash_ranges = Vec::new();
+    for section in obj.sections() {
+        if !matches!(section.flags(), object::SectionFlags::Elf { sh_flags } if sh_flags & 2 != 0) {
+            continue;
+        }
+        let Some((offset, size)) = section.file_range() else {
+            continue;
+        };
+        if size == 0 {
+            continue;
+        }
+        for index in 0..phcount {
+            let start = phoff + index * phsize;
+            if u32_at(start)? != 1 {
+                continue;
+            }
+            let file_start = u32_at(start + 4)?;
+            let file_size = u32_at(start + 16)?;
+            if offset < file_start || offset + size > file_start + file_size {
+                continue;
+            }
+            let load = u32_at(start + 12)? + offset - file_start;
+            if load >= flash_base && load + size <= flash_base + flash_bytes {
+                flash_ranges.push(json!({"address": load, "bytes": size}));
+            }
+            break;
+        }
+    }
+    let mut hex_segments = Vec::new();
+    for index in 0..phcount {
+        let start = phoff + index * phsize;
+        if u32_at(start)? != 1 {
+            continue;
+        }
+        let file_start = u32_at(start + 4)? as usize;
+        let load = u32_at(start + 12)? as u32;
+        let file_size = u32_at(start + 16)? as usize;
+        if file_size == 0 {
+            continue;
+        }
+        let slice = elf_bytes
+            .get(file_start..file_start + file_size)
+            .ok_or("ELF 加载数据越界")?;
+        hex_segments.push((load, slice.to_vec()));
+    }
+    hex_segments.sort_by_key(|(addr, _)| *addr);
+    let hex = encode_hex(&hex_segments)?;
     let hex_path = build.join("foc.hex");
     fs::write(&hex_path, &hex).map_err(|e| e.to_string())?;
     let mut artifacts = Vec::new();
@@ -522,9 +746,10 @@ pub(crate) fn compile(
         ("map", &map),
     ] {
         let data = fs::read(path).map_err(|e| e.to_string())?;
-        artifacts.push(json!({"kind":kind,"core":"rv32","path":path,"size":data.len(),"sha256":sha256(&data),"loadAddress":0x80000000u32}));
+        artifacts.push(json!({"kind":kind,"core":"rv32","path":path,"size":data.len(),"sha256":sha256(&data),"loadAddress":flash_base as u32}));
     }
-    let images = json!([{"core":"rv32","address":0x80000000u32,"bytes":binary.len(),"bin":bin,"elf":elf,"entry":obj.entry(),"resetVector":obj.entry(),"flashRanges":[{"address":0x80000000u32,"bytes":binary.len()}]}]);
+    let used_total: usize = hex_segments.iter().map(|(_, data)| data.len()).sum();
+    let images = json!([{"core":"rv32","address":flash_base as u32,"bytes":binary.len(),"bin":bin,"elf":elf,"entry":obj.entry(),"resetVector":obj.entry(),"flashRanges":flash_ranges}]);
     write(
         &build.join("reports/target-result.json"),
         &json!({"images":images,"symbols":symbols,"buildId":build_id}),
@@ -542,7 +767,7 @@ pub(crate) fn compile(
     } else {
         0
     };
-    let updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{"rv32":0x80000000u32},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":0xF0201FC0u32,"imageAddress":0x80000000u32,"resetHandler":obj.entry()},"operationJlink":{"version":4,"address":0xF0200000u32,"size":256,"interface":"JTAG"},"operationParameters":{"revision":2,"groups":if speed {63} else {51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-if-vf-asc","requiredSensorMask":required_sensors,"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":false,"speedFeedbackEnabled":speed,"dynamicPidEnabled":false,"electricalOffsetRecovery":false},"operationTransports":{"jlink":true,"ethercat":false,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["parameters"]["policy"],"target":{"adapter":"hpm5e3y-ytd","protocol":"min-foc-jlink-v4"},"trace":{},"unsupported":["ethercat-esc","canfd-protocol","usb-protocol"],"hardwareVerified":true,"compiledAt":chrono::Utc::now().to_rfc3339()});
+    let updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{"rv32":flash_base as u32},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":0xF0201FC0u32,"imageAddress":flash_base as u32,"resetHandler":obj.entry()},"operationJlink":{"version":4,"address":0xF0200000u32,"size":256,"interface":"JTAG"},"operationParameters":{"revision":2,"groups":if speed {63} else {51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-if-vf-asc","requiredSensorMask":required_sensors,"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":false,"speedFeedbackEnabled":speed,"dynamicPidEnabled":false,"electricalOffsetRecovery":false},"operationTransports":{"jlink":true,"ethercat":false,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["parameters"]["policy"],"target":{"adapter":"hpm5e3y-ytd","protocol":"min-foc-jlink-v4"},"trace":{},"unsupported":["ethercat-esc","canfd-protocol","usb-protocol"],"hardwareVerified":true,"compiledAt":chrono::Utc::now().to_rfc3339()});
     for (k, v) in updates.as_object().unwrap() {
         manifest[k] = v.clone();
     }
@@ -554,7 +779,7 @@ pub(crate) fn compile(
     )?;
     progress(&format!(
         "[rv32 1/1] HPM5E3Y 固件链接完成 ({})",
-        crate::compiler::format_size(binary.len())
+        crate::compiler::format_size(used_total)
     ));
     Ok(
         json!({"id":manifest["id"],"root":root,"status":"built","artifacts":artifacts,"manifest":manifest}),

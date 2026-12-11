@@ -36,7 +36,7 @@ fn routes(project: &Value) -> &'static [Value] {
     ) {
         array(&metadata()["resources"])
     } else {
-        array(&abd_core::configuration::mcu_definition(text(&project["target"]["mcu"]))["routes"])
+        array(&crate::configuration::mcu_definition(text(&project["target"]["mcu"]))["routes"])
     }
 }
 pub(super) fn check_shape(project: &Value) -> Result<(), String> {
@@ -211,7 +211,7 @@ fn core_issues(project: &Value) -> Vec<Value> {
     for core in cores {
         let id = text(&core["id"]);
         let p = &configs[id];
-        if abd_core::platforms::for_project(project).is_none() {
+        if crate::platforms::for_project(project).is_none() {
             add(
                 &format!("{id}-priority-capability"),
                 "pending",

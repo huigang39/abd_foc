@@ -58,13 +58,13 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         let period = crate::generator::schedule::period_microseconds(hz);
         if ["app-fault", "app-scheduler"].iter().any(|module| {
             parameters(project, module)
-                .get(abd_core::control_timing::BUDGET_PERCENT)
+                .get(crate::control_timing::BUDGET_PERCENT)
                 .is_some()
                 || parameters(project, module)
-                    .get(abd_core::control_timing::INTERVAL_PERCENT)
+                    .get(crate::control_timing::INTERVAL_PERCENT)
                     .is_some()
         }) {
-            if let Err(error) = abd_core::control_timing::resolve(project, period) {
+            if let Err(error) = crate::control_timing::resolve(project, period) {
                 issues.push(issue(
                     &format!("range-app-fault-{}", error.key),
                     "error",
@@ -245,7 +245,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "startupStrategy",
         );
     }
-    if abd_core::control_loops::selected(project, "torque") {
+    if crate::control_loops::selected(project, "torque") {
         capability(
             project,
             &mut issues,
@@ -290,7 +290,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         ));
     }
     if let (Some(outer), Some(fast)) = (
-        abd_core::schedule::background_frequency_hz(project, "control").ok(),
+        crate::schedule::background_frequency_hz(project, "control").ok(),
         fast_hz(project),
     ) {
         if outer > fast {
@@ -715,7 +715,7 @@ fn comms(project: &Value, issues: &mut Vec<Value>) {
         issues.push(value);
     };
     let foc_jlink = project["build"]["firmwareTarget"] == "foc-v1"
-        && abd_core::configuration::canonical_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
+        && crate::configuration::canonical_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
             == "STM32H745"
         && project["target"]["board"] == "NEO"
         && project["operation"]["transport"] == "jlink";
@@ -1054,7 +1054,7 @@ fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
                                 | "failureDurationMs"
                         )
                     {
-                        if let Err(message) = abd_core::fault_timing::milliseconds_to_us(
+                        if let Err(message) = crate::fault_timing::milliseconds_to_us(
                             value,
                             key == "failureDurationMs",
                         ) {

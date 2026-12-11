@@ -2,14 +2,14 @@ use crate::generator::{array, issue, text};
 use serde_json::{Value, json};
 pub const ADAPTER: &str = "hpm5e3y-ytd";
 pub fn is_target(p: &Value) -> bool {
-    abd_core::platforms::for_project(p)
-        .is_some_and(|p| p.backend == abd_core::platforms::Backend::Hpm5e)
+    crate::platforms::for_project(p)
+        .is_some_and(|p| p.backend == crate::platforms::Backend::Hpm5e)
 }
 pub fn memory_policy(_p: &Value) -> Value {
     json!({"version":"hpm5e3y-default-cache-v3","mode":"platform-default","rv32":{"instructionCache":true,"dataCache":true},"regions":[{"address":0xF0200000u32,"size":32768,"cacheable":false,"bufferable":false,"shareable":true},{"address":0x01200000u32,"size":262144,"cacheable":true,"writePolicy":"write-back","shareable":false}],"adcTransport":"dual-adc-preemption-dma-ahb-sram","privateState":"axi-sram","debugMailbox":"ahb-sram","hardwareVerified":true})
 }
 pub fn inspect(p: &Value) -> Value {
-    let preset = &array(&abd_core::configuration::catalog()["boardPresets"])
+    let preset = &array(&crate::configuration::catalog()["boardPresets"])
         .iter()
         .find(|p| p["id"] == "ytd-hpm5e3y")
         .expect("bundled HPM board")["driver"];
@@ -378,7 +378,7 @@ pub fn inspect(p: &Value) -> Value {
             _ => None,
         };
         if let Some((min, max)) = range {
-            match abd_core::temperature::limits(p, kind) {
+            match crate::temperature::limits(p, kind) {
                 Ok(limits) => require(
                     ["recovery_c", "warning_c", "trip_c"]
                         .iter()
@@ -407,31 +407,16 @@ pub fn inspect(p: &Value) -> Value {
 }
 pub fn flash(p: &Value) -> Result<Value, String> {
     let memory = &p["memory"];
-    if memory["placementMode"] == "layers" {
-        return Err("HPM 固件使用单核连续 Flash 分区, 请选择固件分配模式".into());
-    }
-    let definition = abd_core::configuration::mcu_definition("HPM5E3Y");
+    let definition = crate::configuration::mcu_definition("HPM5E3Y");
     let def = &definition["memory"];
     if memory["layout"]["banks"] != def["layout"]["banks"] {
         return Err("HPM5E3Y 片内 Flash 为 0x80000000 起的 1 MiB, 4 KiB 擦除扇区".into());
     }
-    let fw = &memory["firmware"]["rv32"];
-    let ids = array(&fw["sectorIds"]);
     let bank = &def["layout"]["banks"][0];
     let sectors = array(&bank["sectors"]);
     let minimum = definition["flashRules"]["firmware"]["rv32"]["minSectors"]
         .as_u64()
         .ok_or("缺少 RV32 Flash 启动区定义")? as usize;
-    if fw["bankId"] != bank["id"]
-        || ids.len() < minimum
-        || ids.len() > sectors.len()
-        || ids
-            .iter()
-            .enumerate()
-            .any(|(i, id)| *id != sectors[i]["id"])
-    {
-        return Err("RV32 固件须从 s0 起连续分配至少 16 KiB".into());
-    }
     let base = bank["baseAddress"]
         .as_u64()
         .ok_or("缺少 HPM5E3Y Flash 基地址")?;
@@ -451,10 +436,71 @@ pub fn flash(p: &Value) -> Result<Value, String> {
         cursor = end;
         sector_ranges.push((text(&sector["id"]).to_owned(), start, end));
     }
-    let mut used: Vec<(u64, u64)> = vec![(sector_ranges[0].1, sector_ranges[ids.len() - 1].2)];
-    let bytes = used[0].1 - used[0].0;
+    let mut used: Vec<(u64, u64)> = Vec::new();
+    let mut resolve_span = |placement: &Value, min_sectors: usize, label: &str| -> Result<(u64, u64), String> {
+        let pids = array(&placement["sectorIds"]);
+        if placement["bankId"] != bank["id"] || pids.len() < min_sectors {
+            return Err(format!("{label} 至少需要连续分配 {min_sectors} 个片内 xpi0 扇区"));
+        }
+        let mut ranges = Vec::with_capacity(pids.len());
+        for pid in pids {
+            let pid_str = text(pid);
+            let &(_, start, end) = sector_ranges
+                .iter()
+                .find(|(sid, _, _)| sid == pid_str)
+                .ok_or_else(|| format!("{label} 包含未知扇区"))?;
+            if used.iter().any(|&(a, b)| start < b && end > a) {
+                return Err("HPM Flash 分区重叠或重复".into());
+            }
+            used.push((start, end));
+            ranges.push((start, end));
+        }
+        ranges.sort_unstable();
+        if ranges.windows(2).any(|pair| pair[0].1 != pair[1].0) {
+            return Err(format!("{label} 所选扇区必须连续"));
+        }
+        Ok((ranges[0].0, ranges.last().unwrap().1))
+    };
+
+    let dep = crate::deployment::inspect(p);
+    let managed_bootloader = p["build"]["bootloader"]["enabled"] == true;
+    let layered = memory["placementMode"] == "layers";
+    let (rv32_addr, rv32_bytes, layers_value) = if layered {
+        if managed_bootloader {
+            return Err("启用整片自研 Bootloader 时, 请使用单核连续固件分区模式".into());
+        }
+        let (hw_start, hw_end) = resolve_span(&memory["placements"]["hw"], minimum, "硬件层固件")?;
+        if dep.boot == crate::deployment::BootMode::None && hw_start != base {
+            return Err("直启模式下硬件层固件须从 s0 (0x80000000) 起始".into());
+        }
+        if dep.boot == crate::deployment::BootMode::External && hw_start <= base {
+            return Err("外部保留引导模式下硬件层固件须避开引导首扇区".into());
+        }
+        let (algo_start, algo_end) = resolve_span(&memory["placements"]["algo"], 1, "算法层固件")?;
+        let (app_start, app_end) = resolve_span(&memory["placements"]["app"], 1, "应用层固件")?;
+        if algo_start < hw_end || app_start < hw_end {
+            return Err("算法层与应用层扇区须位于硬件层起始区之后".into());
+        }
+        let max_end = hw_end.max(algo_end).max(app_end);
+        let layers = json!({
+            "hw": {"address": hw_start, "maxBytes": hw_end - hw_start},
+            "algo": {"address": algo_start, "maxBytes": algo_end - algo_start},
+            "app": {"address": app_start, "maxBytes": app_end - app_start},
+        });
+        (hw_start, max_end - hw_start, Some(layers))
+    } else {
+        let (fw_start, fw_end) = resolve_span(&memory["firmware"]["rv32"], minimum, "RV32 固件")?;
+        if !managed_bootloader && dep.boot == crate::deployment::BootMode::None && fw_start != base {
+            return Err("RV32 固件须从 s0 起连续分配至少 16 KiB".into());
+        }
+        (fw_start, fw_end - fw_start, None)
+    };
+
     let mut backup = json!({});
     for (id, placement) in memory["placements"].as_object().into_iter().flatten() {
+        if layered && matches!(id.as_str(), "hw" | "algo" | "app") {
+            continue;
+        }
         let pids = array(&placement["sectorIds"]);
         if pids.is_empty() {
             continue;
@@ -465,28 +511,12 @@ pub fn flash(p: &Value) -> Result<Value, String> {
         ) {
             return Err("HPM 固件分配模式下仅支持参数, 校准与日志存储分区".into());
         }
-        if placement["bankId"] != bank["id"] {
-            return Err("HPM 存储分区须位于片内 xpi0 Flash".into());
+        let (start, end) = resolve_span(placement, 1, id)?;
+        if start < rv32_addr + rv32_bytes && end > rv32_addr {
+            return Err("HPM 存储分区不能穿插在固件层区间内部".into());
         }
-        let mut ranges = Vec::with_capacity(pids.len());
-        for pid in pids {
-            let pid_str = text(pid);
-            let &(_, start, end) = sector_ranges
-                .iter()
-                .find(|(sid, _, _)| sid == pid_str)
-                .ok_or("HPM 存储分区包含未知扇区")?;
-            if used.iter().any(|&(a, b)| start < b && end > a) {
-                return Err("HPM Flash 分区重叠或重复".into());
-            }
-            used.push((start, end));
-            ranges.push((start, end));
-        }
-        ranges.sort_unstable();
-        if ranges.windows(2).any(|pair| pair[0].1 != pair[1].0) {
-            return Err("HPM 存储分区扇区必须连续".into());
-        }
-        let region_bytes = ranges.last().unwrap().1 - ranges[0].0;
-        backup[id] = json!({"address": ranges[0].0, "maxBytes": region_bytes});
+        let region_bytes = end - start;
+        backup[id] = json!({"address": start, "maxBytes": region_bytes});
         let budget_key = match id.as_str() {
             "parameters" => "parametersKiB",
             "motion-calibration" => "motionCalibrationKiB",
@@ -501,11 +531,15 @@ pub fn flash(p: &Value) -> Result<Value, String> {
             return Err(format!("{id} 存储分区容量不足"));
         }
     }
-    Ok(json!({
-        "rv32": {"address": base, "maxBytes": bytes},
+    let mut out = json!({
+        "rv32": {"address": rv32_addr, "maxBytes": rv32_bytes},
         "parameters": backup["parameters"],
         "backup": backup
-    }))
+    });
+    if let Some(layers) = layers_value {
+        out["layers"] = layers;
+    }
+    Ok(out)
 }
 
 

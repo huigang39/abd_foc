@@ -1,4 +1,4 @@
-use abd_core::bootloader::{
+use crate::bootloader::{
     BootConfiguration, BootRegion, DataSchema, FirmwareImage, Manifest, Package,
 };
 use serde_json::{Value, json};
@@ -66,7 +66,7 @@ pub fn configuration_source(configuration: &BootConfiguration) -> String {
 
 pub fn generate(project: &Value, library: &Path, output: &Path) -> Result<Value, String> {
     let configuration =
-        abd_core::bootloader::resolve(project)?.ok_or("请先开启并配置 BootLoader")?;
+        crate::bootloader::resolve(project)?.ok_or("请先开启并配置 BootLoader")?;
     let files = [
         "bootloader.h",
         "bootloader.c",
@@ -171,7 +171,7 @@ pub fn package(
         }),
         images,
     };
-    let package = abd_core::bootloader::pack(manifest, &bytes)?;
+    let package = crate::bootloader::pack(manifest, &bytes)?;
     if configuration
         .package
         .iter()

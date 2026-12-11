@@ -98,7 +98,7 @@ impl Library {
                             || ids.iter().any(|id| {
                                 id.as_str().is_none_or(|id| {
                                     !unique.insert(id)
-                                        || !array(&abd_core::configuration::catalog()["modules"])
+                                        || !array(&crate::configuration::catalog()["modules"])
                                             .iter()
                                             .any(|module| module["id"] == id)
                                 })
@@ -110,7 +110,7 @@ impl Library {
             }
             if let Some(execution) = file.get("executionModule")
                 && execution.as_str().is_none_or(|id| {
-                    !array(&abd_core::configuration::catalog()["modules"])
+                    !array(&crate::configuration::catalog()["modules"])
                         .iter()
                         .any(|module| module["id"] == id)
                 })
@@ -121,11 +121,11 @@ impl Library {
                 "common" => vec!["hardware/board/protocol"],
                 "bootloader" => vec!["bootloader"],
                 "actuator" => vec![
-                    abd_core::module_layout::page_for_module(id)
+                    crate::module_layout::page_for_module(id)
                         .unwrap()
                         .directory(),
                 ],
-                _ => array(&abd_core::configuration::module(id)["firmware"]["sourceRoots"])
+                _ => array(&crate::configuration::module(id)["firmware"]["sourceRoots"])
                     .iter()
                     .map(text)
                     .collect(),
@@ -154,7 +154,7 @@ impl Library {
                         | "sliding-mode-observer"
                         | "sensorless-calibration"
                         | "sound"
-                ) && !abd_core::platforms::registry()
+                ) && !crate::platforms::registry()
                     .platforms
                     .iter()
                     .any(|p| p.source_feature == text(&file["feature"])))
@@ -163,7 +163,7 @@ impl Library {
             }
 
             if !matches!(id, "common" | "actuator" | "bootloader") {
-                let owner = array(&abd_core::configuration::catalog()["modules"])
+                let owner = array(&crate::configuration::catalog()["modules"])
                     .iter()
                     .flat_map(|module| {
                         array(&module["firmware"]["sourceRoots"])
@@ -175,7 +175,7 @@ impl Library {
                 if owner.is_none_or(|(owner, _)| owner != id) {
                     return Err(format!("代码文件归属与配置模块不一致: {path}"));
                 }
-                if abd_core::module_layout::page_for_module(id).is_none() {
+                if crate::module_layout::page_for_module(id).is_none() {
                     return Err(format!("代码模块缺少配置页面归属: {id}"));
                 }
             }
@@ -248,7 +248,7 @@ impl Library {
         let mut digest = Sha256::new();
         digest.update(&bytes);
         let schema =
-            serde_json::to_vec(abd_core::configuration::catalog()).map_err(|e| e.to_string())?;
+            serde_json::to_vec(crate::configuration::catalog()).map_err(|e| e.to_string())?;
         digest.update(&schema);
         for path in paths {
             digest.update(path.as_bytes());

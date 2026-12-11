@@ -1,28 +1,7 @@
 [workspace]
-members = ["app", "core", "tools/rtcode", "tools/rtlink", "tools/rtscope"]
-default-members = ["app"]
+members = ["tools/rtstudio", "tools/rtcode", "tools/rtlink", "tools/rtscope"]
+default-members = ["tools/rtstudio"]
 resolver = "2"
-exclude = ["vendor/emath-0.33.3"]
-
-[patch.crates-io]
-emath = { path = "vendor/emath-0.33.3" }
-
-[workspace.package]
-version = "0.1.1"
-edition = "2024"
-publish = false
-
-[workspace.dependencies]
-abd_core = { path = "core" }
-rtlink = { path = "tools/rtlink" }
-rtcode = { path = "tools/rtcode" }
-rtscope = { path = "tools/rtscope" }
-serde = { version = "1", features = ["derive"] }
-libloading = "0.8"
-serde_json = "1"
-sha2 = "0.10"
-rfd = "0.15"
-raw-window-handle = "0.6"
 
 [profile.dev]
 opt-level = 1

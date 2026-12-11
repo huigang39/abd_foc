@@ -49,7 +49,7 @@ fn entry_rank(file: &Value) -> u8 {
 }
 
 fn introduction(root: &Path, project: &Value, files: &[Value]) -> String {
-    use abd_core::module_layout::{Group, PAGES};
+    use crate::module_layout::{Group, PAGES};
     let mut doc = format!(
         "# 项目代码结构说明\n\n工程: {}; 目标芯片: {}\n\n本文随源码自动更新. 模块名称, 目录, 分组和顺序与 APP 配置页面共用同一份定义\n\n## 配置页面与源码\n\n每个配置页面对应 `firmware/` 下的一个目录, 集中放置该页的参数, 配置与运行实现. 执行器的电机, 减速器参数及换算归 `hardware/actuator/`; 驱动板归 `hardware/board/`; 电角度源, 电流环分频和角度延迟补偿归 `algorithms/current_loop/`; 生命周期与输出许可归 `application/state_machine/`\n\n每页的 `configuration.json` 记录本次选中配置及原工程字段路径; `config.inc` 保存该页参与编译的派生参数, 由 `application/scheduler/project_config.c` 汇总. 尚未接入实现的页面只保存配置, 不生成占位 C 代码. 文件是否生成与运行时功能是否启用是两件事, 具体使能条件仍由工程配置决定\n",
         inline(text(&project["name"])),
@@ -89,7 +89,7 @@ fn introduction(root: &Path, project: &Value, files: &[Value]) -> String {
                     entries.push(link(&relative(root, entry)));
                 }
                 for source_root in
-                    array(&abd_core::configuration::module(id)["firmware"]["sourceRoots"])
+                    array(&crate::configuration::module(id)["firmware"]["sourceRoots"])
                 {
                     let directory = format!("firmware/{}/", text(source_root));
                     if owned
@@ -270,7 +270,7 @@ pub(crate) fn foc(
         values["policy"]["temperaturePeriodUs"]
     ));
     doc.push_str("\n以上为配置周期; 后台实际执行时间取决于主循环调度\n");
-    if let Ok(rates) = abd_core::control_loops::rates(project) {
+    if let Ok(rates) = crate::control_loops::rates(project) {
         doc.push_str("\n控制任务频率来自调度器; 力矩环相对此任务分频, 速度/PD 环相对力矩环分频, 位置环相对速度环分频. 未到执行时刻的环路保持上一次给定; 失能与故障不等待分频\n\n| 环路 | 分频系数 | 运行频率 |\n| --- | --- | --- |\n");
         for (id, name) in [
             ("torque", "力矩"),
@@ -278,7 +278,7 @@ pub(crate) fn foc(
             ("position", "位置"),
             ("pd", "PD"),
         ] {
-            if abd_core::control_loops::selected(project, id) {
+            if crate::control_loops::selected(project, id) {
                 doc.push_str(&format!(
                     "| {name} | {} | {:.3} Hz |\n",
                     config["loop_dividers"][id],

@@ -12,16 +12,16 @@ use std::{
 };
 
 const FORMAT: &str = "abd-firmware-layer/1";
-pub const LAYERS: [(&str, &str); 3] = abd_core::execution::LAYERS;
+pub const LAYERS: [(&str, &str); 3] = crate::execution::LAYERS;
 
 pub(crate) fn module_layer(id: &str) -> &'static str {
     if matches!(id, "actuator" | "common") {
         return "hw";
     }
-    match abd_core::module_layout::page_for_module(id).map(|page| page.group) {
-        Some(abd_core::module_layout::Group::Algorithm) => "algo",
+    match crate::module_layout::page_for_module(id).map(|page| page.group) {
+        Some(crate::module_layout::Group::Algorithm) => "algo",
         Some(
-            abd_core::module_layout::Group::Application | abd_core::module_layout::Group::Parameters,
+            crate::module_layout::Group::Application | crate::module_layout::Group::Parameters,
         ) => "app",
         _ => "hw",
     }

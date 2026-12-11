@@ -29,7 +29,7 @@ pub fn configure_ripple(project: &Value, config: &mut Value) -> Result<(), Strin
     let current = params["rippleCurrentA"].as_f64().unwrap_or(2.0f64.min(limit));
     let speed = params["rippleSpeedRadS"].as_f64().unwrap_or(std::f64::consts::PI / 36.0);
     if enabled && (!configured || config["torque"]["sensor_enabled"] != true ||
-        !abd_core::actuator::torque_calibrated(project) || config["angle_source"] != 1) {
+        !crate::actuator::torque_calibrated(project) || config["angle_source"] != 1) {
         return Err("负载力矩倍频需要倍频补偿器, 力矩传感器, 力矩标定表和电机编码器".into());
     }
     if enabled && (!current.is_finite() || current <= 0. || current > limit ||
@@ -72,9 +72,9 @@ pub fn configure_friction(project: &Value, config: &mut Value) -> Result<(), Str
         config["task_period_us"][2].as_u64().unwrap_or(u64::MAX) > 20000) {
         return Err("摩擦辨识电流, 速度或校准任务频率超出执行范围".into());
     }
-    let actuator = abd_core::actuator::selected(project);
-    let kt_scale = if abd_core::actuator::torque_calibrated(project) {
-        abd_core::actuator::output_torque_per_amp(actuator)
+    let actuator = crate::actuator::selected(project);
+    let kt_scale = if crate::actuator::torque_calibrated(project) {
+        crate::actuator::output_torque_per_amp(actuator)
             .filter(|v| v.is_finite() && *v > 0.05)
             .unwrap_or(3.0)
     } else {
@@ -128,7 +128,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
     let controller = motion["enabled"] == true
         && motion["runtimeEnabled"] == true
         && array(&p["controlLoops"]).iter().any(|l| l == "torque");
-    let calibrated = abd_core::actuator::torque_calibrated(project);
+    let calibrated = crate::actuator::torque_calibrated(project);
     let mut read = |key: &str, default, min, max| {
         number(
             &p[key],
@@ -170,8 +170,8 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
             "app-control.torqueKv",
         ));
     }
-    let sample_hz = 1e6 / f64::from(abd_core::torque_sensor::SAMPLE_PERIOD_US);
-    let control_hz = abd_core::schedule::background_frequency_hz(project, "control").unwrap_or(1000.);
+    let sample_hz = 1e6 / f64::from(crate::torque_sensor::SAMPLE_PERIOD_US);
+    let control_hz = crate::schedule::background_frequency_hz(project, "control").unwrap_or(1000.);
     let effective_hz = sample_hz.min(control_hz);
     let gain = if sensor {
         number(
@@ -352,7 +352,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
     let dob_slew = read_child(dob, "slewNmS", 0., 0., 1000., "algo-observer.torque_dob.slewNmS");
     let inertia = if dob.is_some() {
         number(
-            &abd_core::actuator::selected(project)["motor"]["inertiaKgM2"],
+            &crate::actuator::selected(project)["motor"]["inertiaKgM2"],
             0.,
             0.0000000001,
             1e6,
@@ -362,7 +362,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
     } else {
         0.
     };
-    let ratio = abd_core::actuator::selected(project)["reducer"]["ratio"]
+    let ratio = crate::actuator::selected(project)["reducer"]["ratio"]
         .as_f64()
         .unwrap_or(1.);
     if dob.is_some() && !controller {

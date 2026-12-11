@@ -60,7 +60,7 @@ fn hash_headers(
     Ok(())
 }
 pub(crate) fn validate_sdk_dir(
-    platform: &abd_core::platforms::Platform,
+    platform: &crate::platforms::Platform,
     candidate: &Path,
 ) -> Result<PathBuf, String> {
     let recipe = platform.build.as_ref().ok_or("平台缺少构建配置")?;
@@ -82,9 +82,9 @@ pub(crate) fn validate_sdk_dir(
 
 pub(crate) fn sdk(
     workspace: &Path,
-    platform: &abd_core::platforms::Platform,
+    platform: &crate::platforms::Platform,
 ) -> Result<Option<PathBuf>, String> {
-    if let Some(configured) = abd_core::paths::configured_sdk(&platform.id) {
+    if let Some(configured) = crate::paths::configured_sdk(&platform.id) {
         return validate_sdk_dir(platform, &configured).map(Some);
     }
     let recipe = platform.build.as_ref().ok_or("平台缺少构建配置")?;
@@ -113,7 +113,7 @@ pub(crate) fn compile(
     manifest: &mut Value,
     project: &Value,
     spec: &Value,
-    platform: &abd_core::platforms::Platform,
+    platform: &crate::platforms::Platform,
     progress: &(dyn Fn(&str) + Sync),
 ) -> Result<Value, String> {
     if !array(&spec["driverModules"]).is_empty() {
@@ -415,7 +415,7 @@ pub(crate) fn compile(
     let elf_bytes = fs::read(&elf).map_err(|e| e.to_string())?;
     let obj = object::File::parse(elf_bytes.as_slice()).map_err(|e| e.to_string())?;
     let architecture = text(
-        &abd_core::configuration::mcu_definition(text(&project["target"]["mcu"]))["architecture"],
+        &crate::configuration::mcu_definition(text(&project["target"]["mcu"]))["architecture"],
     );
     let supported = matches!(
         (architecture, obj.architecture()),

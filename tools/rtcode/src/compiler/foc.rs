@@ -69,13 +69,13 @@ fn neofsa_root() -> Option<PathBuf> {
 
 pub fn platform_sdk(workspace: &Path, project: &Value) -> Result<String, String> {
     let platform =
-        abd_core::platforms::for_project(project).ok_or("请先安装当前 MCU 的平台适配包")?;
+        crate::platforms::for_project(project).ok_or("请先安装当前 MCU 的平台适配包")?;
     match platform.backend {
-        abd_core::platforms::Backend::Stm32h7 => {
+        crate::platforms::Backend::Stm32h7 => {
             cube_sdk(workspace).map(|p| p.display().to_string())
         }
-        abd_core::platforms::Backend::Hpm5e => hpm_sdk(workspace).map(|p| p.display().to_string()),
-        abd_core::platforms::Backend::Generic => {
+        crate::platforms::Backend::Hpm5e => hpm_sdk(workspace).map(|p| p.display().to_string()),
+        crate::platforms::Backend::Generic => {
             crate::compiler_generic::sdk(workspace, platform).map(|p| {
                 p.map_or_else(
                     || "适配包已包含所需源文件".into(),
@@ -130,11 +130,11 @@ pub fn validate_platform_sdk_dir(
     candidate: &Path,
 ) -> Result<(String, String, PathBuf), String> {
     let platform =
-        abd_core::platforms::for_project(project).ok_or("请先在驱动板页面选择支持的 MCU")?;
+        crate::platforms::for_project(project).ok_or("请先在驱动板页面选择支持的 MCU")?;
     let validated = match platform.backend {
-        abd_core::platforms::Backend::Stm32h7 => check_cube_sdk_dir(candidate)?,
-        abd_core::platforms::Backend::Hpm5e => crate::compiler_hpm::validate_sdk_dir(candidate)?,
-        abd_core::platforms::Backend::Generic => {
+        crate::platforms::Backend::Stm32h7 => check_cube_sdk_dir(candidate)?,
+        crate::platforms::Backend::Hpm5e => crate::compiler_hpm::validate_sdk_dir(candidate)?,
+        crate::platforms::Backend::Generic => {
             crate::compiler_generic::validate_sdk_dir(platform, candidate)?
         }
     };
@@ -142,7 +142,7 @@ pub fn validate_platform_sdk_dir(
 }
 
 pub fn cube_sdk(workspace: &Path) -> Result<PathBuf, String> {
-    if let Some(configured) = abd_core::paths::configured_sdk("stm32h7") {
+    if let Some(configured) = crate::paths::configured_sdk("stm32h7") {
         return check_cube_sdk_dir(&configured);
     }
     let explicit = std::env::var_os("STM32CUBE_H7")
@@ -279,14 +279,14 @@ pub fn compile(
     let spec = read(&root.join("build/reports/build-manifest.json"))?;
     let packages = crate::layer_packages::load(project)?;
     if !packages.is_empty()
-        && abd_core::platforms::for_project(project)
-            .is_none_or(|p| p.backend != abd_core::platforms::Backend::Stm32h7)
+        && crate::platforms::for_project(project)
+            .is_none_or(|p| p.backend != crate::platforms::Backend::Stm32h7)
     {
         return Err("当前分层编译包仅适用于 STM32H745, 请为此平台选择源代码编译".into());
     }
     let flash_layout = crate::generator::flash::resolve(project)?;
-    let boot_config = abd_core::bootloader::resolve(project)?;
-    let dep_spec = abd_core::deployment::inspect(project);
+    let boot_config = crate::bootloader::resolve(project)?;
+    let dep_spec = crate::deployment::inspect(project);
     let cm4_external = dep_spec.is_core_external("cm4");
     let ethercat = crate::generator::foc_policy::ethercat_enabled(project);
     let shared_memory = crate::generator::foc_policy::shared_memory_enabled(project);
@@ -311,8 +311,8 @@ pub fn compile(
             workspace, &root, manifest, project, &spec, &report, progress,
         );
     }
-    if let Some(platform) = abd_core::platforms::for_project(project)
-        && platform.backend == abd_core::platforms::Backend::Generic
+    if let Some(platform) = crate::platforms::for_project(project)
+        && platform.backend == crate::platforms::Backend::Generic
     {
         return crate::compiler_generic::compile(
             workspace, &root, manifest, project, &spec, platform, progress,
@@ -1483,10 +1483,10 @@ pub fn compile(
     let speed = values["speedEnabled"] == true;
     let config = &values["config"];
     let mut updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"toolchain":result["compiler"],"toolchainId":selected["id"],"flashaddresses":{"cm7":0x08000000u32,"cm4":0x08100000u32},"images":result["images"],"identity":{"buildId":build_id,"mailboxAddress":0x2001ffc0u32,"imageAddress":0x08000000u32,"resetHandler":result["images"][0]["resetVector"]},"operationJlink":{"version":4,"address":mailbox_address,"size":256},"operationParameters":{"revision":2,"groups":if speed{63}else{51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-if-vf-asc","requiredSensorMask":if config["position_output_axis"]==true || (speed&&config["speed_output_axis"]==true){3}else{1},"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":config["encoder_calibration_enabled"],"speedFeedbackEnabled":speed,"dynamicPidEnabled":false,"electricalOffsetRecovery":true},"trace":{},"target":{"adapter":"stm32h745-neo","protocol":"min-foc-jlink-v4"},"compiledAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"unsupported":[],"hardwareVerified":false});
-    updates["externalFirmware"] = if dep_spec.boot == abd_core::deployment::BootMode::External || cm4_external {
+    updates["externalFirmware"] = if dep_spec.boot == crate::deployment::BootMode::External || cm4_external {
         json!({
             "boot": dep_spec.boot.as_str(),
-            "externalCores": dep_spec.cores.iter().filter(|c| c.ownership == abd_core::deployment::CoreOwnership::External).map(|c| &c.id).collect::<Vec<_>>(),
+            "externalCores": dep_spec.cores.iter().filter(|c| c.ownership == crate::deployment::CoreOwnership::External).map(|c| &c.id).collect::<Vec<_>>(),
             "preserved": flash_layout.get("preserved").cloned().unwrap_or(Value::Null),
             "applicationAddress": flash_layout["cm7"]["address"]
         })

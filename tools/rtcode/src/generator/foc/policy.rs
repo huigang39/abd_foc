@@ -2,11 +2,11 @@ use crate::generator::{array, text};
 use serde_json::{Value, json};
 
 pub fn ethercat_enabled(project: &Value) -> bool {
-    abd_core::communication::enabled(project, "ethercat")
+    crate::communication::enabled(project, "ethercat")
 }
 
 pub fn shared_memory_enabled(project: &Value) -> bool {
-    abd_core::communication::enabled(project, "shared_memory")
+    crate::communication::enabled(project, "shared_memory")
 }
 
 pub fn ethercat_core(project: &Value) -> &str {
@@ -14,8 +14,8 @@ pub fn ethercat_core(project: &Value) -> &str {
 }
 
 pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
-    abd_core::communication::validate(project)?;
-    let policy = abd_core::firmware_policy::resolve(project)?;
+    crate::communication::validate(project)?;
+    let policy = crate::firmware_policy::resolve(project)?;
     let observer = &project["instances"]["algo-observer"]["parameters"];
     let flux = config["flux_observer_enabled"] == true;
     let sliding = config["sliding_mode_observer_enabled"] == true;
@@ -47,20 +47,20 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
             "polarity_contrast":0.02,"lock_us":100000,"timeout_us":3000000,
             "inverse_saliency":config["current"]["inductance_d_h"].as_f64().unwrap_or(0.0) > config["current"]["inductance_q_h"].as_f64().unwrap_or(0.0)}
     }) };
-    abd_core::schedule::temperature_frequency_hz(project)?;
-    config["motor_temperature_filter_us"] = json!(abd_core::temperature_filters::time_constant_us(project, "motor_temperature_low_pass")?);
-    config["inverter_temperature_filter_us"] = json!(abd_core::temperature_filters::time_constant_us(project, "inverter_temperature_low_pass")?);
-    let mut periods = abd_core::schedule::background_periods_us(project)?;
-    periods.push(abd_core::schedule::temperature_period_us(project)?);
+    crate::schedule::temperature_frequency_hz(project)?;
+    config["motor_temperature_filter_us"] = json!(crate::temperature_filters::time_constant_us(project, "motor_temperature_low_pass")?);
+    config["inverter_temperature_filter_us"] = json!(crate::temperature_filters::time_constant_us(project, "inverter_temperature_low_pass")?);
+    let mut periods = crate::schedule::background_periods_us(project)?;
+    periods.push(crate::schedule::temperature_period_us(project)?);
     config["task_period_us"] = json!(periods);
     crate::generator::foc_torque_control::configure_friction(project, config)?;
     crate::generator::foc_torque_control::configure_ripple(project, config)?;
     let tasks = crate::generator::schedule::scheduled_tasks(project)?;
-    let priorities = abd_core::schedule::BACKGROUND_TASKS.iter().copied()
-        .chain(std::iter::once(abd_core::schedule::TEMPERATURE_TASK))
+    let priorities = crate::schedule::BACKGROUND_TASKS.iter().copied()
+        .chain(std::iter::once(crate::schedule::TEMPERATURE_TASK))
         .map(|id| tasks.iter().find(|task| task["id"] == id)
             .and_then(|task| task["priority"].as_u64())
-            .or_else(|| (id == abd_core::schedule::SOUND_TASK).then_some(7))
+            .or_else(|| (id == crate::schedule::SOUND_TASK).then_some(7))
             .filter(|priority| (1..=15).contains(priority))
             .ok_or_else(|| format!("{id} 任务优先级必须为 1~15 的整数")))
         .collect::<Result<Vec<_>, _>>()?;
@@ -73,34 +73,34 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
                 && child["enabled"] == true
                 && child["parameters"]["captureOnEnable"] == true)
     );
-    abd_core::control_loops::rates(project)?;
+    crate::control_loops::rates(project)?;
     let motion = &project["instances"]["app-control"]["parameters"];
     let mut dividers = json!({});
     for key in ["torque", "speed", "position", "pd"] {
         dividers[key] = motion[format!("{key}Divider")].clone();
-        if dividers[key].is_null() || !abd_core::control_loops::selected(project, key) {
+        if dividers[key].is_null() || !crate::control_loops::selected(project, key) {
             dividers[key] = json!(1);
         }
     }
     config["loop_dividers"] = dividers;
     let p = |key: &str| policy[key].as_f64().unwrap();
     let period = config["sample_period_us"].as_u64().unwrap_or(0);
-    let limits = abd_core::control_timing::resolve(project, period as f64).map_err(|e| e.message)?;
+    let limits = crate::control_timing::resolve(project, period as f64).map_err(|e| e.message)?;
     config["control_interval_limit_us"] = json!(limits.interval_us);
     config["control_budget_us"] = json!(limits.budget_us);
-    config["foc_budget_us"] = json!(abd_core::control_timing::foc_budget_us(project, period as f64)
+    config["foc_budget_us"] = json!(crate::control_timing::foc_budget_us(project, period as f64)
         .map_err(|error| error.message)?.unwrap_or(0));
     config["adc_rail"] = json!(p("adcRailPercent") * 0.01);
-    config["motor_temperature"] = abd_core::temperature::limits(project, "motor_overtemperature")?;
+    config["motor_temperature"] = crate::temperature::limits(project, "motor_overtemperature")?;
     config["inverter_temperature"] =
-        abd_core::temperature::limits(project, "inverter_overtemperature")?;
+        crate::temperature::limits(project, "inverter_overtemperature")?;
     let comms = &project["instances"]["app-communication"]["parameters"];
     for bus in array(&comms["buses"]) {
         if bus["transport"] != "ethercat" && bus["transport"] != "shared_memory" {
             return Err("当前固件支持 EtherCAT, 共享内存和 J-Link".into());
         }
     }
-    let timeout = abd_core::firmware_policy::command_timeout_us(project)?;
+    let timeout = crate::firmware_policy::command_timeout_us(project)?;
     config["command_timeout_us"] = json!(timeout);
     if timeout != 0 && config["task_period_us"][0].as_u64().unwrap() >= u64::from(timeout) {
         return Err("通信频率过低: 任务间隔必须短于指令超时".into());
@@ -318,14 +318,14 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
 }
 
 pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
-    let faults: Vec<_> = abd_core::firmware_policy::FAULTS.iter()
-        .filter(|(_, kind, _)| abd_core::firmware_policy::fault_unavailable_reason(kind).is_none())
+    let faults: Vec<_> = crate::firmware_policy::FAULTS.iter()
+        .filter(|(_, kind, _)| crate::firmware_policy::fault_unavailable_reason(kind).is_none())
         .map(|(mask, kind, title)| {
         let entry = array(&project["design"]["faults"]).iter().find(|f| f["detection"]["kind"] == *kind);
         let enabled = config["fault_enabled_mask"].as_u64().unwrap_or(0) & u64::from(*mask) != 0;
         let latched = entry.is_some_and(|f| f["latched"] == true);
-        json!({"kind":kind,"name":title,"category":abd_core::firmware_policy::fault_category(kind),"firmwareMask":mask,"projectCode":entry.map(|f| &f["code"]),
-            "condition":abd_core::firmware_policy::fault_description(kind),
+        json!({"kind":kind,"name":title,"category":crate::firmware_policy::fault_category(kind),"firmwareMask":mask,"projectCode":entry.map(|f| &f["code"]),
+            "condition":crate::firmware_policy::fault_description(kind),
             "source":"project",
             "configured":entry.is_some(),"enabled":enabled,"latched":latched,
             "recovery":entry.map_or("automatic", |f| text(&f["recovery"])),
@@ -340,7 +340,7 @@ pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
                 |r| json!({"id":r["id"],"name":r["name"],"dividerOhm":r["settings"]["dividerOhm"]}),
             )
             .collect();
-    let mut fixed_rules = abd_core::firmware_policy::fixed_rules();
+    let mut fixed_rules = crate::firmware_policy::fixed_rules();
     if crate::generator::hpm_board::is_target(project) {
         fixed_rules["watchdog"] =
             json!({"instance":"EWDG0","timeoutUs":250000,"feed":"completed-control-frame"});
@@ -348,8 +348,8 @@ pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
     }
     json!({"version":1,"settings":policy,"settingsSource":if project.get("firmwarePolicy").is_some(){"project"}else{"documented-defaults"},
         "temperatureChannels":temperature_channels,
-        "temperatureTask":array(&project["design"]["schedule"]["tasks"]).iter().find(|task| task["id"] == abd_core::schedule::TEMPERATURE_TASK),
-        "temperaturePeriodUs":abd_core::schedule::temperature_period_us(project).unwrap(),
+        "temperatureTask":array(&project["design"]["schedule"]["tasks"]).iter().find(|task| task["id"] == crate::schedule::TEMPERATURE_TASK),
+        "temperaturePeriodUs":crate::schedule::temperature_period_us(project).unwrap(),
         "controlIntervalLimitUs":config["control_interval_limit_us"],"controlBudgetUs":config["control_budget_us"],
         "commandTimeoutUs":config["command_timeout_us"],"feedbackPeriodUs":config["task_period_us"][0],
         "commandTimeoutSource":"fault-command","feedbackSource":"task-communication",
@@ -358,7 +358,7 @@ pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
             "output":project["instances"]["hw-drivers"]["parameters"]["outputEncoderTimeoutUs"]},
         "faults":faults,"transports":{"jlink":true,"ethercat":ethercat_enabled(project)},
         "calibrationStorage":if crate::generator::hpm_board::is_target(project){"unavailable"}else{"host-backup-only"},"reservedFlashIsNotPersistence":true,
-        "backgroundTasks":abd_core::schedule::BACKGROUND_TASKS.iter().chain(std::iter::once(&abd_core::schedule::TEMPERATURE_TASK)).enumerate().map(|(index,id)|json!({"id":id,"periodUs":config["task_period_us"][index],"priority":config["task_priority"][index]})).collect::<Vec<_>>(),
+        "backgroundTasks":crate::schedule::BACKGROUND_TASKS.iter().chain(std::iter::once(&crate::schedule::TEMPERATURE_TASK)).enumerate().map(|(index,id)|json!({"id":id,"periodUs":config["task_period_us"][index],"priority":config["task_priority"][index]})).collect::<Vec<_>>(),
         "execution":"adc-current-loop-with-periodic-background-tasks","hardwareVerified":false,
         "fixedRules":fixed_rules})
 }
@@ -371,10 +371,10 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
             result.push((path.into(), reason.into()));
         }
     };
-    if let Some(reason) = abd_core::bootloader::build_blocker(project) {
+    if let Some(reason) = crate::bootloader::build_blocker(project) {
         reject(true, "build.bootloader", reason);
     }
-    let definition = abd_core::configuration::mcu_definition(text(&project["target"]["mcu"]));
+    let definition = crate::configuration::mcu_definition(text(&project["target"]["mcu"]));
     for core in array(&definition["cores"])
         .iter()
         .map(|core| text(&core["id"]))
@@ -392,7 +392,7 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
     }
     reject(
         (p("hw-peripherals")["hardwareTripCapability"] == "present"
-            && !abd_core::platforms::for_project(project)
+            && !crate::platforms::for_project(project)
                 .is_some_and(|p| p.supports("hardwareTrip")))
             || !array(&p("hw-peripherals")["tripPaths"]).is_empty(),
         "hw-peripherals.tripPaths",
@@ -455,7 +455,7 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
             "communication" => json!(["periodic", task["priority"], task["frequencyHz"], ["commands.step"]]),
             "calibration" => json!(["periodic", task["priority"], task["frequencyHz"], ["zeroing.step"]]),
             "diagnostics" => json!(["diagnostics", task["priority"], task["frequencyHz"], ["diagnostics.step"]]),
-            abd_core::schedule::TEMPERATURE_TASK | abd_core::schedule::SOUND_TASK =>
+            crate::schedule::TEMPERATURE_TASK | crate::schedule::SOUND_TASK =>
                 json!(["periodic", task["priority"], task["frequencyHz"], []]),
             _ => Value::Null,
         };

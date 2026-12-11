@@ -1,7 +1,7 @@
 pub mod project {
     use serde_json::{Value, json};
 
-    pub fn project_document(project: &abd_core::Project) -> Value {
+    pub fn project_document(project: &crate::Project) -> Value {
         let mut owned = project.clone();
         owned.ensure_configuration();
         owned.sync_configuration();
@@ -10,7 +10,7 @@ pub mod project {
 
     pub fn build_view(project: &Value) -> Value {
         let mut view = project.clone();
-        abd_core::configuration::migrate_module_ids(&mut view);
+        crate::configuration::migrate_module_ids(&mut view);
         if view["build"]["firmwareTarget"] == "minimum-foc-v1" {
             view["build"]["firmwareTarget"] = json!("foc-v1");
         }
@@ -18,8 +18,8 @@ pub mod project {
             view["build"]["firmwareTarget"].as_str(),
             Some("foc-v1" | "minimum-foc-v1")
         ) {
-            abd_core::firmware_policy::initialize(&mut view);
-            abd_core::speed_feedback::migrate(&mut view);
+            crate::firmware_policy::initialize(&mut view);
+            crate::speed_feedback::migrate(&mut view);
         }
         if let Some(drivers) = view["catalog"]["drivers"].as_array_mut() {
             for driver in drivers {
@@ -52,7 +52,7 @@ pub mod project {
             view["build"]["firmwareTarget"].as_str(),
             Some("foc-v1" | "minimum-foc-v1")
         ) {
-            let timeout = abd_core::firmware_policy::command_timeout_us(&view)
+            let timeout = crate::firmware_policy::command_timeout_us(&view)
                 .map(|us| json!(us / 1000))
                 .unwrap_or(Value::Null);
             if let Some(parameters) =
@@ -141,7 +141,7 @@ pub mod pipeline {
         let staged = StagedProject(staged);
         if action != "inspect" {
             std::fs::create_dir_all(output)
-                .map_err(|error| abd_core::diagnostics::io_error("创建构建目录", output, &error))?;
+                .map_err(|error| crate::core_diagnostics::io_error("创建构建目录", output, &error))?;
         }
         let args = vec![
             action.to_owned(),
@@ -162,7 +162,7 @@ pub mod pipeline {
         cli::run(&args, progress)
     }
 
-    pub fn inspect(project: &abd_core::Project) -> Result<Value, String> {
+    pub fn inspect(project: &crate::Project) -> Result<Value, String> {
         run_rtcode(
             "inspect",
             &project_document(project),
@@ -171,12 +171,12 @@ pub mod pipeline {
         )
     }
 
-    pub fn generate(project: &abd_core::Project, output: &Path) -> Result<Value, String> {
+    pub fn generate(project: &crate::Project, output: &Path) -> Result<Value, String> {
         run_rtcode("generate", &project_document(project), output, None)
     }
 
     pub fn generate_with_progress(
-        project: &abd_core::Project,
+        project: &crate::Project,
         output: &Path,
         progress: &(dyn Fn(&str) + Send + Sync),
     ) -> Result<Value, String> {
@@ -188,12 +188,12 @@ pub mod pipeline {
         )
     }
 
-    pub fn build(project: &abd_core::Project, output: &Path) -> Result<Value, String> {
+    pub fn build(project: &crate::Project, output: &Path) -> Result<Value, String> {
         run_rtcode("build", &project_document(project), output, None)
     }
 
     pub fn build_with_progress(
-        project: &abd_core::Project,
+        project: &crate::Project,
         output: &Path,
         progress: &(dyn Fn(&str) + Send + Sync),
     ) -> Result<Value, String> {
@@ -212,14 +212,14 @@ pub mod pipeline {
 pub mod diagnostics {
     pub fn friendly_error(error: &str) -> String {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(error) else {
-            if abd_core::diagnostics::split(error).1.is_some() {
+            if crate::core_diagnostics::split(error).1.is_some() {
                 return error.to_owned();
             }
             if !error.contains(['\n', '\r']) && error.chars().count() <= 120 && error.starts_with("请")
             {
                 return error.to_owned();
             }
-            return abd_core::diagnostics::message(
+            return crate::core_diagnostics::message(
                 "生成或编译固件失败",
                 "请检查配置和构建环境",
                 error,
@@ -236,13 +236,13 @@ pub mod diagnostics {
             })
             .unwrap_or_default();
         if issues.is_empty() {
-            return abd_core::diagnostics::message("构建未完成", "请检查构建环境", error);
+            return crate::core_diagnostics::message("构建未完成", "请检查构建环境", error);
         }
         let preview = issues
             .first()
             .map(|first| first.chars().take(80).collect::<String>())
             .unwrap_or_default();
-        abd_core::diagnostics::message(
+        crate::core_diagnostics::message(
             format!("配置有 {} 项问题, 暂时无法构建", issues.len()),
             format!("请先处理: {preview}"),
             issues.join("\n"),

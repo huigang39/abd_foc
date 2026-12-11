@@ -68,7 +68,7 @@ pub mod driver_registration {
         rules_version: &str,
     ) -> Result<Value, String> {
         require(
-            abd_core::configuration::canonical_mcu(text(&project["target"]["mcu"])) == "STM32H745"
+            crate::configuration::canonical_mcu(text(&project["target"]["mcu"])) == "STM32H745"
                 && project["build"]["firmwareTarget"] == "foc-v1"
                 && project["build"]["compiler"] == "gcc",
             "重新注册仅支持已验证的 foc-v1 / STM32H745 / GCC 目标",

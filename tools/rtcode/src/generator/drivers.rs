@@ -230,7 +230,7 @@ pub mod drivers {
                 }
             }
             let timeout = if id == "torque" {
-                i64::from(abd_core::torque_sensor::FRESHNESS_US)
+                i64::from(crate::torque_sensor::FRESHNESS_US)
             } else {
                 integer(
                     &p[format!("{prefix}TimeoutUs")],
@@ -342,7 +342,7 @@ pub(crate) mod gate_driver {
             .ok_or("DRV8353 未绑定 SPI 外设")?;
         let pins = &resource["pins"];
         if project["target"]["board"] != "NEO"
-            || abd_core::configuration::canonical_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
+            || crate::configuration::canonical_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
                 != "STM32H745"
             ||
             parameters["gateDriverEnablePin"] != "PE1" || parameters["gateDriverEnableLevel"] != "high" ||

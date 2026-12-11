@@ -69,6 +69,21 @@ pub fn schema() -> Value {
                 "description": "Generate and compile host native simulation controller shared library"
             },
             {
+                "name": "sim",
+                "args": ["--project <file>", "[--duration <sec>]", "[--amplitude <val>]", "[--csv <file>]"],
+                "description": "Run offline PMSM electromechanical simulation and emit waveform + 2D rotor vector frames"
+            },
+            {
+                "name": "profile",
+                "args": ["--project <file>", "[--output <dir>]"],
+                "description": "Emit declarative <project>.rtlink.json (rtlink-profile/v2) runtime descriptor"
+            },
+            {
+                "name": "serve",
+                "args": ["[--project <file>]", "[--port <port>]", "[--stdio]"],
+                "description": "Run interactive JSON-RPC 2.0 server emitting rtui/v1 configuration and simulation UI trees"
+            },
+            {
                 "name": "bundle",
                 "args": ["--project <file>", "[--output <dir>]", "[--set <path=json>...]"],
                 "description": "Export portable configuration bundle summary and pinout files"
@@ -249,11 +264,11 @@ fn run_catalog(args: &[String]) -> Result<Value, String> {
     let kind_opt = find_option(args, "--kind");
     let kind = kind_opt.as_deref().or(positional).unwrap_or("summary");
     let filter_id = find_option(args, "--id");
-    let platforms = parse_bundled(abd_core::platforms::bundled::PLATFORMS);
-    let mcus = parse_bundled(abd_core::platforms::bundled::MCUS);
-    let boards = abd_core::configuration::load_presets("boards");
-    let actuators = abd_core::configuration::load_presets("actuators");
-    let catalog = abd_core::configuration::catalog();
+    let platforms = parse_bundled(crate::platforms::bundled::PLATFORMS);
+    let mcus = parse_bundled(crate::platforms::bundled::MCUS);
+    let boards = crate::configuration::load_presets("boards");
+    let actuators = crate::configuration::load_presets("actuators");
+    let catalog = crate::configuration::catalog();
     let modules = catalog["modules"].as_array().cloned().unwrap_or_default();
 
     let select_by_id = |items: Vec<Value>, key: &str| -> Result<Value, String> {
@@ -302,7 +317,7 @@ fn run_catalog(args: &[String]) -> Result<Value, String> {
             }).collect::<Vec<_>>(),
             "modules": modules.iter().map(|item| json!({
                 "id": item["id"],
-                "title": abd_core::configuration::label(&item["title"]),
+                "title": crate::configuration::label(&item["title"]),
                 "layer": item["layer"]
             })).collect::<Vec<_>>()
         })),
@@ -355,6 +370,9 @@ pub fn run(
             | "bootloader"
             | "bootloader-generate"
             | "simulate"
+            | "sim"
+            | "profile"
+            | "serve"
             | "bundle"
             | "review-candidates"
             | "driver-source"
@@ -371,6 +389,18 @@ pub fn run(
     }
 
     let root = resolve_root(args)?;
+
+    if action == "serve" {
+        let proj = find_option(args, "--project").map(PathBuf::from);
+        if let Some(port_raw) = find_option(args, "--port") {
+            let port: u16 = port_raw
+                .parse()
+                .map_err(|_| format!("无效端口号: {port_raw}"))?;
+            return crate::serve::run_tcp(root, proj.as_deref(), port);
+        }
+        crate::serve::run_stdio(root, proj.as_deref())?;
+        return Ok(json!({"status": "stopped"}));
+    }
 
     if action == "review-candidates" {
         let bytes =
@@ -392,7 +422,7 @@ pub fn run(
         if let Some(project_path) = find_option(args, "--project") {
             let (_, mut configuration, _) =
                 load_project_configuration(Path::new(&project_path), &[])?;
-            abd_core::firmware_policy::initialize(&mut configuration);
+            crate::firmware_policy::initialize(&mut configuration);
             let view = crate::build_view(&configuration);
             let matched: Vec<Value> = list
                 .iter()
@@ -463,16 +493,16 @@ pub fn run(
     let (raw_bytes, mut configuration, wrapped) =
         load_project_configuration(&project_path, &overrides)?;
     if let Some(profile_query) = find_option(args, "--profile") {
-        let profiles = abd_core::deployment::profiles(&configuration);
+        let profiles = crate::deployment::profiles(&configuration);
         let matched = profiles
             .iter()
             .find(|p| p.id == profile_query || p.name == profile_query)
             .map(|p| p.id.clone())
             .ok_or_else(|| format!("未找到部署方案\"{profile_query}\""))?;
-        abd_core::deployment::activate_profile(&mut configuration, &matched)?;
+        crate::deployment::activate_profile(&mut configuration, &matched)?;
     }
     if let Some(tpl) = find_option(args, "--deployment") {
-        abd_core::deployment::apply_template(&mut configuration, &tpl)?;
+        crate::deployment::apply_template(&mut configuration, &tpl)?;
     }
 
     if action == "bootloader" || action == "bootloader-generate" {
@@ -481,14 +511,14 @@ pub fn run(
             .ok_or_else(|| "缺少参数 --output, 请补充后重试".to_owned())?;
         return crate::bootloader::generate(
             &configuration,
-            &abd_core::paths::resolve_codebase(&root),
+            &crate::paths::resolve_codebase(&root),
             &PathBuf::from(out_dir),
         );
     }
 
     if action == "migrate" {
-        abd_core::configuration::migrate_module_ids(&mut configuration);
-        abd_core::firmware_policy::initialize(&mut configuration);
+        crate::configuration::migrate_module_ids(&mut configuration);
+        crate::firmware_policy::initialize(&mut configuration);
         let output_value = if wrapped {
             let mut outer: Value =
                 serde_json::from_slice(&raw_bytes).map_err(|error| error.to_string())?;
@@ -511,14 +541,73 @@ pub fn run(
     }
 
     if action == "simulate" {
-        let parsed = abd_core::configuration::Configuration::parse(configuration)?;
-        let project = abd_core::Project::from_configuration(parsed);
+        let parsed = crate::configuration::Configuration::parse(configuration)?;
+        let project = crate::Project::from_configuration(parsed);
         return simulation::prepare(&project);
     }
 
+    if action == "sim" {
+        crate::firmware_policy::initialize(&mut configuration);
+        let view = crate::build_view(&configuration);
+        let mut cfg = simulation::solver::SimConfig::from_project(&view);
+        if let Some(dur) = find_option(args, "--duration").and_then(|s| s.parse::<f64>().ok()) {
+            cfg.experiment.duration = dur.clamp(0.01, 60.0);
+        }
+        if let Some(amp) = find_option(args, "--amplitude").and_then(|s| s.parse::<f64>().ok()) {
+            cfg.experiment.amplitude = amp;
+        }
+        let mut engine = simulation::solver::SimEngine::new(cfg.clone())?;
+        let mut frames = vec![engine.frame()];
+        while !engine.finished() && frames.len() < 20_000 {
+            frames.push(engine.advance()?);
+        }
+        if let Some(csv_path) = find_option(args, "--csv") {
+            let mut csv = String::from("time_s");
+            for ch in &simulation::solver::SIM_CHANNELS {
+                csv.push(',');
+                csv.push_str(ch.key);
+            }
+            csv.push('\n');
+            for f in &frames {
+                csv.push_str(&format!("{:.6}", f.time));
+                for v in &f.values {
+                    csv.push_str(&format!(",{v:.6}"));
+                }
+                csv.push('\n');
+            }
+            std::fs::write(&csv_path, csv).map_err(|e| e.to_string())?;
+        }
+        let latest = frames.last().unwrap();
+        let scene = simulation::solver::build_scene_vector_canvas(&cfg, latest);
+        return Ok(json!({
+            "status": "completed",
+            "samples": frames.len(),
+            "durationS": latest.time,
+            "finalOutputSpeedRpm": latest.values[1],
+            "finalIqA": latest.values[6],
+            "scene": scene
+        }));
+    }
+
+    if action == "profile" {
+        crate::firmware_policy::initialize(&mut configuration);
+        let view = crate::build_view(&configuration);
+        let profile = crate::rtlink_profile::build_rtlink_profile(&view, None);
+        if let Some(out_dir) = find_option(args, "--output") {
+            let written =
+                crate::rtlink_profile::write_rtlink_profile(Path::new(&out_dir), &view, None)?;
+            return Ok(json!({
+                "status": "emitted",
+                "path": written,
+                "profile": profile
+            }));
+        }
+        return Ok(profile);
+    }
+
     if action == "bundle" {
-        let parsed = abd_core::configuration::Configuration::parse(configuration)?;
-        let project = abd_core::Project::from_configuration(parsed);
+        let parsed = crate::configuration::Configuration::parse(configuration)?;
+        let project = crate::Project::from_configuration(parsed);
         let files = crate::configuration_bundle(&project)?;
         if let Some(output_dir) = find_option(args, "--output") {
             let dir = PathBuf::from(&output_dir);
@@ -538,7 +627,7 @@ pub fn run(
         }));
     }
 
-    abd_core::firmware_policy::initialize(&mut configuration);
+    crate::firmware_policy::initialize(&mut configuration);
     let mut project = crate::build_view(&configuration);
     if let Some(compiler_family) = find_option(args, "--compiler") {
         project["build"]["compiler"] = Value::String(compiler_family);
@@ -659,7 +748,7 @@ pub fn run(
         Some(path) => PathBuf::from(path),
         None => {
             let name = project["name"].as_str().unwrap_or("untitled");
-            abd_core::paths::project_output(name, Some(&project_path))
+            crate::paths::project_output(name, Some(&project_path))
         }
     };
     std::fs::create_dir_all(&output).map_err(|error| error.to_string())?;
@@ -692,6 +781,7 @@ pub fn run(
         }))
     };
     if generate_only {
+        let _ = crate::rtlink_profile::write_rtlink_profile(&output, &project, None);
         report("[封存] 打包固件与构建报告");
         return seal::seal(
             &root,
@@ -718,6 +808,16 @@ pub fn run(
         })?;
     if let Some(artifact) = driver_artifact {
         compiled["artifacts"].as_array_mut().unwrap().push(artifact);
+    }
+    if let Ok(prof_path) = crate::rtlink_profile::write_rtlink_profile(&output, &project, None)
+        && let Ok(prof_bytes) = std::fs::read(&prof_path)
+    {
+        compiled["artifacts"].as_array_mut().unwrap().push(json!({
+            "kind": "rtlink-profile",
+            "path": prof_path,
+            "size": prof_bytes.len(),
+            "sha256": compiler::sha256(&prof_bytes)
+        }));
     }
     report("[封存] 打包固件与构建报告");
     let mut sealed = seal::seal(

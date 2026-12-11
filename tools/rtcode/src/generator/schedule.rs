@@ -28,7 +28,7 @@ pub mod schedule {
                     Value::Null
                 }
             }
-            "control" => abd_core::schedule::background_frequency_hz(project, "control")
+            "control" => crate::schedule::background_frequency_hz(project, "control")
                 .map(|hz| json!(hz))
                 .unwrap_or(Value::Null),
             "diagnostics" if task["frequencyHz"].is_null() => {
@@ -263,7 +263,7 @@ pub mod schedule {
                     | "calibration"
                     | "diagnostics"
                     | "maintenance"
-                    | abd_core::schedule::TEMPERATURE_TASK
+                    | crate::schedule::TEMPERATURE_TASK
             ) || task["trigger"] != "periodic"
                 || array(&task["entries"]).iter().any(|id| {
                     matches!(
@@ -304,7 +304,7 @@ pub mod schedule {
             };
             let scheduled = scheduled_tasks(project).unwrap_or_default();
             if crate::generator::foc::is_target(project) {
-                if let Err(error) = abd_core::schedule::background_periods_us(project) {
+                if let Err(error) = crate::schedule::background_periods_us(project) {
                     report(
                         &mut issues,
                         "background",
@@ -314,7 +314,7 @@ pub mod schedule {
                         "app-scheduler",
                     );
                 }
-                if let Err(error) = abd_core::schedule::temperature_frequency_hz(project) {
+                if let Err(error) = crate::schedule::temperature_frequency_hz(project) {
                     report(
                         &mut issues,
                         "temperature",
@@ -326,7 +326,7 @@ pub mod schedule {
                 }
             } else if tasks
                 .iter()
-                .any(|task| task["id"] == abd_core::schedule::TEMPERATURE_TASK)
+                .any(|task| task["id"] == crate::schedule::TEMPERATURE_TASK)
             {
                 report(
                     &mut issues,
@@ -406,7 +406,7 @@ pub mod schedule {
                         );
                     } else if task["trigger"] != "current"
                         && !(crate::generator::foc::is_target(project)
-                            && abd_core::schedule::BACKGROUND_TASKS.contains(&id))
+                            && crate::schedule::BACKGROUND_TASKS.contains(&id))
                         && (period.fract() != 0.0 || !(1.0..2_147_483_648.0).contains(&period))
                     {
                         add(

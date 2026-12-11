@@ -5182,9 +5182,9 @@
         }
       ]
     },
-    "placementMode": "firmware",
-    "firmware": {
-      "rv32": {
+    "placementMode": "layers",
+    "placements": {
+      "hw": {
         "bankId": "xpi0",
         "sectorIds": [
           "s0",
@@ -5282,7 +5282,13 @@
           "s92",
           "s93",
           "s94",
-          "s95",
+          "s95"
+        ],
+        "budgetKiB": null
+      },
+      "algo": {
+        "bankId": "xpi0",
+        "sectorIds": [
           "s96",
           "s97",
           "s98",
@@ -5346,7 +5352,13 @@
           "s156",
           "s157",
           "s158",
-          "s159",
+          "s159"
+        ],
+        "budgetKiB": null
+      },
+      "app": {
+        "bankId": "xpi0",
+        "sectorIds": [
           "s160",
           "s161",
           "s162",
@@ -5412,23 +5424,6 @@
           "s222",
           "s223"
         ],
-        "budgetKiB": 896
-      }
-    },
-    "placements": {
-      "hw": {
-        "bankId": "",
-        "sectorIds": [],
-        "budgetKiB": null
-      },
-      "algo": {
-        "bankId": "",
-        "sectorIds": [],
-        "budgetKiB": null
-      },
-      "app": {
-        "bankId": "",
-        "sectorIds": [],
         "budgetKiB": null
       },
       "parameters": {

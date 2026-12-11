@@ -28,6 +28,43 @@ impl FlashOptions {
             .unwrap_or(crate::DebugInterface::Swd)
             .name()
     }
+    pub fn is_jtag(&self) -> bool {
+        matches!(self.transport, Some(crate::DebugInterface::Jtag))
+    }
+    pub(crate) fn jtag_script_prefix(&self) -> &'static str {
+        if self.is_jtag() {
+            "jtagconf -1,-1\n"
+        } else {
+            ""
+        }
+    }
+    pub(crate) fn command_args(&self, script: &Path) -> Vec<String> {
+        let mut args = vec![
+            "-device".into(),
+            self.device.clone(),
+            "-if".into(),
+            self.interface().to_owned(),
+        ];
+        if self.is_jtag() {
+            args.push("-jtagconf".into());
+            args.push("-1,-1".into());
+        }
+        args.extend([
+            "-speed".into(),
+            self.speed_khz.to_string(),
+            "-autoconnect".into(),
+            "1".into(),
+            "-NoGui".into(),
+            "1".into(),
+            "-ExitOnError".into(),
+            "1".into(),
+            "-SelectEmuBySN".into(),
+            self.probe.unwrap().to_string(),
+            "-CommandFile".into(),
+            script.to_string_lossy().into_owned(),
+        ]);
+        args
+    }
     pub fn validate(&self) -> Result<(), String> {
         if self.device.trim().is_empty() {
             return Err("请先选择目标芯片".into());
@@ -80,8 +117,9 @@ fn prepare(
         String::new()
     };
     let mut commands = format!(
-        "exitonerror 1\nsi {}\nspeed {}\nconnect\nr\nh\nloadfile \"{}\"{}\n",
+        "exitonerror 1\nsi {}\n{}speed {}\nconnect\nr\nh\nloadfile \"{}\"{}\n",
         options.interface(),
+        options.jtag_script_prefix(),
         options.speed_khz,
         firmware.display(),
         address
@@ -152,25 +190,7 @@ pub fn flash_with_progress(
             COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
     let script = prepare(&image, &options, &reports)?;
-    let interface = options.interface().to_owned();
-    let args = vec![
-        "-device".into(),
-        options.device,
-        "-if".into(),
-        interface,
-        "-speed".into(),
-        options.speed_khz.to_string(),
-        "-autoconnect".into(),
-        "1".into(),
-        "-NoGui".into(),
-        "1".into(),
-        "-ExitOnError".into(),
-        "1".into(),
-        "-SelectEmuBySN".into(),
-        options.probe.unwrap().to_string(),
-        "-CommandFile".into(),
-        script.to_string_lossy().into_owned(),
-    ];
+    let args = options.command_args(&script);
     let mut tracker = super::progress::FlashProgress::new(
         image
             .segments
@@ -236,47 +256,45 @@ pub fn erase_with_progress(
         None => "erase".into(),
     };
     let script = reports.join("erase.jlink");
-    let commands = format!(
-        "exitonerror 1\nsi {}\nspeed {}\nconnect\nr\nh\n{erase_cmd}\nr\ng\nqc\n",
-        options.interface(),
-        options.speed_khz
-    );
+    let commands = erase_commands(&options, &erase_cmd);
     std::fs::write(&script, commands)
         .map_err(|e| crate::diagnostics::io_error("保存擦除脚本", &script, &e))?;
-    let interface = options.interface().to_owned();
-    let args = vec![
-        "-device".into(),
-        options.device,
-        "-if".into(),
-        interface,
-        "-speed".into(),
-        options.speed_khz.to_string(),
-        "-autoconnect".into(),
-        "1".into(),
-        "-NoGui".into(),
-        "1".into(),
-        "-ExitOnError".into(),
-        "1".into(),
-        "-SelectEmuBySN".into(),
-        options.probe.unwrap().to_string(),
-        "-CommandFile".into(),
-        script.to_string_lossy().into_owned(),
-    ];
+    let args = options.command_args(&script);
     progress("[擦除] 正在连接 J-Link 并执行 Flash 擦除");
     let (status, text) = super::process::run(&executable, &args, &mut |_| {})?;
     let log = reports.join("erase.log");
     std::fs::write(&log, &text)
         .map_err(|e| crate::diagnostics::io_error("保存擦除日志", &log, &e))?;
-    let lower = text.to_ascii_lowercase();
-    if !status.success()
-        || !text.contains("Script processing completed.")
-        || lower.contains("error:")
-        || lower.contains("erasing failed")
-    {
+    if !erased(status.success(), &text) {
         return Err(super::diagnostics::failure(&text, &log));
     }
     progress("[完成] Flash 擦除完成");
     Ok(log)
+}
+
+fn erase_commands(options: &FlashOptions, erase_cmd: &str) -> String {
+    format!(
+        "exitonerror 1\nsi {}\n{}speed {}\nconnect\nr\nh\n{erase_cmd}\nr\ng\nqc\n",
+        options.interface(),
+        options.jtag_script_prefix(),
+        options.speed_khz
+    )
+}
+
+fn erased(success: bool, text: &str) -> bool {
+    let Some((_, erase_out)) = text.split_once("J-Link>erase") else {
+        return false;
+    };
+    let lower = text.to_ascii_lowercase();
+    success
+        && erase_out.contains("Script processing completed.")
+        && !lower.contains("error:")
+        && !lower.contains("*** error")
+        && !lower.contains("erasing failed")
+        && !erase_out.lines().any(|line| {
+            let line = line.trim().to_ascii_lowercase();
+            line.contains("failed") || line.contains("cannot") || line.starts_with("error")
+        })
 }
 
 fn verified(success: bool, text: &str, segments: usize) -> bool {
@@ -303,4 +321,99 @@ fn verified(success: bool, text: &str, segments: usize) -> bool {
                 || line.starts_with("error")
                 || line.contains("*** error")
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DebugInterface;
+    use crate::jlink::flash::image::{FirmwareImage, Segment};
+
+    fn sample_image() -> FirmwareImage {
+        FirmwareImage {
+            binary: true,
+            bytes: vec![0xAA, 0xBB, 0xCC, 0xDD],
+            segments: vec![Segment {
+                address: 0x8000_0400,
+                bytes: vec![0xAA, 0xBB, 0xCC, 0xDD],
+            }],
+        }
+    }
+
+    #[test]
+    fn jtag_flash_and_erase_include_jtagconf_auto_detect() {
+        let options = FlashOptions {
+            probe: Some(609_021_416),
+            speed_khz: 4000,
+            device: "HPM5E3YxGNx".into(),
+            transport: Some(DebugInterface::Jtag),
+            address: Some(0x8000_0400),
+            protected_regions: Vec::new(),
+        };
+        let dir = std::env::temp_dir().join(format!(
+            "rtlink-jtag-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let script = prepare(&sample_image(), &options, &dir).unwrap();
+        let content = std::fs::read_to_string(&script).unwrap();
+        assert!(
+            content.contains("si JTAG\njtagconf -1,-1\nspeed 4000\nconnect\n"),
+            "unexpected JTAG flash script:\n{content}"
+        );
+
+        let args = options.command_args(&script);
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "-jtagconf" && pair[1] == "-1,-1"),
+            "expected -jtagconf -1,-1 in CLI args: {args:?}"
+        );
+
+        let erase_script = erase_commands(&options, "erase");
+        assert!(
+            erase_script.contains("si JTAG\njtagconf -1,-1\nspeed 4000\nconnect\n"),
+            "unexpected JTAG erase script:\n{erase_script}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn swd_flash_omits_jtagconf() {
+        let options = FlashOptions {
+            probe: Some(123_456_789),
+            speed_khz: 4000,
+            device: "STM32H745II".into(),
+            transport: Some(DebugInterface::Swd),
+            address: Some(0x0800_0000),
+            protected_regions: Vec::new(),
+        };
+        let dir = std::env::temp_dir().join(format!(
+            "rtlink-swd-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let script = prepare(&sample_image(), &options, &dir).unwrap();
+        let content = std::fs::read_to_string(&script).unwrap();
+        assert!(content.contains("si SWD\nspeed 4000\nconnect\n"));
+        assert!(!content.contains("jtagconf"));
+
+        let args = options.command_args(&script);
+        assert!(!args.iter().any(|arg| arg == "-jtagconf"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn erase_verification_rejects_premature_jtagconf_prompt_exit() {
+        let aborted = "J-Link>connect\nDevice position in JTAG chain (IRPre,DRPre) <Default>: -1,-1 => Auto-detect\nJTAGConf>\nScript processing completed.\n";
+        assert!(!erased(true, aborted));
+
+        let ok = "J-Link>connect\nJ-Link>r\nJ-Link>h\nJ-Link>erase\nErasing done.\nJ-Link>r\nJ-Link>g\nJ-Link>qc\nScript processing completed.\n";
+        assert!(erased(true, ok));
+    }
 }
