@@ -29,9 +29,12 @@ mod layers {
                             } else {
                                 format!("编译包 · {}", selected["version"].as_str().unwrap_or(""))
                             };
+                            let combo_w = w::control_text_width(&label)
+                                .max(w::FORM_SELECT_WIDTH)
+                                .min(ui.available_width());
                             gui::ComboBox::from_id_salt(("layer-package", layer))
                                 .selected_text(label)
-                                .width(ui.available_width())
+                                .width(combo_w)
                                 .show_ui(ui, |ui| {
                                     if ui
                                         .native

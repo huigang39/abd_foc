@@ -148,7 +148,7 @@ impl Workbench {
             w::text(ui, "芯片型号", &mut self.build.flash.options.device);
             w::field(ui, "调试接口", |ui| {
                 gui::ComboBox::from_id_salt("flash-transport")
-                    .width(ui.available_width())
+                    .width(ui.available_width().min(w::FORM_SELECT_WIDTH))
                     .selected_text(self.build.flash.options.interface())
                     .show_ui(ui, |ui| {
                         ui.selectable_value(

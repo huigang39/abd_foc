@@ -50,11 +50,15 @@ impl Workbench {
                     } else {
                         &missing_label
                     });
+                let select_w = w::control_text_width(text).max(w::FORM_SELECT_WIDTH);
+                let max_w = (ui.available_width() - 116.0).max(160.0);
+                let combo_w = select_w.min(max_w);
                 ui.container(
-                    crate::toolkit::Style::column().w_fill(),
+                    crate::toolkit::Style::column().w(combo_w),
                     !idle || connected || self.build.toolchains.is_empty(),
                     |ui| {
                         let response = gui::ComboBox::from_id_salt("local-toolchain")
+                            .width(combo_w)
                             .selected_text(text)
                             .show_ui(ui, |ui| {
                                 for tool in &self.build.toolchains {
