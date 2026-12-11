@@ -102,6 +102,14 @@ impl Journal {
                 "commission",
                 json!({"action":format!("{action:?}"),"label":action.label()}),
             ),
+            AppCommand::ConfirmCalibration => ("confirm_calibration", json!({})),
+            AppCommand::DiscardCalibration => ("discard_calibration", json!({})),
+            AppCommand::ConfirmGravity => ("confirm_gravity", json!({})),
+            AppCommand::DiscardGravity => ("discard_gravity", json!({})),
+            AppCommand::SetMotorGeometry { pole_pairs, ratio } => (
+                "motor_geometry",
+                json!({"polePairs":pole_pairs,"ratio":ratio}),
+            ),
             AppCommand::RestoreCalibration(backup) => {
                 ("restore_calibration", json!({"backup":backup}))
             }

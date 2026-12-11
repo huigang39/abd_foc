@@ -140,7 +140,7 @@ fn main() {
     }
 
     for path in [
-        "src",
+        "app/src",
         "core/src",
         "tools/rtlink/src",
         "tools/rtcode/src",

@@ -1,33 +1,34 @@
+pub mod boards;
 mod configuration_map;
 pub mod contracts;
 pub mod core_deployment;
 mod documentation;
-pub mod drivers;
-mod gate_driver;
+#[path = "drivers.rs"]
+mod drivers_group;
 pub mod ethercat;
 pub mod flash;
 pub mod foc;
-pub mod foc_board;
-mod foc_flux;
-mod foc_sliding;
-mod foc_library;
-pub mod foc_policy;
-pub mod foc_torque;
-pub mod foc_torque_control;
-pub(crate) mod generic_board;
-pub mod hpm_board;
 pub mod library;
 pub mod modules;
-pub mod neo;
-pub mod neo_runtime;
+#[path = "neo.rs"]
+mod neo_group;
+#[path = "schedule.rs"]
+mod schedule_group;
+mod source;
 
-pub mod schedule;
-pub mod source_composition;
-mod source_inventory;
-pub(crate) mod source_render;
-mod stm32_board;
+pub use boards::{foc_board, hpm as hpm_board};
+pub(crate) use boards::{generic as generic_board, stm32 as stm32_board};
+pub use drivers_group::drivers;
+pub(crate) use drivers_group::gate_driver;
+pub use foc::{
+    policy as foc_policy, torque as foc_torque, torque_control as foc_torque_control,
+};
+pub(crate) use foc::{flux as foc_flux, library as foc_library, sliding as foc_sliding};
+pub use neo_group::{neo, neo_runtime};
+pub use schedule_group::{schedule, timing};
+pub use source::source_composition;
+pub(crate) use source::{source_inventory, source_render};
 
-pub mod timing;
 use chrono::{SecondsFormat, Utc};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -53,7 +54,7 @@ pub fn issue(code: &str, message: &str, path: &str) -> Value {
     let module = if path.starts_with("design.moduleContracts.") {
         path.split('.').nth(2).unwrap_or("")
     } else if path == "target" {
-        "bsp-platform"
+        "hw-platform"
     } else {
         path.split('.').next().unwrap_or("")
     };
@@ -97,8 +98,8 @@ pub fn write_json(path: &Path, value: &Value) -> Result<(), String> {
 }
 fn layer(module: &Value) -> &str {
     match text(&module["layer"]) {
-        "hardware" => "hardware",
-        "foc" | "algorithm" => "algorithm",
+        "hw" | "hardware" => "hardware",
+        "algo" | "foc" | "algorithm" => "algorithm",
         "app" | "application" => "application",
         _ => "unknown",
     }
@@ -155,10 +156,10 @@ impl Generator {
         let module = array(&library.manifest["modules"])
             .iter()
             .find(|module| module["id"] == id)
-            .ok_or("模块不存在。")?;
+            .ok_or("模块不存在")?;
         let path = module["primarySource"]
             .as_str()
-            .ok_or("此模块尚无固件实现。")?;
+            .ok_or("此模块尚无固件实现")?;
         Ok(
             json!({"filename":format!("{}.c",text(&module["name"])),"kind":"implementation-template","content":library.module_source(module)?,"layer":module["layer"],"libraryVersion":library.manifest["version"],"moduleVersion":module["version"],"path":path,"sources":module["sources"],"implemented":module["implemented"]}),
         )
@@ -186,13 +187,13 @@ impl Generator {
                     .iter()
                     .any(|module| module["id"] == id)
             {
-                source.push(issue("library-module", "代码库清单未提供已启用模块。", id));
+                source.push(issue("library-module", "代码库清单未提供已启用模块", id));
             }
         }
         if project["build"]["encryptFirmware"] == true {
             source.push(issue(
                 "encryption-unsupported",
-                "尚未接入服务器签名加密服务与设备 Bootloader，不能生成明文固件冒充加密包。",
+                "尚未接入服务器签名加密服务与设备 Bootloader, 不能生成明文固件冒充加密包",
                 "build.encryptFirmware",
             ));
         }
@@ -218,7 +219,7 @@ impl Generator {
             if module["implemented"] != true {
                 source.push(issue(
                     "implementation",
-                    &format!("{}尚无新的模块实现。", text(&module["title"])),
+                    &format!("{}尚无新的模块实现", text(&module["title"])),
                     id,
                 ));
                 continue;
@@ -230,7 +231,7 @@ impl Generator {
                     &format!("design.moduleContracts.{id}"),
                 ));
             }
-            if id == "bsp-drivers"
+            if id == "hw-drivers"
                 && let Err(error) = drivers::descriptors(project)
             {
                 source.push(issue("driver-config", &error, id));
@@ -249,7 +250,7 @@ impl Generator {
         if !levels.contains(&text(&project["build"]["optimization"])) {
             source.push(issue(
                 "optimization",
-                "请选择全局优化等级。",
+                "请选择全局优化等级",
                 "build.optimization",
             ));
         }
@@ -262,7 +263,7 @@ impl Generator {
                 {
                     source.push(issue(
                         "module-optimization",
-                        "模块优化等级无效。",
+                        "模块优化等级无效",
                         &format!("build.moduleOptimizations.{id}"),
                     ));
                 }
@@ -274,17 +275,17 @@ impl Generator {
             vec![
                 issue(
                     "platform-port",
-                    "MCU 启动、时钟、中断与 PCBA 外设适配尚未完成，不能生成可烧录镜像。",
+                    "MCU 启动, 时钟, 中断与 PCBA 外设适配尚未完成, 不能生成可烧录镜像",
                     "target",
                 ),
                 issue(
                     "runtime-assembly",
-                    "模块调度、输入输出交接及双核通信装配尚未完成。",
+                    "模块调度, 输入输出交接及双核通信装配尚未完成",
                     "execution",
                 ),
                 issue(
                     "storage-port",
-                    "校准、参数、日志存储适配尚未完成。",
+                    "校准, 参数, 日志存储适配尚未完成",
                     "memory",
                 ),
             ]
@@ -292,12 +293,12 @@ impl Generator {
         if !neo::is_target(project) && enabled(project, "app-communication") {
             integration.push(issue(
                 "transport-port",
-                "总线适配与线协议尚未接入新运行结构。",
+                "总线适配与线协议尚未接入新运行结构",
                 "app-communication",
             ));
         }
         let issues: Vec<_> = source.iter().chain(&integration).cloned().collect();
-        json!({"supported":neo::is_target(project)&&issues.is_empty(),"sourceReady":source.is_empty(),"sourceIssues":source,"integrationIssues":integration,"issues":issues,"applied":applied,"unsupported":issues.iter().map(|issue|issue["message"].clone()).collect::<Vec<_>>(),"profile":project["name"],"template":"abd-modular-v1","codeLibrary":library.identity,"parameters":parameters,"notes":["源码由 ABD 三层 C 代码库、工程配置和输入/输出/状态契约生成。","NEO_75H_KW 使用原生双核板级装配、STM32Cube HAL 和通用 Beckhoff SSC 协议栈。"]})
+        json!({"supported":neo::is_target(project)&&issues.is_empty(),"sourceReady":source.is_empty(),"sourceIssues":source,"integrationIssues":integration,"issues":issues,"applied":applied,"unsupported":issues.iter().map(|issue|issue["message"].clone()).collect::<Vec<_>>(),"profile":project["name"],"template":"abd-modular-v1","codeLibrary":library.identity,"parameters":parameters,"notes":["源码由 ABD 三层 C 代码库, 工程配置和输入/输出/状态契约生成","NEO_75H_KW 使用原生双核板级装配, STM32Cube HAL 和通用 Beckhoff SSC 协议栈"]})
     }
     pub fn write_project(&self, root: &Path, project: &Value) -> Result<Vec<Value>, String> {
         if foc::is_target(project) {
@@ -317,7 +318,7 @@ impl Generator {
             let name = text(&module["name"]);
             let base = text(&module["base"]);
             if name.is_empty() || module["implemented"] != true {
-                return Err(format!("{id} 尚无模块实现。"));
+                return Err(format!("{id} 尚无模块实现"));
             }
             contracts::check_layout_against(project, module)?;
             let layer = layer(module);
@@ -332,7 +333,7 @@ impl Generator {
                     library.read(text(header))?,
                 )?;
             }
-            let (mut header, source) = if id == "bsp-drivers" {
+            let (mut header, source) = if id == "hw-drivers" {
                 drivers::render_from_sources(project, header_source, primary_source)?
             } else {
                 let mut source = primary_source;
@@ -406,7 +407,7 @@ impl Generator {
             Value::Null
         };
         let mut cores = json!({});
-        if let Some(configs) = at(project, "bsp-platform", "coreConfigs").as_object() {
+        if let Some(configs) = at(project, "hw-platform", "coreConfigs").as_object() {
             for (id, config) in configs {
                 cores[id] = json!({"control":mapping["levels"][text(&config["controlIrqPriority"])],"communication":mapping["levels"][text(&config["communicationIrqPriority"])]});
             }
@@ -423,11 +424,11 @@ impl Generator {
         write_json(&root.join("module-contracts.json"), &json!(contracts))?;
         write_json(
             &root.join("build-manifest.json"),
-            &json!({"schemaVersion":1,"artifactKind":"module-library","firmwareReady":false,"projectFingerprint":crate::model::configuration_fingerprint(project),"codeLibrary":library.identity,"mcu":project["target"]["mcu"],"modules":units,"coreConfigs":at(project,"bsp-platform","coreConfigs"),"compiler":project["build"]["compiler"],"version":project["build"]["version"],"lto":project["build"]["lto"],"optimization":project["build"]["optimization"]}),
+            &json!({"schemaVersion":1,"artifactKind":"module-library","firmwareReady":false,"projectFingerprint":crate::model::configuration_fingerprint(project),"codeLibrary":library.identity,"mcu":project["target"]["mcu"],"modules":units,"coreConfigs":at(project,"hw-platform","coreConfigs"),"compiler":project["build"]["compiler"],"version":project["build"]["version"],"lto":project["build"]["lto"],"optimization":project["build"]["optimization"]}),
         )?;
         write(
             &root.join("README.txt"),
-            "ABD-FOC 模块源码\n\n先阅读 CODE_STRUCTURE.md，了解当前工程的模块功能与执行顺序。\n由原生 Rust 生成器依据配置和模块实现生成。各模块 .c/.h 的输入、输出和状态对应 module-contracts.json。\n请在 ABD-FOC 桌面工作台中选择已配置的 GCC 或 Arm 工具链进行编译。编译器记录于 compile_commands.json 和 compile-result.json。\n模块库不含 MCU 启动、外设初始化及跨核交接，不能作为可烧录固件。完整镜像须通过平台装配检查。\n",
+            "ABD-FOC 模块源码\n\n先阅读 CODE_STRUCTURE.md, 了解当前工程的模块功能与执行顺序\n由原生 Rust 生成器依据配置和模块实现生成. 各模块 .c/.h 的输入, 输出和状态对应 module-contracts.json\n请在 ABD-FOC 桌面工作台中选择已配置的 GCC 或 Arm 工具链进行编译. 编译器记录于 compile_commands.json 和 compile-result.json\n模块库不含 MCU 启动, 外设初始化及跨核交接, 不能作为可烧录固件. 完整镜像须通过平台装配检查\n",
         )?;
         files.push(documentation::legacy(root, project, &files)?);
         Ok(files)

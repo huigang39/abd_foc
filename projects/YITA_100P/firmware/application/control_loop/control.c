@@ -92,7 +92,15 @@ void control_loop_step(DriveState *drive_state, uint32_t elapsed_us) {
                     (cmd->speed_rad_s - drive_state->previous_output.speed_rad_s);
         }
         drive_state->sensorless_stage = estimated->stage;
-    } else drive_state->sensorless_stage = 0;
+    } else {
+        if (drive_state->sensorless_active && position_valid && drive_state->position_origin_ready) {
+            const double prev_raw = drive_state->previous_output.position_rad -
+                drive_config->position_offset_rad - drive_state->position_turn_offset_rad;
+            if (isfinite(prev_raw))
+                drive_state->position_turn_offset_rad += prev_raw - drive_state->position_rad;
+        }
+        drive_state->sensorless_stage = 0;
+    }
     drive_state->sensorless_active = cmd->sensorless;
     torque_control_sample(drive_state, dt);
     if (drive_state->previous_output.position_valid && !drive_state->position_origin_ready) {

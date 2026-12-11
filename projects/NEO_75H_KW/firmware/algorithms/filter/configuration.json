@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageId": "alg-filter",
+  "pageId": "algo-filter",
   "title": "滤波器",
   "directory": "algorithms/filter",
   "parameters": [],
   "children": [
     {
-      "moduleId": "alg-filter",
-      "pageId": "alg-filter",
-      "path": "/instances/alg-filter/parameters/children/0",
+      "moduleId": "algo-filter",
+      "pageId": "algo-filter",
+      "path": "/instances/algo-filter/parameters/children/0",
       "value": {
         "id": "load_torque_low_pass",
         "type": "load_torque_low_pass",
@@ -17,16 +17,14 @@
         "enabled": true,
         "routing": {},
         "parameters": {
-          "cutoffHz": 400,
-          "velocityCutoffHz": 200,
-          "outputVelocityCutoffHz": 20
+          "cutoffHz": 20
         }
       }
     },
     {
-      "moduleId": "alg-filter",
-      "pageId": "alg-filter",
-      "path": "/instances/alg-filter/parameters/children/1",
+      "moduleId": "algo-filter",
+      "pageId": "algo-filter",
+      "path": "/instances/algo-filter/parameters/children/1",
       "value": {
         "id": "load_torque_motor_speed_notch",
         "type": "load_torque_motor_speed_notch",
@@ -48,9 +46,9 @@
       }
     },
     {
-      "moduleId": "alg-filter",
-      "pageId": "alg-filter",
-      "path": "/instances/alg-filter/parameters/children/2",
+      "moduleId": "algo-filter",
+      "pageId": "algo-filter",
+      "path": "/instances/algo-filter/parameters/children/2",
       "value": {
         "id": "motor_temperature_low_pass",
         "type": "motor_temperature_low_pass",
@@ -64,9 +62,9 @@
       }
     },
     {
-      "moduleId": "alg-filter",
-      "pageId": "alg-filter",
-      "path": "/instances/alg-filter/parameters/children/3",
+      "moduleId": "algo-filter",
+      "pageId": "algo-filter",
+      "path": "/instances/algo-filter/parameters/children/3",
       "value": {
         "id": "inverter_temperature_low_pass",
         "type": "inverter_temperature_low_pass",
@@ -82,7 +80,7 @@
   ],
   "modules": [
     {
-      "moduleId": "alg-filter",
+      "moduleId": "algo-filter",
       "enabled": true,
       "runtimeEnabled": true
     }

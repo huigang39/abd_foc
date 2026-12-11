@@ -3,6 +3,9 @@ pub fn capability() -> crate::AdapterCapability {
         kind: crate::TransportKind::CanFd,
         name: "CAN-FD",
         available: false,
-        reason: "周立功 CAN-FD 待接入：型号和控制协议待定。",
+        reason: crate::tr(
+            "CAN-FD backend is not yet configured",
+            "CAN-FD 待接入: 适配器型号与协议尚未配置",
+        ),
     }
 }

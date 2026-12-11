@@ -23,7 +23,7 @@
     "busVoltageScale": 19.000000015515152,
     "bindings": [],
     "hardware": {
-      "bsp-platform": {
+      "hw-platform": {
         "architecture": "arm",
         "clockSource": "external",
         "oscillatorHz": 25000000,
@@ -53,9 +53,15 @@
         },
         "flashKiB": 2048,
         "eraseKiB": 128,
-        "firmwareReserveKiB": 896
+        "firmwareReserveKiB": 896,
+        "cm7FaultAction": "halt",
+        "cm7FaultSnapshot": false,
+        "cm4FaultAction": "halt",
+        "cm4FaultSnapshot": false,
+        "rv32FaultAction": "halt",
+        "rv32FaultSnapshot": true
       },
-      "bsp-peripherals": {
+      "hw-peripherals": {
         "resources": [
           {
             "id": "HRTIM1",
@@ -234,9 +240,12 @@
         "currentLoopDivider": 1,
         "adcBits": 14,
         "adcClockHz": null,
-        "deadtimeNs": 500
+        "deadtimeNs": 500,
+        "hardwareTripCapability": "absent",
+        "tripPaths": [],
+        "resetOutputDisabled": true
       },
-      "bsp-drivers": {
+      "hw-drivers": {
         "encoderCapability": "present",
         "motorEncoderType": "absolute",
         "motorEncoderVendor": "gongwang",
@@ -351,17 +360,6 @@
         "hallCapability": "unconfirmed",
         "customDrivers": [],
         "torqueSensorGain": -1
-      },
-      "bsp-protection": {
-        "cm7FaultAction": "halt",
-        "cm7FaultSnapshot": false,
-        "cm4FaultAction": "halt",
-        "cm4FaultSnapshot": false,
-        "rv32FaultAction": "halt",
-        "rv32FaultSnapshot": true,
-        "hardwareTripCapability": "absent",
-        "tripPaths": [],
-        "resetOutputDisabled": true
       }
     },
     "memoryLayout": {

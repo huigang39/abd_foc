@@ -4,7 +4,7 @@ LR_FLASH 0x08080000 0x00060000 {
     *(InRoot$$Sections)
     .ANY (+RO)
   }
-  ER_FOC 0x080A0000 FIXED 0x00020000 { *cm7_module_*_foc_*.o (+RO) }
+  ER_ALGO 0x080A0000 FIXED 0x00020000 { *cm7_module_*_algo_*.o (+RO) }
   ER_APP 0x080C0000 FIXED 0x00020000 { *cm7_module_*_app_*.o (+RO) }
   RW_IDENTITY 0x2001FFC0 UNINIT 0x40 { *(.bss.identity) }
   RW_MAILBOX 0x38007100 UNINIT 0x100 { *(.bss.host_mailbox) }

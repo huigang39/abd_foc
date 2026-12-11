@@ -1,47 +1,47 @@
 {
   "schemaVersion": 1,
-  "pageId": "alg-modulation",
+  "pageId": "algo-modulation",
   "title": "调制器",
   "directory": "algorithms/modulation",
   "parameters": [
     {
-      "moduleId": "alg-modulation",
-      "pageId": "alg-modulation",
+      "moduleId": "algo-modulation",
+      "pageId": "algo-modulation",
       "key": "method",
       "type": "select",
       "unit": "",
       "label": "调制方式",
       "hidden": false,
-      "path": "/instances/alg-modulation/parameters/method",
+      "path": "/instances/algo-modulation/parameters/method",
       "value": "svpwm"
     },
     {
-      "moduleId": "alg-modulation",
-      "pageId": "alg-modulation",
+      "moduleId": "algo-modulation",
+      "pageId": "algo-modulation",
       "key": "dutyMin",
       "type": "number",
       "unit": "",
       "label": "最小占空比",
       "hidden": true,
-      "path": "/instances/alg-modulation/parameters/dutyMin",
+      "path": "/instances/algo-modulation/parameters/dutyMin",
       "value": 0.04
     },
     {
-      "moduleId": "alg-modulation",
-      "pageId": "alg-modulation",
+      "moduleId": "algo-modulation",
+      "pageId": "algo-modulation",
       "key": "dutyMax",
       "type": "number",
       "unit": "",
       "label": "最大占空比",
       "hidden": false,
-      "path": "/instances/alg-modulation/parameters/dutyMax",
-      "value": 0.96
+      "path": "/instances/algo-modulation/parameters/dutyMax",
+      "value": 0.99
     }
   ],
   "children": [],
   "modules": [
     {
-      "moduleId": "alg-modulation",
+      "moduleId": "algo-modulation",
       "enabled": true,
       "runtimeEnabled": true
     }

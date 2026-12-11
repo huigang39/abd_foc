@@ -18,8 +18,7 @@
         "minSectors": 4
       }
     },
-    "storageSupported": false,
-    "storageNote": "当前固件尚未实现 Flash 数据写入，参数、校准和故障记录分区暂不可分配。"
+    "storageSupported": true
   },
   "routes": [
     {
@@ -2344,12 +2343,12 @@
       }
     },
     "placements": {
-      "hardware": {
+      "hw": {
         "bankId": "",
         "sectorIds": [],
         "budgetKiB": null
       },
-      "foc": {
+      "algo": {
         "bankId": "",
         "sectorIds": [],
         "budgetKiB": null
@@ -2360,18 +2359,24 @@
         "budgetKiB": null
       },
       "parameters": {
-        "bankId": "",
-        "sectorIds": [],
+        "bankId": "xpi0",
+        "sectorIds": [
+          "s253"
+        ],
         "budgetKiB": null
       },
       "motion-calibration": {
-        "bankId": "",
-        "sectorIds": [],
+        "bankId": "xpi0",
+        "sectorIds": [
+          "s254"
+        ],
         "budgetKiB": null
       },
       "fault-records": {
-        "bankId": "",
-        "sectorIds": [],
+        "bankId": "xpi0",
+        "sectorIds": [
+          "s255"
+        ],
         "budgetKiB": null
       }
     }
@@ -2384,15 +2389,13 @@
     "app-calibration": {},
     "app-params": {},
     "app-fault": {},
-    "alg-current": {},
-    "alg-feedback": {},
-    "alg-modulation": {},
-    "alg-observer": {},
-    "alg-filter": {},
-    "alg-compensator": {},
-    "alg-lifecycle": {},
-    "bsp-platform": {},
-    "bsp-peripherals": {
+    "algo-current": {},
+    "algo-modulation": {},
+    "algo-observer": {},
+    "algo-filter": {},
+    "algo-compensator": {},
+    "hw-platform": {},
+    "hw-peripherals": {
       "adcBits": [
         {
           "value": 16,
@@ -2400,7 +2403,6 @@
         }
       ]
     },
-    "bsp-drivers": {},
-    "bsp-protection": {}
+    "hw-drivers": {}
   }
 }

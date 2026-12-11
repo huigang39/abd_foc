@@ -81,6 +81,16 @@ float parameter_config_value(const DriveConfig *drive_config, uint32_t id) {
         return drive_config->board_peak_current_a;
     case 0x7102:
         return drive_config->current.current_limit_a;
+    case 0x7201:
+        return drive_config->overspeed_limit_rad_s;
+    case 0x7202:
+        return (float)drive_config->overspeed_duration_us * 0.001f;
+    case 0x7203:
+        return drive_config->oscillation_amplitude_a;
+    case 0x7204:
+        return (float)drive_config->oscillation_cycles;
+    case 0x7205:
+        return (float)drive_config->oscillation_window_us * 0.001f;
     case 0x1001:
         return drive_config->current.kp_d /
                (6.28318530717958647692f * drive_config->current.inductance_d_h);
@@ -129,24 +139,26 @@ float parameter_config_value(const DriveConfig *drive_config, uint32_t id) {
     case 0x6201:
         return drive_config->torque.friction.gain;
     case 0x6202:
-        return drive_config->torque.friction.coulomb_nm;
+        return drive_config->torque.friction.coulomb_a;
     case 0x6203:
-        return drive_config->torque.friction.viscous_nm_s;
+        return drive_config->torque.friction.viscous_a_s;
     case 0x6204:
         return drive_config->torque.friction.transition_rad_s;
     case 0x6205:
-        return drive_config->torque.friction.limit_nm;
+        return drive_config->torque.friction.limit_a;
     case 0x6206:
-        return drive_config->torque.friction.slew_nm_s;
+        return drive_config->torque.friction.slew_a_s;
     case 0x6207:
-        return drive_config->torque.friction.static_positive_nm;
+        return drive_config->torque.friction.static_positive_a;
     case 0x6208:
-        return drive_config->torque.friction.static_negative_nm;
+        return drive_config->torque.friction.static_negative_a;
     case 0x6209:
         return drive_config->torque.friction.stribeck_rad_s;
     case 0x5101:
     case 0x5102:
         return drive_config->position_offset_rad;
+    case 0x6000:
+        return drive_config->torque.controller.enabled ? 1 : 0;
     case 0x6001:
         return drive_config->torque.controller.kt;
     case 0x6002:
@@ -243,6 +255,21 @@ void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         drive_config->board_peak_current_a = v;
         drive_config->current.current_limit_a = current_limit(drive_config);
         break;
+    case 0x7201:
+        drive_config->overspeed_limit_rad_s = v;
+        break;
+    case 0x7202:
+        drive_config->overspeed_duration_us = (uint32_t)roundf(v * 1000.0f);
+        break;
+    case 0x7203:
+        drive_config->oscillation_amplitude_a = v;
+        break;
+    case 0x7204:
+        drive_config->oscillation_cycles = (uint32_t)roundf(v);
+        break;
+    case 0x7205:
+        drive_config->oscillation_window_us = (uint32_t)roundf(v * 1000.0f);
+        break;
     case 0x1001:
         drive_config->current.kp_d =
             6.28318530717958647692f * v * drive_config->current.inductance_d_h;
@@ -315,25 +342,25 @@ void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         drive_config->torque.friction.gain = v;
         break;
     case 0x6202:
-        drive_config->torque.friction.coulomb_nm = v;
+        drive_config->torque.friction.coulomb_a = v;
         break;
     case 0x6203:
-        drive_config->torque.friction.viscous_nm_s = v;
+        drive_config->torque.friction.viscous_a_s = v;
         break;
     case 0x6204:
         drive_config->torque.friction.transition_rad_s = v;
         break;
     case 0x6205:
-        drive_config->torque.friction.limit_nm = v;
+        drive_config->torque.friction.limit_a = v;
         break;
     case 0x6206:
-        drive_config->torque.friction.slew_nm_s = v;
+        drive_config->torque.friction.slew_a_s = v;
         break;
     case 0x6207:
-        drive_config->torque.friction.static_positive_nm = v;
+        drive_config->torque.friction.static_positive_a = v;
         break;
     case 0x6208:
-        drive_config->torque.friction.static_negative_nm = v;
+        drive_config->torque.friction.static_negative_a = v;
         break;
     case 0x6209:
         drive_config->torque.friction.stribeck_rad_s = v;
@@ -341,6 +368,9 @@ void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
     case 0x5101:
     case 0x5102:
         drive_config->position_offset_rad = v;
+        break;
+    case 0x6000:
+        drive_config->torque.controller.enabled = v != 0;
         break;
     case 0x6001:
         drive_config->torque.controller.kt = v;
@@ -375,7 +405,7 @@ void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
 }
 
 bool parameter_value_valid(const ParameterDefinition *definition, float v) {
-    return isfinite(v) && (!(definition->id == 0x6601 || definition->id == 0x6602) || v == floorf(v)) && v >= definition->minimum && v <= definition->maximum &&
+    return isfinite(v) && (!(definition->id == 0x6601 || definition->id == 0x6602 || definition->id == 0x7204) || v == floorf(v)) && v >= definition->minimum && v <= definition->maximum &&
            (definition->type != PARAMETER_BOOLEAN || v == 0 || v == 1);
 }
 
@@ -445,6 +475,22 @@ bool parameter_config_valid(const DriveConfig *drive_config) {
         return false;
     if (!current_controller_validate(&drive_config->current))
         return false;
+    if (drive_config->overspeed_enabled &&
+        (!isfinite(drive_config->overspeed_limit_rad_s) ||
+         drive_config->overspeed_limit_rad_s < 0.1f ||
+         drive_config->overspeed_limit_rad_s > 10000.0f ||
+         drive_config->overspeed_duration_us < 1000u ||
+         drive_config->overspeed_duration_us > 10000000u))
+        return false;
+    if (drive_config->oscillation_enabled &&
+        (!isfinite(drive_config->oscillation_amplitude_a) ||
+         drive_config->oscillation_amplitude_a < 0.1f ||
+         drive_config->oscillation_amplitude_a > 500.0f ||
+         drive_config->oscillation_cycles < 2u ||
+         drive_config->oscillation_cycles > 32u ||
+         drive_config->oscillation_window_us < 20000u ||
+         drive_config->oscillation_window_us > 10000000u))
+        return false;
     SpeedObserverState checked;
     if (!speed_observer_init(&checked, &drive_config->speed_observer))
         return false;
@@ -468,6 +514,10 @@ void parameter_config_apply(DriveState *drive, const DriveConfig *drive_config) 
         torque_inertia_reset(&drive->torque.inertia);
         drive->torque.inertia_nm = 0;
     }
+    if (drive->config.torque.controller.enabled != drive_config->torque.controller.enabled) {
+        torque_controller_reset(&drive->torque.controller);
+        torque_control_reset_output(&drive->torque);
+    }
     if (drive->config.torque.sensor_gain != drive_config->torque.sensor_gain ||
         drive->config.torque.zero_nm != drive_config->torque.zero_nm) {
         torque_filter_reset(&drive->torque.filter);
@@ -482,6 +532,16 @@ void parameter_config_apply(DriveState *drive, const DriveConfig *drive_config) 
         for (unsigned i = 0; i < TORQUE_FILTER_NOTCHES; ++i)
             drive->torque.filter.tracking[i] = (TorqueNotchState){0};
         torque_dob_reset(&drive->torque.dob);
+    }
+    if (drive->config.overspeed_limit_rad_s != drive_config->overspeed_limit_rad_s ||
+        drive->config.overspeed_duration_us != drive_config->overspeed_duration_us) {
+        drive->overspeed_elapsed_us = 0u;
+    }
+    if (drive->config.oscillation_amplitude_a != drive_config->oscillation_amplitude_a ||
+        drive->config.oscillation_cycles != drive_config->oscillation_cycles ||
+        drive->config.oscillation_window_us != drive_config->oscillation_window_us) {
+        memset(&drive->oscillation_cmd, 0, sizeof(drive->oscillation_cmd));
+        memset(&drive->oscillation_meas, 0, sizeof(drive->oscillation_meas));
     }
     drive->config = *drive_config;
     drive->observer.config = drive_config->speed_observer;
@@ -507,20 +567,20 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
     if (limits->torque.dob.inertia_output_kg_m2 > 0) {
         const float period = fmaxf(limits->torque.sensor_period_us,
             limits->task_period_us[TASK_CONTROL] * limits->loop_dividers.torque);
-        add(parameters, limits, 0x6701, PARAMETER_FLOAT32, PARAMETER_DISABLED,
+        add(parameters, limits, 0x6701, PARAMETER_FLOAT32, 0,
             "负载力矩扰动观测器", "增益", "", 0, 1);
         add(parameters, limits, 0x6702, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "负载力矩扰动观测器", "截止频率", "Hz", .001f, 99000.0f / fmaxf(1, period));
         add(parameters, limits, 0x6703, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "负载力矩扰动观测器", "补偿上限", "N*m", .000001f, 1e6f);
         add(parameters, limits, 0x6704, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "负载力矩扰动观测器", "补偿变化率（0 自动）", "N*m/s", 0, 1000);
+            "负载力矩扰动观测器", "补偿变化率(0 自动)", "N*m/s", 0, 1000);
         add(parameters, limits, 0x7002, PARAMETER_FLOAT32, PARAMETER_READ_ONLY,
             "执行器", "电机惯量", "kg*m2", 1e-10f, 1e6f);
     }
     if (limits->torque.sensor_enabled) {
-        add(parameters, limits, 0x6a01, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "振动抑制", "力矩比例增益（0 关闭）", "", 0, 10);
+        add(parameters, limits, 0x6a01, PARAMETER_FLOAT32, 0,
+            "振动抑制", "力矩比例增益(0 关闭)", "", 0, 10);
         add(parameters, limits, 0x6a02, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "振动抑制", "力矩微分阻尼", "s", 0, 0.05f);
         add(parameters, limits, 0x6a03, PARAMETER_FLOAT32, PARAMETER_DISABLED,
@@ -532,19 +592,19 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
         add(parameters, limits, 0x6a06, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "振动抑制", "阻尼力矩上限", "N*m", 0, 30);
         add(parameters, limits, 0x6b01, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "补偿增益（0 关闭，+主动/-拖动）", "", -2, 2);
+            "负载力矩动态惯量", "增益 (0 关闭, +主动/-拖动)", "", -2, 2);
         add(parameters, limits, 0x6b02, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "输出轴等效惯量 J", "kg*m2", 0, 50);
+            "负载力矩动态惯量", "输出轴等效惯量 J", "kg*m2", 0, 50);
         add(parameters, limits, 0x6b03, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "柔轮扭转刚度 K", "N*m/rad", 1, 1e6f);
+            "负载力矩动态惯量", "柔轮扭转刚度 K", "N*m/rad", 1, 1e6f);
         add(parameters, limits, 0x6b04, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "内部阻尼 C_int", "N*m*s/rad", 0, 5000);
+            "负载力矩动态惯量", "内部阻尼 C_int", "N*m*s/rad", 0, 5000);
         add(parameters, limits, 0x6b05, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "外部阻尼 C_ext", "N*m*s/rad", 0, 5000);
+            "负载力矩动态惯量", "外部阻尼 C_ext", "N*m*s/rad", 0, 5000);
         add(parameters, limits, 0x6b06, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "通道对齐延迟", "ms", 0, 30);
+            "负载力矩动态惯量", "通道对齐延迟", "ms", 0, 30);
         add(parameters, limits, 0x6b07, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "补偿力矩上限", "N*m", 0, 30);
+            "负载力矩动态惯量", "补偿上限", "N*m", 0, 30);
     }
     const float observer_hz = 1000000.0f / (6.283185307179586f * limits->sample_period_us);
     if (limits->flux_observer_enabled) {
@@ -590,7 +650,8 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             add(parameters, limits, 0x6412u + i, PARAMETER_FLOAT32, PARAMETER_DISABLED,
                 "负载力矩跟踪陷波", names[i], "", 0, 1000);
     }
-    if (limits->torque.sensor_enabled || limits->torque.friction.gain > 0) {
+    if (limits->torque.sensor_enabled || limits->friction_configured ||
+        limits->friction_identification_enabled || limits->torque.friction.gain > 0) {
         add(parameters, limits, 0x6402, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "力矩环速度低通", "截止频率", "Hz", 1, 200);
         add(parameters, limits, 0x6403, PARAMETER_FLOAT32, PARAMETER_DISABLED,
@@ -605,22 +666,36 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
         add(parameters, limits, 0x7102, PARAMETER_FLOAT32, PARAMETER_READ_ONLY,
             "驱动板", "有效电流上限", "A", .001f, capacity);
     }
+    if (limits->overspeed_enabled) {
+        add(parameters, limits, 0x7201, PARAMETER_FLOAT32, 0,
+            "安全保护", "超速保护阈值", "rad/s", 0.1f, 10000.0f);
+        add(parameters, limits, 0x7202, PARAMETER_FLOAT32, 0,
+            "安全保护", "超速触发时间", "ms", 1.0f, 10000.0f);
+    }
+    if (limits->oscillation_enabled) {
+        add(parameters, limits, 0x7203, PARAMETER_FLOAT32, 0,
+            "安全保护", "振荡电流阈值", "A", 0.1f, fmaxf(0.1f, current_capacity(limits)));
+        add(parameters, limits, 0x7204, PARAMETER_FLOAT32, 0,
+            "安全保护", "振荡触发周数", "", 2.0f, 32.0f);
+        add(parameters, limits, 0x7205, PARAMETER_FLOAT32, 0,
+            "安全保护", "振荡检测窗口", "ms", 20.0f, 10000.0f);
+    }
     if (limits->friction_configured) {
         add(parameters, limits, 0x6201, PARAMETER_FLOAT32, 0, "摩擦补偿", "增益", "", 0, 2);
         add(parameters, limits, 0x6202, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-            "摩擦补偿", "库仑摩擦", "N*m", 0, 1e6f);
+            "摩擦补偿", "库仑摩擦", "A", 0, 1e6f);
         add(parameters, limits, 0x6203, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-            "摩擦补偿", "粘性系数", "N*m*s/rad", 0, 1e6f);
+            "摩擦补偿", "粘性系数", "A*s/rad", 0, 1e6f);
         add(parameters, limits, 0x6204, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
             "摩擦补偿", "过渡速度", "rad/s", .000001f, 1e6f);
         add(parameters, limits, 0x6205, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "摩擦补偿", "限幅", "N*m", .000001f, 1e6f);
+            "摩擦补偿", "限幅", "A", .000001f, 1e6f);
         add(parameters, limits, 0x6206, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-            "摩擦补偿", "变化率", "N*m/s", .000001f, 1e9f);
+            "摩擦补偿", "变化率", "A/s", .000001f, 1e9f);
         add(parameters, limits, 0x6207, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-            "摩擦补偿", "正向静摩擦", "N*m", 0, 1e6f);
+            "摩擦补偿", "正向静摩擦", "A", 0, 1e6f);
         add(parameters, limits, 0x6208, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-            "摩擦补偿", "反向静摩擦", "N*m", 0, 1e6f);
+            "摩擦补偿", "反向静摩擦", "A", 0, 1e6f);
         add(parameters, limits, 0x6209, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
             "摩擦补偿", "Stribeck 速度", "rad/s", 0, 1e6f);
     }
@@ -648,9 +723,9 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
         add(parameters, limits, 0x5022, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "摩擦", "最高速度", "rad/s", .02f, limits->open_loop.speed_limit_rad_s);
         add(parameters, limits, 0x5023, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "摩擦辨识速度环", "Kp", "N*m*s/rad", .01f, 200);
+            "摩擦辨识速度环", "Kp", "A*s/rad", .01f, 200);
         add(parameters, limits, 0x5024, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "摩擦辨识速度环", "Ki", "N*m/rad", 0, 200);
+            "摩擦辨识速度环", "Ki", "A/rad", 0, 200);
     }
     if (limits->supported_modes &
         (CONTROL_MODE_BIT(CONTROL_MODE_PP) | CONTROL_MODE_BIT(CONTROL_MODE_CSP))) {
@@ -692,14 +767,16 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             -1e9f,
             1e9f);
     if (limits->torque.controller.enabled) {
+        add(parameters, limits, 0x6000, PARAMETER_BOOLEAN, 0,
+            "力矩环", "闭环使能", "", 0, 1);
         add(parameters, limits, 0x6004, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "力矩环", "指令低通（0 关闭）", "Hz", 0, 200);
+            "力矩环", "指令低通(0 关闭)", "Hz", 0, 200);
         add(parameters, limits, 0x6005, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "力矩环", "指令变化率（0 关闭）", "N*m/s", 0, 1000);
+            "力矩环", "指令变化率(0 关闭)", "N*m/s", 0, 1000);
         add(parameters, limits, 0x6006, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "力矩环", "测量低通（0 默认200）", "Hz", 0, 450);
+            "力矩环", "测量低通(0 默认200)", "Hz", 0, 450);
         add(parameters, limits, 0x6007, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "力矩环", "微分低通（0 默认100）", "Hz", 0, 450);
+            "力矩环", "微分低通(0 默认100)", "Hz", 0, 450);
         add(parameters, limits, 0x6001, PARAMETER_FLOAT32, 0, "力矩环", "Kt", "", 0, 1000);
         add(parameters, limits, 0x6002, PARAMETER_FLOAT32, 0, "力矩环", "Ks", "s", 0, 100);
         add(parameters,
@@ -776,7 +853,7 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
         "最大占空比",
         "",
         nextafterf(limits->modulation.duty_min, 1),
-        limits->modulation.duty_max);
+        1.0f);
     add(parameters,
         limits,
         0x3001,
@@ -828,7 +905,7 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             PARAMETER_FLOAT32,
             PARAMETER_DISABLED,
             "编码器校准",
-            "强拖速度（峰值）",
+            "强拖速度(峰值)",
             "rad/s",
             coefficient / 30.0f,
             fminf(coefficient / 0.01f, limits->open_loop.speed_limit_rad_s));

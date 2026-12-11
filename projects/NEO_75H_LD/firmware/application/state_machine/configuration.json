@@ -32,8 +32,6 @@
         "csv",
         "cst",
         "pd",
-        "if",
-        "vf",
         "asc",
         "hm"
       ]
@@ -158,28 +156,12 @@
       "hidden": false,
       "path": "/instances/app-state/parameters/homingMethod",
       "value": "37"
-    },
-    {
-      "moduleId": "alg-lifecycle",
-      "pageId": "app-state",
-      "key": "protectionPaths",
-      "type": "algorithm-paths",
-      "unit": "",
-      "label": "算法保护路径",
-      "hidden": true,
-      "path": "/instances/alg-lifecycle/parameters/protectionPaths",
-      "value": []
     }
   ],
   "children": [],
   "modules": [
     {
       "moduleId": "app-state",
-      "enabled": true,
-      "runtimeEnabled": true
-    },
-    {
-      "moduleId": "alg-lifecycle",
       "enabled": true,
       "runtimeEnabled": true
     }

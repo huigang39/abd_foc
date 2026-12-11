@@ -3,7 +3,6 @@ use roxmltree::{Document, Node};
 use std::{io::Read, path::Path};
 
 const MAX_ESI_BYTES: usize = 8 * 1024 * 1024;
-pub const FSANEO_XML: &str = include_str!("fsaneo.xml");
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DeviceIdentity {
@@ -85,7 +84,7 @@ fn text<'a, 'b>(node: Node<'a, 'b>, tag: &str) -> &'a str {
     child(node, tag).and_then(|n| n.text()).unwrap_or("").trim()
 }
 fn value(node: Node<'_, '_>, tag: &str) -> Result<u64, String> {
-    number(text(node, tag)).ok_or_else(|| format!("ESI 的 {tag} 数值无效。"))
+    number(text(node, tag)).ok_or_else(|| format!("ESI 的 {tag} 数值无效"))
 }
 fn name(node: Node<'_, '_>) -> String {
     text(node, "Name").to_owned()
@@ -97,16 +96,15 @@ fn pdos(device: Node<'_, '_>, tag: &str) -> Result<Vec<Pdo>, String> {
         .map(|p| {
             let mut entries = Vec::new();
             for e in p.children().filter(|n| n.has_tag_name("Entry")) {
-                let index = u16::try_from(value(e, "Index")?).map_err(|_| "PDO 索引超出范围。")?;
-                let bits =
-                    usize::try_from(value(e, "BitLen")?).map_err(|_| "PDO 位宽超出范围。")?;
+                let index = u16::try_from(value(e, "Index")?).map_err(|_| "PDO 索引超出范围")?;
+                let bits = usize::try_from(value(e, "BitLen")?).map_err(|_| "PDO 位宽超出范围")?;
                 if bits == 0 || bits > 65535 {
-                    return Err("PDO 位宽必须为 1～65535。".into());
+                    return Err("PDO 位宽必须为 1~65535".into());
                 }
                 let subindex = if index == 0 {
                     0
                 } else {
-                    u8::try_from(value(e, "SubIndex")?).map_err(|_| "PDO 子索引超出范围。")?
+                    u8::try_from(value(e, "SubIndex")?).map_err(|_| "PDO 子索引超出范围")?
                 };
                 entries.push(Entry {
                     index,
@@ -122,7 +120,7 @@ fn pdos(device: Node<'_, '_>, tag: &str) -> Result<Vec<Pdo>, String> {
                 });
             }
             Ok(Pdo {
-                index: u16::try_from(value(p, "Index")?).map_err(|_| "PDO 索引超出范围。")?,
+                index: u16::try_from(value(p, "Index")?).map_err(|_| "PDO 索引超出范围")?,
                 name: name(p),
                 default: p.attribute("Sm").and_then(number).is_some()
                     || p.attribute("Mandatory") == Some("1"),
@@ -135,15 +133,15 @@ impl Esi {
     pub fn read(path: &Path) -> Result<Self, String> {
         let mut bytes = Vec::new();
         std::fs::File::open(path)
-            .map_err(|e| format!("无法读取 ESI。\n\n详情：\n{}：{e}", path.display()))?
+            .map_err(|e| format!("无法读取 ESI\n\n详情:\n{}: {e}", path.display()))?
             .take(MAX_ESI_BYTES as u64 + 1)
             .read_to_end(&mut bytes)
-            .map_err(|e| format!("无法读取 ESI。\n\n详情：\n{e}"))?;
+            .map_err(|e| format!("无法读取 ESI\n\n详情:\n{e}"))?;
         Self::from_bytes(&bytes)
     }
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_ESI_BYTES {
-            return Err("ESI 文件超过 8 MiB。".into());
+            return Err("ESI 文件超过 8 MiB".into());
         }
         let utf16 = if bytes.starts_with(&[0xff, 0xfe]) {
             Some(true)
@@ -154,7 +152,7 @@ impl Esi {
         };
         if let Some(little) = utf16 {
             if !bytes.len().is_multiple_of(2) {
-                return Err("ESI 的 UTF-16 编码不完整。".into());
+                return Err("ESI 的 UTF-16 编码不完整".into());
             }
             let words: Vec<_> = bytes[2..]
                 .as_chunks::<2>()
@@ -168,41 +166,41 @@ impl Esi {
                     }
                 })
                 .collect();
-            let xml = String::from_utf16(&words).map_err(|_| "ESI 的 UTF-16 编码无效。")?;
+            let xml = String::from_utf16(&words).map_err(|_| "ESI 的 UTF-16 编码无效")?;
             Self::parse(&xml)
         } else {
             Self::parse(
                 std::str::from_utf8(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes))
-                    .map_err(|_| "请将 ESI 保存为 UTF-8 或带 BOM 的 UTF-16。")?,
+                    .map_err(|_| "请将 ESI 保存为 UTF-8 或带 BOM 的 UTF-16")?,
             )
         }
     }
     pub fn parse(xml: &str) -> Result<Self, String> {
         if xml.len() > MAX_ESI_BYTES {
-            return Err("ESI 文件超过 8 MiB。".into());
+            return Err("ESI 文件超过 8 MiB".into());
         }
-        let doc = Document::parse(xml)
-            .map_err(|e| format!("ESI XML 无法解析（第 {} 行）。", e.pos().row))?;
+        let doc =
+            Document::parse(xml).map_err(|e| format!("ESI XML 无法解析(第 {} 行)", e.pos().row))?;
         let root = doc.root_element();
         if !root.has_tag_name("EtherCATInfo") {
-            return Err("请选择 EtherCAT ESI XML 文件。".into());
+            return Err("请选择 EtherCAT ESI XML 文件".into());
         }
-        let vendor = child(root, "Vendor").ok_or("ESI 缺少厂商信息。")?;
-        let vendor = u32::try_from(value(vendor, "Id")?).map_err(|_| "ESI 厂商编号无效。")?;
+        let vendor = child(root, "Vendor").ok_or("ESI 缺少厂商信息")?;
+        let vendor = u32::try_from(value(vendor, "Id")?).map_err(|_| "ESI 厂商编号无效")?;
         let mut devices = Vec::new();
         for device in root.descendants().filter(|n| n.has_tag_name("Device")) {
-            let ty = child(device, "Type").ok_or("ESI 缺少设备型号。")?;
+            let ty = child(device, "Type").ok_or("ESI 缺少设备型号")?;
             let product = ty
                 .attribute("ProductCode")
                 .and_then(number)
                 .and_then(|v| u32::try_from(v).ok())
-                .ok_or("ESI 产品编号无效。")?;
+                .ok_or("ESI 产品编号无效")?;
             let revision = ty
                 .attribute("RevisionNo")
                 .map(|v| {
                     number(v)
                         .and_then(|n| u32::try_from(n).ok())
-                        .ok_or("ESI 版本编号无效。")
+                        .ok_or("ESI 版本编号无效")
                 })
                 .transpose()?;
             let mailbox = child(device, "Mailbox");
@@ -218,8 +216,7 @@ impl Esi {
                             .descendants()
                             .any(|n| n.has_tag_name("Validate") || n.has_tag_name("DataMask"))
                     {
-                        startup_error =
-                            Some("此 ESI 包含校验型启动命令，需要设备专用适配。".into());
+                        startup_error = Some("此 ESI 包含校验型启动命令, 需要设备专用适配".into());
                         continue;
                     }
                     if [
@@ -232,7 +229,7 @@ impl Esi {
                     .any(|v| matches!(*v, "1" | "true"))
                     {
                         startup_error =
-                            Some("此 ESI 的启动命令需要 Complete Access 或自动参数适配。".into());
+                            Some("此 ESI 的启动命令需要 Complete Access 或自动参数适配".into());
                         continue;
                     }
                     let transitions: Vec<_> = cmd
@@ -245,33 +242,33 @@ impl Esi {
                             .iter()
                             .any(|t| !matches!(t.trim(), "IP" | "PS" | "SO"))
                     {
-                        startup_error = Some("此 ESI 的状态切换命令需要设备专用适配。".into());
+                        startup_error = Some("此 ESI 的状态切换命令需要设备专用适配".into());
                         continue;
                     }
                     for transition in transitions {
                         init_commands.push(InitCommand {
                             transition: transition.trim().into(),
                             index: u16::try_from(value(cmd, "Index")?)
-                                .map_err(|_| "启动命令索引无效。")?,
+                                .map_err(|_| "启动命令索引无效")?,
                             subindex: u8::try_from(value(cmd, "SubIndex")?)
-                                .map_err(|_| "启动命令子索引无效。")?,
+                                .map_err(|_| "启动命令子索引无效")?,
                             data: parse_hex(text(cmd, "Data"))?,
                         });
                     }
                     if init_commands.len() > 256 {
-                        return Err("ESI 启动命令过多。".into());
+                        return Err("ESI 启动命令过多".into());
                     }
                 }
             }
             if mailbox.is_some_and(|m| {
                 child(m, "SoE").is_some_and(|s| s.descendants().any(|n| n.has_tag_name("InitCmd")))
             }) {
-                startup_error = Some("此设备需要 SoE 启动命令，当前仅支持 CoE 配置。".into());
+                startup_error = Some("此设备需要 SoE 启动命令, 当前仅支持 CoE 配置".into());
             }
             for object in device.descendants().filter(|n| {
                 n.has_tag_name("Object") && n.parent().is_some_and(|p| p.has_tag_name("Objects"))
             }) {
-                let index = u16::try_from(value(object, "Index")?).map_err(|_| "SDO 索引无效。")?;
+                let index = u16::try_from(value(object, "Index")?).map_err(|_| "SDO 索引无效")?;
                 let flags = child(object, "Flags");
                 let writable = flags.is_some_and(|f| text(f, "Access").contains('w'));
                 let bits = number(text(object, "BitSize")).unwrap_or(0) as usize;
@@ -340,10 +337,32 @@ impl Esi {
             });
             let description = devices.last_mut().unwrap();
             if vendor == 0x46494946 && product == 0x41434341 {
-                let half = |index, subindex, bits| subindex == 0 && bits == 16 && matches!(index,
-                    0x2004 | 0x2006 | 0x2008 | 0x200a | 0x2014 | 0x2016 | 0x2018 |
-                    0x201a | 0x201c | 0x201e | 0x202a | 0x202c | 0x202e);
-                for entry in description.rx.iter_mut().chain(&mut description.tx).flat_map(|pdo| &mut pdo.entries) {
+                let half = |index, subindex, bits| {
+                    subindex == 0
+                        && bits == 16
+                        && matches!(
+                            index,
+                            0x2004
+                                | 0x2006
+                                | 0x2008
+                                | 0x200a
+                                | 0x2014
+                                | 0x2016
+                                | 0x2018
+                                | 0x201a
+                                | 0x201c
+                                | 0x201e
+                                | 0x202a
+                                | 0x202c
+                                | 0x202e
+                        )
+                };
+                for entry in description
+                    .rx
+                    .iter_mut()
+                    .chain(&mut description.tx)
+                    .flat_map(|pdo| &mut pdo.entries)
+                {
                     if half(entry.index, entry.subindex, entry.bit_length) {
                         entry.data_type = DataType::Real16;
                     }
@@ -355,11 +374,11 @@ impl Esi {
                 }
             }
             if devices.len() > 1024 {
-                return Err("ESI 中的设备型号过多。".into());
+                return Err("ESI 中的设备型号过多".into());
             }
         }
         if devices.is_empty() {
-            return Err("ESI 中没有设备型号。".into());
+            return Err("ESI 中没有设备型号".into());
         }
         Ok(Self { devices })
     }
@@ -369,5 +388,3 @@ impl Esi {
             .find(|d| d.identity.matches(vendor, product, revision))
     }
 }
-
-

@@ -51,6 +51,17 @@
     {
       "moduleId": "app-fault",
       "pageId": "app-fault",
+      "key": "protectionPaths",
+      "type": "algorithm-paths",
+      "unit": "",
+      "label": "算法保护路径",
+      "hidden": true,
+      "path": "/instances/app-fault/parameters/protectionPaths",
+      "value": []
+    },
+    {
+      "moduleId": "app-fault",
+      "pageId": "app-fault",
       "key": "controlIrqBudgetPercent",
       "type": "number",
       "unit": "%",
@@ -103,10 +114,19 @@
     "phase_loss_enabled",
     "electrical_fault_enabled",
     "phase_loss_duration_us",
+    "overspeed_enabled",
+    "overspeed_limit_rad_s",
+    "overspeed_duration_us",
+    "oscillation_enabled",
+    "oscillation_amplitude_a",
+    "oscillation_cycles",
+    "oscillation_window_us",
     "current_fault_latched",
     "offset_fault_latched",
     "phase_loss_latched",
     "electrical_fault_latched",
+    "overspeed_latched",
+    "oscillation_latched",
     "control_interval_limit_us",
     "control_budget_us",
     "foc_budget_us",
@@ -115,5 +135,39 @@
     "inverter_temperature",
     "command_timeout_us"
   ],
-  "faults": []
+  "faults": [
+    {
+      "id": "fault-overspeed",
+      "code": 16385,
+      "name": "超速保护",
+      "source": "app-fault",
+      "severity": "critical",
+      "action": "brake",
+      "latched": true,
+      "recovery": "command",
+      "description": "输出轴或电机换算转速持续超过配置的超速阈值达到触发时间, 立即执行配置的保护动作(默认 ASC 主动短路制动), 检查控制极性, 反馈或指令后手动复位",
+      "detection": {
+        "kind": "overspeed",
+        "maxSpeedRadS": 16.5,
+        "durationMs": 15.0
+      }
+    },
+    {
+      "id": "fault-control-oscillation",
+      "code": 16386,
+      "name": "振荡保护",
+      "source": "app-fault",
+      "severity": "critical",
+      "action": "brake",
+      "latched": true,
+      "recovery": "command",
+      "description": "使能运行期间, q 轴电流指令或采样电流在检测窗口内发生超过配置幅值与周数的高频往复振荡, 立即执行配置的保护动作(默认 ASC 主动短路制动), 适当降低控制环增益后手动复位",
+      "detection": {
+        "kind": "control_oscillation",
+        "amplitudeA": 12.0,
+        "minCycles": 4,
+        "windowMs": 250.0
+      }
+    }
+  ]
 }

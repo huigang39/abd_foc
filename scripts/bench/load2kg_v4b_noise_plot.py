@@ -59,11 +59,11 @@ def main():
     fig, axes = plt.subplots(4, 1, figsize=(13, 12.5))
 
     # Panel 1: 60s full overview
-    axes[0].plot(t, ref, color='#1f77b4', lw=1.2, alpha=0.9, label='参考力矩（11.00·sinθ - 1.20·ω）')
+    axes[0].plot(t, ref, color='#1f77b4', lw=1.2, alpha=0.9, label='参考力矩(11.00·sinθ - 1.20·ω)')
     axes[0].plot(t, load, color='#ff7f0e', lw=0.8, alpha=0.85, label='实测输出力矩 (Nm)')
     axes[0].axvspan(20, 40, color='#ffebcc', alpha=0.35, label='大幅拖动分析段 (20–40 s)')
-    axes[0].axvspan(44, 56, color='#d9f2d9', alpha=0.45, label='水平 +90° 悬停段 (44–56 s，dp=0.0°)')
-    axes[0].set_title(f'2 kg 负载 — PD 零蠕动版 v4b（DOB=0.85, sin=11.00, Kt=0.15, Kv=15, 采样/前馈 {fs:.0f} Hz）：60 秒全景')
+    axes[0].axvspan(44, 56, color='#d9f2d9', alpha=0.45, label='水平 +90° 悬停段 (44–56 s, dp=0.0°)')
+    axes[0].set_title(f'2 kg 负载 — PD 零蠕动版 v4b(DOB=0.85, sin=11.00, Kt=0.15, Kv=15, 采样/前馈 {fs:.0f} Hz): 60 秒全景')
     axes[0].set_ylabel('力矩 (Nm)')
     axes[0].set_xlabel('时间 (s)')
     axes[0].legend(loc='upper right', ncol=2)
@@ -71,11 +71,11 @@ def main():
 
     # Panel 2: 20..40s active drag zoom (error + HF >25Hz)
     axes[1].plot(drag['host_s'], drag['err_nm'], color='#2ca02c', lw=1.0, alpha=0.9,
-                 label=f"总力矩误差（实测 - 参考）：RMS = {np.sqrt(np.mean(drag['err_nm']**2)):.3f} Nm，95%上界 = {np.percentile(np.abs(drag['err_nm']),95):.2f} Nm")
+                 label=f"总力矩误差(实测 - 参考): RMS = {np.sqrt(np.mean(drag['err_nm']**2)):.3f} Nm, 95%上界 = {np.percentile(np.abs(drag['err_nm']),95):.2f} Nm")
     axes[1].plot(drag['host_s'], drag['hf_nm'], color='#1f77b4', lw=0.8, alpha=0.85,
-                 label=f"纯高频噪声（>25 Hz）：RMS = {drag['hf_nm'].std():.3f} Nm，95%上界 = {np.percentile(np.abs(drag['hf_nm']),95):.2f} Nm")
+                 label=f"纯高频噪声(>25 Hz): RMS = {drag['hf_nm'].std():.3f} Nm, 95%上界 = {np.percentile(np.abs(drag['hf_nm']),95):.2f} Nm")
     axes[1].axhline(0, color='gray', ls='--', lw=0.8)
-    axes[1].set_title('大幅往复拖动段（20–40 s，速度最高 2.68 rad/s）：力矩跟踪误差与高频噪声波形')
+    axes[1].set_title('大幅往复拖动段(20–40 s, 速度最高 2.68 rad/s): 力矩跟踪误差与高频噪声波形')
     axes[1].set_ylabel('波动幅值 (Nm)')
     axes[1].set_xlabel('时间 (s)')
     axes[1].legend(loc='upper right')
@@ -84,11 +84,11 @@ def main():
     # Panel 3: 44..56s horizontal +90deg hover noise zoom
     h_zero = hov['load_nm'].values - hov['load_nm'].mean()
     axes[2].plot(hov['host_s'], h_zero, color='#ff7f0e', lw=0.9, alpha=0.9,
-                 label=f"悬停力矩波动（均值 {hov['load_nm'].mean():.2f} Nm）：标准差 = {hov['load_nm'].std():.4f} Nm，峰峰值 = {hov['load_nm'].max()-hov['load_nm'].min():.3f} Nm")
+                 label=f"悬停力矩波动(均值 {hov['load_nm'].mean():.2f} Nm): 标准差 = {hov['load_nm'].std():.4f} Nm, 峰峰值 = {hov['load_nm'].max()-hov['load_nm'].min():.3f} Nm")
     axes[2].plot(hov['host_s'], hov['hf_nm'], color='#1f77b4', lw=0.8, alpha=0.8,
-                 label=f"悬停高频噪声（>25 Hz）：RMS = {hov['hf_nm'].std():.4f} Nm")
+                 label=f"悬停高频噪声(>25 Hz): RMS = {hov['hf_nm'].std():.4f} Nm")
     axes[2].axhline(0, color='gray', ls='--', lw=0.8)
-    axes[2].set_title('水平 +90° 松手悬停 12 秒（44–56 s，位移 0.0°）：2 kg 满载静态力矩本底噪声')
+    axes[2].set_title('水平 +90° 松手悬停 12 秒(44–56 s, 位移 0.0°): 2 kg 满载静态力矩本底噪声')
     axes[2].set_ylabel('力矩波动 (Nm)')
     axes[2].set_xlabel('时间 (s)')
     axes[2].set_ylim(-0.35, 0.35)
@@ -97,8 +97,8 @@ def main():
 
     # Panel 4: Spectrum 1..200 Hz (v4b Drag vs v4b Hover only)
     for sig, fs_s, lbl, col, lw in [
-        (drag['err_nm'].values, fs, '大幅拖动段力矩误差（20–40 s，957 Hz）', '#1f77b4', 1.8),
-        (hov['load_nm'].values, fs, '水平 +90° 悬停段力矩噪声（44–56 s，957 Hz）', '#2ca02c', 1.6),
+        (drag['err_nm'].values, fs, '大幅拖动段力矩误差(20–40 s, 957 Hz)', '#1f77b4', 1.8),
+        (hov['load_nm'].values, fs, '水平 +90° 悬停段力矩噪声(44–56 s, 957 Hz)', '#2ca02c', 1.6),
     ]:
         y = sig - np.mean(sig)
         f = np.fft.rfftfreq(len(y), 1.0 / fs_s)
@@ -108,7 +108,7 @@ def main():
         fmax = min(195.0, fs_s * 0.45)
         m = (f >= 1.0) & (f <= fmax)
         axes[3].plot(f[m], asd[m], color=col, lw=lw, label=lbl)
-    axes[3].set_title('当前 v4b 全频段力矩噪声频谱密度（1–195 Hz）：拖动段 vs 水平悬停段')
+    axes[3].set_title('当前 v4b 全频段力矩噪声频谱密度(1–195 Hz): 拖动段 vs 水平悬停段')
     axes[3].set_ylabel('幅值谱密度 (Nm/√Hz)')
     axes[3].set_xlabel('频率 (Hz)')
     axes[3].legend(loc='upper right')

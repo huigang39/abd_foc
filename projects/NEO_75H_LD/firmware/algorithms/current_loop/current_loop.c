@@ -349,6 +349,35 @@ void current_loop_step(CurrentLoopState *realtime,
     if (ref->sensorless) {
         const RotorObserverFeedback observer = current_loop_observer_feedback(&realtime->sample,
             (RotorObserverSource)ref->sensorless_config.source);
+        if (!realtime->sensorless.position_ready && previous.gate_enabled) {
+            const float seed_angle = isfinite(realtime->sample.angle_rad)
+                ? realtime->sample.angle_rad : (observer.valid ? observer.angle_rad : 0.0f);
+            realtime->sensorless.low_angle_rad = seed_angle;
+            realtime->sensorless.last_angle_rad = seed_angle;
+            realtime->sensorless.output.angle_rad = seed_angle;
+            realtime->sensorless.position_ready = true;
+            if (observer.valid && isfinite(observer.angle_rad) && isfinite(observer.speed_rad_s) &&
+                fabsf(observer.speed_rad_s) >= ref->sensorless_config.switch_rad_s * 0.85f) {
+                realtime->sensorless.high_requested = true;
+                realtime->sensorless.blend = 1.0f;
+                realtime->sensorless.low_angle_rad = observer.angle_rad;
+                realtime->sensorless.low_speed_rad_s = observer.speed_rad_s;
+                realtime->sensorless.last_angle_rad = observer.angle_rad;
+            } else if (ref->sensorless_config.startup) {
+                realtime->sensorless.hfi = (HfiObserverState){
+                    .configuration = ref->sensorless_config.hfi,
+                    .configuration_valid = true,
+                    .angle_rad = seed_angle,
+                    .speed_rad_s = observer.valid && isfinite(observer.speed_rad_s) ? observer.speed_rad_s : 0.0f,
+                    .initialized = true,
+                    .stage = 3};
+                realtime->sensorless.hfi_active = true;
+            } else {
+                realtime->sensorless.low_speed_rad_s =
+                    observer.valid && isfinite(observer.speed_rad_s) ? observer.speed_rad_s : 0.0f;
+                realtime->sensorless.elapsed_us = 300000u;
+            }
+        }
         const float alpha = (2 * realtime->sample.phase_a[0] - realtime->sample.phase_a[1] -
             realtime->sample.phase_a[2]) / 3;
         const float beta = (realtime->sample.phase_a[1] - realtime->sample.phase_a[2]) * 0.5773502691896258f;
@@ -374,6 +403,12 @@ void current_loop_step(CurrentLoopState *realtime,
             controller_phase_a = filtered_phase_a;
         }
         realtime->sample.output.sensorless_stage = realtime->sensorless.output.stage;
+    } else if (realtime->sensorless.position_ready || realtime->sensorless.elapsed_us) {
+        realtime->sensorless = (SensorlessState){0};
+        realtime->sample.sensorless = (SensorlessOutput){0};
+        realtime->sample.output.sensorless_stage = 0;
+        realtime->sample.output.sensorless_error = 0;
+        realtime->encoder_feedback = (CurrentAngleFeedback){0};
     }
     if (ref->observer_blend > 0) {
         const float observed = observed_feedback.angle_rad;
@@ -475,15 +510,16 @@ void current_loop_step(CurrentLoopState *realtime,
         realtime->sample.sound_available_a = room;
     }
     const bool controlled = ref->forced
-        ? current_controller_step(&ref->current,
-                                 &realtime->current,
-                                 controller_phase_a,
-                                 angle,
-                                 id_a,
-                                 iq_a,
-                                 voltage_limit,
-                                 dt,
-                                 &current)
+        ? current_controller_step_with_speed(&ref->current,
+                                             &realtime->current,
+                                             controller_phase_a,
+                                             angle,
+                                             ref->electrical_speed_rad_s,
+                                             id_a,
+                                             iq_a,
+                                             voltage_limit,
+                                             dt,
+                                             &current)
         : current_controller_step_with_speed(&ref->current, &realtime->current,
                                               controller_phase_a, angle,
                                               (ref->sensorless ? realtime->sensorless.output.speed_rad_s :

@@ -16,8 +16,10 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
     if (drive_config == NULL || !current_controller_validate(&drive_config->current) ||
         !actuator_torque_validate(&drive_config->torque_calibration) ||
         !torque_control_validate(&drive_config->torque) || !isfinite(drive_config->position_offset_rad) ||
-        ((drive_config->torque.controller.enabled || drive_config->torque.friction.gain > 0) &&
+        (drive_config->torque.controller.enabled &&
          !drive_config->torque_calibration.count) ||
+        ((drive_config->friction_configured || drive_config->friction_identification_enabled) &&
+         !positive(drive_config->torque.velocity_cutoff_hz)) ||
         !positive(drive_config->pole_pairs) || drive_config->pole_pairs > 65535.0f ||
         floorf(drive_config->pole_pairs) != drive_config->pole_pairs ||
         !positive(drive_config->ratio) || !positive(drive_config->calibration_current_a) ||
@@ -39,7 +41,21 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         (drive_config->phase_loss_enabled &&
          (!drive_config->selected_fault_policies || !drive_config->phase_loss_latched ||
           drive_config->phase_loss_duration_us == 0 ||
-          drive_config->phase_loss_duration_us > 10000000u)))
+          drive_config->phase_loss_duration_us > 10000000u)) ||
+        (drive_config->overspeed_enabled &&
+         (!drive_config->selected_fault_policies || !drive_config->overspeed_latched ||
+          !positive(drive_config->overspeed_limit_rad_s) ||
+          drive_config->overspeed_limit_rad_s > 10000.0f ||
+          drive_config->overspeed_duration_us < 1000u ||
+          drive_config->overspeed_duration_us > 10000000u)) ||
+        (drive_config->oscillation_enabled &&
+         (!drive_config->selected_fault_policies || !drive_config->oscillation_latched ||
+          !positive(drive_config->oscillation_amplitude_a) ||
+          drive_config->oscillation_amplitude_a > 500.0f ||
+          drive_config->oscillation_cycles < 2u ||
+          drive_config->oscillation_cycles > 32u ||
+          drive_config->oscillation_window_us < 20000u ||
+          drive_config->oscillation_window_us > 10000000u)))
         return false;
     if ((drive_config->fault_enabled_mask & ~(uint32_t)FAULT_ALL) ||
         ((drive_config->fault_ignore_mask | drive_config->fault_brake_mask |
@@ -60,8 +76,7 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         return false;
     if (drive_config->friction_identification_enabled &&
         (!friction_identification_validate(&drive_config->friction_identification) ||
-         !drive_config->friction_configured || !drive_config->torque.sensor_enabled ||
-         !drive_config->torque_calibration.count ||
+         !drive_config->friction_configured || drive_config->angle_source != ANGLE_ENCODER ||
          drive_config->friction_identification.current_a > drive_config->current.current_limit_a ||
          drive_config->friction_identification.speed_rad_s > drive_config->open_loop.speed_limit_rad_s))
         return false;

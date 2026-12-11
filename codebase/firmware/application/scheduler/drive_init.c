@@ -16,8 +16,10 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
     if (drive_config == NULL || !current_controller_validate(&drive_config->current) ||
         !actuator_torque_validate(&drive_config->torque_calibration) ||
         !torque_control_validate(&drive_config->torque) || !isfinite(drive_config->position_offset_rad) ||
-        ((drive_config->torque.controller.enabled || drive_config->torque.friction.gain > 0) &&
+        (drive_config->torque.controller.enabled &&
          !drive_config->torque_calibration.count) ||
+        ((drive_config->friction_configured || drive_config->friction_identification_enabled) &&
+         !positive(drive_config->torque.velocity_cutoff_hz)) ||
         !positive(drive_config->pole_pairs) || drive_config->pole_pairs > 65535.0f ||
         floorf(drive_config->pole_pairs) != drive_config->pole_pairs ||
         !positive(drive_config->ratio) || !positive(drive_config->calibration_current_a) ||
@@ -74,8 +76,7 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         return false;
     if (drive_config->friction_identification_enabled &&
         (!friction_identification_validate(&drive_config->friction_identification) ||
-         !drive_config->friction_configured || !drive_config->torque.sensor_enabled ||
-         !drive_config->torque_calibration.count ||
+         !drive_config->friction_configured || drive_config->angle_source != ANGLE_ENCODER ||
          drive_config->friction_identification.current_a > drive_config->current.current_limit_a ||
          drive_config->friction_identification.speed_rad_s > drive_config->open_loop.speed_limit_rad_s))
         return false;
@@ -113,7 +114,7 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         !positive(drive_config->profile.effort_slope))
         return false;
     if ((drive_config->supported_modes & CONTROL_MODE_BIT(CONTROL_MODE_HM)) &&
-        ((drive_config->profile.homing_method != 35 && drive_config->profile.homing_method != 37) ||
+        (drive_config->profile.homing_method != 37 ||
          !isfinite(drive_config->profile.home_offset)))
         return false;
     if ((drive_config->supported_modes &

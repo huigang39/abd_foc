@@ -24,7 +24,7 @@ def band_stats(sig, fs_s):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dir', default='project/NEO_75H_LD/bench/load2kg_pd_v6b_60s')
-    ap.add_argument('--label', default='PD 消回弹版 v6b（DOB=0.94@8Hz, 0x6201=0.80, sin=11.08, Kt=0.08, Kv=8）')
+    ap.add_argument('--label', default='PD 消回弹版 v6b(DOB=0.94@8Hz, 0x6201=0.80, sin=11.08, Kt=0.08, Kv=8)')
     ap.add_argument('--out', default='project/NEO_75H_LD/bench/load2kg_pd_v6b_60s/load2kg_v6b_5panel_report_cn.png')
     ap.add_argument('--kd', type=float, default=1.20)
     args = ap.parse_args()
@@ -142,12 +142,12 @@ def main():
     fig, axes = plt.subplots(5, 1, figsize=(13, 15.5))
 
     # Panel 1: 60s overview
-    ref_lbl = '参考力矩（0.00 Nm）' if (args.kd == 0.0 and float(np.max(np.abs(tgt))) < 0.05) else f'参考力矩（重力前馈 - {args.kd:.2f}·ω）'
+    ref_lbl = '参考力矩(0.00 Nm)' if (args.kd == 0.0 and float(np.max(np.abs(tgt))) < 0.05) else f'参考力矩(重力前馈 - {args.kd:.2f}·ω)'
     axes[0].plot(t, ref, color='#1f77b4', lw=1.2, alpha=0.9, label=ref_lbl)
     axes[0].plot(t, load, color='#ff7f0e', lw=0.8, alpha=0.85, label='实测输出力矩 (Nm)')
     axes[0].axvspan(best_lo[0], best_lo[0] + 8, color='#cfe2ff', alpha=0.45, label=f'低速拖动段 ({best_lo[0]:.1f}–{best_lo[0]+8:.1f} s)')
     axes[0].axvspan(best_hi[0], best_hi[0] + 8, color='#ffebcc', alpha=0.45, label=f'高速拖动段 ({best_hi[0]:.1f}–{best_hi[0]+8:.1f} s)')
-    axes[0].axvspan(best_hov[0], best_hov[0] + 6, color='#d9f2d9', alpha=0.50, label=f'悬停段 ({best_hov[0]:.1f}–{best_hov[0]+6:.1f} s，dp={dp_hov:+.2f}°)')
+    axes[0].axvspan(best_hov[0], best_hov[0] + 6, color='#d9f2d9', alpha=0.50, label=f'悬停段 ({best_hov[0]:.1f}–{best_hov[0]+6:.1f} s, dp={dp_hov:+.2f}°)')
     axes[0].set_title(args.label)
     axes[0].set_ylabel('力矩 (Nm)')
     axes[0].set_xlabel('时间 (s)')
@@ -155,12 +155,12 @@ def main():
     axes[0].grid(True, alpha=0.3)
 
     # Panel 2: Low-speed drag (20 Hz LP torque reading fluctuation)
-    fluct_name = '20 Hz 低通力矩读数' if is_zero_torque else '20 Hz 低通力矩波动（去重力）'
-    raw_name = '原始力矩读数' if is_zero_torque else '原始力矩波动（去重力）'
+    fluct_name = '20 Hz 低通力矩读数' if is_zero_torque else '20 Hz 低通力矩波动(去重力)'
+    raw_name = '原始力矩读数' if is_zero_torque else '原始力矩波动(去重力)'
     axes[1].plot(w_lo['host_s'], w_lo['err_nm'], color='#ffbb78', lw=0.75, alpha=0.6,
-                 label=f"{raw_name}：RMS = {np.sqrt(np.mean(w_lo['err_nm']**2)):.3f} Nm")
+                 label=f"{raw_name}: RMS = {np.sqrt(np.mean(w_lo['err_nm']**2)):.3f} Nm")
     axes[1].plot(w_lo['host_s'], w_lo['fluct20_nm'], color='#1f77b4', lw=1.3, alpha=0.95,
-                 label=f"{fluct_name}：RMS = {np.sqrt(np.mean(w_lo['fluct20_nm']**2)):.3f} Nm，95%上界 = {np.percentile(np.abs(w_lo['fluct20_nm']),95):.2f} Nm，峰峰值 = {w_lo['fluct20_nm'].max()-w_lo['fluct20_nm'].min():.2f} Nm")
+                 label=f"{fluct_name}: RMS = {np.sqrt(np.mean(w_lo['fluct20_nm']**2)):.3f} Nm, 95%上界 = {np.percentile(np.abs(w_lo['fluct20_nm']),95):.2f} Nm, 峰峰值 = {w_lo['fluct20_nm'].max()-w_lo['fluct20_nm'].min():.2f} Nm")
     p95_lo = np.percentile(np.abs(w_lo['fluct20_nm']), 95)
     axes[1].axhline(p95_lo, color='#d62728', ls=':', lw=1.1, alpha=0.85, label=f'实测 20 Hz 95% 线 (±{p95_lo:.2f} Nm)')
     axes[1].axhline(-p95_lo, color='#d62728', ls=':', lw=1.1, alpha=0.85)
@@ -168,7 +168,7 @@ def main():
     ax1r = axes[1].twinx()
     ax1r.plot(w_lo['host_s'], w_lo['speed_rad_s'], color='#9467bd', lw=1.0, ls='--', alpha=0.65, label='速度 (rad/s)')
     ax1r.set_ylabel('速度 (rad/s)', color='#9467bd')
-    axes[1].set_title(f"低速拖动段（{best_lo[0]:.1f}–{best_lo[0]+8:.1f} s，均速 {w_lo['speed_rad_s'].abs().mean():.2f} / 峰值 {w_lo['speed_rad_s'].abs().max():.2f} rad/s）")
+    axes[1].set_title(f"低速拖动段({best_lo[0]:.1f}–{best_lo[0]+8:.1f} s, 均速 {w_lo['speed_rad_s'].abs().mean():.2f} / 峰值 {w_lo['speed_rad_s'].abs().max():.2f} rad/s)")
     axes[1].set_ylabel('力矩波动 (Nm)')
     axes[1].set_xlabel('时间 (s)')
     h1, l1 = axes[1].get_legend_handles_labels()
@@ -178,9 +178,9 @@ def main():
 
     # Panel 3: High-speed drag (20 Hz LP torque reading fluctuation)
     axes[2].plot(w_hi['host_s'], w_hi['err_nm'], color='#ffbb78', lw=0.75, alpha=0.6,
-                 label=f"{raw_name}：RMS = {np.sqrt(np.mean(w_hi['err_nm']**2)):.3f} Nm")
+                 label=f"{raw_name}: RMS = {np.sqrt(np.mean(w_hi['err_nm']**2)):.3f} Nm")
     axes[2].plot(w_hi['host_s'], w_hi['fluct20_nm'], color='#1f77b4', lw=1.3, alpha=0.95,
-                 label=f"{fluct_name}：RMS = {np.sqrt(np.mean(w_hi['fluct20_nm']**2)):.3f} Nm，95%上界 = {np.percentile(np.abs(w_hi['fluct20_nm']),95):.2f} Nm，峰峰值 = {w_hi['fluct20_nm'].max()-w_hi['fluct20_nm'].min():.2f} Nm")
+                 label=f"{fluct_name}: RMS = {np.sqrt(np.mean(w_hi['fluct20_nm']**2)):.3f} Nm, 95%上界 = {np.percentile(np.abs(w_hi['fluct20_nm']),95):.2f} Nm, 峰峰值 = {w_hi['fluct20_nm'].max()-w_hi['fluct20_nm'].min():.2f} Nm")
     p95_hi = np.percentile(np.abs(w_hi['fluct20_nm']), 95)
     axes[2].axhline(p95_hi, color='#d62728', ls=':', lw=1.1, alpha=0.85, label=f'实测 20 Hz 95% 线 (±{p95_hi:.2f} Nm)')
     axes[2].axhline(-p95_hi, color='#d62728', ls=':', lw=1.1, alpha=0.85)
@@ -188,7 +188,7 @@ def main():
     ax2r = axes[2].twinx()
     ax2r.plot(w_hi['host_s'], w_hi['speed_rad_s'], color='#9467bd', lw=1.0, ls='--', alpha=0.65, label='速度 (rad/s)')
     ax2r.set_ylabel('速度 (rad/s)', color='#9467bd')
-    axes[2].set_title(f"高速拖动段（{best_hi[0]:.1f}–{best_hi[0]+8:.1f} s，均速 {w_hi['speed_rad_s'].abs().mean():.2f} / 峰值 {w_hi['speed_rad_s'].abs().max():.2f} rad/s）")
+    axes[2].set_title(f"高速拖动段({best_hi[0]:.1f}–{best_hi[0]+8:.1f} s, 均速 {w_hi['speed_rad_s'].abs().mean():.2f} / 峰值 {w_hi['speed_rad_s'].abs().max():.2f} rad/s)")
     axes[2].set_ylabel('力矩波动 (Nm)')
     axes[2].set_xlabel('时间 (s)')
     h2, l2 = axes[2].get_legend_handles_labels()
@@ -200,11 +200,11 @@ def main():
     hz = w_hov['load_nm'].values - w_hov['load_nm'].mean()
     hz20 = w_hov['load20_nm'].values - w_hov['load20_nm'].mean()
     axes[3].plot(w_hov['host_s'], hz, color='#ffbb78', lw=0.8, alpha=0.7,
-                 label=f"原始悬停力矩波动（均值 {w_hov['load_nm'].mean():.2f} Nm）：标准差 = {hz.std():.4f} Nm，峰峰值 = {hz.max()-hz.min():.3f} Nm")
+                 label=f"原始悬停力矩波动(均值 {w_hov['load_nm'].mean():.2f} Nm): 标准差 = {hz.std():.4f} Nm, 峰峰值 = {hz.max()-hz.min():.3f} Nm")
     axes[3].plot(w_hov['host_s'], hz20, color='#1f77b4', lw=1.25, alpha=0.95,
-                 label=f"20 Hz 低通悬停力矩波动：标准差 = {hz20.std():.4f} Nm，峰峰值 = {hz20.max()-hz20.min():.3f} Nm")
+                 label=f"20 Hz 低通悬停力矩波动: 标准差 = {hz20.std():.4f} Nm, 峰峰值 = {hz20.max()-hz20.min():.3f} Nm")
     axes[3].axhline(0, color='gray', ls='--', lw=0.7)
-    axes[3].set_title(f'悬停段（{best_hov[0]:.1f}–{best_hov[0]+6:.1f} s，松手位移 {dp_hov:+.2f}°）：静态力矩读数波动')
+    axes[3].set_title(f'悬停段({best_hov[0]:.1f}–{best_hov[0]+6:.1f} s, 松手位移 {dp_hov:+.2f}°): 静态力矩读数波动')
     axes[3].set_ylabel('力矩波动 (Nm)')
     axes[3].set_xlabel('时间 (s)')
     ym = max(float(np.max(np.abs(hz))), float(np.max(np.abs(hz20))), 0.005) * 1.35
@@ -214,9 +214,9 @@ def main():
 
     # Panel 5: Spectrum 1..195 Hz (Low-speed vs High-speed vs Hover)
     for sig, lbl, col, lw in [
-        (w_hi['err_nm'].values, f"高速拖动段（峰值 {w_hi['speed_rad_s'].abs().max():.2f} rad/s）", '#ff7f0e', 1.7),
-        (w_lo['err_nm'].values, f"低速拖动段（峰值 {w_lo['speed_rad_s'].abs().max():.2f} rad/s）", '#1f77b4', 1.7),
-        (w_hov['load_nm'].values, f"悬停段（均值 {w_hov['load_nm'].mean():.2f} Nm）", '#2ca02c', 1.5),
+        (w_hi['err_nm'].values, f"高速拖动段(峰值 {w_hi['speed_rad_s'].abs().max():.2f} rad/s)", '#ff7f0e', 1.7),
+        (w_lo['err_nm'].values, f"低速拖动段(峰值 {w_lo['speed_rad_s'].abs().max():.2f} rad/s)", '#1f77b4', 1.7),
+        (w_hov['load_nm'].values, f"悬停段(均值 {w_hov['load_nm'].mean():.2f} Nm)", '#2ca02c', 1.5),
     ]:
         y = sig - np.mean(sig)
         f = np.fft.rfftfreq(len(y), 1.0 / fs)
@@ -225,7 +225,7 @@ def main():
         asd = np.sqrt(np.convolve(psd, np.ones(win) / win, mode='same'))
         m = (f >= 1.0) & (f <= 195.0)
         axes[4].plot(f[m], asd[m], color=col, lw=lw, label=lbl)
-    axes[4].set_title('全频段力矩噪声频谱密度（1–195 Hz）：高速拖动 vs 低速拖动 vs 悬停')
+    axes[4].set_title('全频段力矩噪声频谱密度(1–195 Hz): 高速拖动 vs 低速拖动 vs 悬停')
     axes[4].set_ylabel('幅值谱密度 (Nm/√Hz)')
     axes[4].set_xlabel('频率 (Hz)')
     axes[4].legend(loc='upper right', fontsize=9)

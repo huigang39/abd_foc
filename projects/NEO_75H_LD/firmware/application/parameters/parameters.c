@@ -99,11 +99,11 @@ void parameters_init(Parameters *parameters,
         parameters->saved[i] = v;
         parameters->values[i] = v;
     }
-    if ((candidate.torque.friction.static_positive_nm != 0 ||
-         candidate.torque.friction.static_negative_nm != 0 ||
+    if ((candidate.torque.friction.static_positive_a != 0 ||
+         candidate.torque.friction.static_negative_a != 0 ||
          candidate.torque.friction.stribeck_rad_s != 0) && !model_snapshot_valid(parameters, 0x6202u, 0x6209u)) {
-        candidate.torque.friction.static_positive_nm = 0;
-        candidate.torque.friction.static_negative_nm = 0;
+        candidate.torque.friction.static_positive_a = 0;
+        candidate.torque.friction.static_negative_a = 0;
         candidate.torque.friction.stribeck_rad_s = 0;
         for (unsigned i = 0; i < parameters->count; ++i)
             if (parameters->definitions[i].id >= 0x6207 && parameters->definitions[i].id <= 0x6209) {

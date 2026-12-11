@@ -64,9 +64,9 @@ def main():
     fig, axes = plt.subplots(4, 1, figsize=(13, 12.5))
 
     # Panel 1: Full 60s PD v3 Ultra-Flat overview
-    axes[0].plot(d_v3['host_s'], d_v3['ref_nm'], color='#1f77b4', lw=1.3, alpha=0.9, label='参考力矩（11.30·sinθ - 1.20·ω）')
+    axes[0].plot(d_v3['host_s'], d_v3['ref_nm'], color='#1f77b4', lw=1.3, alpha=0.9, label='参考力矩(11.30·sinθ - 1.20·ω)')
     axes[0].plot(d_v3['host_s'], d_v3['load_nm'], color='#ff7f0e', lw=0.9, alpha=0.85, label='实测输出力矩 (Nm)')
-    axes[0].set_title(f'2 kg 负载 — PD 极致平滑版 v3（Kt=0.15, Kv=15, DOB=8 Hz, Kd=1.20, 前馈 {fs_v3:.0f} Hz）：60 秒全程力矩跟踪')
+    axes[0].set_title(f'2 kg 负载 — PD 极致平滑版 v3(Kt=0.15, Kv=15, DOB=8 Hz, Kd=1.20, 前馈 {fs_v3:.0f} Hz): 60 秒全程力矩跟踪')
     axes[0].set_ylabel('力矩 (Nm)')
     axes[0].set_xlabel('时间 (s)')
     axes[0].legend(loc='upper right')
@@ -77,8 +77,8 @@ def main():
     axes[1].plot(z['host_s'], z['ref_nm'], color='#1f77b4', lw=1.5, label='参考力矩 (Nm)')
     axes[1].plot(z['host_s'], z['load_nm'], color='#ff7f0e', lw=1.2, label='实测输出力矩 (Nm)')
     axes[1].plot(z['host_s'], z['err_nm'], color='#2ca02c', lw=1.1, alpha=0.95,
-                 label=f"力矩误差（实测 - 参考），RMS = {np.sqrt(np.mean(z['err_nm']**2)):.2f} Nm")
-    axes[1].set_title(f'PD 极致平滑版 v3 局部 12 秒放大（{best_t0:.0f}s–{best_t0+12:.0f}s）：实测力矩 vs 参考力矩及误差波形')
+                 label=f"力矩误差(实测 - 参考), RMS = {np.sqrt(np.mean(z['err_nm']**2)):.2f} Nm")
+    axes[1].set_title(f'PD 极致平滑版 v3 局部 12 秒放大({best_t0:.0f}s–{best_t0+12:.0f}s): 实测力矩 vs 参考力矩及误差波形')
     axes[1].set_ylabel('力矩 (Nm)')
     axes[1].set_xlabel('时间 (s)')
     axes[1].legend(loc='upper right')
@@ -89,11 +89,11 @@ def main():
     z2 = d_v2[(d_v2['host_s'] >= t_low_v2) & (d_v2['host_s'] <= t_low_v2 + 3.0)]
     z3 = d_v3[(d_v3['host_s'] >= t_low_v3) & (d_v3['host_s'] <= t_low_v3 + 3.0)]
     axes[2].plot(zo['host_s'] - t_low_old, zo['err_nm'], color='#d62728', lw=0.9, alpha=0.65,
-                 label=f"旧版 CST 阻尼 1.15（Kt=0.8, Kv=50）：高频={zo['hf_nm'].std():.2f} Nm")
+                 label=f"旧版 CST 阻尼 1.15(Kt=0.8, Kv=50): 高频={zo['hf_nm'].std():.2f} Nm")
     axes[2].plot(z2['host_s'] - t_low_v2, z2['err_nm'], color='#ff7f0e', lw=1.1, alpha=0.85,
-                 label=f"PD 平滑版 v2（Kt=0.3, Kv=25）：高频={z2['hf_nm'].std():.2f} Nm")
+                 label=f"PD 平滑版 v2(Kt=0.3, Kv=25): 高频={z2['hf_nm'].std():.2f} Nm")
     axes[2].plot(z3['host_s'] - t_low_v3, z3['err_nm'], color='#1f77b4', lw=1.4,
-                 label=f"PD 极致平滑版 v3（Kt=0.15, Kv=15, {fs_v3:.0f} Hz）：高频={z3['hf_nm'].std():.2f} Nm")
+                 label=f"PD 极致平滑版 v3(Kt=0.15, Kv=15, {fs_v3:.0f} Hz): 高频={z3['hf_nm'].std():.2f} Nm")
     axes[2].set_title('3 秒低速拖动力矩波动三版同屏对比')
     axes[2].set_ylabel('力矩误差 (Nm)')
     axes[2].set_xlabel('相对时间 (s)')
@@ -102,9 +102,9 @@ def main():
 
     # Panel 4: Error Amplitude Spectral Density (1..115 Hz)
     for d, fs, lbl, col, lw in [
-        (d_old, fs_old, '旧版 CST 阻尼 1.15（Kt=0.8, Kv=50, 264 Hz）', '#d62728', 1.4),
-        (d_v2, fs_v2, 'PD 平滑版 v2（Kt=0.3, Kv=25, 269 Hz）', '#ff7f0e', 1.6),
-        (d_v3, fs_v3, f'PD 极致平滑版 v3（Kt=0.15, Kv=15, {fs_v3:.0f} Hz）', '#1f77b4', 2.0),
+        (d_old, fs_old, '旧版 CST 阻尼 1.15(Kt=0.8, Kv=50, 264 Hz)', '#d62728', 1.4),
+        (d_v2, fs_v2, 'PD 平滑版 v2(Kt=0.3, Kv=25, 269 Hz)', '#ff7f0e', 1.6),
+        (d_v3, fs_v3, f'PD 极致平滑版 v3(Kt=0.15, Kv=15, {fs_v3:.0f} Hz)', '#1f77b4', 2.0),
     ]:
         y = d['err_nm'].values - d['err_nm'].mean()
         freqs = np.fft.rfftfreq(len(y), 1.0 / fs)
@@ -114,7 +114,7 @@ def main():
         asd = np.sqrt(np.convolve(psd, k, mode='same'))
         m = (freqs >= 1.0) & (freqs <= 115.0)
         axes[3].plot(freqs[m], asd[m], color=col, lw=lw, label=lbl)
-    axes[3].set_title('力矩误差幅值谱密度三版对比（1–115 Hz）：50–90 Hz 波动累计削减 85.5%')
+    axes[3].set_title('力矩误差幅值谱密度三版对比(1–115 Hz): 50–90 Hz 波动累计削减 85.5%')
     axes[3].set_ylabel('幅值谱密度 (Nm/√Hz)')
     axes[3].set_xlabel('频率 (Hz)')
     axes[3].legend(loc='upper right')

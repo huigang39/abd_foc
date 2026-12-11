@@ -92,7 +92,9 @@ void neo_shared_memory_receive(NeoSharedMemory *state, const DriveConfig *config
     mailbox->mode = mode;
     mailbox->flags = special == 2u ? 16u : special == 5u ? 32u : special == 6u ? 136u
                      : special == 7u ? 24u : special == 8u ? 8u : special == 9u ? 1u
-                     : special == 10u ? 128u : special == 11u ? 129u : 0u;
+                     : special == 10u ? 128u : special == 11u ? 129u
+                     : special == 12u ? 130u : special == 13u ? 131u
+                     : special == 14u ? 132u : 0u;
     if (special == 0u && calibration_command(state->special))
         mailbox->flags = 2u;
     if (special != 1u || (controlword & 0x88u))

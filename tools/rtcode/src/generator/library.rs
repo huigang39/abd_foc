@@ -29,25 +29,25 @@ impl Library {
 
     pub fn open(root: &Path) -> Result<Self, String> {
         let root =
-            std::fs::canonicalize(root).map_err(|error| format!("C 代码库不存在：{error}"))?;
+            std::fs::canonicalize(root).map_err(|error| format!("C 代码库不存在: {error}"))?;
         let manifest_bytes = std::fs::read(root.join("library.json"))
-            .map_err(|error| format!("无法读取 C 代码库 manifest：{error}"))?;
+            .map_err(|error| format!("无法读取 C 代码库 manifest: {error}"))?;
         if manifest_bytes.len() > 8 * 1024 * 1024 {
-            return Err("C 代码库 manifest 超过大小限制。".into());
+            return Err("C 代码库 manifest 超过大小限制".into());
         }
         let manifest: Value = serde_json::from_slice(&manifest_bytes)
-            .map_err(|error| format!("C 代码库 manifest 无效：{error}"))?;
+            .map_err(|error| format!("C 代码库 manifest 无效: {error}"))?;
         if manifest["schemaVersion"] != 1
             || text(&manifest["id"]).is_empty()
             || text(&manifest["version"]).is_empty()
             || manifest["language"] != "c99"
         {
-            return Err("不支持的 C 代码库版本或格式。".into());
+            return Err("不支持的 C 代码库版本或格式".into());
         }
         let modules = manifest["modules"]
             .as_array()
             .filter(|modules| !modules.is_empty() && modules.len() <= 128)
-            .ok_or("C 代码库必须包含模块列表。")?;
+            .ok_or("C 代码库必须包含模块列表")?;
         let mut ids = HashSet::new();
         let mut names = HashSet::new();
         let mut paths = BTreeSet::new();
@@ -69,13 +69,13 @@ impl Library {
                 || text(&module["version"]).is_empty()
                 || !module["implemented"].is_boolean()
             {
-                return Err("C 代码库模块标识、层级或版本无效。".into());
+                return Err("C 代码库模块标识, 层级或版本无效".into());
             }
             if module["implemented"] == true {
                 if !array(&module["sources"]).contains(&module["primarySource"])
                     || array(&module["headers"]).is_empty()
                 {
-                    return Err(format!("{id} 缺少主源码或头文件。"));
+                    return Err(format!("{id} 缺少主源码或头文件"));
                 }
                 for role in ["input", "output", "state"] {
                     contracts::render(&module["contracts"][role])?;
@@ -96,7 +96,7 @@ impl Library {
                 || !target_ids.insert(text(&target["id"]))
                 || text(&target["version"]).is_empty()
             {
-                return Err("C 代码库目标标识或版本无效。".into());
+                return Err("C 代码库目标标识或版本无效".into());
             }
         }
         for entry in array(&manifest["targetFiles"]) {
@@ -106,7 +106,7 @@ impl Library {
                     "hardware" | "algorithm" | "application"
                 )
             {
-                return Err("C 代码库目标文件所属目标或层级无效。".into());
+                return Err("C 代码库目标文件所属目标或层级无效".into());
             }
             Self::relative(text(&entry["destination"]))?;
             paths.insert(text(&entry["source"]).to_string());
@@ -128,7 +128,7 @@ impl Library {
                     .replace("@CONTRACTS@", &definitions);
                 if expected != library.read_text(text(&module["headers"][0]))? {
                     return Err(format!(
-                        "{} 的公开头文件与模板/契约不一致，请同步代码库 ABI。",
+                        "{} 的公开头文件与模板/契约不一致, 请同步代码库 ABI",
                         text(&module["id"])
                     ));
                 }
@@ -154,15 +154,15 @@ impl Library {
         let path = std::fs::canonicalize(self.root.join(relative))
             .map_err(|error| format!("{}: {error}", relative.display()))?;
         if !path.starts_with(&self.root) || !path.is_file() {
-            return Err("C 代码库文件路径越界。".into());
+            return Err("C 代码库文件路径越界".into());
         }
         if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > 16 * 1024 * 1024 {
-            return Err("C 代码库单个文件超过大小限制。".into());
+            return Err("C 代码库单个文件超过大小限制".into());
         }
         std::fs::read(path).map_err(|e| e.to_string())
     }
     pub fn read_text(&self, relative: &str) -> Result<String, String> {
-        String::from_utf8(self.read(relative)?).map_err(|_| "C 代码库源码必须为 UTF-8。".into())
+        String::from_utf8(self.read(relative)?).map_err(|_| "C 代码库源码必须为 UTF-8".into())
     }
 
     pub fn module_source(&self, module: &Value) -> Result<String, String> {
@@ -179,7 +179,7 @@ impl Library {
                 .components()
                 .any(|part| !matches!(part, Component::Normal(_)))
         {
-            return Err("C 代码库文件路径必须位于库目录内。".into());
+            return Err("C 代码库文件路径必须位于库目录内".into());
         }
         Ok(path)
     }
@@ -191,12 +191,12 @@ impl Library {
             result: &mut Vec<&'a Value>,
         ) -> Result<(), String> {
             if !visiting.insert(id.to_string()) {
-                return Err("C 代码库目标继承存在循环。".into());
+                return Err("C 代码库目标继承存在循环".into());
             }
             let target = array(&library.manifest["targets"])
                 .iter()
                 .find(|target| target["id"] == id)
-                .ok_or_else(|| format!("C 代码库没有目标 {id}。"))?;
+                .ok_or_else(|| format!("C 代码库没有目标 {id}"))?;
             for parent in array(&target["inherits"]) {
                 visit(library, text(parent), visiting, result)?;
             }

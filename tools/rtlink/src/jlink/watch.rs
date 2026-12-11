@@ -8,7 +8,7 @@ struct Block {
 }
 
 #[derive(Default)]
-pub(super) struct Plan {
+pub struct Plan {
     variables: Vec<Arc<MemoryVariable>>,
     blocks: Vec<Block>,
 }
@@ -70,4 +70,3 @@ impl Plan {
         readings.into()
     }
 }
-

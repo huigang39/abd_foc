@@ -1,41 +1,60 @@
-pub mod calibration;
 pub mod canfd;
 pub mod cli;
-pub mod cli_format;
-pub mod commissioning;
-pub mod control_modes;
-pub mod diagnostics;
-pub mod driver_diagnostics;
+pub mod duration;
 pub mod ethercat;
-pub mod flash;
+pub mod gui_bridge;
 pub mod jlink;
 pub mod memory;
-pub mod parameters;
-pub mod paths;
-pub mod recording;
-pub mod runtime;
-pub mod session_share;
-pub mod sound;
-pub mod targets;
-pub use targets as platforms;
-pub mod temperature;
+pub mod profile;
+pub mod session;
+pub mod stream;
+pub mod tui;
 
-pub use calibration::{CalibrationBackup, CalibrationStore};
-pub use commissioning::{
-    COMMISSIONING_CAPABILITIES_V1, CommissioningAction, CommissioningCapabilities,
-};
-pub use control_modes::{ControlMode, ControlModes};
+pub use cli::format as cli_format;
+pub use jlink::{DebugInterface, LiveAttach, flash};
 pub use memory::{MemoryVariable, ScalarType, VariableReading};
-pub use parameters::{
-    BackupField, BackupFlashRegion, BackupFlashUsage, BackupHistory, BackupRecord, BackupSlot,
-    Parameter, ParameterAction, ParameterFlashUsage, ParameterKey, ParameterSnapshot,
-    ParameterValue,
-};
-pub use recording::{SessionEvent, SessionSink};
-pub use runtime::{
-    DEFAULT_SAMPLE_RATE_HZ, DevicePort, DeviceReport, EventLevel, FAULT_ELECTRICAL_OFFSET,
-    MotionFeedforward, RuntimeSettings, Sample, SampleSink, SamplingStatus,
-};
+pub use profile::{DeviceProfile, ObjectEntry, PdoProfile, ProfileConnection};
+pub use session::{diagnostics, share as session_share};
+use std::sync::atomic::{AtomicU8, Ordering};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    En,
+    Zh,
+}
+
+static CURRENT_LANG: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_lang(lang: Lang) {
+    let code = match lang {
+        Lang::En => 0,
+        Lang::Zh => 1,
+    };
+    CURRENT_LANG.store(code, Ordering::Relaxed);
+}
+
+pub fn lang() -> Lang {
+    if CURRENT_LANG.load(Ordering::Relaxed) == 1 {
+        Lang::Zh
+    } else {
+        Lang::En
+    }
+}
+
+pub fn is_zh() -> bool {
+    lang() == Lang::Zh
+}
+
+pub fn parse_lang(raw: &str) -> Lang {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "zh" | "zh-cn" | "zh_cn" | "cn" | "chinese" => Lang::Zh,
+        _ => Lang::En,
+    }
+}
+
+pub fn tr<'a>(en: &'a str, zh: &'a str) -> &'a str {
+    if is_zh() { zh } else { en }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TransportKind {

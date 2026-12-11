@@ -12,6 +12,7 @@ sha2.workspace = true
 tempfile = "3"
 midly = { version = "0.5.3", default-features = false, features = ["std", "strict"] }
 encoding_rs = "0.8"
+crc32fast = "1"
 [build-dependencies]
 serde.workspace = true
 serde_json.workspace = true

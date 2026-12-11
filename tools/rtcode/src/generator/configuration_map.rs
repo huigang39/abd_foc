@@ -11,7 +11,7 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "current.feedforward"
         | "current.angle_delay_cycles"
         | "current_divider"
-        | "angle_source" => "alg-current",
+        | "angle_source" => "algo-current",
         "current.resistance_ohm"
         | "current.inductance_d_h"
         | "current.inductance_q_h"
@@ -20,15 +20,15 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "ratio"
         | "actuator_peak_current_a"
         | "torque_calibration" => "actuator",
-        "modulation" => "alg-modulation",
+        "modulation" => "algo-modulation",
         "torque.controller" | "torque.vibration_damping" | "torque.inertia" => "app-control",
         "loop_dividers" => "app-control",
         "torque.filter" | "torque.tracking_filter_configured" | "torque.velocity_cutoff_hz" |
-        "torque.output_velocity_cutoff_hz" | "motor_temperature_filter_us" | "inverter_temperature_filter_us" => "alg-filter",
-        "torque.dob" => "alg-observer",
-        "sensorless" => "alg-observer",
-        "flux_observer" | "flux_observer_enabled" | "sliding_mode_observer" | "sliding_mode_observer_enabled" => "alg-observer",
-        "torque.friction" | "torque.harmonic" | "friction_configured" | "harmonic_configured" => "alg-compensator",
+        "torque.output_velocity_cutoff_hz" | "motor_temperature_filter_us" | "inverter_temperature_filter_us" => "algo-filter",
+        "torque.dob" => "algo-observer",
+        "sensorless" => "algo-observer",
+        "flux_observer" | "flux_observer_enabled" | "sliding_mode_observer" | "sliding_mode_observer_enabled" => "algo-observer",
+        "torque.friction" | "torque.harmonic" | "friction_configured" | "harmonic_configured" => "algo-compensator",
         "torque.zero" | "torque.zero_enabled" | "output_zero_enabled" | "position_offset_rad" => "app-params",
         "torque.sensor_enabled"
         | "torque.zero_output_encoder"
@@ -92,7 +92,7 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "oscillation_amplitude_a"
         | "oscillation_cycles"
         | "oscillation_window_us" => "app-fault",
-        _ => return Err(format!("固件配置成员 {member} 未登记所属 UI 模块。")),
+        _ => return Err(format!("固件配置成员 {member} 未登记所属 UI 模块")),
     })
 }
 
@@ -100,9 +100,9 @@ type ConfigurationGroups<'a> = BTreeMap<&'static str, Vec<(String, &'a Value)>>;
 
 fn configuration_groups(config: &Value) -> Result<ConfigurationGroups<'_>, String> {
     let mut groups = ConfigurationGroups::new();
-    for (key, value) in config.as_object().ok_or("固件配置必须是对象。")? {
+    for (key, value) in config.as_object().ok_or("固件配置必须是对象")? {
         if key == "current" || key == "torque" {
-            for (field, value) in value.as_object().ok_or("电流环配置必须是对象。")? {
+            for (field, value) in value.as_object().ok_or("电流环配置必须是对象")? {
                 let member = format!("{key}.{field}");
                 groups
                     .entry(owner(&member)?)
@@ -119,7 +119,7 @@ fn configuration_groups(config: &Value) -> Result<ConfigurationGroups<'_>, Strin
     Ok(groups)
 }
 
-pub(super) fn write_configuration(
+pub(crate) fn write_configuration(
     root: &Path,
     config: &Value,
 ) -> Result<(String, Vec<Value>), String> {
@@ -130,7 +130,7 @@ pub(super) fn write_configuration(
     let mut files = Vec::new();
     for (id, members) in &groups {
         let page = abd_core::module_layout::page_for_module(id)
-            .ok_or_else(|| format!("配置模块 {id} 没有页面归属。"))?;
+            .ok_or_else(|| format!("配置模块 {id} 没有页面归属"))?;
         let source_root = page.directory();
         let relative = format!("firmware/{source_root}/config.inc");
         let body = members
@@ -153,7 +153,7 @@ pub(super) fn write_configuration(
     Ok((source, files))
 }
 
-pub(super) fn current_configuration(config: &Value) -> Result<String, String> {
+pub(crate) fn current_configuration(config: &Value) -> Result<String, String> {
     let mut source = String::from(
         "#include \"current_loop.h\"\n\nconst CurrentLoopConfig project_current_config = {\n",
     );
@@ -184,7 +184,7 @@ pub(super) fn current_configuration(config: &Value) -> Result<String, String> {
         }
         let value = config
             .get(member)
-            .ok_or_else(|| format!("电流环配置缺少 {member}。"))?;
+            .ok_or_else(|| format!("电流环配置缺少 {member}"))?;
         source.push_str(&format!(
             "    .{member} = {},\n",
             super::foc::c_value_at(value, member, 1)?
@@ -218,7 +218,7 @@ fn sources(root: &Path, files: &[Value], owns: impl Fn(&Value) -> bool) -> Vec<S
         .collect()
 }
 
-pub(super) fn write_report(
+pub(crate) fn write_report(
     root: &Path,
     project: &Value,
     config: &Value,

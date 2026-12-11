@@ -1,15 +1,14 @@
 #![allow(dead_code)]
 pub mod analysis;
 pub use rtscope::{LinePattern, cli, fft, fft::*, plot, svg};
-mod catalog;
-mod readout;
+mod display;
+use display::{catalog, readout, styles};
 pub use readout::{ReadoutMean, ReadoutSnapshot};
 pub use catalog::SignalCatalog;
 mod buffer;
 mod overview;
 pub use overview::Overview;
 pub use buffer::ScopeBuffer;
-mod styles;
 pub use analysis::{SPECTRUM_MAX_SAMPLES, envelope, spectrum_indices, window_indices};
 pub use styles::{CurveStyle, Styles};
 
@@ -42,6 +41,8 @@ pub enum Signal {
     CommandLive,
     PositionTarget,
     TorqueTarget,
+    MotorPosition,
+    ElectricalAngle,
 }
 
 impl Signal {
@@ -61,14 +62,20 @@ impl Signal {
     pub fn display_unit(&self, units: crate::units::DisplayUnits) -> &'static str {
         match self {
             Self::MotorSpeed | Self::SpeedTarget => units.speed.label(),
-            Self::Position | Self::PositionTarget => units.position.label(),
+            Self::Position
+            | Self::PositionTarget
+            | Self::MotorPosition
+            | Self::ElectricalAngle => units.position.label(),
             _ => self.unit(),
         }
     }
     pub fn display_scale(&self, units: crate::units::DisplayUnits) -> f64 {
         match self {
             Self::MotorSpeed | Self::SpeedTarget => units.speed.scale(),
-            Self::Position | Self::PositionTarget => units.position.scale(),
+            Self::Position
+            | Self::PositionTarget
+            | Self::MotorPosition
+            | Self::ElectricalAngle => units.position.scale(),
             _ => 1.0,
         }
     }
@@ -88,7 +95,7 @@ impl Signal {
             .unwrap_or(0)
             % 9
     }
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::MotorSpeed,
         Self::QCurrent,
         Self::BusVoltage,
@@ -105,6 +112,8 @@ impl Signal {
         Self::CommandLive,
         Self::PositionTarget,
         Self::TorqueTarget,
+        Self::MotorPosition,
+        Self::ElectricalAngle,
     ];
 
     pub fn label(&self) -> &str {
@@ -127,6 +136,8 @@ impl Signal {
             Self::CommandControlword => "控制字",
             Self::CommandSequence => "指令序号",
             Self::CommandLive => "指令生效",
+            Self::MotorPosition => "电机位置",
+            Self::ElectricalAngle => "电角度",
         }
     }
 
@@ -137,7 +148,10 @@ impl Signal {
             Self::MotorSpeed | Self::SpeedTarget => "rpm",
             Self::QCurrent | Self::CurrentTarget => "A",
             Self::BusVoltage => "V",
-            Self::Position | Self::PositionTarget => "rad",
+            Self::Position
+            | Self::PositionTarget
+            | Self::MotorPosition
+            | Self::ElectricalAngle => "rad",
             Self::ElectromagneticTorque | Self::LoadTorque | Self::TorqueTarget => "N·m",
             Self::InverterTemperature | Self::MotorTemperature => "°C",
             Self::CommandMode
@@ -167,6 +181,8 @@ impl Signal {
             Self::CommandControlword => "mcu_command_controlword",
             Self::CommandSequence => "mcu_command_sequence",
             Self::CommandLive => "mcu_command_live",
+            Self::MotorPosition => "motor_position_rad",
+            Self::ElectricalAngle => "electrical_angle_rad",
         }
     }
 
@@ -194,6 +210,8 @@ impl Signal {
             Self::CommandControlword => sample.command_controlword.map_or(f64::NAN, |v| v as f64),
             Self::CommandSequence => sample.command_sequence.map_or(f64::NAN, |v| v as f64),
             Self::CommandLive => sample.command_live.map_or(f64::NAN, |v| u8::from(v) as f64),
+            Self::MotorPosition => sample.motor_position_rad,
+            Self::ElectricalAngle => sample.electrical_angle_rad.unwrap_or(f64::NAN),
         }
     }
 
@@ -254,6 +272,8 @@ impl Signal {
             Self::CommandControlword => sample.command_controlword = optional.map(|v| v as u16),
             Self::CommandSequence => sample.command_sequence = optional.map(|v| v as u32),
             Self::CommandLive => sample.command_live = optional.map(|v| v != 0.0),
+            Self::MotorPosition => sample.motor_position_rad = value,
+            Self::ElectricalAngle => sample.electrical_angle_rad = optional,
         }
     }
 }
@@ -286,15 +306,49 @@ impl Signals {
         self.drop_on(signal, self.active, false);
     }
 
+    pub fn add_panel(&mut self) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.panels.push(SignalPanel {
+            id,
+            signals: Vec::new(),
+        });
+        self.active = Some(id);
+        id
+    }
+
     pub fn remove(&mut self, signal: Signal) {
+        let mut emptied = Vec::new();
         for panel in &mut self.panels {
-            panel.signals.retain(|item| *item != signal);
+            if panel.signals.contains(&signal) {
+                panel.signals.retain(|item| *item != signal);
+                if panel.signals.is_empty() {
+                    emptied.push(panel.id);
+                }
+            }
         }
-        self.panels.retain(|panel| !panel.signals.is_empty());
+        self.panels.retain(|panel| !emptied.contains(&panel.id));
         if self.active.is_some_and(|active| !self.panels.iter().any(|p| p.id == active)) {
             self.active = self.panels.first().map(|p| p.id);
         }
         self.items.retain(|item| *item != signal);
+    }
+
+    pub fn remove_from(&mut self, panel_id: u64, signal: Signal) {
+        if let Some(panel) = self
+            .panels
+            .iter_mut()
+            .find(|panel| panel.id == panel_id)
+        {
+            panel.signals.retain(|item| *item != signal);
+        }
+        if !self
+            .panels
+            .iter()
+            .any(|panel| panel.signals.contains(&signal))
+        {
+            self.items.retain(|item| *item != signal);
+        }
     }
 
     pub fn remove_panel(&mut self, id: u64) {

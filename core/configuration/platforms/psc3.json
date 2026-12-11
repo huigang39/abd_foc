@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "psc3",
   "name": "PSC3",
-  "backend": "gcc",
+  "backend": "generic",
   "mcuPrefixes": [
     "PSC3"
   ],
@@ -50,19 +50,19 @@
     "sources": [
       {
         "path": "hardware/board/platform/psc3/runtime.c",
-        "module": "bsp-platform"
+        "module": "hw-platform"
       },
       {
         "path": "hardware/board/platform/psc3/uart.c",
-        "module": "bsp-platform"
+        "module": "hw-platform"
       },
       {
         "path": "hardware/board/platform/psc3/gpio.c",
-        "module": "bsp-platform"
+        "module": "hw-platform"
       },
       {
         "path": "hardware/board/peripherals/psc3_igan.c",
-        "module": "bsp-peripherals"
+        "module": "hw-peripherals"
       }
     ],
     "includeDirs": [
@@ -294,35 +294,35 @@
   },
   "constraints": [
     {
-      "path": "/instances/bsp-platform/parameters/clockSource",
+      "path": "/instances/hw-platform/parameters/clockSource",
       "values": [
         "internal"
       ],
-      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP。"
+      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP"
     },
     {
-      "path": "/instances/bsp-platform/parameters/oscillatorHz",
+      "path": "/instances/hw-platform/parameters/oscillatorHz",
       "values": [
         48000000
       ],
-      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP。"
+      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP"
     },
     {
-      "path": "/instances/bsp-platform/parameters/busClockHz",
+      "path": "/instances/hw-platform/parameters/busClockHz",
       "values": [
         180000000
       ],
-      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP。"
+      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP"
     },
     {
-      "path": "/instances/bsp-platform/parameters/timerClockHz",
+      "path": "/instances/hw-platform/parameters/timerClockHz",
       "values": [
         180000000
       ],
-      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP。"
+      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP"
     },
     {
-      "path": "/instances/bsp-platform/parameters/coreConfigs",
+      "path": "/instances/hw-platform/parameters/coreConfigs",
       "values": [
         {
           "cm33": {
@@ -337,52 +337,52 @@
           }
         }
       ],
-      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP。"
+      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP"
     },
     {
-      "path": "/instances/bsp-peripherals/parameters/adcClockHz",
+      "path": "/instances/hw-peripherals/parameters/adcClockHz",
       "values": [
         180000000
       ],
-      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口。"
+      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口"
     },
     {
-      "path": "/instances/bsp-peripherals/parameters/adcBits",
+      "path": "/instances/hw-peripherals/parameters/adcBits",
       "values": [
         12
       ],
-      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口。"
+      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口"
     },
     {
-      "path": "/instances/bsp-peripherals/parameters/adcReferenceV",
+      "path": "/instances/hw-peripherals/parameters/adcReferenceV",
       "values": [
         3.3
       ],
-      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口。"
+      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口"
     },
     {
-      "path": "/instances/bsp-peripherals/parameters/deadtimeNs",
+      "path": "/instances/hw-peripherals/parameters/deadtimeNs",
       "values": [
         80
       ],
-      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口。"
+      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口"
     },
     {
-      "path": "/instances/bsp-peripherals/parameters/currentLoopDivider",
+      "path": "/instances/hw-peripherals/parameters/currentLoopDivider",
       "values": [
         1
       ],
-      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口。"
+      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口"
     },
     {
-      "path": "/instances/bsp-peripherals/parameters/currentTopology",
+      "path": "/instances/hw-peripherals/parameters/currentTopology",
       "values": [
         "three_shunt"
       ],
-      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口。"
+      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口"
     },
     {
-      "path": "/instances/bsp-peripherals/parameters/resources",
+      "path": "/instances/hw-peripherals/parameters/resources",
       "values": [
         [
           {
@@ -523,36 +523,36 @@
           }
         ]
       ],
-      "message": "PSC3 iGaN 的引脚、触发和采样通道必须与板卡预设一致。"
+      "message": "PSC3 iGaN 的引脚, 触发和采样通道必须与板卡预设一致"
     },
     {
-      "path": "/instances/bsp-peripherals/parameters/pwmHz",
+      "path": "/instances/hw-peripherals/parameters/pwmHz",
       "values": [
         50000,
         100000
       ],
-      "message": "PSC3 iGaN 支持 50 kHz / 100 kHz PWM。"
+      "message": "PSC3 iGaN 支持 50 kHz / 100 kHz PWM"
     },
     {
-      "path": "/instances/bsp-drivers/parameters/gateDriverEnablePin",
+      "path": "/instances/hw-drivers/parameters/gateDriverEnablePin",
       "values": [
         "P8_0"
       ],
-      "message": "PSC3 iGaN 使用 P8_0 高电平使能。"
+      "message": "PSC3 iGaN 使用 P8_0 高电平使能"
     },
     {
-      "path": "/instances/bsp-drivers/parameters/gateDriverEnableLevel",
+      "path": "/instances/hw-drivers/parameters/gateDriverEnableLevel",
       "values": [
         "high"
       ],
-      "message": "PSC3 iGaN 使用 P8_0 高电平使能。"
+      "message": "PSC3 iGaN 使用 P8_0 高电平使能"
     },
     {
-      "path": "/instances/bsp-drivers/parameters/gateDriverModel",
+      "path": "/instances/hw-drivers/parameters/gateDriverModel",
       "values": [
         "discrete"
       ],
-      "message": "PSC3 iGaN 使用 P8_0 高电平使能。"
+      "message": "PSC3 iGaN 使用 P8_0 高电平使能"
     }
   ]
 }

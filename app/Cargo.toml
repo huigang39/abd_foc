@@ -1,0 +1,39 @@
+[package]
+name = "abd_foc"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpui = { version = "=0.2.2", default-features = false, features = ["font-kit", "windows-manifest"] }
+anyhow = "1"
+unicode-segmentation = "1"
+accesskit = "0.25"
+emath = "=0.33.3"
+ecolor = "=0.33.3"
+abd_core.workspace = true
+rtcode.workspace = true
+rtscope.workspace = true
+libloading.workspace = true
+rusqlite = { version = "0.43", features = ["bundled"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+serde_json.workspace = true
+serde.workspace = true
+rfd.workspace = true
+raw-window-handle.workspace = true
+regex = "1.13"
+semver = "1"
+sha2.workspace = true
+url = "2.5"
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+windows = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.5"
+
+[build-dependencies]
+cc = "1"
+embed-resource = "=3.0.12"

@@ -23,9 +23,9 @@ const CurrentLoopConfig project_current_config = {
     .sample_period_us = 64,
     .current_divider = 1,
     .offset_samples = 800,
-    .fault_enabled_mask = 0,
+    .fault_enabled_mask = 2164260864,
     .fault_ignore_mask = 0,
-    .fault_brake_mask = 0,
+    .fault_brake_mask = 2164260864,
     .phase_current_protection_enabled = false,
     .offset_fault_enabled = false,
 };

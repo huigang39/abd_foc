@@ -27,7 +27,7 @@ impl FrameClock {
         if let Some(previous) = self.previous {
             let delta = timestamp.wrapping_sub(previous);
             if delta == 0 || delta >= 0x8000_0000 {
-                return Err("HSS 时间戳重复或倒退，已停止本次高速采集。".into());
+                return Err("HSS 时间戳重复或倒退, 已停止本次高速采集".into());
             }
             self.elapsed_us += u64::from(delta);
             self.max_interval_us = self.max_interval_us.max(delta);
@@ -59,7 +59,7 @@ pub struct Stream {
 impl Stream {
     pub fn new(payload_size: usize, period_us: u32, origin: Instant) -> Result<Self, String> {
         if !(1..=4096).contains(&payload_size) || !(20..=100_000).contains(&period_us) {
-            return Err("HSS 帧大小或周期无效。".into());
+            return Err("HSS 帧大小或周期无效".into());
         }
         Ok(Self {
             bytes: vec![0; 65_536],
@@ -80,7 +80,7 @@ impl Stream {
         let request = capacity - self.carry;
         let count = read(&mut self.bytes[self.carry..capacity])?;
         if count > request {
-            return Err("HSS 返回的数据长度超过读取缓冲区。".into());
+            return Err("HSS 返回的数据长度超过读取缓冲区".into());
         }
         self.received_bytes += count as u64;
         let total = self.carry + count;
@@ -101,5 +101,3 @@ impl Stream {
         Ok(full)
     }
 }
-
-

@@ -94,22 +94,22 @@ def build_1_zeroing():
 
     # 1. 时域力矩对比
     axes[0].plot(d["t"][mask], t_bidir[mask], color="tab:green", linewidth=1.4,
-                 label=f"正反转标零（零点={zero_bidir:.4f}，静态中点偏差={zero_bias[0]:+.3f} Nm）")
+                 label=f"正反转标零(零点={zero_bidir:.4f}, 静态中点偏差={zero_bias[0]:+.3f} Nm)")
     axes[0].plot(d["t"][mask], t_dpos[mask], "--", color="tab:red", linewidth=1.1,
-                 label=f"正向停机直接标零（零点={raw_pos:.4f}，中点偏差={zero_bias[1]:+.3f} Nm）")
+                 label=f"正向停机直接标零(零点={raw_pos:.4f}, 中点偏差={zero_bias[1]:+.3f} Nm)")
     axes[0].plot(d["t"][mask], t_dneg[mask], ":", color="tab:blue", linewidth=1.3,
-                 label=f"反向停机直接标零（零点={raw_neg:.4f}，中点偏差={zero_bias[2]:+.3f} Nm）")
+                 label=f"反向停机直接标零(零点={raw_neg:.4f}, 中点偏差={zero_bias[2]:+.3f} Nm)")
     axes[0].axhline(0, color="black", linewidth=0.7, alpha=0.5)
-    axes[0].axvspan(4.5, 6.5, color="gray", alpha=0.14, label="断电静置段（正向停机 / 反向停机）")
+    axes[0].axvspan(4.5, 6.5, color="gray", alpha=0.14, label="断电静置段(正向停机 / 反向停机)")
     axes[0].axvspan(10.5, 12.5, color="gray", alpha=0.14)
     axes[0].set_ylabel("实测负载力矩 (Nm)")
     axes[0].set_xlabel("时间 (s)")
-    axes[0].set_title("力矩标零方式对比：新正反转标零 vs 直接拿当前静置力矩标零")
+    axes[0].set_title("力矩标零方式对比: 新正反转标零 vs 直接拿当前静置力矩标零")
     axes[0].legend(loc="upper right", fontsize=8.5)
     axes[0].grid(alpha=0.3)
 
     # 2. 量化偏差柱状图
-    labels = ["新正反转标零\n（正/反平均）", "直接静态标零\n（正向停机后）", "直接静态标零\n（反向停机后）"]
+    labels = ["新正反转标零\n(正/反平均)", "直接静态标零\n(正向停机后)", "直接静态标零\n(反向停机后)"]
     x = np.arange(len(labels))
     w = 0.34
     b1 = axes[1].bar(x - w/2, [abs(v) for v in zero_bias], w, label="静态中点绝对偏差 (Nm)", color="tab:orange")
@@ -123,20 +123,20 @@ def build_1_zeroing():
     axes[1].set_xticklabels(labels)
     axes[1].set_ylabel("零点偏差 (Nm)")
     axes[1].set_ylim(0, max(max(abs(v) for v in zero_bias), max(abs(v) for v in spin_bias)) * 1.18)
-    axes[1].set_title(f"正/反向停机残余静摩擦差值 = {spread_nm:.3f} Nm（直接静态标零偏差超过 0.1 Nm 目标 3.5 倍）")
+    axes[1].set_title(f"正/反向停机残余静摩擦差值 = {spread_nm:.3f} Nm(直接静态标零偏差超过 0.1 Nm 目标 3.5 倍)")
     axes[1].legend(fontsize=8.5)
     axes[1].grid(axis="y", alpha=0.3)
 
     # 3. q轴电流与母线电压
     ax3 = axes[2]
     l1, = ax3.plot(d["t"][mask], d["iq"][mask], color="tab:blue", linewidth=1.1,
-                   label=f"q轴电流 Iq（峰值 {np.max(np.abs(d['iq'][mask])):.2f} A）")
+                   label=f"q轴电流 Iq(峰值 {np.max(np.abs(d['iq'][mask])):.2f} A)")
     ax3.set_ylabel("q轴电流 Iq (A)", color="tab:blue")
     ax3.set_xlabel("时间 (s)")
     ax3.grid(alpha=0.3)
     ax3b = ax3.twinx()
     l2, = ax3b.plot(d["t"][mask], d["bus_v"][mask], color="tab:orange", linewidth=1.1, alpha=0.85,
-                    label=f"母线电压 Vbus（{d['bus_v'][mask].min():.2f}–{d['bus_v'][mask].max():.2f} V）")
+                    label=f"母线电压 Vbus({d['bus_v'][mask].min():.2f}–{d['bus_v'][mask].max():.2f} V)")
     ax3b.set_ylabel("母线电压 Vbus (V)", color="tab:orange")
     ax3b.set_ylim(47.0, 48.4)
     ax3.legend(handles=[l1, l2], loc="upper right", fontsize=8.5)
@@ -173,37 +173,37 @@ def build_2_friction():
     axes[0].plot(off["t"], off["speed"], color="tab:red", alpha=0.85, linewidth=1.0, label="摩擦补偿关闭 (OFF)")
     axes[0].plot(on["t"], on["speed"], color="tab:blue", alpha=0.85, linewidth=1.0, label="摩擦补偿开启 (ON)")
     axes[0].set_ylabel("输出转速 (rad/s)")
-    axes[0].set_title("摩擦补偿效果对比（±3 RPM 正反转台阶及 0.25 Hz 正弦换向）")
+    axes[0].set_title("摩擦补偿效果对比(±3 RPM 正反转台阶及 0.25 Hz 正弦换向)")
     axes[0].legend(loc="upper right", fontsize=8.5)
     axes[0].grid(alpha=0.3)
 
     axes[1].plot(off["t"], off["speed"] - off["target_rad_s"], color="tab:red", alpha=0.85, linewidth=0.95,
-                 label=f"关闭 OFF（换向段 RMSE={m_off['rmse']:.4f}，最大误差={m_off['max_err']:.4f} rad/s）")
+                 label=f"关闭 OFF(换向段 RMSE={m_off['rmse']:.4f}, 最大误差={m_off['max_err']:.4f} rad/s)")
     axes[1].plot(on["t"], on["speed"] - on["target_rad_s"], color="tab:blue", alpha=0.85, linewidth=0.95,
-                 label=f"开启 ON（换向段 RMSE={m_on['rmse']:.4f}，最大误差={m_on['max_err']:.4f} rad/s，降幅 54.4%）")
+                 label=f"开启 ON(换向段 RMSE={m_on['rmse']:.4f}, 最大误差={m_on['max_err']:.4f} rad/s, 降幅 54.4%)")
     axes[1].set_ylabel("转速跟踪误差 (rad/s)")
     axes[1].legend(loc="upper right", fontsize=8.5)
     axes[1].grid(alpha=0.3)
 
     axes[2].plot(off["t"], off["w"]["drive.control_timing.effort"], color="tab:red", alpha=0.85, linewidth=1.0,
-                 label=f"关闭 OFF 速度环 PID 出力（匀速 RMS={m_off['pid_const']:.3f}，换向 RMS={m_off['pid_sine']:.3f} Nm）")
+                 label=f"关闭 OFF 速度环 PID 出力(匀速 RMS={m_off['pid_const']:.3f}, 换向 RMS={m_off['pid_sine']:.3f} Nm)")
     axes[2].plot(on["t"], on["w"]["drive.control_timing.effort"], color="tab:blue", alpha=0.85, linewidth=1.0,
-                 label=f"开启 ON  速度环 PID 出力（匀速 RMS={m_on['pid_const']:.3f}，换向 RMS={m_on['pid_sine']:.3f} Nm，降幅 60–66%）")
+                 label=f"开启 ON  速度环 PID 出力(匀速 RMS={m_on['pid_const']:.3f}, 换向 RMS={m_on['pid_sine']:.3f} Nm, 降幅 60–66%)")
     axes[2].plot(on["t"], on["w"]["drive.torque.friction.output_nm"], "--", color="tab:green", linewidth=1.1,
-                 label=f"开启 ON  摩擦前馈补偿出力（RMS={m_on['ff_rms']:.3f} Nm）")
+                 label=f"开启 ON  摩擦前馈补偿出力(RMS={m_on['ff_rms']:.3f} Nm)")
     axes[2].set_ylabel("力矩出力 (Nm)")
     axes[2].legend(loc="upper right", fontsize=8.5)
     axes[2].grid(alpha=0.3)
 
     ax4 = axes[3]
-    l1, = ax4.plot(off["t"], off["iq"], color="tab:red", alpha=0.7, linewidth=0.9, label="q轴电流 Iq（关闭 OFF）")
-    l2, = ax4.plot(on["t"], on["iq"], color="tab:blue", alpha=0.85, linewidth=0.9, label="q轴电流 Iq（开启 ON）")
+    l1, = ax4.plot(off["t"], off["iq"], color="tab:red", alpha=0.7, linewidth=0.9, label="q轴电流 Iq(关闭 OFF)")
+    l2, = ax4.plot(on["t"], on["iq"], color="tab:blue", alpha=0.85, linewidth=0.9, label="q轴电流 Iq(开启 ON)")
     ax4.set_ylabel("q轴电流 Iq (A)")
     ax4.set_xlabel("时间 (s)")
     ax4.grid(alpha=0.3)
     ax4b = ax4.twinx()
     l3, = ax4b.plot(on["t"], on["bus_v"], color="tab:orange", alpha=0.85, linewidth=1.0,
-                    label=f"母线电压 Vbus（{on['bus_v'].min():.2f}–{on['bus_v'].max():.2f} V）")
+                    label=f"母线电压 Vbus({on['bus_v'].min():.2f}–{on['bus_v'].max():.2f} V)")
     ax4b.set_ylabel("母线电压 Vbus (V)", color="tab:orange")
     ax4b.set_ylim(47.0, 48.4)
     ax4.legend(handles=[l1, l2, l3], loc="upper right", fontsize=8.5, ncol=2)
@@ -258,19 +258,19 @@ def build_3_harmonic():
     fig, axes = plt.subplots(4, 1, figsize=(12, 12.5))
 
     axes[0].plot(p_off["t"], p_off["load_ac"], color="tab:red", alpha=0.8, linewidth=0.9,
-                 label=f"倍频补偿关闭 OFF（RMS={p_off['rms']:.4f} Nm，峰峰值={p_off['p2p']:.4f} Nm）")
+                 label=f"倍频补偿关闭 OFF(RMS={p_off['rms']:.4f} Nm, 峰峰值={p_off['p2p']:.4f} Nm)")
     axes[0].plot(p_on["t"], p_on["load_ac"], color="tab:blue", alpha=0.85, linewidth=0.9,
-                 label=f"倍频补偿开启 ON（RMS={p_on['rms']:.4f} Nm，峰峰值={p_on['p2p']:.4f} Nm，RMS 降低 52.9%）")
+                 label=f"倍频补偿开启 ON(RMS={p_on['rms']:.4f} Nm, 峰峰值={p_on['p2p']:.4f} Nm, RMS 降低 52.9%)")
     axes[0].set_ylabel("力矩交流波动 (Nm)")
     axes[0].set_xlabel("时间 (s)")
-    axes[0].set_title(f"倍频补偿效果对比（1.5 RPM 匀速约 {p_off['revs']:.1f} 电机圈，跟踪陷波器全程关闭）")
+    axes[0].set_title(f"倍频补偿效果对比(1.5 RPM 匀速约 {p_off['revs']:.1f} 电机圈, 跟踪陷波器全程关闭)")
     axes[0].legend(loc="upper right", fontsize=8.5)
     axes[0].grid(alpha=0.3)
 
     axes[1].plot(p_off["centers"], p_off["folded"], "o-", markersize=3, color="tab:red",
-                 label=f"关闭 OFF（角域平均峰峰值={p_off['folded_p2p']:.4f} Nm）")
+                 label=f"关闭 OFF(角域平均峰峰值={p_off['folded_p2p']:.4f} Nm)")
     axes[1].plot(p_on["centers"], p_on["folded"], "s-", markersize=3, color="tab:blue",
-                 label=f"开启 ON（角域平均峰峰值={p_on['folded_p2p']:.4f} Nm，降幅 73.4%）")
+                 label=f"开启 ON(角域平均峰峰值={p_on['folded_p2p']:.4f} Nm, 降幅 73.4%)")
     axes[1].set_ylabel("角域平均波动 (Nm)")
     axes[1].set_xlabel("电机机械角度 (°)")
     axes[1].set_xlim(0, 360)
@@ -279,24 +279,24 @@ def build_3_harmonic():
 
     om = p_off["orders"] <= 10.0
     axes[2].plot(p_off["orders"][om], p_off["spec"][om], color="tab:red", linewidth=1.3,
-                 label=f"关闭 OFF（2 倍频={p_off['o2']:.4f} Nm，1 倍频={p_off['o1']:.4f} Nm）")
+                 label=f"关闭 OFF(2 倍频={p_off['o2']:.4f} Nm, 1 倍频={p_off['o1']:.4f} Nm)")
     axes[2].plot(p_on["orders"][om], p_on["spec"][om], color="tab:blue", linewidth=1.3,
-                 label=f"开启 ON（2 倍频={p_on['o2']:.4f} Nm，2 倍频抑制 87.6% / −18.1 dB）")
+                 label=f"开启 ON(2 倍频={p_on['o2']:.4f} Nm, 2 倍频抑制 87.6% / −18.1 dB)")
     axes[2].set_ylabel("谐波幅值 (Nm)")
-    axes[2].set_xlabel("阶次（每电机转周期数）")
+    axes[2].set_xlabel("阶次(每电机转周期数)")
     axes[2].set_xlim(0, 10)
     axes[2].legend(loc="upper right", fontsize=8.5)
     axes[2].grid(alpha=0.3)
 
     ax4 = axes[3]
-    l1, = ax4.plot(p_off["t"], p_off["iq"], color="tab:red", alpha=0.7, linewidth=0.9, label="q轴电流 Iq（关闭 OFF）")
-    l2, = ax4.plot(p_on["t"], p_on["iq"], color="tab:blue", alpha=0.85, linewidth=0.9, label="q轴电流 Iq（开启 ON）")
+    l1, = ax4.plot(p_off["t"], p_off["iq"], color="tab:red", alpha=0.7, linewidth=0.9, label="q轴电流 Iq(关闭 OFF)")
+    l2, = ax4.plot(p_on["t"], p_on["iq"], color="tab:blue", alpha=0.85, linewidth=0.9, label="q轴电流 Iq(开启 ON)")
     ax4.set_ylabel("q轴电流 Iq (A)")
     ax4.set_xlabel("时间 (s)")
     ax4.grid(alpha=0.3)
     ax4b = ax4.twinx()
     l3, = ax4b.plot(p_on["t"], p_on["bus_v"], color="tab:orange", alpha=0.85, linewidth=1.0,
-                    label=f"母线电压 Vbus（{p_on['bus_v'].min():.2f}–{p_on['bus_v'].max():.2f} V）")
+                    label=f"母线电压 Vbus({p_on['bus_v'].min():.2f}–{p_on['bus_v'].max():.2f} V)")
     ax4b.set_ylabel("母线电压 Vbus (V)", color="tab:orange")
     ax4b.set_ylim(47.0, 48.4)
     ax4.legend(handles=[l1, l2, l3], loc="upper right", fontsize=8.5, ncol=2)
@@ -311,15 +311,15 @@ def build_3_harmonic():
 
 
 def build_4_torque_loop():
-    # 4A: 密集 Bode 图（中文化 + Iq 峰值 + 最低母线电压）
+    # 4A: 密集 Bode 图(中文化 + Iq 峰值 + 最低母线电压)
     freqs_17 = [1, 2, 3, 5, 7, 10, 12, 15, 18, 20, 25, 30, 35, 40, 45, 50, 60]
     curves = [
-        ("dense_b0_a1", freqs_17, "0 ± 1 Nm（零偏置，Kt=3.2, Kv=48）", "tab:gray", "--", "o"),
-        ("dense_b0_a5", freqs_17, "0 ± 5 Nm（零偏置，Kt=3.2, Kv=48）", "tab:red", "--", "x"),
-        ("dense_b10_a5", freqs_17, "10 ± 5 Nm（偏置原参数，Kt=3.2, Kv=48）", "tab:orange", ":", "^"),
-        ("dense_damped_b10_a5", freqs_17, "10 ± 5 Nm（偏置高阻尼，Kt=2.4, Kv=65）", "tab:blue", "-", "s"),
-        ("dense_damped_b20_a10", freqs_17, "20 ± 10 Nm（中预载高阻尼，Kt=2.4, Kv=65）", "tab:green", "-", "D"),
-        ("dense_damped_b35_a8", freqs_17[:15], "35 ± 8 Nm（高预载高阻尼，Kt=2.4, Kv=65）", "tab:purple", "-", "v"),
+        ("dense_b0_a1", freqs_17, "0 ± 1 Nm(零偏置, Kt=3.2, Kv=48)", "tab:gray", "--", "o"),
+        ("dense_b0_a5", freqs_17, "0 ± 5 Nm(零偏置, Kt=3.2, Kv=48)", "tab:red", "--", "x"),
+        ("dense_b10_a5", freqs_17, "10 ± 5 Nm(偏置原参数, Kt=3.2, Kv=48)", "tab:orange", ":", "^"),
+        ("dense_damped_b10_a5", freqs_17, "10 ± 5 Nm(偏置高阻尼, Kt=2.4, Kv=65)", "tab:blue", "-", "s"),
+        ("dense_damped_b20_a10", freqs_17, "20 ± 10 Nm(中预载高阻尼, Kt=2.4, Kv=65)", "tab:green", "-", "D"),
+        ("dense_damped_b35_a8", freqs_17[:15], "35 ± 8 Nm(高预载高阻尼, Kt=2.4, Kv=65)", "tab:purple", "-", "v"),
     ]
 
     fig, axes = plt.subplots(2, 1, figsize=(12, 8.5), sharex=True)
@@ -353,7 +353,7 @@ def build_4_torque_loop():
     axes[0].axhline(-3.0, color="red", linestyle="--", linewidth=1.0, alpha=0.75, label="−3 dB 带宽参考线")
     axes[0].axhline(3.0, color="gray", linestyle=":", linewidth=0.9, alpha=0.6)
     axes[0].set_ylabel("幅频响应 (dB)")
-    axes[0].set_title("NEO_75H_LD 力矩闭环密集扫频 Bode 图（1–60 Hz：零偏置 vs 单向预载偏置与高阻尼对比）")
+    axes[0].set_title("NEO_75H_LD 力矩闭环密集扫频 Bode 图(1–60 Hz: 零偏置 vs 单向预载偏置与高阻尼对比)")
     axes[0].legend(loc="lower left", fontsize=8.5)
     axes[0].grid(True, which="both", alpha=0.3)
 
@@ -369,7 +369,7 @@ def build_4_torque_loop():
     fig.savefig(DIR_4 / "力矩闭环密集Bode对比图.png", dpi=170)
     plt.close(fig)
 
-    # 4B: ±10 / ±25 / ±50 Nm 阶跃响应中文图（含 Iq 与母线电压）
+    # 4B: ±10 / ±25 / ±50 Nm 阶跃响应中文图(含 Iq 与母线电压)
     steps = [
         ("t50_step_p10_20261208", "+10 Nm"), ("t50_step_n10_20261208", "−10 Nm"),
         ("t50_step_p25_20261208", "+25 Nm"), ("t50_step_n25_20261208", "−25 Nm"),
@@ -392,7 +392,7 @@ def build_4_torque_loop():
         axes[3].plot(t, bus, color=line.get_color(), linewidth=0.9, label=lbl)
 
     axes[0].set_ylabel("力矩 (Nm)")
-    axes[0].set_title("力矩闭环 ±10 / ±25 / ±50 Nm 阶跃响应（实线=实测力矩，虚线=指令力矩）")
+    axes[0].set_title("力矩闭环 ±10 / ±25 / ±50 Nm 阶跃响应(实线=实测力矩, 虚线=指令力矩)")
     axes[0].legend(loc="upper right", fontsize=8, ncol=3)
     axes[0].grid(alpha=0.3)
 
@@ -414,7 +414,7 @@ def build_4_torque_loop():
     fig.savefig(DIR_4 / "力矩闭环阶跃响应_10_25_50Nm.png", dpi=170)
     plt.close(fig)
 
-    # 4C: ±50 Nm @ 0.05 Hz 正弦跟踪中文图（含 Iq 与母线电压）+ 拷贝低频正弦原始 CSV
+    # 4C: ±50 Nm @ 0.05 Hz 正弦跟踪中文图(含 Iq 与母线电压)+ 拷贝低频正弦原始 CSV
     low_sines = [
         ("unified_p32_kv48_dob12_slew400_sine_20261208_a1_f05", "正弦_1Nm_0.5Hz.csv"),
         ("unified_p32_kv48_dob12_slew400_sine_20261208_a5_f01", "正弦_5Nm_0.1Hz.csv"),
@@ -439,22 +439,22 @@ def build_4_torque_loop():
     axes[0].plot(t, cmd, "--", color="black", linewidth=1.2, label="指令力矩 (Nm)")
     axes[0].plot(t, load, color="tab:blue", linewidth=1.0, label="实测负载力矩 (Nm)")
     axes[0].set_ylabel("力矩 (Nm)")
-    axes[0].set_title("力矩闭环 ±50 Nm @ 0.05 Hz 全量程正弦跟踪（RMSE=0.052 Nm，P95 误差=0.072 Nm）")
+    axes[0].set_title("力矩闭环 ±50 Nm @ 0.05 Hz 全量程正弦跟踪(RMSE=0.052 Nm, P95 误差=0.072 Nm)")
     axes[0].legend(loc="upper right", fontsize=8.5)
     axes[0].grid(alpha=0.3)
 
-    axes[1].plot(t, load - cmd, color="tab:red", linewidth=0.9, label="跟踪误差（实测 − 指令）")
-    axes[1].axhspan(-0.1, 0.1, color="green", alpha=0.14, label="±0.1 Nm 误差带（96.4% 采样点在内）")
+    axes[1].plot(t, load - cmd, color="tab:red", linewidth=0.9, label="跟踪误差(实测 − 指令)")
+    axes[1].axhspan(-0.1, 0.1, color="green", alpha=0.14, label="±0.1 Nm 误差带(96.4% 采样点在内)")
     axes[1].set_ylabel("跟踪误差 (Nm)")
     axes[1].legend(loc="upper right", fontsize=8.5)
     axes[1].grid(alpha=0.3)
 
-    axes[2].plot(t, iq, color="tab:blue", linewidth=1.0, label=f"q轴电流 Iq（峰值 {np.max(np.abs(iq)):.2f} A）")
+    axes[2].plot(t, iq, color="tab:blue", linewidth=1.0, label=f"q轴电流 Iq(峰值 {np.max(np.abs(iq)):.2f} A)")
     axes[2].set_ylabel("q轴电流 Iq (A)")
     axes[2].legend(loc="upper right", fontsize=8.5)
     axes[2].grid(alpha=0.3)
 
-    axes[3].plot(t, bus, color="tab:orange", linewidth=1.0, label=f"母线电压 Vbus（{bus.min():.2f}–{bus.max():.2f} V）")
+    axes[3].plot(t, bus, color="tab:orange", linewidth=1.0, label=f"母线电压 Vbus({bus.min():.2f}–{bus.max():.2f} V)")
     axes[3].set_ylabel("母线电压 Vbus (V)")
     axes[3].set_xlabel("时间 (s)")
     axes[3].set_ylim(47.0, 48.4)

@@ -101,16 +101,9 @@ bool board_validate_config(const BoardConfig *board_config) {
             return false;
     const float period = 1e9f / (float)board_config->pwm_hz;
     return isfinite(board_config->duty_min) && isfinite(board_config->duty_max) &&
-           board_config->duty_min > 0 && board_config->duty_max < 1 &&
+           board_config->duty_min > 0.0f && board_config->duty_max <= 1.0f &&
            board_config->duty_min < board_config->duty_max &&
-           period * board_config->duty_min > 2 * board_config->deadtime_ns &&
-           period * (1 - board_config->duty_max) * .5f >
-               board_config->deadtime_ns + 200 +
-                   fmaxf(board_config->phase_sample_cycles[0] + (float)adc16_res_16_bits +
-                             board_config->phase_sample_cycles[2],
-                         board_config->phase_sample_cycles[1]) *
-                       1e9f / 50e6f +
-                   1e9f / 200e6f;
+           period * board_config->duty_min > 2.0f * (float)board_config->deadtime_ns;
 }
 
 static bool clocks(void) {
@@ -322,6 +315,8 @@ void board_apply(const float duty[3], bool enable, bool short_circuit) {
             return;
         }
         unsigned half = (uint32_t)(duty[i] * half_period_f);
+        if (half < 1u) half = 1u;
+        if (half >= half_period_u) half = half_period_u - 1u;
         a[i] = half_period_u - half;
         b[i] = half_period_u + half;
     }

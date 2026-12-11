@@ -1,87 +1,5 @@
 use std::{io, path::Path};
-
-pub const DETAIL_SEPARATOR: &str = "\n\n详情:\n";
-const LEGACY_DETAIL_SEPARATORS: &[&str] = &[
-    "\n\n详情：\n",
-    "\n\n详情: \n",
-    "\n\n技术详情：\n",
-    "\n\n技术详情:\n",
-    "\n\n技术详情: \n",
-];
-
-fn ascii_punctuation_line(line: &str) -> String {
-    let trimmed = line.trim_end_matches([' ', '\t']);
-    let mut chars = trimmed.chars().peekable();
-    let mut out = String::with_capacity(trimmed.len() + 8);
-    while let Some(ch) = chars.next() {
-        match ch {
-            '，' | '、' => {
-                out.push(',');
-                if chars.peek().is_some_and(|next| !next.is_whitespace()) {
-                    out.push(' ');
-                }
-            }
-            '：' => {
-                out.push(':');
-                if chars.peek().is_some_and(|next| !next.is_whitespace()) {
-                    out.push(' ');
-                }
-            }
-            '；' => {
-                out.push(';');
-                if chars.peek().is_some_and(|next| !next.is_whitespace()) {
-                    out.push(' ');
-                }
-            }
-            '。' => {
-                while chars.peek() == Some(&'。') {
-                    chars.next();
-                }
-                if chars.peek().is_some() {
-                    out.push('.');
-                    if chars.peek().is_some_and(|next| !next.is_whitespace()) {
-                        out.push(' ');
-                    }
-                }
-            }
-            '！' => out.push('!'),
-            '？' => out.push('?'),
-            '（' => out.push('('),
-            '）' => out.push(')'),
-            '【' => out.push('['),
-            '】' => out.push(']'),
-            '“' | '”' | '「' | '」' => out.push('"'),
-            '‘' | '’' => out.push('\''),
-            '…' => {
-                while chars.peek() == Some(&'…') {
-                    chars.next();
-                }
-                out.push_str("...");
-            }
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
-fn ascii_punctuation_block(block: &str) -> String {
-    block
-        .split('\n')
-        .map(ascii_punctuation_line)
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-pub fn ascii_punctuation(text: &str) -> String {
-    match split(text) {
-        (summary, Some(detail)) => format!(
-            "{}{DETAIL_SEPARATOR}{}",
-            ascii_punctuation_block(summary),
-            ascii_punctuation_block(detail)
-        ),
-        (summary, None) => ascii_punctuation_block(summary),
-    }
-}
+pub use rtlink::diagnostics::{DETAIL_SEPARATOR, ascii_punctuation, message, split};
 
 pub fn gongwang_calibration_reason(code: u8) -> Option<&'static str> {
     match code {
@@ -99,30 +17,30 @@ pub fn gongwang_calibration_reason(code: u8) -> Option<&'static str> {
         0xf4 => Some("驱动或标定配置不可用"),
         0xf5 => Some("观测器未在规定时间内稳定锁定"),
         0xf6 => Some("观测器失锁或转速偏差过大"),
-        0x36 => Some("输出轴端标定失败，未读到详细故障码"),
-        0x3f => Some("电机端标定失败，未读到详细故障码"),
+        0x36 => Some("输出轴端标定失败, 未读到详细故障码"),
+        0x3f => Some("电机端标定失败, 未读到详细故障码"),
         _ => None,
     }
 }
 
 pub fn calibration_failure(code: u8) -> String {
     if code == 7 {
-        return "电角度零位校准失败：编码器反馈持续无效。请检查编码器通信。".into();
+        return "电角度零位校准失败: 编码器反馈持续无效. 请检查编码器通信".into();
     }
     let friction_reason = match code {
-        0x50 => Some("启动条件不满足，请先停止执行器并完成编码器校准"),
+        0x50 => Some("启动条件不满足, 请先停止执行器并完成编码器校准"),
         0x51 => Some("未能在规定时间内完成稳定采样"),
-        0x52 => Some("电流、速度或运动范围超过辨识限制"),
-        0x53 => Some("编码器或力矩反馈无效"),
+        0x52 => Some("电流, 速度或运动范围超过辨识限制"),
+        0x53 => Some("编码器或电流反馈无效"),
         0x54 => Some("稳定采样不足或波动过大"),
         0x55 => Some("未能拟合出有效的摩擦模型"),
         0x56 => Some("正反转一致性或拟合误差超出限制"),
         0x57 => Some("达到辨识电流上限后仍未检测到起动"),
-        0x58 => Some("多次测得的静摩擦起动力矩不一致"),
+        0x58 => Some("多次测得的静摩擦起动电流不一致"),
         _ => None,
     };
     if let Some(reason) = friction_reason {
-        return format!("摩擦辨识失败：{reason}。原补偿参数保持不变。");
+        return format!("摩擦辨识失败: {reason}. 原补偿参数保持不变");
     }
     if let Some(reason) = match code {
         0x90 => Some("启动条件或原始传感器数据无效"),
@@ -139,22 +57,22 @@ pub fn calibration_failure(code: u8) -> String {
         return format!("编码器标定失败: {reason}. 已停止驱动输出, 请检查后重新标定");
     }
     if code == 6 {
-        return "力矩标零失败：执行器发生运动、采样超时或数据不稳定。原零点未改变，请卸载并保持静止后重试。".into();
+        return "力矩标零失败: 执行器发生运动, 采样超时或数据不稳定. 原零点未改变, 请卸载并保持静止后重试".into();
     }
     let torque_zero_reason = match code {
-        0x40 => Some("启动条件不满足，请确认已完成电角度校准并停止执行器"),
+        0x40 => Some("启动条件不满足, 请确认已完成电角度校准并停止执行器"),
         0x41 => Some("运动或采样超时"),
-        0x42 => Some("位置超出标零行程，或未稳定回到采样位置"),
+        0x42 => Some("位置超出标零行程, 或未稳定回到采样位置"),
         0x43 => Some("编码器或力矩传感器反馈无效"),
         0x44 => Some("力矩采样波动过大"),
         0x45 => Some("力矩采样持续漂移"),
         0x46 => Some("正反方向的力矩差值过大"),
         0x47 => Some("多次标零结果不一致"),
-        0x48 => Some("采样时未保持停稳，或 PWM、电流未归零"),
+        0x48 => Some("采样时未保持停稳, 或 PWM, 电流未归零"),
         _ => None,
     };
     if let Some(reason) = torque_zero_reason {
-        return format!("力矩传感器标零失败：{reason}。原零点未改变。");
+        return format!("力矩传感器标零失败: {reason}. 原零点未改变");
     }
     use crate::firmware_policy::{CALIBRATION_FAULTS, FAULTS, fault_category, fault_description};
     let reason = CALIBRATION_FAULTS
@@ -273,50 +191,21 @@ fn format_drive_fault(bits: u32, calibration_code: u8) -> String {
     }
 }
 
-pub fn message(
-    summary: impl AsRef<str>,
-    next_step: impl AsRef<str>,
-    detail: impl AsRef<str>,
-) -> String {
-    let mut text = ascii_punctuation_block(summary.as_ref().trim());
-    if !next_step.as_ref().is_empty() {
-        text.push('\n');
-        text.push_str(&ascii_punctuation_block(next_step.as_ref().trim()));
-    }
-    if !detail.as_ref().is_empty() {
-        text.push_str(DETAIL_SEPARATOR);
-        text.push_str(&ascii_punctuation_block(detail.as_ref().trim()));
-    }
-    text
-}
-
-pub fn split(message: &str) -> (&str, Option<&str>) {
-    if let Some((summary, detail)) = message.split_once(DETAIL_SEPARATOR) {
-        return (summary, Some(detail));
-    }
-    for separator in LEGACY_DETAIL_SEPARATORS {
-        if let Some((summary, detail)) = message.split_once(separator) {
-            return (summary, Some(detail));
-        }
-    }
-    (message, None)
-}
-
 pub fn io_error(action: &str, path: &Path, error: &io::Error) -> String {
     let hint = match error.kind() {
-        io::ErrorKind::NotFound => "文件或目录不存在，请检查路径后重试。",
+        io::ErrorKind::NotFound => "文件或目录不存在, 请检查路径后重试",
         io::ErrorKind::PermissionDenied => {
-            "没有访问权限，或文件正被其他程序占用。请关闭占用程序，或换到有写入权限的目录。"
+            "没有访问权限, 或文件正被其他程序占用. 请关闭占用程序, 或换到有写入权限的目录"
         }
-        io::ErrorKind::AlreadyExists => "同名文件或目录已存在，请换一个名称。",
+        io::ErrorKind::AlreadyExists => "同名文件或目录已存在, 请换一个名称",
         io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData => {
-            "文件路径或内容不正确，请检查后重试。"
+            "文件路径或内容不正确, 请检查后重试"
         }
-        _ => "请检查磁盘空间、文件路径和访问权限后重试。",
+        _ => "请检查磁盘空间, 文件路径和访问权限后重试",
     };
     message(
-        format!("{action}失败。"),
+        format!("{action}失败"),
         hint,
-        format!("路径：{}\n原因：{error}", path.display()),
+        format!("路径: {}\n原因: {error}", path.display()),
     )
 }

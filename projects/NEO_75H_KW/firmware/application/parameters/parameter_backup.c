@@ -218,6 +218,12 @@ void parameters_backup_poll(Parameters *parameters) {
 
 void parameters_backup_service(Parameters *parameters, DriveState *drive, bool disabled) {
     calibration_settle_alignment(drive);
+    if (drive->command.valid) {
+        if (drive->command.calibration_hold)
+            parameters->review_hold = true;
+        parameters->review_commit_pending |= drive->command.calibration_commit;
+        parameters->review_discard_pending |= drive->command.calibration_discard;
+    }
     const uint32_t now = parameters->diagnostics[1];
     parameter_log_capture(parameters, drive, now);
     const bool encoder_done = parameters->calibration_seen && !drive->calibrating &&
@@ -229,6 +235,7 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
         if (drive->calibration_kind == 1u || drive->calibration_kind == 3u)
             parameters->completed_calibrations |= 4u;
         parameters->backup_calibration_pending = true;
+        if (parameters->review_hold) parameters->review_awaiting = true;
     }
     const bool motor_calibrated = encoder_done &&
         (drive->calibration_kind == 1u || drive->calibration_kind == 2u);
@@ -243,6 +250,7 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
         drive->aligned && drive->calibration_backup.committed) {
         parameters->completed_calibrations |= 1u;
         parameters->backup_calibration_pending = true;
+        if (parameters->review_hold) parameters->review_awaiting = true;
     }
     parameters->calibration_seen = drive->calibrating && drive->calibration_kind < 4u;
     if (parameters->torque_zero_seen && !drive->torque.zero.active && drive->torque.zero.completed) {
@@ -251,6 +259,7 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
         parameters->backup_migrated[0] = drive->config.position_offset_rad;
         parameters->backup_migrated[1] = drive->config.torque.zero_nm;
         parameters->backup_parameter_pending = true;
+        if (parameters->review_hold) parameters->review_awaiting = true;
     }
     parameters->torque_zero_seen = drive->torque.zero.active;
     if (parameters->friction_seen && !drive->friction_identification.active &&
@@ -258,6 +267,7 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
         parameters->completed_calibrations |= 16u;
         capture_model(parameters, drive, true);
         parameters->backup_friction_limit_pending = true;
+        if (parameters->review_hold) parameters->review_awaiting = true;
     }
     parameters->friction_seen = drive->friction_identification.active;
     if (parameters->ripple_seen && !drive->torque_ripple_identification.active &&
@@ -265,6 +275,7 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
         parameters->completed_calibrations |= 32u;
         capture_model(parameters, drive, false);
         parameters->backup_ripple_limit_pending = true;
+        if (parameters->review_hold) parameters->review_awaiting = true;
     }
     parameters->ripple_seen = drive->torque_ripple_identification.active;
     if (!drive->calibrating && !drive->torque.zero.active) {
@@ -272,9 +283,91 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
         calibration_values(drive, values);
         if (memcmp(values, parameters->backup_observed, sizeof(values))) {
             parameters->backup_calibration_pending = true;
+            if (parameters->review_hold) parameters->review_awaiting = true;
             memcpy(parameters->backup_observed, values, sizeof(values));
         }
     }
+    if (parameters->review_hold && parameters->review_snapshot_valid &&
+        !parameters->review_awaiting && !drive->position_zero_requested &&
+        drive->config.position_offset_rad != parameters->review_position_offset_rad) {
+        parameters->review_position_zero = true;
+        parameters->review_awaiting = true;
+    }
+    if (parameters->review_discard_pending) {
+        parameters->review_discard_pending = false;
+        parameters->review_commit_pending = false;
+        if (parameters->review_awaiting && parameters->review_snapshot_valid) {
+            parameters->review_awaiting = false;
+            parameters->review_position_zero = false;
+            parameters->backup_calibration_pending = false;
+            parameters->backup_friction_pending = false;
+            parameters->backup_ripple_pending = false;
+            parameters->backup_friction_limit_pending = false;
+            parameters->backup_ripple_limit_pending = false;
+            parameters->backup_parameter_pending = false;
+            drive->config.torque.friction = parameters->review_friction;
+            drive->config.torque.harmonic = parameters->review_harmonic;
+            if (drive->config.position_offset_rad != parameters->review_position_offset_rad) {
+                drive->config.position_offset_rad = parameters->review_position_offset_rad;
+                drive->position_origin_ready = false;
+            }
+            drive->config.torque.zero_nm = parameters->review_zero_nm;
+            drive->electrical_offset_rad = parameters->review_alignment[0];
+            drive->encoder_direction = parameters->review_alignment[1];
+            drive->output_encoder_direction = parameters->review_alignment[2];
+            drive->output_direction_ready = parameters->review_alignment[3] == 1.0f;
+            drive->aligned = parameters->review_alignment[4] == 1.0f;
+            drive->faults =
+                (drive->faults & ~(uint32_t)FAULT_ELECTRICAL_OFFSET) | parameters->review_faults;
+            drive->policy_faults = (drive->policy_faults & ~(uint32_t)FAULT_ELECTRICAL_OFFSET) |
+                                   parameters->review_policy_faults;
+            drive->calibration_backup.staged = false;
+            drive->calibration_backup.committed = false;
+            memcpy(parameters->backup_observed,
+                   parameters->review_alignment,
+                   sizeof(parameters->backup_observed));
+            parameters->completed_calibrations = parameters->review_completed;
+            for (unsigned i = 0; i < parameters->count; ++i) {
+                const ParameterDefinition *def = &parameters->definitions[i];
+                if (def->flags & PARAMETER_READ_ONLY) continue;
+                const float v = parameter_config_value(&drive->config, def->id);
+                parameters->values[i] = parameters->observed[i] = v;
+                parameters->edited[i] = v != parameters->saved[i];
+            }
+            if (parameters->revision < UINT32_MAX) parameters->revision++;
+        }
+    }
+    if (parameters->review_commit_pending) {
+        parameters->review_commit_pending = false;
+        if (parameters->review_awaiting) {
+            if (parameters->review_position_zero) {
+                parameters->review_position_zero = false;
+                parameters->backup_migrated[0] = drive->config.position_offset_rad;
+                parameters->backup_migrated[1] = drive->config.torque.zero_nm;
+                parameters->backup_parameter_pending = true;
+                parameters->completed_calibrations |= 64u;
+                parameters->backup_calibration_pending = true;
+            }
+            parameters->review_awaiting = false;
+        }
+    }
+    if (!drive->calibrating && !drive->torque.zero.active && !drive->position_zero_requested &&
+        !drive->command.calibrate && !drive->command.zero_torque && !drive->command.zero_position &&
+        !parameters->review_awaiting && !parameters->backup_calibration_pending &&
+        !parameters->backup_parameter_pending && !parameters->backup_friction_limit_pending &&
+        !parameters->backup_ripple_limit_pending && !parameters->backup_parameter_saving &&
+        !parameters->calibration_store.phase) {
+        parameters->review_friction = drive->config.torque.friction;
+        parameters->review_harmonic = drive->config.torque.harmonic;
+        parameters->review_position_offset_rad = drive->config.position_offset_rad;
+        parameters->review_zero_nm = drive->config.torque.zero_nm;
+        calibration_values(drive, parameters->review_alignment);
+        parameters->review_faults = drive->faults & FAULT_ELECTRICAL_OFFSET;
+        parameters->review_policy_faults = drive->policy_faults & FAULT_ELECTRICAL_OFFSET;
+        parameters->review_completed = parameters->completed_calibrations;
+        parameters->review_snapshot_valid = true;
+    }
+    if (parameters->review_awaiting) return;
     if (parameters->save_client >= 0 || parameters->external_save) return;
     if (parameters->backup_parameter_saving || parameters->calibration_store.phase || parameters->fault_store.phase) {
         parameters_backup_poll(parameters);

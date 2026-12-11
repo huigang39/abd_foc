@@ -22,6 +22,16 @@
 #include "speed_observer.h"
 #include "speed_controller.h"
 
+#define OSCILLATION_MAX_REVERSALS 64u
+
+typedef struct OscillationTracker {
+    bool initialized;
+    float mean_a;
+    int8_t sign;
+    uint8_t head, count;
+    uint32_t reversal_us[OSCILLATION_MAX_REVERSALS];
+} OscillationTracker;
+
 typedef struct DriveConfig {
     SensorlessConfig sensorless;
     CalibrationConfig calibration;
@@ -72,6 +82,12 @@ typedef struct DriveConfig {
     bool offset_fault_enabled, offset_fault_latched;
     bool phase_loss_enabled, phase_loss_latched, electrical_fault_enabled, electrical_fault_latched;
     uint32_t phase_loss_duration_us;
+    bool overspeed_enabled, overspeed_latched;
+    float overspeed_limit_rad_s;
+    uint32_t overspeed_duration_us;
+    bool oscillation_enabled, oscillation_latched;
+    float oscillation_amplitude_a;
+    uint32_t oscillation_cycles, oscillation_window_us;
     AngleSource angle_source;
     SpeedObserverConfig speed_observer;
     SpeedControllerConfig speed;
@@ -81,6 +97,7 @@ typedef struct DriveConfig {
 typedef struct DriveCommand {
     SoundReference sound;
     bool valid, enable, reset_fault, calibrate, zero_torque, zero_position, cancel_zero;
+    bool calibration_hold, calibration_commit, calibration_discard;
     bool sensorless;
     uint8_t calibration_kind;
     ControlMode mode;
@@ -123,7 +140,13 @@ typedef struct DriveState {
     float phase_previous_angle, phase_span, phase_direction;
     double phase_square[3], phase_weighted[3], phase_sum[3], phase_weight;
     uint32_t phase_samples, phase_elapsed_us, phase_suspect_us, phase_candidate;
+    bool overspeed_active, overspeed_have_angle;
+    float overspeed_prev_angle, overspeed_filtered_rad_s;
+    uint32_t overspeed_elapsed_us;
+    bool oscillation_active;
+    OscillationTracker oscillation_cmd, oscillation_meas;
     bool calibration_output_valid, output_direction_ready;
+    CalibrationAlignmentBackup calibration_backup;
     ControlMode previous_mode;
     DriveOutput previous_output;
     MotionState motion;

@@ -1,4 +1,4 @@
-    .supported_modes = 2047,
+    .supported_modes = 1279,
     .default_speed_mode = false,
     .default_pd_mode = false,
     .default_mode = 0,

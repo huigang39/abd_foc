@@ -24,7 +24,10 @@
       "address": 2147483648
     }
   },
-  "capabilities": [],
+  "capabilities": [
+    "encoder",
+    "parameterStorage"
+  ],
   "debug": {
     "device": "HPM5E3YxGNx",
     "interface": "jtag",

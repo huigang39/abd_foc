@@ -18,7 +18,7 @@ pub struct CycleStats {
     pub feedback_hz: Option<f64>,
 }
 
-pub(super) fn prioritize_worker() -> bool {
+pub fn prioritize_worker() -> bool {
     #[cfg(windows)]
     {
         unsafe extern "system" {
@@ -33,7 +33,7 @@ pub(super) fn prioritize_worker() -> bool {
     }
 }
 
-pub(super) struct CycleClock {
+pub struct CycleClock {
     period: Duration,
     first: Instant,
     last: Option<Instant>,
@@ -106,10 +106,10 @@ impl CycleClock {
     }
 }
 
-pub(super) fn receive<T>(
+pub fn receive<T>(
     rx: &std::sync::mpsc::Receiver<T>,
     wait: Duration,
-    waiter: &crate::runtime::wait::DeadlineWaiter,
+    waiter: &crate::duration::DeadlineWaiter,
 ) -> Result<T, std::sync::mpsc::RecvTimeoutError> {
     if wait >= Duration::from_millis(1) {
         return rx.recv_timeout(wait);

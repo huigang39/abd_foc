@@ -2,7 +2,7 @@ ENTRY(Reset_Handler)
 MEMORY {
   FLASH (rx) : ORIGIN = 0x08080000, LENGTH = 0x20000
   ITCM (xrw) : ORIGIN = 0x00000100, LENGTH = 0xFF00
-  FLASH_FOC (rx) : ORIGIN = 0x080A0000, LENGTH = 0x20000
+  FLASH_ALGO (rx) : ORIGIN = 0x080A0000, LENGTH = 0x20000
   FLASH_APP (rx) : ORIGIN = 0x080C0000, LENGTH = 0x20000
   DTCM (xrw) : ORIGIN = 0x20000000, LENGTH = 0x1ffc0
   IDENTITY (rw) : ORIGIN = 0x2001ffc0, LENGTH = 64
@@ -12,7 +12,7 @@ MEMORY {
 _estack = ORIGIN(DTCM) + LENGTH(DTCM);
 SECTIONS {
   .isr_vector : { . = ALIGN(4); KEEP(*(.isr_vector)) . = ALIGN(4); } > FLASH
-  .text_foc : { . = ALIGN(4); *cm7_module_*_foc_*.o (.text .text.* .rodata .rodata.*) . = ALIGN(4); } > FLASH_FOC
+  .text_algo : { . = ALIGN(4); *cm7_module_*_algo_*.o (.text .text.* .rodata .rodata.*) . = ALIGN(4); } > FLASH_ALGO
   .text_app : { . = ALIGN(4); *cm7_module_*_app_*.o (.text .text.* .rodata .rodata.*) . = ALIGN(4); } > FLASH_APP
   .text : { . = ALIGN(4); *(.text .text.*) *(.rodata .rodata.*) KEEP(*(.init)) KEEP(*(.fini)) . = ALIGN(4); } > FLASH
   .ARM.extab : { *(.ARM.extab* .gnu.linkonce.armextab.*) } > FLASH

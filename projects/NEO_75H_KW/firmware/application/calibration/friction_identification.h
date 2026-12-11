@@ -11,21 +11,20 @@ typedef enum {
 
 typedef struct {
     float current_a, speed_rad_s, acceleration_rad_s2, travel_limit_rad;
-    float speed_kp, speed_ki, residual_nm;
+    float speed_kp, speed_ki, residual_a;
     uint32_t settle_us, sample_us, timeout_us;
 } FrictionIdentificationConfig;
 
 typedef struct {
     uint32_t now_us, sequence, position_sample_us;
     double position_rad;
-    float speed_rad_s, id_a, iq_a;
-    float electromagnetic_nm, load_nm, minimum_nm, maximum_nm;
+    float speed_rad_s, id_a, iq_a, limit_a;
     bool valid;
 } FrictionIdentificationInput;
 
 typedef struct {
-    float coulomb_nm, viscous_nm_s, bias_nm, residual_nm;
-    float static_positive_nm, static_negative_nm, stribeck_rad_s;
+    float coulomb_a, viscous_a_s, bias_a, residual_a;
+    float static_positive_a, static_negative_a, stribeck_rad_s;
 } FrictionIdentificationResult;
 
 typedef struct {
@@ -34,13 +33,13 @@ typedef struct {
     unsigned plateau, trial, fit_index;
     FrictionIdentificationPhase phase;
     double origin_rad, previous_rad, rest_rad, sample_rad, speed_window_rad;
-    float reference_rad_s, integral_nm, effort_nm, mean_speed_rad_s;
+    float reference_rad_s, integral_a, effort_a, mean_speed_rad_s;
     float feedback_speed_rad_s, filtered_speed_rad_s, controller_scale, settled_speed_rad_s;
     float controller_scales[6];
-    float ramp_nm, measured_nm, static_raw[FRICTION_STATIC_TRIALS], static_mean[2];
+    float ramp_a, measured_a, static_raw[FRICTION_STATIC_TRIALS], static_mean[2];
     float fit_min_rad_s, fit_max_rad_s, fit_error;
-    double speed_mean, torque_mean, speed_square, torque_square;
-    float speed[FRICTION_SPEED_SAMPLES], torque[FRICTION_SPEED_SAMPLES];
+    double speed_mean, current_mean, speed_square, current_square;
+    float speed[FRICTION_SPEED_SAMPLES], current[FRICTION_SPEED_SAMPLES];
     FrictionIdentificationResult result;
     uint8_t error;
     bool active, sampling, completed, have_sequence, speed_window_ready;

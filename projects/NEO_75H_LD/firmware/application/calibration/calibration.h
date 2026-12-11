@@ -13,6 +13,12 @@ typedef struct {
     float output_min_ratio, output_max_ratio, coherence_min;
 } CalibrationConfig;
 
+typedef struct {
+    float electrical_offset_rad, encoder_direction, output_encoder_direction;
+    uint32_t faults, policy_faults;
+    bool aligned, output_direction_ready, staged, committed;
+} CalibrationAlignmentBackup;
+
 bool calibration_validate(const CalibrationConfig *config);
 bool calibration_set_alignment(struct DriveState *state,
                                float electrical_offset_rad,
@@ -22,6 +28,9 @@ bool calibration_restore_alignment(struct DriveState *state,
                                    float motor_direction,
                                    float output_direction,
                                    float output_ready);
+void calibration_stage_alignment(struct DriveState *state);
+void calibration_commit_alignment(struct DriveState *state);
+void calibration_settle_alignment(struct DriveState *state);
 uint32_t calibration_progress(const struct DriveState *state, const struct DriveOutput *output);
 void calibration_step(struct DriveState *state, uint32_t elapsed_us);
 void torque_ripple_calibration_step(struct DriveState *state, uint32_t elapsed_us);

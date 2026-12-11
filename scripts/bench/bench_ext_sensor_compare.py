@@ -448,7 +448,7 @@ def main() -> None:
     ax4 = fig.add_subplot(gs[2, :])
 
     fig.suptitle(
-        "NEO_75H_LD 外置台架力矩传感器绝对精度对比（0x6101 = -1.1939，外置归零，60 Nm 限幅，锁轴 ±50 Nm @ 0.05 Hz）",
+        "NEO_75H_LD 外置台架力矩传感器绝对精度对比(0x6101 = -1.1939, 外置归零, 60 Nm 限幅, 锁轴 ±50 Nm @ 0.05 Hz)",
         fontsize=13.8,
         fontweight="bold",
         y=0.98,
@@ -460,17 +460,17 @@ def main() -> None:
     ax1.plot(t_int_rel, int_load[sine_mask], color="#1f77b4", lw=1.8, label="内置力矩传感器 (1000 Hz)")
     ax1.plot(t_s, ye, color="#d62728", lw=1.7, alpha=0.92, label="外置台架参考力矩 (-负载瞬态扭矩, 10 Hz)")
     ax1.axvline(20.0, color="#888888", ls=":", lw=1.1)
-    ax1.text(9.5, -53.0, "第 1 周期（±50 Nm 往复加载）", ha="center", va="center", fontsize=9.2, color="#555555",
+    ax1.text(9.5, -53.0, "第 1 周期(±50 Nm 往复加载)", ha="center", va="center", fontsize=9.2, color="#555555",
              bbox=dict(boxstyle="round,pad=0.22", facecolor="#ffffff", edgecolor="#dddddd", alpha=0.88))
-    ax1.text(29.5, -53.0, "第 2 周期（稳态往复加载）", ha="center", va="center", fontsize=9.2, color="#1f77b4",
+    ax1.text(29.5, -53.0, "第 2 周期(稳态往复加载)", ha="center", va="center", fontsize=9.2, color="#1f77b4",
              bbox=dict(boxstyle="round,pad=0.22", facecolor="#ffffff", edgecolor="#d0e2f5", alpha=0.88))
     ax1.set_xlim(0, 40)
     ax1.set_ylim(-60, 66)
     ax1.set_xlabel("正弦测试时间 (s)")
     ax1.set_ylabel("力矩 (Nm)")
     ax1.set_title(
-        f"时域波形对比 | 内置峰值 +{np.max(yi):.2f} / {np.min(yi):.2f} Nm，外置峰值 +{np.max(ye):.2f} / {np.min(ye):.2f} Nm"
-        f" | 线性斜率 外置/内置 = {k_all:.4f}（比例误差 {(k_all - 1.0)*100:+.2f}%）",
+        f"时域波形对比 | 内置峰值 +{np.max(yi):.2f} / {np.min(yi):.2f} Nm, 外置峰值 +{np.max(ye):.2f} / {np.min(ye):.2f} Nm"
+        f" | 线性斜率 外置/内置 = {k_all:.4f}(比例误差 {(k_all - 1.0)*100:+.2f}%)",
         fontsize=10.5,
     )
     ax1.grid(True, alpha=0.3)
@@ -498,7 +498,7 @@ def main() -> None:
     ax2.set_ylim(-max(0.55, y2_max * 1.45), max(0.55, y2_max * 1.25))
     ax2.set_xlabel("正弦测试时间 (s)")
     ax2.set_ylabel("力矩误差 (Nm)")
-    ax2.set_title("原始偏差 vs 标定后残差（时域）", fontsize=10.5)
+    ax2.set_title("原始偏差 vs 标定后残差(时域)", fontsize=10.5)
     ax2.grid(True, alpha=0.3)
     ax2.legend(loc="lower right", fontsize=8.3, framealpha=0.92)
 
@@ -515,13 +515,13 @@ def main() -> None:
     ax3.set_ylim(-max(0.45, y3_max * 1.55), max(0.55, y3_max * 1.85))
     ax3.set_xlabel("内置力矩传感器读数 (Nm)")
     ax3.set_ylabel("线性拟合残差 外置 − (k·内置 + b) (Nm)")
-    ax3.set_title("非线性度与迟滞回环分析（去增益/零偏后）", fontsize=10.5)
+    ax3.set_title("非线性度与迟滞回环分析(去增益/零偏后)", fontsize=10.5)
     ax3.grid(True, alpha=0.3)
     ax3.legend(loc="lower right", fontsize=8.3, framealpha=0.92)
     info_txt = (
         f"线性回归: 外置 = {k_all:.4f}·内置 {b_all:+.3f} Nm\n"
         f"决定系数 R² = {r2_all:.6f}\n"
-        f"当前 0x6101 增益: {CURRENT_SENSOR_GAIN:.4f}（比例误差 {(k_all-1)*100:+.2f}%）\n"
+        f"当前 0x6101 增益: {CURRENT_SENSOR_GAIN:.4f}(比例误差 {(k_all-1)*100:+.2f}%)\n"
         f"C2 非线性度: Max {max_nonlin_nm:.3f} Nm ({max_nonlin_nm/50*100:.2f}%FS)\n"
         f"C2 迟滞误差: Max {max_hyst_nm:.3f} Nm ({max_hyst_nm/50*100:.2f}%FS)\n"
         f"C1/C2 重复性: RMS {rms_rep_nm:.3f} Nm (Max {max_rep_nm:.3f} Nm)"
@@ -548,7 +548,7 @@ def main() -> None:
     ax4_r.set_ylim(46.0, 50.0)
     ax4.tick_params(axis="y", labelcolor="#1f77b4")
     ax4_r.tick_params(axis="y", labelcolor="#e67e22")
-    ax4.set_title("实测电气状态：q轴电流 Iq 与母线电压 Vbus（内置高频采样）", fontsize=10.5)
+    ax4.set_title("实测电气状态: q轴电流 Iq 与母线电压 Vbus(内置高频采样)", fontsize=10.5)
     ax4.grid(True, alpha=0.3)
     lines = l1 + l2
     ax4.legend(lines, [l.get_label() for l in lines], loc="upper right", fontsize=9.0, framealpha=0.92)

@@ -44,17 +44,17 @@ zhcn.DialogFontName=Microsoft YaHei UI
 zhcn.WelcomeFontName=Microsoft YaHei UI
 
 [CustomMessages]
-zhcn.WaitForAppFailed=无法等待 ABD-FOC 退出。请先关闭应用，再重新运行安装程序。
+zhcn.WaitForAppFailed=无法等待 ABD-FOC 退出. 请先关闭应用, 再重新运行安装程序
 en.WaitForAppFailed=Cannot wait for ABD-FOC to exit. Close it and run Setup again.
-zhcn.AppStillRunning=ABD-FOC 尚未退出。请先关闭应用，再重新运行安装程序。
+zhcn.AppStillRunning=ABD-FOC 尚未退出. 请先关闭应用, 再重新运行安装程序
 en.AppStillRunning=ABD-FOC is still running. Close it and run Setup again.
-zhcn.DeviceRuntime=正在安装设备通信驱动…
+zhcn.DeviceRuntime=正在安装设备通信驱动...
 en.DeviceRuntime=Installing device communication drivers...
-zhcn.DriverFailed=设备驱动安装失败（%1，错误码 %2）。请重试安装。
+zhcn.DriverFailed=设备驱动安装失败(%1, 错误码 %2). 请重试安装
 en.DriverFailed=Device driver installation failed (%1, exit code %2). Please retry Setup.
-zhcn.NpcapFailed=Npcap 未安装完成，EtherCAT 暂不可用。请完成 Npcap 安装向导后重试。
+zhcn.NpcapFailed=Npcap 未安装完成, EtherCAT 暂不可用. 请完成 Npcap 安装向导后重试
 en.NpcapFailed=Npcap installation did not complete. Finish the Npcap setup wizard and retry.
-zhcn.NpcapInteractive=此安装包包含 Npcap 安装向导，不能在未安装 Npcap 的电脑上静默安装。
+zhcn.NpcapInteractive=此安装包包含 Npcap 安装向导, 不能在未安装 Npcap 的电脑上静默安装
 en.NpcapInteractive=This package includes an interactive Npcap setup wizard. Silent installation requires Npcap to be installed already.
 
 [Tasks]

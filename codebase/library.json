@@ -4,21 +4,21 @@
   "files": [
     {
       "path": "firmware/algorithms/observer/observer_math.h",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/observer/flux_observer.h",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/observer/flux_observer.c",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm",
       "feature": "flux-observer",
       "executionModules": [
-        "alg-current"
+        "algo-current"
       ]
     },
     {
@@ -83,61 +83,61 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/boot_flash.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "bootloader"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/boot_flash.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "bootloader"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/boot_flash_io.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "bootloader"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/boot_flash_io.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "bootloader"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/boot_start.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "bootloader"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/boot_start.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "bootloader"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/boot_start_io.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "bootloader"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/boot_park.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "bootloader"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/boot_park.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "bootloader"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/boot_reset.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "bootloader"
     },
@@ -158,22 +158,22 @@
     },
     {
       "path": "firmware/algorithms/current_loop/current_math.h",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/current_loop/current_controller.h",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/current_loop/current_controller.c",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/modulation/modulation.h",
-      "moduleId": "alg-modulation",
+      "moduleId": "algo-modulation",
       "layer": "algorithm"
     },
     {
@@ -202,13 +202,13 @@
     },
     {
       "path": "firmware/hardware/board/peripherals/board_peripherals.h",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/platform_startup.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo",
@@ -216,14 +216,14 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/platform_startup.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/memory.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo",
@@ -231,27 +231,27 @@
     },
     {
       "path": "firmware/hardware/board/peripherals/neo.c",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/stm32h7xx_hal_conf.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/drivers/encoder/encoder.h",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/drivers/encoder/encoder.c",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common"
     },
@@ -313,14 +313,14 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/park.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm4",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/arm_runtime.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo",
@@ -328,35 +328,35 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/cm7.ld",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/cm7.sct",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/cm4.ld",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm4",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/cm4.sct",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm4",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/peripherals/neo_config.c",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
@@ -414,21 +414,21 @@
     },
     {
       "path": "firmware/hardware/board/platform/qspi.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm4",
       "feature": "ethercat"
     },
     {
       "path": "firmware/hardware/board/platform/async_context.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm4",
       "feature": "ethercat"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/qspi.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm4",
       "feature": "ethercat",
@@ -436,7 +436,7 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/async_context.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm4",
       "feature": "ethercat",
@@ -444,7 +444,7 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/ethercat_port.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm4",
       "feature": "ethercat",
@@ -481,144 +481,144 @@
     },
     {
       "path": "firmware/hardware/board/peripherals/ntc.c",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/peripherals/ntc.h",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/drivers/torque_sensor/torque_sensor.h",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/drivers/torque_sensor/torque_sensor.c",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/uart.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/platform/async_io.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/uart_port.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/uart.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/uart.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/drivers/encoder/none.c",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common",
       "vendor": "encoder-none"
     },
     {
       "path": "firmware/hardware/board/drivers/encoder/gw.c",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common",
       "vendor": "gw"
     },
     {
       "path": "firmware/hardware/board/drivers/encoder/jg.c",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common",
       "vendor": "jg"
     },
     {
       "path": "firmware/hardware/board/drivers/torque_sensor/none.c",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common",
       "vendor": "torque-none"
     },
     {
       "path": "firmware/hardware/board/drivers/torque_sensor/kw.c",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common",
       "vendor": "kw"
     },
     {
       "path": "firmware/hardware/board/drivers/torque_sensor/smh.c",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common",
       "vendor": "smh"
     },
     {
       "path": "firmware/hardware/board/drivers/torque_sensor/ld.c",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common",
       "vendor": "ld"
     },
     {
       "path": "firmware/hardware/board/drivers/torque_sensor/xh.c",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common",
       "vendor": "xh"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/gpio.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/drivers/gate_driver/gate_driver.h",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/drivers/gate_driver/gpio_gate_driver.c",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common",
       "vendor": "gpio-gate"
     },
     {
       "path": "firmware/hardware/board/platform/gpio.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/algorithms/modulation/svpwm.c",
-      "moduleId": "alg-modulation",
+      "moduleId": "algo-modulation",
       "layer": "algorithm",
       "vendor": "svpwm",
       "executionModules": [
@@ -627,7 +627,7 @@
     },
     {
       "path": "firmware/algorithms/modulation/spwm.c",
-      "moduleId": "alg-modulation",
+      "moduleId": "algo-modulation",
       "layer": "algorithm",
       "vendor": "spwm",
       "executionModules": [
@@ -676,7 +676,7 @@
     },
     {
       "path": "firmware/algorithms/current_loop/current_loop.c",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm"
     },
     {
@@ -739,20 +739,20 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/platform_ram.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "stm32h745-neo",
       "distributedExecution": "participants"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/platform_ram.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/parameter_flash.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo",
@@ -760,7 +760,7 @@
     },
     {
       "path": "firmware/hardware/board/platform/parameter_flash.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
@@ -771,7 +771,7 @@
     },
     {
       "path": "firmware/application/state_machine/lifecycle/lifecycle.c",
-      "moduleId": "alg-lifecycle",
+      "moduleId": "app-state",
       "layer": "application"
     },
     {
@@ -801,33 +801,33 @@
     },
     {
       "path": "firmware/algorithms/current_loop/angle_delay.c",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/current_loop/angle_delay.h",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/current_loop/feedback/angle_feedback.c",
-      "moduleId": "alg-feedback",
+      "moduleId": "algo-current",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/current_loop/feedback/current_feedback.h",
-      "moduleId": "alg-feedback",
+      "moduleId": "algo-current",
       "layer": "algorithm"
     },
     {
       "path": "firmware/hardware/board/protection/board_protection.c",
-      "moduleId": "bsp-protection",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/exception.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo",
@@ -835,56 +835,56 @@
     },
     {
       "path": "firmware/hardware/board/protection/board_protection.h",
-      "moduleId": "bsp-protection",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/platform.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/runtime.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "stm32h745-neo",
       "distributedExecution": "participants"
     },
     {
       "path": "firmware/hardware/board/platform/hpm5e/runtime.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "hpm5e3y-ytd"
     },
     {
       "path": "firmware/hardware/board/platform/hpm5e/memory.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "hpm5e3y-ytd"
     },
     {
       "path": "firmware/hardware/board/platform/hpm5e/uart.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "hpm5e3y-ytd"
     },
     {
       "path": "firmware/hardware/board/platform/hpm5e/gpio.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "hpm5e3y-ytd"
     },
     {
       "path": "firmware/hardware/board/peripherals/ytd_hpm5e.c",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "hpm5e3y-ytd"
     },
     {
       "path": "firmware/hardware/board/platform/hpm5e/rv32.ld",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "hpm5e3y-ytd"
     },
@@ -903,7 +903,7 @@
       "moduleId": "actuator",
       "layer": "hardware",
       "executionModules": [
-        "alg-current"
+        "algo-current"
       ]
     },
     {
@@ -916,7 +916,7 @@
       "moduleId": "actuator",
       "layer": "hardware",
       "executionModules": [
-        "alg-current"
+        "algo-current"
       ]
     },
     {
@@ -926,7 +926,7 @@
     },
     {
       "path": "firmware/algorithms/current_loop/current_loop.h",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm"
     },
     {
@@ -966,37 +966,37 @@
     },
     {
       "path": "firmware/hardware/board/platform/platform_memory.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/ethercat_platform.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "ethercat"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/platform_port.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/platform/hpm5e/platform_port.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "hpm5e3y-ytd"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/shared_memory.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/ethercat_runtime.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "ethercat",
       "core": "cm4",
@@ -1004,54 +1004,54 @@
     },
     {
       "path": "firmware/hardware/board/peripherals/board_resources.h",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/algorithms/filter/low_pass.h",
-      "moduleId": "alg-filter",
+      "moduleId": "algo-filter",
       "layer": "algorithm",
       "feature": "board-common"
     },
     {
       "path": "firmware/algorithms/filter/torque_filter.h",
-      "moduleId": "alg-filter",
+      "moduleId": "algo-filter",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/filter/torque_filter.c",
-      "moduleId": "alg-filter",
+      "moduleId": "algo-filter",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/compensator/friction.h",
-      "moduleId": "alg-compensator",
+      "moduleId": "algo-compensator",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/compensator/friction.c",
-      "moduleId": "alg-compensator",
+      "moduleId": "algo-compensator",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/compensator/torque_harmonic.h",
-      "moduleId": "alg-compensator",
+      "moduleId": "algo-compensator",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/compensator/torque_harmonic.c",
-      "moduleId": "alg-compensator",
+      "moduleId": "algo-compensator",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/observer/torque_dob.h",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/observer/torque_dob.c",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm"
     },
     {
@@ -1123,66 +1123,66 @@
     },
     {
       "path": "firmware/hardware/board/platform/psc3/runtime.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "psc3-igan"
     },
     {
       "path": "firmware/hardware/board/platform/psc3/uart.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "psc3-igan"
     },
     {
       "path": "firmware/hardware/board/platform/psc3/gpio.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "psc3-igan"
     },
     {
       "path": "firmware/hardware/board/peripherals/psc3_igan.c",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "psc3-igan"
     },
     {
       "path": "firmware/hardware/board/platform/psc3/platform_port.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "psc3-igan"
     },
     {
       "path": "firmware/hardware/board/platform/psc3/cm33.ld",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "psc3-igan"
     },
     {
       "path": "firmware/hardware/board/platform/psc3/cm33.sct",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "psc3-igan"
     },
     {
       "path": "firmware/hardware/board/drivers/driver_statistics.h",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware"
     },
     {
       "path": "firmware/hardware/board/peripherals/board_binding.h",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/psc3/uart_binding.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "psc3-igan"
     },
     {
       "path": "firmware/hardware/board/platform/hpm5e/uart_binding.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "hpm5e3y-ytd"
     },
@@ -1528,19 +1528,19 @@
     },
     {
       "path": "firmware/application/state_machine/lifecycle/composition/lifecycle_motion_feedback_motion.inc",
-      "moduleId": "alg-lifecycle",
+      "moduleId": "app-state",
       "layer": "application",
       "fragment": true
     },
     {
       "path": "firmware/application/state_machine/lifecycle/composition/lifecycle_motion_feedback_current.inc",
-      "moduleId": "alg-lifecycle",
+      "moduleId": "app-state",
       "layer": "application",
       "fragment": true
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_board_interface_local.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "ethercat",
       "core": "cm4",
@@ -1548,7 +1548,7 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_core_init_remote.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "ethercat",
       "core": "cm4",
@@ -1556,7 +1556,7 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_core_init_local.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "ethercat",
       "core": "cm4",
@@ -1564,7 +1564,7 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_clock_init_remote.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "ethercat",
       "core": "cm4",
@@ -1572,7 +1572,7 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_gate_shutdown_local.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "ethercat",
       "core": "cm4",
@@ -1580,7 +1580,7 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_fault_vectors_remote.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "ethercat",
       "core": "cm4",
@@ -1588,7 +1588,7 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/parameter_flash_park_core_remote.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo",
@@ -1596,7 +1596,7 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/parameter_flash_park_core_local.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
       "feature": "stm32h745-neo",
@@ -1745,19 +1745,19 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/timebase_tim2.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "fragment": true
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/timebase_tim5.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "fragment": true
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/neo_shared_memory.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "shared-memory",
       "core": "cm7"
@@ -1774,88 +1774,88 @@
     },
     {
       "path": "firmware/algorithms/current_loop/current_types.h",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm"
     },
     {
       "path": "firmware/hardware/board/platform/core_exchange.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common",
       "distributedExecution": "participants"
     },
     {
       "path": "firmware/hardware/board/platform/core_exchange.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/core_session.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common",
       "distributedExecution": "participants"
     },
     {
       "path": "firmware/hardware/board/platform/core_session.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/core_maintenance.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common",
       "distributedExecution": "participants"
     },
     {
       "path": "firmware/hardware/board/platform/core_maintenance.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/core_runtime.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common",
       "distributedExecution": "participants"
     },
     {
       "path": "firmware/hardware/board/platform/core_runtime.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/algorithms/current_loop/current_service.c",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "feature": "board-common"
     },
     {
       "path": "firmware/algorithms/current_loop/current_service.h",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "feature": "board-common"
     },
     {
       "path": "firmware/algorithms/current_loop/current_transport.h",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/peripherals/current_client.h",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/peripherals/current_client.c",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
@@ -1873,19 +1873,19 @@
     },
     {
       "path": "firmware/hardware/board/peripherals/hardware_transport.h",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/peripherals/hardware_service.h",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/peripherals/hardware_service.c",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
@@ -1903,13 +1903,13 @@
     },
     {
       "path": "firmware/hardware/board/peripherals/hardware_runtime.h",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/peripherals/hardware_runtime.c",
-      "moduleId": "bsp-peripherals",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
@@ -1927,37 +1927,37 @@
     },
     {
       "path": "firmware/algorithms/current_loop/current_runtime.h",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "feature": "board-common"
     },
     {
       "path": "firmware/algorithms/current_loop/current_runtime.c",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/core_call.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/platform/core_call.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common",
       "distributedExecution": "participants"
     },
     {
       "path": "firmware/algorithms/observer/torque_processing.h",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/observer/torque_processing.c",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm"
     },
     {
@@ -1984,7 +1984,7 @@
     },
     {
       "path": "firmware/algorithms/current_loop/current_controller_config.c",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "executionModules": [
         "app-scheduler"
@@ -1992,16 +1992,16 @@
     },
     {
       "path": "firmware/algorithms/filter/torque_filter_config.c",
-      "moduleId": "alg-filter",
+      "moduleId": "algo-filter",
       "layer": "algorithm",
       "executionModules": [
         "app-scheduler",
-        "alg-observer"
+        "algo-observer"
       ]
     },
     {
       "path": "firmware/algorithms/observer/torque_dob_config.c",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm",
       "executionModules": [
         "app-scheduler"
@@ -2009,7 +2009,7 @@
     },
     {
       "path": "firmware/algorithms/compensator/friction_config.c",
-      "moduleId": "alg-compensator",
+      "moduleId": "algo-compensator",
       "layer": "algorithm",
       "executionModules": [
         "app-scheduler"
@@ -2017,7 +2017,7 @@
     },
     {
       "path": "firmware/algorithms/compensator/torque_harmonic_config.c",
-      "moduleId": "alg-compensator",
+      "moduleId": "algo-compensator",
       "layer": "algorithm",
       "executionModules": [
         "app-scheduler"
@@ -2025,22 +2025,22 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/core_interrupt.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "stm32h745-neo"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/core_interrupt.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "stm32h745-neo",
       "executionModules": [
-        "alg-current"
+        "algo-current"
       ]
     },
     {
       "path": "firmware/hardware/board/platform/core_shared.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common"
     },
@@ -2066,39 +2066,39 @@
       "path": "firmware/hardware/board/platform/stm32h7/platform_reset.c",
       "feature": "stm32h745-neo",
       "layer": "hardware",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "distributedExecution": "participants"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/platform_reset_distributed.inc",
       "layer": "hardware",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "fragment": true
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/exception_single.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "stm32h745-neo",
       "fragment": true
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/exception_distributed.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "stm32h745-neo",
       "fragment": true
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_single.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "ethercat",
       "fragment": true
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_distributed.inc",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "ethercat",
       "fragment": true
@@ -2112,19 +2112,19 @@
     },
     {
       "path": "firmware/algorithms/current_loop/composition/current_observer_reset_flux.inc",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "firmware/algorithms/current_loop/composition/current_observer_validate_flux.inc",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "firmware/algorithms/current_loop/composition/current_observer_step_flux.inc",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "fragment": true
     },
@@ -2159,7 +2159,7 @@
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/platform_monitor.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "ethercat"
     },
@@ -2204,12 +2204,12 @@
     },
     {
       "path": "firmware/algorithms/current_loop/high_frequency_injection.h",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/current_loop/high_frequency_injection.c",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "feature": "sound"
     },
@@ -2238,7 +2238,7 @@
     },
     {
       "path": "firmware/algorithms/current_loop/composition/current_sound_step_sound.inc",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "fragment": true
     },
@@ -2250,38 +2250,38 @@
     },
     {
       "path": "firmware/algorithms/observer/observer_types.h",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/observer/sliding_mode_observer.h",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/observer/sliding_mode_observer.c",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm",
       "feature": "sliding-mode-observer",
       "executionModules": [
-        "alg-current"
+        "algo-current"
       ]
     },
     {
       "path": "firmware/algorithms/current_loop/composition/current_sliding_observer_reset_smo.inc",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "firmware/algorithms/current_loop/composition/current_sliding_observer_validate_smo.inc",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "firmware/algorithms/current_loop/composition/current_sliding_observer_step_smo.inc",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "fragment": true
     },
@@ -2302,62 +2302,62 @@
     },
     {
       "path": "firmware/algorithms/observer/hfi_observer.h",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/observer/hfi_observer.c",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm",
       "feature": "rotor-observer"
     },
     {
       "path": "firmware/algorithms/observer/sensorless_drive.h",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm"
     },
     {
       "path": "firmware/algorithms/observer/sensorless_drive.c",
-      "moduleId": "alg-observer",
+      "moduleId": "algo-observer",
       "layer": "algorithm",
       "feature": "rotor-observer"
     },
     {
       "path": "firmware/algorithms/current_loop/composition/current_sensorless_step_observer.inc",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "firmware/algorithms/current_loop/composition/current_sensorless_prepare_observer.inc",
-      "moduleId": "alg-current",
+      "moduleId": "algo-current",
       "layer": "algorithm",
       "fragment": true
     },
     {
       "path": "firmware/hardware/board/drivers/gate_driver/drv8353.h",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common",
       "vendor": "drv8353"
     },
     {
       "path": "firmware/hardware/board/drivers/gate_driver/drv8353.c",
-      "moduleId": "bsp-drivers",
+      "moduleId": "hw-drivers",
       "layer": "hardware",
       "feature": "board-common",
       "vendor": "drv8353"
     },
     {
       "path": "firmware/hardware/board/platform/spi.h",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "board-common",
       "vendor": "drv8353"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/spi.c",
-      "moduleId": "bsp-platform",
+      "moduleId": "hw-platform",
       "layer": "hardware",
       "feature": "stm32h745-neo",
       "vendor": "drv8353"

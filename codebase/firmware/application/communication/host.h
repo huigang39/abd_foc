@@ -78,7 +78,7 @@ typedef struct {
     uint32_t setpoint_sequence;
     uint32_t feedback_status, feedback_source, accepted_session;
     uint16_t statusword;
-    uint8_t previous_flags;
+    uint8_t previous_flags, previous_review_flag;
     uint8_t calibration_kind;
     int8_t mode;
     float iq_a, speed_rad_s;
@@ -88,6 +88,7 @@ typedef struct {
     uint16_t command_controlword;
     bool calibration_requested, calibration_started, reset_pending, command_bad;
     bool timed_out, enable_requested, torque_zero_pending, position_zero_pending;
+    bool calibration_hold, calibration_commit_pending, calibration_discard_pending;
     bool operation_started;
     uint32_t parameter_request, parameter_sequence, parameter_status;
     uint32_t parameter_group, parameter_operation;

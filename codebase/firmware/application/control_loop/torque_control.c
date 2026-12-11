@@ -28,7 +28,7 @@ void torque_control_reset_output(TorqueControlState *state) {
     state->controller.reference_nm = 0;
     state->controller.filtered_reference_nm = 0;
     state->controller.limited = false;
-    state->friction.output_nm = 0;
+    state->friction.output_a = 0;
     state->compensation_nm = 0;
     state->damping_nm = 0;
     state->inertia_nm = 0;
@@ -49,7 +49,8 @@ void torque_control_sample(DriveState *drive, float dt) {
     if (!((drive->faults | drive->policy_faults | drive->ignored_faults) &
           (FAULT_NUMERIC | FAULT_TIMING)))
         state->fault_reason = 0;
-    if (!config->sensor_enabled && config->friction.gain == 0)
+    if (!config->sensor_enabled && !drive->config.friction_configured &&
+        !drive->config.friction_identification_enabled && config->friction.gain == 0)
         return;
     const bool sensorless = drive->command.sensorless;
     const bool estimated_valid = drive->sample.sensorless.valid;
@@ -272,12 +273,13 @@ void torque_control_sample(DriveState *drive, float dt) {
         const bool limited =
             state->controller.limited ||
             fabsf(drive->sample.output.iq_a) >= 0.99f * drive->config.current.current_limit_a;
+        const float net_iq_a = drive->sample.output.iq_a - state->friction.output_a;
         const bool converted = actuator_effort_limits(&drive->config.torque_calibration,
                                               drive->config.current.current_limit_a,
                                               &minimum,
                                               &maximum) &&
                        actuator_current_to_effort(
-                           &drive->config.torque_calibration, drive->sample.output.iq_a, &actual);
+                           &drive->config.torque_calibration, net_iq_a, &actual);
         if (!converted) state->feedback_error = TORQUE_FEEDBACK_CONVERSION;
         else if (!algorithm_dob_step(&config->dob,
                                           &config->filter,
@@ -286,7 +288,7 @@ void torque_control_sample(DriveState *drive, float dt) {
                                           state->corrected_nm,
                                           state->motor_speed / drive->config.ratio,
                                           state->motor_speed,
-                                          state->friction.output_nm,
+                                          0.0f,
                                           fminf(maximum, -minimum),
                                           limited,
                                           state->sample_dt,
@@ -301,15 +303,15 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
     const DriveConfig *drive_config = &drive->config;
     const TorqueControlConfig *config = &drive_config->torque;
     TorqueControlState *state = &drive->torque;
+    float friction_a = 0;
     if (config->controller.enabled) {
-        float friction = 0;
         if (!algorithm_friction_step(&config->friction,
                                      &state->friction,
                                      state->motor_speed / drive_config->ratio,
                                      state->reference_speed_rad_s,
                                      state->motion_reference_valid,
                                      dt,
-                                     &friction))
+                                     &friction_a))
             return false;
         if (!state->valid || !drive_config->torque_calibration.count)
             return false;
@@ -323,7 +325,7 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
                                     &state->controller,
                                     effort,
                                     state->motor_speed / drive_config->ratio - state->output_speed,
-                                    friction + state->compensation_nm,
+                                    state->compensation_nm,
                                     minimum,
                                     maximum,
                                     dt,
@@ -333,21 +335,24 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
             effort = fmaxf(minimum, fminf(maximum, effort + state->damping_nm));
         }
     } else if (!project_config.torque.controller.enabled) {
-        float friction = 0;
         if (!algorithm_friction_step(&config->friction,
                                      &state->friction,
                                      state->motor_speed / drive_config->ratio,
                                      state->reference_speed_rad_s,
                                      state->motion_reference_valid,
                                      dt,
-                                     &friction))
+                                     &friction_a))
             return false;
-        effort += friction;
         if (state->valid && config->vibration_damping.gain > 0.0f)
             effort += state->damping_nm;
     }
-    return actuator_effort_to_current(&drive_config->torque_calibration,
-                                      effort,
-                                      drive_config->current.current_limit_a,
-                                      current_a);
+    float base_iq_a = 0;
+    if (!actuator_effort_to_current(&drive_config->torque_calibration,
+                                    effort,
+                                    drive_config->current.current_limit_a,
+                                    &base_iq_a))
+        return false;
+    const float limit_a = drive_config->current.current_limit_a;
+    *current_a = fmaxf(-limit_a, fminf(limit_a, base_iq_a + friction_a));
+    return isfinite(*current_a);
 }

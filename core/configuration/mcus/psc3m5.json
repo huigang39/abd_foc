@@ -381,12 +381,12 @@
       }
     },
     "placements": {
-      "hardware": {
+      "hw": {
         "bankId": "",
         "sectorIds": [],
         "budgetKiB": 0
       },
-      "foc": {
+      "algo": {
         "bankId": "",
         "sectorIds": [],
         "budgetKiB": 0

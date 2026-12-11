@@ -29,6 +29,7 @@ bool calibration_validate(const CalibrationConfig *cal) {
 }
 
 void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
+    calibration_settle_alignment(drive_state);
     if (drive_state->command.calibration_kind == 5u ||
         (drive_state->calibration_kind == 5u && !drive_state->command.calibrate)) {
         torque_ripple_calibration_step(drive_state, elapsed_us);
@@ -81,6 +82,7 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
     }
     drive_state->calibration_feedback_wait_us = 0;
     if (!drive_state->was_calibrate) {
+        calibration_stage_alignment(drive_state);
         drive_state->calibrating = true;
         drive_state->aligned = false;
         drive_state->calibration_time_s = -cal->start_s;
@@ -127,11 +129,11 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
     if (drive_state->calibration_time_s < 0) {
 
         const float u = fminf(1.0f, (drive_state->calibration_time_s + cal->start_s) / cal->ramp_s);
-        id_ref *= u * u * (3.0f - 2.0f);
+        id_ref *= u * u * (3.0f - 2.0f * u);
         angle = 0;
     } else if (drive_state->calibration_cycles == total) {
         const float u = fminf(1.0f, drive_state->calibration_time_s / cal->ramp_s);
-        id_ref *= 1.0f - u * u * (3.0f - 2.0f);
+        id_ref *= 1.0f - u * u * (3.0f - 2.0f * u);
         angle = 0;
         if (u >= 1.0f) {
             drive_state->electrical_offset_rad =
@@ -141,6 +143,7 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
             drive_state->speed_valid = false;
             drive_state->aligned = true;
             drive_state->position_origin_ready = false;
+            calibration_commit_alignment(drive_state);
             drive_state->calibrating = false;
             drive_state->policy_faults &= ~(uint32_t)FAULT_ELECTRICAL_OFFSET;
             drive_state_disable(drive_state, out);
@@ -150,7 +153,7 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
     } else {
 
         const float u = fminf(1.0f, drive_state->calibration_time_s / cal->sweep_s);
-        const float progress = u * u * (3.0f - 2.0f);
+        const float progress = u * u * (3.0f - 2.0f * u);
         angle = (reverse ? 1.0f - progress : progress) * TAU;
         if (drive_state->calibration_time_s >= cal->sweep_s + cal->hold_s) {
             const float travel = fabsf(drive_state->calibration_motion) * drive_config->pole_pairs;

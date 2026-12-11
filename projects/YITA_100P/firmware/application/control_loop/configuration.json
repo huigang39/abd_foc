@@ -14,8 +14,8 @@
       "hidden": true,
       "path": "/instances/app-control/parameters/controlLoops",
       "value": [
-        "position",
         "speed",
+        "position",
         "pd"
       ]
     },
@@ -328,7 +328,7 @@
       "key": "torqueReferenceCutoffHz",
       "type": "number",
       "unit": "Hz",
-      "label": "指令低通（0 关闭）",
+      "label": "指令低通(0 关闭)",
       "hidden": true,
       "path": "/instances/app-control/parameters/torqueReferenceCutoffHz",
       "value": 0
@@ -339,7 +339,7 @@
       "key": "torqueMeasurementCutoffHz",
       "type": "number",
       "unit": "Hz",
-      "label": "测量低通（0 默认200）",
+      "label": "测量低通(0 默认200)",
       "hidden": true,
       "path": "/instances/app-control/parameters/torqueMeasurementCutoffHz",
       "value": 200
@@ -350,7 +350,7 @@
       "key": "torqueRateCutoffHz",
       "type": "number",
       "unit": "Hz",
-      "label": "微分低通（0 默认100）",
+      "label": "微分低通(0 默认100)",
       "hidden": true,
       "path": "/instances/app-control/parameters/torqueRateCutoffHz",
       "value": 100

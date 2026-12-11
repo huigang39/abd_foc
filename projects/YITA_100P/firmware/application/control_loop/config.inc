@@ -56,9 +56,9 @@
         .kd = 0.0f,
     },
     .open_loop = {
-        .current_a = 5.0f,
-        .volts_per_hz = 0.05f,
-        .boost_v = 0.2f,
-        .acceleration = 20.0f,
+        .current_a = 0.0f,
+        .volts_per_hz = 0.0f,
+        .boost_v = 0.0f,
+        .acceleration = 0.0f,
         .speed_limit_rad_s = 14.18083f,
     },

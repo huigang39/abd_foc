@@ -14,7 +14,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dir', default='project/NEO_75H_LD/bench/load2kg_v13_smooth001_30s')
     ap.add_argument('--out', default='project/NEO_75H_LD/bench/load2kg_v13_smooth001_30s/load2kg_smooth001_30s_cn.png')
-    ap.add_argument('--title', default='2 kg 负载主动 0.01 rad/s 恒速运行（30 秒，v13 力矩闭环，0x6B = 0）')
+    ap.add_argument('--title', default='2 kg 负载主动 0.01 rad/s 恒速运行(30 秒, v13 力矩闭环, 0x6B = 0)')
     ap.add_argument('--speed-title', default='稳态转速波动')
     args = ap.parse_args()
 
@@ -68,7 +68,7 @@ def main():
     # Panel 2: Speed fluctuation
     ax = axes[1]
     ax.plot(t, w, color='#1f77b4', lw=1.0,
-            label=f'实测转速：均值 {w.mean():+.5f} rad/s，标准差 {w_std:.5f} rad/s，峰峰值 {w_p2p:.4f} rad/s')
+            label=f'实测转速: 均值 {w.mean():+.5f} rad/s, 标准差 {w_std:.5f} rad/s, 峰峰值 {w_p2p:.4f} rad/s')
     ax.axhline(w_tgt, color='#d62728', ls='--', lw=1.0, alpha=0.85, label=f'目标转速 {w_tgt:+.4f} rad/s')
     ax.set_title(args.speed_title)
     ax.set_ylabel('转速 (rad/s)')
@@ -79,16 +79,16 @@ def main():
     # Panel 3: Detrended torque ripple (raw + 20Hz LP)
     ax = axes[2]
     ax.plot(t, res, color='#ff7f0e', lw=0.75, alpha=0.5,
-            label=f'原始去重力波动：峰峰值 = {p2p_raw:.3f} Nm，RMS = {res.std():.4f} Nm')
+            label=f'原始去重力波动: 峰峰值 = {p2p_raw:.3f} Nm, RMS = {res.std():.4f} Nm')
     ax.plot(t, res20, color='#1f77b4', lw=1.25,
-            label=f'20 Hz 低通后：峰峰值 = {p2p_20:.3f} Nm，RMS = {res20.std():.4f} Nm')
+            label=f'20 Hz 低通后: 峰峰值 = {p2p_20:.3f} Nm, RMS = {res20.std():.4f} Nm')
     ax.axhline(res20.max(), color='#d62728', ls=':', lw=1.1, alpha=0.85,
-               label=f'实测 20 Hz 峰峰值边界（峰峰值 = {p2p_20:.3f} Nm）')
+               label=f'实测 20 Hz 峰峰值边界(峰峰值 = {p2p_20:.3f} Nm)')
     ax.axhline(res20.min(), color='#d62728', ls=':', lw=1.1, alpha=0.85)
     ax.axhline(0, color='gray', ls='--', lw=0.7)
     ym = max(float(np.max(np.abs(res))), 0.02) * 1.25
     ax.set_ylim(-ym, ym)
-    ax.set_title('去重力后输出力矩波动（原始 vs 20 Hz 低通）')
+    ax.set_title('去重力后输出力矩波动(原始 vs 20 Hz 低通)')
     ax.set_ylabel('力矩波动 (Nm)')
     ax.set_xlabel('时间 (s)')
     ax.legend(loc='upper right', fontsize=9)
@@ -110,7 +110,7 @@ def main():
     asd_w = np.sqrt(np.convolve(psd_w, np.ones(win) / win, mode='same'))
     axr4.plot(f[m], asd_w[m], color='#9467bd', lw=1.2, alpha=0.75, label='转速波动幅值谱 (rad/s/√Hz)')
     axr4.set_ylabel('转速谱密度 (rad/s/√Hz)', color='#9467bd')
-    ax.set_title('力矩与转速波动频谱密度（0.3–100 Hz）')
+    ax.set_title('力矩与转速波动频谱密度(0.3–100 Hz)')
     ax.set_xlabel('频率 (Hz)')
     lines1, lbls1 = ax.get_legend_handles_labels()
     lines2, lbls2 = axr4.get_legend_handles_labels()

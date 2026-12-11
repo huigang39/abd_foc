@@ -49,7 +49,7 @@ pub struct Layout {
 impl Layout {
     pub fn edited(&self, current: &[u8], changes: &[(usize, String)]) -> Result<Vec<u8>, String> {
         if current.len() != self.bytes() {
-            return Err("PDO 输出长度与映射不匹配。".into());
+            return Err("PDO 输出长度与映射不匹配".into());
         }
         let mut bytes = current.to_vec();
         for (index, value) in changes {
@@ -57,7 +57,7 @@ impl Layout {
                 .entries
                 .get(*index)
                 .filter(|e| e.index != 0)
-                .ok_or("输出对象已变化，请重新启动通信。")?;
+                .ok_or("输出对象已变化, 请重新启动通信")?;
             entry.write(&mut bytes, value)?;
         }
         Ok(bytes)
@@ -68,7 +68,7 @@ impl Layout {
     pub fn append(&mut self, mut entry: Entry) -> Result<(), String> {
         if entry.bit_length == 0 || entry.bit_length > 65535 || self.bits + entry.bit_length > 65535
         {
-            return Err("PDO 数据长度超出支持范围。".into());
+            return Err("PDO 数据长度超出支持范围".into());
         }
         entry.bit_offset = self.bits;
         self.bits += entry.bit_length;
@@ -84,7 +84,7 @@ impl Entry {
                 .checked_add(self.bit_length)
                 .is_none_or(|end| end > data.len() * 8)
         {
-            return Err(format!("{} 的 PDO 数据不完整。", self.name));
+            return Err(format!("{} 的 PDO 数据不完整", self.name));
         }
         Ok(())
     }
@@ -111,16 +111,18 @@ impl Entry {
             DataType::Signed => {
                 (((value << (64 - self.bit_length)) as i64) >> (64 - self.bit_length)).to_string()
             }
-            DataType::Real16 if self.bit_length == 16 => super::float16::decode(value as u16).to_string(),
+            DataType::Real16 if self.bit_length == 16 => {
+                super::float16::decode(value as u16).to_string()
+            }
             DataType::Real32 if self.bit_length == 32 => f32::from_bits(value as u32).to_string(),
             DataType::Real64 if self.bit_length == 64 => f64::from_bits(value).to_string(),
-            _ => return Err("数据类型与位宽不匹配。".into()),
+            _ => return Err("数据类型与位宽不匹配".into()),
         })
     }
     pub fn write(&self, data: &mut [u8], text: &str) -> Result<(), String> {
         self.check(data)?;
         let text = text.trim();
-        let invalid = || format!("{} 的数值无效（{} 位）。", self.name, self.bit_length);
+        let invalid = || format!("{} 的数值无效({} 位)", self.name, self.bit_length);
         let bytes = if self.data_type == DataType::Bytes || self.bit_length > 64 {
             let bytes = parse_hex(text)?;
             if bytes.len() != self.bit_length.div_ceil(8)
@@ -190,6 +192,77 @@ impl Entry {
         }
         Ok(())
     }
+
+    pub fn read_f64(&self, data: &[u8]) -> Result<f64, String> {
+        self.check(data)?;
+        if self.bit_length > 64 || self.data_type == DataType::Bytes {
+            return Err(format!("{} 位宽不支持数值采样", self.name));
+        }
+        let mut raw = 0u64;
+        for i in 0..self.bit_length {
+            let bit = self.bit_offset + i;
+            raw |= u64::from((data[bit / 8] >> (bit % 8)) & 1) << i;
+        }
+        Ok(match self.data_type {
+            DataType::Bool => {
+                if raw != 0 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            DataType::Unsigned => raw as f64,
+            DataType::Signed => {
+                let shift = 64 - self.bit_length;
+                (((raw << shift) as i64) >> shift) as f64
+            }
+            DataType::Real16 if self.bit_length == 16 => {
+                f64::from(super::float16::decode(raw as u16))
+            }
+            DataType::Real32 if self.bit_length == 32 => f64::from(f32::from_bits(raw as u32)),
+            DataType::Real64 if self.bit_length == 64 => f64::from_bits(raw),
+            _ => return Err("PDO 数据类型与位宽不匹配".into()),
+        })
+    }
+
+    pub fn write_f64(&self, data: &mut [u8], val: f64) -> Result<(), String> {
+        self.check(data)?;
+        if !val.is_finite() || self.bit_length > 64 || self.data_type == DataType::Bytes {
+            return Err(format!("{} 无法写入数值", self.name));
+        }
+        let raw: u64 = match self.data_type {
+            DataType::Bool => u64::from(val != 0.0),
+            DataType::Unsigned => {
+                let max = if self.bit_length == 64 {
+                    u64::MAX as f64
+                } else {
+                    ((1u64 << self.bit_length) - 1) as f64
+                };
+                val.round().clamp(0.0, max) as u64
+            }
+            DataType::Signed => {
+                let (min, max) = if self.bit_length == 64 {
+                    (i64::MIN as f64, i64::MAX as f64)
+                } else {
+                    let b = 1i64 << (self.bit_length - 1);
+                    ((-b) as f64, (b - 1) as f64)
+                };
+                (val.round().clamp(min, max) as i64) as u64
+            }
+            DataType::Real16 if self.bit_length == 16 => {
+                u64::from(super::float16::encode(val as f32))
+            }
+            DataType::Real32 if self.bit_length == 32 => u64::from((val as f32).to_bits()),
+            DataType::Real64 if self.bit_length == 64 => val.to_bits(),
+            _ => return Err("PDO 数据类型与位宽不匹配".into()),
+        };
+        for i in 0..self.bit_length {
+            let bit = self.bit_offset + i;
+            let mask = 1 << (bit % 8);
+            data[bit / 8] = (data[bit / 8] & !mask) | ((((raw >> i) & 1) as u8) << (bit % 8));
+        }
+        Ok(())
+    }
 }
 pub fn number(text: &str) -> Option<u64> {
     let value = text.trim();
@@ -214,14 +287,10 @@ pub fn hex(bytes: &[u8]) -> String {
 pub fn parse_hex(text: &str) -> Result<Vec<u8>, String> {
     let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     if compact.is_empty() || !compact.len().is_multiple_of(2) || !compact.is_ascii() {
-        return Err("请输入十六进制字节，如 01 00。".into());
+        return Err("请输入十六进制字节, 如 01 00".into());
     }
     (0..compact.len())
         .step_by(2)
-        .map(|i| {
-            u8::from_str_radix(&compact[i..i + 2], 16).map_err(|_| "十六进制数据无效。".into())
-        })
+        .map(|i| u8::from_str_radix(&compact[i..i + 2], 16).map_err(|_| "十六进制数据无效".into()))
         .collect()
 }
-
-

@@ -1,57 +1,32 @@
-#[allow(dead_code)]
-pub mod assembly_reports;
-#[allow(dead_code)]
-pub mod build_review;
-#[allow(dead_code)]
+#![allow(dead_code)]
 pub mod cli;
-#[allow(dead_code)]
-pub mod seal;
-#[allow(dead_code)]
 pub mod compiler;
-#[allow(dead_code)]
-pub mod compiler_foc;
-mod compiler_generic;
-mod compiler_hpm;
-mod incremental;
-#[allow(dead_code)]
-pub mod driver_integration;
-#[allow(dead_code)]
-pub mod driver_registration;
-mod firmware_image;
-#[allow(dead_code)]
 pub mod generator;
-pub mod layer_packages;
-#[allow(dead_code)]
-pub mod model;
-#[allow(dead_code)]
-pub mod model_validation;
-#[allow(dead_code)]
-pub mod module_compiler;
-#[allow(dead_code)]
-pub mod process;
-#[allow(dead_code)]
-pub mod runtime_configuration;
-#[allow(dead_code)]
-pub mod toolchains;
-
-pub mod bootloader;
-mod bundle;
-mod diagnostics;
-mod flash_usage;
-mod pipeline;
-mod project;
+pub mod packaging;
+pub mod project;
 pub mod simulation;
+pub mod validation;
 
+pub use compiler::{
+    drivers::{driver_integration, driver_registration},
+    foc as compiler_foc, module as module_compiler, process, toolchains,
+};
+pub(crate) use compiler::{generic as compiler_generic, hpm as compiler_hpm, incremental};
+pub use packaging::{
+    assembly_reports, bootloader, build_review, flash_usage, layer_packages, seal,
+};
+pub(crate) use packaging::{bundle, firmware_image};
+pub use project::{
+    diagnostics, model, pipeline, project as project_io, runtime_configuration,
+};
+pub use validation as model_validation;
+
+pub use abd_core::paths::workspace_root;
 pub use bundle::{BundleFile, configuration_bundle};
 pub use diagnostics::friendly_error;
 pub use flash_usage::{FlashRegionUsage, FlashUsage, flash_usage};
 pub use pipeline::{
-    build, build_with_progress, generate, generate_with_progress, inspect, select_toolchain, sync_toolchain,
+    build, build_with_progress, generate, generate_with_progress, inspect, select_toolchain,
+    sync_toolchain,
 };
-pub use project::{build_view, project_document};
-pub use abd_core::paths::workspace_root;
-
-
-
-
-
+pub use project_io::{build_view, project_document};

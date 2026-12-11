@@ -132,10 +132,12 @@ struct WindowBuckets {
     buckets: Vec<Extrema>,
 }
 
+type PreparedEntry = ([u64; 9], Arc<Vec<[f64; 2]>>);
+
 #[derive(Clone, Default)]
 pub struct EnvelopeCache {
     channels: HashMap<Signal, Channel>,
-    prepared: HashMap<Signal, Vec<([u64; 9], Arc<Vec<[f64; 2]>>)>>,
+    prepared: HashMap<Signal, Vec<PreparedEntry>>,
     windows: HashMap<Signal, [Option<Arc<WindowBuckets>>; 2]>,
 }
 

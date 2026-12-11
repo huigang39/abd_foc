@@ -8,6 +8,7 @@
 #define PARAMETER_DATA_MAX 4096u
 #define PARAMETER_SECTOR_BYTES 131072u
 #define PARAMETER_SLOT_BYTES 8192u
+#define PARAMETER_MAX_SLOTS (PARAMETER_SECTOR_BYTES / PARAMETER_SLOT_BYTES)
 #define PARAMETER_RECORD_HEADER 24u
 
 typedef struct {
@@ -37,6 +38,7 @@ enum {
 
 typedef struct ParameterStorage {
     void *context;
+    uint32_t capacity_bytes, slot_bytes;
     bool (*read)(void *, uint32_t offset, void *, size_t);
     bool (*program)(void *, uint32_t offset, const uint8_t word[32]);
     bool (*erase)(void *, unsigned sector);
@@ -50,13 +52,14 @@ typedef struct ParameterStorage {
 typedef struct {
     ParameterStorage io;
     void *access_context;
+    uint32_t capacity_bytes, slot_bytes, slot_count;
     uint8_t data[PARAMETER_DATA_MAX], pending[PARAMETER_DATA_MAX];
     uint32_t length, pending_length, slot, cursor, crc;
     uint64_t generation;
     uint32_t tag, context, flags, pending_tag, pending_context, pending_flags;
     int32_t latest_slot;
     uint32_t occupied, written_bytes, valid_bytes;
-    ParameterSnapshot snapshots[PARAMETER_SECTOR_BYTES / PARAMETER_SLOT_BYTES];
+    ParameterSnapshot snapshots[PARAMETER_MAX_SLOTS];
     BackupFlashUsage backup;
     unsigned phase;
     bool available, readonly, failed, erase_needed, usage_valid, backup_available;

@@ -14,10 +14,10 @@
       "hidden": true,
       "path": "/instances/app-control/parameters/controlLoops",
       "value": [
-        "position",
+        "torque",
         "speed",
-        "pd",
-        "torque"
+        "position",
+        "pd"
       ]
     },
     {
@@ -210,13 +210,13 @@
     {
       "moduleId": "app-control",
       "pageId": "app-control",
-      "key": "torqueInertiaLimitNm",
+      "key": "torqueOutputVelocityCutoffHz",
       "type": "number",
-      "unit": "N*m",
-      "label": "动态惯量补偿上限",
+      "unit": "Hz",
+      "label": "输出轴速度低通",
       "hidden": true,
-      "path": "/instances/app-control/parameters/torqueInertiaLimitNm",
-      "value": 10.0
+      "path": "/instances/app-control/parameters/torqueOutputVelocityCutoffHz",
+      "value": 60.0
     },
     {
       "moduleId": "app-control",
@@ -395,7 +395,7 @@
       "key": "torqueReferenceCutoffHz",
       "type": "number",
       "unit": "Hz",
-      "label": "指令低通（0 关闭）",
+      "label": "指令低通(0 关闭)",
       "hidden": true,
       "path": "/instances/app-control/parameters/torqueReferenceCutoffHz",
       "value": 0
@@ -406,7 +406,7 @@
       "key": "torqueMeasurementCutoffHz",
       "type": "number",
       "unit": "Hz",
-      "label": "测量低通（0 默认200）",
+      "label": "测量低通(0 默认200)",
       "hidden": true,
       "path": "/instances/app-control/parameters/torqueMeasurementCutoffHz",
       "value": 200.0
@@ -417,7 +417,7 @@
       "key": "torqueRateCutoffHz",
       "type": "number",
       "unit": "Hz",
-      "label": "微分低通（0 默认100）",
+      "label": "微分低通(0 默认100)",
       "hidden": true,
       "path": "/instances/app-control/parameters/torqueRateCutoffHz",
       "value": 50
@@ -425,68 +425,13 @@
     {
       "moduleId": "app-control",
       "pageId": "app-control",
-      "key": "torqueInertiaGain",
+      "key": "torqueVelocityCutoffHz",
       "type": "number",
-      "unit": "",
-      "label": "动态惯量前馈增益（0 关闭，+主动/-拖动）",
+      "unit": "Hz",
+      "label": "速度低通",
       "hidden": true,
-      "path": "/instances/app-control/parameters/torqueInertiaGain",
-      "value": 1.0
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueInertiaKgM2",
-      "type": "number",
-      "unit": "kg*m2",
-      "label": "动态惯量输出轴等效惯量 J",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueInertiaKgM2",
-      "value": 0.0661
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueInertiaStiffnessNmRad",
-      "type": "number",
-      "unit": "N*m/rad",
-      "label": "动态惯量柔轮刚度 K",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueInertiaStiffnessNmRad",
-      "value": 10000.0
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueInertiaInternalDamping",
-      "type": "number",
-      "unit": "N*m*s/rad",
-      "label": "动态惯量内部阻尼 C_int",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueInertiaInternalDamping",
-      "value": 0.0
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueInertiaExternalDamping",
-      "type": "number",
-      "unit": "N*m*s/rad",
-      "label": "动态惯量外部阻尼 C_ext",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueInertiaExternalDamping",
-      "value": 80.0
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueInertiaDelayMs",
-      "type": "number",
-      "unit": "ms",
-      "label": "动态惯量通道对齐延迟",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueInertiaDelayMs",
-      "value": 4.6
+      "path": "/instances/app-control/parameters/torqueVelocityCutoffHz",
+      "value": 60.0
     }
   ],
   "children": [],

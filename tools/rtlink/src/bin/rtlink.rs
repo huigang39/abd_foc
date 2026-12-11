@@ -15,10 +15,26 @@ fn find_option(args: &[String], name: &str) -> Option<String> {
 }
 
 fn strip_format_flags(args: &[String]) -> Vec<String> {
-    args.iter()
-        .filter(|arg| !matches!(arg.as_str(), "--json" | "--compact" | "--no-color"))
-        .cloned()
-        .collect()
+    let mut out = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if matches!(arg, "--json" | "--compact" | "--no-color" | "--confirm-core-halt") {
+            i += 1;
+            continue;
+        }
+        if arg == "--lang" {
+            i += 2;
+            continue;
+        }
+        if arg.starts_with("--lang=") {
+            i += 1;
+            continue;
+        }
+        out.push(args[i].clone());
+        i += 1;
+    }
+    out
 }
 
 fn emit(
@@ -69,21 +85,43 @@ fn emit(
 
 fn main() {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let chosen_lang = find_option(&raw_args, "--lang")
+        .or_else(|| std::env::var("RTLINK_LANG").ok())
+        .map(|s| rtlink::parse_lang(&s))
+        .unwrap_or(rtlink::Lang::En);
+    rtlink::set_lang(chosen_lang);
+    if raw_args.first().map(String::as_str) == Some("__jlink-daemon") {
+        if rtlink::cli::run_daemon(&raw_args[1..]).is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    if raw_args.first().map(String::as_str) == Some("__ethercat-daemon") {
+        if rtlink::cli::run_ethercat_daemon(&raw_args[1..]).is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    rtlink::jlink::gate::set_enabled(true);
+    let args = strip_format_flags(&raw_args);
+    let first_cmd = args.first().map(String::as_str).unwrap_or("");
+    if first_cmd == "connect" && raw_args.iter().any(|arg| arg == "--confirm-core-halt") {
+        rtlink::jlink::gate::acknowledge();
+    }
     let json_mode = raw_args.iter().any(|arg| arg == "--json");
     let compact = raw_args.iter().any(|arg| arg == "--compact");
     let no_color = raw_args.iter().any(|arg| arg == "--no-color");
     let quiet = raw_args.iter().any(|arg| arg == "--quiet");
     let output_file = find_option(&raw_args, "--output-file");
-    let args = strip_format_flags(&raw_args);
     let progress = |message: &str| {
         if !quiet {
-            eprintln!("{message}");
+            eprintln!("{}", rtlink::diagnostics::ascii_punctuation(message));
         }
     };
     match rtlink::cli::run(&args, Some(&progress)) {
         Ok(value) => {
             if let Err(error) = emit(&value, json_mode, compact, no_color, output_file.as_deref()) {
-                eprintln!("{error}");
+                eprintln!("{}", rtlink::diagnostics::ascii_punctuation(&error));
                 std::process::exit(1);
             }
         }
@@ -92,7 +130,10 @@ fn main() {
                 Ok(parsed) => {
                     serde_json::json!({"ok": false, "error": "operation_failed", "details": parsed})
                 }
-                Err(_) => serde_json::json!({"ok": false, "error": error}),
+                Err(_) => serde_json::json!({
+                    "ok": false,
+                    "error": rtlink::diagnostics::ascii_punctuation(&error)
+                }),
             };
             let _ = emit(&payload, json_mode, compact, no_color, output_file.as_deref());
             std::process::exit(1);

@@ -23,7 +23,7 @@
     "currentAmplifierGain": 10,
     "bindings": [],
     "hardware": {
-      "bsp-platform": {
+      "hw-platform": {
         "architecture": "riscv",
         "clockSource": "external",
         "oscillatorHz": 24000000,
@@ -43,9 +43,15 @@
         },
         "flashKiB": 1024,
         "eraseKiB": 4,
-        "firmwareReserveKiB": 896
+        "firmwareReserveKiB": 896,
+        "cm7FaultAction": "halt",
+        "cm7FaultSnapshot": false,
+        "cm4FaultAction": "halt",
+        "cm4FaultSnapshot": false,
+        "rv32FaultAction": "halt",
+        "rv32FaultSnapshot": false
       },
-      "bsp-peripherals": {
+      "hw-peripherals": {
         "resources": [
           {
             "id": "iu",
@@ -173,9 +179,12 @@
         "currentLoopDivider": 1,
         "adcBits": 16,
         "adcClockHz": 50000000,
-        "deadtimeNs": 500
+        "deadtimeNs": 500,
+        "hardwareTripCapability": "unconfirmed",
+        "tripPaths": [],
+        "resetOutputDisabled": true
       },
-      "bsp-drivers": {
+      "hw-drivers": {
         "encoderCapability": "absent",
         "motorEncoderType": "unselected",
         "motorEncoderVendor": "unselected",
@@ -242,17 +251,6 @@
         "gateDriverBitrate": null,
         "hallCapability": "unconfirmed",
         "customDrivers": []
-      },
-      "bsp-protection": {
-        "cm7FaultAction": "halt",
-        "cm7FaultSnapshot": false,
-        "cm4FaultAction": "halt",
-        "cm4FaultSnapshot": false,
-        "rv32FaultAction": "halt",
-        "rv32FaultSnapshot": false,
-        "hardwareTripCapability": "unconfirmed",
-        "tripPaths": [],
-        "resetOutputDisabled": true
       }
     },
     "memoryLayout": {
@@ -2065,9 +2063,9 @@
     "busVoltageRangeV": null
   },
   "notes": [
-    "外部 1.2 V 内核供电：本板适配上限 360 MHz。",
-    "J5/J9 的传感器协议与电机参数须按实物填写。",
-    "PD00 / MT_FAULT 未确认信号来源，不接入硬件保护。"
+    "外部 1.2 V 内核供电: 本板适配上限 360 MHz",
+    "J5/J9 的传感器协议与电机参数须按实物填写",
+    "PD00 / MT_FAULT 未确认信号来源, 不接入硬件保护"
   ],
   "connectors": [
     {

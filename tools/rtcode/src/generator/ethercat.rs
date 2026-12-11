@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 pub fn protocol() -> &'static Value {
     static DATA: OnceLock<Value> = OnceLock::new();
     DATA.get_or_init(|| {
-        serde_json::from_str(include_str!("ethercat_protocol.json"))
+        serde_json::from_str(include_str!("schemas/ethercat_protocol.json"))
             .expect("built-in EtherCAT schema")
     })
 }
@@ -219,7 +219,7 @@ fn dictionary_object(
 
 pub fn generate(root: &Path, ssc: &Path, build_id: &str) -> Result<(), String> {
     if build_id.len() != 64 || !build_id.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("构建摘要必须是 SHA-256。".into());
+        return Err("构建摘要必须是 SHA-256".into());
     }
     let digest = (0..64)
         .step_by(2)

@@ -47,6 +47,13 @@ typedef struct {
     float backup_harmonic[10];
     float backup_observed[5], backup_migrated[10];
     bool backup_parameter_pending, backup_parameter_saving;
+    FrictionConfig review_friction;
+    TorqueHarmonicConfig review_harmonic;
+    float review_position_offset_rad, review_zero_nm;
+    float review_alignment[5];
+    uint32_t review_faults, review_policy_faults, review_completed;
+    bool review_hold, review_awaiting, review_snapshot_valid, review_position_zero;
+    bool review_commit_pending, review_discard_pending;
     uint32_t diagnostics[37];
     ParameterDefinition definitions[PARAMETER_MAX];
     float saved[PARAMETER_MAX];

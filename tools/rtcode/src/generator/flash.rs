@@ -10,41 +10,41 @@ fn span(project: &Value, placement: &Value, label: &str) -> Result<(u64, u64), S
     let bank = array(&project["memory"]["layout"]["banks"])
         .iter()
         .find(|bank| bank["id"] == placement["bankId"])
-        .ok_or_else(|| format!("{label}：请选择 Flash 和连续扇区。"))?;
-    let base = bank["baseAddress"].as_u64().ok_or("Flash 起始地址无效。")?;
+        .ok_or_else(|| format!("{label}: 请选择 Flash 和连续扇区"))?;
+    let base = bank["baseAddress"].as_u64().ok_or("Flash 起始地址无效")?;
     if ![BASE, BASE + BANK].contains(&base) || bank["sizeKiB"].as_f64() != Some(1024.0) {
-        return Err("当前 STM32H745IIK6 适配仅支持两个 1024 KiB 内部 Flash Bank。".into());
+        return Err("当前 STM32H745IIK6 适配仅支持两个 1024 KiB 内部 Flash Bank".into());
     }
     let mut selected = Vec::new();
     let mut ids = HashSet::new();
     for id in array(&placement["sectorIds"]) {
         if !ids.insert(text(id)) {
-            return Err(format!("{label}：扇区重复。"));
+            return Err(format!("{label}: 扇区重复"));
         }
         let sector = array(&bank["sectors"])
             .iter()
             .find(|sector| sector["id"] == *id)
-            .ok_or_else(|| format!("{label}：扇区不存在。"))?;
+            .ok_or_else(|| format!("{label}: 扇区不存在"))?;
         let offset = sector["offsetKiB"]
             .as_f64()
             .filter(|n| n.is_finite() && *n >= 0.0 && *n <= 896.0 && *n % 128.0 == 0.0)
-            .ok_or("内部 Flash 必须使用实际的 128 KiB 擦除扇区。")? as u64
+            .ok_or("内部 Flash 必须使用实际的 128 KiB 擦除扇区")? as u64
             * 1024;
         if sector["sizeKiB"].as_f64() != Some(128.0) || sector["reserved"] != false {
-            return Err(format!("{label}：所选扇区被保留或不符合实际擦除大小。"));
+            return Err(format!("{label}: 所选扇区被保留或不符合实际擦除大小"));
         }
         selected.push(base + offset);
     }
     selected.sort_unstable();
     if selected.is_empty() || selected.windows(2).any(|pair| pair[1] != pair[0] + SECTOR) {
-        return Err(format!("{label}：请选择一组连续且不重复的完整扇区。"));
+        return Err(format!("{label}: 请选择一组连续且不重复的完整扇区"));
     }
     Ok((selected[0], selected.len() as u64 * SECTOR))
 }
 
 pub fn resolve(project: &Value) -> Result<Value, String> {
     if let Some(platform) = abd_core::platforms::for_project(project)
-        && platform.backend == abd_core::platforms::Backend::Gcc
+        && platform.backend == abd_core::platforms::Backend::Generic
     {
         return super::generic_board::flash(project, platform);
     }
@@ -52,35 +52,51 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
         return super::hpm_board::flash(project);
     }
     let memory = &project["memory"];
-    let shared = abd_core::communication::enabled(project, "shared_memory");
+    let dep = abd_core::deployment::inspect(project);
+    let boot_external = dep.boot == abd_core::deployment::BootMode::External;
+    let cm4_external = dep.is_core_external("cm4");
     let bootloader = abd_core::bootloader::resolve(project)?;
-    if shared && bootloader.is_some() {
-        return Err("共享内存使用 neofsa Bootloader，不能同时生成新的 Bootloader。".into());
+    if (boot_external || cm4_external) && bootloader.is_some() {
+        return Err("存在外部保留引导或外部保留内核时, 不能同时启用 ABD 生成的整片 Bootloader".into());
     }
-    let cm7_entry = if shared { BASE + 4 * SECTOR } else { BASE };
+    let cm7_entry = if boot_external {
+        abd_core::deployment::primary_entry_address(project)
+            .filter(|addr| *addr >= BASE + SECTOR && *addr < BASE + BANK)
+            .unwrap_or(BASE + 4 * SECTOR)
+    } else {
+        BASE
+    };
     let layered = memory["placementMode"] == "layers";
     let custom = !layered && memory.get("firmware").is_some();
     if (custom || layered)
         && (text(&memory["layout"]["mcu"]) != text(&project["target"]["mcu"])
             || text(&memory["layout"]["board"]) != text(&project["target"]["board"]))
     {
-        return Err("Flash 扇区表与当前 MCU / 板卡不一致。".into());
+        return Err("Flash 扇区表与当前 MCU / 板卡不一致".into());
     }
     if custom
         && memory["firmware"].as_object().is_none_or(|cores| {
-            cores.len() != 2 || !cores.contains_key("cm7") || !cores.contains_key("cm4")
+            !cores.contains_key("cm7") || (!cm4_external && !cores.contains_key("cm4"))
         })
     {
-        return Err("当前目标需分别配置 Cortex-M7 与 Cortex-M4 固件扇区。".into());
+        return Err(if cm4_external {
+            "当前目标需配置 Cortex-M7 固件扇区".into()
+        } else {
+            "当前目标需分别配置 Cortex-M7 与 Cortex-M4 固件扇区".into()
+        });
     }
     let mut result = json!({"backup": {}});
     let mut occupied = Vec::new();
-    if shared {
-        occupied.push((BASE, BASE + SECTOR, "neofsa Bootloader".to_owned()));
-        result["preserved"] = json!([
-            {"name":"neofsa Bootloader","address":BASE,"maxBytes":SECTOR},
-            {"name":"neofsa CM4","address":BASE+BANK,"maxBytes":BANK}
-        ]);
+    let mut preserved = Vec::new();
+    if boot_external {
+        occupied.push((BASE, BASE + SECTOR, "external Bootloader".to_owned()));
+        preserved.push(json!({"name":"external Bootloader","address":BASE,"maxBytes":SECTOR}));
+    }
+    if cm4_external {
+        preserved.push(json!({"name":"external CM4","address":BASE+BANK,"maxBytes":BANK}));
+    }
+    if !preserved.is_empty() {
+        result["preserved"] = Value::Array(preserved);
     }
     if let Some(configuration) = &bootloader {
         for (name, area) in [
@@ -99,13 +115,13 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
         result["layers"] = json!({});
         let mut ranges = Vec::new();
         for (id, label) in [
-            ("hardware", "硬件层固件"),
-            ("foc", "算法层固件"),
+            ("hw", "硬件层固件"),
+            ("algo", "算法层固件"),
             ("app", "应用层固件"),
         ] {
             let p = &memory["placements"][id];
             if array(&p["sectorIds"]).len() != 1 {
-                return Err(format!("{label}请选择一个扇区。"));
+                return Err(format!("{label}请选择一个扇区"));
             }
             let (address, bytes) = span(project, p, label)?;
             if array(&memory["layout"]["banks"])
@@ -113,15 +129,15 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
                 .find(|bank| bank["id"] == p["bankId"])
                 .is_none_or(|bank| bank["executable"] != true)
             {
-                return Err(format!("{label}需要可执行 Flash。"));
+                return Err(format!("{label}需要可执行 Flash"));
             }
-            if id == "hardware" && address != cm7_entry {
-                return Err(format!("硬件层固件须从 CM7 入口 0x{cm7_entry:08X} 开始。"));
+            if id == "hw" && address != cm7_entry {
+                return Err(format!("硬件层固件须从 CM7 入口 0x{cm7_entry:08X} 开始"));
             }
             if address < cm7_entry || address + bytes > BASE + BANK {
-                return Err(format!("{label}超出 CM7 应用分区。"));
+                return Err(format!("{label}超出 CM7 应用分区"));
             }
-            if id == "hardware" {
+            if id == "hw" {
                 layer_start = address;
             }
             ranges.push((address, address + bytes));
@@ -130,13 +146,13 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
         }
         ranges.sort_unstable();
         if ranges.windows(2).any(|p| p[0].1 > p[1].0) {
-            return Err("各固件层必须使用不同扇区。".into());
+            return Err("各固件层必须使用不同扇区".into());
         }
     }
     for (core, boot, default_bytes) in [("cm7", cm7_entry, BANK), ("cm4", BASE + BANK, SECTOR)] {
         let (address, bytes) = if layered && core == "cm7" {
             (layer_start, layer_end - layer_start)
-        } else if shared && core == "cm4" {
+        } else if cm4_external && core == "cm4" {
             (BASE + BANK, BANK)
         } else if custom {
             let p = &memory["firmware"][core];
@@ -144,16 +160,19 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
                 .iter()
                 .find(|bank| bank["id"] == p["bankId"]);
             if bank.is_some_and(|bank| bank["executable"] != true) {
-                return Err(format!("{core} 固件不能放在不可执行的 Flash。"));
+                return Err(format!("{core} 固件不能放在不可执行的 Flash"));
             }
             span(project, p, core)?
         } else {
             (boot, default_bytes)
         };
-        if bootloader.is_none() && address != boot {
+        if bootloader.is_none() && !(boot_external && core == "cm7") && address != boot {
             return Err(format!(
-                "{core} 固件必须从启动地址 0x{boot:08X} 开始选择连续扇区。"
+                "{core} 固件必须从启动地址 0x{boot:08X} 开始选择连续扇区"
             ));
+        }
+        if boot_external && core == "cm7" && address < BASE + SECTOR {
+            return Err("外部保留 Bootloader 模式下, CM7 固件须避开引导扇区 0x08000000".into());
         }
         occupied.push((address, address + bytes, core.to_owned()));
         result[core] = json!({"address":address,"maxBytes":bytes});
@@ -172,10 +191,10 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
             .as_f64()
             .is_some_and(|n| n * 1024.0 > bytes as f64)
         {
-            return Err(format!("{id} 备份分区容量不足。"));
+            return Err(format!("{id} 备份分区容量不足"));
         }
         if bytes != SECTOR {
-            return Err(format!("{id} 请选择一个完整擦除扇区。"));
+            return Err(format!("{id} 请选择一个完整擦除扇区"));
         }
         occupied.push((address, address + bytes, id.to_owned()));
         result["backup"][id] = json!({"address":address,"maxBytes":bytes});
@@ -184,7 +203,7 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
     for pair in occupied.windows(2) {
         if pair[0].1 > pair[1].0 {
             return Err(format!(
-                "{} 与 {} 的 Flash 分区重叠。",
+                "{} 与 {} 的 Flash 分区重叠",
                 pair[0].2, pair[1].2
             ));
         }
@@ -193,8 +212,8 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
 }
 
 pub fn linker(source: &str, extension: &str, core: &str, layout: &Value) -> Result<String, String> {
-    let address = layout[core]["address"].as_u64().ok_or("缺少固件地址。")?;
-    let size = layout[core]["maxBytes"].as_u64().ok_or("缺少固件容量。")?;
+    let address = layout[core]["address"].as_u64().ok_or("缺少固件地址")?;
+    let size = layout[core]["maxBytes"].as_u64().ok_or("缺少固件容量")?;
     let pattern = if extension == "ld" {
         r"FLASH \(rx\) : ORIGIN = [^,\r\n]+, LENGTH = [^\r\n]+"
     } else {
@@ -203,7 +222,7 @@ pub fn linker(source: &str, extension: &str, core: &str, layout: &Value) -> Resu
     let regex = regex::Regex::new(pattern).unwrap();
     let expected = if extension == "ld" { 1 } else { 2 };
     if regex.find_iter(source).count() != expected {
-        return Err("链接模板 Flash 区域与生成器不一致。".into());
+        return Err("链接模板 Flash 区域与生成器不一致".into());
     }
     let mut output = if extension == "ld" {
         regex
@@ -221,14 +240,14 @@ pub fn linker(source: &str, extension: &str, core: &str, layout: &Value) -> Resu
     };
     if core == "cm7" && layout.get("layers").is_some() {
         let layers = &layout["layers"];
-        let hw = layers["hardware"]["maxBytes"]
+        let hw = layers["hw"]["maxBytes"]
             .as_u64()
-            .ok_or("缺少硬件层扇区容量。")?;
+            .ok_or("缺少硬件层扇区容量")?;
         let mut regions = String::new();
         let mut sections = String::new();
-        for (id, name) in [("foc", "FOC"), ("app", "APP")] {
-            let base = layers[id]["address"].as_u64().ok_or("缺少固件层地址。")?;
-            let bytes = layers[id]["maxBytes"].as_u64().ok_or("缺少固件层容量。")?;
+        for (id, name) in [("algo", "ALGO"), ("app", "APP")] {
+            let base = layers[id]["address"].as_u64().ok_or("缺少固件层地址")?;
+            let bytes = layers[id]["maxBytes"].as_u64().ok_or("缺少固件层容量")?;
             if extension == "ld" {
                 regions.push_str(&format!(
                     "  FLASH_{name} (rx) : ORIGIN = 0x{base:08X}, LENGTH = 0x{bytes:X}\n"
@@ -258,7 +277,7 @@ pub fn linker(source: &str, extension: &str, core: &str, layout: &Value) -> Resu
 
 pub fn arm_lto_linker(source: &str) -> String {
     let mut output = source.to_owned();
-    for id in ["foc", "app"] {
+    for id in ["algo", "app"] {
         output = output.replace(
             &format!("*cm7_module_*_{id}_*.o (+RO)"),
             &format!("*(.abd_{id}_text) *(.abd_{id}_rodata)"),
@@ -268,7 +287,7 @@ pub fn arm_lto_linker(source: &str) -> String {
 }
 
 pub(crate) fn realtime_object(name: &str) -> bool {
-    name.contains("_foc_alg_current_") || name.contains("_foc_alg_observer_") ||
+    name.contains("_algo_algo_current_") || name.contains("_algo_algo_observer_") ||
         name.contains("_realtime_")
 }
 
@@ -282,16 +301,16 @@ pub(crate) fn realtime_linker(
     let names: Vec<_> = objects.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy()).collect();
     let hot: Vec<_> = names.iter().filter(|n| realtime_object(n)).collect();
     if hot.is_empty() { return Ok(source.to_owned()); }
-    let cold: Vec<_> = names.iter().filter(|n| n.contains("_foc_") && !realtime_object(n)).collect();
+    let cold: Vec<_> = names.iter().filter(|n| n.contains("_algo_") && !realtime_object(n)).collect();
     let mut output = source.to_owned();
     if arm {
         let region = regex::Regex::new(r"(?s)  RW_ITCM[^}]+\}").unwrap();
-        let existing = region.find(&output).ok_or("缺少 ITCM 链接区域。")?.as_str().to_owned();
+        let existing = region.find(&output).ok_or("缺少 ITCM 链接区域")?.as_str().to_owned();
         let selectors = if lto {
             "*(.abd_realtime_text) *(.abd_realtime_rodata)".to_owned()
         } else {
             if layered {
-                output = output.replace("*cm7_module_*_foc_*.o (+RO)",
+                output = output.replace("*cm7_module_*_algo_*.o (+RO)",
                     &cold.iter().map(|n| format!("{n} (+RO)")).collect::<Vec<_>>().join(" "));
             }
             hot.iter().map(|n| format!("{n} (+RO)")).collect::<Vec<_>>().join(" ")
@@ -308,9 +327,9 @@ pub(crate) fn realtime_linker(
         }
     } else {
         let region = regex::Regex::new(r"(?m)^  _siramfunc = LOADADDR\(\.ramfunc\);\r?\n  \.ramfunc[^\n]+\n").unwrap();
-        let existing = region.find(&output).ok_or("缺少高速代码复制区域。")?.as_str().to_owned();
+        let existing = region.find(&output).ok_or("缺少高速代码复制区域")?.as_str().to_owned();
         if layered {
-            output = output.replace("*cm7_module_*_foc_*.o (.text .text.* .rodata .rodata.*)",
+            output = output.replace("*cm7_module_*_algo_*.o (.text .text.* .rodata .rodata.*)",
                 &cold.iter().map(|n| format!("*{n} (.text .text.* .rodata .rodata.*)")).collect::<Vec<_>>().join(" "));
         }
         let selectors = hot.iter().map(|n| format!("*{n} (.text .text.* .rodata .rodata.*)")).collect::<Vec<_>>().join(" ");
@@ -318,7 +337,7 @@ pub(crate) fn realtime_linker(
         if !lto {
             replacement = replacement.replace("_eramfunc = .;", "*(.text.ADC3_IRQHandler .text.board_control_frame .text.current_client_step .text.current_client_commit .text.current_service_execute) . = ALIGN(4); _eramfunc = .;");
         }
-        if layered { replacement = replacement.replace("AT> FLASH", "AT> FLASH_FOC"); }
+        if layered { replacement = replacement.replace("AT> FLASH", "AT> FLASH_ALGO"); }
         output = output.replace(&existing, "").replace("  .text :", &format!("{replacement}  .text :"));
     }
     Ok(output)
@@ -353,7 +372,7 @@ pub fn header(layout: &Value) -> String {
             "#define FLASH_{name}_ADDRESS 0x{address:08X}u\n#define FLASH_{name}_BYTES {bytes}u\n"
         ));
     }
-    for id in ["hardware", "foc", "app"] {
+    for id in ["hw", "algo", "app"] {
         if let Some(layer) = layout["layers"].get(id) {
             let name = id.to_uppercase();
             let address = layer["address"].as_u64().unwrap();

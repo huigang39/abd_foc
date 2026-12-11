@@ -1,0 +1,131 @@
+#include "friction.h"
+#include "friction_identification.h"
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+
+int main(void) {
+    FrictionConfig cfg = {
+        .gain = 1.0f,
+        .coulomb_a = 0.28f,
+        .viscous_a_s = 0.03f,
+        .transition_rad_s = 0.08f,
+        .limit_a = 1.5f,
+        .slew_a_s = 1000.0f,
+        .static_positive_a = 0.46f,
+        .static_negative_a = 0.44f,
+        .stribeck_rad_s = 1.2f,
+    };
+    assert(friction_validate(&cfg));
+
+    FrictionState st = {0};
+    float out_a = NAN;
+    assert(friction_step(&cfg, &st, 0.0f, 0.0f, false, 0.001f, &out_a));
+    assert(fabsf(out_a) < 1e-6f);
+
+    /* At omega = 1.2 rad/s (> transition): coulomb + (Is+ - Ic)*exp(-1) + B*1.2 */
+    assert(friction_step(&cfg, &st, 1.2f, 0.0f, false, 0.001f, &out_a));
+    float expected_pos = 0.28f + (0.46f - 0.28f) * expf(-1.0f) + 0.03f * 1.2f;
+    assert(fabsf(out_a - expected_pos) < 1e-5f);
+
+    /* Negative direction uses static_negative_a */
+    assert(friction_step(&cfg, &st, -1.2f, 0.0f, false, 0.001f, &out_a));
+    float expected_neg = -(0.28f + (0.44f - 0.28f) * expf(-1.0f) + 0.03f * 1.2f);
+    assert(fabsf(out_a - expected_neg) < 1e-5f);
+
+    /* Clamp & slew check in current domain (A and A/s) */
+    st = (FrictionState){0};
+    cfg.slew_a_s = 10.0f;
+    assert(friction_step(&cfg, &st, 4.0f, 0.0f, false, 0.001f, &out_a));
+    assert(fabsf(out_a - 0.01f) < 1e-6f);
+
+    /* Unloaded iq_a plant simulation for friction_identification */
+    FrictionIdentificationConfig id_cfg = {
+        .current_a = 1.5f,
+        .speed_rad_s = 4.0f,
+        .acceleration_rad_s2 = 12.0f,
+        .travel_limit_rad = 2000.0f,
+        .speed_kp = 0.8f,
+        .speed_ki = 4.0f,
+        .residual_a = 0.12f,
+        .settle_us = 120000u,
+        .sample_us = 500000u,
+        .timeout_us = 300000000u,
+    };
+    assert(friction_identification_validate(&id_cfg));
+
+    FrictionIdentificationState id_state = {0};
+    double pos = 0.0;
+    float vel = 0.0f;
+    float iq = 0.0f;
+    const float inertia_a_s2 = 0.025f;
+    const float dt = 0.001f;
+    uint32_t now_us = 1000u;
+    uint32_t seq = 1u;
+
+    FrictionIdentificationInput in = {
+        .now_us = now_us,
+        .sequence = seq,
+        .position_sample_us = now_us,
+        .position_rad = pos,
+        .speed_rad_s = vel,
+        .id_a = 0.0f,
+        .iq_a = 0.0f,
+        .limit_a = 3.0f,
+        .valid = true,
+    };
+    assert(friction_identification_begin(&id_cfg, &id_state, &in));
+
+    for (unsigned step = 0; step < 250000 && id_state.active; ++step) {
+        now_us += 1000u;
+        seq += 1u;
+        in.now_us = now_us;
+        in.sequence = seq;
+        in.position_sample_us = now_us;
+        in.position_rad = pos;
+        in.speed_rad_s = vel;
+        in.iq_a = iq;
+        (void)friction_identification_step(&id_cfg, &id_state, &in);
+
+        iq = id_state.effort_a;
+        const float true_ic = 0.25f;
+        const float true_is_pos = 0.42f;
+        const float true_is_neg = 0.40f;
+        const float true_ws = 0.35f;
+        const float true_b = 0.028f;
+        if (fabsf(vel) < 0.002f) {
+            float breakaway = iq >= 0.0f ? true_is_pos : true_is_neg;
+            if (fabsf(iq) <= breakaway) {
+                vel = 0.0f;
+            } else {
+                float net = iq - copysignf(breakaway, iq);
+                vel += (net / inertia_a_s2) * dt;
+            }
+        } else {
+            float is_dir = vel >= 0.0f ? true_is_pos : true_is_neg;
+            float fric = copysignf(true_ic + (is_dir - true_ic) * expf(-fabsf(vel) / true_ws), vel) +
+                         true_b * vel;
+            vel += ((iq - fric) / inertia_a_s2) * dt;
+        }
+        pos += (double)vel * (double)dt;
+    }
+
+    printf("Fitted: Ic=%.4f B=%.4f Is+=%.4f Is-=%.4f ws=%.4f res=%.4f\n",
+           id_state.result.coulomb_a,
+           id_state.result.viscous_a_s,
+           id_state.result.static_positive_a,
+           id_state.result.static_negative_a,
+           id_state.result.stribeck_rad_s,
+           id_state.result.residual_a);
+    fflush(stdout);
+    assert(id_state.completed);
+    assert(id_state.error == 0u);
+    assert(fabsf(id_state.result.coulomb_a - 0.25f) < 0.05f);
+    assert(fabsf(id_state.result.viscous_a_s - 0.028f) < 0.015f);
+    assert(id_state.result.static_positive_a >= id_state.result.coulomb_a);
+    assert(id_state.result.static_negative_a >= id_state.result.coulomb_a);
+    assert(id_state.result.residual_a <= id_cfg.residual_a);
+
+    puts("Friction current compensation and unloaded iq_a identification checks passed");
+    return 0;
+}

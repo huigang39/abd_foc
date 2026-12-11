@@ -27,6 +27,9 @@ type SelectBySerialFn = unsafe extern "C" fn(u32) -> i32;
 type HssStartFn = unsafe extern "C" fn(*const HssBlock, i32, i32, i32) -> i32;
 type HssReadFn = unsafe extern "C" fn(*mut u8, u32) -> i32;
 type HssStopFn = unsafe extern "C" fn() -> i32;
+type RttControlFn = unsafe extern "C" fn(u32, *mut std::ffi::c_void) -> i32;
+type RttReadFn = unsafe extern "C" fn(u32, *mut u8, u32) -> i32;
+type RttWriteFn = unsafe extern "C" fn(u32, *const u8, u32) -> i32;
 type ResetFn = unsafe extern "C" fn() -> i32;
 type GoFn = unsafe extern "C" fn();
 type HasErrorFn = unsafe extern "C" fn() -> i32;
@@ -46,7 +49,7 @@ impl ResetApi {
         unsafe fn symbol<T: Copy>(library: &Library, name: &[u8]) -> Result<T, String> {
             unsafe { library.get::<T>(name) }
                 .map(|symbol| *symbol)
-                .map_err(|error| format!("J-Link 软件缺少复位接口，请更新 J-Link 软件。{error}"))
+                .map_err(|error| format!("J-Link 软件缺少复位接口, 请更新 J-Link 软件. {error}"))
         }
         unsafe {
             Ok(Self {
@@ -65,14 +68,12 @@ impl ResetApi {
             let code = (self.reset)();
             let error = (self.has_error)();
             if code < 0 || error != 0 {
-                return Err(format!(
-                    "J-Link 复位失败（返回值 {code}，错误码 {error}）。"
-                ));
+                return Err(format!("J-Link 复位失败(返回值 {code}, 错误码 {error})"));
             }
             (self.go)();
             let error = (self.has_error)();
             if error != 0 || (self.is_halted)() != 0 {
-                return Err(format!("MCU 已复位，但未恢复运行（错误码 {error}）。"));
+                return Err(format!("MCU 已复位, 但未恢复运行(错误码 {error})"));
             }
         }
         Ok(())
@@ -91,7 +92,7 @@ pub struct HssBlock {
 impl HssBlock {
     pub fn new(address: u32, size: u32) -> Result<Self, String> {
         if size == 0 || size > 4096 || address.checked_add(size).is_none() {
-            return Err("HSS 采样地址或长度无效。".into());
+            return Err("HSS 采样地址或长度无效".into());
         }
         Ok(Self {
             address,
@@ -106,6 +107,32 @@ struct HssApi {
     start: HssStartFn,
     read: HssReadFn,
     stop: HssStopFn,
+}
+
+const RTT_CMD_START: u32 = 0;
+const RTT_CMD_STOP: u32 = 1;
+const RTT_CMD_GETDESC: u32 = 2;
+const RTT_CMD_GETNUMBUF: u32 = 3;
+
+#[repr(C)]
+struct RttStartConfig {
+    config_block_address: u32,
+    reserved: [u32; 3],
+}
+
+#[repr(C)]
+struct RttBufDesc {
+    buffer_index: i32,
+    direction: u32,
+    name: [u8; 32],
+    size_of_buffer: u32,
+    flags: u32,
+}
+
+struct RttApi {
+    control: RttControlFn,
+    read: RttReadFn,
+    write: RttWriteFn,
 }
 
 const HOST_IF_USB: u32 = 1;
@@ -152,12 +179,14 @@ pub struct Jlink {
     _not_sync: PhantomData<Cell<()>>,
     close_fn: CloseFn,
     exec: ExecCommandFn,
-    live_h7: bool,
+    live_attach: Option<super::LiveAttach>,
     read_mem: ReadMemFn,
     write_mem: WriteMemFn,
     clear_error: ClearErrorFn,
     hss: Option<HssApi>,
     hss_running: bool,
+    rtt: Option<RttApi>,
+    rtt_running: bool,
     serial: Option<u32>,
     #[allow(dead_code)]
     is_connected: IsConnectedFn,
@@ -167,21 +196,41 @@ impl Jlink {
     pub fn serial(&self) -> Option<u32> {
         self.serial
     }
-    pub fn open(probe: Option<u32>, speed_khz: u32) -> Result<Self, String> {
-        Self::open_target(probe, speed_khz, super::Target::default())
-    }
-    pub fn open_target(
+    pub fn open_device(
         probe: Option<u32>,
         speed_khz: u32,
-        target: super::Target,
+        device: &str,
+        interface: super::DebugInterface,
     ) -> Result<Self, String> {
-        if target.definition().is_none() {
-            return Err("当前 MCU 尚未安装平台适配包，无法连接调试器。".into());
+        Self::open_device_with_attach(probe, speed_khz, device, interface, None)
+    }
+
+    pub fn open_device_with_attach(
+        probe: Option<u32>,
+        speed_khz: u32,
+        device: &str,
+        interface: super::DebugInterface,
+        live_attach: Option<super::LiveAttach>,
+    ) -> Result<Self, String> {
+        super::gate::check_connect()?;
+        let trimmed = device.trim();
+        if trimmed.is_empty() || trimmed.len() > 128 {
+            return Err("J-Link 目标芯片名称无效".into());
         }
         let lease = Lease::acquire()?;
         let sdk = sdk()?;
-        unsafe { Self::from_library(&sdk.library, lease, probe, speed_khz, target) }
-            .map_err(|error| format!("{}：{error}", sdk.path.display()))
+        unsafe {
+            Self::from_library(
+                &sdk.library,
+                lease,
+                probe,
+                speed_khz,
+                trimmed,
+                interface,
+                live_attach,
+            )
+        }
+        .map_err(|error| format!("{}: {error}", sdk.path.display()))
     }
 
     unsafe fn from_library(
@@ -189,14 +238,16 @@ impl Jlink {
         lease: Lease,
         probe: Option<u32>,
         speed_khz: u32,
-        target: super::Target,
+        device_name: &str,
+        interface_kind: super::DebugInterface,
+        live_attach: Option<super::LiveAttach>,
     ) -> Result<Self, String> {
         unsafe fn symbol<T: Copy>(library: &Library, name: &[u8]) -> Result<T, String> {
             unsafe { library.get::<T>(name) }
                 .map(|symbol| *symbol)
                 .map_err(|error| {
                     format!(
-                        "J-Link 软件缺少接口 {}，请重新安装或更新。{error}",
+                        "J-Link 软件缺少接口 {}, 请重新安装或更新. {error}",
                         String::from_utf8_lossy(name)
                     )
                 })
@@ -226,8 +277,7 @@ impl Jlink {
                 symbol::<ClearErrorFn>(library, b"JLINKARM_ClrError\0")?,
             )
         };
-        if let Ok(path) =
-            std::env::var("ABD_FOC_JLINK_LOG").or_else(|_| std::env::var("ADB_FOC_JLINK_LOG"))
+        if let Ok(path) = std::env::var("RTLINK_JLINK_LOG")
             && let Ok(path) = CString::new(path)
         {
             unsafe { symbol::<SetLogFileFn>(library, b"JLINKARM_SetLogFile\0")?(path.as_ptr()) };
@@ -238,7 +288,7 @@ impl Jlink {
             };
             if code < 0 {
                 return Err(format!(
-                    "无法选择 J-Link {serial}。请重新插入探针并刷新列表（错误码 {code}）。"
+                    "无法选择 J-Link {serial}. 请重新插入探针并刷新列表(错误码 {code})"
                 ));
             }
         }
@@ -249,8 +299,8 @@ impl Jlink {
                 .into_owned();
             unsafe { close() };
             return Err(crate::diagnostics::message(
-                "无法打开 J-Link。",
-                "请检查 USB 连接，并关闭正在使用此探针的其他程序。",
+                "无法打开 J-Link",
+                "请检查 USB 连接, 并关闭正在使用此探针的其他程序",
                 detail,
             ));
         }
@@ -268,7 +318,7 @@ impl Jlink {
             _not_sync: PhantomData,
             close_fn: close,
             exec,
-            live_h7: target.device().to_ascii_uppercase().starts_with("STM32H7"),
+            live_attach,
             read_mem,
             write_mem,
             clear_error,
@@ -287,9 +337,24 @@ impl Jlink {
                     })
             },
             hss_running: false,
+            rtt: unsafe {
+                library
+                    .get::<RttControlFn>(b"JLINK_RTTERMINAL_Control\0")
+                    .ok()
+                    .and_then(|control| {
+                        Some(RttApi {
+                            control: *control,
+                            read: *library.get::<RttReadFn>(b"JLINK_RTTERMINAL_Read\0").ok()?,
+                            write: *library
+                                .get::<RttWriteFn>(b"JLINK_RTTERMINAL_Write\0")
+                                .ok()?,
+                        })
+                    })
+            },
+            rtt_running: false,
         };
         let mut detail = [0 as c_char; 512];
-        let device = std::ffi::CString::new(format!("Device = {}", target.device())).unwrap();
+        let device = std::ffi::CString::new(format!("Device = {device_name}")).unwrap();
         let code = unsafe { exec(device.as_ptr(), detail.as_mut_ptr(), detail.len() as i32) };
         if code < 0 || detail[0] != 0 {
             let detail: Vec<u8> = detail
@@ -298,16 +363,16 @@ impl Jlink {
                 .map(|c| *c as u8)
                 .collect();
             return Err(crate::diagnostics::message(
-                "J-Link 无法选择目标芯片。",
-                "请核对当前板型，并检查 J-Link 软件是否支持该芯片。",
+                "J-Link 无法选择目标芯片",
+                "请核对当前板型, 并检查 J-Link 软件是否支持该芯片",
                 String::from_utf8_lossy(&detail),
             ));
         }
-        let interface = unsafe { select_interface(target.interface_id()) };
+        let interface = unsafe { select_interface(interface_kind.id()) };
         if interface < 0 {
             return Err(format!(
-                "无法选择 {} 接口，请检查探针支持情况。",
-                target.interface()
+                "无法选择 {} 接口, 请检查探针支持情况",
+                interface_kind.name()
             ));
         }
         unsafe { set_speed(speed_khz) };
@@ -321,14 +386,14 @@ impl Jlink {
         ] {
             session.configure(command)?;
         }
-        if session.live_h7 {
-            let directory = std::env::temp_dir().join("abd_foc");
+        if let Some(attach) = session.live_attach.clone() {
+            let directory = std::env::temp_dir().join("rtlink");
             std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-            let script = directory.join("stm32h7_live_attach.JLinkScript");
-            std::fs::write(&script, "int InitTarget(void) { return 0; }\nint OnDisconnectTarget(void) { JLINK_ExecCommand(\"SetSkipDebugDeInit=1\"); return 0; }\n").map_err(|e| e.to_string())?;
+            let script = directory.join("live_attach.JLinkScript");
+            std::fs::write(&script, attach.script.as_bytes()).map_err(|e| e.to_string())?;
             let path = script.to_string_lossy().replace('\\', "/");
             if path.contains(['"', '\n', '\r']) {
-                return Err("J-Link 脚本路径无效。".into());
+                return Err("J-Link 脚本路径无效".into());
             }
             session.configure(&format!("ScriptFile = \"{path}\""))?;
         } else {
@@ -337,7 +402,7 @@ impl Jlink {
         let code = unsafe { connect() };
         if code < 0 || unsafe { is_connected() } == 0 {
             return Err(format!(
-                "探针已打开，但无法连接芯片。请检查设备供电、调试接口接线，或降低调试速度（错误码 {code}）。"
+                "探针已打开, 但无法连接芯片. 请检查设备供电, 调试接口接线, 或降低调试速度(错误码 {code})"
             ));
         }
         detail.fill(0);
@@ -349,7 +414,7 @@ impl Jlink {
             )
         };
         if code < 0 || detail[0] != 0 {
-            return Err("J-Link 无法开启实时内存读取，请更新 J-Link 软件。".into());
+            return Err("J-Link 无法开启实时内存读取, 请更新 J-Link 软件".into());
         }
         Ok(session)
     }
@@ -361,7 +426,7 @@ impl Jlink {
             unsafe { (self.exec)(command.as_ptr(), detail.as_mut_ptr(), detail.len() as i32) };
         if code < 0 {
             return Err(format!(
-                "J-Link 后台访问配置失败：{}；{}",
+                "J-Link 后台访问配置失败: {}; {}",
                 command.to_string_lossy(),
                 unsafe { CStr::from_ptr(detail.as_ptr()) }.to_string_lossy()
             ));
@@ -389,7 +454,7 @@ impl Jlink {
                 Ok(())
             }
             Err(code) => Err(format!(
-                "连续 3 次读取目标内存 0x{address:08X} 未完成（返回值 {code}）。"
+                "连续 3 次读取目标内存 0x{address:08X} 未完成(返回值 {code})"
             )),
         }
     }
@@ -397,26 +462,156 @@ impl Jlink {
     pub fn reset_and_run(&mut self) -> Result<(), String> {
         let api = ResetApi::load(self._library)?;
         self.hss_stop()?;
+        self.rtt_stop()?;
         self.configure("SetRestartOnClose=0")?;
         unsafe { (self.clear_error)() };
         api.run()
     }
 
+    pub fn rtt_start(
+        &mut self,
+        block_address: Option<u32>,
+        search_ranges: Option<&str>,
+    ) -> Result<(), String> {
+        self.rtt_stop()?;
+        if let Some(ranges) = search_ranges {
+            let normalized = ranges.trim().replace(',', " ");
+            if !normalized.is_empty() {
+                self.configure(&format!("SetRTTSearchRanges {normalized}"))?;
+            }
+        }
+        let api = self
+            .rtt
+            .as_ref()
+            .ok_or("当前 J-Link SDK 未提供 RTTERMINAL 接口")?;
+        let code = if let Some(addr) = block_address {
+            let mut cfg = RttStartConfig {
+                config_block_address: addr,
+                reserved: [0; 3],
+            };
+            unsafe { (api.control)(RTT_CMD_START, (&mut cfg as *mut RttStartConfig).cast()) }
+        } else {
+            unsafe { (api.control)(RTT_CMD_START, std::ptr::null_mut()) }
+        };
+        if code < 0 {
+            return Err(format!("J-Link RTT 启动失败(返回值 {code})"));
+        }
+        self.rtt_running = true;
+        Ok(())
+    }
+
+    pub fn rtt_stop(&mut self) -> Result<(), String> {
+        if self.rtt_running {
+            self.rtt_running = false;
+            if let Some(api) = &self.rtt {
+                let code = unsafe { (api.control)(RTT_CMD_STOP, std::ptr::null_mut()) };
+                if code < 0 {
+                    return Err(format!("J-Link RTT 停止失败(返回值 {code})"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn rtt_num_buffers(&self, up: bool) -> Result<usize, String> {
+        let api = self
+            .rtt
+            .as_ref()
+            .ok_or("当前 J-Link SDK 未提供 RTTERMINAL 接口")?;
+        let mut dir: i32 = if up { 0 } else { 1 };
+        let count = unsafe { (api.control)(RTT_CMD_GETNUMBUF, (&mut dir as *mut i32).cast()) };
+        if count < 0 {
+            return Err(format!("尚未发现目标 RTT 控制块(返回值 {count})"));
+        }
+        Ok(count as usize)
+    }
+
+    pub fn rtt_buffer_desc(&self, index: u32, up: bool) -> Result<(String, u32, u32), String> {
+        let api = self
+            .rtt
+            .as_ref()
+            .ok_or("当前 J-Link SDK 未提供 RTTERMINAL 接口")?;
+        let mut desc = RttBufDesc {
+            buffer_index: index as i32,
+            direction: if up { 0 } else { 1 },
+            name: [0; 32],
+            size_of_buffer: 0,
+            flags: 0,
+        };
+        let code = unsafe { (api.control)(RTT_CMD_GETDESC, (&mut desc as *mut RttBufDesc).cast()) };
+        if code < 0 {
+            return Err(format!("读取 RTT 通道 {index} 描述失败(返回值 {code})"));
+        }
+        let nul_pos = desc
+            .name
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(desc.name.len());
+        let name = String::from_utf8_lossy(&desc.name[..nul_pos]).into_owned();
+        Ok((name, desc.size_of_buffer, desc.flags))
+    }
+
+    pub fn rtt_read(&self, index: u32, buffer: &mut [u8]) -> Result<usize, String> {
+        if !self.rtt_running || buffer.is_empty() {
+            return Ok(0);
+        }
+        let api = self
+            .rtt
+            .as_ref()
+            .ok_or("当前 J-Link SDK 未提供 RTTERMINAL 接口")?;
+        let result = unsafe { (api.read)(index, buffer.as_mut_ptr(), buffer.len() as u32) };
+        if result < 0 {
+            return Err(format!("J-Link RTT 读取通道 {index} 失败(返回值 {result})"));
+        }
+        Ok((result as usize).min(buffer.len()))
+    }
+
+    pub fn rtt_write_all(
+        &self,
+        index: u32,
+        data: &[u8],
+        timeout: std::time::Duration,
+    ) -> Result<(), String> {
+        let api = self
+            .rtt
+            .as_ref()
+            .ok_or("当前 J-Link SDK 未提供 RTTERMINAL 接口")?;
+        let started = std::time::Instant::now();
+        let mut offset = 0usize;
+        while offset < data.len() {
+            let rest = &data[offset..];
+            let written = unsafe { (api.write)(index, rest.as_ptr(), rest.len() as u32) };
+            if written < 0 {
+                return Err(format!(
+                    "J-Link RTT 写入通道 {index} 失败(返回值 {written})"
+                ));
+            }
+            offset += written as usize;
+            if offset < data.len() {
+                if started.elapsed() >= timeout {
+                    return Err(format!(
+                        "J-Link RTT 写入通道 {index} 超时(已写入 {offset}/{} 字节)",
+                        data.len()
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+        Ok(())
+    }
+
     pub fn hss_start(&mut self, blocks: &[HssBlock], hz: u32) -> Result<u32, String> {
         self.hss_stop()?;
         if blocks.is_empty() || blocks.len() > 64 || !(10..=50_000).contains(&hz) {
-            return Err("HSS 需要 1～64 个采样块，目标频率为 10～50000 Hz。".into());
+            return Err("HSS 需要 1~64 个采样块, 目标频率为 10~50000 Hz".into());
         }
-        let api = self
-            .hss
-            .as_ref()
-            .ok_or("当前 J-Link SDK 未提供 HSS 接口。")?;
+        let api = self.hss.as_ref().ok_or("当前 J-Link SDK 未提供 HSS 接口")?;
         let period_us = 1_000_000_u32.div_ceil(hz);
         let result =
             unsafe { (api.start)(blocks.as_ptr(), blocks.len() as i32, period_us as i32, 1) };
         if result < 0 {
             return Err(format!(
-                "HSS 启动失败（{result}），请减少通道、降低采样率或检查探针是否支持 HSS。"
+                "HSS 启动失败({result}), 请减少通道, 降低采样率或检查探针是否支持 HSS"
             ));
         }
         self.hss_running = true;
@@ -425,12 +620,12 @@ impl Jlink {
 
     pub fn hss_read(&mut self, buffer: &mut [u8]) -> Result<usize, String> {
         if !self.hss_running || buffer.len() > 65_536 {
-            return Err("HSS 未启动或读取缓冲区过大。".into());
+            return Err("HSS 未启动或读取缓冲区过大".into());
         }
         let result =
             unsafe { (self.hss.as_ref().unwrap().read)(buffer.as_mut_ptr(), buffer.len() as u32) };
         if result < 0 || result as usize > buffer.len() {
-            return Err(format!("HSS 读取失败（{result}）。"));
+            return Err(format!("HSS 读取失败({result})"));
         }
         Ok(result as usize)
     }
@@ -440,7 +635,7 @@ impl Jlink {
             self.hss_running = false;
             let result = unsafe { (self.hss.as_ref().unwrap().stop)() };
             if result < 0 {
-                return Err(format!("HSS 停止失败（{result}）。"));
+                return Err(format!("HSS 停止失败({result})"));
             }
         }
         Ok(())
@@ -449,14 +644,12 @@ impl Jlink {
     pub fn write(&self, address: u32, buffer: &[u8]) -> Result<(), String> {
         let code = unsafe { (self.write_mem)(address, buffer.len() as u32, buffer.as_ptr()) };
         if !transfer_succeeded(code, buffer.len()) {
-            return Err(format!(
-                "写入目标内存 0x{address:08X} 失败（返回值 {code}）。"
-            ));
+            return Err(format!("写入目标内存 0x{address:08X} 失败(返回值 {code})"));
         }
         Ok(())
     }
 
-    pub(super) fn recover_transfer(&self) {
+    pub fn recover_transfer(&self) {
         unsafe { (self.clear_error)() };
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
@@ -487,9 +680,11 @@ fn read_transfer(
 impl Drop for Jlink {
     fn drop(&mut self) {
         let _ = self.hss_stop();
-        if self.live_h7 {
+        let _ = self.rtt_stop();
+        if let Some(attach) = &self.live_attach {
+            let core = format!("Device = {}", attach.core);
             for command in [
-                "Device = Cortex-M7",
+                core.as_str(),
                 "ScriptFile = \"\"",
                 "SetSkipDebugDeInit=1",
                 "SetDbgPowerDownOnClose=0",
@@ -503,5 +698,3 @@ impl Drop for Jlink {
         unsafe { (self.close_fn)() };
     }
 }
-
-

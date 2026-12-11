@@ -356,7 +356,9 @@ void board_apply(const float duty[3], bool gate_enable, bool short_circuit) {
             board_gate_off();
             return;
         }
-        const uint32_t width = (uint32_t)(duty[i] * (float)period_ticks + 0.5f);
+        uint32_t width = (uint32_t)(duty[i] * (float)period_ticks + 0.5f);
+        if (width < 6U) width = 6U;
+        if (width > period_ticks - 6U) width = period_ticks - 6U;
         rise[i] = (period_ticks - width) / 2U;
         fall[i] = rise[i] + width;
     }

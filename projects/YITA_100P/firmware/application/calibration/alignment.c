@@ -17,10 +17,56 @@ bool calibration_set_alignment(DriveState *drive_state, float offset, int direct
     drive_state->output_encoder_direction = 1.0f;
     drive_state->output_direction_ready = true;
     drive_state->position_origin_ready = false;
+    drive_state->calibration_backup.staged = false;
     speed_observer_reset(&drive_state->observer);
     drive_state->speed_valid = false;
     drive_state->previous_output.speed_rad_s = 0.0f;
     return true;
+}
+
+void calibration_stage_alignment(DriveState *drive_state) {
+    CalibrationAlignmentBackup *backup = &drive_state->calibration_backup;
+    if (backup->staged)
+        return;
+    *backup = (CalibrationAlignmentBackup){
+        .electrical_offset_rad = drive_state->electrical_offset_rad,
+        .encoder_direction = drive_state->encoder_direction,
+        .output_encoder_direction = drive_state->output_encoder_direction,
+        .faults = drive_state->faults & FAULT_ELECTRICAL_OFFSET,
+        .policy_faults = drive_state->policy_faults & FAULT_ELECTRICAL_OFFSET,
+        .aligned = drive_state->aligned,
+        .output_direction_ready = drive_state->output_direction_ready,
+        .staged = true};
+}
+
+void calibration_commit_alignment(DriveState *drive_state) {
+    drive_state->calibration_backup.staged = false;
+    drive_state->calibration_backup.committed = true;
+}
+
+void calibration_settle_alignment(DriveState *drive_state) {
+    CalibrationAlignmentBackup *backup = &drive_state->calibration_backup;
+    if (!backup->staged || drive_state->calibrating)
+        return;
+    backup->staged = false;
+    const bool changed = drive_state->encoder_direction != backup->encoder_direction ||
+                         drive_state->output_encoder_direction != backup->output_encoder_direction;
+    drive_state->electrical_offset_rad = backup->electrical_offset_rad;
+    drive_state->encoder_direction = backup->encoder_direction;
+    drive_state->output_encoder_direction = backup->output_encoder_direction;
+    drive_state->output_direction_ready = backup->output_direction_ready;
+    drive_state->aligned = backup->aligned;
+    if (backup->aligned) {
+        drive_state->faults = (drive_state->faults & ~(uint32_t)FAULT_ELECTRICAL_OFFSET) | backup->faults;
+        drive_state->policy_faults =
+            (drive_state->policy_faults & ~(uint32_t)FAULT_ELECTRICAL_OFFSET) | backup->policy_faults;
+    }
+    if (changed) {
+        drive_state->position_origin_ready = false;
+    speed_observer_reset(&drive_state->observer);
+    drive_state->speed_valid = false;
+    drive_state->previous_output.speed_rad_s = 0.0f;
+    }
 }
 
 bool calibration_restore_alignment(DriveState *drive_state,

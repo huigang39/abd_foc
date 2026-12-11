@@ -2,7 +2,7 @@
     .torque.output_velocity_cutoff_hz = 60.0f,
     .torque.tracking_filter_configured = false,
     .torque.filter = {
-        .cutoff_hz = 45.0f,
+        .cutoff_hz = 20.0f,
         .tracking_q = 1.0f,
         .motor_orders = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
     },

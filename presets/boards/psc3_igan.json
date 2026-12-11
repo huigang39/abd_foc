@@ -23,7 +23,7 @@
     "currentAmplifierGain": 5.4,
     "bindings": [],
     "hardware": {
-      "bsp-platform": {
+      "hw-platform": {
         "architecture": "arm",
         "clockSource": "internal",
         "oscillatorHz": 48000000,
@@ -43,9 +43,11 @@
         },
         "flashKiB": 256,
         "eraseKiB": 16,
-        "firmwareReserveKiB": 224
+        "firmwareReserveKiB": 224,
+        "cm33FaultAction": "halt",
+        "cm33FaultSnapshot": false
       },
-      "bsp-peripherals": {
+      "hw-peripherals": {
         "resources": [
           {
             "id": "iu",
@@ -193,9 +195,12 @@
         "currentLoopDivider": 1,
         "adcBits": 12,
         "adcClockHz": 180000000,
-        "deadtimeNs": 80
+        "deadtimeNs": 80,
+        "hardwareTripCapability": "present",
+        "tripPaths": [],
+        "resetOutputDisabled": true
       },
-      "bsp-drivers": {
+      "hw-drivers": {
         "encoderCapability": "present",
         "motorEncoderType": "absolute",
         "motorEncoderVendor": "gongwang",
@@ -286,13 +291,6 @@
         "gateDriverBitrate": null,
         "hallCapability": "unconfirmed",
         "customDrivers": []
-      },
-      "bsp-protection": {
-        "cm33FaultAction": "halt",
-        "cm33FaultSnapshot": false,
-        "hardwareTripCapability": "present",
-        "tripPaths": [],
-        "resetOutputDisabled": true
       }
     },
     "memoryLayout": {
@@ -426,9 +424,9 @@
     "busVoltageMaxV": 65
   },
   "notes": [
-    "Burnon PSOC C3 iGaN / Fourier V1.03，Cortex-M33 180 MHz。",
-    "保留末尾两个 Flash 扇区；当前使用调试器通信和 RAM 配参。",
-    "电机编码器接 SCB0，力矩传感器接 SCB2；接线和协议须与实物一致。"
+    "Burnon PSOC C3 iGaN / Fourier V1.03, Cortex-M33 180 MHz",
+    "保留末尾两个 Flash 扇区; 当前使用调试器通信和 RAM 配参",
+    "电机编码器接 SCB0, 力矩传感器接 SCB2; 接线和协议须与实物一致"
   ],
   "connectors": [
     {

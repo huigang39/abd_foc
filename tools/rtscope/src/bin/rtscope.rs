@@ -15,10 +15,26 @@ fn find_option(args: &[String], name: &str) -> Option<String> {
 }
 
 fn strip_format_flags(args: &[String]) -> Vec<String> {
-    args.iter()
-        .filter(|arg| !matches!(arg.as_str(), "--json" | "--compact" | "--no-color"))
-        .cloned()
-        .collect()
+    let mut out = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if matches!(arg, "--json" | "--compact" | "--no-color") {
+            i += 1;
+            continue;
+        }
+        if arg == "--lang" {
+            i += 2;
+            continue;
+        }
+        if arg.starts_with("--lang=") {
+            i += 1;
+            continue;
+        }
+        out.push(args[i].clone());
+        i += 1;
+    }
+    out
 }
 
 fn emit(
@@ -69,20 +85,28 @@ fn emit(
 
 fn main() {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let chosen_lang = find_option(&raw_args, "--lang")
+        .or_else(|| std::env::var("RTSCOPE_LANG").ok())
+        .map(|s| rtscope::parse_lang(&s))
+        .unwrap_or(rtscope::Lang::En);
+    rtscope::set_lang(chosen_lang);
     let json_mode = raw_args.iter().any(|arg| arg == "--json");
     let compact = raw_args.iter().any(|arg| arg == "--compact");
     let no_color = raw_args.iter().any(|arg| arg == "--no-color");
     let output_file = find_option(&raw_args, "--output-file");
-    let args = strip_format_flags(&raw_args);
+    let mut args = strip_format_flags(&raw_args);
+    if (json_mode || compact) && args.is_empty() {
+        args.push("schema".into());
+    }
     match rtscope::cli::run(&args) {
         Ok(value) => {
             if let Err(error) = emit(&value, json_mode, compact, no_color, output_file.as_deref()) {
-                eprintln!("{error}");
+                eprintln!("{}", rtscope::ascii_punctuation(&error));
                 std::process::exit(1);
             }
         }
         Err(error) => {
-            let payload = serde_json::json!({"ok": false, "error": error});
+            let payload = serde_json::json!({"ok": false, "error": rtscope::ascii_punctuation(&error)});
             let _ = emit(&payload, json_mode, compact, no_color, output_file.as_deref());
             std::process::exit(1);
         }

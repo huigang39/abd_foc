@@ -11,11 +11,11 @@ pub fn c_identifier(name: &str) -> bool {
 pub fn render(structure: &Value) -> Result<String, String> {
     let name = text(&structure["name"]);
     if !c_identifier(name) {
-        return Err("结构名称必须是有效的 C 标识符。".into());
+        return Err("结构名称必须是有效的 C 标识符".into());
     }
     let fields = array(&structure["fields"]);
     if fields.is_empty() {
-        return Err(format!("{name} 没有字段，不能生成空结构。"));
+        return Err(format!("{name} 没有字段, 不能生成空结构"));
     }
     let mut output = String::from("typedef struct {\n");
     let mut seen = HashSet::new();
@@ -38,7 +38,7 @@ pub fn render(structure: &Value) -> Result<String, String> {
             || kind.is_empty()
             || !(1..=4096).contains(&count)
         {
-            return Err(format!("{name} 的字段定义无效：{field_name}"));
+            return Err(format!("{name} 的字段定义无效: {field_name}"));
         }
         let suffix = if count == 1 {
             String::new()
@@ -60,7 +60,7 @@ pub fn structures<'a>(project: &'a Value, module_id: &str) -> Result<Vec<&'a Val
                     structure["id"] == project["design"]["moduleContracts"][module_id][role]
                         && structure["owner"] == module_id
                 })
-                .ok_or_else(|| format!("{module_id} 的{role}结构未正确绑定。"))
+                .ok_or_else(|| format!("{module_id} 的{role}结构未正确绑定"))
         })
         .collect()
 }
@@ -89,7 +89,7 @@ pub fn check_layout_against(project: &Value, metadata: &Value) -> Result<(), Str
                 });
         if !same {
             return Err(format!(
-                "{}的{role}字段与运行实现不一致，需要同步模块代码。",
+                "{}的{role}字段与运行实现不一致, 需要同步模块代码",
                 text(&metadata["title"])
             ));
         }

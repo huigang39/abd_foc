@@ -1,114 +1,114 @@
 {
   "schemaVersion": 1,
-  "pageId": "alg-current",
+  "pageId": "algo-current",
   "title": "电流环",
   "directory": "algorithms/current_loop",
   "parameters": [
     {
-      "moduleId": "alg-current",
-      "pageId": "alg-current",
+      "moduleId": "algo-current",
+      "pageId": "algo-current",
       "key": "bandwidthHz",
       "type": "number",
       "unit": "Hz",
       "label": "电流环带宽",
       "hidden": false,
-      "path": "/instances/alg-current/parameters/bandwidthHz",
+      "path": "/instances/algo-current/parameters/bandwidthHz",
       "value": 1000
     },
     {
-      "moduleId": "alg-current",
-      "pageId": "alg-current",
+      "moduleId": "algo-current",
+      "pageId": "algo-current",
       "key": "decoupling",
       "type": "boolean",
       "unit": "",
       "label": "电压前馈",
       "hidden": false,
-      "path": "/instances/alg-current/parameters/decoupling",
+      "path": "/instances/algo-current/parameters/decoupling",
       "value": true
     },
     {
-      "moduleId": "alg-current",
-      "pageId": "alg-current",
+      "moduleId": "algo-current",
+      "pageId": "algo-current",
       "key": "kpD",
       "type": "number",
       "unit": "V/A",
       "label": "d 轴 Kp",
       "hidden": true,
-      "path": "/instances/alg-current/parameters/kpD",
+      "path": "/instances/algo-current/parameters/kpD",
       "value": null
     },
     {
-      "moduleId": "alg-current",
-      "pageId": "alg-current",
+      "moduleId": "algo-current",
+      "pageId": "algo-current",
       "key": "kiD",
       "type": "number",
       "unit": "V/(A·s)",
       "label": "d 轴 Ki",
       "hidden": true,
-      "path": "/instances/alg-current/parameters/kiD",
+      "path": "/instances/algo-current/parameters/kiD",
       "value": null
     },
     {
-      "moduleId": "alg-current",
-      "pageId": "alg-current",
+      "moduleId": "algo-current",
+      "pageId": "algo-current",
       "key": "kpQ",
       "type": "number",
       "unit": "V/A",
       "label": "q 轴 Kp",
       "hidden": true,
-      "path": "/instances/alg-current/parameters/kpQ",
+      "path": "/instances/algo-current/parameters/kpQ",
       "value": null
     },
     {
-      "moduleId": "alg-current",
-      "pageId": "alg-current",
+      "moduleId": "algo-current",
+      "pageId": "algo-current",
       "key": "kiQ",
       "type": "number",
       "unit": "V/(A·s)",
       "label": "q 轴 Ki",
       "hidden": true,
-      "path": "/instances/alg-current/parameters/kiQ",
+      "path": "/instances/algo-current/parameters/kiQ",
       "value": null
     },
     {
-      "moduleId": "alg-feedback",
-      "pageId": "alg-current",
+      "moduleId": "algo-current",
+      "pageId": "algo-current",
       "key": "angleSource",
       "type": "select",
       "unit": "",
       "label": "电角度源",
       "hidden": false,
-      "path": "/instances/alg-feedback/parameters/angleSource",
+      "path": "/instances/algo-current/parameters/angleSource",
       "value": "encoder"
     },
     {
-      "moduleId": "alg-feedback",
-      "pageId": "alg-current",
+      "moduleId": "algo-current",
+      "pageId": "algo-current",
       "key": "forcedAngleRad",
       "type": "number",
       "unit": "rad",
       "label": "强拖角度",
       "hidden": true,
-      "path": "/instances/alg-feedback/parameters/forcedAngleRad",
+      "path": "/instances/algo-current/parameters/forcedAngleRad",
       "value": 0
     },
     {
-      "moduleId": "bsp-peripherals",
-      "pageId": "alg-current",
+      "moduleId": "hw-peripherals",
+      "pageId": "algo-current",
       "key": "currentLoopDivider",
       "type": "integer",
       "unit": "",
       "label": "电流环分频",
       "hidden": false,
-      "path": "/instances/bsp-peripherals/parameters/currentLoopDivider",
+      "path": "/instances/hw-peripherals/parameters/currentLoopDivider",
       "value": 1
     }
   ],
   "children": [
     {
-      "moduleId": "alg-compensator",
-      "pageId": "alg-current",
-      "path": "/instances/alg-compensator/parameters/children/2",
+      "moduleId": "algo-compensator",
+      "pageId": "algo-current",
+      "path": "/instances/algo-compensator/parameters/children/2",
       "value": {
         "id": "angle-delay",
         "name": "电角度延迟补偿",
@@ -127,12 +127,7 @@
   ],
   "modules": [
     {
-      "moduleId": "alg-current",
-      "enabled": true,
-      "runtimeEnabled": true
-    },
-    {
-      "moduleId": "alg-feedback",
+      "moduleId": "algo-current",
       "enabled": true,
       "runtimeEnabled": true
     }

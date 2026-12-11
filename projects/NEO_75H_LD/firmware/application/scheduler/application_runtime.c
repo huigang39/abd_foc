@@ -151,6 +151,7 @@ static void background_tasks(uint32_t now) {
         if (task == TASK_SOUND)
             sound_step(&drive, now);
     }
+    calibration_settle_alignment(&drive);
     if (!drive.calibrating || !drive.command.valid || !drive.command.calibrate)
         hardware_exchange_cancel(&hardware_exchange, now);
     DriveSetpoint setpoint;

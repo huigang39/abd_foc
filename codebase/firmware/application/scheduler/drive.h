@@ -94,6 +94,7 @@ typedef struct DriveConfig {
 typedef struct DriveCommand {
     SoundReference sound;
     bool valid, enable, reset_fault, calibrate, zero_torque, zero_position, cancel_zero;
+    bool calibration_hold, calibration_commit, calibration_discard;
     bool sensorless;
     uint8_t calibration_kind;
     ControlMode mode;

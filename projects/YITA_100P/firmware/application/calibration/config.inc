@@ -7,7 +7,7 @@
         .travel_limit_rad = 12.566371f,
         .speed_kp = 7.0f,
         .speed_ki = 10.0f,
-        .residual_nm = 0.3f,
+        .residual_a = 0.15f,
         .settle_us = 1500000.0f,
         .sample_us = 2000000.0f,
         .timeout_us = 600000000,

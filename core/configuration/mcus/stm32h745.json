@@ -5356,14 +5356,14 @@
       ]
     },
     "placements": {
-      "hardware": {
+      "hw": {
         "bankId": "internal-flash-1",
         "sectorIds": [
           "bank1-sector0"
         ],
         "budgetKiB": null
       },
-      "foc": {
+      "algo": {
         "bankId": "internal-flash-1",
         "sectorIds": [
           "bank1-sector1"
@@ -5403,15 +5403,13 @@
     "app-calibration": {},
     "app-params": {},
     "app-fault": {},
-    "alg-current": {},
-    "alg-feedback": {},
-    "alg-modulation": {},
-    "alg-observer": {},
-    "alg-filter": {},
-    "alg-compensator": {},
-    "alg-lifecycle": {},
-    "bsp-platform": {},
-    "bsp-peripherals": {
+    "algo-current": {},
+    "algo-modulation": {},
+    "algo-observer": {},
+    "algo-filter": {},
+    "algo-compensator": {},
+    "hw-platform": {},
+    "hw-peripherals": {
       "adcBits": [
         {
           "value": 8,
@@ -5435,7 +5433,6 @@
         }
       ]
     },
-    "bsp-drivers": {},
-    "bsp-protection": {}
+    "hw-drivers": {}
   }
 }

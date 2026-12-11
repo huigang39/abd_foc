@@ -20,23 +20,19 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
         drive_state_update(drive, out);
         return;
     }
+    const float limit_a = fminf(config->current_a, drive->config.current.current_limit_a);
     FrictionIdentificationInput input = {
         .now_us = frame->now_us,
-        .sequence = frame->load_torque_sequence,
+        .sequence = frame->motor_sample_us,
         .position_sample_us = frame->motor_sample_us,
         .position_rad = drive->sample.motor_position_rad / drive->config.ratio,
         .speed_rad_s = drive->torque.motor_speed / drive->config.ratio,
         .id_a = sample->id_a, .iq_a = sample->iq_a,
-        .load_nm = drive->torque.corrected_nm,
+        .limit_a = limit_a,
         .valid = drive->config.friction_identification_enabled && drive->aligned &&
                  drive->config.angle_source == ANGLE_ENCODER && sample->motor_position_valid &&
-                 frame->motor_valid && drive->torque.angles_ready && frame->load_torque_valid &&
-                 drive->torque.valid && drive->config.torque_calibration.count != 0
+                 frame->motor_valid && drive->torque.angles_ready
     };
-    input.valid = input.valid && actuator_effort_limits(&drive->config.torque_calibration,
-        config->current_a, &input.minimum_nm, &input.maximum_nm) &&
-        actuator_current_to_effort(&drive->config.torque_calibration, sample->iq_a,
-                                   &input.electromagnetic_nm);
     if (!drive->was_calibrate) {
         drive->calibration_kind = 4u;
         drive->calibration_error = 0;
@@ -65,26 +61,29 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
             }
         } else if (friction_identification_step(config, state, &input)) {
             FrictionConfig *friction = &drive->config.torque.friction;
-            friction->coulomb_nm = state->result.coulomb_nm;
-            friction->viscous_nm_s = state->result.viscous_nm_s;
-            friction->static_positive_nm = state->result.static_positive_nm;
-            friction->static_negative_nm = state->result.static_negative_nm;
+            friction->coulomb_a = state->result.coulomb_a;
+            friction->viscous_a_s = state->result.viscous_a_s;
+            friction->static_positive_a = state->result.static_positive_a;
+            friction->static_negative_a = state->result.static_negative_a;
             friction->stribeck_rad_s = state->result.stribeck_rad_s;
             friction->transition_rad_s = config->speed_rad_s / 10;
-            friction->limit_nm = fmaxf(.001f, fminf(fminf(-input.minimum_nm, input.maximum_nm),
-                1.25f * fmaxf(fmaxf(friction->static_positive_nm, friction->static_negative_nm),
-                    friction->coulomb_nm + friction->viscous_nm_s * config->speed_rad_s)));
-            friction->slew_nm_s = fmaxf(.01f, 10 * friction->limit_nm);
+            friction->limit_a = fmaxf(.001f, fminf(limit_a,
+                1.25f * fmaxf(fmaxf(friction->static_positive_a, friction->static_negative_a),
+                    friction->coulomb_a + friction->viscous_a_s * config->speed_rad_s)));
+            friction->slew_a_s = fmaxf(.01f, 10 * friction->limit_a);
         }
     }
     drive->calibrating = state->active;
     drive->calibration_error = state->error;
     drive->encoder_calibration_progress = friction_identification_progress(state);
-    if (state->active && !actuator_effort_to_current(&drive->config.torque_calibration,
-        state->effort_nm, config->current_a, &drive->calibration_iq_a)) {
-        friction_identification_cancel(state);
-        drive->calibration_error = 0x53u;
-        drive->calibrating = false;
+    if (state->active) {
+        if (!isfinite(state->effort_a) || !isfinite(limit_a) || limit_a <= 0) {
+            friction_identification_cancel(state);
+            drive->calibration_error = 0x53u;
+            drive->calibrating = false;
+        } else {
+            drive->calibration_iq_a = fmaxf(-limit_a, fminf(limit_a, state->effort_a));
+        }
     }
     if (!drive->calibrating) drive_state_disable(drive, out);
     if (drive->calibration_error) fault_trip(drive, FAULT_CALIBRATION, out);

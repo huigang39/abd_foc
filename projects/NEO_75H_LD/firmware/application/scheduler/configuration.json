@@ -115,15 +115,14 @@
       ]
     },
     {
-      "id": "control",
-      "name": "$i18n:reference.example.design.schedule.tasks.1.name",
-      "trigger": "control",
+      "id": "diagnostics",
+      "name": "$i18n:reference.example.design.schedule.tasks.4.name",
+      "trigger": "diagnostics",
       "frequencyHz": 1000,
-      "priority": 3,
+      "priority": 1,
       "budgetUs": null,
       "entries": [
-        "state_machine.step",
-        "motion.step"
+        "diagnostics.step"
       ]
     },
     {
@@ -138,6 +137,18 @@
       ]
     },
     {
+      "id": "control",
+      "name": "$i18n:reference.example.design.schedule.tasks.1.name",
+      "trigger": "control",
+      "frequencyHz": 1000,
+      "priority": 3,
+      "budgetUs": null,
+      "entries": [
+        "state_machine.step",
+        "motion.step"
+      ]
+    },
+    {
       "id": "calibration",
       "name": "$i18n:reference.example.design.schedule.tasks.3.name",
       "trigger": "periodic",
@@ -146,17 +157,6 @@
       "budgetUs": null,
       "entries": [
         "zeroing.step"
-      ]
-    },
-    {
-      "id": "diagnostics",
-      "name": "$i18n:reference.example.design.schedule.tasks.4.name",
-      "trigger": "diagnostics",
-      "frequencyHz": 1000,
-      "priority": 1,
-      "budgetUs": null,
-      "entries": [
-        "diagnostics.step"
       ]
     },
     {

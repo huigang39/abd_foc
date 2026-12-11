@@ -139,19 +139,19 @@ float parameter_config_value(const DriveConfig *drive_config, uint32_t id) {
     case 0x6201:
         return drive_config->torque.friction.gain;
     case 0x6202:
-        return drive_config->torque.friction.coulomb_nm;
+        return drive_config->torque.friction.coulomb_a;
     case 0x6203:
-        return drive_config->torque.friction.viscous_nm_s;
+        return drive_config->torque.friction.viscous_a_s;
     case 0x6204:
         return drive_config->torque.friction.transition_rad_s;
     case 0x6205:
-        return drive_config->torque.friction.limit_nm;
+        return drive_config->torque.friction.limit_a;
     case 0x6206:
-        return drive_config->torque.friction.slew_nm_s;
+        return drive_config->torque.friction.slew_a_s;
     case 0x6207:
-        return drive_config->torque.friction.static_positive_nm;
+        return drive_config->torque.friction.static_positive_a;
     case 0x6208:
-        return drive_config->torque.friction.static_negative_nm;
+        return drive_config->torque.friction.static_negative_a;
     case 0x6209:
         return drive_config->torque.friction.stribeck_rad_s;
     case 0x5101:
@@ -342,25 +342,25 @@ void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         drive_config->torque.friction.gain = v;
         break;
     case 0x6202:
-        drive_config->torque.friction.coulomb_nm = v;
+        drive_config->torque.friction.coulomb_a = v;
         break;
     case 0x6203:
-        drive_config->torque.friction.viscous_nm_s = v;
+        drive_config->torque.friction.viscous_a_s = v;
         break;
     case 0x6204:
         drive_config->torque.friction.transition_rad_s = v;
         break;
     case 0x6205:
-        drive_config->torque.friction.limit_nm = v;
+        drive_config->torque.friction.limit_a = v;
         break;
     case 0x6206:
-        drive_config->torque.friction.slew_nm_s = v;
+        drive_config->torque.friction.slew_a_s = v;
         break;
     case 0x6207:
-        drive_config->torque.friction.static_positive_nm = v;
+        drive_config->torque.friction.static_positive_a = v;
         break;
     case 0x6208:
-        drive_config->torque.friction.static_negative_nm = v;
+        drive_config->torque.friction.static_negative_a = v;
         break;
     case 0x6209:
         drive_config->torque.friction.stribeck_rad_s = v;
@@ -576,13 +576,13 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
         add(parameters, limits, 0x6703, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "负载力矩扰动观测器", "补偿上限", "N*m", .000001f, 1e6f);
         add(parameters, limits, 0x6704, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "负载力矩扰动观测器", "补偿变化率（0 自动）", "N*m/s", 0, 1000);
+            "负载力矩扰动观测器", "补偿变化率(0 自动)", "N*m/s", 0, 1000);
         add(parameters, limits, 0x7002, PARAMETER_FLOAT32, PARAMETER_READ_ONLY,
             "执行器", "电机惯量", "kg*m2", 1e-10f, 1e6f);
     }
     if (limits->torque.sensor_enabled) {
         add(parameters, limits, 0x6a01, PARAMETER_FLOAT32, 0,
-            "振动抑制", "力矩比例增益（0 关闭）", "", 0, 10);
+            "振动抑制", "力矩比例增益(0 关闭)", "", 0, 10);
         add(parameters, limits, 0x6a02, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "振动抑制", "力矩微分阻尼", "s", 0, 0.05f);
         add(parameters, limits, 0x6a03, PARAMETER_FLOAT32, PARAMETER_DISABLED,
@@ -594,19 +594,19 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
         add(parameters, limits, 0x6a06, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "振动抑制", "阻尼力矩上限", "N*m", 0, 30);
         add(parameters, limits, 0x6b01, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "补偿增益（0 关闭，+主动/-拖动）", "", -2, 2);
+            "负载力矩动态惯量", "增益 (0 关闭, +主动/-拖动)", "", -2, 2);
         add(parameters, limits, 0x6b02, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "输出轴等效惯量 J", "kg*m2", 0, 50);
+            "负载力矩动态惯量", "输出轴等效惯量 J", "kg*m2", 0, 50);
         add(parameters, limits, 0x6b03, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "柔轮扭转刚度 K", "N*m/rad", 1, 1e6f);
+            "负载力矩动态惯量", "柔轮扭转刚度 K", "N*m/rad", 1, 1e6f);
         add(parameters, limits, 0x6b04, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "内部阻尼 C_int", "N*m*s/rad", 0, 5000);
+            "负载力矩动态惯量", "内部阻尼 C_int", "N*m*s/rad", 0, 5000);
         add(parameters, limits, 0x6b05, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "外部阻尼 C_ext", "N*m*s/rad", 0, 5000);
+            "负载力矩动态惯量", "外部阻尼 C_ext", "N*m*s/rad", 0, 5000);
         add(parameters, limits, 0x6b06, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "通道对齐延迟", "ms", 0, 30);
+            "负载力矩动态惯量", "通道对齐延迟", "ms", 0, 30);
         add(parameters, limits, 0x6b07, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "动态惯量前馈", "补偿力矩上限", "N*m", 0, 30);
+            "负载力矩动态惯量", "补偿上限", "N*m", 0, 30);
     }
     const float observer_hz = 1000000.0f / (6.283185307179586f * limits->sample_period_us);
     if (limits->flux_observer_enabled) {
@@ -652,7 +652,8 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             add(parameters, limits, 0x6412u + i, PARAMETER_FLOAT32, PARAMETER_DISABLED,
                 "负载力矩跟踪陷波", names[i], "", 0, 1000);
     }
-    if (limits->torque.sensor_enabled || limits->torque.friction.gain > 0) {
+    if (limits->torque.sensor_enabled || limits->friction_configured ||
+        limits->friction_identification_enabled || limits->torque.friction.gain > 0) {
         add(parameters, limits, 0x6402, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "力矩环速度低通", "截止频率", "Hz", 1, 200);
         add(parameters, limits, 0x6403, PARAMETER_FLOAT32, PARAMETER_DISABLED,
@@ -684,19 +685,19 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
     if (limits->friction_configured) {
         add(parameters, limits, 0x6201, PARAMETER_FLOAT32, 0, "摩擦补偿", "增益", "", 0, 2);
         add(parameters, limits, 0x6202, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-            "摩擦补偿", "库仑摩擦", "N*m", 0, 1e6f);
+            "摩擦补偿", "库仑摩擦", "A", 0, 1e6f);
         add(parameters, limits, 0x6203, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-            "摩擦补偿", "粘性系数", "N*m*s/rad", 0, 1e6f);
+            "摩擦补偿", "粘性系数", "A*s/rad", 0, 1e6f);
         add(parameters, limits, 0x6204, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
             "摩擦补偿", "过渡速度", "rad/s", .000001f, 1e6f);
         add(parameters, limits, 0x6205, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "摩擦补偿", "限幅", "N*m", .000001f, 1e6f);
+            "摩擦补偿", "限幅", "A", .000001f, 1e6f);
         add(parameters, limits, 0x6206, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-            "摩擦补偿", "变化率", "N*m/s", .000001f, 1e9f);
+            "摩擦补偿", "变化率", "A/s", .000001f, 1e9f);
         add(parameters, limits, 0x6207, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-            "摩擦补偿", "正向静摩擦", "N*m", 0, 1e6f);
+            "摩擦补偿", "正向静摩擦", "A", 0, 1e6f);
         add(parameters, limits, 0x6208, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-            "摩擦补偿", "反向静摩擦", "N*m", 0, 1e6f);
+            "摩擦补偿", "反向静摩擦", "A", 0, 1e6f);
         add(parameters, limits, 0x6209, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
             "摩擦补偿", "Stribeck 速度", "rad/s", 0, 1e6f);
     }
@@ -724,9 +725,9 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
         add(parameters, limits, 0x5022, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "摩擦", "最高速度", "rad/s", .02f, limits->open_loop.speed_limit_rad_s);
         add(parameters, limits, 0x5023, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "摩擦辨识速度环", "Kp", "N*m*s/rad", .01f, 200);
+            "摩擦辨识速度环", "Kp", "A*s/rad", .01f, 200);
         add(parameters, limits, 0x5024, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "摩擦辨识速度环", "Ki", "N*m/rad", 0, 200);
+            "摩擦辨识速度环", "Ki", "A/rad", 0, 200);
     }
     if (limits->supported_modes &
         (CONTROL_MODE_BIT(CONTROL_MODE_PP) | CONTROL_MODE_BIT(CONTROL_MODE_CSP))) {
@@ -771,13 +772,13 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
         add(parameters, limits, 0x6000, PARAMETER_BOOLEAN, 0,
             "力矩环", "闭环使能", "", 0, 1);
         add(parameters, limits, 0x6004, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "力矩环", "指令低通（0 关闭）", "Hz", 0, 200);
+            "力矩环", "指令低通(0 关闭)", "Hz", 0, 200);
         add(parameters, limits, 0x6005, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "力矩环", "指令变化率（0 关闭）", "N*m/s", 0, 1000);
+            "力矩环", "指令变化率(0 关闭)", "N*m/s", 0, 1000);
         add(parameters, limits, 0x6006, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "力矩环", "测量低通（0 默认200）", "Hz", 0, 450);
+            "力矩环", "测量低通(0 默认200)", "Hz", 0, 450);
         add(parameters, limits, 0x6007, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-            "力矩环", "微分低通（0 默认100）", "Hz", 0, 450);
+            "力矩环", "微分低通(0 默认100)", "Hz", 0, 450);
         add(parameters, limits, 0x6001, PARAMETER_FLOAT32, 0, "力矩环", "Kt", "", 0, 1000);
         add(parameters, limits, 0x6002, PARAMETER_FLOAT32, 0, "力矩环", "Ks", "s", 0, 100);
         add(parameters,
@@ -906,7 +907,7 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             PARAMETER_FLOAT32,
             PARAMETER_DISABLED,
             "编码器校准",
-            "强拖速度（峰值）",
+            "强拖速度(峰值)",
             "rad/s",
             coefficient / 30.0f,
             fminf(coefficient / 0.01f, limits->open_loop.speed_limit_rad_s));

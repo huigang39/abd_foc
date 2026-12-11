@@ -81,7 +81,7 @@ def main():
     axes[0].plot(d_off["t"][w0], d_off["ld"][w0], label=f"主动运行 OFF (0x6B01=0)  动态误差 RMSE={m0['dyn_rmse_nm']:.3f} Nm", lw=1.2, alpha=0.85, color="tab:red")
     axes[0].plot(d_on["t"][w1], d_on["ld"][w1], label=f"主动运行 {args.label_on}  RMSE={m1['dyn_rmse_nm']:.3f} Nm (-{summary['dyn_rmse_reduction_pct']:.1f}%)", lw=1.4, alpha=0.95, color="tab:blue")
     axes[0].set_ylabel("力矩反馈 τ_fb (Nm)")
-    axes[0].set_title("NEO_75H_LD 主动往复摆动（±0.7 rad @ 1.0 Hz）：4 步动态惯量前馈 OFF vs ON 对比")
+    axes[0].set_title("NEO_75H_LD 主动往复摆动(±0.7 rad @ 1.0 Hz): 4 步动态惯量前馈 OFF vs ON 对比")
     axes[0].grid(True, alpha=0.3); axes[0].legend()
 
     axes[1].plot(d_off["t"][w0], d_off["dyn"][w0], label=f"OFF 动态惯量残留 (峰峰值 {m0['dyn_p2p_nm']:.2f} Nm)", lw=1.2, alpha=0.85, color="tab:red")

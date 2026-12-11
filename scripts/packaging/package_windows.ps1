@@ -107,11 +107,9 @@ function Write-DependencyNotices($Metadata, [string]$Payload) {
     }
     $lines.Add('')
     $lines.Add('SOEM: license and corresponding native library source are included in licenses/SOEM.')
-    foreach ($entry in @(@('assets/fonts/DSEG-LICENSE.txt', 'DSEG-LICENSE.txt'), @('assets/icons/LICENSE', 'Lucide-LICENSE.txt'))) {
-        $noticeSource = Join-Path $repoRoot $entry[0]
-        if (Test-Path -LiteralPath $noticeSource) {
-            Copy-Item -LiteralPath $noticeSource -Destination (Join-Path $noticeRoot $entry[1])
-        }
+    $noticeSource = Join-Path $repoRoot 'assets/icons/LICENSE'
+    if (Test-Path -LiteralPath $noticeSource) {
+        Copy-Item -LiteralPath $noticeSource -Destination (Join-Path $noticeRoot 'Lucide-LICENSE.txt')
     }
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/rtlink/vendor/soem') -Destination (Join-Path $noticeRoot 'SOEM') -Recurse
     $rustToolchainRoot = & rustc --print sysroot
@@ -193,13 +191,13 @@ $previousFlags = $env:CARGO_ENCODED_RUSTFLAGS
 Push-Location $repoRoot
 try {
     $env:CARGO_ENCODED_RUSTFLAGS = '-C' + [char]31 + 'target-feature=+crt-static'
-    & cargo build --release --locked --offline -j $Jobs --bin abd_foc --target $buildTarget --target-dir $BuildDirectory
+    & cargo build --release --locked --offline -j $Jobs -p abd_foc --bin abd_foc --target $buildTarget --target-dir $BuildDirectory
     if ($LASTEXITCODE -ne 0) { throw "Release build failed ($LASTEXITCODE)." }
 
     $metadataJson = & cargo metadata --locked --offline --format-version 1 --filter-platform $buildTarget
     if ($LASTEXITCODE -ne 0) { throw "Cargo metadata failed ($LASTEXITCODE)." }
     $metadata = ($metadataJson -join "`n") | ConvertFrom-Json
-    $package = $metadata.packages | Where-Object { $_.id -eq $metadata.resolve.root }
+    $package = $metadata.packages | Where-Object { $_.name -eq 'abd_foc' } | Select-Object -First 1
     if ($package.version -notmatch '^\d+\.\d+\.\d+$') {
         throw 'The Windows installer currently requires a numeric major.minor.patch Cargo version.'
     }

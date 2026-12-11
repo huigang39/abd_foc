@@ -1,5 +1,41 @@
 use crate::ethercat::{DataType, DeviceDescription, Entry, Layout, foe, native};
-mod cycle;
+mod cycle {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ExchangeStats {
+        pub frames: u64,
+        pub incomplete: u64,
+        pub recovered: u64,
+    }
+
+    pub(super) fn exchange(
+        expected: i32,
+        stats: &mut ExchangeStats,
+        mut transfer: impl FnMut(bool) -> i32,
+    ) -> Result<(), String> {
+        let mut actual = -1;
+        for attempt in 0..3 {
+            actual = transfer(attempt > 0);
+            stats.frames += 1;
+            if actual == expected && expected > 0 {
+                stats.recovered += u64::from(attempt > 0);
+                return Ok(());
+            }
+            stats.incomplete += 1;
+            if actual < -1 {
+                return Err(match actual {
+                    -2 => "EtherCAT PDO 映射尚未建立".into(),
+                    -4 => "网卡收包失败, 已断开连接".into(),
+                    -7 => "检测到其他 EtherCAT 通信, 已停止收发".into(),
+                    _ => "EtherCAT 发包失败, 已断开连接".into(),
+                });
+            }
+        }
+        Err(format!(
+            "EtherCAT 连续收包失败, 已断开连接\n\n详情:\n连续 3 次未收到完整 PDO; WKC {actual}/{expected}; 累计未完成收发 {}",
+            stats.incomplete
+        ))
+    }
+}
 pub use cycle::ExchangeStats;
 use std::{
     cell::Cell,
@@ -50,7 +86,7 @@ pub fn available() -> bool {
 }
 pub fn adapters() -> Result<Vec<Adapter>, String> {
     if !available() {
-        return Err("请安装 Npcap 后重启程序。".into());
+        return Err("请安装 Npcap 后重启程序".into());
     }
     let mut rows: Vec<native::Adapter> = (0..64).map(|_| unsafe { std::mem::zeroed() }).collect();
     let count = unsafe { native::abd_ethercat_adapters(rows.as_mut_ptr(), rows.len() as i32) };
@@ -80,16 +116,16 @@ pub fn probe(interface: &str) -> Result<Vec<u16>, String> {
 }
 fn open_error(result: i32) -> String {
     detail(match result {
-        -2 => "无法打开网卡。请检查 Npcap 和网卡访问权限。",
-        -3 => "未收到从站应答，请确认所选网卡和链路状态。",
-        -5 => "链路正在运行，请先停止其他主站。",
-        -6 => "从站数量超过当前支持范围。",
+        -2 => "无法打开网卡. 请检查 Npcap 和网卡访问权限",
+        -3 => "未收到从站应答, 请确认所选网卡和链路状态",
+        -5 => "链路正在运行, 请先停止其他主站",
+        -6 => "从站数量超过当前支持范围",
         -7 => FOREIGN_TRAFFIC,
-        _ => "无法读取 EtherCAT 链路，请检查详情。",
+        _ => "无法读取 EtherCAT 链路, 请检查详情",
     })
 }
 const FOREIGN_TRAFFIC: &str =
-    "检测到其他 EtherCAT 通信。请停止同一网卡上的其他主站或转发程序后重新扫描。";
+    "检测到其他 EtherCAT 通信. 请停止同一网卡上的其他主站或转发程序后重新扫描";
 fn detail(summary: &str) -> String {
     let mut data = [0 as c_char; 512];
     unsafe { native::abd_ethercat_error(data.as_mut_ptr(), data.len() as i32) };
@@ -102,7 +138,7 @@ fn detail(summary: &str) -> String {
     if error.is_empty() {
         summary.into()
     } else {
-        format!("{summary}\n\n详情：\n{error}")
+        format!("{summary}\n\n详情:\n{error}")
     }
 }
 pub struct Master {
@@ -116,19 +152,19 @@ pub struct Master {
 impl Master {
     fn acquire(interface: &str) -> Result<(Self, CString), String> {
         if !available() {
-            return Err("请安装 Npcap 后重启程序。".into());
+            return Err("请安装 Npcap 后重启程序".into());
         }
         if interface.trim().is_empty() {
-            return Err("请选择有线网卡。".into());
+            return Err("请选择有线网卡".into());
         }
         let max_name = if cfg!(target_os = "windows") { 127 } else { 15 };
         if interface.len() > max_name {
-            return Err("网卡名称过长。".into());
+            return Err("网卡名称过长".into());
         }
-        let interface = CString::new(interface).map_err(|_| "网卡名称无效。")?;
+        let interface = CString::new(interface).map_err(|_| "网卡名称无效")?;
         LEASE
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| "EtherCAT 已被另一个操作占用，请先断开连接。")?;
+            .map_err(|_| "EtherCAT 已被另一个操作占用, 请先断开连接")?;
         let master = Self {
             slaves: vec![],
             expected_wkc: 0,
@@ -158,24 +194,24 @@ impl Master {
         }
         Err(detail(match result {
             -7 => FOREIGN_TRAFFIC,
-            -8 => "从站地址已变化。请检查其他主站或设备重启后重新扫描。",
-            -9 => "从站无应答。请检查网卡、网线和设备供电后重新扫描。",
-            -10 => "从站状态异常。请查看 AL 状态详情，排除故障后重新扫描。",
-            -11 => "从站数量或应答数量已变化。请检查接线和其他主站后重新扫描。",
-            _ => "网卡访问异常。请检查网卡和 Npcap 后重新扫描。",
+            -8 => "从站地址已变化. 请检查其他主站或设备重启后重新扫描",
+            -9 => "从站无应答. 请检查网卡, 网线和设备供电后重新扫描",
+            -10 => "从站状态异常. 请查看 AL 状态详情, 排除故障后重新扫描",
+            -11 => "从站数量或应答数量已变化. 请检查接线和其他主站后重新扫描",
+            _ => "网卡访问异常. 请检查网卡和 Npcap 后重新扫描",
         }))
     }
     fn position(&self, slave: u16) -> Result<(), String> {
         if self.slaves.iter().any(|s| s.position == slave) {
             Ok(())
         } else {
-            Err("请选择有效从站。".into())
+            Err("请选择有效从站".into())
         }
     }
     pub fn read_slave(&self, position: u16) -> Result<Slave, String> {
         let mut row: native::Slave = unsafe { std::mem::zeroed() };
         if unsafe { native::abd_ethercat_slave(position, &mut row) } == 0 {
-            return Err("读取从站信息失败。".into());
+            return Err("读取从站信息失败".into());
         }
         Ok(Slave {
             position: row.position,
@@ -200,24 +236,24 @@ impl Master {
         value: Option<u16>,
     ) -> Result<super::StationAlias, String> {
         if self.running {
-            return Err("请先停止周期通信，再配置从站别名。".into());
+            return Err("请先停止周期通信, 再配置从站别名".into());
         }
         if !self.slaves.iter().any(|slave| slave.same_device(expected)) {
-            return Err("从站信息已变化，请重新扫描。".into());
+            return Err("从站信息已变化, 请重新扫描".into());
         }
         super::station_alias::native_access(expected, value)
     }
     pub fn sdo_read(&mut self, slave: u16, index: u16, sub: u8) -> Result<Vec<u8>, String> {
         self.position(slave)?;
         if self.running {
-            return Err("请先停止周期通信，再读写 SDO。".into());
+            return Err("请先停止周期通信, 再读写 SDO".into());
         }
         let mut bytes = vec![0; 4096];
         let size = unsafe {
             native::abd_ethercat_sdo_read(slave, index, sub, bytes.as_mut_ptr(), bytes.len() as i32)
         };
         if size < 0 {
-            return Err(detail(&format!("读取 {index:04X}:{sub:02X} 失败。")));
+            return Err(detail(&format!("读取 {index:04X}:{sub:02X} 失败")));
         }
         bytes.truncate(size as usize);
         Ok(bytes)
@@ -231,16 +267,16 @@ impl Master {
     ) -> Result<(), String> {
         self.position(slave)?;
         if self.running {
-            return Err("请先停止周期通信，再读写 SDO。".into());
+            return Err("请先停止周期通信, 再读写 SDO".into());
         }
         if bytes.is_empty() || bytes.len() > 4096 {
-            return Err("SDO 数据长度无效。".into());
+            return Err("SDO 数据长度无效".into());
         }
         if unsafe {
             native::abd_ethercat_sdo_write(slave, index, sub, bytes.as_ptr(), bytes.len() as i32)
         } == 0
         {
-            return Err(detail(&format!("写入 {index:04X}:{sub:02X} 失败。")));
+            return Err(detail(&format!("写入 {index:04X}:{sub:02X} 失败")));
         }
         Ok(())
     }
@@ -254,40 +290,33 @@ impl Master {
             .slaves
             .iter()
             .find(|s| s.position == slave)
-            .ok_or("请选择从站。")?;
+            .ok_or("请选择从站")?;
         if !description
             .identity
             .matches(identity.vendor, identity.product, identity.revision)
         {
-            return Err("ESI 型号或版本与设备不匹配。".into());
+            return Err("ESI 型号或版本与设备不匹配".into());
         }
         if !identity.coe() {
             return description.layout(output);
         }
         let assignment = if output { 0x1c12 } else { 0x1c13 };
         let count = self.sdo_read(slave, assignment, 0)?;
-        let count = usize::from(*count.first().ok_or("PDO 分配表为空。")?);
+        let count = usize::from(*count.first().ok_or("PDO 分配表为空")?);
         if count > 32 {
-            return Err("PDO 分配表超过支持范围。".into());
+            return Err("PDO 分配表超过支持范围".into());
         }
         let mut layout = Layout::default();
         for i in 1..=count {
             let data = self.sdo_read(slave, assignment, i as u8)?;
-            let pdo = u16::from_le_bytes(
-                data.get(..2)
-                    .ok_or("PDO 分配表不完整。")?
-                    .try_into()
-                    .unwrap(),
-            );
+            let pdo =
+                u16::from_le_bytes(data.get(..2).ok_or("PDO 分配表不完整")?.try_into().unwrap());
             let count = self.sdo_read(slave, pdo, 0)?;
-            let count = *count.first().ok_or("PDO 映射表为空。")?;
+            let count = *count.first().ok_or("PDO 映射表为空")?;
             for sub in 1..=count {
                 let data = self.sdo_read(slave, pdo, sub)?;
                 let map = u32::from_le_bytes(
-                    data.get(..4)
-                        .ok_or("PDO 映射表不完整。")?
-                        .try_into()
-                        .unwrap(),
+                    data.get(..4).ok_or("PDO 映射表不完整")?.try_into().unwrap(),
                 );
                 let index = (map >> 16) as u16;
                 let subindex = (map >> 8) as u8;
@@ -310,17 +339,17 @@ impl Master {
     }
     pub fn map(&mut self) -> Result<(), String> {
         if self.running {
-            return Err("请先停止周期通信。".into());
+            return Err("请先停止周期通信".into());
         }
         if self.mapped {
             if unsafe { native::abd_ethercat_unmap() } == 0 {
-                return Err("无法重建 PDO 映射，请重新扫描。".into());
+                return Err("无法重建 PDO 映射, 请重新扫描".into());
             }
             self.mapped = false;
         }
         self.expected_wkc = unsafe { native::abd_ethercat_map() };
         if self.expected_wkc <= 0 {
-            return Err(detail("无法建立 PDO 映射。"));
+            return Err(detail("无法建立 PDO 映射"));
         }
         self.mapped = true;
         for i in 0..self.slaves.len() {
@@ -330,10 +359,10 @@ impl Master {
     }
     pub fn start(&mut self) -> Result<(), String> {
         if !self.mapped {
-            return Err("请先建立 PDO 映射。".into());
+            return Err("请先建立 PDO 映射".into());
         }
         if unsafe { native::abd_ethercat_start() } == 0 {
-            return Err(detail("从站未进入 OP，请检查 PDO 映射和同步设置。"));
+            return Err(detail("从站未进入 OP, 请检查 PDO 映射和同步设置"));
         }
         self.running = true;
         self.exchange_stats = ExchangeStats::default();
@@ -341,15 +370,15 @@ impl Master {
     }
     pub fn safe_op(&mut self) -> Result<(), String> {
         if !self.mapped || unsafe { native::abd_ethercat_state(0, 4) } == 0 {
-            return Err(detail("设备未进入 SAFEOP，请检查 PDO 和同步设置。"));
+            return Err(detail("设备未进入 SAFEOP, 请检查 PDO 和同步设置"));
         }
         Ok(())
     }
     pub fn dc(&mut self, slave: u16, period_us: u32, enabled: bool) -> Result<(), String> {
         self.position(slave)?;
-        let ns = period_us.checked_mul(1000).ok_or("DC 周期无效。")?;
+        let ns = period_us.checked_mul(1000).ok_or("DC 周期无效")?;
         if unsafe { native::abd_ethercat_dc(slave, ns, i32::from(enabled)) } == 0 {
-            return Err("设备不支持 DC Sync0，或同步配置失败。".into());
+            return Err("设备不支持 DC Sync0, 或同步配置失败".into());
         }
         Ok(())
     }
@@ -368,9 +397,7 @@ impl Master {
         }
         self.running = false;
         if unsafe { native::abd_ethercat_state(0, 2) } == 0 {
-            return Err(
-                exchange_error.unwrap_or_else(|| detail("从站未退出运行，请检查设备状态。"))
-            );
+            return Err(exchange_error.unwrap_or_else(|| detail("从站未退出运行, 请检查设备状态")));
         }
         Ok(())
     }
@@ -398,10 +425,10 @@ impl Master {
             let details = unsafe { CStr::from_ptr(data.as_ptr()) }.to_string_lossy();
             if details.is_empty() {
                 error
-            } else if error.contains("详情：") {
+            } else if error.contains("详情:") || error.contains("详情\u{ff1a}") {
                 format!("{error}\n{details}")
             } else {
-                format!("{error}\n\n详情：\n{details}")
+                format!("{error}\n\n详情:\n{details}")
             }
         })
     }
@@ -418,13 +445,13 @@ impl Master {
             .input_bits
             .div_ceil(8);
         if length > 8192 {
-            return Err("PDO 输入长度超过支持范围。".into());
+            return Err("PDO 输入长度超过支持范围".into());
         }
         let mut bytes = vec![0; length];
         let size =
             unsafe { native::abd_ethercat_inputs(slave, bytes.as_mut_ptr(), bytes.len() as i32) };
         if size < 0 {
-            return Err("读取 PDO 失败。".into());
+            return Err("读取 PDO 失败".into());
         }
         bytes.truncate(size as usize);
         Ok(bytes)
@@ -435,7 +462,7 @@ impl Master {
             || unsafe { native::abd_ethercat_outputs(slave, bytes.as_ptr(), bytes.len() as i32) }
                 == 0
         {
-            return Err("PDO 输出长度与设备不匹配。".into());
+            return Err("PDO 输出长度与设备不匹配".into());
         }
         Ok(())
     }
@@ -448,26 +475,20 @@ impl Master {
     ) -> Result<(), String> {
         self.position(slave)?;
         if self.running || !self.slaves.iter().any(|s| s.position == slave && s.foe()) {
-            return Err("请停止周期通信，并选择支持 FoE 的从站。".into());
+            return Err("请停止周期通信, 并选择支持 FoE 的从站".into());
         }
         options.validate()?;
-        let target = self
-            .slaves
-            .iter()
-            .find(|s| s.position == slave)
-            .ok_or("请选择有效从站。")?;
-        crate::ethercat::update::preflight(target, firmware, options)?;
         if options.bootstrap && unsafe { native::abd_ethercat_boot(slave) } == 0 {
-            return Err(detail("设备无法进入 BOOT，请核对其升级方式。"));
+            return Err(detail("设备无法进入 BOOT, 请核对其升级方式"));
         }
         if !options.bootstrap && unsafe { native::abd_ethercat_state(slave, 2) } == 0 {
-            return Err(detail("设备无法进入 PREOP。"));
+            return Err(detail("设备无法进入 PREOP"));
         }
         let mut transport = FoeMailbox { slave };
         let result = foe::download(&mut transport, firmware, options, report);
         let restored = unsafe { native::abd_ethercat_state(slave, 1) } != 0;
         match (result, restored) {
-            (Ok(()), false) => Err("文件已传输，但设备未返回 INIT。请检查设备状态。".into()),
+            (Ok(()), false) => Err("文件已传输, 但设备未返回 INIT. 请检查设备状态".into()),
             (r, _) => r,
         }
     }
@@ -487,7 +508,7 @@ impl foe::Transport for FoeMailbox {
     }
     fn prepare(&mut self) -> Result<(), String> {
         if unsafe { native::abd_ethercat_foe_drain(self.slave) } == 0 {
-            return Err("设备邮箱仍有未处理应答，请停止其他主站后重试。".into());
+            return Err("设备邮箱仍有未处理应答, 请停止其他主站后重试".into());
         }
         Ok(())
     }
@@ -502,7 +523,7 @@ impl foe::Transport for FoeMailbox {
             )
         } == 0
         {
-            return Err(detail("FoE 数据发送失败。"));
+            return Err(detail("FoE 数据发送失败"));
         }
         Ok(())
     }
@@ -512,7 +533,7 @@ impl foe::Transport for FoeMailbox {
             native::abd_ethercat_foe_receive(self.slave, data.as_mut_ptr(), data.len() as i32)
         };
         if n < 0 {
-            return Err("FoE 邮箱应答长度无效。".into());
+            return Err("FoE 邮箱应答长度无效".into());
         }
         if n == 0 {
             return Ok(None);

@@ -1,6 +1,6 @@
-use gimli::{AttributeValue as Attr, Dwarf, EndianSlice, RunTimeEndian};
-use object::{Object, ObjectSection};
 use crate::{MemoryVariable, ScalarType};
+use gimli::{AttributeValue as Attr, Dwarf, EndianSlice, RunTimeEndian};
+use object::{Object, ObjectSection, ObjectSymbol};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
@@ -14,6 +14,7 @@ type R<'a> = EndianSlice<'a, RunTimeEndian>;
 pub struct Symbols {
     pub variables: Vec<Arc<MemoryVariable>>,
     pub omitted: usize,
+    pub sha256: String,
 }
 #[derive(Default)]
 struct Entry {
@@ -30,19 +31,13 @@ struct Entry {
 
 pub fn load(path: &Path) -> Result<Symbols, String> {
     if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > 256 * 1024 * 1024 {
-        return Err("符号文件超过 256 MB。".into());
+        return Err("符号文件超过 256 MB".into());
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("无法读取符号文件：{e}"))?;
+    let bytes = std::fs::read(path).map_err(|e| format!("无法读取符号文件: {e}"))?;
     let file =
-        object::File::parse(bytes.as_slice()).map_err(|e| format!("ELF／AXF 格式无效：{e}"))?;
-    if file.format() != object::BinaryFormat::Elf
-        || !matches!(
-            file.architecture(),
-            object::Architecture::Arm | object::Architecture::Riscv32
-        )
-        || file.kind() != object::ObjectKind::Executable
-    {
-        return Err("请选择已链接的 32 位 ARM 或 RISC-V ELF／AXF 固件文件。".into());
+        object::File::parse(bytes.as_slice()).map_err(|e| format!("ELF/AXF 格式无效: {e}"))?;
+    if file.format() != object::BinaryFormat::Elf || file.kind() != object::ObjectKind::Executable {
+        return Err("请选择已链接的 ELF/AXF 可执行固件文件".into());
     }
     let little = file.is_little_endian();
     let endian = if little {
@@ -69,7 +64,7 @@ pub fn load(path: &Path) -> Result<Symbols, String> {
             let key = die
                 .offset()
                 .to_debug_info_offset(&unit.header)
-                .ok_or("不支持分离的类型单元。")?
+                .ok_or("不支持分离的类型单元")?
                 .0;
             let mut node = Entry {
                 tag: die.tag().0,
@@ -132,15 +127,15 @@ pub fn load(path: &Path) -> Result<Symbols, String> {
             parents.push(key);
             entries.insert(key, node);
             if entries.len() > 2_000_000 {
-                return Err("符号文件的调试信息过大。".into());
+                return Err("符号文件的调试信息过大".into());
             }
         }
     }
     if entries.is_empty() {
-        return Err("文件没有 DWARF 调试信息。请开启调试信息（-g）后重新编译。".into());
+        return Err("文件没有 DWARF 调试信息. 请开启调试信息(-g)后重新编译".into());
     }
     let fingerprint = Sha256::digest(&bytes);
-    let image = image_identity(path, &format!("{fingerprint:x}"));
+    let sha256 = format!("{fingerprint:x}");
     let mut parser = Flatten {
         entries: &entries,
         fingerprint: &fingerprint,
@@ -148,7 +143,6 @@ pub fn load(path: &Path) -> Result<Symbols, String> {
         variables: Vec::new(),
         seen: HashSet::new(),
         omitted,
-        image,
     };
     for (name, address, ty) in roots {
         let before = parser.variables.len();
@@ -163,10 +157,11 @@ pub fn load(path: &Path) -> Result<Symbols, String> {
     Ok(Symbols {
         variables: parser.variables,
         omitted: parser.omitted,
+        sha256,
     })
 }
 fn debug_error(e: gimli::Error) -> String {
-    format!("调试信息解析失败：{e}")
+    format!("调试信息解析失败: {e}")
 }
 fn static_address(
     dwarf: &Dwarf<R<'_>>,
@@ -201,7 +196,6 @@ struct Flatten<'a> {
     variables: Vec<Arc<MemoryVariable>>,
     seen: HashSet<(String, u64)>,
     omitted: usize,
-    image: Option<crate::memory::MemoryImage>,
 }
 impl Flatten<'_> {
     fn size(&self, ty: usize, depth: usize) -> Option<u64> {
@@ -346,7 +340,6 @@ impl Flatten<'_> {
                     address: address32,
                     scalar,
                     little_endian: self.little,
-                    image: self.image.clone(),
                 }));
             }
             _ => {}
@@ -354,39 +347,21 @@ impl Flatten<'_> {
     }
 }
 
-fn image_identity(path: &Path, digest: &str) -> Option<crate::memory::MemoryImage> {
-    let parent = path.parent()?;
-    for candidate in [
-        parent.join("manifest.json"),
-        parent.join("reports/manifest.json"),
-    ] {
-        let Some(manifest) = std::fs::read(candidate)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        else {
+pub fn find_raw_symbol_address(path: &Path, names: &[&str]) -> Option<u32> {
+    let bytes = std::fs::read(path).ok()?;
+    let file = object::File::parse(bytes.as_slice()).ok()?;
+    for sym in file.symbols() {
+        let Ok(sym_name) = sym.name() else {
             continue;
         };
-        let Some(artifact) = manifest["artifacts"].as_array().and_then(|artifacts| {
-            artifacts
-                .iter()
-                .find(|artifact| artifact["kind"] == "elf" && artifact["sha256"] == digest)
-        }) else {
-            continue;
-        };
-        let core = match artifact["core"].as_str()? {
-            "cm7" => 0,
-            "cm4" => 1,
-            _ => continue,
-        };
-        let hex = manifest["identity"]["buildId"].as_str()?;
-        if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            continue;
+        if names.contains(&sym_name) {
+            let addr = sym.address() & !1;
+            if let Ok(addr32) = u32::try_from(addr)
+                && addr32 != 0
+            {
+                return Some(addr32);
+            }
         }
-        let mut build = [0; 32];
-        for (i, byte) in build.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()?;
-        }
-        return Some(crate::memory::MemoryImage { build, core });
     }
     None
 }

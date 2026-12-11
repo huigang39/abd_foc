@@ -77,13 +77,13 @@ fn main() {
     let args = strip_format_flags(&raw_args);
     let progress = |message: &str| {
         if !quiet {
-            eprintln!("{message}");
+            eprintln!("{}", abd_core::diagnostics::ascii_punctuation(message));
         }
     };
     match rtcode::cli::run(&args, Some(&progress)) {
         Ok(value) => {
             if let Err(error) = emit(&value, json_mode, compact, no_color, output_file.as_deref()) {
-                eprintln!("{error}");
+                eprintln!("{}", abd_core::diagnostics::ascii_punctuation(&error));
                 std::process::exit(1);
             }
         }
@@ -92,7 +92,10 @@ fn main() {
                 Ok(parsed) => {
                     serde_json::json!({"ok": false, "error": "validation_failed", "details": parsed})
                 }
-                Err(_) => serde_json::json!({"ok": false, "error": error}),
+                Err(_) => serde_json::json!({
+                    "ok": false,
+                    "error": abd_core::diagnostics::ascii_punctuation(&error)
+                }),
             };
             let _ = emit(&payload, json_mode, compact, no_color, output_file.as_deref());
             std::process::exit(1);

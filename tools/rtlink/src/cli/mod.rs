@@ -1,168 +1,153 @@
-mod device;
-mod ethercat_cmd;
-mod flash_cmd;
-mod jlink_cmd;
+#[path = "ethercat.rs"]
+pub(crate) mod ethercat_cli;
+pub mod format;
+#[path = "jlink.rs"]
+mod jlink_cli;
+#[path = "profile.rs"]
+mod model_cli;
 
 use crate::{
-    TransportKind, capabilities,
-    ethercat::{
-        self, DeviceDescription, DeviceIdentity, Esi,
-        device::EthercatDevice,
-        session::{Command as EthercatCommand, Controller as EthercatController},
-    },
+    DebugInterface, capabilities,
+    ethercat::{self, DeviceDescription, DeviceIdentity, Esi},
     flash::jlink_executable,
-    jlink::{JlinkDevice, Target, list_probes},
+    jlink::list_probes,
+    profile::DeviceProfile,
 };
-use crate::{CommissioningAction, ControlMode, DevicePort, RuntimeSettings};
 use serde_json::{Value, json};
-use std::{
-    path::Path,
-    sync::Arc,
-    thread,
-    time::{Duration, Instant},
-};
+use std::path::Path;
 
 pub fn schema() -> Value {
+    use crate::tr;
     json!({
         "tool": "rtlink",
         "version": env!("CARGO_PKG_VERSION"),
-        "description": "Unified FOC communication, online parameter configuration, motion control, high-speed sampling, and firmware flashing CLI over J-Link, EtherCAT, and CAN-FD",
+        "description": tr(
+            "Universal embedded MCU & bus debugger: raw RAM/Flash read/write, unified SDO/PDO data model across J-Link (DMR/HSS/RTT/RTT-Plus) and EtherCAT, and interactive TUI",
+            "通用嵌入式 MCU 与总线调试工具: 支持任意 RAM/Flash 裸读写擦除, 跨 J-Link (DMR/HSS/RTT/RTT-Plus) 与 EtherCAT 统一的 SDO/PDO 数据模型及交互式 TUI"
+        ),
         "globalFlags": [
-            {"flag": "--transport <jlink|ethercat|canfd>", "description": "Communication transport (default: jlink)"},
-            {"flag": "--json", "description": "Print pretty-formatted raw JSON on stdout instead of human-readable tables"},
-            {"flag": "--compact", "description": "Print single-line JSON on stdout"},
-            {"flag": "--no-color", "description": "Disable ANSI terminal colors in formatted output"},
-            {"flag": "--output-file <path>", "description": "Write result to UTF-8 file (JSON when path ends in .json)"},
-            {"flag": "--quiet", "description": "Suppress progress logs on stderr"}
+            {"flag": "--transport <jlink|ethercat|canfd>", "description": tr("Communication transport (auto-detected or from profile, default: jlink)", "通信传输层 (自动识别或读取 Profile, 默认: jlink)")},
+            {"flag": "--profile <profile.json>", "description": tr("External JSON device profile defining connection defaults, SDO dictionary, and TxPDO/RxPDO mappings", "外置 JSON 设备配置, 定义连接默认项, SDO 对象字典与 TxPDO/RxPDO 映射")},
+            {"flag": "--lang <en|zh>", "description": tr("CLI display language (default: en)", "命令行显示语言 (默认: en)")},
+            {"flag": "--json", "description": tr("Print pretty-formatted raw JSON on stdout", "在标准输出打印格式化 JSON")},
+            {"flag": "--compact", "description": tr("Print single-line JSON on stdout", "在标准输出打印单行紧凑 JSON")},
+            {"flag": "--no-color", "description": tr("Disable ANSI terminal colors", "禁用终端 ANSI 颜色")},
+            {"flag": "--output-file <path>", "description": tr("Write result to UTF-8 file", "将输出结果写入 UTF-8 文件")},
+            {"flag": "--quiet", "description": tr("Suppress progress logs on stderr", "静默模式, 不输出 stderr 进度日志")}
         ],
         "connectionFlags": {
             "jlink": [
-                {"flag": "--probe <serial>", "aliases": ["--serial"], "description": "J-Link USB serial number (auto-selects when only one probe is attached)"},
-                {"flag": "--speed-khz <khz>", "description": "SWD/JTAG clock in kHz (default: 20000 for runtime, 4000 for flash)"},
-                {"flag": "--mcu <id>", "description": "Target MCU or platform id, e.g. stm32h745, hpm5e3y, STM32H745IIK6 (default: stm32h745)"}
+                {"flag": "--probe <serial>", "aliases": ["--serial"], "description": tr("J-Link USB serial number (auto-selects when only one probe is attached)", "J-Link USB 序列号 (仅连接单个探针时自动选择)")},
+                {"flag": "--speed-khz <khz>", "description": tr("SWD/JTAG clock in kHz (default: 4000, auto-tunes downward on connection failure)", "SWD/JTAG 时钟频率 kHz (默认: 4000, 连接失败自动降频重试)")},
+                {"flag": "--device <chip>", "description": tr("SEGGER J-Link target device/core name (e.g. STM32G474RE, STM32H745II, HPM5E3YxGNx, Cortex-M7)", "SEGGER J-Link 目标芯片或内核型号 (如 STM32G474RE, STM32H745II, HPM5E3YxGNx, Cortex-M7)")},
+                {"flag": "--interface <swd|jtag>", "description": tr("Debug interface (default: swd)", "调试物理接口 (默认: swd)")},
+                {"flag": "--elf <fw.elf>", "description": tr("Compiled ELF/AXF symbol file for virtual SDO/PDO DWARF resolution", "编译产物 ELF/AXF 符号文件, 用于解析 DWARF 变量地址与类型")}
             ],
             "ethercat": [
-                {"flag": "--interface <nic>", "description": "Npcap Ethernet adapter name from `rtlink discover --transport ethercat`"},
-                {"flag": "--slave <position>", "description": "1-based EtherCAT slave position on the bus (default: 1)"},
-                {"flag": "--cycle-us <us>", "description": "Cyclic process data period in microseconds (default: 1000)"},
-                {"flag": "--dc / --no-dc", "description": "Enable or disable Distributed Clocks Sync0 (default: enabled if ESI supports DC)"},
-                {"flag": "--esi <xml>", "description": "Additional ESI XML file(s) for slave PDO/object definitions"}
-            ],
-            "canfd": [
-                {"flag": "--channel <index>", "description": "CAN-FD adapter channel index (default: 0)"},
-                {"flag": "--arb-bps <bps>", "description": "Arbitration bit rate (default: 1000000)"},
-                {"flag": "--data-bps <bps>", "description": "Data phase bit rate (default: 5000000)"}
+                {"flag": "--interface <nic>", "description": tr("Npcap Ethernet adapter name from `rtlink discover`", "通过 `rtlink discover` 查询到的 Npcap 网卡标识")},
+                {"flag": "--slave <position>", "description": tr("1-based EtherCAT slave position on the bus (default: 1)", "总线上的 EtherCAT 从站位置序号, 从 1 开始 (默认: 1)")},
+                {"flag": "--esi <xml>", "description": tr("ESI XML file(s) for slave PDO/object definitions", "从站 ESI XML 描述文件")}
             ]
         },
         "commands": [
+            {"name": "schema", "aliases": ["help", "--help", "-h"], "description": tr("Show CLI command reference, flags, and examples", "显示命令行参数说明, 子命令列表与调用示例")},
+            {"name": "capabilities", "description": tr("Report J-Link, EtherCAT, and CAN-FD driver availability", "检测本机 J-Link, EtherCAT 与 CAN-FD 驱动可用状态")},
+            {"name": "discover", "args": ["[--transport <all|jlink|ethercat|canfd>]", "[--interface <nic>]", "[--esi <xml>...]"], "description": tr("Discover connected J-Link probes, active sessions, EtherCAT NICs, and bus slaves", "扫描已连接的 J-Link 探针, 活跃会话, EtherCAT 网卡与总线从站")},
+            {"name": "connect", "args": ["[--transport <jlink|ethercat>]", "[--device <chip> --confirm-core-halt | --interface <nic> [--slave <pos>]]", "[--profile <profile.json>]", "[--elf <fw.elf>]"], "description": tr("Open persistent shared J-Link or EtherCAT background session (only J-Link requires --confirm-core-halt)", "建立驻留式共享会话 (支持 J-Link 与 EtherCAT, 仅 J-Link 需 --confirm-core-halt)")},
+            {"name": "disconnect", "args": ["[--transport <jlink|ethercat>]", "[--probe <serial> | --interface <nic> | --all]"], "description": tr("Close active background J-Link or EtherCAT shared session", "断开并关闭当前活跃的 J-Link 或 EtherCAT 共享会话")},
+            {"name": "symbols", "args": ["--elf <fw.elf>", "[--filter <substr>]", "[--limit <n>]"], "description": tr("Extract static RAM/Flash symbols and DWARF types from any ELF/AXF", "从 ELF/AXF 提取静态变量符号, 内存地址与 DWARF 数据类型")},
+            {"name": "rtt-channels", "args": ["--device <chip>", "[--elf <fw.elf>]", "[--rtt-addr <0xHEX>]"], "description": tr("Discover SEGGER RTT Up/Down buffers on target MCU", "扫描目标 MCU 上的 SEGGER RTT 上下行通道缓冲区")},
+            {"name": "reset", "args": ["--device <chip>", "[--interface <swd|jtag>]"], "description": tr("Hardware-reset and resume target MCU over J-Link", "通过 J-Link 硬件复位并恢复运行目标 MCU")},
+            {"name": "alias", "args": ["--interface <nic>", "--slave <pos>", "[--set <u16>]"], "description": tr("Read or program EtherCAT ESC EEPROM station alias", "读取或烧录 EtherCAT 从站 ESC EEPROM 站点别名")},
+            {"name": "foe-ota", "args": ["--interface <nic>", "--slave <pos>", "--file <ota.bin>", "[--remote-name <name>]", "[--password <u32>]", "[--no-bootstrap]"], "description": tr("Transfer EtherCAT slave firmware over FoE", "通过 EtherCAT FoE 协议升级从站固件")},
+            {"name": "mem-read", "args": ["[--address <0xHEX> --bytes <len> | --elf <fw.elf> --symbol <name>]", "[--device <chip>]", "[--type <bool|u8|u16|u32|u64|i8|i16|i32|i64|f32|f64>]", "[--words]", "[--output <file.bin>]"], "description": tr("Raw target RAM/Flash/register read over J-Link without halting MCU", "通过 J-Link 无侵入直接读取任意目标 RAM, Flash 或寄存器")},
+            {"name": "mem-write", "args": ["[--address <0xHEX> | --elf <fw.elf> --symbol <name>]", "[--type <type> --value <val> | --hex <HEX> | --input <file.bin>]", "[--device <chip>]", "[--verify]"], "description": tr("Raw target RAM/register write over J-Link without halting MCU", "通过 J-Link 无侵入直接写入任意目标 RAM 或寄存器")},
+            {"name": "flash-inspect", "args": ["--file <fw.hex|fw.bin>", "[--address <0xHEX>]"], "description": tr("Inspect firmware segments, address spans, and SHA-256", "解析固件镜像分段, 地址范围与 SHA-256 摘要")},
+            {"name": "flash-write", "args": ["[--file <fw.hex|fw.bin> | --address <0xHEX> (--hex <HEX> | --type <type> --value <val>)]", "--device <chip>", "[--protect <0xSTART:0xEND>...]", "[--backup <backup.bin>]"], "description": tr("Program and verify MCU Flash image or address patch via J-Link", "通过 J-Link 烧录并校验 MCU Flash 镜像或指定地址补丁")},
+            {"name": "flash-erase", "args": ["[--address <0xSTART> --bytes <len> | --chip]", "--device <chip>", "[--protect <0xSTART:0xEND>...]"], "description": tr("Erase arbitrary MCU Flash range or full chip via J-Link", "通过 J-Link 擦除指定 MCU Flash 区间或整片擦除")},
+            {"name": "flash-backup", "args": ["--output <backup.bin>", "--address <0xHEX>", "--bytes <len>", "--device <chip>"], "description": tr("Read raw MCU Flash range to binary backup file via J-Link", "通过 J-Link 读取 MCU Flash 区间并保存为二进制备份文件")},
+            {"name": "flash-verify", "args": ["--file <fw.hex|fw.bin>", "[--address <0xHEX>]", "--device <chip>"], "description": tr("Non-destructively verify target MCU Flash contents byte-for-byte against HEX/BIN", "无破坏逐字节比对目标 MCU Flash 内容与本地 HEX/BIN 文件")},
             {
-                "name": "schema",
-                "aliases": ["help", "--help", "-h"],
-                "description": "Return machine-readable CLI schema, flags, and examples"
-            },
-            {
-                "name": "capabilities",
-                "description": "Report J-Link, EtherCAT, and CAN-FD driver availability and supported MCU debug targets"
-            },
-            {
-                "name": "discover",
-                "aliases": ["probes", "adapters"],
-                "args": ["[--transport <all|jlink|ethercat|canfd>]", "[--interface <nic>]"],
-                "description": "Discover connected J-Link probes, EtherCAT NICs (and bus slaves if --interface is given), and CAN-FD adapters"
-            },
-            {
-                "name": "status",
-                "aliases": ["info"],
-                "args": ["[connection flags]"],
-                "description": "Read firmware build_id, CiA-402/device statusword, fault bitmask, capabilities, live telemetry sample, and driver diagnostics without enabling power"
-            },
-            {
-                "name": "params",
+                "name": "sdo",
+                "args": ["[--profile <profile.json>]", "[--transport <jlink|ethercat>]"],
+                "description": tr("Unified Service Data Object (on-demand read/write across J-Link symbols/addresses, Profile dictionary, or EtherCAT CoE SDO)", "统一服务数据对象 SDO (跨 J-Link 符号/地址, 外置 Profile 字典或 EtherCAT CoE SDO 的按需读写与导出)"),
                 "subcommands": [
-                    {"name": "list", "args": ["[--group <substr>]", "[--filter <substr>]", "[--dirty-only]"], "description": "Read full online parameter catalog, RAM/Flash values, limits, and Flash usage"},
-                    {"name": "get", "args": ["--id <0xHEX|name>...", "[--instance <n>]"], "description": "Read specific parameters by hex ID or name substring"},
-                    {"name": "set", "args": ["[--set <0xHEX=value>...]", "[--apply-file <preset.json>]", "[--save]"], "description": "Batch-write parameters to RAM (validating types and bounds) and optionally persist to Flash"},
-                    {"name": "save", "description": "Persist current RAM parameters to MCU Flash"},
-                    {"name": "restore-saved", "description": "Reload saved Flash parameters into RAM"},
-                    {"name": "restore-defaults", "args": ["[--save]"], "description": "Reset parameters to compiled firmware defaults"},
-                    {"name": "export", "args": ["--output <preset.json>", "[--changed-only]"], "description": "Export parameters to reusable JSON preset"},
-                    {"name": "backups", "args": ["[--read-region <0..2> --read-slot <n>]"], "description": "Inspect Flash parameter backup slots or read a specific backup record"}
+                    {"name": "list", "args": ["[--group <substr>]", "[--filter <substr>]", "[--limit <n>]"], "description": tr("List and read SDO dictionary from Profile or ELF symbols", "列出并读取 Profile 或 ELF 符号中的 SDO 对象")},
+                    {"name": "read", "args": ["[--id <key|symbol|0xADDR:type|0xIDX:0xSUB:type>...]", "[--index <0xHEX> --sub <0xHEX> --type <type>]"], "description": tr("Read one or more SDO objects on demand", "按需读取一个或多个 SDO 对象当前值")},
+                    {"name": "write", "args": ["[--set <target=value>...]", "[--apply-file <preset.json>]", "[--index <0xHEX> --sub <0xHEX> --type <type> --value <val>]"], "description": tr("Validate and write SDO objects live with readback", "校验范围枚举并在线写入 SDO 对象且自动回读确认")},
+                    {"name": "export", "args": ["--output <preset.json>"], "description": tr("Export current writable SDO objects to JSON preset", "将当前可写 SDO 对象导出为 JSON 参数预设文件")}
                 ]
             },
             {
-                "name": "control",
+                "name": "pdo",
+                "args": ["[--profile <profile.json>]", "[--transport <jlink|ethercat>]"],
+                "description": tr("Unified Process Data Object (cyclic multi-rate TxPDO sampling & RxPDO signal control across J-Link HSS/DMR/RTT/RTT-Plus and EtherCAT PDO)", "统一过程数据对象 PDO (跨 J-Link HSS/DMR/RTT/RTT-Plus 与 EtherCAT 硬件周期帧的多频 TxPDO 采样与 RxPDO 激励发送)"),
                 "subcommands": [
-                    {"name": "disable", "aliases": ["stop"], "description": "Immediately disable inverter power stage and confirm output off"},
-                    {"name": "reset-fault", "description": "Send fault reset pulse and report updated fault/statusword state"},
-                    {"name": "reset-target", "description": "Safely disable power output and hardware-reset MCU"},
-                    {"name": "run", "args": ["--mode <cst|csv|pd|pp|pv|pt|csp|if|vf|asc>", "--target <val>", "--duration-ms <ms>", "[--vel-ff <rpm>]", "[--effort-ff <val>]", "[--sample-hz <hz>]", "[--csv <file.csv>]", "[--guard-speed-rad-s <lim>]", "[--guard-torque-nm <lim>]", "[--guard-iq-a <lim>]"], "description": "Execute bounded closed-loop/open-loop/ASC command with safety guards, telemetry capture, and guaranteed disable on exit"},
-                    {"name": "step", "args": ["--mode <cst|csv|...>", "--from <val>", "--to <val>", "--pre-ms <ms>", "--step-ms <ms>", "[--post-ms <ms>]", "[--fast-torque]", "[--elf <fw.axf>]", "[--watch <sym>...]", "[--csv <file.csv>]"], "description": "Run automated step response test (supports 2 kHz HostFastTorque + 2 kHz HSS on J-Link CST) and auto-disable"},
-                    {"name": "sine", "args": ["--mode <cst|csv|...>", "--bias <val>", "--amplitude <val>", "--freq-hz <hz>", "--duration-ms <ms>", "[--ramp-ms <ms>]", "[--fast-torque]", "[--elf <fw.axf>]", "[--watch <sym>...]", "[--csv <file.csv>]"], "description": "Run biased sine excitation / sweep point with smooth preload ramp and auto-disable"}
+                    {"name": "map", "args": ["[--interface <nic> --slave <pos>]"], "description": tr("Inspect TxPDO and RxPDO mapping layout (Profile bindings or live EtherCAT slave PDO layout)", "查看 TxPDO 与 RxPDO 映射布局 (Profile 双传输绑定或从站实时 PDO 映射)")},
+                    {"name": "read", "args": ["[--txpdo <target>...]"], "description": tr("Capture a single-frame synchronous TxPDO snapshot", "单次读取一帧 TxPDO 过程数据快照")},
+                    {"name": "run", "args": ["[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--plan <plan.json>]", "[--duration-ms <ms>]", "[--hz <default_hz>]", "[--csv <out.csv>]", "[--hold]", "[--udp <host:port>]", "[--listen-udp <port>]", "[--gui]"], "description": tr("Run cyclic TxPDO/RxPDO exchange (pass --dmr to stream directly over an existing `rtlink connect` J-Link session without re-handshaking SWD/JTAG; pass --gui to stream to abd_foc GUI)", "运行周期多频 TxPDO 采样与 RxPDO 信号发送 (传 --dmr 可直接复用现有 `rtlink connect` 会话不断开重握手 SWD/JTAG; 传 --gui 直接推流到 abd_foc GUI)")}
                 ]
             },
-            {
-                "name": "commission",
-                "subcommands": [
-                    {"name": "list", "description": "List commissioning/calibration procedures supported by the running firmware"},
-                    {"name": "run", "args": ["--action <torque_zero|output_zero|friction|torque_ripple|electrical_zero|encoder_motor|encoder_output|gongwang|original_encoder>", "[--timeout-s <sec>]", "[--save]"], "description": "Execute calibration/zeroing procedure to completion and report status"},
-                    {"name": "backup", "args": ["--output <backup.json>"], "description": "Read motor/encoder calibration backup record from MCU"},
-                    {"name": "restore", "args": ["--input <backup.json>"], "description": "Restore motor/encoder calibration backup record to MCU"}
-                ]
-            },
-            {
-                "name": "sample",
-                "args": ["--duration-ms <ms>", "[--hz <hz>]", "[--hss]", "[--elf <fw.axf>]", "[--watch <symbol>...]", "[--csv <samples.csv>]"],
-                "description": "Passively capture telemetry and optional DWARF RAM variables via mailbox or J-Link HSS, compute channel statistics, and export CSV"
-            },
-            {
-                "name": "flash",
-                "subcommands": [
-                    {"name": "inspect", "args": ["--file <fw.hex|fw.bin|manifest.json>", "[--address <0xHEX>]"], "description": "Inspect firmware segments, address spans, build_id, and SHA-256"},
-                    {"name": "write", "args": ["[--file <fw.hex|fw.bin> | --build-report <manifest.json>]", "[--probe <serial>]", "[--device <chip> | --mcu <id>]", "[--speed-khz <khz>]", "[--address <0xHEX>]", "[--cm7-only]", "[--protect <0xSTART:0xEND>...]", "[--backup <backup.bin>]"], "description": "Program and verify MCU Flash via J-Link with protected-region enforcement and optional pre-flash backup"},
-                    {"name": "backup", "args": ["--output <backup.bin>", "[--address <0x08000000>]", "[--bytes <0x200000>]", "[--probe <serial>]", "[--mcu <id>]", "[--speed-khz <khz>]"], "description": "Read raw MCU Flash range to binary backup file via J-Link"},
-                    {"name": "verify", "args": ["--file <fw.hex|fw.bin>", "[--address <0xHEX>]", "[--probe <serial>]", "[--mcu <id>]", "[--speed-khz <khz>]"], "description": "Non-destructively verify target MCU Flash contents byte-for-byte against HEX/BIN image"}
-                ]
-            },
-            {
-                "name": "jlink",
-                "subcommands": [
-                    {"name": "probes", "description": "List connected USB J-Link probes and executable path"},
-                    {"name": "symbols", "args": ["--elf <fw.axf|.elf>", "[--filter <substr>]", "[--limit <n>]"], "description": "Extract static RAM/Flash symbols and DWARF types from compiled ELF/AXF"},
-                    {"name": "read-mem", "args": ["--address <0xHEX>", "--bytes <len>", "[--output <file.bin>]", "[--words]"], "description": "Read arbitrary target memory over J-Link without halting MCU"}
-                ]
-            },
-            {
-                "name": "ethercat",
-                "subcommands": [
-                    {"name": "adapters", "description": "List Npcap network adapters"},
-                    {"name": "scan", "args": ["--interface <nic>", "[--esi <xml>...]"], "description": "Scan EtherCAT bus slaves, mailbox protocols, ESI match, and 0x100A software version"},
-                    {"name": "sdo-read", "args": ["--interface <nic>", "--slave <pos>", "--index <0xHEX>", "--sub <0xHEX>", "[--type <u8|u16|u32|i8|i16|i32|f32|string|hex>]"], "description": "Read CoE SDO object"},
-                    {"name": "sdo-write", "args": ["--interface <nic>", "--slave <pos>", "--index <0xHEX>", "--sub <0xHEX>", "--type <u8|u16|u32|i8|i16|i32|f32|string|hex>", "--value <val>"], "description": "Write CoE SDO object"},
-                    {"name": "alias", "args": ["--interface <nic>", "--slave <pos>", "[--set <u16>]"], "description": "Read or program ESC EEPROM station alias"},
-                    {"name": "pdo", "args": ["--interface <nic>", "--slave <pos>", "[--esi <xml>...]"], "description": "Inspect slave RxPDO and TxPDO mapping layout"},
-                    {"name": "foe-ota", "args": ["--interface <nic>", "--slave <pos>", "--file <ota.bin>", "[--remote-name <name>]", "[--password <u32>]", "[--no-bootstrap]", "[--timeout-ms <ms>]"], "description": "Upgrade slave firmware over EtherCAT FoE with preflight and version check"}
-                ]
-            },
-            {
-                "name": "canfd",
-                "subcommands": [
-                    {"name": "status", "description": "Query CAN-FD transport driver readiness and planned CLI options"}
-                ]
-            }
+            {"name": "gui", "args": ["[--profile <profile.json>]", "[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--widget <key:switch|slider|select|number:...>...]", "[--controls <controls.json>]", "[--panel <c1,c2...>...]", "[--duration-ms <0>]", "[--no-open]"], "description": tr("Stream live PDO telemetry, waveforms, statistics, logs, and custom control widgets directly into abd_foc Desktop GUI", "将实时数据读数, 示波器波形, 统计, 日志及通用自定义控制控件 (开关/滑块/枚举下拉/输入框) 直接双向接入 abd_foc 上位机 GUI")},
+            {"name": "tui", "args": ["[--profile <profile.json>]", "[--device <chip>]", "[--elf <fw.elf>]", "[--watch <target>...]"], "description": tr("Launch interactive terminal UI for device discovery, unified SDO/PDO monitoring, and online editing", "启动交互式终端界面: 设备发现, SDO/PDO 实时监控趋势与在线改值")}
         ],
         "examples": [
             "rtlink capabilities",
             "rtlink discover",
-            "rtlink status --probe 175070275",
-            "rtlink params list --group 力矩环",
-            "rtlink params set --set 0x6001=2.4 --set 0x6003=65 --save",
-            "rtlink sample --duration-ms 2000 --hz 2000 --hss --csv samples.csv",
-            "rtlink control sine --mode cst --bias 10 --amplitude 5 --freq-hz 10 --duration-ms 3000 --fast-torque --elf target/fw/cm7.axf --csv sweep_10hz.csv",
-            "rtlink flash write --build-report target/fw/manifest.json --cm7-only --backup target/flash_before.bin",
-            "rtlink ethercat scan --interface \"\\Device\\NPF_{...}\"",
-            "rtlink status --transport ethercat --interface \"\\Device\\NPF_{...}\" --slave 1"
+            "rtlink connect --device STM32F407VG --elf fw.elf --confirm-core-halt",
+            "rtlink connect --transport ethercat --interface \"\\Device\\NPF_{...}\" --slave 1",
+            "rtlink mem-read --address 0x20000100 --bytes 16 --type f32",
+            "rtlink mem-write --address 0x20000100 --type f32 --value 1.25 --verify",
+            "rtlink sdo list --profile device.profile.json",
+            "rtlink sdo write --set g_pid.kp=2.4",
+            "rtlink sdo read --transport ethercat --interface \"\\Device\\NPF_{...}\" --slave 1 --id 0x6041:0x00:u16",
+            "rtlink pdo --txpdo iq@2000 --txpdo dmr:vbus@50 --rxpdo g_iq_ref@500=sine(0,2.0,5) --duration-ms 3000 --csv pdo.csv",
+            "rtlink pdo --profile device.profile.json --duration-ms 3000 --udp 127.0.0.1:9000",
+            "rtlink gui --profile device.profile.json",
+            "rtlink gui --txpdo iq@2000 --txpdo vbus@100 --widget \"g_enable:switch:0,1:Enable\" --widget \"g_pid.kp:slider:0:10:0.1:Kp\"",
+            "rtlink tui",
+            "rtlink disconnect"
         ]
     })
+}
+
+pub(crate) fn encode_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+pub(crate) fn decode_hex(raw: &str) -> Result<Vec<u8>, String> {
+    let cleaned: String = raw
+        .trim()
+        .strip_prefix("0x")
+        .or_else(|| raw.trim().strip_prefix("0X"))
+        .unwrap_or(raw.trim())
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '_' && *c != ':' && *c != '-')
+        .collect();
+    if cleaned.is_empty() || !cleaned.len().is_multiple_of(2) {
+        return Err(crate::tr(
+            "Hex byte string length must be a non-empty even number (e.g. DEADBEEF or 01_02_03_04)",
+            "十六进制字节串长度须为非空偶数(例如 DEADBEEF 或 01_02_03_04)",
+        )
+        .into());
+    }
+    let mut out = Vec::with_capacity(cleaned.len() / 2);
+    for idx in (0..cleaned.len()).step_by(2) {
+        let byte = u8::from_str_radix(&cleaned[idx..idx + 2], 16).map_err(|_| {
+            if crate::is_zh() {
+                format!("无效的十六进制字节\"{}\"", &cleaned[idx..idx + 2])
+            } else {
+                format!("Invalid hex byte \"{}\"", &cleaned[idx..idx + 2])
+            }
+        })?;
+        out.push(byte);
+    }
+    Ok(out)
 }
 
 pub(crate) fn find_option(args: &[String], name: &str) -> Option<String> {
@@ -182,7 +167,13 @@ pub(crate) fn find_option(args: &[String], name: &str) -> Option<String> {
 }
 
 pub(crate) fn required_option(args: &[String], name: &str) -> Result<String, String> {
-    find_option(args, name).ok_or_else(|| format!("缺少参数 {name}，请补充后重试。"))
+    find_option(args, name).ok_or_else(|| {
+        if crate::is_zh() {
+            format!("缺少参数 {name}, 请补充后重试")
+        } else {
+            format!("Missing required option {name}")
+        }
+    })
 }
 
 pub(crate) fn has_flag(args: &[String], name: &str) -> bool {
@@ -215,22 +206,44 @@ pub(crate) fn parse_u32(raw: &str, label: &str) -> Result<u32, String> {
         .strip_prefix("0x")
         .or_else(|| trimmed.strip_prefix("0X"))
     {
-        u32::from_str_radix(hex, 16).map_err(|_| format!("{label}“{raw}”不是有效的十六进制整数。"))
+        u32::from_str_radix(hex, 16).map_err(|_| {
+            if crate::is_zh() {
+                format!("{label}\"{raw}\"不是有效的十六进制整数")
+            } else {
+                format!("{label} \"{raw}\" is not a valid hex integer")
+            }
+        })
     } else {
-        trimmed
-            .parse::<u32>()
-            .map_err(|_| format!("{label}“{raw}”不是有效的无符号整数。"))
+        trimmed.parse::<u32>().map_err(|_| {
+            if crate::is_zh() {
+                format!("{label}\"{raw}\"不是有效的无符号整数")
+            } else {
+                format!("{label} \"{raw}\" is not a valid unsigned integer")
+            }
+        })
     }
 }
 
 pub(crate) fn parse_u16(raw: &str, label: &str) -> Result<u16, String> {
     let value = parse_u32(raw, label)?;
-    u16::try_from(value).map_err(|_| format!("{label}“{raw}”超出 16 位范围。"))
+    u16::try_from(value).map_err(|_| {
+        if crate::is_zh() {
+            format!("{label}\"{raw}\"超出 16 位范围")
+        } else {
+            format!("{label} \"{raw}\" exceeds 16-bit range")
+        }
+    })
 }
 
 pub(crate) fn parse_u8(raw: &str, label: &str) -> Result<u8, String> {
     let value = parse_u32(raw, label)?;
-    u8::try_from(value).map_err(|_| format!("{label}“{raw}”超出 8 位范围。"))
+    u8::try_from(value).map_err(|_| {
+        if crate::is_zh() {
+            format!("{label}\"{raw}\"超出 8 位范围")
+        } else {
+            format!("{label} \"{raw}\" exceeds 8-bit range")
+        }
+    })
 }
 
 pub(crate) fn parse_f64(raw: &str, label: &str) -> Result<f64, String> {
@@ -238,81 +251,57 @@ pub(crate) fn parse_f64(raw: &str, label: &str) -> Result<f64, String> {
         .parse::<f64>()
         .ok()
         .filter(|value| value.is_finite())
-        .ok_or_else(|| format!("{label}“{raw}”不是有效的有限浮点数。"))
+        .ok_or_else(|| {
+            if crate::is_zh() {
+                format!("{label}\"{raw}\"不是有效的有限浮点数")
+            } else {
+                format!("{label} \"{raw}\" is not a valid finite number")
+            }
+        })
 }
 
-pub(crate) fn parse_control_mode(raw: &str) -> Result<ControlMode, String> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "cst" | "current" | "torque" => Ok(ControlMode::Current),
-        "csv" | "speed" | "velocity" => Ok(ControlMode::Speed),
-        "pd" => Ok(ControlMode::Pd),
-        "pp" => Ok(ControlMode::Pp),
-        "pv" => Ok(ControlMode::Pv),
-        "pt" => Ok(ControlMode::Pt),
-        "hm" | "homing" => Ok(ControlMode::Hm),
-        "csp" | "position" => Ok(ControlMode::Csp),
-        "if" => Ok(ControlMode::If),
-        "vf" => Ok(ControlMode::Vf),
-        "asc" | "brake" => Ok(ControlMode::Asc),
-        _ => Err(format!(
-            "未知控制模式“{raw}”。可选：cst、csv、pd、pp、pv、pt、hm、csp、if、vf、asc。"
-        )),
-    }
-}
-
-pub(crate) fn parse_commissioning_action(raw: &str) -> Result<CommissioningAction, String> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "electrical_zero" | "electrical-zero" => Ok(CommissioningAction::ElectricalZero),
-        "output_zero" | "output-zero" => Ok(CommissioningAction::OutputZero),
-        "torque_zero" | "torque-zero" | "load_torque_zero" => {
-            Ok(CommissioningAction::LoadTorqueZero)
-        }
-        "friction" => Ok(CommissioningAction::Friction),
-        "torque_ripple" | "torque-ripple" | "harmonic" => Ok(CommissioningAction::TorqueRipple),
-        "gongwang" => Ok(CommissioningAction::Gongwang),
-        "encoder_motor" | "encoder-motor" => Ok(CommissioningAction::EncoderMotor),
-        "encoder_output" | "encoder-output" => Ok(CommissioningAction::EncoderOutput),
-        "jingang" => Ok(CommissioningAction::Jingang),
-        "original_encoder" | "original-encoder" => Ok(CommissioningAction::OriginalEncoder),
-        _ => Err(format!(
-            "未知校准/标零动作“{raw}”。可选：electrical_zero、output_zero、torque_zero、friction、torque_ripple、encoder_motor、encoder_output、gongwang、original_encoder。"
-        )),
-    }
-}
-
-pub(crate) fn resolve_jlink_target(args: &[String]) -> Result<Target, String> {
-    let Some(mcu) = find_option(args, "--mcu") else {
-        return Ok(Target::default());
+pub(crate) fn resolve_generic_jlink_spec(
+    args: &[String],
+) -> Result<(String, DebugInterface), String> {
+    let profile = DeviceProfile::discover_optional(find_option(args, "--profile").as_deref())?;
+    let explicit_if = match find_option(args, "--interface") {
+        Some(raw) => Some(DebugInterface::parse(&raw)?),
+        None => profile.as_ref().and_then(|p| p.connection.interface),
     };
-    let normalized = mcu.trim();
-    for candidate in Target::all() {
-        if let Some(definition) = candidate.definition()
-            && (definition.id.eq_ignore_ascii_case(normalized)
-                || definition.debug.device.eq_ignore_ascii_case(normalized))
-        {
-            return Ok(candidate);
+    if let Some(dev) = find_option(args, "--device") {
+        let trimmed = dev.trim().to_owned();
+        if trimmed.is_empty() {
+            return Err(crate::tr("--device cannot be empty", "--device 不能为空").into());
         }
+        return Ok((trimmed, explicit_if.unwrap_or(DebugInterface::Swd)));
     }
-    let matched = Target::for_mcu(normalized);
-    if matched.definition().is_some() {
-        return Ok(matched);
+    if let Some(dev) = profile
+        .as_ref()
+        .and_then(|p| p.connection.device.clone())
+        .filter(|s| !s.trim().is_empty())
+    {
+        return Ok((dev, explicit_if.unwrap_or(DebugInterface::Swd)));
     }
-    Err(format!(
-        "无法识别 MCU 平台“{normalized}”。可用平台：{}。",
-        crate::platforms::registry()
-            .platforms
-            .iter()
-            .map(|platform| format!("{} ({})", platform.id, platform.debug.device))
-            .collect::<Vec<_>>()
-            .join(", ")
-    ))
+    if let Ok(Some(active)) = crate::session_share::find_jlink_session(explicit_jlink_probe(args)?)
+        && !active.identity.device.is_empty()
+    {
+        return Ok((
+            active.identity.device,
+            explicit_if.unwrap_or(DebugInterface::Swd),
+        ));
+    }
+    Err(crate::tr(
+        "Specify target chip via --device <JLinkChip> (or configure connection.device in --profile <profile.json>)",
+        "请通过 --device <J-Link芯片型号> 指定目标芯片(或在 --profile <profile.json> 中配置 connection.device)",
+    )
+    .into())
 }
 
 pub(crate) fn explicit_jlink_probe(args: &[String]) -> Result<Option<u32>, String> {
     if let Some(raw) = find_option(args, "--probe").or_else(|| find_option(args, "--serial")) {
-        let serial = parse_u32(&raw, "J-Link 序列号")?;
+        let serial = parse_u32(&raw, crate::tr("J-Link serial", "J-Link 序列号"))?;
         if serial == 0 {
-            return Err("J-Link 序列号不能为 0。".into());
+            return Err(crate::tr("J-Link serial cannot be 0", "J-Link 序列号不能为 0").into());
         }
         return Ok(Some(serial));
     }
@@ -323,6 +312,12 @@ pub(crate) fn resolve_jlink_probe(args: &[String]) -> Result<u32, String> {
     if let Some(serial) = explicit_jlink_probe(args)? {
         return Ok(serial);
     }
+    if let Ok(Some(prof)) =
+        DeviceProfile::discover_optional(find_option(args, "--profile").as_deref())
+        && let Some(serial) = prof.connection.probe
+    {
+        return Ok(serial);
+    }
     if let Ok(Some(active)) = crate::session_share::find_jlink_session(None)
         && let Some(serial) = active.identity.probe
     {
@@ -331,22 +326,29 @@ pub(crate) fn resolve_jlink_probe(args: &[String]) -> Result<u32, String> {
     let probes = list_probes();
     match probes.as_slice() {
         [sole] => Ok(*sole),
-        [] => Err("未检测到已连接的 USB J-Link 探针，请检查连接或通过 --probe 指定序列号。".into()),
-        _ => Err(format!(
-            "检测到多个 J-Link 探针（{:?}），请通过 --probe <序列号> 明确指定。",
-            probes
-        )),
+        [] => Err(crate::tr(
+            "No connected USB J-Link probe detected; check USB connection or pass --probe <serial>",
+            "未检测到已连接的 USB J-Link 探针, 请检查连接或通过 --probe 指定序列号",
+        )
+        .into()),
+        _ => Err(if crate::is_zh() {
+            format!("检测到多个 J-Link 探针({probes:?}), 请通过 --probe <序列号> 明确指定")
+        } else {
+            format!("Multiple J-Link probes detected ({probes:?}); specify one via --probe <serial>")
+        }),
     }
 }
 
 pub(crate) fn load_esi_catalog(args: &[String]) -> Result<Esi, String> {
-    let mut catalog = Esi::parse(ethercat::esi::FSANEO_XML)?;
+    let mut catalog = Esi::default();
     for path in collect_options(args, "--esi") {
         let imported = Esi::read(Path::new(&path))?;
         for device in imported.devices {
-            if !catalog.devices.iter().any(|existing| {
-                existing.identity == device.identity && existing.name == device.name
-            }) {
+            if !catalog
+                .devices
+                .iter()
+                .any(|existing| existing.identity == device.identity && existing.name == device.name)
+            {
                 catalog.devices.push(device);
             }
         }
@@ -354,7 +356,10 @@ pub(crate) fn load_esi_catalog(args: &[String]) -> Result<Esi, String> {
     Ok(catalog)
 }
 
-pub(crate) fn describe_slave(catalog: &Esi, slave: &ethercat::Slave) -> Result<DeviceDescription, String> {
+pub(crate) fn describe_slave(
+    catalog: &Esi,
+    slave: &ethercat::Slave,
+) -> Result<DeviceDescription, String> {
     if let Some(found) = catalog.matching(slave.vendor, slave.product, slave.revision) {
         return Ok(found.clone());
     }
@@ -380,299 +385,29 @@ pub(crate) fn describe_slave(catalog: &Esi, slave: &ethercat::Slave) -> Result<D
             startup_error: None,
         });
     }
-    Err(format!(
-        "未找到与从站 {}（vendor=0x{:08X}, product=0x{:08X}, rev=0x{:08X}）匹配的 ESI 定义，请通过 --esi <file.xml> 提供。",
-        slave.position, slave.vendor, slave.product, slave.revision
-    ))
-}
-
-pub(crate) struct ConnectedSession {
-    pub source_label: String,
-    pub port: Box<dyn DevicePort>,
-    pub ethercat_controller: Option<Arc<EthercatController>>,
-}
-
-impl ConnectedSession {
-    pub fn close(&mut self) {
-        self.port.disconnect();
-        if let Some(controller) = self.ethercat_controller.take() {
-            let _ = controller.send(EthercatCommand::Stop);
-            let deadline = Instant::now() + Duration::from_millis(500);
-            while controller.snapshot().busy && Instant::now() < deadline {
-                thread::sleep(Duration::from_millis(5));
-            }
-            let _ = controller.send(EthercatCommand::Disconnect);
-        }
-    }
-}
-
-impl Drop for ConnectedSession {
-    fn drop(&mut self) {
-        self.close();
-    }
-}
-
-fn wait_ethercat_idle(
-    controller: &EthercatController,
-    timeout: Duration,
-) -> Result<ethercat::session::Snapshot, String> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        let snapshot = controller.snapshot();
-        if !snapshot.busy {
-            return if snapshot.error {
-                Err(snapshot.message)
-            } else {
-                Ok(snapshot)
-            };
-        }
-        if Instant::now() >= deadline {
-            return Err("等待 EtherCAT 主站操作完成超时。".into());
-        }
-        thread::sleep(Duration::from_millis(5));
-    }
-}
-
-pub(crate) fn parse_transport(args: &[String]) -> Result<TransportKind, String> {
-    match find_option(args, "--transport")
-        .unwrap_or_else(|| "jlink".into())
-        .trim()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "jlink" | "j-link" | "swd" => Ok(TransportKind::Jlink),
-        "ethercat" | "coe" => Ok(TransportKind::Ethercat),
-        "canfd" | "can-fd" | "can" => Ok(TransportKind::CanFd),
-        other => Err(format!(
-            "未知通信方式“{other}”。可选：jlink、ethercat、canfd。"
-        )),
-    }
-}
-
-pub(crate) fn open_read_session(args: &[String]) -> Result<ConnectedSession, String> {
-    let transport = parse_transport(args)?;
-    match transport {
-        TransportKind::Jlink => {
-            let explicit_probe = explicit_jlink_probe(args)?;
-            if let Some(active) = crate::session_share::find_jlink_session(explicit_probe)? {
-                let source_label = format!("{} [共享只读]", active.identity.source_label);
-                let shared = crate::session_share::SharedReadPort::connect(active)?;
-                return Ok(ConnectedSession {
-                    source_label,
-                    port: Box::new(shared),
-                    ethercat_controller: None,
-                });
-            }
-        }
-        TransportKind::Ethercat => {
-            let interface = required_option(args, "--interface")?;
-            let slave_position = match find_option(args, "--slave") {
-                Some(raw) => parse_u16(&raw, "--slave")?,
-                None => 1,
-            };
-            if let Some(active) =
-                crate::session_share::find_ethercat_session(&interface, slave_position)
-            {
-                let source_label = format!("{} [共享只读]", active.identity.source_label);
-                let shared = crate::session_share::SharedReadPort::connect(active)?;
-                return Ok(ConnectedSession {
-                    source_label,
-                    port: Box::new(shared),
-                    ethercat_controller: None,
-                });
-            }
-        }
-        TransportKind::CanFd => {}
-    }
-    open_hardware_session(args, ControlMode::Current, "rtlink CLI (只读)")
-}
-
-pub(crate) fn open_write_session(
-    args: &[String],
-    initial_mode: ControlMode,
-    owner: &str,
-) -> Result<ConnectedSession, String> {
-    let transport = parse_transport(args)?;
-    match transport {
-        TransportKind::Jlink => {
-            let explicit_probe = explicit_jlink_probe(args)?;
-            if let Some(active) = crate::session_share::find_jlink_session(explicit_probe)? {
-                return open_shared_write(active, owner);
-            }
-        }
-        TransportKind::Ethercat => {
-            let interface = required_option(args, "--interface")?;
-            let slave_position = match find_option(args, "--slave") {
-                Some(raw) => parse_u16(&raw, "--slave")?,
-                None => 1,
-            };
-            if let Some(active) =
-                crate::session_share::find_ethercat_session(&interface, slave_position)
-            {
-                return open_shared_write(active, owner);
-            }
-        }
-        TransportKind::CanFd => {}
-    }
-    open_hardware_session(args, initial_mode, owner)
-}
-
-fn open_shared_write(
-    active: crate::session_share::ActiveSessionInfo,
-    owner: &str,
-) -> Result<ConnectedSession, String> {
-    eprintln!(
-        "\x1b[33m[警告] 多调用者写入: 设备 ({}) 已被 {} (PID {}) 连接, 本次写入将通过共享会话转发, 对方界面也会收到警告, 请确认双方不会同时控制设备\x1b[0m",
-        active.identity.source_label, active.owner, active.pid
-    );
-    let source_label = format!("{} [共享写入]", active.identity.source_label);
-    let shared = crate::session_share::SharedReadPort::connect(active)?.with_writer(owner);
-    Ok(ConnectedSession {
-        source_label,
-        port: Box::new(shared),
-        ethercat_controller: None,
+    Err(if crate::is_zh() {
+        format!(
+            "未找到与从站 {}(vendor=0x{:08X}, product=0x{:08X}, rev=0x{:08X})匹配的 ESI 定义, 请通过 --esi <file.xml> 提供",
+            slave.position, slave.vendor, slave.product, slave.revision
+        )
+    } else {
+        format!(
+            "No matching ESI definition found for slave {} (vendor=0x{:08X}, product=0x{:08X}, rev=0x{:08X}); provide --esi <file.xml>",
+            slave.position, slave.vendor, slave.product, slave.revision
+        )
     })
-}
-
-fn open_hardware_session(
-    args: &[String],
-    initial_mode: ControlMode,
-    owner: &str,
-) -> Result<ConnectedSession, String> {
-    let transport = parse_transport(args)?;
-    match transport {
-        TransportKind::CanFd => {
-            let capability = crate::canfd::capability();
-            let channel = find_option(args, "--channel").unwrap_or_else(|| "0".into());
-            Err(format!(
-                "CAN-FD（通道 {channel}）当前不可用：{}",
-                capability.reason
-            ))
-        }
-        TransportKind::Jlink => {
-            let target = resolve_jlink_target(args)?;
-            let probe = resolve_jlink_probe(args)?;
-            let speed_khz = match find_option(args, "--speed-khz") {
-                Some(raw) => parse_u32(&raw, "--speed-khz")?,
-                None => 20_000,
-            };
-            let identity = crate::session_share::SessionIdentity::jlink(
-                Some(probe),
-                speed_khz,
-                target.device(),
-            );
-            crate::session_share::ensure_exclusive_access(&identity)?;
-            let mut device = JlinkDevice::with_target(target);
-            device.set_connection(Some(probe), speed_khz);
-            let mut hosted = crate::session_share::HostedDevicePort::new(
-                Box::new(device),
-                None,
-                owner,
-            );
-            hosted.connect(&RuntimeSettings { mode: initial_mode })?;
-            Ok(ConnectedSession {
-                source_label: format!("jlink:{probe}@{}kHz({})", speed_khz, target.device()),
-                port: Box::new(hosted),
-                ethercat_controller: None,
-            })
-        }
-        TransportKind::Ethercat => {
-            let interface = required_option(args, "--interface")?;
-            let slave_position = match find_option(args, "--slave") {
-                Some(raw) => parse_u16(&raw, "--slave")?,
-                None => 1,
-            };
-            let cycle_us = match find_option(args, "--cycle-us") {
-                Some(raw) => parse_u32(&raw, "--cycle-us")?,
-                None => 1000,
-            };
-            let identity = crate::session_share::SessionIdentity::ethercat(
-                &interface,
-                slave_position,
-                cycle_us,
-            );
-            crate::session_share::ensure_exclusive_access(&identity)?;
-            let catalog = load_esi_catalog(args)?;
-            let controller = Arc::new(EthercatController::new());
-            controller.send(EthercatCommand::Scan(interface.clone()))?;
-            let scanned = wait_ethercat_idle(&controller, Duration::from_secs(6))?;
-            let slave = scanned
-                .slaves
-                .iter()
-                .find(|candidate| candidate.position == slave_position)
-                .ok_or_else(|| {
-                    format!(
-                        "总线上未找到位置为 {slave_position} 的从站（共扫描到 {} 个从站）。",
-                        scanned.slaves.len()
-                    )
-                })?
-                .clone();
-            let description = describe_slave(&catalog, &slave)?;
-            let dc = if has_flag(args, "--no-dc") {
-                false
-            } else if has_flag(args, "--dc") {
-                true
-            } else {
-                description.dc
-            };
-            controller.send(EthercatCommand::Start {
-                slave: slave_position,
-                description,
-                cycle_us,
-                dc,
-            })?;
-            wait_ethercat_idle(&controller, Duration::from_secs(8))?;
-            let device = EthercatDevice::new(controller.clone());
-            let mut hosted = crate::session_share::HostedDevicePort::new(
-                Box::new(device),
-                None,
-                owner,
-            );
-            if let Err(error) = hosted.connect(&RuntimeSettings { mode: initial_mode }) {
-                let _ = controller.send(EthercatCommand::Stop);
-                let _ = controller.send(EthercatCommand::Disconnect);
-                return Err(error);
-            }
-            Ok(ConnectedSession {
-                source_label: format!("ethercat:{interface}#slave{slave_position}@{cycle_us}us"),
-                port: Box::new(hosted),
-                ethercat_controller: Some(controller),
-            })
-        }
-    }
 }
 
 fn run_capabilities() -> Value {
     let adapters = capabilities();
-    let targets: Vec<Value> = crate::platforms::registry()
-        .platforms
-        .iter()
-        .map(|platform| {
-            json!({
-                "id": platform.id,
-                "name": platform.name,
-                "backend": platform.backend,
-                "device": platform.debug.device,
-                "interface": platform.debug.interface.name(),
-                "mailboxAddress": format!("0x{:08X}", platform.debug.mailbox),
-                "parametersAddress": format!("0x{:08X}", platform.debug.parameters),
-                "imageAddress": format!("0x{:08X}", platform.debug.image_address)
-            })
-        })
-        .collect();
     json!({
         "transports": adapters.iter().map(|item| json!({
-            "kind": match item.kind {
-                TransportKind::Jlink => "jlink",
-                TransportKind::Ethercat => "ethercat",
-                TransportKind::CanFd => "canfd",
-            },
             "name": item.name,
             "available": item.available,
             "reason": if item.available { "" } else { item.reason }
         })).collect::<Vec<_>>(),
         "jlinkExecutable": jlink_executable().map(|path| path.display().to_string()),
-        "debugTargets": targets
+        "jlinkCommunicationModes": ["dmr", "hss", "rtt", "rtt-plus"]
     })
 }
 
@@ -705,6 +440,7 @@ fn run_discover(args: &[String]) -> Result<Value, String> {
             "probes": probes,
             "activeSessions": active_sessions.iter().map(|s| json!({
                 "probe": s.identity.probe,
+                "device": s.identity.device,
                 "owner": s.owner,
                 "pid": s.pid,
                 "sharedRead": s.allow_shared_reads
@@ -714,6 +450,10 @@ fn run_discover(args: &[String]) -> Result<Value, String> {
 
     if matches!(filter.as_str(), "all" | "ethercat") {
         let capability = crate::ethercat::capability();
+        let active_sessions: Vec<_> = crate::session_share::list_active_sessions()
+            .into_iter()
+            .filter(|s| s.identity.transport == "ethercat")
+            .collect();
         let adapters_list = if capability.available {
             ethercat::adapters().unwrap_or_default()
         } else {
@@ -725,10 +465,17 @@ fn run_discover(args: &[String]) -> Result<Value, String> {
             "adapters": adapters_list.iter().map(|adapter| json!({
                 "name": adapter.name,
                 "description": adapter.description
+            })).collect::<Vec<_>>(),
+            "activeSessions": active_sessions.iter().map(|s| json!({
+                "interface": crate::session_share::extract_ethercat_interface(s),
+                "slave": crate::session_share::extract_ethercat_slave(s),
+                "owner": s.owner,
+                "pid": s.pid,
+                "sharedRead": s.allow_shared_reads
             })).collect::<Vec<_>>()
         });
         if let Some(interface) = find_option(args, "--interface") {
-            let scanned = ethercat_cmd::scan_bus(&interface, args)?;
+            let scanned = ethercat_cli::scan_bus(&interface, args)?;
             ethercat_info["scan"] = scanned;
         }
         output["ethercat"] = ethercat_info;
@@ -744,11 +491,42 @@ fn run_discover(args: &[String]) -> Result<Value, String> {
     }
 
     if output.as_object().is_some_and(|map| map.is_empty()) {
-        return Err(format!(
-            "未知 --transport“{filter}”。可选：all、jlink、ethercat、canfd。"
-        ));
+        return Err(if crate::is_zh() {
+            format!("未知 --transport\"{filter}\". 可选: all, jlink, ethercat, canfd")
+        } else {
+            format!("Unknown --transport \"{filter}\". Expected: all, jlink, ethercat, canfd")
+        });
     }
     Ok(output)
+}
+
+pub fn run_daemon(args: &[String]) -> Result<(), String> {
+    jlink_cli::run_daemon(args)
+}
+
+pub fn run_ethercat_daemon(args: &[String]) -> Result<(), String> {
+    ethercat_cli::run_ethercat_daemon(args)
+}
+
+fn is_ethercat_connect(args: &[String]) -> bool {
+    if let Some(tr) = find_option(args, "--transport") {
+        return tr.trim().eq_ignore_ascii_case("ethercat");
+    }
+    if let Some(iface) = find_option(args, "--interface")
+        && !iface.eq_ignore_ascii_case("swd")
+        && !iface.eq_ignore_ascii_case("jtag")
+    {
+        return true;
+    }
+    if find_option(args, "--device").is_none()
+        && find_option(args, "--probe").is_none()
+        && let Ok(Some(prof)) =
+            DeviceProfile::discover_optional(find_option(args, "--profile").as_deref())
+        && prof.default_transport() == Some(crate::TransportKind::Ethercat)
+    {
+        return true;
+    }
+    false
 }
 
 pub fn run(
@@ -763,27 +541,34 @@ pub fn run(
             "version": env!("CARGO_PKG_VERSION")
         })),
         "capabilities" => Ok(run_capabilities()),
-        "discover" | "probes" | "adapters" => run_discover(args),
-        "status" | "info" => device::run_status(args),
-        "params" => device::run_params(&args[1..], progress),
-        "control" => device::run_control(&args[1..], progress),
-        "commission" => device::run_commission(&args[1..], progress),
-        "sample" => device::run_sample(&args[1..], progress),
-        "flash" => flash_cmd::run(&args[1..], progress),
-        "jlink" => jlink_cmd::run(&args[1..], progress),
-        "ethercat" => ethercat_cmd::run(&args[1..], progress),
-        "canfd" => {
-            let capability = crate::canfd::capability();
-            Ok(json!({
-                "transport": "canfd",
-                "name": capability.name,
-                "available": capability.available,
-                "reason": capability.reason,
-                "plannedOptions": ["--channel <index>", "--arb-bps <bps>", "--data-bps <bps>"]
-            }))
+        "discover" => run_discover(args),
+        "connect" => {
+            if is_ethercat_connect(&args[1..]) {
+                ethercat_cli::run_connect(&args[1..])
+            } else {
+                jlink_cli::run(args, progress)
+            }
         }
-        _ => Err(format!(
-            "无法识别命令“{command}”。运行 `rtlink schema` 查看完整命令与参数说明。"
-        )),
+        "disconnect" => jlink_cli::run_disconnect(&args[1..]),
+        "symbols" | "mem-read" | "mem-write" | "reset" | "rtt-channels" => {
+            jlink_cli::run(args, progress)
+        }
+        "alias" | "foe-ota" => ethercat_cli::run(args, progress),
+        "sdo" => model_cli::run_sdo(&args[1..], progress),
+        "pdo" => model_cli::run_pdo(&args[1..], progress),
+        "gui" => model_cli::run_gui(&args[1..], progress),
+        "tui" => crate::tui::run(&args[1..]),
+        "flash-inspect" | "flash-write" | "flash-erase" | "flash-backup" | "flash-verify" => {
+            let sub = command.strip_prefix("flash-").unwrap_or(command).to_owned();
+            let mut forwarded = Vec::with_capacity(args.len());
+            forwarded.push(sub);
+            forwarded.extend_from_slice(&args[1..]);
+            jlink_cli::flash::run(&forwarded, progress)
+        }
+        _ => Err(if crate::is_zh() {
+            format!("无法识别命令\"{command}\". 运行 `rtlink schema` 查看完整命令与参数说明")
+        } else {
+            format!("Unknown command \"{command}\". Run `rtlink schema` for command reference")
+        }),
     }
 }

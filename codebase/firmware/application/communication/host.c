@@ -63,6 +63,10 @@ static void accept(HostState *host_state,
     const bool nonlinear = (flags & 8u) != 0;
     const bool friction = flags == 128u;
     const bool ripple = flags == 129u;
+    const bool review_commit = flags == 130u;
+    const bool review_discard = flags == 131u;
+    const bool review_hold = flags == 132u;
+    const bool review_action = review_commit || review_discard || review_hold;
     const uint8_t calibration_kind = ripple ? 5u : friction ? 4u : !nonlinear ? 0u : (flags & 16u) ? 3u
                                                      : (flags & 128u) ? 2u : 1u;
     const uint32_t faults = blocking_faults(mode, previous->faults, (word & 0x0800u) != 0);
@@ -93,6 +97,9 @@ static void accept(HostState *host_state,
         host_state->owner = 0u;
         host_state->enable_requested = false;
         host_state->calibration_requested = false;
+        host_state->calibration_hold = false;
+        host_state->calibration_commit_pending = false;
+        host_state->calibration_discard_pending = false;
         host_state->statusword = faults ? 8u : 0x40u;
         host_state->feedback_status = 0;
         host_state->feedback_source = 0;
@@ -104,6 +111,7 @@ static void accept(HostState *host_state,
                               (flags & 144u) != 144u
                             : ripple ? drive_config->torque_ripple_identification_enabled
                             : friction ? drive_config->friction_identification_enabled
+                            : review_action ? (!(word & 8u) && !previous->gate_enabled && !previous->calibrating)
                                        : (flags & ~119u) == 0u);
     if ((friction || ripple) && ((word & 8u) || !previous->alignment_ready ||
         (previous->gate_enabled && !previous->calibrating) ||
@@ -181,7 +189,11 @@ static void accept(HostState *host_state,
         host_state->parameter_status = 0;
         host_state->enable_requested = false;
         host_state->calibration_requested = false;
+        host_state->calibration_hold = false;
+        host_state->calibration_commit_pending = false;
+        host_state->calibration_discard_pending = false;
         host_state->previous_flags = 0;
+        host_state->previous_review_flag = 0;
     }
     host_state->owner = session;
     host_state->last_command_us = now;
@@ -237,6 +249,12 @@ static void accept(HostState *host_state,
         host_state->torque_zero_pending = true;
     if ((flags & 24u) == 16u && (host_state->previous_flags & 24u) != 16u)
         host_state->position_zero_pending = true;
+    if (review_hold)
+        host_state->calibration_hold = true;
+    if (review_commit && host_state->previous_review_flag != 130u)
+        host_state->calibration_commit_pending = true;
+    if (review_discard && host_state->previous_review_flag != 131u)
+        host_state->calibration_discard_pending = true;
     if ((flags & 64u) && !(flags & 3u) && !(word & 0x80u) && values[4] >= 1.0f &&
         values[4] <= 16777215.0f && floorf(values[4]) == values[4] &&
         (values[5] == 1.0f || values[5] == 2.0f) && values[6] >= 1.0f && values[6] <= 6.0f &&
@@ -287,7 +305,9 @@ static void accept(HostState *host_state,
             host_state->calibration_started = false;
         }
     }
-    host_state->previous_flags = flags;
+    host_state->previous_review_flag = review_action ? flags : 0u;
+    if (!review_action)
+        host_state->previous_flags = flags;
 }
 
 static void expire_owner(HostState *host_state, uint32_t now, const DriveConfig *config) {
@@ -302,6 +322,9 @@ static void expire_owner(HostState *host_state, uint32_t now, const DriveConfig 
     host_state->calibration_requested = false;
     host_state->torque_zero_pending = false;
     host_state->position_zero_pending = false;
+    host_state->calibration_hold = false;
+    host_state->calibration_commit_pending = false;
+    host_state->calibration_discard_pending = false;
     host_state->feedback_status = 4;
     host_state->feedback_source = 0;
     host_state->statusword = 0x40u;
@@ -380,6 +403,9 @@ DriveCommand host_command(HostState *host_state,
                             .sound = live ? host_state->sound : (SoundReference){0},
                             .zero_torque = live && host_state->torque_zero_pending,
                             .zero_position = live && host_state->position_zero_pending,
+                            .calibration_hold = live && host_state->calibration_hold,
+                            .calibration_commit = live && host_state->calibration_commit_pending,
+                            .calibration_discard = live && host_state->calibration_discard_pending,
                             .cancel_zero = !live || (host_state->previous_flags & 2u) != 0,
                             .enable = host_state->enable_requested,
                             .calibrate = host_state->calibration_requested,
@@ -400,6 +426,8 @@ DriveCommand host_command(HostState *host_state,
     host_state->reset_pending = false;
     host_state->torque_zero_pending = false;
     host_state->position_zero_pending = false;
+    host_state->calibration_commit_pending = false;
+    host_state->calibration_discard_pending = false;
     if (faults) {
         command.enable = false;
         if (faults != FAULT_ELECTRICAL_OFFSET)

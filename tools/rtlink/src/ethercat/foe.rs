@@ -44,12 +44,12 @@ impl Options {
             || self.remote_name.len() > 1474
             || self.remote_name.contains(['\0', '\r', '\n'])
         {
-            return Err("请填写设备要求的目标文件名。".into());
+            return Err("请填写设备要求的目标文件名".into());
         }
         if self.response_timeout < Duration::from_millis(100)
             || self.response_timeout > Duration::from_secs(120)
         {
-            return Err("FoE 等待时间须为 100 ms～120 s。".into());
+            return Err("FoE 等待时间须为 100 ms~120 s".into());
         }
         Ok(())
     }
@@ -62,28 +62,28 @@ pub struct Firmware {
 impl Firmware {
     pub fn verify(&self, expected_sha256: &str) -> Result<(), String> {
         if self.sha256 != expected_sha256 {
-            return Err("升级文件已变化，请重新选择文件。".into());
+            return Err("升级文件已变化, 请重新选择文件".into());
         }
         Ok(())
     }
     pub fn read(path: &Path) -> Result<Self, String> {
         let length = std::fs::metadata(path)
-            .map_err(|e| format!("无法读取升级文件：{e}"))?
+            .map_err(|e| format!("无法读取升级文件: {e}"))?
             .len();
         if length == 0 || length > MAX_FIRMWARE_BYTES as u64 {
-            return Err("升级文件须为 1 字节～64 MiB。".into());
+            return Err("升级文件须为 1 字节~64 MiB".into());
         }
         let mut bytes = Vec::new();
         std::fs::File::open(path)
-            .map_err(|e| format!("无法读取升级文件：{e}"))?
+            .map_err(|e| format!("无法读取升级文件: {e}"))?
             .take(MAX_FIRMWARE_BYTES as u64 + 1)
             .read_to_end(&mut bytes)
-            .map_err(|e| format!("无法读取升级文件：{e}"))?;
+            .map_err(|e| format!("无法读取升级文件: {e}"))?;
         Self::from_bytes(bytes)
     }
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, String> {
         if bytes.is_empty() || bytes.len() > MAX_FIRMWARE_BYTES {
-            return Err("升级文件大小无效。".into());
+            return Err("升级文件大小无效".into());
         }
         Ok(Self {
             sha256: format!("{:x}", Sha256::digest(&bytes)),
@@ -115,13 +115,13 @@ pub fn download(
     options.validate()?;
     let capacity = transport.capacity();
     if capacity == 0 || capacity > 1474 {
-        return Err("设备 FoE 邮箱大小无效。".into());
+        return Err("设备 FoE 邮箱大小无效".into());
     }
     if options.remote_name.is_empty()
         || options.remote_name.len() > capacity
         || options.remote_name.contains(['\0', '\r', '\n'])
     {
-        return Err("请填写设备要求的目标文件名。".into());
+        return Err("请填写设备要求的目标文件名".into());
     }
     let mut started = false;
     let result = transfer(transport, firmware, options, &mut report, &mut started);
@@ -165,7 +165,7 @@ fn transfer(
             acknowledged,
             total,
         }) {
-            return Err("升级已取消；请检查设备状态后再操作。".into());
+            return Err("升级已取消; 请检查设备状态后再操作".into());
         }
         if !*started {
             transport.prepare()?;
@@ -174,7 +174,7 @@ fn transfer(
                 acknowledged,
                 total,
             }) {
-                return Err("升级已取消；尚未发送文件。".into());
+                return Err("升级已取消; 尚未发送文件".into());
             }
             *started = true;
         }
@@ -186,11 +186,11 @@ fn transfer(
                 acknowledged,
                 total,
             }) {
-                return Err("升级已取消；请检查设备状态后再操作。".into());
+                return Err("升级已取消; 请检查设备状态后再操作".into());
             }
             if Instant::now() >= deadline || start_time.elapsed() > Duration::from_secs(1800) {
                 return Err(format!(
-                    "设备应答超时（已确认 {acknowledged}/{total} 字节）。请检查设备，勿直接重复升级。"
+                    "设备应答超时(已确认 {acknowledged}/{total} 字节). 请检查设备, 勿直接重复升级"
                 ));
             }
             let Some(reply) = transport.receive()? else {
@@ -199,10 +199,10 @@ fn transfer(
             match reply.opcode {
                 4 if reply.number == sequence => break,
                 4 if reply.number < sequence => continue,
-                4 => return Err("设备 FoE 应答顺序错误，升级已停止。".into()),
+                4 => return Err("设备 FoE 应答顺序错误, 升级已停止".into()),
                 5 => {
                     return Err(format!(
-                        "设备拒绝升级，请核对升级包和密码。\n\n详情：\nFoE 0x{:08X}：{}",
+                        "设备拒绝升级, 请核对升级包和密码\n\n详情:\nFoE 0x{:08X}: {}",
                         reply.number,
                         String::from_utf8_lossy(&reply.data).trim_end_matches('\0')
                     ));
@@ -211,7 +211,7 @@ fn transfer(
                     std::thread::sleep(Duration::from_millis(10));
                     transport.send(&packet)?;
                 }
-                _ => return Err("设备返回了无效的 FoE 应答。".into()),
+                _ => return Err("设备返回了无效的 FoE 应答".into()),
             }
         }
         if sequence != 0 {
@@ -225,7 +225,7 @@ fn transfer(
                 return Ok(());
             }
         }
-        sequence = sequence.checked_add(1).ok_or("升级包分段数量过多。")?;
+        sequence = sequence.checked_add(1).ok_or("升级包分段数量过多")?;
         let end = (acknowledged + capacity).min(total);
         packet = Packet {
             opcode: 3,
@@ -234,5 +234,3 @@ fn transfer(
         };
     }
 }
-
-

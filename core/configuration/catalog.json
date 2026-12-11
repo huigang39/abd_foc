@@ -16,7 +16,7 @@
       "executionDomain": "application",
       "dependencies": [
         "app-params",
-        "bsp-platform"
+        "hw-platform"
       ],
       "contracts": {
         "input": {
@@ -172,13 +172,15 @@
           "hidden": true
         }
       ],
-      "legacyId": "app-runtime",
       "firmware": {
         "sourceRoots": [
           "application/scheduler",
           "application/sound"
         ]
-      }
+      },
+      "legacyIds": [
+        "app-runtime"
+      ]
     },
     {
       "id": "app-state",
@@ -195,7 +197,10 @@
       "executionDomain": "application",
       "dependencies": [
         "app-scheduler",
-        "app-fault"
+        "app-fault",
+        "algo-current",
+        "algo-modulation",
+        "hw-peripherals"
       ],
       "contracts": {
         "input": {
@@ -241,6 +246,38 @@
               "count": 1,
               "unit": "",
               "meaning": "$i18n:reference.catalog.modules.1.contracts.input.fields.4.meaning"
+            },
+            {
+              "id": "app-state-input-hardware_ready",
+              "name": "hardware_ready",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.13.contracts.input.fields.2.meaning"
+            },
+            {
+              "id": "app-state-input-calibration_valid",
+              "name": "calibration_valid",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.13.contracts.input.fields.3.meaning"
+            },
+            {
+              "id": "app-state-input-feedback_valid",
+              "name": "feedback_valid",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.13.contracts.input.fields.4.meaning"
+            },
+            {
+              "id": "app-state-input-fault_flags",
+              "name": "fault_flags",
+              "type": "u32",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.13.contracts.input.fields.5.meaning"
             }
           ]
         },
@@ -271,6 +308,30 @@
               "count": 1,
               "unit": "",
               "meaning": "$i18n:reference.catalog.modules.1.contracts.output.fields.2.meaning"
+            },
+            {
+              "id": "app-state-output-enabled",
+              "name": "enabled",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.13.contracts.output.fields.0.meaning"
+            },
+            {
+              "id": "app-state-output-state",
+              "name": "state",
+              "type": "u8",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.13.contracts.output.fields.1.meaning"
+            },
+            {
+              "id": "app-state-output-fault_flags",
+              "name": "fault_flags",
+              "type": "u32",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.13.contracts.output.fields.2.meaning"
             }
           ]
         },
@@ -301,6 +362,22 @@
               "count": 1,
               "unit": "",
               "meaning": "$i18n:reference.catalog.modules.1.contracts.state.fields.2.meaning"
+            },
+            {
+              "id": "app-state-state-latched_faults",
+              "name": "latched_faults",
+              "type": "u32",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.13.contracts.state.fields.0.meaning"
+            },
+            {
+              "id": "app-state-state-previous_enable",
+              "name": "previous_enable",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.13.contracts.state.fields.1.meaning"
             }
           ]
         }
@@ -327,7 +404,7 @@
           ],
           "phase": "compile",
           "description": "$i18n:reference.catalog.modules.1.params.0.description",
-          "required": false,
+          "required": true,
           "defaultValue": "unselected"
         },
         {
@@ -609,16 +686,12 @@
             {
               "value": "37",
               "label": "37 · 当前位置设零"
-            },
-            {
-              "value": "35",
-              "label": "35 · 当前位置设零（兼容）"
             }
           ],
           "profileModes": [
             "hm"
           ],
-          "description": "无需运动或限位开关；控制字 bit 4 上升沿将当前位置设为回零偏置。"
+          "description": "无需运动或限位开关; 控制字 bit 4 上升沿将当前位置设为回零偏置"
         },
         {
           "key": "homeOffsetRad",
@@ -630,7 +703,7 @@
           "profileModes": [
             "hm"
           ],
-          "description": "回零后当前位置对应的输出轴坐标；重新上电需再次回零。"
+          "description": "回零后当前位置对应的输出轴坐标; 重新上电需再次回零"
         },
         {
           "key": "profileVelocityRadS",
@@ -643,7 +716,7 @@
           "profileModes": [
             "pp"
           ],
-          "description": "输出轴轮廓速度上限，不超过执行器的最高输出速度。"
+          "description": "输出轴轮廓速度上限, 不超过执行器的最高输出速度"
         }
       ],
       "firmware": {
@@ -699,8 +772,8 @@
       "executionDomain": "control",
       "dependencies": [
         "app-scheduler",
-        "alg-lifecycle",
-        "alg-current"
+        "app-state",
+        "algo-current"
       ],
       "contracts": {
         "input": {
@@ -1364,7 +1437,7 @@
           "operationModes": [
             "if"
           ],
-          "description": "I/F、V/F 的速度指令为输出轴机械速度；电角频率按减速比和极对数换算。"
+          "description": "I/F, V/F 的速度指令为输出轴机械速度; 电角频率按减速比和极对数换算"
         },
         {
           "key": "vfVoltsPerHz",
@@ -1377,7 +1450,7 @@
           "operationModes": [
             "vf"
           ],
-          "description": "I/F、V/F 的速度指令为输出轴机械速度；电角频率按减速比和极对数换算。"
+          "description": "I/F, V/F 的速度指令为输出轴机械速度; 电角频率按减速比和极对数换算"
         },
         {
           "key": "vfBoostV",
@@ -1390,7 +1463,7 @@
           "operationModes": [
             "vf"
           ],
-          "description": "I/F、V/F 的速度指令为输出轴机械速度；电角频率按减速比和极对数换算。"
+          "description": "I/F, V/F 的速度指令为输出轴机械速度; 电角频率按减速比和极对数换算"
         },
         {
           "key": "openLoopAccelerationRadS2",
@@ -1404,7 +1477,7 @@
             "if",
             "vf"
           ],
-          "description": "I/F、V/F 的速度指令为输出轴机械速度；电角频率按减速比和极对数换算。"
+          "description": "I/F, V/F 的速度指令为输出轴机械速度; 电角频率按减速比和极对数换算"
         },
         {
           "key": "torqueKt",
@@ -1455,7 +1528,7 @@
         },
         {
           "key": "torqueReferenceCutoffHz",
-          "label": "指令低通（0 关闭）",
+          "label": "指令低通(0 关闭)",
           "unit": "Hz",
           "type": "number",
           "defaultValue": 0,
@@ -1465,7 +1538,7 @@
         },
         {
           "key": "torqueMeasurementCutoffHz",
-          "label": "测量低通（0 默认200）",
+          "label": "测量低通(0 默认200)",
           "unit": "Hz",
           "type": "number",
           "defaultValue": 200,
@@ -1475,7 +1548,7 @@
         },
         {
           "key": "torqueRateCutoffHz",
-          "label": "微分低通（0 默认100）",
+          "label": "微分低通(0 默认100)",
           "unit": "Hz",
           "type": "number",
           "defaultValue": 100,
@@ -1485,7 +1558,7 @@
         },
         {
           "key": "vibrationDampingGain",
-          "label": "振动抑制力矩比例增益（0 关闭）",
+          "label": "振动抑制力矩比例增益(0 关闭)",
           "unit": "",
           "type": "number",
           "defaultValue": 0,
@@ -1565,7 +1638,7 @@
         },
         {
           "key": "torqueInertiaGain",
-          "label": "动态惯量前馈增益（0 关闭，+主动/-拖动）",
+          "label": "动态惯量前馈增益(0 关闭, +主动/-拖动)",
           "unit": "",
           "type": "number",
           "defaultValue": 0,
@@ -1684,7 +1757,6 @@
           "max": 2
         }
       ],
-      "legacyId": "app-motion",
       "firmware": {
         "sourceRoots": [
           "application/control_loop"
@@ -1695,7 +1767,10 @@
           "pd",
           "torque"
         ]
-      }
+      },
+      "legacyIds": [
+        "app-motion"
+      ]
     },
     {
       "id": "app-communication",
@@ -1711,7 +1786,7 @@
       "runtimeSwitchable": true,
       "executionDomain": "background",
       "dependencies": [
-        "bsp-peripherals"
+        "hw-peripherals"
       ],
       "contracts": {
         "input": {
@@ -1927,12 +2002,14 @@
           "description": "$i18n:reference.catalog.modules.3.params.4.description"
         }
       ],
-      "legacyId": "app-comms",
       "firmware": {
         "sourceRoots": [
           "application/communication"
         ]
-      }
+      },
+      "legacyIds": [
+        "app-comms"
+      ]
     },
     {
       "id": "app-calibration",
@@ -2385,7 +2462,7 @@
       "runtimeSwitchable": false,
       "executionDomain": "background",
       "dependencies": [
-        "bsp-platform"
+        "hw-platform"
       ],
       "contracts": {
         "input": {
@@ -2637,8 +2714,8 @@
       "runtimeSwitchable": false,
       "executionDomain": "application",
       "dependencies": [
-        "alg-current",
-        "bsp-protection"
+        "algo-current",
+        "hw-peripherals"
       ],
       "contracts": {
         "input": {
@@ -2799,7 +2876,7 @@
           "type": "number",
           "unit": "%",
           "phase": "compile",
-          "description": "单次控制中断处理耗时上限，以正常采样中断周期为 100%。",
+          "description": "单次控制中断处理耗时上限, 以正常采样中断周期为 100%",
           "required": true,
           "defaultValue": 80,
           "min": 0,
@@ -2813,23 +2890,35 @@
           "type": "number",
           "unit": "%",
           "phase": "compile",
-          "description": "相邻两次控制中断间隔上限，以正常采样中断周期为 100%。",
+          "description": "相邻两次控制中断间隔上限, 以正常采样中断周期为 100%",
           "required": true,
           "defaultValue": 150,
           "min": 100,
           "hidden": true
+        },
+        {
+          "key": "protectionPaths",
+          "label": "$i18n:reference.catalog.modules.13.params.0.label",
+          "type": "algorithm-paths",
+          "phase": "runtime",
+          "hidden": true,
+          "required": false,
+          "defaultValue": [],
+          "description": "$i18n:reference.catalog.modules.13.params.0.description"
         }
       ],
-      "legacyId": "app-safety",
       "firmware": {
         "sourceRoots": [
           "application/fault"
         ]
-      }
+      },
+      "legacyIds": [
+        "app-safety"
+      ]
     },
     {
-      "id": "alg-current",
-      "layer": "foc",
+      "id": "algo-current",
+      "layer": "algo",
       "order": 1,
       "title": "$i18n:reference.catalog.modules.7.title",
       "summary": "$i18n:reference.catalog.modules.7.summary",
@@ -2841,9 +2930,9 @@
       "runtimeSwitchable": false,
       "executionDomain": "fast",
       "dependencies": [
-        "alg-feedback",
-        "alg-modulation",
-        "bsp-protection"
+        "algo-modulation",
+        "hw-peripherals",
+        "hw-drivers"
       ],
       "contracts": {
         "input": {
@@ -2851,7 +2940,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "alg-current-input-current_dq",
+              "id": "algo-current-input-current_dq",
               "name": "current_dq",
               "type": "f32",
               "count": 2,
@@ -2859,7 +2948,7 @@
               "meaning": "$i18n:reference.catalog.modules.7.contracts.input.fields.0.meaning"
             },
             {
-              "id": "alg-current-input-reference_dq",
+              "id": "algo-current-input-reference_dq",
               "name": "reference_dq",
               "type": "f32",
               "count": 2,
@@ -2867,7 +2956,7 @@
               "meaning": "$i18n:reference.catalog.modules.7.contracts.input.fields.1.meaning"
             },
             {
-              "id": "alg-current-input-voltage_limit",
+              "id": "algo-current-input-voltage_limit",
               "name": "voltage_limit",
               "type": "f32",
               "count": 1,
@@ -2875,7 +2964,7 @@
               "meaning": "$i18n:reference.catalog.modules.7.contracts.input.fields.2.meaning"
             },
             {
-              "id": "alg-current-input-dt",
+              "id": "algo-current-input-dt",
               "name": "dt",
               "type": "f32",
               "count": 1,
@@ -2883,7 +2972,7 @@
               "meaning": "$i18n:reference.catalog.modules.7.contracts.input.fields.3.meaning"
             },
             {
-              "id": "alg-current-input-now_us",
+              "id": "algo-current-input-now_us",
               "name": "now_us",
               "type": "u32",
               "count": 1,
@@ -2891,7 +2980,7 @@
               "meaning": "$i18n:reference.catalog.modules.7.contracts.input.fields.4.meaning"
             },
             {
-              "id": "alg-current-input-reference_time_us",
+              "id": "algo-current-input-reference_time_us",
               "name": "reference_time_us",
               "type": "u32",
               "count": 1,
@@ -2899,7 +2988,7 @@
               "meaning": "$i18n:reference.catalog.modules.7.contracts.input.fields.5.meaning"
             },
             {
-              "id": "alg-current-input-feedback_valid",
+              "id": "algo-current-input-feedback_valid",
               "name": "feedback_valid",
               "type": "bool",
               "count": 1,
@@ -2907,12 +2996,60 @@
               "meaning": "$i18n:reference.catalog.modules.7.contracts.input.fields.6.meaning"
             },
             {
-              "id": "alg-current-input-enable",
+              "id": "algo-current-input-enable",
               "name": "enable",
               "type": "bool",
               "count": 1,
               "unit": "",
               "meaning": "$i18n:reference.catalog.modules.7.contracts.input.fields.7.meaning"
+            },
+            {
+              "id": "algo-current-input-motor_angle",
+              "name": "motor_angle",
+              "type": "f32",
+              "count": 1,
+              "unit": "rad",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.input.fields.0.meaning"
+            },
+            {
+              "id": "algo-current-input-output_angle",
+              "name": "output_angle",
+              "type": "f32",
+              "count": 1,
+              "unit": "rad",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.input.fields.1.meaning"
+            },
+            {
+              "id": "algo-current-input-sample_time_us",
+              "name": "sample_time_us",
+              "type": "u32",
+              "count": 1,
+              "unit": "us",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.input.fields.2.meaning"
+            },
+            {
+              "id": "algo-current-input-motor_valid",
+              "name": "motor_valid",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.input.fields.3.meaning"
+            },
+            {
+              "id": "algo-current-input-output_valid",
+              "name": "output_valid",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.input.fields.4.meaning"
+            },
+            {
+              "id": "algo-current-input-electrical_offset",
+              "name": "electrical_offset",
+              "type": "f32",
+              "count": 1,
+              "unit": "rad",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.input.fields.5.meaning"
             }
           ]
         },
@@ -2921,7 +3058,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "alg-current-output-voltage_dq",
+              "id": "algo-current-output-voltage_dq",
               "name": "voltage_dq",
               "type": "f32",
               "count": 2,
@@ -2929,7 +3066,7 @@
               "meaning": "$i18n:reference.catalog.modules.7.contracts.output.fields.0.meaning"
             },
             {
-              "id": "alg-current-output-fault_flags",
+              "id": "algo-current-output-fault_flags",
               "name": "fault_flags",
               "type": "u32",
               "count": 1,
@@ -2937,12 +3074,44 @@
               "meaning": "$i18n:reference.catalog.modules.7.contracts.output.fields.1.meaning"
             },
             {
-              "id": "alg-current-output-saturated",
+              "id": "algo-current-output-saturated",
               "name": "saturated",
               "type": "bool",
               "count": 1,
               "unit": "",
               "meaning": "$i18n:reference.catalog.modules.7.contracts.output.fields.2.meaning"
+            },
+            {
+              "id": "algo-current-output-electrical_angle",
+              "name": "electrical_angle",
+              "type": "f32",
+              "count": 1,
+              "unit": "rad",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.output.fields.0.meaning"
+            },
+            {
+              "id": "algo-current-output-motor_velocity",
+              "name": "motor_velocity",
+              "type": "f32",
+              "count": 1,
+              "unit": "rad/s",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.output.fields.1.meaning"
+            },
+            {
+              "id": "algo-current-output-joint_position",
+              "name": "joint_position",
+              "type": "f32",
+              "count": 1,
+              "unit": "rad",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.output.fields.2.meaning"
+            },
+            {
+              "id": "algo-current-output-valid",
+              "name": "valid",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.output.fields.3.meaning"
             }
           ]
         },
@@ -2951,7 +3120,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "alg-current-state-integral_dq",
+              "id": "algo-current-state-integral_dq",
               "name": "integral_dq",
               "type": "f32",
               "count": 2,
@@ -2959,12 +3128,44 @@
               "meaning": "$i18n:reference.catalog.modules.7.contracts.state.fields.0.meaning"
             },
             {
-              "id": "alg-current-state-latched_faults",
+              "id": "algo-current-state-latched_faults",
               "name": "latched_faults",
               "type": "u32",
               "count": 1,
               "unit": "",
               "meaning": "$i18n:reference.catalog.modules.7.contracts.state.fields.1.meaning"
+            },
+            {
+              "id": "algo-current-state-last_angle",
+              "name": "last_angle",
+              "type": "f32",
+              "count": 1,
+              "unit": "rad",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.state.fields.0.meaning"
+            },
+            {
+              "id": "algo-current-state-unwrapped_angle",
+              "name": "unwrapped_angle",
+              "type": "f32",
+              "count": 1,
+              "unit": "rad",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.state.fields.1.meaning"
+            },
+            {
+              "id": "algo-current-state-last_time_us",
+              "name": "last_time_us",
+              "type": "u32",
+              "count": 1,
+              "unit": "us",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.state.fields.2.meaning"
+            },
+            {
+              "id": "algo-current-state-initialized",
+              "name": "initialized",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.8.contracts.state.fields.3.meaning"
             }
           ]
         }
@@ -3036,165 +3237,7 @@
           "defaultValue": null,
           "hidden": true,
           "min": 0
-        }
-      ],
-      "legacyId": "foc-current",
-      "firmware": {
-        "sourceRoots": [
-          "algorithms/current_loop"
-        ]
-      }
-    },
-    {
-      "id": "alg-feedback",
-      "layer": "foc",
-      "order": 2,
-      "title": "$i18n:reference.catalog.modules.8.title",
-      "summary": "$i18n:reference.catalog.modules.8.summary",
-      "role": "$i18n:reference.catalog.modules.8.role",
-      "inputs": "$i18n:reference.catalog.modules.8.inputs",
-      "outputs": "$i18n:reference.catalog.modules.8.outputs",
-      "boundary": "$i18n:reference.catalog.modules.8.boundary",
-      "required": true,
-      "runtimeSwitchable": false,
-      "executionDomain": "fast",
-      "dependencies": [
-        "bsp-drivers",
-        "bsp-peripherals"
-      ],
-      "contracts": {
-        "input": {
-          "name": "FeedbackInput",
-          "rate": "event",
-          "fields": [
-            {
-              "id": "alg-feedback-input-motor_angle",
-              "name": "motor_angle",
-              "type": "f32",
-              "count": 1,
-              "unit": "rad",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.input.fields.0.meaning"
-            },
-            {
-              "id": "alg-feedback-input-output_angle",
-              "name": "output_angle",
-              "type": "f32",
-              "count": 1,
-              "unit": "rad",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.input.fields.1.meaning"
-            },
-            {
-              "id": "alg-feedback-input-sample_time_us",
-              "name": "sample_time_us",
-              "type": "u32",
-              "count": 1,
-              "unit": "us",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.input.fields.2.meaning"
-            },
-            {
-              "id": "alg-feedback-input-motor_valid",
-              "name": "motor_valid",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.input.fields.3.meaning"
-            },
-            {
-              "id": "alg-feedback-input-output_valid",
-              "name": "output_valid",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.input.fields.4.meaning"
-            },
-            {
-              "id": "alg-feedback-input-electrical_offset",
-              "name": "electrical_offset",
-              "type": "f32",
-              "count": 1,
-              "unit": "rad",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.input.fields.5.meaning"
-            }
-          ]
         },
-        "output": {
-          "name": "FeedbackOutput",
-          "rate": "event",
-          "fields": [
-            {
-              "id": "alg-feedback-output-electrical_angle",
-              "name": "electrical_angle",
-              "type": "f32",
-              "count": 1,
-              "unit": "rad",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.output.fields.0.meaning"
-            },
-            {
-              "id": "alg-feedback-output-motor_velocity",
-              "name": "motor_velocity",
-              "type": "f32",
-              "count": 1,
-              "unit": "rad/s",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.output.fields.1.meaning"
-            },
-            {
-              "id": "alg-feedback-output-joint_position",
-              "name": "joint_position",
-              "type": "f32",
-              "count": 1,
-              "unit": "rad",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.output.fields.2.meaning"
-            },
-            {
-              "id": "alg-feedback-output-valid",
-              "name": "valid",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.output.fields.3.meaning"
-            }
-          ]
-        },
-        "state": {
-          "name": "FeedbackState",
-          "rate": "event",
-          "fields": [
-            {
-              "id": "alg-feedback-state-last_angle",
-              "name": "last_angle",
-              "type": "f32",
-              "count": 1,
-              "unit": "rad",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.state.fields.0.meaning"
-            },
-            {
-              "id": "alg-feedback-state-unwrapped_angle",
-              "name": "unwrapped_angle",
-              "type": "f32",
-              "count": 1,
-              "unit": "rad",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.state.fields.1.meaning"
-            },
-            {
-              "id": "alg-feedback-state-last_time_us",
-              "name": "last_time_us",
-              "type": "u32",
-              "count": 1,
-              "unit": "us",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.state.fields.2.meaning"
-            },
-            {
-              "id": "alg-feedback-state-initialized",
-              "name": "initialized",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.8.contracts.state.fields.3.meaning"
-            }
-          ]
-        }
-      },
-      "params": [
         {
           "key": "angleSource",
           "label": "$i18n:reference.catalog.modules.8.params.0.label",
@@ -3244,10 +3287,9 @@
           "hidden": true
         }
       ],
-      "legacyId": "foc-feedback",
       "firmware": {
         "sourceRoots": [
-          "algorithms/current_loop/feedback"
+          "algorithms/current_loop"
         ],
         "options": {
           "angleSource": [
@@ -3255,11 +3297,15 @@
             "encoder"
           ]
         }
-      }
+      },
+      "legacyIds": [
+        "foc-current",
+        "alg-current"
+      ]
     },
     {
-      "id": "alg-modulation",
-      "layer": "foc",
+      "id": "algo-modulation",
+      "layer": "algo",
       "order": 2,
       "title": "$i18n:reference.catalog.modules.9.title",
       "summary": "$i18n:reference.catalog.modules.9.summary",
@@ -3271,7 +3317,7 @@
       "runtimeSwitchable": false,
       "executionDomain": "fast",
       "dependencies": [
-        "bsp-peripherals"
+        "hw-peripherals"
       ],
       "contracts": {
         "input": {
@@ -3279,7 +3325,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "alg-modulation-input-phase_current",
+              "id": "algo-modulation-input-phase_current",
               "name": "phase_current",
               "type": "f32",
               "count": 3,
@@ -3287,7 +3333,7 @@
               "meaning": "$i18n:reference.catalog.modules.9.contracts.input.fields.0.meaning"
             },
             {
-              "id": "alg-modulation-input-electrical_angle",
+              "id": "algo-modulation-input-electrical_angle",
               "name": "electrical_angle",
               "type": "f32",
               "count": 1,
@@ -3295,7 +3341,7 @@
               "meaning": "$i18n:reference.catalog.modules.9.contracts.input.fields.1.meaning"
             },
             {
-              "id": "alg-modulation-input-voltage_dq",
+              "id": "algo-modulation-input-voltage_dq",
               "name": "voltage_dq",
               "type": "f32",
               "count": 2,
@@ -3303,7 +3349,7 @@
               "meaning": "$i18n:reference.catalog.modules.9.contracts.input.fields.2.meaning"
             },
             {
-              "id": "alg-modulation-input-bus_voltage",
+              "id": "algo-modulation-input-bus_voltage",
               "name": "bus_voltage",
               "type": "f32",
               "count": 1,
@@ -3311,7 +3357,7 @@
               "meaning": "$i18n:reference.catalog.modules.9.contracts.input.fields.3.meaning"
             },
             {
-              "id": "alg-modulation-input-enable",
+              "id": "algo-modulation-input-enable",
               "name": "enable",
               "type": "bool",
               "count": 1,
@@ -3325,7 +3371,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "alg-modulation-output-current_dq",
+              "id": "algo-modulation-output-current_dq",
               "name": "current_dq",
               "type": "f32",
               "count": 2,
@@ -3333,7 +3379,7 @@
               "meaning": "$i18n:reference.catalog.modules.9.contracts.output.fields.0.meaning"
             },
             {
-              "id": "alg-modulation-output-duty",
+              "id": "algo-modulation-output-duty",
               "name": "duty",
               "type": "f32",
               "count": 3,
@@ -3341,7 +3387,7 @@
               "meaning": "$i18n:reference.catalog.modules.9.contracts.output.fields.1.meaning"
             },
             {
-              "id": "alg-modulation-output-valid",
+              "id": "algo-modulation-output-valid",
               "name": "valid",
               "type": "bool",
               "count": 1,
@@ -3355,7 +3401,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "alg-modulation-state-saturation_count",
+              "id": "algo-modulation-state-saturation_count",
               "name": "saturation_count",
               "type": "u32",
               "count": 1,
@@ -3417,7 +3463,6 @@
           "step": 0.001
         }
       ],
-      "legacyId": "foc-modulation",
       "firmware": {
         "sourceRoots": [
           "algorithms/modulation"
@@ -3428,11 +3473,15 @@
             "spwm"
           ]
         }
-      }
+      },
+      "legacyIds": [
+        "foc-modulation",
+        "alg-modulation"
+      ]
     },
     {
-      "id": "alg-observer",
-      "layer": "foc",
+      "id": "algo-observer",
+      "layer": "algo",
       "order": 3,
       "title": "$i18n:reference.catalog.modules.10.title",
       "summary": "$i18n:reference.catalog.modules.10.summary",
@@ -3444,8 +3493,8 @@
       "runtimeSwitchable": true,
       "executionDomain": "fast",
       "dependencies": [
-        "alg-feedback",
-        "bsp-peripherals"
+        "algo-current",
+        "hw-peripherals"
       ],
       "contracts": {
         "input": {
@@ -3453,7 +3502,7 @@
           "rate": "fast",
           "fields": [
             {
-              "id": "alg-observer-input-encoder_motor_angle",
+              "id": "algo-observer-input-encoder_motor_angle",
               "name": "encoder_motor_angle",
               "type": "f32",
               "unit": "rad",
@@ -3461,7 +3510,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-encoder_output_angle",
+              "id": "algo-observer-input-encoder_output_angle",
               "name": "encoder_output_angle",
               "type": "f32",
               "unit": "rad",
@@ -3469,7 +3518,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-measured_angle",
+              "id": "algo-observer-input-measured_angle",
               "name": "measured_angle",
               "type": "f32",
               "unit": "rad",
@@ -3477,7 +3526,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-encoder_motor_time_us",
+              "id": "algo-observer-input-encoder_motor_time_us",
               "name": "encoder_motor_time_us",
               "type": "u32",
               "unit": "μs",
@@ -3485,7 +3534,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-encoder_output_time_us",
+              "id": "algo-observer-input-encoder_output_time_us",
               "name": "encoder_output_time_us",
               "type": "u32",
               "unit": "μs",
@@ -3493,7 +3542,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-encoder_motor_valid",
+              "id": "algo-observer-input-encoder_motor_valid",
               "name": "encoder_motor_valid",
               "type": "bool",
               "unit": "",
@@ -3501,7 +3550,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-encoder_output_valid",
+              "id": "algo-observer-input-encoder_output_valid",
               "name": "encoder_output_valid",
               "type": "bool",
               "unit": "",
@@ -3509,7 +3558,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-valid",
+              "id": "algo-observer-input-valid",
               "name": "valid",
               "type": "bool",
               "unit": "",
@@ -3517,7 +3566,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-current_alpha_beta",
+              "id": "algo-observer-input-current_alpha_beta",
               "name": "current_alpha_beta",
               "type": "f32",
               "unit": "A",
@@ -3525,7 +3574,7 @@
               "count": 2
             },
             {
-              "id": "alg-observer-input-applied_voltage_alpha_beta",
+              "id": "algo-observer-input-applied_voltage_alpha_beta",
               "name": "applied_voltage_alpha_beta",
               "type": "f32",
               "unit": "V",
@@ -3533,7 +3582,7 @@
               "count": 2
             },
             {
-              "id": "alg-observer-input-electrical_input_valid",
+              "id": "algo-observer-input-electrical_input_valid",
               "name": "electrical_input_valid",
               "type": "bool",
               "unit": "",
@@ -3541,7 +3590,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-voltage_interval_us",
+              "id": "algo-observer-input-voltage_interval_us",
               "name": "voltage_interval_us",
               "type": "u32",
               "unit": "μs",
@@ -3549,7 +3598,7 @@
               "count": 2
             },
             {
-              "id": "alg-observer-input-motor_velocity",
+              "id": "algo-observer-input-motor_velocity",
               "name": "motor_velocity",
               "type": "f32",
               "unit": "rad/s",
@@ -3557,7 +3606,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-electromagnetic_torque",
+              "id": "algo-observer-input-electromagnetic_torque",
               "name": "electromagnetic_torque",
               "type": "f32",
               "unit": "N·m",
@@ -3565,7 +3614,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-mechanical_input_valid",
+              "id": "algo-observer-input-mechanical_input_valid",
               "name": "mechanical_input_valid",
               "type": "bool",
               "unit": "",
@@ -3573,7 +3622,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-sample_time_us",
+              "id": "algo-observer-input-sample_time_us",
               "name": "sample_time_us",
               "type": "u32",
               "unit": "μs",
@@ -3581,7 +3630,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-dt",
+              "id": "algo-observer-input-dt",
               "name": "dt",
               "type": "f32",
               "unit": "s",
@@ -3589,7 +3638,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-input-enable",
+              "id": "algo-observer-input-enable",
               "name": "enable",
               "type": "bool",
               "unit": "",
@@ -3603,7 +3652,7 @@
           "rate": "fast",
           "fields": [
             {
-              "id": "alg-observer-output-angle",
+              "id": "algo-observer-output-angle",
               "name": "angle",
               "type": "f32",
               "unit": "rad",
@@ -3611,7 +3660,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-motor_velocity",
+              "id": "algo-observer-output-motor_velocity",
               "name": "motor_velocity",
               "type": "f32",
               "unit": "rad/s",
@@ -3619,7 +3668,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-motor_angle",
+              "id": "algo-observer-output-motor_angle",
               "name": "motor_angle",
               "type": "f32",
               "unit": "rad",
@@ -3627,7 +3676,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-output_angle",
+              "id": "algo-observer-output-output_angle",
               "name": "output_angle",
               "type": "f32",
               "unit": "rad",
@@ -3635,7 +3684,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-output_velocity",
+              "id": "algo-observer-output-output_velocity",
               "name": "output_velocity",
               "type": "f32",
               "unit": "rad/s",
@@ -3643,7 +3692,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-motor_angle_valid",
+              "id": "algo-observer-output-motor_angle_valid",
               "name": "motor_angle_valid",
               "type": "bool",
               "unit": "",
@@ -3651,7 +3700,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-output_angle_valid",
+              "id": "algo-observer-output-output_angle_valid",
               "name": "output_angle_valid",
               "type": "bool",
               "unit": "",
@@ -3659,7 +3708,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-output_speed_valid",
+              "id": "algo-observer-output-output_speed_valid",
               "name": "output_speed_valid",
               "type": "bool",
               "unit": "",
@@ -3667,7 +3716,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-disturbance_torque",
+              "id": "algo-observer-output-disturbance_torque",
               "name": "disturbance_torque",
               "type": "f32",
               "unit": "N·m",
@@ -3675,7 +3724,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-angle_valid",
+              "id": "algo-observer-output-angle_valid",
               "name": "angle_valid",
               "type": "bool",
               "unit": "",
@@ -3683,7 +3732,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-speed_valid",
+              "id": "algo-observer-output-speed_valid",
               "name": "speed_valid",
               "type": "bool",
               "unit": "",
@@ -3691,7 +3740,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-torque_valid",
+              "id": "algo-observer-output-torque_valid",
               "name": "torque_valid",
               "type": "bool",
               "unit": "",
@@ -3699,7 +3748,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-sample_time_us",
+              "id": "algo-observer-output-sample_time_us",
               "name": "sample_time_us",
               "type": "u32",
               "unit": "μs",
@@ -3707,7 +3756,7 @@
               "count": 6
             },
             {
-              "id": "alg-observer-output-source_id",
+              "id": "algo-observer-output-source_id",
               "name": "source_id",
               "type": "u8",
               "unit": "",
@@ -3715,7 +3764,7 @@
               "count": 6
             },
             {
-              "id": "alg-observer-output-electrical_velocity",
+              "id": "algo-observer-output-electrical_velocity",
               "name": "electrical_velocity",
               "type": "f32",
               "unit": "rad/s",
@@ -3723,7 +3772,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-electrical_speed_valid",
+              "id": "algo-observer-output-electrical_speed_valid",
               "name": "electrical_speed_valid",
               "type": "bool",
               "unit": "",
@@ -3731,7 +3780,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-electrical_speed_time_us",
+              "id": "algo-observer-output-electrical_speed_time_us",
               "name": "electrical_speed_time_us",
               "type": "u32",
               "unit": "μs",
@@ -3739,7 +3788,7 @@
               "count": 1
             },
             {
-              "id": "alg-observer-output-electrical_speed_source_id",
+              "id": "algo-observer-output-electrical_speed_source_id",
               "name": "electrical_speed_source_id",
               "type": "u8",
               "unit": "",
@@ -3753,7 +3802,7 @@
           "rate": "fast",
           "fields": [
             {
-              "id": "alg-observer-state-chain_initialized",
+              "id": "algo-observer-state-chain_initialized",
               "name": "chain_initialized",
               "type": "bool",
               "unit": "",
@@ -3761,7 +3810,7 @@
               "count": 6
             },
             {
-              "id": "alg-observer-state-valid_since_us",
+              "id": "algo-observer-state-valid_since_us",
               "name": "valid_since_us",
               "type": "u32",
               "unit": "μs",
@@ -3769,7 +3818,7 @@
               "count": 6
             },
             {
-              "id": "alg-observer-state-published_source",
+              "id": "algo-observer-state-published_source",
               "name": "published_source",
               "type": "u8",
               "unit": "",
@@ -4058,7 +4107,6 @@
           "unit": "A"
         }
       ],
-      "legacyId": "foc-observer",
       "firmware": {
         "sourceRoots": [
           "algorithms/observer"
@@ -4070,11 +4118,15 @@
           "flux",
           "smo"
         ]
-      }
+      },
+      "legacyIds": [
+        "foc-observer",
+        "alg-observer"
+      ]
     },
     {
-      "id": "alg-filter",
-      "layer": "foc",
+      "id": "algo-filter",
+      "layer": "algo",
       "order": 4,
       "title": "$i18n:reference.catalog.modules.11.title",
       "summary": "$i18n:reference.catalog.modules.11.summary",
@@ -4092,7 +4144,7 @@
           "rate": "fast",
           "fields": [
             {
-              "id": "alg-filter-input-dt",
+              "id": "algo-filter-input-dt",
               "name": "dt",
               "type": "f32",
               "count": 1,
@@ -4100,7 +4152,7 @@
               "meaning": "$i18n:reference.catalog.modules.11.contracts.input.fields.0.meaning"
             },
             {
-              "id": "alg-filter-input-enable",
+              "id": "algo-filter-input-enable",
               "name": "enable",
               "type": "bool",
               "count": 1,
@@ -4108,7 +4160,7 @@
               "meaning": "$i18n:reference.catalog.modules.11.contracts.input.fields.1.meaning"
             },
             {
-              "id": "alg-filter-input-sample_time_us",
+              "id": "algo-filter-input-sample_time_us",
               "name": "sample_time_us",
               "type": "u32",
               "count": 1,
@@ -4116,7 +4168,7 @@
               "meaning": "$i18n:reference.catalog.modules.11.contracts.input.fields.2.meaning"
             },
             {
-              "id": "alg-filter-input-valid",
+              "id": "algo-filter-input-valid",
               "name": "valid",
               "type": "bool",
               "count": 1,
@@ -4130,7 +4182,7 @@
           "rate": "fast",
           "fields": [
             {
-              "id": "alg-filter-output-motor_velocity",
+              "id": "algo-filter-output-motor_velocity",
               "name": "motor_velocity",
               "type": "f32",
               "count": 1,
@@ -4138,7 +4190,7 @@
               "meaning": "$i18n:reference.catalog.modules.11.contracts.output.fields.0.meaning"
             },
             {
-              "id": "alg-filter-output-output_velocity",
+              "id": "algo-filter-output-output_velocity",
               "name": "output_velocity",
               "type": "f32",
               "count": 1,
@@ -4146,7 +4198,7 @@
               "meaning": "$i18n:reference.catalog.modules.11.contracts.output.fields.1.meaning"
             },
             {
-              "id": "alg-filter-output-bus_voltage",
+              "id": "algo-filter-output-bus_voltage",
               "name": "bus_voltage",
               "type": "f32",
               "count": 1,
@@ -4154,7 +4206,7 @@
               "meaning": "$i18n:reference.catalog.modules.11.contracts.output.fields.2.meaning"
             },
             {
-              "id": "alg-filter-output-torque",
+              "id": "algo-filter-output-torque",
               "name": "torque",
               "type": "f32",
               "count": 1,
@@ -4162,7 +4214,7 @@
               "meaning": "$i18n:reference.catalog.modules.11.contracts.output.fields.3.meaning"
             },
             {
-              "id": "alg-filter-output-phase_current_u",
+              "id": "algo-filter-output-phase_current_u",
               "name": "phase_current_u",
               "type": "f32",
               "count": 1,
@@ -4170,7 +4222,7 @@
               "meaning": "$i18n:reference.catalog.modules.11.contracts.output.fields.4.meaning"
             },
             {
-              "id": "alg-filter-output-phase_current_v",
+              "id": "algo-filter-output-phase_current_v",
               "name": "phase_current_v",
               "type": "f32",
               "count": 1,
@@ -4178,7 +4230,7 @@
               "meaning": "$i18n:reference.catalog.modules.11.contracts.output.fields.5.meaning"
             },
             {
-              "id": "alg-filter-output-phase_current_w",
+              "id": "algo-filter-output-phase_current_w",
               "name": "phase_current_w",
               "type": "f32",
               "count": 1,
@@ -4205,7 +4257,6 @@
           "description": "$i18n:reference.catalog.modules.11.params.0.description"
         }
       ],
-      "legacyId": "foc-filter",
       "firmware": {
         "sourceRoots": [
           "algorithms/filter"
@@ -4216,11 +4267,15 @@
           "motor_temperature_low_pass",
           "inverter_temperature_low_pass"
         ]
-      }
+      },
+      "legacyIds": [
+        "foc-filter",
+        "alg-filter"
+      ]
     },
     {
-      "id": "alg-compensator",
-      "layer": "foc",
+      "id": "algo-compensator",
+      "layer": "algo",
       "order": 5,
       "title": "$i18n:reference.catalog.modules.12.title",
       "summary": "$i18n:reference.catalog.modules.12.summary",
@@ -4232,8 +4287,7 @@
       "runtimeSwitchable": true,
       "executionDomain": "fast",
       "dependencies": [
-        "alg-feedback",
-        "alg-current"
+        "algo-current"
       ],
       "contracts": {
         "input": {
@@ -4241,7 +4295,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "alg-compensator-input-joint_velocity",
+              "id": "algo-compensator-input-joint_velocity",
               "name": "joint_velocity",
               "type": "f32",
               "count": 1,
@@ -4249,7 +4303,7 @@
               "meaning": "$i18n:reference.catalog.modules.12.contracts.input.fields.0.meaning"
             },
             {
-              "id": "alg-compensator-input-valid",
+              "id": "algo-compensator-input-valid",
               "name": "valid",
               "type": "bool",
               "count": 1,
@@ -4257,7 +4311,7 @@
               "meaning": "$i18n:reference.catalog.modules.12.contracts.input.fields.1.meaning"
             },
             {
-              "id": "alg-compensator-input-enable",
+              "id": "algo-compensator-input-enable",
               "name": "enable",
               "type": "bool",
               "count": 1,
@@ -4271,7 +4325,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "alg-compensator-output-torque",
+              "id": "algo-compensator-output-torque",
               "name": "torque",
               "type": "f32",
               "count": 1,
@@ -4279,7 +4333,7 @@
               "meaning": "$i18n:reference.catalog.modules.12.contracts.output.fields.0.meaning"
             },
             {
-              "id": "alg-compensator-output-valid",
+              "id": "algo-compensator-output-valid",
               "name": "valid",
               "type": "bool",
               "count": 1,
@@ -4293,7 +4347,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "alg-compensator-state-last_torque",
+              "id": "algo-compensator-state-last_torque",
               "name": "last_torque",
               "type": "f32",
               "count": 1,
@@ -4401,7 +4455,6 @@
           "min": 0
         }
       ],
-      "legacyId": "foc-compensation",
       "firmware": {
         "sourceRoots": [
           "algorithms/compensator"
@@ -4412,157 +4465,15 @@
           "torque_harmonic",
           "torque_inertia"
         ]
-      }
-    },
-    {
-      "id": "alg-lifecycle",
-      "layer": "app",
-      "order": 6,
-      "title": "$i18n:reference.catalog.modules.13.title",
-      "summary": "$i18n:reference.catalog.modules.13.summary",
-      "role": "$i18n:reference.catalog.modules.13.role",
-      "inputs": "$i18n:reference.catalog.modules.13.inputs",
-      "outputs": "$i18n:reference.catalog.modules.13.outputs",
-      "boundary": "$i18n:reference.catalog.modules.13.boundary",
-      "required": true,
-      "runtimeSwitchable": false,
-      "executionDomain": "fast",
-      "dependencies": [
-        "alg-feedback",
-        "alg-current",
-        "alg-modulation",
-        "bsp-peripherals"
-      ],
-      "contracts": {
-        "input": {
-          "name": "ControlInput",
-          "rate": "event",
-          "fields": [
-            {
-              "id": "alg-lifecycle-input-enable_request",
-              "name": "enable_request",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.13.contracts.input.fields.0.meaning"
-            },
-            {
-              "id": "alg-lifecycle-input-reset_request",
-              "name": "reset_request",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.13.contracts.input.fields.1.meaning"
-            },
-            {
-              "id": "alg-lifecycle-input-hardware_ready",
-              "name": "hardware_ready",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.13.contracts.input.fields.2.meaning"
-            },
-            {
-              "id": "alg-lifecycle-input-calibration_valid",
-              "name": "calibration_valid",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.13.contracts.input.fields.3.meaning"
-            },
-            {
-              "id": "alg-lifecycle-input-feedback_valid",
-              "name": "feedback_valid",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.13.contracts.input.fields.4.meaning"
-            },
-            {
-              "id": "alg-lifecycle-input-fault_flags",
-              "name": "fault_flags",
-              "type": "u32",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.13.contracts.input.fields.5.meaning"
-            }
-          ]
-        },
-        "output": {
-          "name": "ControlOutput",
-          "rate": "event",
-          "fields": [
-            {
-              "id": "alg-lifecycle-output-enabled",
-              "name": "enabled",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.13.contracts.output.fields.0.meaning"
-            },
-            {
-              "id": "alg-lifecycle-output-state",
-              "name": "state",
-              "type": "u8",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.13.contracts.output.fields.1.meaning"
-            },
-            {
-              "id": "alg-lifecycle-output-fault_flags",
-              "name": "fault_flags",
-              "type": "u32",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.13.contracts.output.fields.2.meaning"
-            }
-          ]
-        },
-        "state": {
-          "name": "ControlState",
-          "rate": "event",
-          "fields": [
-            {
-              "id": "alg-lifecycle-state-latched_faults",
-              "name": "latched_faults",
-              "type": "u32",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.13.contracts.state.fields.0.meaning"
-            },
-            {
-              "id": "alg-lifecycle-state-previous_enable",
-              "name": "previous_enable",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.13.contracts.state.fields.1.meaning"
-            }
-          ]
-        }
       },
-      "params": [
-        {
-          "key": "protectionPaths",
-          "label": "$i18n:reference.catalog.modules.13.params.0.label",
-          "type": "algorithm-paths",
-          "phase": "runtime",
-          "hidden": true,
-          "required": false,
-          "defaultValue": [],
-          "description": "$i18n:reference.catalog.modules.13.params.0.description"
-        }
-      ],
-      "legacyId": "foc-lifecycle",
-      "firmware": {
-        "sourceRoots": [
-          "application/state_machine/lifecycle"
-        ]
-      }
+      "legacyIds": [
+        "foc-compensation",
+        "alg-compensator"
+      ]
     },
     {
-      "id": "bsp-platform",
-      "layer": "hardware",
+      "id": "hw-platform",
+      "layer": "hw",
       "order": 1,
       "title": "$i18n:reference.catalog.modules.14.title",
       "summary": "$i18n:reference.catalog.modules.14.summary",
@@ -4580,7 +4491,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "bsp-platform-input-now_us",
+              "id": "hw-platform-input-now_us",
               "name": "now_us",
               "type": "u32",
               "count": 1,
@@ -4588,7 +4499,7 @@
               "meaning": "$i18n:reference.catalog.modules.14.contracts.input.fields.0.meaning"
             },
             {
-              "id": "bsp-platform-input-boot_ready",
+              "id": "hw-platform-input-boot_ready",
               "name": "boot_ready",
               "type": "bool",
               "count": 1,
@@ -4596,7 +4507,7 @@
               "meaning": "$i18n:reference.catalog.modules.14.contracts.input.fields.1.meaning"
             },
             {
-              "id": "bsp-platform-input-reset_reason",
+              "id": "hw-platform-input-reset_reason",
               "name": "reset_reason",
               "type": "u32",
               "count": 1,
@@ -4604,7 +4515,7 @@
               "meaning": "$i18n:reference.catalog.modules.14.contracts.input.fields.2.meaning"
             },
             {
-              "id": "bsp-platform-input-clock_fault",
+              "id": "hw-platform-input-clock_fault",
               "name": "clock_fault",
               "type": "bool",
               "count": 1,
@@ -4618,7 +4529,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "bsp-platform-output-ready",
+              "id": "hw-platform-output-ready",
               "name": "ready",
               "type": "bool",
               "count": 1,
@@ -4626,7 +4537,7 @@
               "meaning": "$i18n:reference.catalog.modules.14.contracts.output.fields.0.meaning"
             },
             {
-              "id": "bsp-platform-output-elapsed_us",
+              "id": "hw-platform-output-elapsed_us",
               "name": "elapsed_us",
               "type": "u32",
               "count": 1,
@@ -4634,7 +4545,7 @@
               "meaning": "$i18n:reference.catalog.modules.14.contracts.output.fields.1.meaning"
             },
             {
-              "id": "bsp-platform-output-reset_reason",
+              "id": "hw-platform-output-reset_reason",
               "name": "reset_reason",
               "type": "u32",
               "count": 1,
@@ -4642,7 +4553,7 @@
               "meaning": "$i18n:reference.catalog.modules.14.contracts.output.fields.2.meaning"
             },
             {
-              "id": "bsp-platform-output-fault",
+              "id": "hw-platform-output-fault",
               "name": "fault",
               "type": "u32",
               "count": 1,
@@ -4656,7 +4567,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "bsp-platform-state-last_us",
+              "id": "hw-platform-state-last_us",
               "name": "last_us",
               "type": "u32",
               "count": 1,
@@ -4664,7 +4575,7 @@
               "meaning": "$i18n:reference.catalog.modules.14.contracts.state.fields.0.meaning"
             },
             {
-              "id": "bsp-platform-state-initialized",
+              "id": "hw-platform-state-initialized",
               "name": "initialized",
               "type": "bool",
               "count": 1,
@@ -4812,18 +4723,140 @@
           "defaultValue": null,
           "min": 0,
           "group": "memory"
+        },
+        {
+          "key": "cm7FaultAction",
+          "label": "$i18n:reference.catalog.modules.17.params.0.label",
+          "type": "select",
+          "options": [
+            {
+              "value": "halt",
+              "label": "$i18n:reference.catalog.modules.17.params.0.options.0.label"
+            },
+            {
+              "value": "reset",
+              "label": "$i18n:reference.catalog.modules.17.params.0.options.1.label"
+            }
+          ],
+          "phase": "init",
+          "description": "$i18n:reference.catalog.modules.17.params.0.description",
+          "required": false,
+          "defaultValue": "halt",
+          "exceptionCore": "cm7"
+        },
+        {
+          "key": "cm7FaultSnapshot",
+          "label": "$i18n:reference.catalog.modules.17.params.1.label",
+          "type": "boolean",
+          "phase": "init",
+          "defaultValue": true,
+          "required": false,
+          "exceptionCore": "cm7",
+          "description": "$i18n:reference.catalog.modules.17.params.1.description"
+        },
+        {
+          "key": "cm4FaultAction",
+          "label": "$i18n:reference.catalog.modules.17.params.2.label",
+          "type": "select",
+          "options": [
+            {
+              "value": "halt",
+              "label": "$i18n:reference.catalog.modules.17.params.2.options.0.label"
+            },
+            {
+              "value": "reset",
+              "label": "$i18n:reference.catalog.modules.17.params.2.options.1.label"
+            }
+          ],
+          "phase": "init",
+          "description": "$i18n:reference.catalog.modules.17.params.2.description",
+          "required": false,
+          "defaultValue": "halt",
+          "exceptionCore": "cm4"
+        },
+        {
+          "key": "cm4FaultSnapshot",
+          "label": "$i18n:reference.catalog.modules.17.params.3.label",
+          "type": "boolean",
+          "phase": "init",
+          "defaultValue": true,
+          "required": false,
+          "exceptionCore": "cm4",
+          "description": "$i18n:reference.catalog.modules.17.params.3.description"
+        },
+        {
+          "key": "rv32FaultAction",
+          "label": "$i18n:reference.catalog.modules.17.params.4.label",
+          "type": "select",
+          "options": [
+            {
+              "value": "halt",
+              "label": "$i18n:reference.catalog.modules.17.params.4.options.0.label"
+            },
+            {
+              "value": "reset",
+              "label": "$i18n:reference.catalog.modules.17.params.4.options.1.label"
+            }
+          ],
+          "phase": "init",
+          "description": "$i18n:reference.catalog.modules.17.params.4.description",
+          "required": false,
+          "defaultValue": "halt",
+          "exceptionCore": "rv32"
+        },
+        {
+          "key": "rv32FaultSnapshot",
+          "label": "$i18n:reference.catalog.modules.17.params.5.label",
+          "type": "boolean",
+          "phase": "init",
+          "defaultValue": true,
+          "required": false,
+          "exceptionCore": "rv32",
+          "description": "$i18n:reference.catalog.modules.17.params.5.description"
+        },
+        {
+          "key": "cm33FaultAction",
+          "label": "Cortex-M33 异常处理",
+          "type": "select",
+          "options": [
+            {
+              "value": "halt",
+              "label": "$i18n:reference.catalog.modules.17.params.0.options.0.label"
+            },
+            {
+              "value": "reset",
+              "label": "$i18n:reference.catalog.modules.17.params.0.options.1.label"
+            }
+          ],
+          "phase": "init",
+          "description": "$i18n:reference.catalog.modules.17.params.0.description",
+          "required": false,
+          "defaultValue": "halt",
+          "exceptionCore": "cm33"
+        },
+        {
+          "key": "cm33FaultSnapshot",
+          "label": "Cortex-M33 异常快照",
+          "type": "boolean",
+          "phase": "init",
+          "defaultValue": false,
+          "required": false,
+          "exceptionCore": "cm33",
+          "description": "$i18n:reference.catalog.modules.17.params.1.description"
         }
       ],
-      "legacyId": "hw-platform",
       "firmware": {
         "sourceRoots": [
           "hardware/board/platform"
         ]
-      }
+      },
+      "legacyIds": [
+        "bsp-platform"
+      ]
     },
     {
-      "id": "bsp-peripherals",
-      "layer": "hardware",
+      "id": "hw-peripherals",
+      "layer": "hw",
       "order": 2,
       "title": "$i18n:reference.catalog.modules.15.title",
       "summary": "$i18n:reference.catalog.modules.15.summary",
@@ -4835,7 +4868,7 @@
       "runtimeSwitchable": false,
       "executionDomain": "hardware",
       "dependencies": [
-        "bsp-platform"
+        "hw-platform"
       ],
       "contracts": {
         "input": {
@@ -4843,7 +4876,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "bsp-peripherals-input-phase_current",
+              "id": "hw-peripherals-input-phase_current",
               "name": "phase_current",
               "type": "f32",
               "count": 3,
@@ -4851,7 +4884,7 @@
               "meaning": "$i18n:reference.catalog.modules.15.contracts.input.fields.0.meaning"
             },
             {
-              "id": "bsp-peripherals-input-bus_voltage",
+              "id": "hw-peripherals-input-bus_voltage",
               "name": "bus_voltage",
               "type": "f32",
               "count": 1,
@@ -4859,7 +4892,7 @@
               "meaning": "$i18n:reference.catalog.modules.15.contracts.input.fields.1.meaning"
             },
             {
-              "id": "bsp-peripherals-input-sample_time_us",
+              "id": "hw-peripherals-input-sample_time_us",
               "name": "sample_time_us",
               "type": "u32",
               "count": 1,
@@ -4867,7 +4900,7 @@
               "meaning": "$i18n:reference.catalog.modules.15.contracts.input.fields.2.meaning"
             },
             {
-              "id": "bsp-peripherals-input-sample_valid",
+              "id": "hw-peripherals-input-sample_valid",
               "name": "sample_valid",
               "type": "bool",
               "count": 1,
@@ -4875,7 +4908,7 @@
               "meaning": "$i18n:reference.catalog.modules.15.contracts.input.fields.3.meaning"
             },
             {
-              "id": "bsp-peripherals-input-duty_request",
+              "id": "hw-peripherals-input-duty_request",
               "name": "duty_request",
               "type": "f32",
               "count": 3,
@@ -4883,7 +4916,7 @@
               "meaning": "$i18n:reference.catalog.modules.15.contracts.input.fields.4.meaning"
             },
             {
-              "id": "bsp-peripherals-input-gate_request",
+              "id": "hw-peripherals-input-gate_request",
               "name": "gate_request",
               "type": "bool",
               "count": 1,
@@ -4891,12 +4924,28 @@
               "meaning": "$i18n:reference.catalog.modules.15.contracts.input.fields.5.meaning"
             },
             {
-              "id": "bsp-peripherals-input-trip",
-              "name": "trip",
+              "id": "hw-peripherals-input-trip_flags",
+              "name": "trip_flags",
+              "type": "u32",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.17.contracts.input.fields.0.meaning"
+            },
+            {
+              "id": "hw-peripherals-input-reset_request",
+              "name": "reset_request",
               "type": "bool",
               "count": 1,
               "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.15.contracts.input.fields.6.meaning"
+              "meaning": "$i18n:reference.catalog.modules.17.contracts.input.fields.1.meaning"
+            },
+            {
+              "id": "hw-peripherals-input-output_disabled",
+              "name": "output_disabled",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.17.contracts.input.fields.2.meaning"
             }
           ]
         },
@@ -4905,7 +4954,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "bsp-peripherals-output-phase_current",
+              "id": "hw-peripherals-output-phase_current",
               "name": "phase_current",
               "type": "f32",
               "count": 3,
@@ -4913,7 +4962,7 @@
               "meaning": "$i18n:reference.catalog.modules.15.contracts.output.fields.0.meaning"
             },
             {
-              "id": "bsp-peripherals-output-bus_voltage",
+              "id": "hw-peripherals-output-bus_voltage",
               "name": "bus_voltage",
               "type": "f32",
               "count": 1,
@@ -4921,7 +4970,7 @@
               "meaning": "$i18n:reference.catalog.modules.15.contracts.output.fields.1.meaning"
             },
             {
-              "id": "bsp-peripherals-output-sample_time_us",
+              "id": "hw-peripherals-output-sample_time_us",
               "name": "sample_time_us",
               "type": "u32",
               "count": 1,
@@ -4929,7 +4978,7 @@
               "meaning": "$i18n:reference.catalog.modules.15.contracts.output.fields.2.meaning"
             },
             {
-              "id": "bsp-peripherals-output-sequence",
+              "id": "hw-peripherals-output-sequence",
               "name": "sequence",
               "type": "u32",
               "count": 1,
@@ -4937,7 +4986,7 @@
               "meaning": "$i18n:reference.catalog.modules.15.contracts.output.fields.3.meaning"
             },
             {
-              "id": "bsp-peripherals-output-valid",
+              "id": "hw-peripherals-output-valid",
               "name": "valid",
               "type": "bool",
               "count": 1,
@@ -4945,7 +4994,7 @@
               "meaning": "$i18n:reference.catalog.modules.15.contracts.output.fields.4.meaning"
             },
             {
-              "id": "bsp-peripherals-output-duty",
+              "id": "hw-peripherals-output-duty",
               "name": "duty",
               "type": "f32",
               "count": 3,
@@ -4953,12 +5002,36 @@
               "meaning": "$i18n:reference.catalog.modules.15.contracts.output.fields.5.meaning"
             },
             {
-              "id": "bsp-peripherals-output-gate_enable",
+              "id": "hw-peripherals-output-gate_enable",
               "name": "gate_enable",
               "type": "bool",
               "count": 1,
               "unit": "",
               "meaning": "$i18n:reference.catalog.modules.15.contracts.output.fields.6.meaning"
+            },
+            {
+              "id": "hw-peripherals-output-trip_latched",
+              "name": "trip_latched",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.17.contracts.output.fields.0.meaning"
+            },
+            {
+              "id": "hw-peripherals-output-gate_permitted",
+              "name": "gate_permitted",
+              "type": "bool",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.17.contracts.output.fields.1.meaning"
+            },
+            {
+              "id": "hw-peripherals-output-fault_flags",
+              "name": "fault_flags",
+              "type": "u32",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.17.contracts.output.fields.2.meaning"
             }
           ]
         },
@@ -4967,7 +5040,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "bsp-peripherals-state-sample_sequence",
+              "id": "hw-peripherals-state-sample_sequence",
               "name": "sample_sequence",
               "type": "u32",
               "count": 1,
@@ -4975,12 +5048,28 @@
               "meaning": "$i18n:reference.catalog.modules.15.contracts.state.fields.0.meaning"
             },
             {
-              "id": "bsp-peripherals-state-rejected_samples",
+              "id": "hw-peripherals-state-rejected_samples",
               "name": "rejected_samples",
               "type": "u32",
               "count": 1,
               "unit": "",
               "meaning": "$i18n:reference.catalog.modules.15.contracts.state.fields.1.meaning"
+            },
+            {
+              "id": "hw-peripherals-state-latched_flags",
+              "name": "latched_flags",
+              "type": "u32",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.17.contracts.state.fields.0.meaning"
+            },
+            {
+              "id": "hw-peripherals-state-trip_count",
+              "name": "trip_count",
+              "type": "u32",
+              "count": 1,
+              "unit": "",
+              "meaning": "$i18n:reference.catalog.modules.17.contracts.state.fields.1.meaning"
             }
           ]
         }
@@ -5139,18 +5228,66 @@
           "defaultValue": null,
           "min": 0,
           "group": "timing"
+        },
+        {
+          "key": "hardwareTripCapability",
+          "label": "$i18n:reference.catalog.modules.17.params.6.label",
+          "type": "select",
+          "options": [
+            {
+              "value": "unconfirmed",
+              "label": "$i18n:reference.catalog.modules.17.params.6.options.0.label"
+            },
+            {
+              "value": "present",
+              "label": "$i18n:reference.catalog.modules.17.params.6.options.1.label"
+            },
+            {
+              "value": "absent",
+              "label": "$i18n:reference.catalog.modules.17.params.6.options.2.label"
+            }
+          ],
+          "phase": "init",
+          "description": "$i18n:reference.catalog.modules.17.params.6.description",
+          "required": false,
+          "defaultValue": "unconfirmed",
+          "hidden": true
+        },
+        {
+          "key": "tripPaths",
+          "label": "$i18n:reference.catalog.modules.17.params.7.label",
+          "type": "trip-list",
+          "description": "$i18n:reference.catalog.modules.17.params.7.description",
+          "phase": "init",
+          "required": false,
+          "defaultValue": [],
+          "hidden": true
+        },
+        {
+          "key": "resetOutputDisabled",
+          "hidden": true,
+          "label": "$i18n:reference.catalog.modules.17.params.8.label",
+          "type": "boolean",
+          "phase": "init",
+          "description": "$i18n:reference.catalog.modules.17.params.8.description",
+          "required": true,
+          "defaultValue": true
         }
       ],
-      "legacyId": "hw-board",
       "firmware": {
         "sourceRoots": [
-          "hardware/board/peripherals"
+          "hardware/board/peripherals",
+          "hardware/board/protection"
         ]
-      }
+      },
+      "legacyIds": [
+        "hw-board",
+        "bsp-peripherals"
+      ]
     },
     {
-      "id": "bsp-drivers",
-      "layer": "hardware",
+      "id": "hw-drivers",
+      "layer": "hw",
       "order": 3,
       "title": "$i18n:reference.catalog.modules.16.title",
       "summary": "$i18n:reference.catalog.modules.16.summary",
@@ -5162,8 +5299,8 @@
       "runtimeSwitchable": false,
       "executionDomain": "hardware",
       "dependencies": [
-        "bsp-platform",
-        "bsp-peripherals"
+        "hw-platform",
+        "hw-peripherals"
       ],
       "contracts": {
         "input": {
@@ -5171,7 +5308,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "bsp-drivers-input-channel",
+              "id": "hw-drivers-input-channel",
               "name": "channel",
               "type": "u8",
               "count": 1,
@@ -5179,7 +5316,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.input.fields.0.meaning"
             },
             {
-              "id": "bsp-drivers-input-now_us",
+              "id": "hw-drivers-input-now_us",
               "name": "now_us",
               "type": "u32",
               "count": 1,
@@ -5187,7 +5324,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.input.fields.1.meaning"
             },
             {
-              "id": "bsp-drivers-input-rx_data",
+              "id": "hw-drivers-input-rx_data",
               "name": "rx_data",
               "type": "u8",
               "count": 64,
@@ -5195,7 +5332,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.input.fields.2.meaning"
             },
             {
-              "id": "bsp-drivers-input-rx_length",
+              "id": "hw-drivers-input-rx_length",
               "name": "rx_length",
               "type": "u16",
               "count": 1,
@@ -5203,7 +5340,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.input.fields.3.meaning"
             },
             {
-              "id": "bsp-drivers-input-request",
+              "id": "hw-drivers-input-request",
               "name": "request",
               "type": "bool",
               "count": 1,
@@ -5211,7 +5348,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.input.fields.4.meaning"
             },
             {
-              "id": "bsp-drivers-input-tx_complete",
+              "id": "hw-drivers-input-tx_complete",
               "name": "tx_complete",
               "type": "bool",
               "count": 1,
@@ -5219,7 +5356,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.input.fields.5.meaning"
             },
             {
-              "id": "bsp-drivers-input-transport_status",
+              "id": "hw-drivers-input-transport_status",
               "name": "transport_status",
               "type": "i32",
               "count": 1,
@@ -5227,7 +5364,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.input.fields.6.meaning"
             },
             {
-              "id": "bsp-drivers-input-reset",
+              "id": "hw-drivers-input-reset",
               "name": "reset",
               "type": "bool",
               "count": 1,
@@ -5241,7 +5378,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "bsp-drivers-output-value",
+              "id": "hw-drivers-output-value",
               "name": "value",
               "type": "f32",
               "count": 4,
@@ -5249,7 +5386,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.output.fields.0.meaning"
             },
             {
-              "id": "bsp-drivers-output-raw",
+              "id": "hw-drivers-output-raw",
               "name": "raw",
               "type": "u32",
               "count": 4,
@@ -5257,7 +5394,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.output.fields.1.meaning"
             },
             {
-              "id": "bsp-drivers-output-sample_time_us",
+              "id": "hw-drivers-output-sample_time_us",
               "name": "sample_time_us",
               "type": "u32",
               "count": 4,
@@ -5265,7 +5402,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.output.fields.2.meaning"
             },
             {
-              "id": "bsp-drivers-output-sequence",
+              "id": "hw-drivers-output-sequence",
               "name": "sequence",
               "type": "u32",
               "count": 4,
@@ -5273,7 +5410,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.output.fields.3.meaning"
             },
             {
-              "id": "bsp-drivers-output-valid",
+              "id": "hw-drivers-output-valid",
               "name": "valid",
               "type": "bool",
               "count": 4,
@@ -5281,7 +5418,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.output.fields.4.meaning"
             },
             {
-              "id": "bsp-drivers-output-error",
+              "id": "hw-drivers-output-error",
               "name": "error",
               "type": "u32",
               "count": 4,
@@ -5289,7 +5426,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.output.fields.5.meaning"
             },
             {
-              "id": "bsp-drivers-output-device_status",
+              "id": "hw-drivers-output-device_status",
               "name": "device_status",
               "type": "u32",
               "count": 4,
@@ -5297,7 +5434,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.output.fields.6.meaning"
             },
             {
-              "id": "bsp-drivers-output-tx_data",
+              "id": "hw-drivers-output-tx_data",
               "name": "tx_data",
               "type": "u8",
               "count": 32,
@@ -5305,7 +5442,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.output.fields.7.meaning"
             },
             {
-              "id": "bsp-drivers-output-tx_length",
+              "id": "hw-drivers-output-tx_length",
               "name": "tx_length",
               "type": "u16",
               "count": 1,
@@ -5313,7 +5450,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.output.fields.8.meaning"
             },
             {
-              "id": "bsp-drivers-output-tx_channel",
+              "id": "hw-drivers-output-tx_channel",
               "name": "tx_channel",
               "type": "u8",
               "count": 1,
@@ -5321,7 +5458,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.output.fields.9.meaning"
             },
             {
-              "id": "bsp-drivers-output-tx_request",
+              "id": "hw-drivers-output-tx_request",
               "name": "tx_request",
               "type": "bool",
               "count": 1,
@@ -5335,7 +5472,7 @@
           "rate": "event",
           "fields": [
             {
-              "id": "bsp-drivers-state-rx_buffer",
+              "id": "hw-drivers-state-rx_buffer",
               "name": "rx_buffer",
               "type": "u8",
               "count": 256,
@@ -5343,7 +5480,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.state.fields.0.meaning"
             },
             {
-              "id": "bsp-drivers-state-rx_size",
+              "id": "hw-drivers-state-rx_size",
               "name": "rx_size",
               "type": "u16",
               "count": 4,
@@ -5351,7 +5488,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.state.fields.1.meaning"
             },
             {
-              "id": "bsp-drivers-state-last_tx_us",
+              "id": "hw-drivers-state-last_tx_us",
               "name": "last_tx_us",
               "type": "u32",
               "count": 4,
@@ -5359,7 +5496,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.state.fields.2.meaning"
             },
             {
-              "id": "bsp-drivers-state-start_us",
+              "id": "hw-drivers-state-start_us",
               "name": "start_us",
               "type": "u32",
               "count": 4,
@@ -5367,7 +5504,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.state.fields.3.meaning"
             },
             {
-              "id": "bsp-drivers-state-tx_pending",
+              "id": "hw-drivers-state-tx_pending",
               "name": "tx_pending",
               "type": "bool",
               "count": 4,
@@ -5375,7 +5512,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.state.fields.4.meaning"
             },
             {
-              "id": "bsp-drivers-state-waiting_response",
+              "id": "hw-drivers-state-waiting_response",
               "name": "waiting_response",
               "type": "bool",
               "count": 4,
@@ -5383,7 +5520,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.state.fields.5.meaning"
             },
             {
-              "id": "bsp-drivers-state-command_started",
+              "id": "hw-drivers-state-command_started",
               "name": "command_started",
               "type": "bool",
               "count": 16,
@@ -5391,7 +5528,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.state.fields.6.meaning"
             },
             {
-              "id": "bsp-drivers-state-received",
+              "id": "hw-drivers-state-received",
               "name": "received",
               "type": "bool",
               "count": 4,
@@ -5399,7 +5536,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.state.fields.7.meaning"
             },
             {
-              "id": "bsp-drivers-state-rejected_frames",
+              "id": "hw-drivers-state-rejected_frames",
               "name": "rejected_frames",
               "type": "u32",
               "count": 4,
@@ -5407,7 +5544,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.state.fields.8.meaning"
             },
             {
-              "id": "bsp-drivers-state-dropped_bytes",
+              "id": "hw-drivers-state-dropped_bytes",
               "name": "dropped_bytes",
               "type": "u32",
               "count": 4,
@@ -5415,7 +5552,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.state.fields.9.meaning"
             },
             {
-              "id": "bsp-drivers-state-active_command",
+              "id": "hw-drivers-state-active_command",
               "name": "active_command",
               "type": "i8",
               "count": 4,
@@ -5423,7 +5560,7 @@
               "meaning": "$i18n:reference.catalog.modules.16.contracts.state.fields.10.meaning"
             },
             {
-              "id": "bsp-drivers-state-last_status_us",
+              "id": "hw-drivers-state-last_status_us",
               "name": "last_status_us",
               "type": "u32",
               "count": 4,
@@ -7172,289 +7309,14 @@
           ]
         }
       ],
-      "legacyId": "hw-drivers",
       "firmware": {
         "sourceRoots": [
           "hardware/board/drivers"
         ]
-      }
-    },
-    {
-      "id": "bsp-protection",
-      "legacyIds": [
-        "bsp-safety"
-      ],
-      "layer": "hardware",
-      "order": 4,
-      "title": "$i18n:reference.catalog.modules.17.title",
-      "summary": "$i18n:reference.catalog.modules.17.summary",
-      "role": "$i18n:reference.catalog.modules.17.role",
-      "inputs": "$i18n:reference.catalog.modules.17.inputs",
-      "outputs": "$i18n:reference.catalog.modules.17.outputs",
-      "boundary": "$i18n:reference.catalog.modules.17.boundary",
-      "required": true,
-      "runtimeSwitchable": false,
-      "executionDomain": "hardware",
-      "dependencies": [
-        "bsp-platform",
-        "bsp-peripherals"
-      ],
-      "contracts": {
-        "input": {
-          "name": "ProtectionInput",
-          "rate": "event",
-          "fields": [
-            {
-              "id": "bsp-protection-input-trip_flags",
-              "name": "trip_flags",
-              "type": "u32",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.17.contracts.input.fields.0.meaning"
-            },
-            {
-              "id": "bsp-protection-input-reset_request",
-              "name": "reset_request",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.17.contracts.input.fields.1.meaning"
-            },
-            {
-              "id": "bsp-protection-input-output_disabled",
-              "name": "output_disabled",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.17.contracts.input.fields.2.meaning"
-            }
-          ]
-        },
-        "output": {
-          "name": "ProtectionOutput",
-          "rate": "event",
-          "fields": [
-            {
-              "id": "bsp-protection-output-trip_latched",
-              "name": "trip_latched",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.17.contracts.output.fields.0.meaning"
-            },
-            {
-              "id": "bsp-protection-output-gate_permitted",
-              "name": "gate_permitted",
-              "type": "bool",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.17.contracts.output.fields.1.meaning"
-            },
-            {
-              "id": "bsp-protection-output-fault_flags",
-              "name": "fault_flags",
-              "type": "u32",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.17.contracts.output.fields.2.meaning"
-            }
-          ]
-        },
-        "state": {
-          "name": "ProtectionState",
-          "rate": "event",
-          "fields": [
-            {
-              "id": "bsp-protection-state-latched_flags",
-              "name": "latched_flags",
-              "type": "u32",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.17.contracts.state.fields.0.meaning"
-            },
-            {
-              "id": "bsp-protection-state-trip_count",
-              "name": "trip_count",
-              "type": "u32",
-              "count": 1,
-              "unit": "",
-              "meaning": "$i18n:reference.catalog.modules.17.contracts.state.fields.1.meaning"
-            }
-          ]
-        }
       },
-      "params": [
-        {
-          "key": "cm7FaultAction",
-          "label": "$i18n:reference.catalog.modules.17.params.0.label",
-          "type": "select",
-          "options": [
-            {
-              "value": "halt",
-              "label": "$i18n:reference.catalog.modules.17.params.0.options.0.label"
-            },
-            {
-              "value": "reset",
-              "label": "$i18n:reference.catalog.modules.17.params.0.options.1.label"
-            }
-          ],
-          "phase": "init",
-          "description": "$i18n:reference.catalog.modules.17.params.0.description",
-          "required": false,
-          "defaultValue": "halt",
-          "exceptionCore": "cm7"
-        },
-        {
-          "key": "cm7FaultSnapshot",
-          "label": "$i18n:reference.catalog.modules.17.params.1.label",
-          "type": "boolean",
-          "phase": "init",
-          "defaultValue": true,
-          "required": false,
-          "exceptionCore": "cm7",
-          "description": "$i18n:reference.catalog.modules.17.params.1.description"
-        },
-        {
-          "key": "cm4FaultAction",
-          "label": "$i18n:reference.catalog.modules.17.params.2.label",
-          "type": "select",
-          "options": [
-            {
-              "value": "halt",
-              "label": "$i18n:reference.catalog.modules.17.params.2.options.0.label"
-            },
-            {
-              "value": "reset",
-              "label": "$i18n:reference.catalog.modules.17.params.2.options.1.label"
-            }
-          ],
-          "phase": "init",
-          "description": "$i18n:reference.catalog.modules.17.params.2.description",
-          "required": false,
-          "defaultValue": "halt",
-          "exceptionCore": "cm4"
-        },
-        {
-          "key": "cm4FaultSnapshot",
-          "label": "$i18n:reference.catalog.modules.17.params.3.label",
-          "type": "boolean",
-          "phase": "init",
-          "defaultValue": true,
-          "required": false,
-          "exceptionCore": "cm4",
-          "description": "$i18n:reference.catalog.modules.17.params.3.description"
-        },
-        {
-          "key": "rv32FaultAction",
-          "label": "$i18n:reference.catalog.modules.17.params.4.label",
-          "type": "select",
-          "options": [
-            {
-              "value": "halt",
-              "label": "$i18n:reference.catalog.modules.17.params.4.options.0.label"
-            },
-            {
-              "value": "reset",
-              "label": "$i18n:reference.catalog.modules.17.params.4.options.1.label"
-            }
-          ],
-          "phase": "init",
-          "description": "$i18n:reference.catalog.modules.17.params.4.description",
-          "required": false,
-          "defaultValue": "halt",
-          "exceptionCore": "rv32"
-        },
-        {
-          "key": "rv32FaultSnapshot",
-          "label": "$i18n:reference.catalog.modules.17.params.5.label",
-          "type": "boolean",
-          "phase": "init",
-          "defaultValue": true,
-          "required": false,
-          "exceptionCore": "rv32",
-          "description": "$i18n:reference.catalog.modules.17.params.5.description"
-        },
-        {
-          "key": "hardwareTripCapability",
-          "label": "$i18n:reference.catalog.modules.17.params.6.label",
-          "type": "select",
-          "options": [
-            {
-              "value": "unconfirmed",
-              "label": "$i18n:reference.catalog.modules.17.params.6.options.0.label"
-            },
-            {
-              "value": "present",
-              "label": "$i18n:reference.catalog.modules.17.params.6.options.1.label"
-            },
-            {
-              "value": "absent",
-              "label": "$i18n:reference.catalog.modules.17.params.6.options.2.label"
-            }
-          ],
-          "phase": "init",
-          "description": "$i18n:reference.catalog.modules.17.params.6.description",
-          "required": false,
-          "defaultValue": "unconfirmed",
-          "hidden": true
-        },
-        {
-          "key": "tripPaths",
-          "label": "$i18n:reference.catalog.modules.17.params.7.label",
-          "type": "trip-list",
-          "description": "$i18n:reference.catalog.modules.17.params.7.description",
-          "phase": "init",
-          "required": false,
-          "defaultValue": [],
-          "hidden": true
-        },
-        {
-          "key": "resetOutputDisabled",
-          "hidden": true,
-          "label": "$i18n:reference.catalog.modules.17.params.8.label",
-          "type": "boolean",
-          "phase": "init",
-          "description": "$i18n:reference.catalog.modules.17.params.8.description",
-          "required": true,
-          "defaultValue": true
-        },
-        {
-          "key": "cm33FaultAction",
-          "label": "Cortex-M33 异常处理",
-          "type": "select",
-          "options": [
-            {
-              "value": "halt",
-              "label": "$i18n:reference.catalog.modules.17.params.0.options.0.label"
-            },
-            {
-              "value": "reset",
-              "label": "$i18n:reference.catalog.modules.17.params.0.options.1.label"
-            }
-          ],
-          "phase": "init",
-          "description": "$i18n:reference.catalog.modules.17.params.0.description",
-          "required": false,
-          "defaultValue": "halt",
-          "exceptionCore": "cm33"
-        },
-        {
-          "key": "cm33FaultSnapshot",
-          "label": "Cortex-M33 异常快照",
-          "type": "boolean",
-          "phase": "init",
-          "defaultValue": false,
-          "required": false,
-          "exceptionCore": "cm33",
-          "description": "$i18n:reference.catalog.modules.17.params.1.description"
-        }
-      ],
-      "legacyId": "hw-safety",
-      "firmware": {
-        "sourceRoots": [
-          "hardware/board/protection"
-        ]
-      }
+      "legacyIds": [
+        "bsp-drivers"
+      ]
     }
   ],
   "mcus": [],
@@ -8736,7 +8598,7 @@
     }
   ],
   "children": {
-    "alg-observer": [
+    "algo-observer": [
       {
         "id": "smo",
         "title": "$i18n:reference.catalog.children.alg-observer.0.title",
@@ -8858,7 +8720,7 @@
               ]
             ],
             "group": "角度与速度提取",
-            "description": "输入固定为电机侧编码器的单圈机械角度，按 2π 处理回绕；在该机械角度域内跟踪，无需反正切。输出角速度与输入同域；不隐式换算极对数。",
+            "description": "输入固定为电机侧编码器的单圈机械角度, 按 2π 处理回绕; 在该机械角度域内跟踪, 无需反正切. 输出角速度与输入同域; 不隐式换算极对数",
             "options": [
               {
                 "value": "pll",
@@ -8938,7 +8800,7 @@
               ]
             ],
             "group": "角度与速度提取",
-            "description": "输入固定为输出轴侧编码器的单圈机械角度，按 2π 处理回绕；在该机械角度域内跟踪，无需反正切。输出角速度与输入同域；不隐式换算减速比。",
+            "description": "输入固定为输出轴侧编码器的单圈机械角度, 按 2π 处理回绕; 在该机械角度域内跟踪, 无需反正切. 输出角速度与输入同域; 不隐式换算减速比",
             "options": [
               {
                 "value": "pll",
@@ -9021,7 +8883,7 @@
             "exclusiveMin": true,
             "rateLimited": true,
             "group": "机械模型",
-            "description": "基于机械模型估计总扰动，不直接对含噪速度做裸差分。未扣除摩擦与模型误差，不能等同输出轴负载转矩。"
+            "description": "基于机械模型估计总扰动, 不直接对含噪速度做裸差分. 未扣除摩擦与模型误差, 不能等同输出轴负载转矩"
           }
         ],
         "template": {
@@ -9076,7 +8938,7 @@
             "exclusiveMin": true,
             "max": 3.141592653589793,
             "group": "有效性",
-            "description": "按最短圆弧计算差值。来源不一致超过限值时撤销融合有效性，禁止把相差半圈的两个方向直接平均。"
+            "description": "按最短圆弧计算差值. 来源不一致超过限值时撤销融合有效性, 禁止把相差半圈的两个方向直接平均"
           }
         ],
         "template": {
@@ -9144,7 +9006,7 @@
       },
       {
         "id": "motor_pll",
-        "moduleId": "alg-observer",
+        "moduleId": "algo-observer",
         "title": "电机速度锁相环",
         "source": "sensor.motor_angle",
         "inputs": [
@@ -9202,7 +9064,7 @@
       },
       {
         "id": "output_pll",
-        "moduleId": "alg-observer",
+        "moduleId": "algo-observer",
         "title": "输出轴速度锁相环",
         "source": "sensor.output_angle",
         "inputs": [
@@ -9260,7 +9122,7 @@
       },
       {
         "id": "torque_dob",
-        "moduleId": "alg-observer",
+        "moduleId": "algo-observer",
         "title": "负载力矩扰动观测器",
         "fixedFunction": true,
         "source": "sensor.torque",
@@ -9307,7 +9169,7 @@
           },
           {
             "key": "slewNmS",
-            "label": "补偿变化率（0 自动）",
+            "label": "补偿变化率(0 自动)",
             "unit": "N·m/s",
             "type": "number",
             "defaultValue": 0,
@@ -9331,7 +9193,7 @@
         }
       }
     ],
-    "alg-filter": [
+    "algo-filter": [
       {
         "id": "low_pass",
         "title": "$i18n:reference.catalog.children.alg-filter.0.title",
@@ -9406,7 +9268,7 @@
       },
       {
         "id": "load_torque_low_pass",
-        "moduleId": "alg-filter",
+        "moduleId": "algo-filter",
         "title": "$i18n:reference.catalog.children.alg-filter.2.title",
         "source": "sensor.torque",
         "inputs": [
@@ -9455,7 +9317,7 @@
       },
       {
         "id": "load_torque_motor_speed_notch",
-        "moduleId": "alg-filter",
+        "moduleId": "algo-filter",
         "title": "$i18n:reference.catalog.children.alg-filter.4.title",
         "source": "sensor.torque",
         "inputs": [
@@ -9615,7 +9477,7 @@
       },
       {
         "id": "motor_temperature_low_pass",
-        "moduleId": "alg-filter",
+        "moduleId": "algo-filter",
         "title": "电机温度低通",
         "source": "sensor.motor_temperature",
         "inputs": [],
@@ -9646,7 +9508,7 @@
       },
       {
         "id": "inverter_temperature_low_pass",
-        "moduleId": "alg-filter",
+        "moduleId": "algo-filter",
         "title": "逆变器温度低通",
         "source": "sensor.inverter_temperature",
         "inputs": [],
@@ -9676,7 +9538,7 @@
         }
       }
     ],
-    "alg-compensator": [
+    "algo-compensator": [
       {
         "id": "angle_delay",
         "title": "$i18n:reference.catalog.children.alg-compensator.0.title",
@@ -9773,9 +9635,9 @@
             "max": 100
           },
           {
-            "key": "limitNm",
+            "key": "limitA",
             "label": "补偿上限",
-            "unit": "N·m",
+            "unit": "A",
             "type": "number",
             "defaultValue": 1,
             "min": 1e-06,
@@ -9793,11 +9655,11 @@
           },
           "parameters": {
             "gain": 1,
-            "limitNm": 1
+            "limitA": 1
           }
         },
         "fixedFunction": true,
-        "moduleId": "alg-compensator",
+        "moduleId": "algo-compensator",
         "source": "sensor.motor_angle",
         "inputs": [
           {
@@ -9811,7 +9673,7 @@
       },
       {
         "id": "torque_harmonic",
-        "moduleId": "alg-compensator",
+        "moduleId": "algo-compensator",
         "title": "负载力矩倍频",
         "fixedFunction": true,
         "source": "sensor.torque",
@@ -9865,7 +9727,7 @@
       },
       {
         "id": "torque_inertia",
-        "moduleId": "alg-compensator",
+        "moduleId": "algo-compensator",
         "title": "负载力矩动态惯量",
         "fixedFunction": true,
         "source": "sensor.torque",
@@ -9971,7 +9833,7 @@
     ]
   },
   "fixedDefaults": {
-    "alg-observer": [
+    "algo-observer": [
       {
         "id": "smo",
         "type": "smo",
@@ -9996,8 +9858,8 @@
         }
       }
     ],
-    "alg-filter": [],
-    "alg-compensator": [
+    "algo-filter": [],
+    "algo-compensator": [
       {
         "id": "angle_delay",
         "type": "angle_delay",
@@ -10043,7 +9905,7 @@
   "algorithmGroups": [
     {
       "id": "load_torque",
-      "moduleId": "alg-filter",
+      "moduleId": "algo-filter",
       "title": "$i18n:reference.catalog.algorithmGroups.1.title",
       "members": [
         {
@@ -10059,7 +9921,7 @@
     },
     {
       "id": "temperature",
-      "moduleId": "alg-filter",
+      "moduleId": "algo-filter",
       "title": "温度",
       "members": [
         {
@@ -10925,14 +10787,14 @@
     {
       "id": "phase_current",
       "title": "$i18n:reference.catalog.faults.0.title",
-      "source": "bsp-drivers",
+      "source": "hw-drivers",
       "icon": "current",
       "fields": [],
       "template": {
         "id": "fault-phase-current",
         "code": 16385,
         "name": "PHASE_CURRENT",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -10946,7 +10808,7 @@
     {
       "id": "bus_undervoltage",
       "title": "母线欠压",
-      "source": "bsp-drivers",
+      "source": "hw-drivers",
       "icon": "voltage",
       "fields": [
         {
@@ -10963,7 +10825,7 @@
         "id": "fault-bus-undervoltage",
         "code": 16385,
         "name": "母线欠压",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -10978,7 +10840,7 @@
     {
       "id": "bus_overvoltage",
       "title": "母线过压",
-      "source": "bsp-drivers",
+      "source": "hw-drivers",
       "icon": "voltage",
       "fields": [
         {
@@ -10995,7 +10857,7 @@
         "id": "fault-bus-overvoltage",
         "code": 16385,
         "name": "母线过压",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11010,7 +10872,7 @@
     {
       "id": "phase_loss",
       "title": "$i18n:reference.catalog.faults.2.title",
-      "source": "bsp-drivers",
+      "source": "hw-drivers",
       "icon": "wave",
       "fields": [
         {
@@ -11025,7 +10887,7 @@
         "id": "fault-phase-loss",
         "code": 16385,
         "name": "PHASE_LOSS",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11061,14 +10923,14 @@
     {
       "id": "phase_current_offset",
       "title": "$i18n:reference.catalog.faults.4.title",
-      "source": "bsp-drivers",
+      "source": "hw-drivers",
       "icon": "current",
       "fields": [],
       "template": {
         "id": "fault-phase-current-offset",
         "code": 16385,
         "name": "PHASE_CURRENT_OFFSET",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11082,7 +10944,7 @@
     {
       "id": "predriver",
       "title": "$i18n:reference.catalog.faults.5.title",
-      "source": "bsp-protection",
+      "source": "hw-peripherals",
       "icon": "shield",
       "fields": [
         {
@@ -11097,14 +10959,14 @@
     {
       "id": "adc",
       "title": "电流采样异常",
-      "source": "bsp-peripherals",
+      "source": "hw-peripherals",
       "icon": "shield",
       "fields": [],
       "template": {
         "id": "fault-adc",
         "code": 16385,
         "name": "ADC",
-        "source": "bsp-peripherals",
+        "source": "hw-peripherals",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11118,7 +10980,7 @@
     {
       "id": "encoder_timeout",
       "title": "编码器通信超时",
-      "source": "bsp-drivers",
+      "source": "hw-drivers",
       "icon": "shield",
       "fields": [
         {
@@ -11146,7 +11008,7 @@
         "id": "fault-encoder_timeout",
         "code": 16385,
         "name": "ENCODER_TIMEOUT",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11162,7 +11024,7 @@
     {
       "id": "encoder_checksum",
       "title": "编码器数据校验失败",
-      "source": "bsp-drivers",
+      "source": "hw-drivers",
       "icon": "shield",
       "fields": [
         {
@@ -11180,7 +11042,7 @@
         "id": "fault-encoder_checksum",
         "code": 16385,
         "name": "ENCODER_CHECKSUM",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11507,8 +11369,8 @@
     },
     {
       "id": "hardware",
-      "title": "未接入的硬件保护（旧条目）",
-      "source": "bsp-protection",
+      "title": "未接入的硬件保护(旧条目)",
+      "source": "hw-peripherals",
       "icon": "shield",
       "fields": [],
       "template": null
@@ -11516,7 +11378,7 @@
     {
       "id": "motor_overtemperature",
       "title": "电机过温",
-      "source": "bsp-peripherals",
+      "source": "hw-peripherals",
       "icon": "shield",
       "fields": [
         {
@@ -11551,7 +11413,7 @@
         "id": "fault-motor_overtemperature",
         "code": 16385,
         "name": "MOTOR_OVERTEMPERATURE",
-        "source": "bsp-peripherals",
+        "source": "hw-peripherals",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11568,7 +11430,7 @@
     {
       "id": "inverter_overtemperature",
       "title": "逆变器过温",
-      "source": "bsp-peripherals",
+      "source": "hw-peripherals",
       "icon": "shield",
       "fields": [
         {
@@ -11603,7 +11465,7 @@
         "id": "fault-inverter_overtemperature",
         "code": 16385,
         "name": "INVERTER_OVERTEMPERATURE",
-        "source": "bsp-peripherals",
+        "source": "hw-peripherals",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11619,8 +11481,8 @@
     },
     {
       "id": "gw_overspeed",
-      "title": "弓望：电机超速",
-      "source": "bsp-drivers",
+      "title": "弓望: 电机超速",
+      "source": "hw-drivers",
       "icon": "encoder",
       "requiresDriver": {
         "capability": "encoderCapability",
@@ -11655,7 +11517,7 @@
         "id": "fault-gw_overspeed",
         "code": 16385,
         "name": "GW_OVERSPEED",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11668,8 +11530,8 @@
     },
     {
       "id": "gw_airgap",
-      "title": "弓望：电机端气隙异常",
-      "source": "bsp-drivers",
+      "title": "弓望: 电机端气隙异常",
+      "source": "hw-drivers",
       "icon": "encoder",
       "requiresDriver": {
         "capability": "encoderCapability",
@@ -11704,7 +11566,7 @@
         "id": "fault-gw_airgap",
         "code": 16385,
         "name": "GW_AIRGAP",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11717,8 +11579,8 @@
     },
     {
       "id": "gw_overtemperature",
-      "title": "弓望：编码器过温",
-      "source": "bsp-drivers",
+      "title": "弓望: 编码器过温",
+      "source": "hw-drivers",
       "icon": "encoder",
       "requiresDriver": {
         "capability": "encoderCapability",
@@ -11753,7 +11615,7 @@
         "id": "fault-gw_overtemperature",
         "code": 16385,
         "name": "GW_OVERTEMPERATURE",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11767,7 +11629,7 @@
     {
       "id": "torque_zero",
       "title": "力矩标零失败",
-      "source": "bsp-drivers",
+      "source": "hw-drivers",
       "icon": "torque",
       "requiresDriver": {
         "capability": "torqueCapability"
@@ -11777,7 +11639,7 @@
         "id": "fault-torque_zero",
         "code": 16385,
         "name": "TORQUE_ZERO",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11791,7 +11653,7 @@
     {
       "id": "torque_timeout",
       "title": "力矩传感器通信超时",
-      "source": "bsp-drivers",
+      "source": "hw-drivers",
       "icon": "torque",
       "requiresDriver": {
         "capability": "torqueCapability"
@@ -11812,7 +11674,7 @@
         "id": "fault-torque_timeout",
         "code": 16385,
         "name": "TORQUE_TIMEOUT",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11827,7 +11689,7 @@
     {
       "id": "torque_checksum",
       "title": "力矩传感器数据校验失败",
-      "source": "bsp-drivers",
+      "source": "hw-drivers",
       "icon": "torque",
       "requiresDriver": {
         "capability": "torqueCapability"
@@ -11848,7 +11710,7 @@
         "id": "fault-torque_checksum",
         "code": 16385,
         "name": "TORQUE_CHECKSUM",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11863,14 +11725,14 @@
     {
       "id": "sensorless",
       "title": "无感启动 / 失锁",
-      "source": "alg-observer",
+      "source": "algo-observer",
       "icon": "shield",
       "fields": [],
       "template": {
         "id": "fault-sensorless",
         "code": 16385,
         "name": "SENSORLESS",
-        "source": "alg-observer",
+        "source": "algo-observer",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11884,7 +11746,7 @@
     {
       "id": "gate_driver",
       "title": "栅极驱动故障",
-      "source": "bsp-drivers",
+      "source": "hw-drivers",
       "icon": "shield",
       "fields": [],
       "requiresDriver": {
@@ -11899,7 +11761,7 @@
         "id": "fault-gate-driver",
         "code": 25006,
         "name": "GATE_DRIVER",
-        "source": "bsp-drivers",
+        "source": "hw-drivers",
         "severity": "error",
         "action": "stop",
         "latched": true,
@@ -11996,20 +11858,21 @@
   "temperatureLocations": [
     "$i18n:reference.catalog.temperatureLocations.0",
     "$i18n:reference.catalog.temperatureLocations.1",
-    "$i18n:reference.catalog.temperatureLocations.2"
+    "$i18n:reference.catalog.temperatureLocations.2",
+    "$i18n:reference.catalog.temperatureLocations.3"
   ],
   "memoryRegions": [
     {
-      "id": "hardware",
+      "id": "hw",
       "label": "$i18n:reference.catalog.memoryRegions.0.label",
       "kind": "firmware",
-      "moduleId": "bsp-platform"
+      "moduleId": "hw-platform"
     },
     {
-      "id": "foc",
+      "id": "algo",
       "label": "$i18n:reference.catalog.memoryRegions.1.label",
       "kind": "firmware",
-      "moduleId": "alg-lifecycle"
+      "moduleId": "algo-current"
     },
     {
       "id": "app",
@@ -12359,7 +12222,7 @@
       "currentAmplifierGain": null,
       "bindings": [],
       "hardware": {
-        "bsp-platform": {
+        "hw-platform": {
           "architecture": "unselected",
           "clockSource": "unselected",
           "oscillatorHz": null,
@@ -12368,9 +12231,15 @@
           "coreConfigs": {},
           "flashKiB": null,
           "eraseKiB": null,
-          "firmwareReserveKiB": null
+          "firmwareReserveKiB": null,
+          "cm7FaultAction": "halt",
+          "cm7FaultSnapshot": true,
+          "cm4FaultAction": "halt",
+          "cm4FaultSnapshot": true,
+          "rv32FaultAction": "halt",
+          "rv32FaultSnapshot": true
         },
-        "bsp-peripherals": {
+        "hw-peripherals": {
           "resources": [],
           "currentTopology": "three_shunt",
           "busVoltageV": null,
@@ -12381,9 +12250,12 @@
           "currentLoopDivider": null,
           "adcBits": null,
           "adcClockHz": null,
-          "deadtimeNs": null
+          "deadtimeNs": null,
+          "hardwareTripCapability": "unconfirmed",
+          "tripPaths": [],
+          "resetOutputDisabled": true
         },
-        "bsp-drivers": {
+        "hw-drivers": {
           "encoderCapability": "absent",
           "motorEncoderType": "unselected",
           "motorEncoderVendor": "unselected",
@@ -12450,17 +12322,6 @@
           "gateDriverBitrate": null,
           "hallCapability": "unconfirmed",
           "customDrivers": []
-        },
-        "bsp-protection": {
-          "cm7FaultAction": "halt",
-          "cm7FaultSnapshot": true,
-          "cm4FaultAction": "halt",
-          "cm4FaultSnapshot": true,
-          "rv32FaultAction": "halt",
-          "rv32FaultSnapshot": true,
-          "hardwareTripCapability": "unconfirmed",
-          "tripPaths": [],
-          "resetOutputDisabled": true
         }
       },
       "memoryLayout": {
@@ -12531,7 +12392,7 @@
         },
         {
           "value": "difference",
-          "label": "角度差分＋滤波"
+          "label": "角度差分+滤波"
         }
       ]
     },

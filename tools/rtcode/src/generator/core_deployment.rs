@@ -23,23 +23,24 @@ fn core(value: &Value) -> Result<usize, String> {
     CORE_NAMES
         .iter()
         .position(|name| value == name)
-        .ok_or_else(|| "请选择 CM7 或 CM4 运行核。".into())
+        .ok_or_else(|| "请选择 CM7 或 CM4 运行核".into())
 }
 
 fn integer(value: &Value, label: &str) -> Result<u32, String> {
     value
         .as_u64()
         .and_then(|n| n.try_into().ok())
-        .ok_or_else(|| format!("{label}必须是 32 位非负整数。"))
+        .ok_or_else(|| format!("{label}必须是 32 位非负整数"))
 }
 
 impl CoreDeployment {
     pub fn requested(project: &Value) -> bool {
         abd_core::configuration::canonical_mcu(text(&project["target"]["mcu"])) == "STM32H745"
             && !super::foc_policy::shared_memory_enabled(project)
+            && !abd_core::deployment::inspect(project).has_external_core()
             && std::iter::once(&project["execution"]["bootCore"])
                 .chain(
-                    ["bsp-peripherals", "alg-current", "app-scheduler"]
+                    ["hw-peripherals", "algo-current", "app-scheduler"]
                         .iter()
                         .map(|id| &project["execution"]["assignments"][*id]),
                 )
@@ -48,7 +49,7 @@ impl CoreDeployment {
 
     pub fn for_project(project: &Value) -> Result<Option<Self>, String> {
         if Self::requested(project) && project["memory"]["placementMode"] == "layers" {
-            return Err("跨核控制请选择按内核分配 Flash 扇区。".into());
+            return Err("跨核控制请选择按内核分配 Flash 扇区".into());
         }
         Self::requested(project)
             .then(|| Self::parse(project))
@@ -70,14 +71,16 @@ impl CoreDeployment {
 
     pub fn parse(project: &Value) -> Result<Self, String> {
         if abd_core::configuration::canonical_mcu(text(&project["target"]["mcu"])) != "STM32H745" {
-            return Err("双核控制入口需要 STM32H745 平台。".into());
+            return Err("双核控制入口需要 STM32H745 平台".into());
         }
-        if super::foc_policy::shared_memory_enabled(project) {
-            return Err("复用外部 CM4 固件时不能接管 CM4 控制入口。".into());
+        if super::foc_policy::shared_memory_enabled(project)
+            || abd_core::deployment::inspect(project).has_external_core()
+        {
+            return Err("存在外部保留内核时不能启用跨核控制入口".into());
         }
         let assignments = &project["execution"]["assignments"];
-        let hardware = core(&assignments["bsp-peripherals"])?;
-        let algorithm = core(&assignments["alg-current"])?;
+        let hardware = core(&assignments["hw-peripherals"])?;
+        let algorithm = core(&assignments["algo-current"])?;
         let application = core(&assignments["app-scheduler"])?;
         for module in array(&abd_core::configuration::catalog()["modules"]) {
             let id = text(&module["id"]);
@@ -85,14 +88,14 @@ impl CoreDeployment {
                 continue;
             }
             let owner = match text(&module["layer"]) {
-                "hardware" => hardware,
-                "foc" => algorithm,
+                "hw" => hardware,
+                "algo" => algorithm,
                 "app" => application,
                 _ => continue,
             };
             if core(&assignments[id])? != owner {
                 return Err(format!(
-                    "{} 层内部的 {id} 需要与该层使用相同运行核。",
+                    "{} 层内部的 {id} 需要与该层使用相同运行核",
                     text(&module["layer"])
                 ));
             }
@@ -105,30 +108,30 @@ impl CoreDeployment {
         };
         let ipc = &project["execution"]["ipc"];
         if ipc["transport"] != "shared_memory" || ipc["cachePolicy"] != "noncacheable" {
-            return Err("双核控制入口需要非缓存共享内存。".into());
+            return Err("双核控制入口需要非缓存共享内存".into());
         }
         if !matches!(text(&ipc["notification"]), "hsem" | "polling")
             || hardware != algorithm && ipc["notification"] != "hsem"
         {
-            return Err("跨核电流采样需要 HSEM 中断通知。".into());
+            return Err("跨核电流采样需要 HSEM 中断通知".into());
         }
         let shared_address = integer(&ipc["sharedAddress"], "共享 RAM 地址")?;
         let bytes = ipc["sharedSizeKiB"]
             .as_f64()
-            .ok_or("请填写共享 RAM 容量。")?
+            .ok_or("请填写共享 RAM 容量")?
             * 1024.0;
         if !bytes.is_finite()
             || bytes.fract() != 0.0
             || !(f64::from(SHARED_CAPACITY)..=65536.0).contains(&bytes)
         {
-            return Err("控制通道至少需要 16 KiB 共享 RAM。".into());
+            return Err("控制通道至少需要 16 KiB 共享 RAM".into());
         }
         let shared_bytes = bytes as u32;
         let end = shared_address
             .checked_add(shared_bytes)
-            .ok_or("共享 RAM 地址溢出。")?;
+            .ok_or("共享 RAM 地址溢出")?;
         if shared_address % 32 != 0
-            || shared_bytes % 32 != 0
+            || !shared_bytes.is_multiple_of(32)
             || ![
                 (0x30000000, 0x30020000),
                 (0x30020000, 0x30040000),
@@ -138,7 +141,7 @@ impl CoreDeployment {
             .iter()
             .any(|(start, limit)| shared_address >= *start && end <= *limit)
         {
-            return Err("共享区必须按 32 字节对齐，位于一块共享 SRAM 内，并避开 SRAM4 前 4 KiB 的设备邮箱。".into());
+            return Err("共享区必须按 32 字节对齐, 位于一块共享 SRAM 内, 并避开 SRAM4 前 4 KiB 的设备邮箱".into());
         }
         let cm4_ram = if shared_address < 0x30020000 && end > 0x30000000 {
             0x30020000
@@ -187,7 +190,7 @@ impl CoreDeployment {
 
     pub fn source(&self, index: usize, configuration: &Value) -> Result<String, String> {
         if index >= 2 {
-            return Err("运行核编号无效。".into());
+            return Err("运行核编号无效".into());
         }
         let hardware = self.hardware == index;
         let algorithm = self.algorithm == index;
@@ -212,17 +215,17 @@ impl CoreDeployment {
             || budget >= 0x80000000
             || sample_period == 0
         {
-            return Err("控制入口缺少有效调度频率。".into());
+            return Err("控制入口缺少有效调度频率".into());
         }
         let reference_timeout = (*periods.iter().min().unwrap())
             .max(sample_period)
             .checked_mul(4)
             .filter(|value| *value < 0x80000000)
-            .ok_or("给定有效期溢出。")?;
+            .ok_or("给定有效期溢出")?;
         let sample_timeout = sample_period
             .checked_mul(4)
             .filter(|value| *value < 0x80000000)
-            .ok_or("采样有效期溢出。")?;
+            .ok_or("采样有效期溢出")?;
         let algorithm_timeout = (periods[3] / 4).max(1);
         let mut source = String::from(
             "#include \"core_entry.h\"\n#include \"platform_startup.h\"\n#include \"platform_ram.h\"\n#include \"stm32h7xx_hal.h\"\n",
@@ -292,7 +295,7 @@ impl CoreDeployment {
             let encoder = match configuration["angle_source"].as_u64() {
                 Some(0) => false,
                 Some(1) => true,
-                _ => return Err("电角度来源无效。".into()),
+                _ => return Err("电角度来源无效".into()),
             };
             source += &format!(
                 "const HardwareRuntimeConfig hardware = {{ .control_budget_us={budget}u, .reference_timeout_us={reference_timeout}u, .foc_budget_us={foc_budget}u, .fault_ignore_mask={ignore_mask}u, .fault_brake_mask={brake_mask}u, .encoder_enabled={} }};\n",
@@ -410,7 +413,7 @@ impl CoreDeployment {
 
     pub fn linker(&self, source: &str, extension: &str, index: usize) -> Result<String, String> {
         if index >= 2 {
-            return Err("链接核编号无效。".into());
+            return Err("链接核编号无效".into());
         }
         let mut source = source.to_owned();
         if extension == "ld" {
@@ -467,7 +470,7 @@ impl CoreDeployment {
                 ),
             );
         } else {
-            return Err("未知链接脚本格式。".into());
+            return Err("未知链接脚本格式".into());
         }
         Ok(source)
     }

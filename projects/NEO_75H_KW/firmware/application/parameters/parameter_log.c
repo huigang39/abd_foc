@@ -144,6 +144,14 @@ bool parameters_prepare_power(Parameters *parameters, bool requested, bool idle)
 
 void parameters_guard_power(Parameters *parameters, DriveCommand *command, bool idle,
                             bool feedback_ready) {
+    if (command->valid) {
+        if (command->calibration_hold)
+            parameters->review_hold = true;
+        parameters->review_commit_pending |= command->calibration_commit;
+        parameters->review_discard_pending |= command->calibration_discard;
+    } else {
+        parameters->review_hold = false;
+    }
     if (!command->valid || command->cancel_zero || command->enable || command->calibrate)
         parameters->backup_zero_pending = false;
     else

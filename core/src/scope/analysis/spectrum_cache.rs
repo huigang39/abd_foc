@@ -80,7 +80,7 @@ pub fn spectral_extent(spectrum: &Spectrum) -> Option<f64> {
         .filter(|(f, m)| f.is_finite() && **f > 0.0 && m.is_finite() && **m >= 0.0);
     let peak = bins().map(|(_, m)| *m).reduce(f64::max)?;
     let first = bins().next()?.0;
-    let last = bins().last()?.0;
+    let last = bins().next_back()?.0;
     let significant = bins().filter(|(_, m)| **m > peak * 0.01)
         .map(|(f, _)| *f).reduce(f64::max).unwrap_or(*first);
     let extent = (significant * 1.15).max(first * 8.0).min(*last);
