@@ -481,7 +481,7 @@ pub fn run(
             .ok_or_else(|| "缺少参数 --output, 请补充后重试".to_owned())?;
         return crate::bootloader::generate(
             &configuration,
-            &root.join("codebase"),
+            &abd_core::paths::resolve_codebase(&root),
             &PathBuf::from(out_dir),
         );
     }

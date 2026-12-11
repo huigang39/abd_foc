@@ -59,10 +59,34 @@ fn hash_headers(
     }
     Ok(())
 }
+pub(crate) fn validate_sdk_dir(
+    platform: &abd_core::platforms::Platform,
+    candidate: &Path,
+) -> Result<PathBuf, String> {
+    let recipe = platform.build.as_ref().ok_or("平台缺少构建配置")?;
+    let root = candidate
+        .canonicalize()
+        .map_err(|e| format!("SDK 路径无效: {e}"))?;
+    for path in &recipe.sdk_sources {
+        if !file(&root, path)?.is_file() {
+            return Err(format!("SDK 缺少源文件: {path}"));
+        }
+    }
+    for path in &recipe.sdk_include_dirs {
+        if !file(&root, path)?.is_dir() {
+            return Err(format!("SDK 缺少头文件目录: {path}"));
+        }
+    }
+    Ok(root)
+}
+
 pub(crate) fn sdk(
     workspace: &Path,
     platform: &abd_core::platforms::Platform,
 ) -> Result<Option<PathBuf>, String> {
+    if let Some(configured) = abd_core::paths::configured_sdk(&platform.id) {
+        return validate_sdk_dir(platform, &configured).map(Some);
+    }
     let recipe = platform.build.as_ref().ok_or("平台缺少构建配置")?;
     let configured = recipe
         .sdk_environment
@@ -76,19 +100,10 @@ pub(crate) fn sdk(
     if sdk.is_none()
         && let Some(environment) = &recipe.sdk_environment
     {
-        return Err(format!("请安装厂商 SDK 并设置 {environment}"));
+        return Err(format!("未找到厂商 SDK ({environment}), 请点击「导入平台 SDK」选择目录"));
     }
     if let Some(root) = &sdk {
-        for path in &recipe.sdk_sources {
-            if !file(root, path)?.is_file() {
-                return Err(format!("SDK 缺少源文件: {path}"));
-            }
-        }
-        for path in &recipe.sdk_include_dirs {
-            if !file(root, path)?.is_dir() {
-                return Err(format!("SDK 缺少头文件目录: {path}"));
-            }
-        }
+        validate_sdk_dir(platform, root)?;
     }
     Ok(sdk)
 }

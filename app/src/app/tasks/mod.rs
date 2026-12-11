@@ -35,6 +35,7 @@ pub(in crate::app) mod jobs {
         FlashFile(PathBuf),
         FlashProbes(Vec<u32>),
         EnvironmentChecked(Vec<(String, bool, String)>, Vec<serde_json::Value>),
+        EnvironmentPathUpdated(String),
         Cancelled,
         Failed(String),
     }
@@ -201,6 +202,10 @@ pub(in crate::app) mod jobs {
                     self.build.toolchains = toolchains;
                     self.build.toolchains_scanning = false;
                     self.build.environment_checks = Some(checks);
+                }
+                Outcome::EnvironmentPathUpdated(message) => {
+                    self.message(message, false);
+                    self.check_build_environment(ctx, true);
                 }
                 Outcome::Saved(path, project) => {
                     if self.smoke_seconds.is_none()

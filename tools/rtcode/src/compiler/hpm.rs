@@ -60,8 +60,42 @@ fn hash_headers(
     }
     Ok(())
 }
+pub(crate) fn validate_sdk_dir(candidate: &Path) -> Result<PathBuf, String> {
+    let check_one = |dir: &Path| -> Result<PathBuf, String> {
+        let sdk = dir.canonicalize().map_err(|e| e.to_string())?;
+        for relative in [
+            "soc/HPM5E00/HPM5E3Y/hpm_soc.h",
+            "soc/HPM5E00/HPM5E31/toolchains/gcc/start.S",
+            "drivers/inc/hpm_adc16_drv.h",
+        ] {
+            file(&sdk, relative)?;
+        }
+        Ok(sdk)
+    };
+    if let Ok(valid) = check_one(candidate) {
+        return Ok(valid);
+    }
+    if let Ok(entries) = fs::read_dir(candidate) {
+        let mut subdirs: Vec<_> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        subdirs.sort();
+        for sub in subdirs.into_iter().rev() {
+            if let Ok(valid) = check_one(&sub) {
+                return Ok(valid);
+            }
+        }
+    }
+    check_one(candidate)
+}
+
 pub(crate) fn sdk(workspace: &Path) -> Result<PathBuf, String> {
-    let sdk = std::env::var_os("HPM_SDK_BASE")
+    if let Some(configured) = abd_core::paths::configured_sdk("hpm5e") {
+        return validate_sdk_dir(&configured);
+    }
+    let candidate = std::env::var_os("HPM_SDK_BASE")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             let bundled = workspace.join("runtime/sdks/hpm");
@@ -70,17 +104,11 @@ pub(crate) fn sdk(workspace: &Path) -> Result<PathBuf, String> {
             } else {
                 workspace.join(".tools/hpm-sdk")
             }
-        })
-        .canonicalize()
-        .map_err(|_| "请安装 HPM SDK v1.13.0 并设置 HPM_SDK_BASE")?;
-    for relative in [
-        "soc/HPM5E00/HPM5E3Y/hpm_soc.h",
-        "soc/HPM5E00/HPM5E31/toolchains/gcc/start.S",
-        "drivers/inc/hpm_adc16_drv.h",
-    ] {
-        file(&sdk, relative)?;
+        });
+    if !candidate.is_dir() {
+        return Err("未找到 HPM SDK, 请点击「导入平台 SDK」选择目录".into());
     }
-    Ok(sdk)
+    validate_sdk_dir(&candidate)
 }
 pub(crate) fn compile(
     workspace: &Path,

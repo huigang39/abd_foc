@@ -1,6 +1,155 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BuildPaths {
+    pub codebase: Option<PathBuf>,
+    pub sdks: BTreeMap<String, PathBuf>,
+}
+
+impl BuildPaths {
+    pub fn file_path() -> PathBuf {
+        data_directory().join("build-paths.json")
+    }
+
+    pub fn load() -> Self {
+        let path = Self::file_path();
+        let Ok(meta) = std::fs::metadata(&path) else {
+            return Self::default();
+        };
+        if meta.len() > 256 * 1024 {
+            return Self::default();
+        }
+        std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        let path = Self::file_path();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+        if let Err(err) = std::fs::rename(&tmp, &path) {
+            let _ = std::fs::remove_file(&path);
+            std::fs::rename(&tmp, &path).map_err(|_| err.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn has_overrides(&self) -> bool {
+        self.codebase.is_some() || !self.sdks.is_empty()
+    }
+}
+
+pub fn normalize_codebase_dir(candidate: &Path) -> Result<PathBuf, String> {
+    if candidate.join("library.json").is_file() {
+        return candidate.canonicalize().map_err(|e| e.to_string());
+    }
+    let nested = candidate.join("codebase");
+    if nested.join("library.json").is_file() {
+        return nested.canonicalize().map_err(|e| e.to_string());
+    }
+    Err("所选目录未找到 library.json (请选择 codebase 目录或包含 codebase 的根目录)".into())
+}
+
+pub fn set_configured_codebase(dir: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
+    let normalized = match dir {
+        Some(path) => Some(normalize_codebase_dir(&path)?),
+        None => None,
+    };
+    let mut cfg = BuildPaths::load();
+    cfg.codebase = normalized.clone();
+    cfg.save()?;
+    Ok(normalized)
+}
+
+pub fn set_configured_sdk(platform_id: &str, dir: Option<PathBuf>) -> Result<(), String> {
+    let mut cfg = BuildPaths::load();
+    if let Some(path) = dir {
+        let canonical = path.canonicalize().map_err(|e| e.to_string())?;
+        cfg.sdks.insert(platform_id.to_owned(), canonical);
+    } else {
+        cfg.sdks.remove(platform_id);
+    }
+    cfg.save()
+}
+
+pub fn reset_configured_build_paths() -> Result<(), String> {
+    BuildPaths::default().save()
+}
+
+pub fn resolve_codebase(workspace: &Path) -> PathBuf {
+    if let Some(configured) = BuildPaths::load().codebase
+        && let Ok(valid) = normalize_codebase_dir(&configured)
+    {
+        return valid;
+    }
+    if let Some(env_dir) = std::env::var_os("ABD_FOC_CODEBASE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        && let Ok(valid) = normalize_codebase_dir(&env_dir)
+    {
+        return valid;
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+        && let Ok(valid) = normalize_codebase_dir(exe_dir)
+    {
+        return valid;
+    }
+    let app_data_cb = data_directory().join("codebase");
+    if app_data_cb.join("library.json").is_file() {
+        return app_data_cb;
+    }
+    if let Ok(valid) = normalize_codebase_dir(workspace) {
+        return valid;
+    }
+    workspace.join("codebase")
+}
+
+pub fn configured_sdk(platform_id: &str) -> Option<PathBuf> {
+    if let Some(path) = BuildPaths::load().sdks.get(platform_id)
+        && path.is_dir()
+    {
+        return Some(path.clone());
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+    {
+        for candidate in [
+            exe_dir.join("sdks").join(platform_id),
+            exe_dir.join("runtime/sdks").join(platform_id),
+        ] {
+            if candidate.is_dir() {
+                return Some(candidate);
+            }
+        }
+    }
+    let data_sdk = data_directory().join("sdks").join(platform_id);
+    if data_sdk.is_dir() {
+        return Some(data_sdk);
+    }
+    None
+}
+
 pub fn workspace_root() -> PathBuf {
+    if let Some(cb) = BuildPaths::load().codebase
+        && let Ok(valid) = normalize_codebase_dir(&cb)
+    {
+        if valid.file_name().is_some_and(|n| n == "codebase")
+            && let Some(parent) = valid.parent()
+        {
+            return parent.to_path_buf();
+        }
+        return valid;
+    }
     let root = std::env::var_os("ABD_FOC_ROOT")
         .filter(|value| !value.is_empty())
         .or_else(|| std::env::var_os("ADB_FOC_ROOT").filter(|value| !value.is_empty()))
@@ -13,7 +162,14 @@ pub fn workspace_root() -> PathBuf {
                     return candidate;
                 }
             }
-            manifest.join("../..")
+            if let Ok(exe) = std::env::current_exe()
+                && let Some(dir) = exe.parent()
+            {
+                return dir.to_path_buf();
+            }
+            let fallback = data_directory();
+            let _ = std::fs::create_dir_all(&fallback);
+            fallback
         });
     root.canonicalize().unwrap_or(root)
 }

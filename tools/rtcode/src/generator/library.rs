@@ -10,13 +10,16 @@ pub struct Library {
 }
 impl Library {
     pub fn locate(workspace: &Path, assets: &Path) -> PathBuf {
+        let configured = abd_core::paths::resolve_codebase(workspace);
+        if configured.join("library.json").is_file() {
+            return configured;
+        }
         let bundled = assets.join("codebase");
         if bundled.join("library.json").is_file() {
             return bundled;
         }
-        let workspace_library = workspace.join("codebase");
-        if workspace_library.join("library.json").is_file() {
-            return workspace_library;
+        if assets.join("library.json").is_file() {
+            return assets.to_path_buf();
         }
         if let Some(source) = assets.parent().and_then(Path::parent) {
             let library = source.join("codebase");
@@ -24,7 +27,7 @@ impl Library {
                 return library;
             }
         }
-        workspace_library
+        configured
     }
 
     pub fn open(root: &Path) -> Result<Self, String> {

@@ -18,20 +18,23 @@ pub fn is_target(project: &Value) -> bool {
     project["build"]["firmwareTarget"] == TARGET
 }
 pub fn locate(workspace: &Path, assets: &Path) -> PathBuf {
+    let configured = abd_core::paths::resolve_codebase(workspace);
+    if configured.join("library.json").is_file() {
+        return configured;
+    }
     let bundled = assets.join("codebase");
     if bundled.join("library.json").is_file() {
         return bundled;
     }
-    let local = workspace.join("codebase");
-    if local.join("library.json").is_file() {
-        return local;
+    if assets.join("library.json").is_file() {
+        return assets.to_path_buf();
     }
     assets
         .parent()
         .and_then(Path::parent)
         .map(|root| root.join("codebase"))
         .filter(|root| root.join("library.json").is_file())
-        .unwrap_or(local)
+        .unwrap_or(configured)
 }
 pub fn library_identity(root: &Path) -> Result<Value, String> {
     Ok(Library::open(root)?.identity)
@@ -1133,10 +1136,9 @@ pub fn write_project(
             .collect::<Vec<_>>()
             .join("\n")
     })?;
-    write(
-        &root.join("firmware/.clang-format"),
-        include_str!("../../../../../codebase/.clang-format"),
-    )?;
+    let clang_format = std::fs::read_to_string(library_root.join(".clang-format"))
+        .unwrap_or_else(|_| include_str!("../../../../../codebase/.clang-format").to_owned());
+    write(&root.join("firmware/.clang-format"), &clang_format)?;
     let speed = values["speedEnabled"] == true;
 
     let adapter = crate::generator::foc_board::inspect(project);

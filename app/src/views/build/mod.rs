@@ -145,14 +145,64 @@ impl Workbench {
             self.check_build_environment(ctx, false);
         }
         let idle = !self.busy();
+        let has_overrides = abd_core::paths::BuildPaths::load().has_overrides();
+        let mcu_ready = !current_mcu.is_empty();
         let mut rescan = false;
+        let pick_codebase = std::cell::Cell::new(false);
+        let pick_sdk = std::cell::Cell::new(false);
+        let mut reset_paths = false;
         w::card_with_actions(
             ui,
             "检查环境",
-            "",
+            "源码库与平台 SDK 均独立于可执行文件, 可随时从外部目录导入切换",
             |ui| {
                 ui.add_enabled_ui(idle, |ui| {
-                    if w::action(ui, crate::toolkit::IconName::Refresh, "重新检查", w::Tone::Ghost).clicked()
+                    if w::action(
+                        ui,
+                        crate::toolkit::IconName::FolderOpen,
+                        "导入源码库",
+                        w::Tone::Ghost,
+                    )
+                    .on_hover_text("选择外部 codebase 目录 (含 library.json)")
+                    .clicked()
+                    {
+                        pick_codebase.set(true);
+                    }
+                    if ui
+                        .add_enabled_ui(mcu_ready, |ui| {
+                            w::action(
+                                ui,
+                                crate::toolkit::IconName::FolderOpen,
+                                "导入平台 SDK",
+                                w::Tone::Ghost,
+                            )
+                        })
+                        .inner
+                        .on_hover_text("为当前所选 MCU 选择外部厂商 SDK 目录")
+                        .on_disabled_hover_text("请先在驱动板页面选择 MCU")
+                        .clicked()
+                    {
+                        pick_sdk.set(true);
+                    }
+                    if has_overrides
+                        && w::action(
+                            ui,
+                            crate::toolkit::IconName::RotateCcw,
+                            "重置路径",
+                            w::Tone::Ghost,
+                        )
+                        .on_hover_text("清除自定义导入路径, 恢复自动探测")
+                        .clicked()
+                    {
+                        reset_paths = true;
+                    }
+                    if w::action(
+                        ui,
+                        crate::toolkit::IconName::Refresh,
+                        "重新检查",
+                        w::Tone::Ghost,
+                    )
+                    .clicked()
                     {
                         rescan = true;
                     }
@@ -175,21 +225,32 @@ impl Workbench {
                         .gap(8)
                         .children(|native| {
                             for (name, ready, detail) in checks {
-                                native
-                                    .row()
-                                    .w_fill()
-                                    .gap(8)
-                                    .p(10)
-                                    .items_center()
-                                    .bg(theme.muted)
-                                    .rounded(6)
-                                    .children(|native| {
+                                let clickable = idle
+                                    && (name == "源码库" || (name == "平台 SDK" && mcu_ready));
+                                let tip = if clickable {
+                                    format!("{detail}\n点击选择外部{name}目录")
+                                } else {
+                                    detail.clone()
+                                };
+                                let mut tile = native.container(
+                                    crate::toolkit::Style::row()
+                                        .w_fill()
+                                        .gap(8)
+                                        .p(10)
+                                        .items_center()
+                                        .bg(theme.muted)
+                                        .rounded(6),
+                                );
+                                if clickable {
+                                    tile = tile.interactive();
+                                }
+                                let (_, resp) = tile.children_with_response(|native| {
                                         native
                                             .text(name)
                                             .w_fill()
                                             .truncate()
                                             .text_size(13)
-                                            .tooltip(detail);
+                                            .tooltip(&tip);
                                         native
                                             .text(if *ready { "就绪" } else { "缺少" })
                                             .text_size(12)
@@ -199,6 +260,13 @@ impl Workbench {
                                                 warn(ctx)
                                             }));
                                     });
+                                if clickable && resp.clicked() {
+                                    if name == "源码库" {
+                                        pick_codebase.set(true);
+                                    } else if name == "平台 SDK" {
+                                        pick_sdk.set(true);
+                                    }
+                                }
                             }
                         });
                     for (name, ready, detail) in checks {
@@ -213,7 +281,13 @@ impl Workbench {
                 }
             },
         );
-        if rescan {
+        if pick_codebase.get() {
+            self.import_codebase(ctx);
+        } else if pick_sdk.get() {
+            self.import_platform_sdk(ctx);
+        } else if reset_paths {
+            self.reset_environment_paths(ctx);
+        } else if rescan {
             self.check_build_environment(ctx, true);
         }
         self.bootloader_setup(ui);

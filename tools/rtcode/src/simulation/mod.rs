@@ -9,7 +9,7 @@ use std::{
 pub fn prepare(project: &abd_core::Project) -> Result<Value, String> {
     let workspace = crate::workspace_root();
     let document = crate::build_view(&project.configuration_document());
-    let library = workspace.join("codebase");
+    let library = abd_core::paths::resolve_codebase(&workspace);
     let report = crate::generator::foc::inspect(&library, &document);
     if report["sourceReady"] != true {
         return Err(format!(
@@ -23,9 +23,12 @@ pub fn prepare(project: &abd_core::Project) -> Result<Value, String> {
                 .join("\n")
         ));
     }
-    let root = workspace
-        .join("target/simulation")
-        .join(uuid::Uuid::new_v4().to_string());
+    let sim_base = if workspace.join("Cargo.toml").is_file() {
+        workspace.join("target/simulation")
+    } else {
+        abd_core::paths::data_directory().join("build/simulation")
+    };
+    let root = sim_base.join(uuid::Uuid::new_v4().to_string());
     let generated = crate::generator::foc::generate(&library, &root, &document)?;
     let manifest: Value = serde_json::from_slice(
         &std::fs::read(library.join("library.json")).map_err(|e| e.to_string())?,

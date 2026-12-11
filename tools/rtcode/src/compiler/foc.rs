@@ -90,7 +90,61 @@ pub fn hpm_sdk(workspace: &Path) -> Result<PathBuf, String> {
     crate::compiler_hpm::sdk(workspace)
 }
 
+fn check_cube_sdk_dir(candidate: &Path) -> Result<PathBuf, String> {
+    let check_one = |dir: &Path| -> Result<PathBuf, String> {
+        let dir = dir.canonicalize().map_err(|e| e.to_string())?;
+        for file in [
+            "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal.h",
+            "Drivers/CMSIS/Device/ST/STM32H7xx/Source/Templates/gcc/startup_stm32h745xx.s",
+            "Drivers/CMSIS/Device/ST/STM32H7xx/Source/Templates/arm/startup_stm32h745xx.s",
+            "Drivers/CMSIS/Device/ST/STM32H7xx/Source/Templates/system_stm32h7xx.c",
+            "Drivers/CMSIS/Include/core_cm7.h",
+        ] {
+            if !dir.join(file).is_file() {
+                return Err(format!("STM32CubeH7 SDK 缺少 {file}"));
+            }
+        }
+        Ok(dir)
+    };
+    if let Ok(valid) = check_one(candidate) {
+        return Ok(valid);
+    }
+    if let Ok(entries) = fs::read_dir(candidate) {
+        let mut subdirs: Vec<_> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        subdirs.sort();
+        for sub in subdirs.into_iter().rev() {
+            if let Ok(valid) = check_one(&sub) {
+                return Ok(valid);
+            }
+        }
+    }
+    check_one(candidate)
+}
+
+pub fn validate_platform_sdk_dir(
+    project: &Value,
+    candidate: &Path,
+) -> Result<(String, String, PathBuf), String> {
+    let platform =
+        abd_core::platforms::for_project(project).ok_or("请先在驱动板页面选择支持的 MCU")?;
+    let validated = match platform.backend {
+        abd_core::platforms::Backend::Stm32h7 => check_cube_sdk_dir(candidate)?,
+        abd_core::platforms::Backend::Hpm5e => crate::compiler_hpm::validate_sdk_dir(candidate)?,
+        abd_core::platforms::Backend::Generic => {
+            crate::compiler_generic::validate_sdk_dir(platform, candidate)?
+        }
+    };
+    Ok((platform.id.clone(), platform.name.clone(), validated))
+}
+
 pub fn cube_sdk(workspace: &Path) -> Result<PathBuf, String> {
+    if let Some(configured) = abd_core::paths::configured_sdk("stm32h7") {
+        return check_cube_sdk_dir(&configured);
+    }
     let explicit = std::env::var_os("STM32CUBE_H7")
         .map(PathBuf::from)
         .or_else(|| {
@@ -118,19 +172,8 @@ pub fn cube_sdk(workspace: &Path) -> Result<PathBuf, String> {
             choices.sort();
             choices.pop()
         })
-        .ok_or("请设置 STM32CUBE_H7 为已安装的 STM32CubeH7 SDK 目录")?;
-    for file in [
-        "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal.h",
-        "Drivers/CMSIS/Device/ST/STM32H7xx/Source/Templates/gcc/startup_stm32h745xx.s",
-        "Drivers/CMSIS/Device/ST/STM32H7xx/Source/Templates/arm/startup_stm32h745xx.s",
-        "Drivers/CMSIS/Device/ST/STM32H7xx/Source/Templates/system_stm32h7xx.c",
-        "Drivers/CMSIS/Include/core_cm7.h",
-    ] {
-        if !candidate.join(file).is_file() {
-            return Err(format!("STM32CubeH7 SDK 缺少 {file}"));
-        }
-    }
-    candidate.canonicalize().map_err(|e| e.to_string())
+        .ok_or("未找到 STM32CubeH7 SDK, 请点击「导入平台 SDK」选择目录")?;
+    check_cube_sdk_dir(&candidate)
 }
 
 pub(crate) fn ssc_sdk(workspace: &Path) -> Result<PathBuf, String> {

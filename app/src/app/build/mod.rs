@@ -109,7 +109,8 @@ pub(in crate::app) mod firmware {
                 None,
                 None,
                 move || {
-                    let library = root.join("codebase/library.json");
+                    let codebase = abd_core::paths::resolve_codebase(&root);
+                    let library = codebase.join("library.json");
                     let tools = match if rescan {
                         rtcode::toolchains::refresh(&root)
                     } else {
@@ -149,9 +150,9 @@ pub(in crate::app) mod firmware {
                                 "源码库".into(),
                                 library.is_file(),
                                 if library.is_file() {
-                                    root.display().to_string()
+                                    codebase.display().to_string()
                                 } else {
-                                    "请将 ABD_FOC_ROOT 指向完整项目目录".into()
+                                    "未找到源码库, 请点击「导入源码库」选择目录".into()
                                 },
                             ),
                             (
@@ -199,6 +200,100 @@ pub(in crate::app) mod firmware {
                     )
                 },
             );
+        }
+
+        pub fn import_codebase(&mut self, ctx: &gui::Context) {
+            if self.busy() {
+                return;
+            }
+            self.jobs.spawn(
+                crate::navigation::Mode::Configure,
+                ctx,
+                "导入源码库",
+                None,
+                None,
+                || {
+                    let Some(picked) = rfd::FileDialog::new()
+                        .set_title("选择固件源码库目录 (codebase)")
+                        .pick_folder()
+                    else {
+                        return Outcome::Cancelled;
+                    };
+                    let normalized = match abd_core::paths::normalize_codebase_dir(&picked) {
+                        Ok(dir) => dir,
+                        Err(err) => return Outcome::Failed(err),
+                    };
+                    if let Err(err) = rtcode::generator::foc::library_identity(&normalized) {
+                        return Outcome::Failed(err);
+                    }
+                    if let Err(err) =
+                        abd_core::paths::set_configured_codebase(Some(normalized.clone()))
+                    {
+                        return Outcome::Failed(err);
+                    }
+                    Outcome::EnvironmentPathUpdated(format!(
+                        "已导入源码库: {}",
+                        normalized.display()
+                    ))
+                },
+            );
+        }
+
+        pub fn import_platform_sdk(&mut self, ctx: &gui::Context) {
+            if self.busy() {
+                return;
+            }
+            let target_document = self.configuration.project.document().clone();
+            let Some(platform) = abd_core::platforms::for_project(&target_document) else {
+                self.message("请先在驱动板页面选择支持的 MCU", true);
+                return;
+            };
+            let title_text = format!("选择 {} 平台 SDK 目录", platform.name);
+            self.jobs.spawn(
+                crate::navigation::Mode::Configure,
+                ctx,
+                "导入平台 SDK",
+                None,
+                None,
+                move || {
+                    let Some(picked) = rfd::FileDialog::new()
+                        .set_title(&title_text)
+                        .pick_folder()
+                    else {
+                        return Outcome::Cancelled;
+                    };
+                    let (platform_id, platform_name, validated) =
+                        match rtcode::compiler_foc::validate_platform_sdk_dir(
+                            &target_document,
+                            &picked,
+                        ) {
+                            Ok(res) => res,
+                            Err(err) => return Outcome::Failed(err),
+                        };
+                    if let Err(err) =
+                        abd_core::paths::set_configured_sdk(&platform_id, Some(validated.clone()))
+                    {
+                        return Outcome::Failed(err);
+                    }
+                    Outcome::EnvironmentPathUpdated(format!(
+                        "已导入 {platform_name} SDK: {}",
+                        validated.display()
+                    ))
+                },
+            );
+        }
+
+        pub fn reset_environment_paths(&mut self, ctx: &gui::Context) {
+            if self.busy() {
+                return;
+            }
+            match abd_core::paths::reset_configured_build_paths() {
+                Ok(()) => {
+                    self.message("已恢复默认源码库与平台 SDK 路径", false);
+                    self.check_build_environment(ctx, true);
+                }
+                Err(err) => self.message(err, true),
+            }
         }
 
         pub fn build_directory(&self) -> PathBuf {
