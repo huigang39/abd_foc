@@ -135,6 +135,7 @@ pub struct RtlinkDaemonState {
     pub excitation_amp: f64,
     pub excitation_freq_hz: f64,
     pub workflow_states: BTreeMap<String, WorkflowPhase>,
+    pub workflow_active_variant: BTreeMap<String, String>,
     pub workflow_scatter: BTreeMap<String, Vec<[f64; 2]>>,
     pub elf_symbols: Vec<(String, u32, String)>,
     pub logs: VecDeque<LogEntry>,
@@ -217,6 +218,7 @@ impl RtlinkDaemonState {
             excitation_amp: 2.0,
             excitation_freq_hz: 1.0,
             workflow_states: BTreeMap::new(),
+            workflow_active_variant: BTreeMap::new(),
             workflow_scatter: BTreeMap::new(),
             elf_symbols: Vec::new(),
             logs: VecDeque::with_capacity(256),
@@ -647,7 +649,18 @@ impl RtlinkDaemonState {
             };
 
             let poll = &wf["poll"];
-            let timeout_s = poll["timeoutSeconds"].as_f64().unwrap_or(45.0);
+            let active_var_timeout = self
+                .workflow_active_variant
+                .get(wf_id)
+                .and_then(|vid| {
+                    wf["variants"]
+                        .as_array()
+                        .and_then(|arr| arr.iter().find(|v| v["id"].as_str() == Some(vid.as_str())))
+                        .and_then(|v| v["timeoutSeconds"].as_f64())
+                });
+            let timeout_s = active_var_timeout
+                .or_else(|| poll["timeoutSeconds"].as_f64())
+                .unwrap_or(120.0);
             if started.elapsed().as_secs_f64() > timeout_s {
                 timed_out.push(wf.clone());
                 continue;
@@ -1995,23 +2008,55 @@ impl RtlinkDaemonState {
                 .get(wf_id)
                 .copied()
                 .unwrap_or(WorkflowPhase::Idle);
+            let ch_key = wf["completedChannel"]
+                .as_str()
+                .unwrap_or("txpdo.completed_calibrations")
+                .trim_start_matches("txpdo.");
+            let cal_bits = if self.connected {
+                self.txpdo_values
+                    .get(ch_key)
+                    .copied()
+                    .filter(|v| v.is_finite() && *v >= 0.0)
+                    .map_or(0u32, |v| v.round() as u32)
+            } else {
+                0u32
+            };
             let hw_calibrated = self.connected
                 && wf["completedMask"]
                     .as_u64()
                     .and_then(|m| u32::try_from(m).ok())
                     .filter(|&m| m != 0)
-                    .is_some_and(|mask| {
-                        let ch_key = wf["completedChannel"]
-                            .as_str()
-                            .unwrap_or("txpdo.completed_calibrations")
-                            .trim_start_matches("txpdo.");
-                        self.txpdo_values
-                            .get(ch_key)
-                            .copied()
-                            .filter(|v| v.is_finite() && *v >= 0.0)
-                            .is_some_and(|v| ((v.round() as u32) & mask) == mask)
-                    });
+                    .is_some_and(|mask| (cal_bits & mask) == mask);
             let calibrated = hw_calibrated || matches!(phase, WorkflowPhase::Committed);
+            let active_var = self
+                .workflow_active_variant
+                .get(wf_id)
+                .cloned()
+                .unwrap_or_default();
+            let mut active_var_label = String::new();
+            let variants_out: Vec<Value> = wf["variants"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|v| {
+                    let vid = v["id"].as_str().unwrap_or("");
+                    let vlbl = v["label"].as_str().unwrap_or(vid);
+                    if !active_var.is_empty() && vid == active_var {
+                        active_var_label = vlbl.to_owned();
+                    }
+                    let v_done = self.connected
+                        && v["completedMask"]
+                            .as_u64()
+                            .and_then(|m| u32::try_from(m).ok())
+                            .filter(|&m| m != 0)
+                            .is_some_and(|mask| (cal_bits & mask) == mask);
+                    json!({
+                        "id": vid,
+                        "label": vlbl,
+                        "calibrated": v_done
+                    })
+                })
+                .collect();
             let (phase_str, progress_pct) = match phase {
                 WorkflowPhase::Idle => (if calibrated { "committed" } else { "idle" }, 0u8),
                 WorkflowPhase::Running { progress_pct, .. } => ("running", progress_pct),
@@ -2026,6 +2071,9 @@ impl RtlinkDaemonState {
                 "subtitle": wf["subtitle"].as_str().unwrap_or(""),
                 "phase": phase_str,
                 "calibrated": calibrated,
+                "variants": variants_out,
+                "activeVariant": active_var,
+                "activeVariantLabel": active_var_label,
                 "progressPct": progress_pct,
                 "scatterCount": scatter_len,
                 "confirmLabel": wf["onConfirm"]["label"].as_str().unwrap_or("写入"),
@@ -2460,6 +2508,10 @@ impl RtlinkDaemonState {
             wf_id.hash(&mut h);
             std::mem::discriminant(ph).hash(&mut h);
         }
+        for (wf_id, v_id) in &self.workflow_active_variant {
+            wf_id.hash(&mut h);
+            v_id.hash(&mut h);
+        }
         for (k, v) in &self.sdo_values {
             k.hash(&mut h);
             v.to_string().hash(&mut h);
@@ -2511,7 +2563,7 @@ impl RtlinkDaemonState {
         })
     }
 
-    pub fn start_workflow(&mut self, wf_id: &str) -> Result<(), String> {
+    pub fn start_workflow(&mut self, wf_id: &str, variant_id: Option<&str>) -> Result<(), String> {
         let Some(wf) = self
             .profile
             .workflows
@@ -2521,8 +2573,26 @@ impl RtlinkDaemonState {
         else {
             return Err(format!("未找到校准流程: {wf_id}"));
         };
-        if let Some(writes) = wf["onStart"]["writes"].as_object().cloned() {
+        let matched_variant = variant_id.and_then(|vid| {
+            wf["variants"]
+                .as_array()
+                .and_then(|arr| arr.iter().find(|v| v["id"].as_str() == Some(vid)))
+                .cloned()
+        });
+        let writes_opt = matched_variant
+            .as_ref()
+            .and_then(|v| v["writes"].as_object().cloned())
+            .or_else(|| wf["onStart"]["writes"].as_object().cloned());
+        if let Some(writes) = writes_opt {
             self.apply_declarative_writes(&writes);
+        }
+        if let Some(ref mv) = matched_variant
+            && let Some(vid) = mv["id"].as_str()
+        {
+            self.workflow_active_variant
+                .insert(wf_id.to_owned(), vid.to_owned());
+        } else {
+            self.workflow_active_variant.remove(wf_id);
         }
         self.workflow_scatter.insert(wf_id.to_owned(), Vec::new());
         self.workflow_states.insert(
@@ -2533,7 +2603,11 @@ impl RtlinkDaemonState {
             },
         );
         let title = wf["title"].as_str().unwrap_or(wf_id);
-        self.push_log("info", "calibration", format!("已启动校准流程「{title}」"));
+        let log_title = matched_variant
+            .as_ref()
+            .and_then(|v| v["label"].as_str())
+            .map_or_else(|| title.to_owned(), |vl| format!("{title} · {vl}"));
+        self.push_log("info", "calibration", format!("已启动校准流程「{log_title}」"));
         self.revision += 1;
         Ok(())
     }
@@ -3155,7 +3229,8 @@ pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
             let wf_id = params["id"]
                 .as_str()
                 .ok_or_else(|| "缺少校准流程 id".to_owned())?;
-            state.start_workflow(wf_id)?;
+            let variant_id = params["variant"].as_str().filter(|s| !s.is_empty());
+            state.start_workflow(wf_id, variant_id)?;
             Ok(state.build_full_state())
         }
         "workflow.confirm" => {

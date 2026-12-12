@@ -3977,6 +3977,8 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         "title": w["title"],
                         "phase": w["phase"],
                         "calibrated": w["calibrated"],
+                        "variants": w["variants"],
+                        "activeVariantLabel": w["activeVariantLabel"],
                         "confirmLabel": w["confirmLabel"],
                         "discardLabel": w["discardLabel"]
                     })
@@ -4000,13 +4002,23 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             let phase = wf["phase"].as_str().unwrap_or("idle").to_owned();
             let is_calibrated =
                 wf["calibrated"].as_bool().unwrap_or(false) || phase == "committed";
+            let variants = wf["variants"].as_array().cloned().unwrap_or_default();
+            let has_variants = !variants.is_empty();
+            let active_var_lbl = wf["activeVariantLabel"].as_str().unwrap_or("").to_owned();
+            let display_title = if (phase == "running" || phase == "pending_confirm")
+                && !active_var_lbl.is_empty()
+            {
+                format!("{title} · {active_var_lbl}")
+            } else {
+                title
+            };
             let confirm_lbl = wf["confirmLabel"].as_str().unwrap_or("确认").to_owned();
             let discard_lbl = wf["discardLabel"].as_str().unwrap_or("取消").to_owned();
 
             let c1 = c.clone();
             let c2 = c.clone();
             let id1 = wf_id.clone();
-            let id2 = wf_id;
+            let id2 = wf_id.clone();
             let fp_cp = focus_panel.clone();
 
             let actions = match phase.as_str() {
@@ -4041,6 +4053,7 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         },
                     ))
                     .into_element(),
+                _ if has_variants => view().into_element(),
                 _ => {
                     let lbl = if is_calibrated { "重新校准" } else { "执行" };
                     action_btn(lbl, None, BtnTone::Outline, false, move || {
@@ -4100,7 +4113,7 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                             ),
                                     )
                                     .child(
-                                        text(title)
+                                        text(display_title)
                                             .text_xs()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(pal::TEXT_PRIMARY),
@@ -4122,6 +4135,42 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                     }),
                             )
                             .child(actions),
+                    )
+                    .when(
+                        has_variants && phase != "running" && phase != "pending_confirm",
+                        |card| {
+                            let mut row = view().flex().flex_row().w_full().gap_1p5();
+                            for var in &variants {
+                                let vid = var["id"].as_str().unwrap_or("").to_owned();
+                                let vlbl = var["label"].as_str().unwrap_or("").to_owned();
+                                let v_done = var["calibrated"].as_bool().unwrap_or(false);
+                                let cv = c.clone();
+                                let wfid = wf_id.clone();
+                                let fp_v = focus_panel.clone();
+                                row = row.child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .child(action_btn(
+                                            vlbl,
+                                            v_done.then_some("check"),
+                                            BtnTone::Outline,
+                                            false,
+                                            move || {
+                                                if let Some(ref panel) = fp_v {
+                                                    cv.focus_or_open_dock_panel(None, panel);
+                                                }
+                                                cv.call_rtlink(
+                                                    "workflow.start",
+                                                    json!({"id": wfid, "variant": vid}),
+                                                    None,
+                                                );
+                                            },
+                                        )),
+                                );
+                            }
+                            card.child(row)
+                        },
                     )
                     .when(phase == "running" || phase == "pending_confirm", |card| {
                         card.child(dynamic(move || {

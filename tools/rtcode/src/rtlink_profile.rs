@@ -1480,9 +1480,32 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         workflows.push(json!({
             "id": "encoder_joint",
             "title": "编码器标定",
-            "subtitle": "匀速旋转一整圈自动拟合编码器安装偏心误差表（请确保轴端可自由旋转）",
+            "subtitle": "匀速旋转自动拟合编码器安装偏心误差表（请确保轴端可自由旋转）",
             "completedChannel": "txpdo.completed_calibrations",
             "completedMask": 6,
+            "variants": [
+                {
+                    "id": "all",
+                    "label": "全部标定",
+                    "completedMask": 6,
+                    "timeoutSeconds": 375.0,
+                    "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 8 }
+                },
+                {
+                    "id": "motor",
+                    "label": "电机轴标定",
+                    "completedMask": 2,
+                    "timeoutSeconds": 195.0,
+                    "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 136 }
+                },
+                {
+                    "id": "output",
+                    "label": "输出轴标定",
+                    "completedMask": 4,
+                    "timeoutSeconds": 195.0,
+                    "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 24 }
+                }
+            ],
             "onStart": {
                 "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 8 },
                 "openScopeTab": "live-encoder_joint"
@@ -1491,7 +1514,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
                 "progressChannel": "txpdo.calibration_progress",
                 "stateChannel": "txpdo.pending_calibration_confirm",
                 "readyValue": 5,
-                "timeoutSeconds": 120.0,
+                "timeoutSeconds": 375.0,
                 "captureScatter": { "xChannel": "motor_position_rad", "yChannel": "electrical_angle_rad" },
                 "previewScopeModel": "model-encoder_joint"
             },
