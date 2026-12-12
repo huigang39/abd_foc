@@ -1003,12 +1003,6 @@ pub fn paint_oscilloscope_canvas(
     }
 
     if !has_points {
-        p = p
-            .font("600 14px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
-            .text_align(CanvasTextAlign::Center)
-            .text_baseline(CanvasTextBaseline::Middle)
-            .fill_style(rgb_c(muted[0], muted[1], muted[2]))
-            .fill_text("无波形数据 (连接设备后实时采样)", min_x + pw * 0.5, min_y + ph * 0.5);
         return (p, None);
     }
 
