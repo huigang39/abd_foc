@@ -1995,8 +1995,25 @@ impl RtlinkDaemonState {
                 .get(wf_id)
                 .copied()
                 .unwrap_or(WorkflowPhase::Idle);
+            let hw_calibrated = self.connected
+                && wf["completedMask"]
+                    .as_u64()
+                    .and_then(|m| u32::try_from(m).ok())
+                    .filter(|&m| m != 0)
+                    .is_some_and(|mask| {
+                        let ch_key = wf["completedChannel"]
+                            .as_str()
+                            .unwrap_or("txpdo.completed_calibrations")
+                            .trim_start_matches("txpdo.");
+                        self.txpdo_values
+                            .get(ch_key)
+                            .copied()
+                            .filter(|v| v.is_finite() && *v >= 0.0)
+                            .is_some_and(|v| ((v.round() as u32) & mask) == mask)
+                    });
+            let calibrated = hw_calibrated || matches!(phase, WorkflowPhase::Committed);
             let (phase_str, progress_pct) = match phase {
-                WorkflowPhase::Idle => ("idle", 0u8),
+                WorkflowPhase::Idle => (if calibrated { "committed" } else { "idle" }, 0u8),
                 WorkflowPhase::Running { progress_pct, .. } => ("running", progress_pct),
                 WorkflowPhase::PendingConfirm => ("pending_confirm", 100u8),
                 WorkflowPhase::Committed => ("committed", 100u8),
@@ -2008,6 +2025,7 @@ impl RtlinkDaemonState {
                 "title": wf["title"].as_str().unwrap_or(wf_id),
                 "subtitle": wf["subtitle"].as_str().unwrap_or(""),
                 "phase": phase_str,
+                "calibrated": calibrated,
                 "progressPct": progress_pct,
                 "scatterCount": scatter_len,
                 "confirmLabel": wf["onConfirm"]["label"].as_str().unwrap_or("写入"),
@@ -2428,6 +2446,20 @@ impl RtlinkDaemonState {
         self.excitation_amp.to_bits().hash(&mut h);
         self.excitation_freq_hz.to_bits().hash(&mut h);
         self.elf_symbols.len().hash(&mut h);
+        let cal_mask = if self.connected {
+            self.txpdo_values
+                .get("completed_calibrations")
+                .copied()
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .map_or(0u32, |v| v.round() as u32)
+        } else {
+            0u32
+        };
+        cal_mask.hash(&mut h);
+        for (wf_id, ph) in &self.workflow_states {
+            wf_id.hash(&mut h);
+            std::mem::discriminant(ph).hash(&mut h);
+        }
         for (k, v) in &self.sdo_values {
             k.hash(&mut h);
             v.to_string().hash(&mut h);

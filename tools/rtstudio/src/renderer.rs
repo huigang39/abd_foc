@@ -3976,6 +3976,7 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         "id": w["id"],
                         "title": w["title"],
                         "phase": w["phase"],
+                        "calibrated": w["calibrated"],
                         "confirmLabel": w["confirmLabel"],
                         "discardLabel": w["discardLabel"]
                     })
@@ -3997,6 +3998,8 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             let step = wf["step"].as_u64().unwrap_or((idx + 1) as u64);
             let title = wf["title"].as_str().unwrap_or("").to_owned();
             let phase = wf["phase"].as_str().unwrap_or("idle").to_owned();
+            let is_calibrated =
+                wf["calibrated"].as_bool().unwrap_or(false) || phase == "committed";
             let confirm_lbl = wf["confirmLabel"].as_str().unwrap_or("确认").to_owned();
             let discard_lbl = wf["discardLabel"].as_str().unwrap_or("取消").to_owned();
 
@@ -4039,7 +4042,7 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                     ))
                     .into_element(),
                 _ => {
-                    let lbl = if phase == "committed" { "重新执行" } else { "执行" };
+                    let lbl = if is_calibrated { "重新校准" } else { "执行" };
                     action_btn(lbl, None, BtnTone::Outline, false, move || {
                         if let Some(ref panel) = fp_cp {
                             c1.focus_or_open_dock_panel(None, panel);
@@ -4080,7 +4083,7 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                             .justify_center()
                                             .size(px(20.0))
                                             .rounded_full()
-                                            .bg(if phase == "committed" {
+                                            .bg(if is_calibrated {
                                                 pal::SUCCESS_SOFT
                                             } else {
                                                 pal::MUTED_BG
@@ -4089,7 +4092,7 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                                 text(step.to_string())
                                                     .text_xs()
                                                     .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(if phase == "committed" {
+                                                    .text_color(if is_calibrated {
                                                         pal::SUCCESS
                                                     } else {
                                                         pal::TEXT_SECONDARY
@@ -4101,7 +4104,22 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                             .text_xs()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(pal::TEXT_PRIMARY),
-                                    ),
+                                    )
+                                    .when(is_calibrated, |row| {
+                                        row.child(
+                                            view()
+                                                .px_1p5()
+                                                .py_0p5()
+                                                .rounded(px(4.0))
+                                                .bg(pal::SUCCESS_SOFT)
+                                                .child(
+                                                    text("已校准")
+                                                        .text_size(px(10.5))
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_color(pal::SUCCESS),
+                                                ),
+                                        )
+                                    }),
                             )
                             .child(actions),
                     )

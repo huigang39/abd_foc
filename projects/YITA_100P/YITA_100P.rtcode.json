@@ -408,12 +408,15 @@
         "enabled": true,
         "parameters": {
           "procedures": [
+            "motor_encoder_nonlinear",
             "electrical_zero"
           ],
           "enabledProcedures": [
+            "motor_encoder_nonlinear",
             "electrical_zero"
           ],
-          "electricalZeroCurrentA": 4
+          "electricalZeroCurrentA": 4,
+          "nonlinearCurrentA": 4
         }
       },
       "app-params": {

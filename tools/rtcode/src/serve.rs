@@ -991,14 +991,14 @@ impl ServeState {
                 .filter_map(Value::as_str)
                 .collect();
             let mut feats = Vec::new();
-            if procs.contains(&"electrical_zero") {
-                feats.push(json!("electrical_zero"));
-            }
             if procs.contains(&"motor_encoder_nonlinear")
                 || procs.contains(&"output_encoder_nonlinear")
                 || procs.contains(&"nonlinear")
             {
                 feats.push(json!("nonlinear"));
+            }
+            if procs.contains(&"electrical_zero") {
+                feats.push(json!("electrical_zero"));
             }
             if procs.contains(&"friction") {
                 feats.push(json!("friction"));
@@ -2230,13 +2230,6 @@ impl ServeState {
                         match item {
                             "nonlinear" => {
                                 procs.push(json!("motor_encoder_nonlinear"));
-                                if self.configuration["instances"]["hw-drivers"]["parameters"]
-                                    ["outputEncoderCapability"]
-                                    .as_str()
-                                    == Some("present")
-                                {
-                                    procs.push(json!("output_encoder_nonlinear"));
-                                }
                             }
                             other => procs.push(json!(other)),
                         }
@@ -4035,8 +4028,8 @@ fn build_available_feature_options(config: &Value) -> Value {
             make_prereq_opt("torque", "力矩环", need_tq)
         ],
         "calibration": [
-            make_prereq_opt("electrical_zero", "电角度零位校准", need_enc),
             make_prereq_opt("nonlinear", "编码器标定", need_enc),
+            make_prereq_opt("electrical_zero", "电角度零位校准", need_enc),
             make_prereq_opt(
                 "friction",
                 "摩擦辨识",

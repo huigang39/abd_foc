@@ -280,6 +280,12 @@
       "hidden": true
     },
     {
+      "id": "completed_calibrations",
+      "label": "已校准掩码",
+      "unit": "",
+      "hidden": true
+    },
+    {
       "id": "rx_mode",
       "label": "Rx 控制模式",
       "unit": "",
@@ -422,19 +428,6 @@
         "iq_a"
       ],
       "windowSeconds": 4.0,
-      "scaleMode": "dual"
-    },
-    {
-      "id": "live-output_zero",
-      "title": "输出轴标零 · 实时观测",
-      "kind": "time",
-      "openOnDemand": true,
-      "removable": true,
-      "channels": [
-        "output_position_rad",
-        "motor_position_rad"
-      ],
-      "windowSeconds": 3.0,
       "scaleMode": "dual"
     },
     {

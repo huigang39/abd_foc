@@ -690,7 +690,7 @@ pub fn build_diagnostics_payload(
     }
 
     json!({
-        "modalTitle": diag_cfg["modalTitle"].as_str().unwrap_or("设备状态诊断"),
+        "modalTitle": diag_cfg["modalTitle"].as_str().unwrap_or("状态"),
         "buttonTone": button_tone,
         "badgeLabel": badge_label,
         "badgeTone": badge_tone,

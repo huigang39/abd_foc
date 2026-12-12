@@ -317,7 +317,7 @@ void canfd_transport_feedback(CanFdTransport *state,
     put_f32_le(tx + 56, rx_target_echo);
     put_u16_le(tx + 60, echo.controlword);
     tx[62] = (uint8_t)echo.mode;
-    tx[63] = fb.valid;
+    tx[63] = (uint8_t)(state->host.completed_calibrations & 0xFFu);
 
     (void)canfd_port_send((uint16_t)(0x180u + state->node_id), tx, 64u, state->use_brs);
 }

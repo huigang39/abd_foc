@@ -2676,7 +2676,7 @@ fn render_device_status_modal(ctx: &StudioCtx) -> AnyElement {
             };
             diag["modalTitle"]
                 .as_str()
-                .unwrap_or("设备状态诊断")
+                .unwrap_or("状态")
                 .to_owned()
         });
         let c_body = c.clone();

@@ -47,14 +47,14 @@ fn classify_sdo_entry(
             } else {
                 Some("反馈来源")
             };
-            ("应用", "控制环".into(), sec)
+            ("算法", "控制环".into(), sec)
         }
         "app-communication" => ("应用", "通信".into(), None),
         "app-calibration" => {
-            let sec = if key.starts_with("electricalZero") {
-                Some("电角度零位校准")
-            } else if key.starts_with("nonlinear") {
+            let sec = if key.starts_with("nonlinear") {
                 Some("编码器标定")
+            } else if key.starts_with("electricalZero") {
+                Some("电角度零位校准")
             } else if key.starts_with("friction") {
                 Some("摩擦辨识")
             } else if key.starts_with("ripple") {
@@ -62,7 +62,7 @@ fn classify_sdo_entry(
             } else {
                 None
             };
-            ("应用", "校准".into(), sec)
+            ("算法", "校准".into(), sec)
         }
         "app-fault" => ("应用", "故障".into(), None),
         _ => ("应用", fallback_group.to_owned(), None),
@@ -79,15 +79,15 @@ fn sdo_sort_rank(layer: &str, group: &str, section: &str) -> (usize, usize, usiz
         "执行器",
         "驱动板",
         "电流环",
+        "控制环",
         "调制器",
         "观测器",
         "滤波器",
         "补偿器",
+        "校准",
         "调度器",
         "状态机",
-        "控制环",
         "通信",
-        "校准",
         "故障",
     ]
     .iter()
@@ -102,6 +102,12 @@ fn sdo_sort_rank(layer: &str, group: &str, section: &str) -> (usize, usize, usiz
         "电压采样",
         "PWM",
         "栅极驱动器",
+        "反馈来源",
+        "力矩环",
+        "速度环",
+        "位置环",
+        "PD环",
+        "开环调试",
         "磁链观测器",
         "滑模观测器",
         "负载力矩扰动观测器",
@@ -111,17 +117,11 @@ fn sdo_sort_rank(layer: &str, group: &str, section: &str) -> (usize, usize, usiz
         "摩擦补偿",
         "负载力矩倍频",
         "负载力矩动态惯量",
-        "任务频率",
-        "反馈来源",
-        "力矩环",
-        "速度环",
-        "位置环",
-        "PD环",
-        "开环调试",
-        "电角度零位校准",
         "编码器标定",
+        "电角度零位校准",
         "摩擦辨识",
         "负载力矩倍频辨识",
+        "任务频率",
     ]
     .iter()
     .position(|s| *s == section)
@@ -335,7 +335,7 @@ fn build_diagnostics_descriptor(project: &Value, parameters_addr: &str) -> Value
     }
 
     json!({
-        "modalTitle": "设备状态诊断",
+        "modalTitle": "状态",
         "note": "",
         "parametersAddress": parameters_addr,
         "ethercatPdoStart": "0x2080",
@@ -1264,6 +1264,11 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "group": "状态", "type": "u32", "unit": "", "writable": false, "hidden": true,
             "binding": { "mailboxOffset": 180, "bitShift": 16, "bitMask": 255, "index": "0x2604:0x02" }
         }),
+        json!({
+            "id": "completed_calibrations", "name": "completed_calibrations", "label": "已校准掩码",
+            "group": "状态", "type": "f32", "unit": "", "writable": false, "hidden": true,
+            "binding": { "mailboxOffset": 216, "index": "0x2604:0x03" }
+        }),
     ];
 
     // RxPDO: MCU 实际接收并生效的指令 (输出轴 | 电机轴 | 电流 | 状态)
@@ -1465,37 +1470,8 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
     // Declarative state-machine calibration & identification workflows aligned with active configuration!
     let hw_drv_wf = &project["instances"]["hw-drivers"]["parameters"];
     let wf_has_enc = hw_drv_wf["encoderCapability"].as_str() == Some("present");
-    let wf_has_out_enc = hw_drv_wf["outputEncoderCapability"].as_str() == Some("present");
     let wf_has_tq = hw_drv_wf["torqueCapability"].as_str() == Some("present");
     let mut workflows = Vec::new();
-    if wf_has_enc && cal_procs.contains(&"electrical_zero") {
-        workflows.push(json!({
-            "id": "electrical_zero",
-            "title": "电角度零位校准",
-            "subtitle": "注入微弱定位电流自动对齐编码器电角度零点（电机会轻微摆动，请保持空载）",
-            "onStart": {
-                "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 1 },
-                "openScopeTab": "live-electrical_zero"
-            },
-            "poll": {
-                "progressChannel": "txpdo.calibration_progress",
-                "stateChannel": "txpdo.pending_calibration_confirm",
-                "readyValue": 5,
-                "timeoutSeconds": 120.0,
-                "captureScatter": { "xChannel": "electrical_angle_rad", "yChannel": "motor_position_rad" },
-                "previewScopeModel": "model-electrical_zero"
-            },
-            "onConfirm": {
-                "label": "写入",
-                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 130 },
-                "commitScopeModel": "model-electrical_zero"
-            },
-            "onDiscard": {
-                "label": "放弃",
-                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 131 }
-            }
-        }));
-    }
     if wf_has_enc
         && (cal_procs.contains(&"nonlinear")
             || cal_procs.contains(&"motor_encoder_nonlinear")
@@ -1505,6 +1481,8 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "id": "encoder_joint",
             "title": "编码器标定",
             "subtitle": "匀速旋转一整圈自动拟合编码器安装偏心误差表（请确保轴端可自由旋转）",
+            "completedChannel": "txpdo.completed_calibrations",
+            "completedMask": 6,
             "onStart": {
                 "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 8 },
                 "openScopeTab": "live-encoder_joint"
@@ -1528,11 +1506,43 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             }
         }));
     }
+    if wf_has_enc && cal_procs.contains(&"electrical_zero") {
+        workflows.push(json!({
+            "id": "electrical_zero",
+            "title": "电角度零位校准",
+            "subtitle": "注入微弱定位电流自动对齐编码器电角度零点（电机会轻微摆动，请保持空载）",
+            "completedChannel": "txpdo.completed_calibrations",
+            "completedMask": 1,
+            "onStart": {
+                "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 1 },
+                "openScopeTab": "live-electrical_zero"
+            },
+            "poll": {
+                "progressChannel": "txpdo.calibration_progress",
+                "stateChannel": "txpdo.pending_calibration_confirm",
+                "readyValue": 5,
+                "timeoutSeconds": 120.0,
+                "captureScatter": { "xChannel": "electrical_angle_rad", "yChannel": "motor_position_rad" },
+                "previewScopeModel": "model-electrical_zero"
+            },
+            "onConfirm": {
+                "label": "写入",
+                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 130 },
+                "commitScopeModel": "model-electrical_zero"
+            },
+            "onDiscard": {
+                "label": "放弃",
+                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 131 }
+            }
+        }));
+    }
     if wf_has_enc && cal_procs.contains(&"friction") {
         workflows.push(json!({
             "id": "friction_id",
             "title": "摩擦辨识",
             "subtitle": "电机将在多组速度下空载运行，请确保输出轴悬空无遮挡",
+            "completedChannel": "txpdo.completed_calibrations",
+            "completedMask": 16,
             "onStart": {
                 "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 128 },
                 "openScopeTab": "live-friction_id"
@@ -1561,6 +1571,8 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "id": "torque_ripple",
             "title": "负载力矩倍频辨识",
             "subtitle": "辨识齿槽与减速器周期性力矩脉动谐波，提升低速平顺度",
+            "completedChannel": "txpdo.completed_calibrations",
+            "completedMask": 32,
             "onStart": {
                 "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 129 },
                 "openScopeTab": "live-torque_ripple"
@@ -1584,39 +1596,13 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             }
         }));
     }
-    if wf_has_out_enc {
-        workflows.push(json!({
-            "id": "output_zero",
-            "title": "输出轴编码器标零",
-            "subtitle": "将当前机械姿态记为输出轴零度参考位置（电机不会转动）",
-            "onStart": {
-                "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 16 },
-                "openScopeTab": "live-output_zero"
-            },
-            "poll": {
-                "progressChannel": "txpdo.calibration_progress",
-                "stateChannel": "txpdo.pending_calibration_confirm",
-                "readyValue": 5,
-                "timeoutSeconds": 15.0,
-                "captureScatter": null,
-                "previewScopeModel": "model-output_zero"
-            },
-            "onConfirm": {
-                "label": "写入",
-                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 130 },
-                "commitScopeModel": "model-output_zero"
-            },
-            "onDiscard": {
-                "label": "放弃",
-                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 131 }
-            }
-        }));
-    }
     if wf_has_tq {
         workflows.push(json!({
             "id": "load_torque_zero",
             "title": "力矩传感器标零",
             "subtitle": "在无外力状态下自动消除力矩传感器零点漂移（请勿触碰输出轴）",
+            "completedChannel": "txpdo.completed_calibrations",
+            "completedMask": 8,
             "onStart": {
                 "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 32 },
                 "openScopeTab": "live-load_torque_zero"
@@ -1734,7 +1720,8 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
                         { "id": "rx_motor_speed_rpm", "offset": 56, "type": "f32", "scale": reducer_ratio * rad_s_to_rpm },
                         { "id": "rx_iq_a", "offset": 56, "type": "f32" },
                         { "id": "rx_controlword", "offset": 60, "type": "u16" },
-                        { "id": "rx_mode", "offset": 62, "type": "i8" }
+                        { "id": "rx_mode", "offset": 62, "type": "i8" },
+                        { "id": "completed_calibrations", "offset": 63, "type": "u8" }
                     ]
                 }
             }

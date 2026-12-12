@@ -273,13 +273,18 @@
             "id": "rx_mode",
             "offset": 62,
             "type": "i8"
+          },
+          {
+            "id": "completed_calibrations",
+            "offset": 63,
+            "type": "u8"
           }
         ]
       }
     }
   },
   "diagnostics": {
-    "modalTitle": "设备状态诊断",
+    "modalTitle": "状态",
     "note": "",
     "parametersAddress": "0xF0200200",
     "ethercatPdoStart": "0x2080",
@@ -542,7 +547,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.actuator.pole_pairs",
-        "mailboxOffset": 624,
+        "mailboxOffset": 632,
         "index": "0x2500:0x01"
       }
     },
@@ -562,7 +567,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.actuator.resistance_ohm",
-        "mailboxOffset": 628,
+        "mailboxOffset": 636,
         "index": "0x2500:0x02"
       },
       "exclusiveMin": true
@@ -583,7 +588,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.actuator.inductance_d_h",
-        "mailboxOffset": 632,
+        "mailboxOffset": 640,
         "index": "0x2500:0x03"
       },
       "exclusiveMin": true
@@ -604,7 +609,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.actuator.inductance_q_h",
-        "mailboxOffset": 636,
+        "mailboxOffset": 644,
         "index": "0x2500:0x04"
       },
       "exclusiveMin": true
@@ -625,7 +630,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.actuator.flux_wb",
-        "mailboxOffset": 640,
+        "mailboxOffset": 648,
         "index": "0x2500:0x05"
       },
       "exclusiveMin": true
@@ -646,7 +651,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.actuator.inertia_kg_m2",
-        "mailboxOffset": 644,
+        "mailboxOffset": 652,
         "index": "0x2500:0x06"
       }
     },
@@ -666,7 +671,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.actuator.rated_current_a",
-        "mailboxOffset": 648,
+        "mailboxOffset": 656,
         "index": "0x2500:0x07"
       },
       "exclusiveMin": true
@@ -687,7 +692,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.actuator.max_current_a",
-        "mailboxOffset": 652,
+        "mailboxOffset": 660,
         "index": "0x2500:0x08"
       },
       "exclusiveMin": true
@@ -708,7 +713,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.actuator.rated_speed_rpm",
-        "mailboxOffset": 656,
+        "mailboxOffset": 664,
         "index": "0x2500:0x09"
       },
       "exclusiveMin": true
@@ -729,7 +734,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.actuator.max_speed_rpm",
-        "mailboxOffset": 660,
+        "mailboxOffset": 668,
         "index": "0x2500:0x0A"
       },
       "exclusiveMin": true
@@ -750,7 +755,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.actuator.reducer_ratio",
-        "mailboxOffset": 664,
+        "mailboxOffset": 672,
         "index": "0x2501:0x01"
       }
     },
@@ -770,7 +775,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.actuator.rated_torque_nm",
-        "mailboxOffset": 668,
+        "mailboxOffset": 676,
         "index": "0x2501:0x02"
       }
     },
@@ -790,7 +795,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.actuator.max_output_torque_nm",
-        "mailboxOffset": 672,
+        "mailboxOffset": 680,
         "index": "0x2501:0x03"
       }
     },
@@ -810,7 +815,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.board.max_current_a",
-        "mailboxOffset": 676,
+        "mailboxOffset": 684,
         "index": "0x2510:0x01"
       },
       "exclusiveMin": true
@@ -831,7 +836,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.board.shunt_resistance_ohm",
-        "mailboxOffset": 680,
+        "mailboxOffset": 688,
         "index": "0x2510:0x02"
       },
       "exclusiveMin": true
@@ -852,7 +857,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.board.current_amp_gain",
-        "mailboxOffset": 684,
+        "mailboxOffset": 692,
         "index": "0x2510:0x03"
       },
       "exclusiveMin": true
@@ -873,7 +878,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.board.phase_current_scale_a",
-        "mailboxOffset": 688,
+        "mailboxOffset": 696,
         "index": "0x2510:0x04"
       },
       "exclusiveMin": true
@@ -894,7 +899,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.board.adc_bits",
-        "mailboxOffset": 692,
+        "mailboxOffset": 700,
         "index": "0x2510:0x05"
       }
     },
@@ -914,7 +919,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.board.bus_voltage_v",
-        "mailboxOffset": 696,
+        "mailboxOffset": 704,
         "index": "0x2511:0x01"
       },
       "exclusiveMin": true
@@ -935,7 +940,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.board.bus_voltage_scale",
-        "mailboxOffset": 700,
+        "mailboxOffset": 708,
         "index": "0x2511:0x02"
       },
       "exclusiveMin": true
@@ -956,7 +961,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.board.pwm_hz",
-        "mailboxOffset": 704,
+        "mailboxOffset": 712,
         "index": "0x2512:0x01"
       }
     },
@@ -976,7 +981,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.board.current_loop_divider",
-        "mailboxOffset": 708,
+        "mailboxOffset": 716,
         "index": "0x2512:0x02"
       }
     },
@@ -996,7 +1001,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.board.deadtime_ns",
-        "mailboxOffset": 712,
+        "mailboxOffset": 720,
         "index": "0x2512:0x03"
       }
     },
@@ -1015,7 +1020,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.algo_current.bandwidthHz",
-        "mailboxOffset": 596,
+        "mailboxOffset": 604,
         "index": "0x20E0:0x00"
       }
     },
@@ -1037,7 +1042,7 @@
       },
       "binding": {
         "symbol": "g_sdo.algo_current.decoupling",
-        "mailboxOffset": 600,
+        "mailboxOffset": 608,
         "index": "0x20E1:0x00"
       }
     },
@@ -1060,7 +1065,7 @@
       },
       "binding": {
         "symbol": "g_sdo.algo_current.angleSource",
-        "mailboxOffset": 604,
+        "mailboxOffset": 612,
         "index": "0x20E6:0x00"
       }
     },
@@ -1079,9 +1084,169 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.algo_current.angleDelayCycles",
-        "mailboxOffset": 608,
+        "mailboxOffset": 616,
         "index": "0x20EF:0x00"
       }
+    },
+    {
+      "id": "app-control.speedKp",
+      "name": "speedKp",
+      "label": "Kp",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "A/(rad/s)",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 7.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.speedKp",
+        "mailboxOffset": 560,
+        "index": "0x2044:0x00"
+      },
+      "section": "速度环"
+    },
+    {
+      "id": "app-control.speedKi",
+      "name": "speedKi",
+      "label": "Ki",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "A/rad",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 10.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.speedKi",
+        "mailboxOffset": 564,
+        "index": "0x2045:0x00"
+      },
+      "section": "速度环"
+    },
+    {
+      "id": "app-control.speedDivider",
+      "name": "speedDivider",
+      "label": "分频系数",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "",
+      "min": 1.0,
+      "max": 65535.0,
+      "writable": true,
+      "defaultValue": 1,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.speedDivider",
+        "mailboxOffset": 580,
+        "index": "0x2070:0x00"
+      },
+      "section": "速度环"
+    },
+    {
+      "id": "app-control.positionKp",
+      "name": "positionKp",
+      "label": "Kp",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "1/s",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 15.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.positionKp",
+        "mailboxOffset": 568,
+        "index": "0x2047:0x00"
+      },
+      "section": "位置环"
+    },
+    {
+      "id": "app-control.positionDivider",
+      "name": "positionDivider",
+      "label": "分频系数",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "",
+      "min": 1.0,
+      "max": 65535.0,
+      "writable": true,
+      "defaultValue": 1,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.positionDivider",
+        "mailboxOffset": 584,
+        "index": "0x2071:0x00"
+      },
+      "section": "位置环"
+    },
+    {
+      "id": "app-control.pdKp",
+      "name": "pdKp",
+      "label": "Kp",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "N·m/rad",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.5,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.pdKp",
+        "mailboxOffset": 572,
+        "index": "0x204A:0x00"
+      },
+      "section": "PD环"
+    },
+    {
+      "id": "app-control.pdKd",
+      "name": "pdKd",
+      "label": "Kd",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "N·m/(rad/s)",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.05,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.pdKd",
+        "mailboxOffset": 576,
+        "index": "0x204B:0x00"
+      },
+      "section": "PD环"
+    },
+    {
+      "id": "app-control.pdDivider",
+      "name": "pdDivider",
+      "label": "分频系数",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "",
+      "min": 1.0,
+      "max": 65535.0,
+      "writable": true,
+      "defaultValue": 1,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.pdDivider",
+        "mailboxOffset": 588,
+        "index": "0x2072:0x00"
+      },
+      "section": "PD环"
     },
     {
       "id": "algo-modulation.method",
@@ -1101,7 +1266,7 @@
       },
       "binding": {
         "symbol": "g_sdo.algo_modulation.method",
-        "mailboxOffset": 612,
+        "mailboxOffset": 620,
         "index": "0x2100:0x00"
       }
     },
@@ -1120,7 +1285,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.algo_modulation.dutyMax",
-        "mailboxOffset": 616,
+        "mailboxOffset": 624,
         "index": "0x2102:0x00"
       }
     },
@@ -1140,10 +1305,70 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.algo_filter.temperature_low_pass.cutoffHz",
-        "mailboxOffset": 620,
+        "mailboxOffset": 628,
         "index": "0x2480:0x00"
       },
       "exclusiveMin": true
+    },
+    {
+      "id": "app-calibration.nonlinearCurrentA",
+      "name": "nonlinearCurrentA",
+      "label": "强拖电流",
+      "layer": "算法",
+      "group": "校准",
+      "type": "f32",
+      "unit": "A",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 4,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_calibration.nonlinearCurrentA",
+        "mailboxOffset": 596,
+        "index": "0x2085:0x00"
+      },
+      "section": "编码器标定"
+    },
+    {
+      "id": "app-calibration.nonlinearSpeedRadS",
+      "name": "nonlinearSpeedRadS",
+      "label": "标定速度",
+      "layer": "算法",
+      "group": "校准",
+      "type": "f32",
+      "unit": "rad/s",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.5,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_calibration.nonlinearSpeedRadS",
+        "mailboxOffset": 600,
+        "index": "0x2087:0x00"
+      },
+      "section": "编码器标定"
+    },
+    {
+      "id": "app-calibration.electricalZeroCurrentA",
+      "name": "electricalZeroCurrentA",
+      "label": "强拖电流",
+      "layer": "算法",
+      "group": "校准",
+      "type": "f32",
+      "unit": "A",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 4,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_calibration.electricalZeroCurrentA",
+        "mailboxOffset": 592,
+        "index": "0x2083:0x00"
+      },
+      "section": "电角度零位校准"
     },
     {
       "id": "app-scheduler.profilingEnabled",
@@ -1205,7 +1430,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.app_scheduler.task_diagnostics_hz",
-        "mailboxOffset": 716,
+        "mailboxOffset": 724,
         "index": "0x2011:0x00"
       }
     },
@@ -1225,7 +1450,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.app_scheduler.task_control_hz",
-        "mailboxOffset": 720,
+        "mailboxOffset": 728,
         "index": "0x2012:0x00"
       }
     },
@@ -1245,7 +1470,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.app_scheduler.task_communication_hz",
-        "mailboxOffset": 724,
+        "mailboxOffset": 732,
         "index": "0x2013:0x00"
       }
     },
@@ -1265,7 +1490,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.app_scheduler.task_calibration_hz",
-        "mailboxOffset": 728,
+        "mailboxOffset": 736,
         "index": "0x2014:0x00"
       }
     },
@@ -1285,7 +1510,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.app_scheduler.task_temperature_hz",
-        "mailboxOffset": 732,
+        "mailboxOffset": 740,
         "index": "0x2015:0x00"
       }
     },
@@ -1305,7 +1530,7 @@
       "options": {},
       "binding": {
         "symbol": "g_sdo.app_scheduler.task_sound_hz",
-        "mailboxOffset": 736,
+        "mailboxOffset": 744,
         "index": "0x2016:0x00"
       }
     },
@@ -1511,186 +1736,6 @@
         "mailboxOffset": 556,
         "index": "0x202C:0x00"
       }
-    },
-    {
-      "id": "app-control.speedKp",
-      "name": "speedKp",
-      "label": "Kp",
-      "layer": "应用",
-      "group": "控制环",
-      "type": "f32",
-      "unit": "A/(rad/s)",
-      "min": 0.0,
-      "max": null,
-      "writable": true,
-      "defaultValue": 7.0,
-      "options": {},
-      "binding": {
-        "symbol": "g_sdo.app_control.speedKp",
-        "mailboxOffset": 560,
-        "index": "0x2044:0x00"
-      },
-      "section": "速度环"
-    },
-    {
-      "id": "app-control.speedKi",
-      "name": "speedKi",
-      "label": "Ki",
-      "layer": "应用",
-      "group": "控制环",
-      "type": "f32",
-      "unit": "A/rad",
-      "min": 0.0,
-      "max": null,
-      "writable": true,
-      "defaultValue": 10.0,
-      "options": {},
-      "binding": {
-        "symbol": "g_sdo.app_control.speedKi",
-        "mailboxOffset": 564,
-        "index": "0x2045:0x00"
-      },
-      "section": "速度环"
-    },
-    {
-      "id": "app-control.speedDivider",
-      "name": "speedDivider",
-      "label": "分频系数",
-      "layer": "应用",
-      "group": "控制环",
-      "type": "f32",
-      "unit": "",
-      "min": 1.0,
-      "max": 65535.0,
-      "writable": true,
-      "defaultValue": 1,
-      "options": {},
-      "binding": {
-        "symbol": "g_sdo.app_control.speedDivider",
-        "mailboxOffset": 580,
-        "index": "0x2070:0x00"
-      },
-      "section": "速度环"
-    },
-    {
-      "id": "app-control.positionKp",
-      "name": "positionKp",
-      "label": "Kp",
-      "layer": "应用",
-      "group": "控制环",
-      "type": "f32",
-      "unit": "1/s",
-      "min": 0.0,
-      "max": null,
-      "writable": true,
-      "defaultValue": 15.0,
-      "options": {},
-      "binding": {
-        "symbol": "g_sdo.app_control.positionKp",
-        "mailboxOffset": 568,
-        "index": "0x2047:0x00"
-      },
-      "section": "位置环"
-    },
-    {
-      "id": "app-control.positionDivider",
-      "name": "positionDivider",
-      "label": "分频系数",
-      "layer": "应用",
-      "group": "控制环",
-      "type": "f32",
-      "unit": "",
-      "min": 1.0,
-      "max": 65535.0,
-      "writable": true,
-      "defaultValue": 1,
-      "options": {},
-      "binding": {
-        "symbol": "g_sdo.app_control.positionDivider",
-        "mailboxOffset": 584,
-        "index": "0x2071:0x00"
-      },
-      "section": "位置环"
-    },
-    {
-      "id": "app-control.pdKp",
-      "name": "pdKp",
-      "label": "Kp",
-      "layer": "应用",
-      "group": "控制环",
-      "type": "f32",
-      "unit": "N·m/rad",
-      "min": 0.0,
-      "max": null,
-      "writable": true,
-      "defaultValue": 0.5,
-      "options": {},
-      "binding": {
-        "symbol": "g_sdo.app_control.pdKp",
-        "mailboxOffset": 572,
-        "index": "0x204A:0x00"
-      },
-      "section": "PD环"
-    },
-    {
-      "id": "app-control.pdKd",
-      "name": "pdKd",
-      "label": "Kd",
-      "layer": "应用",
-      "group": "控制环",
-      "type": "f32",
-      "unit": "N·m/(rad/s)",
-      "min": 0.0,
-      "max": null,
-      "writable": true,
-      "defaultValue": 0.05,
-      "options": {},
-      "binding": {
-        "symbol": "g_sdo.app_control.pdKd",
-        "mailboxOffset": 576,
-        "index": "0x204B:0x00"
-      },
-      "section": "PD环"
-    },
-    {
-      "id": "app-control.pdDivider",
-      "name": "pdDivider",
-      "label": "分频系数",
-      "layer": "应用",
-      "group": "控制环",
-      "type": "f32",
-      "unit": "",
-      "min": 1.0,
-      "max": 65535.0,
-      "writable": true,
-      "defaultValue": 1,
-      "options": {},
-      "binding": {
-        "symbol": "g_sdo.app_control.pdDivider",
-        "mailboxOffset": 588,
-        "index": "0x2072:0x00"
-      },
-      "section": "PD环"
-    },
-    {
-      "id": "app-calibration.electricalZeroCurrentA",
-      "name": "electricalZeroCurrentA",
-      "label": "强拖电流",
-      "layer": "应用",
-      "group": "校准",
-      "type": "f32",
-      "unit": "A",
-      "min": 0.0,
-      "max": null,
-      "writable": true,
-      "defaultValue": 4,
-      "options": {},
-      "binding": {
-        "symbol": "g_sdo.app_calibration.electricalZeroCurrentA",
-        "mailboxOffset": 592,
-        "index": "0x2083:0x00"
-      },
-      "section": "电角度零位校准"
     }
   ],
   "pdo": {
@@ -1935,6 +1980,20 @@
           "bitShift": 16,
           "bitMask": 255,
           "index": "0x2604:0x02"
+        }
+      },
+      {
+        "id": "completed_calibrations",
+        "name": "completed_calibrations",
+        "label": "已校准掩码",
+        "group": "状态",
+        "type": "f32",
+        "unit": "",
+        "writable": false,
+        "hidden": true,
+        "binding": {
+          "mailboxOffset": 216,
+          "index": "0x2604:0x03"
         }
       }
     ],
@@ -2452,9 +2511,54 @@
   ],
   "workflows": [
     {
+      "id": "encoder_joint",
+      "title": "编码器标定",
+      "subtitle": "匀速旋转一整圈自动拟合编码器安装偏心误差表（请确保轴端可自由旋转）",
+      "completedChannel": "txpdo.completed_calibrations",
+      "completedMask": 6,
+      "onStart": {
+        "writes": {
+          "rxpdo.controlword": 6,
+          "rxpdo.target": 0.0,
+          "rxpdo.cal_hold": 132,
+          "rxpdo.cal_confirm": 0,
+          "rxpdo.cal_command": 8
+        },
+        "openScopeTab": "live-encoder_joint"
+      },
+      "poll": {
+        "progressChannel": "txpdo.calibration_progress",
+        "stateChannel": "txpdo.pending_calibration_confirm",
+        "readyValue": 5,
+        "timeoutSeconds": 120.0,
+        "captureScatter": {
+          "xChannel": "motor_position_rad",
+          "yChannel": "electrical_angle_rad"
+        },
+        "previewScopeModel": "model-encoder_joint"
+      },
+      "onConfirm": {
+        "label": "写入",
+        "writes": {
+          "rxpdo.cal_confirm": 1,
+          "rxpdo.cal_command": 130
+        },
+        "commitScopeModel": "model-encoder_joint"
+      },
+      "onDiscard": {
+        "label": "放弃",
+        "writes": {
+          "rxpdo.cal_confirm": 2,
+          "rxpdo.cal_command": 131
+        }
+      }
+    },
+    {
       "id": "electrical_zero",
       "title": "电角度零位校准",
       "subtitle": "注入微弱定位电流自动对齐编码器电角度零点（电机会轻微摆动，请保持空载）",
+      "completedChannel": "txpdo.completed_calibrations",
+      "completedMask": 1,
       "onStart": {
         "writes": {
           "rxpdo.controlword": 6,
@@ -2483,44 +2587,6 @@
           "rxpdo.cal_command": 130
         },
         "commitScopeModel": "model-electrical_zero"
-      },
-      "onDiscard": {
-        "label": "放弃",
-        "writes": {
-          "rxpdo.cal_confirm": 2,
-          "rxpdo.cal_command": 131
-        }
-      }
-    },
-    {
-      "id": "output_zero",
-      "title": "输出轴编码器标零",
-      "subtitle": "将当前机械姿态记为输出轴零度参考位置（电机不会转动）",
-      "onStart": {
-        "writes": {
-          "rxpdo.controlword": 6,
-          "rxpdo.target": 0.0,
-          "rxpdo.cal_hold": 132,
-          "rxpdo.cal_confirm": 0,
-          "rxpdo.cal_command": 16
-        },
-        "openScopeTab": "live-output_zero"
-      },
-      "poll": {
-        "progressChannel": "txpdo.calibration_progress",
-        "stateChannel": "txpdo.pending_calibration_confirm",
-        "readyValue": 5,
-        "timeoutSeconds": 15.0,
-        "captureScatter": null,
-        "previewScopeModel": "model-output_zero"
-      },
-      "onConfirm": {
-        "label": "写入",
-        "writes": {
-          "rxpdo.cal_confirm": 1,
-          "rxpdo.cal_command": 130
-        },
-        "commitScopeModel": "model-output_zero"
       },
       "onDiscard": {
         "label": "放弃",

@@ -74,6 +74,7 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         json!({ "id": "fault_bits", "label": "故障码", "unit": "", "hidden": true }),
         json!({ "id": "calibration_progress", "label": "校准进度", "unit": "%", "axisGroup": "percent", "hidden": true }),
         json!({ "id": "pending_calibration_confirm", "label": "待确认校准结果", "unit": "", "hidden": true }),
+        json!({ "id": "completed_calibrations", "label": "已校准掩码", "unit": "", "hidden": true }),
         json!({ "id": "rx_mode", "label": "Rx 控制模式", "unit": "", "hidden": true }),
         json!({ "id": "rx_controlword", "label": "Rx 控制字", "unit": "", "hidden": true }),
         json!({ "id": "cmd_mode", "label": "下发控制模式", "unit": "", "hidden": true }),
@@ -141,16 +142,6 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
             "removable": true,
             "channels": ["load_torque_nm", "em_torque_nm", "electrical_angle_rad", "iq_a"],
             "windowSeconds": 4.0,
-            "scaleMode": "dual"
-        }),
-        json!({
-            "id": "live-output_zero",
-            "title": "输出轴标零 · 实时观测",
-            "kind": "time",
-            "openOnDemand": true,
-            "removable": true,
-            "channels": ["output_position_rad", "motor_position_rad"],
-            "windowSeconds": 3.0,
             "scaleMode": "dual"
         }),
         json!({

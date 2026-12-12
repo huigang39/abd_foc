@@ -14,6 +14,7 @@
       "hidden": true,
       "path": "/instances/app-calibration/parameters/procedures",
       "value": [
+        "motor_encoder_nonlinear",
         "electrical_zero"
       ]
     },
@@ -27,6 +28,7 @@
       "hidden": true,
       "path": "/instances/app-calibration/parameters/enabledProcedures",
       "value": [
+        "motor_encoder_nonlinear",
         "electrical_zero"
       ]
     },
@@ -72,7 +74,7 @@
       "label": "强拖电流",
       "hidden": false,
       "path": "/instances/app-calibration/parameters/nonlinearCurrentA",
-      "value": null
+      "value": 4
     },
     {
       "moduleId": "app-calibration",
