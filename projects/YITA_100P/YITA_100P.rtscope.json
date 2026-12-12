@@ -49,6 +49,16 @@
       "dashed": false
     },
     {
+      "id": "load_torque_nm",
+      "label": "负载力矩",
+      "group": "TxPDO · 输出轴",
+      "unit": "N·m",
+      "axisGroup": "torque",
+      "color": "#EF4444",
+      "defaultVisible": false,
+      "dashed": false
+    },
+    {
       "id": "motor_position_rad",
       "label": "电机轴位置",
       "group": "TxPDO · 电机轴",
@@ -87,6 +97,16 @@
       "color": "#D946EF",
       "defaultVisible": false,
       "dashed": true
+    },
+    {
+      "id": "id_a",
+      "label": "d 轴电流",
+      "group": "TxPDO · 电流电压",
+      "unit": "A",
+      "axisGroup": "current",
+      "color": "#6366F1",
+      "defaultVisible": false,
+      "dashed": false
     },
     {
       "id": "iq_a",

@@ -1171,11 +1171,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
     }
 
     // Build TxPDO (MCU 实际反馈), RxPDO (MCU 实际收到指令), and HostCommands (上位机 / rtlink 下发指令)
-    let has_torque_sensor =
-        project["instances"]["hw-drivers"]["parameters"]["torqueCapability"].as_str()
-            == Some("present");
-
-    let mut txpdo = vec![
+    let txpdo = vec![
         // 1. 输出轴
         json!({
             "id": "output_position_rad", "name": "output_position_rad", "label": "输出轴位置",
@@ -1187,15 +1183,11 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "group": "输出轴", "type": "f32", "unit": "rad/s", "writable": false,
             "binding": { "mailboxOffset": 152, "index": "0x606C:0x00" }
         }),
-    ];
-    if has_torque_sensor {
-        txpdo.push(json!({
+        json!({
             "id": "load_torque_nm", "name": "load_torque_nm", "label": "负载力矩",
             "group": "输出轴", "type": "f32", "unit": "N·m", "writable": false,
             "binding": { "mailboxOffset": 164, "index": "0x6077:0x00" }
-        }));
-    }
-    txpdo.extend([
+        }),
         // 2. 电机轴
         json!({
             "id": "motor_position_rad", "name": "motor_position_rad", "label": "电机轴位置",
@@ -1218,6 +1210,11 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 160, "index": "0x2602:0x01" }
         }),
         // 3. 电流电压
+        json!({
+            "id": "id_a", "name": "id_a", "label": "d 轴电流",
+            "group": "电流电压", "type": "f32", "unit": "A", "writable": false,
+            "binding": { "mailboxOffset": 220, "index": "0x2601:0x02" }
+        }),
         json!({
             "id": "iq_a", "name": "iq_a", "label": "q 轴电流",
             "group": "电流电压", "type": "f32", "unit": "A", "writable": false,
@@ -1267,7 +1264,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "group": "状态", "type": "u32", "unit": "", "writable": false, "hidden": true,
             "binding": { "mailboxOffset": 180, "bitShift": 16, "bitMask": 255, "index": "0x2604:0x02" }
         }),
-    ]);
+    ];
 
     // RxPDO: MCU 实际接收并生效的指令 (输出轴 | 电机轴 | 电流 | 状态)
     let rxpdo = vec![
@@ -1714,22 +1711,27 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
                     "timestampScaleSec": 0.000001,
                     "entries": [
                         { "id": "statusword", "offset": 0, "type": "u16" },
-                        { "id": "effective_mode", "offset": 2, "type": "i8" },
+                        { "id": "feedback_mode", "offset": 2, "type": "i8" },
                         { "id": "valid_flags", "offset": 3, "type": "u8" },
                         { "id": "fault_bits", "offset": 4, "type": "u32" },
                         { "id": "sample_us", "offset": 8, "type": "u32" },
-                        { "id": "motor_pos", "offset": 12, "type": "f32" },
-                        { "id": "motor_vel", "offset": 16, "type": "f32", "scale": 9.549296585513721 },
-                        { "id": "output_pos", "offset": 20, "type": "f32" },
-                        { "id": "output_vel", "offset": 24, "type": "f32" },
-                        { "id": "iq", "offset": 28, "type": "f32" },
-                        { "id": "em_torque", "offset": 32, "type": "f32" },
-                        { "id": "load_torque", "offset": 36, "type": "f32" },
-                        { "id": "bus_voltage", "offset": 40, "type": "f32" },
-                        { "id": "inverter_temp_c", "offset": 44, "type": "f32" },
-                        { "id": "motor_temp_c", "offset": 48, "type": "f32" },
-                        { "id": "calibration_progress", "offset": 52, "type": "u32" },
-                        { "id": "rx_speed_rad_s", "offset": 56, "type": "f32" },
+                        { "id": "motor_position_rad", "offset": 12, "type": "f32" },
+                        { "id": "motor_speed_rpm", "offset": 16, "type": "f32", "scale": rad_s_to_rpm },
+                        { "id": "output_position_rad", "offset": 20, "type": "f32" },
+                        { "id": "output_speed_rad_s", "offset": 24, "type": "f32" },
+                        { "id": "iq_a", "offset": 28, "type": "f32" },
+                        { "id": "em_torque_nm", "offset": 32, "type": "f32" },
+                        { "id": "load_torque_nm", "offset": 36, "type": "f32" },
+                        { "id": "bus_voltage_v", "offset": 40, "type": "f32" },
+                        { "id": "inverter_temp_c", "offset": 44, "type": "i16", "scale": 0.01 },
+                        { "id": "motor_temp_c", "offset": 46, "type": "i16", "scale": 0.01 },
+                        { "id": "id_a", "offset": 48, "type": "f32" },
+                        { "id": "calibration_progress", "offset": 52, "type": "u16", "scale": 0.1 },
+                        { "id": "pending_calibration_confirm", "offset": 54, "type": "u8" },
+                        { "id": "rx_output_position_rad", "offset": 56, "type": "f32" },
+                        { "id": "rx_output_speed_rad_s", "offset": 56, "type": "f32" },
+                        { "id": "rx_motor_position_rad", "offset": 56, "type": "f32", "scale": reducer_ratio },
+                        { "id": "rx_motor_speed_rpm", "offset": 56, "type": "f32", "scale": reducer_ratio * rad_s_to_rpm },
                         { "id": "rx_iq_a", "offset": 56, "type": "f32" },
                         { "id": "rx_controlword", "offset": 60, "type": "u16" },
                         { "id": "rx_mode", "offset": 62, "type": "i8" }

@@ -39,25 +39,18 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         "percent": { "title": "进度 (%)" }
     });
 
-    let has_torque_sensor =
-        project["instances"]["hw-drivers"]["parameters"]["torqueCapability"].as_str()
-            == Some("present");
-
-    let mut channels = vec![
+    let channels = vec![
         // TxPDO · 输出轴
         json!({ "id": "output_position_rad", "label": "输出轴位置", "group": "TxPDO · 输出轴", "unit": "rad", "axisGroup": "angle", "color": "#8B5CF6", "defaultVisible": false, "dashed": false }),
         json!({ "id": "output_speed_rad_s", "label": "输出轴速度", "group": "TxPDO · 输出轴", "unit": "rad/s", "axisGroup": "speed", "color": "#10B981", "defaultVisible": true, "dashed": false }),
-    ];
-    if has_torque_sensor {
-        channels.push(json!({ "id": "load_torque_nm", "label": "负载力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#EF4444", "defaultVisible": false, "dashed": false }));
-    }
-    channels.extend([
+        json!({ "id": "load_torque_nm", "label": "负载力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#EF4444", "defaultVisible": false, "dashed": false }),
         // TxPDO · 电机轴
         json!({ "id": "motor_position_rad", "label": "电机轴位置", "group": "TxPDO · 电机轴", "unit": "rad", "axisGroup": "angle", "color": "#EC4899", "defaultVisible": false, "dashed": false }),
         json!({ "id": "motor_speed_rpm", "label": "电机轴速度", "group": "TxPDO · 电机轴", "unit": "rpm", "axisGroup": "rpm", "color": "#14B8A6", "defaultVisible": false, "dashed": false }),
         json!({ "id": "electrical_angle_rad", "label": "电角度", "group": "TxPDO · 电机轴", "unit": "rad", "axisGroup": "angle", "color": "#F97316", "defaultVisible": false, "dashed": false }),
         json!({ "id": "em_torque_nm", "label": "电磁力矩", "group": "TxPDO · 电机轴", "unit": "N·m", "axisGroup": "torque", "color": "#D946EF", "defaultVisible": false, "dashed": true }),
         // TxPDO · 电流电压
+        json!({ "id": "id_a", "label": "d 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#6366F1", "defaultVisible": false, "dashed": false }),
         json!({ "id": "iq_a", "label": "q 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#0EA5E9", "defaultVisible": true, "dashed": false }),
         json!({ "id": "bus_voltage_v", "label": "母线电压", "group": "TxPDO · 电流电压", "unit": "V", "axisGroup": "voltage", "color": "#EAB308", "defaultVisible": false, "dashed": false }),
         // TxPDO · 温度
@@ -92,7 +85,7 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         json!({ "id": "torque_ff", "label": "前馈电流", "unit": "A", "hidden": true }),
         json!({ "id": "cal_command", "label": "校准指令", "unit": "", "hidden": true }),
         json!({ "id": "cal_confirm", "label": "校准确认字", "unit": "", "hidden": true }),
-    ]);
+    ];
 
     let preset_tabs = vec![
         json!({

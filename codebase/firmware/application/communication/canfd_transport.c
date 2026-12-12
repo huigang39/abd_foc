@@ -293,6 +293,14 @@ void canfd_transport_feedback(CanFdTransport *state,
         rx_target_echo = echo.iq_a;
     }
 
+    const float inv_c = isfinite(fb.inverter_temperature) ? fb.inverter_temperature : 0.0f;
+    const float mot_c = isfinite(fb.motor_temperature) ? fb.motor_temperature : 0.0f;
+    const int16_t inv_centi =
+        (int16_t)(inv_c > 327.0f ? 32700 : (inv_c < -327.0f ? -32700 : (int)(inv_c * 100.0f)));
+    const int16_t mot_centi =
+        (int16_t)(mot_c > 327.0f ? 32700 : (mot_c < -327.0f ? -32700 : (int)(mot_c * 100.0f)));
+    const float id_a = (output && isfinite(output->id_a)) ? output->id_a : 0.0f;
+
     uint8_t tx[64] = {0};
     put_u16_le(tx + 0, fb.statusword);
     tx[2] = (uint8_t)fb.mode;
@@ -307,13 +315,16 @@ void canfd_transport_feedback(CanFdTransport *state,
     put_f32_le(tx + 32, fb.electromagnetic_torque);
     put_f32_le(tx + 36, fb.load_torque);
     put_f32_le(tx + 40, fb.bus_voltage);
-    put_f32_le(tx + 44, fb.inverter_temperature);
-    put_f32_le(tx + 48, fb.motor_temperature);
-    put_u32_le(tx + 52, fb.calibration_progress);
+    put_u16_le(tx + 44, (uint16_t)inv_centi);
+    put_u16_le(tx + 46, (uint16_t)mot_centi);
+    put_f32_le(tx + 48, id_a);
+    put_u16_le(tx + 52, (uint16_t)(fb.calibration_progress & 0xFFFFu));
+    tx[54] = (uint8_t)((fb.calibration_progress >> 16) & 0xFFu);
+    tx[55] = state->tx_seq++;
     put_f32_le(tx + 56, rx_target_echo);
     put_u16_le(tx + 60, echo.controlword);
     tx[62] = (uint8_t)echo.mode;
-    tx[63] = state->tx_seq++;
+    tx[63] = fb.valid;
 
     (void)canfd_port_send((uint16_t)(0x180u + state->node_id), tx, 64u, state->use_brs);
 }

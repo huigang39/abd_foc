@@ -119,6 +119,8 @@ void host_feedback(HostState *host_state,
     feedback.parameter_status = host_state->parameter_status;
     for (unsigned i = 0; i < 8; i++)
         feedback.parameter_values[i] = host_state->parameter_values[i];
+    if (!host_state->parameter_sequence)
+        feedback.parameter_values[7] = finite_or_zero(out->id_a);
     feedback.sequence = ++host_state->feedback_sequence;
     feedback.sample_us = sample_frame->now_us;
     feedback.motor_position = finite_or_zero(out->motor_position_rad);

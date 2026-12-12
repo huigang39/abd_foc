@@ -1400,6 +1400,17 @@ impl RtlinkDaemonState {
                             }
                             self.txpdo_values.insert(k, v);
                         }
+                        if let (Some(&m_pos), Some(pp)) = (
+                            self.txpdo_values.get("motor_position_rad"),
+                            self.sdo_values
+                                .get("actuator.motor.polePairs")
+                                .or_else(|| self.sdo_values.get("motor.pole_pairs"))
+                                .and_then(as_f64)
+                                .filter(|p| *p >= 1.0),
+                        ) {
+                            let elec = (m_pos * pp).rem_euclid(std::f64::consts::TAU);
+                            self.txpdo_values.insert("electrical_angle_rad".into(), elec);
+                        }
                         let sample_t = if let Some(hw_us) = spec.tx_pdo.decode_timestamp_us(&f.data) {
                             let scale = spec.tx_pdo.timestamp_scale_sec.unwrap_or(1e-6);
                             if let Some(prev_us) = self.canfd_last_hw_us {
