@@ -1,0 +1,686 @@
+{
+  "schema": "rtscope-profile/v1",
+  "name": "NEO_45E",
+  "axisGroups": {
+    "current": {
+      "title": "电流 (A)"
+    },
+    "speed": {
+      "title": "速度 (rad/s)"
+    },
+    "rpm": {
+      "title": "速度 (rpm)"
+    },
+    "angle": {
+      "title": "角度 (rad)"
+    },
+    "torque": {
+      "title": "力矩 (N·m)"
+    },
+    "voltage": {
+      "title": "母线电压 (V)"
+    },
+    "temp": {
+      "title": "温度 (°C)"
+    },
+    "percent": {
+      "title": "进度 (%)"
+    }
+  },
+  "channels": [
+    {
+      "id": "output_position_rad",
+      "label": "输出轴位置",
+      "group": "TxPDO · 输出轴",
+      "unit": "rad",
+      "axisGroup": "angle",
+      "color": "#8B5CF6",
+      "defaultVisible": false,
+      "dashed": false
+    },
+    {
+      "id": "output_speed_rad_s",
+      "label": "输出轴速度",
+      "group": "TxPDO · 输出轴",
+      "unit": "rad/s",
+      "axisGroup": "speed",
+      "color": "#10B981",
+      "defaultVisible": true,
+      "dashed": false
+    },
+    {
+      "id": "load_torque_nm",
+      "label": "负载力矩",
+      "group": "TxPDO · 输出轴",
+      "unit": "N·m",
+      "axisGroup": "torque",
+      "color": "#EF4444",
+      "defaultVisible": false,
+      "dashed": false
+    },
+    {
+      "id": "motor_position_rad",
+      "label": "电机轴位置",
+      "group": "TxPDO · 电机轴",
+      "unit": "rad",
+      "axisGroup": "angle",
+      "color": "#EC4899",
+      "defaultVisible": false,
+      "dashed": false
+    },
+    {
+      "id": "motor_speed_rpm",
+      "label": "电机轴速度",
+      "group": "TxPDO · 电机轴",
+      "unit": "rpm",
+      "axisGroup": "rpm",
+      "color": "#14B8A6",
+      "defaultVisible": false,
+      "dashed": false
+    },
+    {
+      "id": "electrical_angle_rad",
+      "label": "电角度",
+      "group": "TxPDO · 电机轴",
+      "unit": "rad",
+      "axisGroup": "angle",
+      "color": "#F97316",
+      "defaultVisible": false,
+      "dashed": false
+    },
+    {
+      "id": "em_torque_nm",
+      "label": "电磁力矩",
+      "group": "TxPDO · 电机轴",
+      "unit": "N·m",
+      "axisGroup": "torque",
+      "color": "#D946EF",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "id_a",
+      "label": "d 轴电流",
+      "group": "TxPDO · 电流电压",
+      "unit": "A",
+      "axisGroup": "current",
+      "color": "#6366F1",
+      "defaultVisible": false,
+      "dashed": false
+    },
+    {
+      "id": "iq_a",
+      "label": "q 轴电流",
+      "group": "TxPDO · 电流电压",
+      "unit": "A",
+      "axisGroup": "current",
+      "color": "#0EA5E9",
+      "defaultVisible": true,
+      "dashed": false
+    },
+    {
+      "id": "bus_voltage_v",
+      "label": "母线电压",
+      "group": "TxPDO · 电流电压",
+      "unit": "V",
+      "axisGroup": "voltage",
+      "color": "#EAB308",
+      "defaultVisible": false,
+      "dashed": false
+    },
+    {
+      "id": "inverter_temp_c",
+      "label": "驱动板温度",
+      "group": "TxPDO · 温度",
+      "unit": "°C",
+      "axisGroup": "temp",
+      "color": "#94A3B8",
+      "defaultVisible": false,
+      "dashed": false
+    },
+    {
+      "id": "motor_temp_c",
+      "label": "电机温度",
+      "group": "TxPDO · 温度",
+      "unit": "°C",
+      "axisGroup": "temp",
+      "color": "#FB7185",
+      "defaultVisible": false,
+      "dashed": false
+    },
+    {
+      "id": "rx_output_position_rad",
+      "label": "Rx 输出轴目标位置",
+      "group": "RxPDO · 实际接收",
+      "unit": "rad",
+      "axisGroup": "angle",
+      "color": "#A78BFA",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "rx_output_speed_rad_s",
+      "label": "Rx 输出轴目标速度",
+      "group": "RxPDO · 实际接收",
+      "unit": "rad/s",
+      "axisGroup": "speed",
+      "color": "#34D399",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "rx_motor_position_rad",
+      "label": "Rx 电机轴目标位置",
+      "group": "RxPDO · 实际接收",
+      "unit": "rad",
+      "axisGroup": "angle",
+      "color": "#F472B6",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "rx_motor_speed_rpm",
+      "label": "Rx 电机轴目标速度",
+      "group": "RxPDO · 实际接收",
+      "unit": "rpm",
+      "axisGroup": "rpm",
+      "color": "#2DD4BF",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "rx_iq_a",
+      "label": "Rx q 轴目标电流",
+      "group": "RxPDO · 实际接收",
+      "unit": "A",
+      "axisGroup": "current",
+      "color": "#F59E0B",
+      "defaultVisible": true,
+      "dashed": true
+    },
+    {
+      "id": "cmd_output_position_rad",
+      "label": "下发 输出轴目标位置",
+      "group": "上位机 · 下发指令",
+      "unit": "rad",
+      "axisGroup": "angle",
+      "color": "#C084FC",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "cmd_output_speed_rad_s",
+      "label": "下发 输出轴目标速度",
+      "group": "上位机 · 下发指令",
+      "unit": "rad/s",
+      "axisGroup": "speed",
+      "color": "#6EE7B7",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "cmd_motor_position_rad",
+      "label": "下发 电机轴目标位置",
+      "group": "上位机 · 下发指令",
+      "unit": "rad",
+      "axisGroup": "angle",
+      "color": "#F9A8D4",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "cmd_motor_speed_rpm",
+      "label": "下发 电机轴目标速度",
+      "group": "上位机 · 下发指令",
+      "unit": "rpm",
+      "axisGroup": "rpm",
+      "color": "#5EEAD4",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "cmd_iq_a",
+      "label": "下发 q 轴目标电流",
+      "group": "上位机 · 下发指令",
+      "unit": "A",
+      "axisGroup": "current",
+      "color": "#38BDF8",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "feedback_mode",
+      "label": "控制模式",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "statusword",
+      "label": "状态字",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "fault_bits",
+      "label": "故障码",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "calibration_progress",
+      "label": "校准进度",
+      "unit": "%",
+      "axisGroup": "percent",
+      "hidden": true
+    },
+    {
+      "id": "pending_calibration_confirm",
+      "label": "待确认校准结果",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "completed_calibrations",
+      "label": "已校准掩码",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "rx_mode",
+      "label": "Rx 控制模式",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "rx_controlword",
+      "label": "Rx 控制字",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "cmd_mode",
+      "label": "下发控制模式",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "cmd_controlword",
+      "label": "下发控制字",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "controlword",
+      "label": "控制字",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "mode",
+      "label": "控制模式",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "target",
+      "label": "目标给定",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "velocity_ff",
+      "label": "速度前馈",
+      "unit": "rad/s",
+      "hidden": true
+    },
+    {
+      "id": "torque_ff",
+      "label": "前馈电流",
+      "unit": "A",
+      "hidden": true
+    },
+    {
+      "id": "cal_command",
+      "label": "校准指令",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "cal_confirm",
+      "label": "校准确认字",
+      "unit": "",
+      "hidden": true
+    }
+  ],
+  "presetTabs": [
+    {
+      "id": "main",
+      "title": "实时示波器",
+      "kind": "time",
+      "removable": false,
+      "windowSeconds": 2.0,
+      "scaleMode": "dual",
+      "trigger": {
+        "mode": "auto",
+        "channel": "iq_a",
+        "edge": "rising",
+        "level": 0.0
+      }
+    },
+    {
+      "id": "fft",
+      "title": "FFT 频谱",
+      "kind": "fft",
+      "removable": false
+    },
+    {
+      "id": "live-electrical_zero",
+      "title": "电角度校准 · 实时观测",
+      "kind": "time",
+      "openOnDemand": true,
+      "removable": true,
+      "channels": [
+        "electrical_angle_rad",
+        "iq_a",
+        "motor_position_rad"
+      ],
+      "windowSeconds": 4.0,
+      "scaleMode": "dual"
+    },
+    {
+      "id": "live-encoder_joint",
+      "title": "编码器标定 · 实时观测",
+      "kind": "time",
+      "openOnDemand": true,
+      "removable": true,
+      "channels": [
+        "electrical_angle_rad",
+        "motor_position_rad",
+        "output_position_rad",
+        "iq_a"
+      ],
+      "windowSeconds": 5.0,
+      "scaleMode": "dual"
+    },
+    {
+      "id": "live-friction_id",
+      "title": "摩擦辨识 · 速度与电流",
+      "kind": "time",
+      "openOnDemand": true,
+      "removable": true,
+      "channels": [
+        "iq_a",
+        "output_speed_rad_s"
+      ],
+      "windowSeconds": 5.0,
+      "scaleMode": "dual"
+    },
+    {
+      "id": "live-torque_ripple",
+      "title": "倍频辨识 · 实时观测",
+      "kind": "time",
+      "openOnDemand": true,
+      "removable": true,
+      "channels": [
+        "load_torque_nm",
+        "em_torque_nm",
+        "electrical_angle_rad",
+        "iq_a"
+      ],
+      "windowSeconds": 4.0,
+      "scaleMode": "dual"
+    },
+    {
+      "id": "live-load_torque_zero",
+      "title": "力矩标零 · 实时观测",
+      "kind": "time",
+      "openOnDemand": true,
+      "removable": true,
+      "channels": [
+        "load_torque_nm",
+        "output_position_rad"
+      ],
+      "windowSeconds": 3.0,
+      "scaleMode": "dual"
+    }
+  ],
+  "models": [
+    {
+      "id": "model-friction_id",
+      "tabTitle": "摩擦特性拟合曲线",
+      "xLabel": "出轴角速度 (rad/s)",
+      "yLabel": "空载电流 Iq (A)",
+      "xDomain": [
+        -12.0,
+        12.0,
+        121
+      ],
+      "parameters": {
+        "ic_pos": {
+          "paramKey": "cal.friction_coulomb_pos_a",
+          "default": 0.18
+        },
+        "ic_neg": {
+          "paramKey": "cal.friction_coulomb_neg_a",
+          "default": -0.18
+        },
+        "viscous": {
+          "paramKey": "cal.friction_viscous_a_per_rad_s",
+          "default": 0.025
+        },
+        "stribeck_a": {
+          "paramKey": "cal.friction_stribeck_a",
+          "default": 0.06
+        },
+        "stribeck_w": {
+          "paramKey": "cal.friction_stribeck_vel_rad_s",
+          "default": 0.35
+        }
+      },
+      "series": [
+        {
+          "id": "friction.measured",
+          "label": "实测空载电流散点 (A)",
+          "color": "#0EA5E9",
+          "style": "scatter",
+          "source": "measured_scatter"
+        },
+        {
+          "id": "friction.fitted",
+          "label": "Stribeck+粘滞拟合曲线 (A)",
+          "color": "#EF4444",
+          "style": "line",
+          "expr": "if(abs(x) < 0.0001, 0.0, if(x > 0.0, ic_pos + stribeck_a * exp(-x / max(stribeck_w, 0.05)) + viscous * x, ic_neg - stribeck_a * exp(x / max(stribeck_w, 0.05)) + viscous * x))"
+        }
+      ]
+    },
+    {
+      "id": "model-encoder_joint",
+      "tabTitle": "编码器非线性补偿曲线",
+      "xLabel": "机械角位置 (rad)",
+      "yLabel": "非线性角度补偿 (mrad)",
+      "xDomain": [
+        0.0,
+        6.2831853,
+        129
+      ],
+      "parameters": {
+        "e0": {
+          "paramKey": "cal.electrical_zero_rad",
+          "default": 0.0
+        },
+        "amp1": {
+          "paramKey": "cal.encoder_ecc_mrad",
+          "default": 1.85
+        },
+        "amp2": {
+          "paramKey": "cal.encoder_harm2_mrad",
+          "default": 0.42
+        }
+      },
+      "series": [
+        {
+          "id": "enc.measured",
+          "label": "实测角误差散点 (mrad)",
+          "color": "#0EA5E9",
+          "style": "scatter",
+          "source": "measured_scatter"
+        },
+        {
+          "id": "enc.comp",
+          "label": "偏心谐波补偿表 (mrad)",
+          "color": "#10B981",
+          "style": "line",
+          "expr": "amp1 * sin(x + e0) + amp2 * sin(2.0 * x - 0.35) + 0.15 * cos(4.0 * x)"
+        }
+      ]
+    },
+    {
+      "id": "model-torque_ripple",
+      "tabTitle": "倍频纹波谐波拟合曲线",
+      "xLabel": "输出轴转角 (rad)",
+      "yLabel": "纹波补偿电流 (A)",
+      "xDomain": [
+        0.0,
+        6.2831853,
+        161
+      ],
+      "parameters": {
+        "bias": {
+          "paramKey": "cal.load_torque_zero_nm",
+          "default": 0.0
+        },
+        "h6": {
+          "paramKey": "cal.ripple_h6_a",
+          "default": 0.14
+        },
+        "h12": {
+          "paramKey": "cal.ripple_h12_a",
+          "default": 0.05
+        }
+      },
+      "series": [
+        {
+          "id": "ripple.measured",
+          "label": "实测力矩纹波散点 (A)",
+          "color": "#0EA5E9",
+          "style": "scatter",
+          "source": "measured_scatter"
+        },
+        {
+          "id": "ripple.fitted",
+          "label": "6/12 倍频谐波补偿曲线 (A)",
+          "color": "#8B5CF6",
+          "style": "line",
+          "expr": "h6 * sin(6.0 * x) + h12 * cos(12.0 * x) + 0.025 * sin(2.0 * x) + bias * 0.02"
+        }
+      ]
+    },
+    {
+      "id": "model-electrical_zero",
+      "tabTitle": "电角度零位锁定特性",
+      "xLabel": "采样相位角 (rad)",
+      "yLabel": "电角度偏差 (rad)",
+      "xDomain": [
+        -3.1415926,
+        3.1415926,
+        97
+      ],
+      "parameters": {
+        "zero": {
+          "paramKey": "cal.electrical_zero_rad",
+          "default": 0.0
+        }
+      },
+      "series": [
+        {
+          "id": "ezero.measured",
+          "label": "定位电流采样点 (rad)",
+          "color": "#0EA5E9",
+          "style": "scatter",
+          "source": "measured_scatter"
+        },
+        {
+          "id": "ezero.lock",
+          "label": "锁定电角度相位曲线 (rad)",
+          "color": "#F59E0B",
+          "style": "line",
+          "expr": "0.28 * sin(x - zero)"
+        }
+      ]
+    },
+    {
+      "id": "model-output_zero",
+      "tabTitle": "输出轴标零前后对比",
+      "xLabel": "采样时间 (s)",
+      "yLabel": "输出轴位置 (rad)",
+      "xDomain": [
+        0.0,
+        1.0,
+        81
+      ],
+      "parameters": {
+        "offset": {
+          "paramKey": "cal.output_zero_rad",
+          "default": 0.0
+        }
+      },
+      "series": [
+        {
+          "id": "zero.before",
+          "label": "标零前原始读数",
+          "color": "#94A3B8",
+          "style": "line",
+          "dashed": true,
+          "expr": "offset"
+        },
+        {
+          "id": "zero.after",
+          "label": "标零后净输出",
+          "color": "#10B981",
+          "style": "line",
+          "expr": "if(x < 0.45, offset, offset * exp(-(x - 0.45) * 18.0))"
+        }
+      ]
+    },
+    {
+      "id": "model-load_torque_zero",
+      "tabTitle": "力矩标零收敛特性",
+      "xLabel": "采样时间 (s)",
+      "yLabel": "负载力矩 (N·m)",
+      "xDomain": [
+        0.0,
+        1.0,
+        81
+      ],
+      "parameters": {
+        "offset": {
+          "paramKey": "cal.load_torque_zero_nm",
+          "default": 0.0
+        }
+      },
+      "series": [
+        {
+          "id": "tzero.before",
+          "label": "标零前零点漂移",
+          "color": "#94A3B8",
+          "style": "line",
+          "dashed": true,
+          "expr": "offset"
+        },
+        {
+          "id": "tzero.after",
+          "label": "标零后净力矩",
+          "color": "#10B981",
+          "style": "line",
+          "expr": "if(x < 0.45, offset, offset * exp(-(x - 0.45) * 18.0))"
+        }
+      ]
+    }
+  ],
+  "custom": {
+    "channels": [],
+    "presetTabs": [],
+    "models": []
+  }
+}

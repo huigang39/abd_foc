@@ -1604,7 +1604,42 @@ impl ServeState {
                             self.configuration["memory"]["layout"]["board"] = drv["board"].clone();
                             self.configuration["memory"]["layout"]["mcu"] = json!(mcu);
                             self.configuration["memory"]["placementMode"] = json!("layers");
-                            ensure_layered_flash_placements(&mut self.configuration);
+                            if target_id == "neo" {
+                                self.configuration["memory"]["placements"] = json!({
+                                    "parameters": {
+                                        "bankId": "internal-flash-1",
+                                        "sectorIds": ["bank1-sector1"],
+                                        "budgetKiB": Value::Null
+                                    },
+                                    "motion-calibration": {
+                                        "bankId": "internal-flash-1",
+                                        "sectorIds": ["bank1-sector2"],
+                                        "budgetKiB": Value::Null
+                                    },
+                                    "fault-records": {
+                                        "bankId": "internal-flash-1",
+                                        "sectorIds": ["bank1-sector3"],
+                                        "budgetKiB": Value::Null
+                                    },
+                                    "hw": {
+                                        "bankId": "internal-flash-1",
+                                        "sectorIds": ["bank1-sector4"],
+                                        "budgetKiB": Value::Null
+                                    },
+                                    "algo": {
+                                        "bankId": "internal-flash-1",
+                                        "sectorIds": ["bank1-sector5"],
+                                        "budgetKiB": Value::Null
+                                    },
+                                    "app": {
+                                        "bankId": "internal-flash-1",
+                                        "sectorIds": ["bank1-sector6"],
+                                        "budgetKiB": Value::Null
+                                    }
+                                });
+                            } else {
+                                ensure_layered_flash_placements(&mut self.configuration);
+                            }
                         }
                         let boot_core = mcu_def["cores"]
                             .as_array()
@@ -1620,10 +1655,50 @@ impl ServeState {
                             }
                         }
                         self.configuration["execution"] = exec;
-                        self.configuration["build"]["compiler"] = json!("gcc");
+                        self.configuration["build"]["compiler"] = json!(if mcu.starts_with("STM32H7") {
+                            "armclang"
+                        } else {
+                            "gcc"
+                        });
                         self.configuration["build"]["toolchainId"] = json!("");
                         self.configuration["build"]["version"] = json!("");
+                        if matches!(
+                            self.configuration["build"]["optimization"].as_str(),
+                            None | Some("" | "unselected")
+                        ) {
+                            self.configuration["build"]["optimization"] = json!("O2");
+                        }
+                        if self.configuration["build"]["lto"].is_null() {
+                            self.configuration["build"]["lto"] = json!(false);
+                        }
                         self.configuration["operation"]["transport"] = json!("jlink");
+                        if mcu.starts_with("STM32H7") {
+                            let cur_bus = self.configuration["instances"]["app-communication"]
+                                ["parameters"]["bus"]
+                                .as_str()
+                                .unwrap_or("");
+                            if cur_bus.is_empty() || cur_bus == "unselected" || cur_bus == "canfd" {
+                                self.configuration["instances"]["app-communication"]["enabled"] =
+                                    json!(true);
+                                self.configuration["instances"]["app-communication"]
+                                    ["runtimeEnabled"] = json!(true);
+                                let comm = &mut self.configuration["instances"]
+                                    ["app-communication"]["parameters"];
+                                comm["bus"] = json!("shared_memory");
+                                comm["protocol"] = json!("neo_shared_memory");
+                                comm["protocolBusId"] = json!("ethercat");
+                                comm["buses"] = json!([{
+                                    "id": "ethercat",
+                                    "name": "共享内存",
+                                    "transport": "shared_memory",
+                                    "protocol": "neo_shared_memory"
+                                }]);
+                                self.configuration["design"]["protocol"]["transport"] =
+                                    json!("shared_memory");
+                            }
+                            self.configuration["instances"]["algo-modulation"]["parameters"]
+                                ["dutyMin"] = json!(0.04);
+                        }
                         crate::cache_policy::initialize(&mut self.configuration);
 
                         let idx = self.active_equipment_index("drivers");
@@ -1676,6 +1751,18 @@ impl ServeState {
                             found
                         };
                         asset["id"] = json!(target_id);
+                        let neo_board_cfg = asset.get("neoBoard").cloned().unwrap_or(Value::Null);
+                        if let Some(obj) = asset.as_object_mut() {
+                            obj.remove("neoBoard");
+                        }
+                        let preset_tq_sensor = asset["sensors"]["torque"]
+                            .as_str()
+                            .unwrap_or("")
+                            .to_ascii_uppercase();
+                        let act_rated_i = asset["motor"]["ratedCurrentA"].as_f64();
+                        let act_max_i = asset["motor"]["maxCurrentA"].as_f64();
+                        let act_max_out_t = asset["reducer"]["maxOutputTorqueNm"].as_f64();
+
                         let idx = self.active_equipment_index("actuators");
                         if let Some(arr) =
                             self.configuration["catalog"]["actuators"].as_array_mut()
@@ -1694,6 +1781,607 @@ impl ServeState {
                                 a["actuatorId"] = json!(target_id);
                             }
                         }
+
+                        // Auto-pair NEO hardware peripherals, current sensing, gate driver, and sensors on STM32H745
+                        if target_id.starts_with("neo_") {
+                            let has_tq = matches!(preset_tq_sensor.as_str(), "LD" | "KW" | "SMH");
+                            if has_tq
+                                && let Some(max_t) =
+                                    act_max_out_t.filter(|v| v.is_finite() && *v > 0.0)
+                            {
+                                self.configuration["instances"]["app-control"]["parameters"]
+                                    ["torqueLimitNm"] = json!(max_t);
+                            }
+                            let is_stm32h7 = self.configuration["target"]["mcu"]
+                                .as_str()
+                                .is_some_and(|m| m.starts_with("STM32H7"));
+                            if is_stm32h7 && neo_board_cfg.is_object() {
+                                let shunt = neo_board_cfg["shuntResistanceOhm"]
+                                    .as_f64()
+                                    .unwrap_or(0.0025);
+                                let amp_gain = neo_board_cfg["currentAmplifierGain"]
+                                    .as_f64()
+                                    .unwrap_or(10.0);
+                                let scale_a = neo_board_cfg["phaseCurrentScale"]
+                                    .as_f64()
+                                    .unwrap_or_else(|| 1.0 / (shunt * amp_gain));
+                                let cur_gain = 1.0 / scale_a;
+                                let gate_kind = neo_board_cfg["gateDriver"]
+                                    .as_str()
+                                    .unwrap_or("discrete");
+
+                                let drv_idx = self.active_equipment_index("drivers");
+                                if let Some(drv) = self.configuration["catalog"]["drivers"]
+                                    .as_array_mut()
+                                    .and_then(|a| a.get_mut(drv_idx))
+                                {
+                                    drv["shuntResistanceOhm"] = json!(shunt);
+                                    drv["currentAmplifierGain"] = json!(amp_gain);
+                                    drv["phaseCurrentScale"] = json!(scale_a);
+                                    if drv["busVoltageMinV"].is_null() {
+                                        drv["busVoltageMinV"] = json!(18.0);
+                                    }
+                                    if drv["busVoltageMaxV"].is_null() {
+                                        drv["busVoltageMaxV"] = json!(60.0);
+                                    }
+                                    if let Some(ri) = act_rated_i {
+                                        drv["ratedCurrentA"] = json!(ri);
+                                    }
+                                    if let Some(mi) = act_max_i {
+                                        drv["maxCurrentA"] = json!(mi);
+                                    }
+                                }
+                                self.configuration["instances"]["hw-peripherals"]["parameters"]
+                                    ["currentGain"] = json!(cur_gain);
+                                if let Some(res_arr) = self.configuration["instances"]
+                                    ["hw-peripherals"]["parameters"]["resources"]
+                                    .as_array_mut()
+                                {
+                                    for r in res_arr.iter_mut() {
+                                        if r["preset"].as_str() == Some("phase-current") {
+                                            r["settings"]["currentGain"] = json!(cur_gain);
+                                        }
+                                    }
+                                    res_arr.retain(|r| {
+                                        !matches!(
+                                            r["id"].as_str(),
+                                            Some(
+                                                "GATE_ENABLE"
+                                                    | "GATE_DISABLE"
+                                                    | "drv8353-spi"
+                                                    | "ld-uart"
+                                                    | "kw-uart"
+                                                    | "smh-uart"
+                                            )
+                                        )
+                                    });
+                                    if gate_kind == "DRV8353S" {
+                                        res_arr.push(json!({
+                                            "id": "GATE_ENABLE",
+                                            "name": "门极使能",
+                                            "kind": "gpio",
+                                            "instance": "GPIO",
+                                            "pins": { "IO": "PE1" },
+                                            "settings": { "direction": "output", "pull": "none", "initialLevel": "low" }
+                                        }));
+                                        res_arr.push(json!({
+                                            "id": "drv8353-spi",
+                                            "name": "DRV8353",
+                                            "kind": "spi",
+                                            "instance": "SPI2",
+                                            "pins": { "SCK": "PB13", "MISO": "PB14", "MOSI": "PB15", "NSS": "PB12" },
+                                            "settings": { "clockHz": 1562500, "mode": "1", "wordBits": 16 }
+                                        }));
+                                    } else {
+                                        res_arr.push(json!({
+                                            "id": "GATE_DISABLE",
+                                            "name": "门极禁止",
+                                            "kind": "gpio",
+                                            "instance": "GPIO",
+                                            "pins": { "IO": "PE1" },
+                                            "settings": { "direction": "output", "pull": "none", "initialLevel": "high" }
+                                        }));
+                                    }
+                                    match preset_tq_sensor.as_str() {
+                                        "LD" => res_arr.push(json!({
+                                            "id": "ld-uart",
+                                            "name": "蓝点力矩传感器",
+                                            "kind": "uart",
+                                            "instance": "USART3",
+                                            "pins": { "TX": "PD8", "RX": "PD9", "DE": "PD12" },
+                                            "settings": { "bitrate": 256000, "physical": "rs485", "parity": "none", "stopBits": "1" }
+                                        })),
+                                        "KW" => res_arr.push(json!({
+                                            "id": "kw-uart",
+                                            "name": "坤维力矩传感器",
+                                            "kind": "uart",
+                                            "instance": "USART3",
+                                            "pins": { "TX": "PD8", "RX": "PD9", "DE": "PD12" },
+                                            "settings": { "bitrate": 256000, "physical": "rs485", "parity": "none", "stopBits": "1" }
+                                        })),
+                                        "SMH" => res_arr.push(json!({
+                                            "id": "smh-uart",
+                                            "name": "三木禾力矩传感器",
+                                            "kind": "uart",
+                                            "instance": "USART3",
+                                            "pins": { "TX": "PD8", "RX": "PD9", "DE": "PD12" },
+                                            "settings": { "bitrate": 2500000, "physical": "rs485", "parity": "none", "stopBits": "1" }
+                                        })),
+                                        _ => {}
+                                    }
+                                }
+
+                                let hw_drv = &mut self.configuration["instances"]["hw-drivers"]
+                                    ["parameters"];
+                                hw_drv["encoderCapability"] = json!("present");
+                                hw_drv["outputEncoderCapability"] = json!("present");
+                                if gate_kind == "DRV8353S" {
+                                    hw_drv["gateDriverCapability"] = json!("present");
+                                    hw_drv["gateDriverModel"] = json!("DRV8353S");
+                                    hw_drv["gateDriverEnablePin"] = json!("PE1");
+                                    hw_drv["gateDriverEnableLevel"] = json!("high");
+                                    hw_drv["gateDriverInterface"] = json!("spi");
+                                    hw_drv["gateDriverResource"] = json!("drv8353-spi");
+                                    hw_drv["gateDriverBitrate"] = json!(1562500);
+                                    hw_drv["gateDriverSourceHighMa"] = json!("1000");
+                                    hw_drv["gateDriverSinkHighMa"] = json!("2000");
+                                    hw_drv["gateDriverSourceLowMa"] = json!("1000");
+                                    hw_drv["gateDriverSinkLowMa"] = json!("2000");
+                                    hw_drv["gateDriverDeadtimeNs"] = json!("100");
+                                    hw_drv["gateDriverVdsMv"] = json!("600");
+                                    hw_drv["gateDriverDeglitchUs"] = json!("2");
+                                } else {
+                                    hw_drv["gateDriverCapability"] = json!("present");
+                                    hw_drv["gateDriverModel"] = json!("discrete");
+                                    hw_drv["gateDriverEnablePin"] = json!("PE1");
+                                    hw_drv["gateDriverEnableLevel"] = json!("low");
+                                    hw_drv["gateDriverInterface"] = json!("unselected");
+                                    hw_drv["gateDriverResource"] = json!("");
+                                    hw_drv["gateDriverSourceHighMa"] = json!("unselected");
+                                    hw_drv["gateDriverSinkHighMa"] = json!("unselected");
+                                    hw_drv["gateDriverSourceLowMa"] = json!("unselected");
+                                    hw_drv["gateDriverSinkLowMa"] = json!("unselected");
+                                }
+                                match preset_tq_sensor.as_str() {
+                                    "LD" => {
+                                        let default_ld_gain = match target_id {
+                                            "neo_55h_ld" => 0.9559,
+                                            "neo_65h_ld" => 1.22,
+                                            "neo_75h_ld" => -1.1939,
+                                            _ => 1.0,
+                                        };
+                                        let tq_gain = neo_board_cfg["torqueSensorGain"]
+                                            .as_f64()
+                                            .unwrap_or(default_ld_gain);
+                                        hw_drv["torqueCapability"] = json!("present");
+                                        hw_drv["torqueSensorModel"] = json!("MC_TOR_SENSOR_LD");
+                                        hw_drv["torqueSensorInterface"] = json!("rs485");
+                                        hw_drv["torqueSensorResource"] = json!("ld-uart");
+                                        hw_drv["torqueSensorBitrate"] = json!(256000);
+                                        hw_drv["torqueSensorTiming"] = json!("periodic");
+                                        hw_drv["torqueSensorUnit"] = json!("nm");
+                                        hw_drv["torqueSensorGain"] = json!(tq_gain);
+                                    }
+                                    "KW" => {
+                                        let tq_gain = neo_board_cfg["torqueSensorGain"]
+                                            .as_f64()
+                                            .unwrap_or(-1.0);
+                                        hw_drv["torqueCapability"] = json!("present");
+                                        hw_drv["torqueSensorModel"] = json!("MC_TOR_SENSOR_KW");
+                                        hw_drv["torqueSensorInterface"] = json!("rs485");
+                                        hw_drv["torqueSensorResource"] = json!("kw-uart");
+                                        hw_drv["torqueSensorBitrate"] = json!(256000);
+                                        hw_drv["torqueSensorTiming"] = json!("periodic");
+                                        hw_drv["torqueSensorUnit"] = json!("nm");
+                                        hw_drv["torqueSensorGain"] = json!(tq_gain);
+                                    }
+                                    "SMH" => {
+                                        let tq_gain = neo_board_cfg["torqueSensorGain"]
+                                            .as_f64()
+                                            .unwrap_or(-1.0);
+                                        hw_drv["torqueCapability"] = json!("present");
+                                        hw_drv["torqueSensorModel"] = json!("MC_TOR_SENSOR_SMH");
+                                        hw_drv["torqueSensorInterface"] = json!("rs485");
+                                        hw_drv["torqueSensorResource"] = json!("smh-uart");
+                                        hw_drv["torqueSensorBitrate"] = json!(2500000);
+                                        hw_drv["torqueSensorTiming"] = json!("periodic");
+                                        hw_drv["torqueSensorUnit"] = json!("nm");
+                                        hw_drv["torqueSensorGain"] = json!(tq_gain);
+                                    }
+                                    _ => {
+                                        hw_drv["torqueCapability"] = json!("absent");
+                                        hw_drv["torqueSensorModel"] = json!("none");
+                                        hw_drv["torqueSensorInterface"] = json!("unselected");
+                                        hw_drv["torqueSensorResource"] = json!("");
+                                        hw_drv["torqueSensorBitrate"] = Value::Null;
+                                    }
+                                }
+                            }
+
+                            let has_tq = matches!(preset_tq_sensor.as_str(), "LD" | "KW" | "SMH");
+
+                            // Populate blank-project defaults if still unset ("unselected" / null)
+                            let cur_mod = &mut self.configuration["instances"]["algo-modulation"]
+                                ["parameters"];
+                            if matches!(cur_mod["method"].as_str(), None | Some("" | "unselected"))
+                            {
+                                cur_mod["method"] = json!("svpwm");
+                            }
+                            if cur_mod["dutyMin"].is_null() {
+                                cur_mod["dutyMin"] = json!(0.04);
+                            }
+                            if cur_mod["dutyMax"].is_null() {
+                                cur_mod["dutyMax"] = json!(0.99);
+                            }
+
+                            let cur_loop =
+                                &mut self.configuration["instances"]["algo-current"]["parameters"];
+                            if cur_loop["bandwidthHz"].is_null() {
+                                cur_loop["bandwidthHz"] = json!(1000.0);
+                            }
+                            if matches!(
+                                cur_loop["angleSource"].as_str(),
+                                None | Some("" | "unselected" | "forced")
+                            ) {
+                                cur_loop["angleSource"] = json!("encoder");
+                            }
+
+                            let st_p =
+                                &mut self.configuration["instances"]["app-state"]["parameters"];
+                            if matches!(
+                                st_p["stateMachine"].as_str(),
+                                None | Some("" | "unselected")
+                            ) {
+                                st_p["stateMachine"] = json!("cia402");
+                                st_p["cia402Modes"] = json!([
+                                    "pp", "pv", "pt", "csp", "csv", "cst", "pd", "asc", "hm"
+                                ]);
+                                st_p["profileVelocityRadS"] = json!(0.3);
+                                st_p["profileAccelerationRadS2"] = json!(0.5);
+                                st_p["profileDecelerationRadS2"] = json!(1.0);
+                                st_p["profileTorqueSlopeNmS"] = json!(0.5);
+                                st_p["profilePositionWindowRad"] = json!(0.02);
+                                st_p["profileVelocityWindowRadS"] = json!(0.03);
+                                st_p["profileTorqueWindowNm"] = json!(0.03);
+                                st_p["profileTargetTimeMs"] = json!(100);
+                                st_p["homeOffsetRad"] = json!(0.0);
+                                st_p["homingMethod"] = json!("37");
+                            } else if matches!(
+                                st_p["homingMethod"].as_str(),
+                                None | Some("" | "unselected")
+                            ) {
+                                st_p["homeOffsetRad"] = json!(0.0);
+                                st_p["homingMethod"] = json!("37");
+                            }
+
+                            if let Some(tasks) = self
+                                .configuration
+                                .pointer_mut("/design/schedule/tasks")
+                                .and_then(Value::as_array_mut)
+                            {
+                                for task in tasks.iter_mut() {
+                                    let tid = task["id"].as_str().unwrap_or("");
+                                    if tid == "current" {
+                                        continue;
+                                    }
+                                    if task["frequencyHz"]
+                                        .as_f64()
+                                        .filter(|v| *v >= 1.0)
+                                        .is_none()
+                                    {
+                                        task["frequencyHz"] = json!(1000);
+                                    }
+                                }
+                            }
+
+                            // Sync controlLoops with torque sensor presence
+                            let ctrl = &mut self.configuration["instances"]["app-control"]
+                                ["parameters"];
+                            if !has_tq {
+                                if let Some(obj) = ctrl.as_object_mut() {
+                                    obj.remove("torqueLimitNm");
+                                }
+                            }
+                            if ctrl["outerHz"].as_f64().filter(|v| *v >= 1.0).is_none() {
+                                ctrl["outerHz"] = json!(1000);
+                            }
+                            if ctrl["speedKp"].is_null() {
+                                ctrl["speedKp"] = json!(5.0);
+                            }
+                            if ctrl["speedKi"].is_null() {
+                                ctrl["speedKi"] = json!(10.0);
+                            }
+                            if ctrl["speedKd"].is_null() {
+                                ctrl["speedKd"] = json!(0.0);
+                            }
+                            if ctrl["positionKp"].is_null() {
+                                ctrl["positionKp"] = json!(5.0);
+                            }
+                            if ctrl["pdKp"].is_null() {
+                                ctrl["pdKp"] = json!(2.0);
+                            }
+                            if ctrl["pdKd"].is_null() {
+                                ctrl["pdKd"] = json!(0.2);
+                            }
+                            if matches!(
+                                ctrl["speedFeedback"]["motor_reduction"]["method"].as_str(),
+                                None | Some("" | "unselected")
+                            ) || ctrl["speedFeedback"]["motor_reduction"]["bandwidthHz"]
+                                .as_f64()
+                                .filter(|v| *v > 0.0)
+                                .is_none()
+                            {
+                                ctrl["speedFeedback"]["motor_reduction"] = json!({
+                                    "method": "pll",
+                                    "bandwidthHz": 50,
+                                    "filterHz": Value::Null
+                                });
+                            }
+                            if has_tq {
+                                ctrl["controlLoops"] =
+                                    json!(["torque", "speed", "position", "pd"]);
+                                if ctrl["torqueKt"].is_null() {
+                                    ctrl["torqueKt"] = json!(1.0);
+                                }
+                                if ctrl["torqueKs"].is_null() {
+                                    ctrl["torqueKs"] = json!(0.0);
+                                }
+                                if ctrl["torqueKv"].is_null() {
+                                    ctrl["torqueKv"] = json!(30.0);
+                                }
+                            } else {
+                                ctrl["controlLoops"] = json!(["speed", "position", "pd"]);
+                            }
+                            if ctrl["positionFeedback"].as_str().unwrap_or("").is_empty()
+                                || ctrl["positionFeedback"].as_str() == Some("unselected")
+                            {
+                                ctrl["positionFeedback"] = json!("motor_reduction");
+                            }
+
+                            // Ensure algo-observer has motor_pll & flux (required for encoder nonlinearity calibration) + torque_dob iff has_tq
+                            self.configuration["instances"]["algo-observer"]["enabled"] =
+                                json!(true);
+                            self.configuration["instances"]["algo-observer"]["runtimeEnabled"] =
+                                json!(true);
+                            let mut obs_children = self.configuration["instances"]["algo-observer"]
+                                ["parameters"]["children"]
+                                .as_array()
+                                .cloned()
+                                .unwrap_or_default();
+                            if !has_tq {
+                                obs_children
+                                    .retain(|c| c["type"].as_str() != Some("torque_dob"));
+                            }
+                            if !obs_children
+                                .iter()
+                                .any(|c| c["type"].as_str() == Some("motor_pll"))
+                            {
+                                obs_children.push(json!({
+                                    "id": "motor_pll",
+                                    "type": "motor_pll",
+                                    "name": "电机速度锁相环",
+                                    "compiled": true,
+                                    "enabled": true,
+                                    "parameters": { "bandwidthHz": 50 }
+                                }));
+                            }
+                            if has_tq
+                                && !obs_children
+                                    .iter()
+                                    .any(|c| c["type"].as_str() == Some("torque_dob"))
+                            {
+                                obs_children.push(json!({
+                                    "id": "torque_dob",
+                                    "type": "torque_dob",
+                                    "name": "负载力矩扰动观测器",
+                                    "compiled": true,
+                                    "enabled": true,
+                                    "routing": {},
+                                    "parameters": { "cutoffHz": 10, "gain": 1, "limitNm": 30, "slewNmS": 128 }
+                                }));
+                            }
+                            if !obs_children
+                                .iter()
+                                .any(|c| c["type"].as_str() == Some("flux"))
+                            {
+                                obs_children.push(json!({
+                                    "id": "flux",
+                                    "type": "flux",
+                                    "name": "磁链观测器",
+                                    "compiled": true,
+                                    "enabled": true,
+                                    "routing": {},
+                                    "parameters": { "pllBandwidthHz": 50 }
+                                }));
+                            }
+                            self.configuration["instances"]["algo-observer"]["parameters"]
+                                ["children"] = Value::Array(obs_children);
+                            self.configuration["instances"]["algo-observer"]["parameters"]
+                                ["speedOutput"] = json!("motor_pll.speed");
+
+                            // Ensure algo-compensator has friction + angle_delay (+ torque_harmonic iff has_tq)
+                            self.configuration["instances"]["algo-compensator"]["enabled"] =
+                                json!(true);
+                            self.configuration["instances"]["algo-compensator"]["runtimeEnabled"] =
+                                json!(true);
+                            let mut comp_children = self.configuration["instances"]
+                                ["algo-compensator"]["parameters"]["children"]
+                                .as_array()
+                                .cloned()
+                                .unwrap_or_default();
+                            if !has_tq {
+                                comp_children.retain(|c| {
+                                    !matches!(
+                                        c["type"].as_str(),
+                                        Some("torque_harmonic" | "torque_inertia")
+                                    )
+                                });
+                            } else if !comp_children
+                                .iter()
+                                .any(|c| c["type"].as_str() == Some("torque_harmonic"))
+                            {
+                                comp_children.insert(
+                                    0,
+                                    json!({
+                                        "id": "torque_harmonic",
+                                        "type": "torque_harmonic",
+                                        "name": "负载力矩倍频",
+                                        "compiled": true,
+                                        "enabled": true,
+                                        "routing": {},
+                                        "parameters": { "gain": 1, "limitNm": 2.0, "delayUs": 0 }
+                                    }),
+                                );
+                            }
+                            let safe_lim_a =
+                                (act_rated_i.unwrap_or(2.4) * 0.8).clamp(0.5, 5.0);
+                            let safe_lim_a = (safe_lim_a * 100.0).round() / 100.0;
+                            if !comp_children
+                                .iter()
+                                .any(|c| c["type"].as_str() == Some("friction"))
+                            {
+                                comp_children.push(json!({
+                                    "id": "friction",
+                                    "type": "friction",
+                                    "name": "摩擦补偿",
+                                    "compiled": true,
+                                    "enabled": true,
+                                    "routing": { "source": "feedback.speed" },
+                                    "parameters": {
+                                        "gain": 0.85,
+                                        "limitA": safe_lim_a,
+                                        "transitionRadS": 0.1,
+                                        "slewAS": 10
+                                    }
+                                }));
+                            }
+                            if !comp_children
+                                .iter()
+                                .any(|c| c["type"].as_str() == Some("angle_delay"))
+                            {
+                                comp_children.push(json!({
+                                    "id": "angle-delay",
+                                    "type": "angle_delay",
+                                    "name": "电角度延迟补偿",
+                                    "compiled": true,
+                                    "enabled": true,
+                                    "routing": { "source": "feedback.angle" },
+                                    "parameters": { "delayCycles": 1.5, "delayUs": Value::Null }
+                                }));
+                            }
+                            self.configuration["instances"]["algo-compensator"]["parameters"]
+                                ["children"] = Value::Array(comp_children);
+
+                            // Sync algo-filter load_torque filters with torque sensor presence
+                            let mut filt_children = self.configuration["instances"]["algo-filter"]
+                                ["parameters"]["children"]
+                                .as_array()
+                                .cloned()
+                                .unwrap_or_default();
+                            if !has_tq {
+                                filt_children.retain(|c| {
+                                    !c["type"]
+                                        .as_str()
+                                        .unwrap_or("")
+                                        .starts_with("load_torque_")
+                                });
+                            } else if !filt_children
+                                .iter()
+                                .any(|c| c["type"].as_str() == Some("load_torque_low_pass"))
+                            {
+                                filt_children.push(json!({
+                                    "id": "load_torque_low_pass",
+                                    "type": "load_torque_low_pass",
+                                    "name": "负载力矩低通",
+                                    "compiled": true,
+                                    "enabled": true,
+                                    "routing": {},
+                                    "parameters": { "cutoffHz": 20 }
+                                }));
+                            }
+                            let has_filt = !filt_children.is_empty();
+                            self.configuration["instances"]["algo-filter"]["parameters"]
+                                ["children"] = Value::Array(filt_children);
+                            self.configuration["instances"]["algo-filter"]["enabled"] =
+                                json!(has_filt);
+                            self.configuration["instances"]["algo-filter"]["runtimeEnabled"] =
+                                json!(has_filt);
+
+                            // Calibration procedures: encoder nonlinearity FIRST, then electrical_zero, friction, (+ torque_ripple)
+                            let mut procs = vec![
+                                json!("motor_encoder_nonlinear"),
+                                json!("electrical_zero"),
+                                json!("friction"),
+                            ];
+                            if has_tq {
+                                procs.push(json!("torque_ripple"));
+                            }
+                            let rated_i = act_rated_i.unwrap_or(2.4).max(0.8);
+                            let cal_i = ((rated_i * 0.45).clamp(0.6, 2.0) * 100.0).round() / 100.0;
+                            let fric_i = ((rated_i * 0.65).clamp(0.8, 2.5) * 100.0).round() / 100.0;
+                            self.configuration["instances"]["app-calibration"]["enabled"] =
+                                json!(true);
+                            self.configuration["instances"]["app-calibration"]["runtimeEnabled"] =
+                                json!(true);
+                            let cal_p = &mut self.configuration["instances"]["app-calibration"]
+                                ["parameters"];
+                            cal_p["procedures"] = Value::Array(procs.clone());
+                            cal_p["enabledProcedures"] = Value::Array(procs);
+                            cal_p["electricalZeroSource"] = json!("forced");
+                            cal_p["nonlinearSource"] = json!("observer:flux:flux.angle");
+                            if cal_p["electricalZeroCurrentA"]
+                                .as_f64()
+                                .filter(|v| *v > 0.0 && *v <= rated_i)
+                                .is_none()
+                            {
+                                cal_p["electricalZeroCurrentA"] = json!(cal_i);
+                            }
+                            if cal_p["nonlinearCurrentA"]
+                                .as_f64()
+                                .filter(|v| *v > 0.0 && *v <= rated_i)
+                                .is_none()
+                            {
+                                cal_p["nonlinearCurrentA"] = json!(cal_i);
+                            }
+                            if cal_p["nonlinearSpeedRadS"]
+                                .as_f64()
+                                .filter(|v| *v > 0.0)
+                                .is_none()
+                            {
+                                cal_p["nonlinearSpeedRadS"] = json!(0.3);
+                            }
+                            if cal_p["frictionCurrentA"]
+                                .as_f64()
+                                .filter(|v| *v > 0.0 && *v <= rated_i)
+                                .is_none()
+                            {
+                                cal_p["frictionCurrentA"] = json!(fric_i);
+                            }
+                            if cal_p["frictionSpeedRadS"]
+                                .as_f64()
+                                .filter(|v| *v > 0.0)
+                                .is_none()
+                            {
+                                cal_p["frictionSpeedRadS"] = json!(0.5);
+                            }
+                            if has_tq {
+                                if cal_p["rippleCurrentA"]
+                                    .as_f64()
+                                    .filter(|v| *v > 0.0 && *v <= rated_i)
+                                    .is_none()
+                                {
+                                    cal_p["rippleCurrentA"] = json!(fric_i);
+                                }
+                                if cal_p["rippleSpeedRadS"]
+                                    .as_f64()
+                                    .filter(|v| *v > 0.0)
+                                    .is_none()
+                                {
+                                    cal_p["rippleSpeedRadS"] = json!(0.08726646259971647);
+                                }
+                            }
+                        }
+
                         self.normalize_current();
                     }
                 }
@@ -5217,5 +5905,67 @@ mod tests {
             "expected HPM5E3Y board adapter ready, got issues: {}",
             serde_json::to_string_pretty(&hpm_check["issues"]).unwrap()
         );
+    }
+
+    #[test]
+    fn all_sixteen_neo_actuators_pair_cleanly_from_blank_project() {
+        let root = crate::workspace_root();
+        let generator = crate::generator::Generator::with_assets(&root, &root);
+        let neo_ids = [
+            "neo_45e",
+            "neo_45h",
+            "neo_50e",
+            "neo_55h_kw",
+            "neo_55h_ld",
+            "neo_55h_smh",
+            "neo_65h_kw",
+            "neo_65h_ld",
+            "neo_65h_smh",
+            "neo_75h_kw",
+            "neo_75h_ld",
+            "neo_75h_smh",
+            "neo_80e",
+            "neo_95e",
+            "neo_95e_mini",
+            "neo_125e",
+        ];
+
+        let mut state = ServeState::new(root, None).expect("init serve state");
+        state.new_project();
+        state
+            .apply_mutation(&json!({"op": "apply_board_preset", "presetId": "neo"}))
+            .expect("apply neo board preset");
+
+        for act_id in neo_ids {
+            state
+                .apply_mutation(&json!({"op": "apply_actuator_preset", "presetId": act_id}))
+                .unwrap_or_else(|e| panic!("apply {act_id} failed: {e}"));
+            let st = state.build_project_state();
+            assert_eq!(
+                st["validation"]["totalErrors"],
+                0,
+                "expected 0 validation errors for {act_id}, got: {}",
+                serde_json::to_string_pretty(&st["validation"]).unwrap()
+            );
+            let view = crate::build_view(&state.configuration);
+            let inspection = generator.inspect(&view);
+            assert_eq!(
+                inspection["firmwareReady"],
+                true,
+                "expected firmwareReady=true for {act_id}, got: {}",
+                serde_json::to_string_pretty(&inspection).unwrap()
+            );
+            let v3 = crate::project_v3::compact_to_v3(&state.configuration);
+            let mut roundtripped = crate::project_v3::expand_v3_to_internal(&v3);
+            crate::firmware_policy::initialize(&mut roundtripped);
+            let rt_view = crate::build_view(&roundtripped);
+            let rt_inspection = generator.inspect(&rt_view);
+            assert_eq!(
+                rt_inspection["firmwareReady"],
+                true,
+                "expected v3 roundtrip firmwareReady=true for {act_id}, got: {}",
+                serde_json::to_string_pretty(&rt_inspection).unwrap()
+            );
+        }
     }
 }

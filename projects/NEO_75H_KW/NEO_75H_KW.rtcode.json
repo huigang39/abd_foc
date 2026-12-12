@@ -1,0 +1,1181 @@
+{
+  "schema": "actuator-project/v3",
+  "schemaVersion": 3,
+  "id": "neo_75h_kw",
+  "name": "NEO_75H_KW",
+  "revision": 1,
+  "updatedAt": "2026-11-18T08:27:46.322Z",
+  "board": {
+    "presetId": "neo-driver",
+    "id": "neo-driver",
+    "name": "NEO_75H_KW",
+    "boardModel": "NEO",
+    "vendor": "st",
+    "mcu": "STM32H745",
+    "power": {
+      "busVoltageV": 48.0,
+      "busVoltageMinV": 18.0,
+      "busVoltageMaxV": 60.0,
+      "ratedCurrentA": 10.889,
+      "maxCurrentA": 33.234,
+      "pwmHz": 20000,
+      "deadtimeNs": 500,
+      "adcBits": 14,
+      "shuntResistanceOhm": 0.0025,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScaleA": 40.0,
+      "busVoltageScaleV": 19.000000015515152,
+      "terminalVoltageScaleV": 21.000000853333336,
+      "adcReferenceV": 3.3,
+      "flashKiB": 2048,
+      "eraseKiB": 128,
+      "firmwareReserveKiB": 896
+    },
+    "clocks": {
+      "architecture": "arm",
+      "clockSource": "external",
+      "oscillatorHz": 25000000,
+      "busClockHz": 200000000,
+      "timerClockHz": 200000000,
+      "coreConfigs": {
+        "cm7": {
+          "clockHz": 400000000,
+          "systemTickHz": 1000,
+          "irqPriorityBits": 4,
+          "controlIrqPriority": "realtime",
+          "communicationIrqPriority": null,
+          "floatAbi": "hard",
+          "instructionCache": "enabled",
+          "dataCache": "enabled"
+        },
+        "cm4": {
+          "clockHz": 200000000,
+          "systemTickHz": 1000,
+          "irqPriorityBits": 4,
+          "controlIrqPriority": "realtime",
+          "communicationIrqPriority": null,
+          "floatAbi": "hard",
+          "instructionCache": "disabled",
+          "dataCache": "disabled"
+        }
+      },
+      "cm7FaultSnapshot": false,
+      "cm4FaultSnapshot": false
+    },
+    "peripherals": [
+      {
+        "id": "HRTIM1",
+        "name": "三相PWM",
+        "kind": "pwm",
+        "instance": "HRTIM1",
+        "pins": {
+          "A1": "PC6",
+          "A2": "PC7",
+          "B1": "PC8",
+          "B2": "PA8",
+          "C1": "PA9",
+          "C2": "PA10"
+        },
+        "settings": {
+          "mode": "pwm",
+          "alignment": "center",
+          "polarity": "high"
+        },
+        "preset": "pwm"
+      },
+      {
+        "id": "ADC1",
+        "name": "U相电流",
+        "kind": "adc",
+        "instance": "ADC1",
+        "pins": {
+          "INP0": "PA0_C"
+        },
+        "settings": {
+          "sampleCycles": 1.5,
+          "trigger": "HRTIM1",
+          "currentGain": 0.025,
+          "adcBits": 14
+        },
+        "preset": "phase-current"
+      },
+      {
+        "id": "ADC2",
+        "name": "V相电流",
+        "kind": "adc",
+        "instance": "ADC2",
+        "pins": {
+          "INP1": "PA1_C"
+        },
+        "settings": {
+          "sampleCycles": 1.5,
+          "trigger": "HRTIM1",
+          "currentGain": 0.025,
+          "adcBits": 14
+        },
+        "preset": "phase-current"
+      },
+      {
+        "id": "ADC3",
+        "name": "W相电流",
+        "kind": "adc",
+        "instance": "ADC3",
+        "pins": {
+          "INP1": "PC3_C"
+        },
+        "settings": {
+          "sampleCycles": 1.5,
+          "trigger": "HRTIM1",
+          "currentGain": 0.025,
+          "adcBits": 14
+        },
+        "preset": "phase-current"
+      },
+      {
+        "id": "ADC3-bus-voltage",
+        "name": "母线电压",
+        "kind": "adc",
+        "instance": "ADC3",
+        "pins": {
+          "INP9": "PF4"
+        },
+        "settings": {
+          "sampleCycles": 1.5,
+          "trigger": "HRTIM1",
+          "currentGain": null,
+          "adcBits": 14
+        },
+        "preset": "bus-voltage"
+      },
+      {
+        "id": "USART2",
+        "name": "双编码器接口",
+        "kind": "uart",
+        "instance": "USART2",
+        "pins": {
+          "TX": "PD5",
+          "RX": "PD6",
+          "DE": "PD4"
+        },
+        "settings": {
+          "bitrate": 6250000,
+          "physical": "rs485",
+          "parity": "none",
+          "stopBits": "1"
+        }
+      },
+      {
+        "id": "inverter-temperature",
+        "name": "驱动板温度",
+        "kind": "adc",
+        "instance": "ADC2",
+        "pins": {
+          "INP15": "PA3"
+        },
+        "settings": {
+          "adcBits": 14,
+          "sampleCycles": 32.5,
+          "trigger": "",
+          "currentGain": null,
+          "ntcModel": "NCP15XV103J03RC",
+          "dividerOhm": 3300
+        },
+        "preset": "temperature"
+      },
+      {
+        "id": "common-temperature",
+        "name": "电机温度 UV 相",
+        "kind": "adc",
+        "instance": "ADC1",
+        "pins": {
+          "INP16": "PA0"
+        },
+        "settings": {
+          "adcBits": 14,
+          "sampleCycles": 32.5,
+          "trigger": "",
+          "currentGain": null,
+          "dividerOhm": 10000,
+          "ntcModel": "PT5_25E2"
+        },
+        "preset": "temperature"
+      },
+      {
+        "id": "GATE_DISABLE",
+        "name": "门极禁止",
+        "kind": "gpio",
+        "instance": "GPIO",
+        "pins": {
+          "IO": "PE1"
+        },
+        "settings": {
+          "direction": "output",
+          "pull": "none",
+          "initialLevel": "high"
+        }
+      },
+      {
+        "id": "kw-uart",
+        "name": "坤维力矩传感器",
+        "kind": "uart",
+        "instance": "USART3",
+        "pins": {
+          "TX": "PD8",
+          "RX": "PD9",
+          "DE": "PD12"
+        },
+        "settings": {
+          "bitrate": 256000,
+          "physical": "rs485",
+          "parity": "none",
+          "stopBits": "1"
+        }
+      }
+    ],
+    "peripheralSettings": {
+      "currentTopology": "three_shunt",
+      "busVoltageV": 48.0,
+      "currentGain": 10.0,
+      "adcOffsetDurationMs": 50,
+      "adcReferenceV": 3.3,
+      "pwmHz": 20000,
+      "currentLoopDivider": 1,
+      "adcBits": 14,
+      "deadtimeNs": 500,
+      "hardwareTripCapability": "absent"
+    },
+    "driverChips": {
+      "gateDriverCapability": "present",
+      "gateDriverModel": "discrete",
+      "gateDriverEnablePin": "PE1",
+      "gateDriverEnableLevel": "low"
+    },
+    "bindings": {
+      "motorEncoder": "USART2",
+      "outputEncoder": "USART2",
+      "torqueSensor": "kw-uart",
+      "gateDriver": null
+    }
+  },
+  "actuator": {
+    "presetId": "neo_75h_kw",
+    "id": "neo_75h_kw",
+    "name": "NEO_75H_KW",
+    "motor": {
+      "polePairs": 10,
+      "resistanceOhm": 0.15,
+      "inductanceDH": 0.0001755,
+      "inductanceQH": 0.000189,
+      "fluxWb": 0.007977,
+      "ratedCurrentA": 10.889,
+      "maxCurrentA": 33.234,
+      "ratedSpeedRpm": 2500.0,
+      "maxSpeedRpm": 5500.0,
+      "inertiaKgM2": 0.0000261,
+      "ratedTorqueNm": 1.05,
+      "maxTorqueNm": 3.15,
+      "warningTemperatureC": 80.0,
+      "maxTemperatureC": 120.0,
+      "ntcModel": "PT5_25E2"
+    },
+    "reducer": {
+      "ratio": 51.0,
+      "ratedOutputTorqueNm": 25.0,
+      "maxOutputTorqueNm": 50.0,
+      "peakTorqueMargin": 2.0
+    },
+    "sensors": {
+      "motorEncoder": {
+        "encoderCapability": "present",
+        "motorEncoderType": "absolute",
+        "motorEncoderVendor": "gongwang",
+        "motorEncoderModel": "MC_ENCODER_GW_OUTER",
+        "motorEncoderInterface": "uart",
+        "motorEncoderCommands": [
+          {
+            "id": "motor-data",
+            "name": "主数据",
+            "purpose": "data",
+            "mode": "request_response",
+            "requestHex": "3B",
+            "periodUs": null,
+            "startupDelayUs": 200000,
+            "headerHex": "3B",
+            "footerHex": "",
+            "frameBytes": 9,
+            "dataOffset": 1,
+            "dataType": "unsigned",
+            "dataBits": 24,
+            "byteOrder": "little",
+            "valueScale": 0.000047936899621426287,
+            "valueOffset": 0.0,
+            "checksum": "xor8",
+            "checksumStart": 0,
+            "statusOffset": 7,
+            "statusMask": 0,
+            "statusExpected": 0
+          }
+        ],
+        "motorEncoderAngleDomain": "mechanical",
+        "encoderBits": 17,
+        "motorEncoderCountsPerRev": 131072,
+        "motorEncoderTiming": "fast",
+        "motorEncoderRateHz": 20000,
+        "motorEncoderTimeoutUs": 250,
+        "motorEncoderBitrate": 6250000
+      },
+      "outputEncoder": {
+        "outputEncoderCapability": "present",
+        "outputEncoderType": "absolute",
+        "outputEncoderVendor": "gongwang",
+        "outputEncoderModel": "MC_ENCODER_GW_INNER",
+        "outputEncoderInterface": "uart",
+        "outputEncoderCommands": [
+          {
+            "id": "output-data",
+            "name": "主数据",
+            "purpose": "data",
+            "mode": "request_response",
+            "requestHex": "3B",
+            "periodUs": null,
+            "startupDelayUs": 200000,
+            "headerHex": "3B",
+            "footerHex": "",
+            "frameBytes": 9,
+            "dataOffset": 4,
+            "dataType": "unsigned",
+            "dataBits": 24,
+            "byteOrder": "little",
+            "valueScale": 0.000011984224905356572,
+            "valueOffset": 0.0,
+            "checksum": "xor8",
+            "checksumStart": 0,
+            "statusOffset": 7,
+            "statusMask": 0,
+            "statusExpected": 0
+          }
+        ],
+        "outputEncoderAngleDomain": "mechanical",
+        "outputEncoderBits": 19,
+        "outputEncoderCountsPerRev": 524288,
+        "outputEncoderDirection": "positive",
+        "outputEncoderTiming": "fast",
+        "outputEncoderRateHz": 20000,
+        "outputEncoderTimeoutUs": 250,
+        "outputEncoderBitrate": 6250000
+      },
+      "torqueSensor": {
+        "torqueCapability": "present",
+        "torqueSensorModel": "MC_TOR_SENSOR_KW",
+        "torqueSensorInterface": "rs485",
+        "torqueSensorUnit": "nm",
+        "torqueSensorGain": -1.0,
+        "torqueSensorTiming": "periodic",
+        "torqueSensorBitrate": 256000,
+        "enabled": true,
+        "calibrationTable": [
+          {
+            "currentA": 0.0,
+            "torqueNm": 0.0
+          },
+          {
+            "currentA": 1.83,
+            "torqueNm": 4.1
+          },
+          {
+            "currentA": 2.45,
+            "torqueNm": 6.9
+          },
+          {
+            "currentA": 3.38,
+            "torqueNm": 11.1
+          },
+          {
+            "currentA": 4.24,
+            "torqueNm": 14.7
+          },
+          {
+            "currentA": 5.18,
+            "torqueNm": 18.6
+          },
+          {
+            "currentA": 5.94,
+            "torqueNm": 21.6
+          },
+          {
+            "currentA": 6.8,
+            "torqueNm": 24.8
+          },
+          {
+            "currentA": 7.8,
+            "torqueNm": 28.3
+          },
+          {
+            "currentA": 8.76,
+            "torqueNm": 31.7
+          },
+          {
+            "currentA": 9.81,
+            "torqueNm": 35.6
+          },
+          {
+            "currentA": 11.38,
+            "torqueNm": 40.2
+          },
+          {
+            "currentA": 12.54,
+            "torqueNm": 44.8
+          },
+          {
+            "currentA": 13.69,
+            "torqueNm": 49.2
+          },
+          {
+            "currentA": 15.09,
+            "torqueNm": 54.5
+          },
+          {
+            "currentA": 16.09,
+            "torqueNm": 59.2
+          },
+          {
+            "currentA": 17.92,
+            "torqueNm": 64.7
+          },
+          {
+            "currentA": 18.19,
+            "torqueNm": 66.3
+          },
+          {
+            "currentA": 18.58,
+            "torqueNm": 68.4
+          },
+          {
+            "currentA": 19.36,
+            "torqueNm": 70.4
+          }
+        ]
+      }
+    }
+  },
+  "firmware": {
+    "modules": {
+      "app-scheduler": {
+        "enabled": true
+      },
+      "app-state": {
+        "enabled": true,
+        "parameters": {
+          "stateMachine": "cia402",
+          "cia402Modes": [
+            "pp",
+            "pv",
+            "pt",
+            "csp",
+            "csv",
+            "cst",
+            "pd",
+            "asc",
+            "hm"
+          ],
+          "profileAccelerationRadS2": 0.5,
+          "profileDecelerationRadS2": 1,
+          "profileTorqueSlopeNmS": 0.5,
+          "profilePositionWindowRad": 0.02,
+          "profileVelocityWindowRadS": 0.03,
+          "profileTorqueWindowNm": 0.03,
+          "profileTargetTimeMs": 100,
+          "homingMethod": "37",
+          "homeOffsetRad": 0,
+          "profileVelocityRadS": 0.3
+        }
+      },
+      "app-control": {
+        "enabled": true,
+        "parameters": {
+          "controlLoops": [
+            "torque",
+            "speed",
+            "position",
+            "pd"
+          ],
+          "speedKp": 5,
+          "speedKi": 10,
+          "speedKd": 0,
+          "positionKp": 5,
+          "pdKp": 2,
+          "pdKd": 0.2,
+          "positionFeedback": "motor_reduction",
+          "activeMode": "speed",
+          "commandSource": "local",
+          "controlLoopSchemaVersion": 2,
+          "speedFeedback": {
+            "motor_reduction": {
+              "method": "pll",
+              "bandwidthHz": 50,
+              "filterHz": null
+            }
+          },
+          "ifCurrentA": 1.1,
+          "vfVoltsPerHz": 0.05012096919537156,
+          "vfBoostV": 0.6,
+          "openLoopAccelerationRadS2": 0.05,
+          "torqueKt": 2.4,
+          "torqueKs": 0.006,
+          "torqueKv": 65,
+          "torqueLimitNm": 50.0,
+          "torqueSlewNmS": 400,
+          "torqueReferenceCutoffHz": 0,
+          "torqueMeasurementCutoffHz": 400,
+          "torqueRateCutoffHz": 50,
+          "torqueVelocityCutoffHz": 200,
+          "torqueOutputVelocityCutoffHz": 20,
+          "torqueDivider": 1,
+          "speedDivider": 1,
+          "positionDivider": 1,
+          "pdDivider": 1
+        }
+      },
+      "app-communication": {
+        "enabled": true,
+        "parameters": {
+          "bus": "shared_memory",
+          "protocol": "neo_shared_memory",
+          "buses": [
+            {
+              "id": "ethercat",
+              "name": "共享内存",
+              "transport": "shared_memory",
+              "protocol": "neo_shared_memory"
+            }
+          ],
+          "protocolBusId": "ethercat"
+        }
+      },
+      "app-calibration": {
+        "enabled": true,
+        "parameters": {
+          "procedures": [
+            "motor_encoder_nonlinear",
+            "electrical_zero",
+            "friction",
+            "torque_ripple"
+          ],
+          "enabledProcedures": [
+            "motor_encoder_nonlinear",
+            "electrical_zero",
+            "friction",
+            "torque_ripple"
+          ],
+          "electricalZeroCurrentA": 1,
+          "nonlinearSource": "observer:flux:flux.angle",
+          "nonlinearCurrentA": 1.2,
+          "nonlinearSpeedRadS": 0.3,
+          "frictionCurrentA": 2.0,
+          "frictionSpeedRadS": 0.5,
+          "rippleCurrentA": 2.0,
+          "rippleSpeedRadS": 0.08726646259971647
+        }
+      },
+      "app-params": {
+        "enabled": true,
+        "parameters": {
+          "zeroing": [
+            "output_zero",
+            "torque_zero"
+          ],
+          "zeroSamples": 1000
+        }
+      },
+      "app-fault": {
+        "enabled": true,
+        "parameters": {
+          "busVoltageProtectionEnabled": true,
+          "phaseCurrentProtectionEnabled": true,
+          "faultAction": "disable",
+          "controlIrqBudgetPercent": 80.0,
+          "controlIrqIntervalLimitPercent": 150.0
+        }
+      },
+      "algo-current": {
+        "enabled": true,
+        "parameters": {
+          "bandwidthHz": 1000,
+          "angleSource": "encoder"
+        }
+      },
+      "algo-modulation": {
+        "enabled": true,
+        "parameters": {
+          "method": "svpwm",
+          "dutyMin": 0.04,
+          "dutyMax": 0.99
+        }
+      },
+      "algo-observer": {
+        "enabled": true,
+        "parameters": {
+          "children": [
+            {
+              "id": "torque_dob",
+              "type": "torque_dob",
+              "name": "负载力矩扰动观测器",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "cutoffHz": 10,
+                "gain": 1,
+                "limitNm": 30,
+                "slewNmS": 128
+              }
+            },
+            {
+              "id": "flux",
+              "type": "flux",
+              "name": "磁链观测器",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "pllBandwidthHz": 50
+              }
+            }
+          ],
+          "startupStrategy": "encoder_assist",
+          "sensorlessObserver": "flux",
+          "sensorlessStartup": "forced",
+          "startupCurrentA": 1.2,
+          "handoffElectricalHz": 40,
+          "startupAccelerationHzS": 10,
+          "handoffTimeMs": 500,
+          "hfiFrequencyHz": 2000,
+          "hfiVoltageV": 1,
+          "hfiPolarityCurrentA": 0.5
+        }
+      },
+      "algo-filter": {
+        "enabled": true,
+        "parameters": {
+          "children": [
+            {
+              "id": "load_torque_low_pass",
+              "type": "load_torque_low_pass",
+              "name": "负载力矩低通滤波器",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "cutoffHz": 20
+              }
+            },
+            {
+              "id": "load_torque_motor_speed_notch",
+              "type": "load_torque_motor_speed_notch",
+              "name": "负载力矩动态陷波器",
+              "compiled": true,
+              "enabled": false,
+              "routing": {},
+              "parameters": {
+                "multiplier1": 2,
+                "multiplier2": 4,
+                "multiplier3": 6,
+                "multiplier4": 8,
+                "multiplier5": 10,
+                "multiplier6": null,
+                "multiplier7": null,
+                "multiplier8": null,
+                "q": 2
+              }
+            },
+            {
+              "id": "temperature_low_pass",
+              "type": "temperature_low_pass",
+              "name": "温度低通滤波器",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "cutoffHz": 0.8
+              }
+            }
+          ]
+        }
+      },
+      "algo-compensator": {
+        "enabled": true,
+        "parameters": {
+          "children": [
+            {
+              "id": "torque_harmonic",
+              "type": "torque_harmonic",
+              "name": "负载力矩倍频",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "gain": 1,
+                "limitNm": 1
+              }
+            },
+            {
+              "id": "friction",
+              "type": "friction",
+              "name": "$i18n:reference.catalog.children.alg-compensator.2.template.name",
+              "compiled": true,
+              "enabled": true,
+              "routing": {
+                "source": "feedback.speed"
+              },
+              "parameters": {
+                "gain": 1,
+                "limitA": 1
+              }
+            },
+            {
+              "id": "angle-delay",
+              "name": "电角度延迟补偿",
+              "type": "angle_delay",
+              "compiled": true,
+              "enabled": true,
+              "routing": {
+                "source": "feedback.angle"
+              },
+              "parameters": {
+                "delayCycles": 1.5,
+                "delayUs": null
+              }
+            },
+            {
+              "id": "torque_inertia",
+              "type": "torque_inertia",
+              "name": "负载力矩动态惯量",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "gain": 0,
+                "inertiaKgM2": 0.114,
+                "stiffnessNmRad": 10200,
+                "internalDamping": 1.5,
+                "externalDamping": 0,
+                "delayMs": 4.6,
+                "limitNm": 10
+              }
+            }
+          ]
+        }
+      }
+    },
+    "memory": {
+      "placementMode": "layers",
+      "placements": {
+        "hw": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector4",
+            "bank1-sector4"
+          ]
+        },
+        "algo": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector5",
+            "bank1-sector5"
+          ]
+        },
+        "app": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector6",
+            "bank1-sector6"
+          ]
+        },
+        "motion-calibration": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector2",
+            "bank1-sector2"
+          ]
+        },
+        "parameters": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector1",
+            "bank1-sector1"
+          ]
+        },
+        "fault-records": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector3",
+            "bank1-sector3"
+          ]
+        }
+      }
+    },
+    "schedule": {
+      "tasks": [
+        {
+          "id": "current",
+          "name": "$i18n:reference.example.design.schedule.tasks.0.name",
+          "trigger": "current",
+          "frequencyHz": null,
+          "priority": 0,
+          "budgetUs": null,
+          "entries": [
+            "peripherals.sample",
+            "feedback.step",
+            "modulation.transform",
+            "observer.step",
+            "friction.step",
+            "control.step",
+            "current.step",
+            "modulation.update",
+            "peripherals.apply"
+          ]
+        },
+        {
+          "id": "diagnostics",
+          "name": "$i18n:reference.example.design.schedule.tasks.4.name",
+          "trigger": "diagnostics",
+          "frequencyHz": 1000,
+          "priority": 1,
+          "budgetUs": null,
+          "entries": [
+            "diagnostics.step"
+          ]
+        },
+        {
+          "id": "control",
+          "name": "$i18n:reference.example.design.schedule.tasks.1.name",
+          "trigger": "control",
+          "frequencyHz": 1000,
+          "priority": 2,
+          "budgetUs": null,
+          "entries": [
+            "state_machine.step",
+            "motion.step"
+          ]
+        },
+        {
+          "id": "communication",
+          "name": "$i18n:reference.example.design.schedule.tasks.2.name",
+          "trigger": "periodic",
+          "frequencyHz": 1000,
+          "priority": 3,
+          "budgetUs": null,
+          "entries": [
+            "commands.step"
+          ]
+        },
+        {
+          "id": "calibration",
+          "name": "$i18n:reference.example.design.schedule.tasks.3.name",
+          "trigger": "periodic",
+          "frequencyHz": 1000,
+          "priority": 4,
+          "budgetUs": null,
+          "entries": [
+            "zeroing.step"
+          ]
+        }
+      ]
+    },
+    "faultRules": [
+      {
+        "id": "fault-overcurrent",
+        "code": 4097,
+        "name": "过流",
+        "source": "app-fault",
+        "severity": "critical",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "detection": {
+          "kind": "phase_current"
+        },
+        "description": "相电流超过限幅触发停机; 复位需命令授权"
+      },
+      {
+        "id": "fault-overvoltage-bus_undervoltage",
+        "code": 16390,
+        "name": "母线欠压",
+        "source": "app-fault",
+        "severity": "critical",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "detection": {
+          "kind": "bus_undervoltage",
+          "thresholdV": 24.0
+        },
+        "description": "母线电压低于欠压阈值"
+      },
+      {
+        "id": "fault-overvoltage-bus_overvoltage",
+        "code": 16391,
+        "name": "母线过压",
+        "source": "app-fault",
+        "severity": "critical",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "detection": {
+          "kind": "bus_overvoltage",
+          "thresholdV": 60.0
+        },
+        "description": "母线电压高于过压阈值"
+      },
+      {
+        "id": "fault-electrical-offset",
+        "code": 12289,
+        "name": "电角度偏置",
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "detection": {
+          "kind": "encoder_electrical_offset"
+        },
+        "description": "电角度偏置校准失效; 重新校准后才能恢复换相角度"
+      },
+      {
+        "id": "fault-current-offset",
+        "code": 16385,
+        "name": "相电流偏置错误",
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": false,
+        "recovery": "automatic",
+        "detection": {
+          "kind": "phase_current_offset"
+        },
+        "description": "相电流零偏超出容差; 重新采集零偏后恢复"
+      },
+      {
+        "id": "motor_overtemperature-1",
+        "code": 16386,
+        "name": "MOTOR_OVERTEMPERATURE",
+        "source": "hw-peripherals",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "motor_overtemperature",
+          "warningC": 80.0,
+          "tripC": 120.0,
+          "recoveryC": 70.0
+        }
+      },
+      {
+        "id": "fault-inverter_overtemperature",
+        "code": 16387,
+        "name": "INVERTER_OVERTEMPERATURE",
+        "source": "hw-peripherals",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "inverter_overtemperature",
+          "warningC": 80.0,
+          "tripC": 105.0,
+          "recoveryC": 70.0
+        }
+      },
+      {
+        "id": "fault-foc-interrupt-timeout",
+        "code": 16388,
+        "name": "FOC_INTERRUPT_TIMEOUT",
+        "source": "app-scheduler",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "foc_interrupt_timeout",
+          "marginPercent": 20
+        }
+      },
+      {
+        "id": "fault-encoder_timeout",
+        "code": 25004,
+        "name": "ENCODER_TIMEOUT",
+        "source": "hw-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "encoder_timeout",
+          "motorTimeoutMs": 2,
+          "outputTimeoutMs": 2
+        }
+      },
+      {
+        "id": "fault-encoder_checksum",
+        "code": 25005,
+        "name": "ENCODER_CHECKSUM",
+        "source": "hw-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "encoder_checksum",
+          "failureDurationMs": 0
+        }
+      },
+      {
+        "id": "fault-overspeed",
+        "code": 16392,
+        "name": "超速保护",
+        "source": "app-fault",
+        "severity": "critical",
+        "action": "brake",
+        "latched": true,
+        "recovery": "command",
+        "description": "输出轴或电机换算转速持续超过配置的超速阈值达到触发时间, 立即执行配置的保护动作(默认 ASC 主动短路制动), 检查控制极性, 反馈或指令后手动复位",
+        "detection": {
+          "kind": "overspeed",
+          "maxSpeedRadS": 23.5,
+          "durationMs": 15.0
+        }
+      },
+      {
+        "id": "fault-control-oscillation",
+        "code": 16393,
+        "name": "振荡保护",
+        "source": "app-fault",
+        "severity": "critical",
+        "action": "brake",
+        "latched": true,
+        "recovery": "command",
+        "description": "使能运行期间, q 轴电流指令或采样电流在检测窗口内发生超过配置幅值与周数的高频往复振荡, 立即执行配置的保护动作(默认 ASC 主动短路制动), 适当降低控制环增益后手动复位",
+        "detection": {
+          "kind": "control_oscillation",
+          "amplitudeA": 5.0,
+          "minCycles": 4,
+          "windowMs": 250.0
+        }
+      },
+      {
+        "id": "fault-torque_zero",
+        "code": 25001,
+        "name": "TORQUE_ZERO",
+        "source": "hw-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "torque_zero"
+        }
+      },
+      {
+        "id": "fault-torque_timeout",
+        "code": 25002,
+        "name": "TORQUE_TIMEOUT",
+        "source": "hw-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "torque_timeout",
+          "timeoutMs": 5.0
+        }
+      },
+      {
+        "id": "fault-torque_checksum",
+        "code": 25003,
+        "name": "TORQUE_CHECKSUM",
+        "source": "hw-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "torque_checksum",
+          "failureDurationMs": 0.0
+        }
+      },
+      {
+        "id": "fault-sensorless",
+        "code": 16389,
+        "name": "SENSORLESS",
+        "source": "algo-observer",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "",
+        "detection": {
+          "kind": "sensorless"
+        }
+      }
+    ],
+    "execution": {
+      "bootCore": "cm7"
+    },
+    "build": {
+      "compiler": "armclang",
+      "version": "6.22",
+      "toolchainId": "toolchain-2041a6a988b92b38943b3fdd",
+      "optimization": "O2",
+      "lto": false,
+      "firmwareTarget": "foc-v1"
+    },
+    "policy": {
+      "adcRailPercent": 0.2,
+      "calibrationStartS": 1.2,
+      "calibrationRampS": 1,
+      "calibrationSweepS": 1,
+      "calibrationHoldS": 1,
+      "calibrationTravelMinPi": 1,
+      "calibrationTravelMaxPi": 3,
+      "calibrationRepeatDeg": 30,
+      "calibrationReverseDeg": 90,
+      "calibrationOutputMinRatio": 0.25,
+      "calibrationOutputMaxRatio": 4,
+      "calibrationCoherence": 0.5
+    },
+    "activeFaultKinds": [
+      "phase_current",
+      "bus_undervoltage",
+      "bus_overvoltage",
+      "encoder_electrical_offset",
+      "phase_current_offset",
+      "motor_overtemperature",
+      "inverter_overtemperature",
+      "foc_interrupt_timeout",
+      "encoder_timeout",
+      "encoder_checksum",
+      "overspeed",
+      "control_oscillation",
+      "torque_zero",
+      "torque_timeout",
+      "torque_checksum",
+      "sensorless"
+    ],
+    "protocol": {
+      "transport": "shared_memory",
+      "nodeId": 1,
+      "bitrate": 1000000,
+      "dataBitrate": 4000000,
+      "timeoutMs": 50
+    }
+  }
+}

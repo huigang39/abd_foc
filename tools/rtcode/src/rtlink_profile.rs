@@ -1439,10 +1439,9 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
                     "bind": "excitation.shape",
                     "options": [
                         {"value": "none", "label": "关闭", "note": "手动给定"},
-                        {"value": "sine", "label": "Sine", "note": "正弦波"},
-                        {"value": "square", "label": "Square", "note": "方波"},
-                        {"value": "triangle", "label": "Triangle", "note": "三角波"},
-                        {"value": "step", "label": "Step", "note": "阶跃脉冲"}
+                        {"value": "sine", "label": "正弦波", "note": "Sine / 扫频"},
+                        {"value": "square", "label": "方波", "note": "Square"},
+                        {"value": "triangle", "label": "三角波", "note": "Triangle / 锯齿"}
                     ]
                 },
                 {
@@ -1481,6 +1480,9 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "id": "encoder_joint",
             "title": "编码器标定",
             "subtitle": "匀速旋转自动拟合编码器安装偏心误差表（请确保轴端可自由旋转）",
+            "actionLabel": "标定",
+            "reActionLabel": "重新标定",
+            "completedLabel": "已标定",
             "completedChannel": "txpdo.completed_calibrations",
             "completedMask": 6,
             "variants": [
@@ -1534,6 +1536,9 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "id": "electrical_zero",
             "title": "电角度零位校准",
             "subtitle": "注入微弱定位电流自动对齐编码器电角度零点（电机会轻微摆动，请保持空载）",
+            "actionLabel": "校准",
+            "reActionLabel": "重新校准",
+            "completedLabel": "已校准",
             "completedChannel": "txpdo.completed_calibrations",
             "completedMask": 1,
             "onStart": {
@@ -1564,6 +1569,9 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "id": "friction_id",
             "title": "摩擦辨识",
             "subtitle": "电机将在多组速度下空载运行，请确保输出轴悬空无遮挡",
+            "actionLabel": "辨识",
+            "reActionLabel": "重新辨识",
+            "completedLabel": "已辨识",
             "completedChannel": "txpdo.completed_calibrations",
             "completedMask": 16,
             "onStart": {
@@ -1594,6 +1602,9 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "id": "torque_ripple",
             "title": "负载力矩倍频辨识",
             "subtitle": "辨识齿槽与减速器周期性力矩脉动谐波，提升低速平顺度",
+            "actionLabel": "辨识",
+            "reActionLabel": "重新辨识",
+            "completedLabel": "已辨识",
             "completedChannel": "txpdo.completed_calibrations",
             "completedMask": 32,
             "onStart": {
@@ -1624,6 +1635,9 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "id": "load_torque_zero",
             "title": "力矩传感器标零",
             "subtitle": "在无外力状态下自动消除力矩传感器零点漂移（请勿触碰输出轴）",
+            "actionLabel": "标零",
+            "reActionLabel": "重新标零",
+            "completedLabel": "已标零",
             "completedChannel": "txpdo.completed_calibrations",
             "completedMask": 8,
             "onStart": {
@@ -1709,7 +1723,8 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
                         { "id": "rxpdo.mode", "offset": 6, "type": "i8" },
                         { "id": "rxpdo.cal_command", "offset": 7, "type": "u8" },
                         { "id": "rxpdo.target", "offset": 12, "type": "f32" },
-                        { "id": "rxpdo.torque_ff", "offset": 20, "type": "f32" },
+                        { "id": "rxpdo.velocity_ff", "offset": 12, "type": "f32" },
+                        { "id": "rxpdo.torque_ff", "offset": 16, "type": "f32" },
                         { "id": "rxpdo.pd_kp", "offset": 24, "type": "f32" },
                         { "id": "rxpdo.pd_kd", "offset": 28, "type": "f32" }
                     ]

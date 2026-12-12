@@ -403,6 +403,13 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
         }
         "play" => r#"<polygon points="6 4 20 12 6 20 6 4"/>"#,
         "pause" => r#"<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>"#,
+        "stop" | "square" => r#"<rect x="6" y="6" width="12" height="12" rx="1.8"/>"#,
+        "music" | "midi" => {
+            r#"<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>"#
+        }
+        "scale" | "gravity" => {
+            r#"<path d="M12 3v18"/><path d="m19 8 3 8a5 5 0 0 1-6 0zM2 16l3-8 3 8a5 5 0 0 1-6 0z"/><path d="M7 21h10"/><path d="M5 8h14"/>"#
+        }
         "plus" => r#"<path d="M12 5v14M5 12h14"/>"#,
         "minus" => r#"<path d="M5 12h14"/>"#,
         "maximize" => r#"<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>"#,

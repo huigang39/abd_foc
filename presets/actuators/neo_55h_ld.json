@@ -14,8 +14,8 @@
       "torqueConstantNmA": null,
       "ratedCurrentA": 2.404,
       "maxCurrentA": 14.142,
-      "ratedSpeedRpm": null,
-      "maxSpeedRpm": 10000,
+      "ratedSpeedRpm": 2000.0,
+      "maxSpeedRpm": 4440.0,
       "inertiaKgM2": 3.06e-06,
       "ratedTorqueNm": 0.13,
       "maxTorqueNm": 0.95,
@@ -27,7 +27,7 @@
       "ratio": 51.0,
       "efficiency": null,
       "backlashArcmin": null,
-      "ratedOutputTorqueNm": null,
+      "ratedOutputTorqueNm": 6.6,
       "maxOutputTorqueNm": 18.0,
       "peakTorqueMargin": 2.0
     },
@@ -128,6 +128,12 @@
         "torqueUnit": "N*m"
       }
     },
-    "torqueCalibrationEnabled": true
+    "torqueCalibrationEnabled": true,
+    "neoBoard": {
+      "shuntResistanceOhm": 0.008,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScale": 12.5,
+      "gateDriver": "DRV8353S"
+    }
   }
 }

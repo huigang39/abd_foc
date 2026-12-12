@@ -27,6 +27,139 @@ pub enum WorkflowPhase {
 }
 
 #[derive(Clone, Debug)]
+pub struct ParametricWaveChannel {
+    pub shape: String,
+    pub amplitude: f64,
+    pub offset: f64,
+    pub frequency_hz: f64,
+    pub end_frequency_hz: f64,
+    pub sweep_seconds: f64,
+    pub duty_pct: f64,
+    pub phase_deg: f64,
+}
+
+impl Default for ParametricWaveChannel {
+    fn default() -> Self {
+        Self {
+            shape: "none".into(),
+            amplitude: 1.0,
+            offset: 0.0,
+            frequency_hz: 1.0,
+            end_frequency_hz: 5.0,
+            sweep_seconds: 0.0,
+            duty_pct: 50.0,
+            phase_deg: 0.0,
+        }
+    }
+}
+
+impl ParametricWaveChannel {
+    pub fn normalize_shape(raw: &str) -> &'static str {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "sine" | "sin" => "sine",
+            "square" | "rect" => "square",
+            "triangle" | "tri" => "triangle",
+            _ => "none",
+        }
+    }
+
+    pub fn update_from_json(&mut self, patch: &serde_json::Map<String, Value>) {
+        if let Some(s) = patch.get("shape").and_then(Value::as_str) {
+            self.shape = Self::normalize_shape(s).to_owned();
+        }
+        if let Some(v) = patch.get("amplitude").and_then(as_f64) {
+            self.amplitude = v.max(0.0);
+        }
+        if let Some(v) = patch.get("offset").and_then(as_f64) {
+            self.offset = v;
+        }
+        if let Some(v) = patch.get("frequencyHz").and_then(as_f64) {
+            self.frequency_hz = v.clamp(0.01, 500.0);
+        }
+        if let Some(v) = patch.get("endFrequencyHz").and_then(as_f64) {
+            self.end_frequency_hz = v.clamp(0.01, 500.0);
+        }
+        if let Some(v) = patch.get("sweepSeconds").and_then(as_f64) {
+            self.sweep_seconds = v.clamp(0.0, 600.0);
+        }
+        if let Some(v) = patch.get("dutyPct").and_then(as_f64) {
+            self.duty_pct = v.clamp(0.0, 100.0);
+        }
+        if let Some(v) = patch.get("phaseDeg").and_then(as_f64) {
+            self.phase_deg = v.clamp(-360.0, 360.0);
+        }
+    }
+
+    pub fn eval_at(&self, t_s: f64) -> Option<f64> {
+        if self.shape == "none" {
+            return None;
+        }
+        let t = t_s.max(0.0);
+        let phase0 = self.phase_deg.to_radians() / std::f64::consts::TAU;
+        let val = match self.shape.as_str() {
+            "sine" => {
+                let f0 = self.frequency_hz.max(0.01);
+                let f1 = self.end_frequency_hz.max(0.01);
+                let cyc = if self.sweep_seconds > 0.05 && (f1 - f0).abs() > 1e-6 {
+                    let u = (t / self.sweep_seconds).fract();
+                    let tau = u * self.sweep_seconds;
+                    f0 * tau + 0.5 * (f1 - f0) * tau * tau / self.sweep_seconds + phase0
+                } else {
+                    f0 * t + phase0
+                };
+                self.offset + self.amplitude * (std::f64::consts::TAU * cyc).sin()
+            }
+            "square" => {
+                let u = (self.frequency_hz.max(0.01) * t + phase0).rem_euclid(1.0);
+                let duty = (self.duty_pct / 100.0).clamp(0.01, 0.99);
+                self.offset + if u < duty { self.amplitude } else { -self.amplitude }
+            }
+            "triangle" => {
+                let u = (self.frequency_hz.max(0.01) * t + phase0).rem_euclid(1.0);
+                let rise = (self.duty_pct / 100.0).clamp(0.0, 1.0);
+                let tri = if rise <= 1e-4 {
+                    1.0 - 2.0 * u
+                } else if rise >= 0.9999 {
+                    -1.0 + 2.0 * u
+                } else if u < rise {
+                    -1.0 + 2.0 * (u / rise)
+                } else {
+                    1.0 - 2.0 * ((u - rise) / (1.0 - rise))
+                };
+                self.offset + self.amplitude * tri
+            }
+            _ => return None,
+        };
+        Some(val)
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({
+            "shape": self.shape,
+            "amplitude": self.amplitude,
+            "offset": self.offset,
+            "frequencyHz": self.frequency_hz,
+            "endFrequencyHz": self.end_frequency_hz,
+            "sweepSeconds": self.sweep_seconds,
+            "dutyPct": self.duty_pct,
+            "phaseDeg": self.phase_deg
+        })
+    }
+
+    pub fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        self.shape.hash(h);
+        self.amplitude.to_bits().hash(h);
+        self.offset.to_bits().hash(h);
+        self.frequency_hz.to_bits().hash(h);
+        self.end_frequency_hz.to_bits().hash(h);
+        self.sweep_seconds.to_bits().hash(h);
+        self.duty_pct.to_bits().hash(h);
+        self.phase_deg.to_bits().hash(h);
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct LogEntry {
     pub time_s: f64,
     pub date: String,
@@ -134,6 +267,15 @@ pub struct RtlinkDaemonState {
     pub excitation_shape: String,
     pub excitation_amp: f64,
     pub excitation_freq_hz: f64,
+    pub waveform_running: bool,
+    pub waveform_started: Instant,
+    pub wave_target: ParametricWaveChannel,
+    pub wave_vel_ff: ParametricWaveChannel,
+    pub wave_trq_ff: ParametricWaveChannel,
+    pub gravity: crate::gravity::GravityRuntime,
+    pub midi: crate::midi::MidiRuntime,
+    pub pending_sound_frame: Option<[f32; 5]>,
+    pub last_sound_step_at: Instant,
     pub workflow_states: BTreeMap<String, WorkflowPhase>,
     pub workflow_active_variant: BTreeMap<String, String>,
     pub workflow_scatter: BTreeMap<String, Vec<[f64; 2]>>,
@@ -217,6 +359,19 @@ impl RtlinkDaemonState {
             excitation_shape: "none".into(),
             excitation_amp: 2.0,
             excitation_freq_hz: 1.0,
+            waveform_running: false,
+            waveform_started: Instant::now(),
+            wave_target: ParametricWaveChannel {
+                shape: "sine".into(),
+                amplitude: 1.0,
+                ..ParametricWaveChannel::default()
+            },
+            wave_vel_ff: ParametricWaveChannel::default(),
+            wave_trq_ff: ParametricWaveChannel::default(),
+            gravity: crate::gravity::GravityRuntime::default(),
+            midi: crate::midi::MidiRuntime::default(),
+            pending_sound_frame: None,
+            last_sound_step_at: Instant::now(),
             workflow_states: BTreeMap::new(),
             workflow_active_variant: BTreeMap::new(),
             workflow_scatter: BTreeMap::new(),
@@ -398,6 +553,13 @@ impl RtlinkDaemonState {
         let name = prof.name.clone();
         self.profile = prof;
         self.profile_path = path;
+        let (_, _, _, _, _, _, _, _, effort_span) = self.compute_mode_capabilities();
+        self.gravity.max_effort = effort_span.clamp(0.5, 200.0);
+        self.gravity.id_runner = None;
+        self.gravity.comp_runner = None;
+        self.gravity.current_effort = 0.0;
+        self.waveform_running = false;
+        self.midi.stop();
         self.workflow_states.clear();
         self.workflow_scatter.clear();
         self.diag_poller.reset();
@@ -759,6 +921,339 @@ impl RtlinkDaemonState {
         }
     }
 
+    fn compute_mode_capabilities(
+        &self,
+    ) -> (
+        Value,
+        Vec<Value>,
+        String,
+        f64,
+        bool,
+        bool,
+        String,
+        f64,
+        f64,
+    ) {
+        let mut mode_options = Vec::new();
+        let mut target_max = 20.0_f64;
+        for p in &self.profile.panels {
+            if let Some(ws) = p["widgets"].as_array() {
+                for w in ws {
+                    if w["id"].as_str() == Some("ctrl.mode")
+                        && let Some(opts) = w["options"].as_array()
+                        && !opts.is_empty()
+                    {
+                        mode_options = opts.clone();
+                    }
+                    if w["id"].as_str() == Some("ctrl.target")
+                        && let Some(hi) = w["max"].as_f64()
+                    {
+                        target_max = hi.abs().max(1.0);
+                    }
+                }
+            }
+        }
+        let effective_mode = self
+            .rxpdo_values
+            .get("mode")
+            .cloned()
+            .filter(|v| !v.is_null())
+            .unwrap_or_else(|| json!(9));
+        let mode_code = as_f64(&effective_mode)
+            .map(|v| v.round() as i64)
+            .unwrap_or(9);
+        let active_mode_opt = mode_options
+            .iter()
+            .find(|o| as_f64(&o["value"]).map(|v| v.round() as i64) == Some(mode_code));
+        let target_unit = active_mode_opt
+            .and_then(|o| o["unit"].as_str())
+            .unwrap_or("")
+            .to_owned();
+        if let Some(mode_span) = active_mode_opt
+            .and_then(|o| o["defaultSpan"].as_f64())
+            .filter(|v| v.is_finite() && *v > 0.0)
+        {
+            target_max = mode_span;
+        }
+        let mode_has_vel_ff = matches!(mode_code, 1 | 8 | -128);
+        let mode_has_trq_ff = matches!(mode_code, 1 | 8 | -128 | 3 | 9);
+        let vel_span = mode_options
+            .iter()
+            .find(|o| matches!(as_f64(&o["value"]).map(|v| v.round() as i64), Some(9 | 3)))
+            .and_then(|o| o["defaultSpan"].as_f64())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(10.0);
+        let effort_opt = mode_options
+            .iter()
+            .find(|o| matches!(as_f64(&o["value"]).map(|v| v.round() as i64), Some(10 | 4)));
+        let effort_unit = effort_opt
+            .and_then(|o| o["unit"].as_str())
+            .filter(|u| !u.is_empty())
+            .unwrap_or("A")
+            .to_owned();
+        let effort_span = effort_opt
+            .and_then(|o| o["defaultSpan"].as_f64())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(target_max);
+        (
+            effective_mode,
+            mode_options,
+            target_unit,
+            target_max,
+            mode_has_vel_ff,
+            mode_has_trq_ff,
+            effort_unit,
+            vel_span,
+            effort_span,
+        )
+    }
+
+    fn compute_effective_motion_commands(&self, cur_statusword: u16, now_s: f64) -> (f64, f64, f64) {
+        let base_target = self
+            .rxpdo_values
+            .get("target")
+            .and_then(as_f64)
+            .unwrap_or(0.0);
+        let base_vel_ff = self
+            .rxpdo_values
+            .get("velocity_ff")
+            .and_then(as_f64)
+            .unwrap_or(0.0);
+        let base_trq_ff = self
+            .rxpdo_values
+            .get("torque_ff")
+            .and_then(as_f64)
+            .unwrap_or(0.0);
+        if self.gravity.id_runner.is_some() || self.gravity.comp_runner.is_some() {
+            return (base_target, base_vel_ff, base_trq_ff);
+        }
+        let mode_code = self
+            .rxpdo_values
+            .get("mode")
+            .and_then(as_f64)
+            .map(|v| v.round() as i64)
+            .unwrap_or(9);
+        let has_vel_ff = matches!(mode_code, 1 | 8 | -128);
+        let has_trq_ff = matches!(mode_code, 1 | 8 | -128 | 3 | 9);
+        let eff_v_base = if has_vel_ff { base_vel_ff } else { 0.0 };
+        let eff_q_base = if has_trq_ff { base_trq_ff } else { 0.0 };
+
+        if (cur_statusword & 0x0004) != 0 {
+            if self.waveform_running {
+                let wt = self.waveform_started.elapsed().as_secs_f64();
+                let eff_t = self.wave_target.eval_at(wt).unwrap_or(base_target);
+                let eff_v = if has_vel_ff {
+                    self.wave_vel_ff.eval_at(wt).unwrap_or(eff_v_base)
+                } else {
+                    0.0
+                };
+                let eff_q = if has_trq_ff {
+                    self.wave_trq_ff.eval_at(wt).unwrap_or(eff_q_base)
+                } else {
+                    0.0
+                };
+                return (eff_t, eff_v, eff_q);
+            }
+            if self.excitation_shape != "none" {
+                return (
+                    base_target + self.compute_excitation_offset(now_s),
+                    eff_v_base,
+                    eff_q_base,
+                );
+            }
+        }
+        (base_target, eff_v_base, eff_q_base)
+    }
+
+    fn step_gravity_and_midi(&mut self, dt_s: f64) {
+        if !self.connected {
+            return;
+        }
+        let sw = self
+            .txpdo_values
+            .get("statusword")
+            .copied()
+            .unwrap_or(0.0) as u16;
+        let fault = self
+            .txpdo_values
+            .get("fault_bits")
+            .copied()
+            .unwrap_or(0.0) as u32;
+        let pos_rad = self
+            .txpdo_values
+            .get("output_position_rad")
+            .or_else(|| self.txpdo_values.get("motor_position_rad"))
+            .copied();
+        let spd_rad_s = self
+            .txpdo_values
+            .get("output_speed_rad_s")
+            .or_else(|| self.txpdo_values.get("output_velocity_rad_s"))
+            .copied()
+            .unwrap_or(0.0);
+        let (_, _, _, _, _, _, effort_unit, _, effort_span) = self.compute_mode_capabilities();
+        let eff_fb = if effort_unit == "N·m" {
+            self.txpdo_values
+                .get("load_torque_nm")
+                .or_else(|| self.txpdo_values.get("em_torque_nm"))
+                .or_else(|| self.txpdo_values.get("iq_a"))
+                .copied()
+        } else {
+            self.txpdo_values.get("iq_a").copied()
+        };
+
+        if self.gravity.id_runner.is_some() {
+            if (sw & 0x0008) != 0 || fault != 0 {
+                self.gravity.id_runner = None;
+                self.rxpdo_values.insert("controlword".into(), json!(6));
+                self.rxpdo_values.insert("torque_ff".into(), json!(0.0));
+                if let Some(prev_m) = self.gravity.saved_mode.take() {
+                    self.rxpdo_values.insert("mode".into(), json!(prev_m));
+                }
+                self.push_log("warn", "gravity", "驱动器发生故障保护，已中止重力辨识");
+                self.revision += 1;
+            } else if (sw & 0x0004) == 0 {
+                let center = self
+                    .gravity
+                    .id_runner
+                    .as_ref()
+                    .map_or(0.0, |r| r.center_rad);
+                self.rxpdo_values.insert("mode".into(), json!(8));
+                self.rxpdo_values.insert("controlword".into(), json!(15));
+                self.rxpdo_values.insert("target".into(), json!(center));
+                self.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
+                self.rxpdo_values.insert("torque_ff".into(), json!(0.0));
+            } else {
+                let prev_holds = self
+                    .gravity
+                    .id_runner
+                    .as_ref()
+                    .map_or(0, |r| r.holds.len());
+                let outcome = self
+                    .gravity
+                    .id_runner
+                    .as_mut()
+                    .unwrap()
+                    .step(dt_s, pos_rad, spd_rad_s, eff_fb);
+                let new_holds = self
+                    .gravity
+                    .id_runner
+                    .as_ref()
+                    .map_or(0, |r| r.holds.len());
+                if new_holds != prev_holds {
+                    self.revision += 1;
+                }
+                match outcome {
+                    crate::gravity::IdStepOutcome::Running(cmd_pos) => {
+                        self.rxpdo_values.insert("mode".into(), json!(8));
+                        self.rxpdo_values.insert("controlword".into(), json!(15));
+                        self.rxpdo_values.insert("target".into(), json!(cmd_pos));
+                        self.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
+                        self.rxpdo_values.insert("torque_ff".into(), json!(0.0));
+                    }
+                    crate::gravity::IdStepOutcome::Completed(model) => {
+                        self.gravity.id_runner = None;
+                        self.gravity.pending_model = Some(model);
+                        self.rxpdo_values.insert("controlword".into(), json!(6));
+                        self.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
+                        self.rxpdo_values.insert("torque_ff".into(), json!(0.0));
+                        if let Some(prev_m) = self.gravity.saved_mode.take() {
+                            self.rxpdo_values.insert("mode".into(), json!(prev_m));
+                        }
+                        self.push_log(
+                            "info",
+                            "gravity",
+                            format!(
+                                "重力辨识采集完成 (幅值 {:.3} {effort_unit} · 下垂零位 {:.1}° · RMS {:.3})，请点击「写入」或「放弃」",
+                                model.amplitude(),
+                                model.zero_angle_rad().to_degrees(),
+                                model.fit_rms
+                            ),
+                        );
+                        self.revision += 1;
+                    }
+                    crate::gravity::IdStepOutcome::Failed(msg) => {
+                        self.gravity.id_runner = None;
+                        self.rxpdo_values.insert("controlword".into(), json!(6));
+                        self.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
+                        self.rxpdo_values.insert("torque_ff".into(), json!(0.0));
+                        if let Some(prev_m) = self.gravity.saved_mode.take() {
+                            self.rxpdo_values.insert("mode".into(), json!(prev_m));
+                        }
+                        self.push_log("warn", "gravity", msg);
+                        self.revision += 1;
+                    }
+                }
+            }
+        } else if self.gravity.comp_runner.is_some() {
+            if (sw & 0x0008) != 0 || fault != 0 {
+                self.gravity.comp_runner = None;
+                self.gravity.current_effort = 0.0;
+                self.rxpdo_values.insert("controlword".into(), json!(6));
+                self.rxpdo_values.insert("target".into(), json!(0.0));
+                if let Some(prev_m) = self.gravity.saved_mode.take() {
+                    self.rxpdo_values.insert("mode".into(), json!(prev_m));
+                }
+                self.push_log("warn", "gravity", "驱动器发生故障保护，已停止重力补偿");
+                self.revision += 1;
+            } else if let Some(model) = self.gravity.active_model() {
+                let damping = self.gravity.damping;
+                let max_eff = self.gravity.max_effort;
+                let comp_mode = if effort_unit == "N·m" { 4 } else { 10 };
+                let res = self
+                    .gravity
+                    .comp_runner
+                    .as_mut()
+                    .unwrap()
+                    .step(dt_s, model, damping, max_eff, pos_rad, spd_rad_s);
+                match res {
+                    Ok(eff) => {
+                        self.gravity.current_effort = eff;
+                        self.rxpdo_values.insert("mode".into(), json!(comp_mode));
+                        self.rxpdo_values.insert("controlword".into(), json!(15));
+                        self.rxpdo_values.insert("target".into(), json!(eff));
+                        self.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
+                        self.rxpdo_values.insert("torque_ff".into(), json!(0.0));
+                    }
+                    Err(msg) => {
+                        self.gravity.comp_runner = None;
+                        self.gravity.current_effort = 0.0;
+                        self.rxpdo_values.insert("controlword".into(), json!(6));
+                        self.rxpdo_values.insert("target".into(), json!(0.0));
+                        if let Some(prev_m) = self.gravity.saved_mode.take() {
+                            self.rxpdo_values.insert("mode".into(), json!(prev_m));
+                        }
+                        self.push_log("warn", "gravity", msg);
+                        self.revision += 1;
+                    }
+                }
+            } else {
+                self.gravity.comp_runner = None;
+                self.gravity.current_effort = 0.0;
+            }
+        }
+
+        if self.midi.playing || self.midi.stop_pulse_pending {
+            let elapsed_midi = self.last_sound_step_at.elapsed().as_secs_f64();
+            if elapsed_midi >= 0.004 || self.midi.stop_pulse_pending {
+                self.last_sound_step_at = Instant::now();
+                let curr_lim = self
+                    .sdo_values
+                    .get("actuator.motor.ratedCurrentA")
+                    .or_else(|| self.sdo_values.get("board.maxCurrentA"))
+                    .and_then(as_f64)
+                    .unwrap_or_else(|| effort_span.clamp(0.5, 30.0));
+                if let Some(frame) = self
+                    .midi
+                    .step_mailbox_sound(elapsed_midi.clamp(0.002, 0.05), curr_lim)
+                {
+                    self.pending_sound_frame = Some(frame);
+                }
+            }
+        } else {
+            self.last_sound_step_at = Instant::now();
+        }
+    }
+
     fn compute_excitation_offset(&self, now_s: f64) -> f64 {
         let amp = self.excitation_amp;
         let freq = self.excitation_freq_hz.max(0.01);
@@ -928,27 +1423,11 @@ impl RtlinkDaemonState {
         req_buf[36..40].copy_from_slice(&self.mbox_sequence.to_le_bytes());
 
         if !release {
-            let base_target = self
-                .rxpdo_values
-                .get("target")
-                .and_then(as_f64)
-                .unwrap_or(0.0);
-            let exc_offset = if (cur_statusword & 0x0004) != 0 && self.excitation_shape != "none" {
-                self.compute_excitation_offset(now_s)
-            } else {
-                0.0
-            };
-            let eff_target = (base_target + exc_offset) as f32;
-            let vel_ff = self
-                .rxpdo_values
-                .get("velocity_ff")
-                .and_then(as_f64)
-                .unwrap_or(0.0) as f32;
-            let trq_ff = self
-                .rxpdo_values
-                .get("torque_ff")
-                .and_then(as_f64)
-                .unwrap_or(0.0) as f32;
+            let (eff_t, eff_v, eff_q) =
+                self.compute_effective_motion_commands(cur_statusword, now_s);
+            let eff_target = eff_t as f32;
+            let vel_ff = eff_v as f32;
+            let trq_ff = eff_q as f32;
 
             let routed_off = spec
                 .target_routing
@@ -964,6 +1443,12 @@ impl RtlinkDaemonState {
             }
             if routed_off != 48 && trq_ff.is_finite() {
                 req_buf[48..52].copy_from_slice(&trq_ff.to_le_bytes());
+            }
+            if let Some(snd) = self.pending_sound_frame.take() {
+                for (i, &val) in snd.iter().enumerate() {
+                    let off = 80 + i * 4;
+                    req_buf[off..off + 4].copy_from_slice(&val.to_le_bytes());
+                }
             }
         }
 
@@ -1076,31 +1561,23 @@ impl RtlinkDaemonState {
             .unwrap_or(9.0)
             .to_bits()
             .hash(&mut h);
-        self.rxpdo_values
-            .get("target")
-            .and_then(as_f64)
-            .unwrap_or(0.0)
-            .to_bits()
-            .hash(&mut h);
-        self.rxpdo_values
-            .get("velocity_ff")
-            .and_then(as_f64)
-            .unwrap_or(0.0)
-            .to_bits()
-            .hash(&mut h);
-        self.rxpdo_values
-            .get("torque_ff")
-            .and_then(as_f64)
-            .unwrap_or(0.0)
-            .to_bits()
-            .hash(&mut h);
-        if (cur_statusword & 0x0004) != 0 && self.excitation_shape != "none" {
+        let now_s = self.started.elapsed().as_secs_f64();
+        let (eff_t, eff_v, eff_q) = self.compute_effective_motion_commands(cur_statusword, now_s);
+        eff_t.to_bits().hash(&mut h);
+        eff_v.to_bits().hash(&mut h);
+        eff_q.to_bits().hash(&mut h);
+        if (cur_statusword & 0x0004) != 0
+            && (self.waveform_running || self.excitation_shape != "none")
+        {
             self.started.elapsed().as_micros().hash(&mut h);
+        }
+        if let Some(snd) = self.pending_sound_frame {
+            snd[0].to_bits().hash(&mut h);
         }
         h.finish()
     }
 
-    fn tick_seqlock_mailbox(&mut self, jl: &Jlink, now_s: f64) -> Result<(), String> {
+    fn tick_seqlock_mailbox(&mut self, jl: &Jlink, now_s: f64, dt_s: f64) -> Result<(), String> {
         let Some(mbox_base) = self.profile.mailbox_base_address() else {
             return Ok(());
         };
@@ -1194,8 +1671,11 @@ impl RtlinkDaemonState {
                 }
                 if got_any {
                     self.record_hardware_sample();
+                    self.step_gravity_and_midi(dt_s);
                     self.queue_scope_sample(now_s);
                 }
+            } else {
+                self.step_gravity_and_midi(dt_s);
             }
 
             if valid_snap || !self.mbox_claimed {
@@ -1318,7 +1798,7 @@ impl RtlinkDaemonState {
             if live_jlink.is_some() {
                 *live_jlink = None;
             }
-            self.tick_canfd_session(live_canfd);
+            self.tick_canfd_session(live_canfd, dt_s);
             self.poll_workflows();
             return;
         }
@@ -1326,7 +1806,11 @@ impl RtlinkDaemonState {
         self.tick_with_jlink(live_jlink, dt_s);
     }
 
-    fn tick_canfd_session(&mut self, live_canfd: &mut Option<crate::canfd::ZlgCanFdChannel>) {
+    fn tick_canfd_session(
+        &mut self,
+        live_canfd: &mut Option<crate::canfd::ZlgCanFdChannel>,
+        dt_s: f64,
+    ) {
         let backed_off = self
             .last_hw_error_at
             .is_some_and(|t| t.elapsed() < Duration::from_millis(600));
@@ -1470,7 +1954,8 @@ impl RtlinkDaemonState {
             }
         }
 
-        // 2. Transmit periodic or immediate generic RxPDO command frame (`0x200 + node_id`)
+        // 2. Step high-level runners (gravity / MIDI) & transmit generic RxPDO command frame (`0x200 + node_id`)
+        self.step_gravity_and_midi(dt_s);
         let now_s = self.started.elapsed().as_secs_f64();
         let cur_statusword = self
             .txpdo_values
@@ -1531,17 +2016,8 @@ impl RtlinkDaemonState {
             (stepped_cw, 0u8, false)
         };
 
-        let base_target = self
-            .rxpdo_values
-            .get("target")
-            .and_then(as_f64)
-            .unwrap_or(0.0);
-        let exc_offset = if (cur_statusword & 0x0004) != 0 && self.excitation_shape != "none" {
-            self.compute_excitation_offset(now_s)
-        } else {
-            0.0
-        };
-        let eff_target = base_target + exc_offset;
+        let (eff_target, eff_vel_ff, eff_trq_ff) =
+            self.compute_effective_motion_commands(cur_statusword, now_s);
 
         let mut sig_h = std::collections::hash_map::DefaultHasher::new();
         use std::hash::{Hash, Hasher};
@@ -1549,6 +2025,8 @@ impl RtlinkDaemonState {
         desired_mode.hash(&mut sig_h);
         eff_flags.hash(&mut sig_h);
         eff_target.to_bits().hash(&mut sig_h);
+        eff_vel_ff.to_bits().hash(&mut sig_h);
+        eff_trq_ff.to_bits().hash(&mut sig_h);
         let cmd_sig = sig_h.finish();
 
         let due_tx = force_tx
@@ -1568,7 +2046,7 @@ impl RtlinkDaemonState {
                     "controlword" => Some(f64::from(eff_ctrl)),
                     "mode" => Some(f64::from(desired_mode)),
                     "cal_command" | "flags" => Some(f64::from(eff_flags)),
-                    "target" => None,
+                    "target" | "velocity_ff" | "torque_ff" => None,
                     other => self.rxpdo_values.get(other).and_then(as_f64),
                 };
                 if let Some(val) = v {
@@ -1582,6 +2060,12 @@ impl RtlinkDaemonState {
                 .map(|r| r.offset)
                 .unwrap_or(12);
             crate::canfd::encode_scalar_into(&mut payload, routed_off, "f32", eff_target);
+            if routed_off != 12 {
+                crate::canfd::encode_scalar_into(&mut payload, 12, "f32", eff_vel_ff);
+            }
+            if routed_off != 16 {
+                crate::canfd::encode_scalar_into(&mut payload, 16, "f32", eff_trq_ff);
+            }
 
             let brs = self.canfd_data_bps > self.canfd_nominal_bps;
             let rx_cob = u32::from(spec.rx_pdo_cob_base + u16::from(self.canfd_node_id));
@@ -1591,6 +2075,18 @@ impl RtlinkDaemonState {
                 self.last_cmd_signature = cmd_sig;
                 self.last_cmd_write_at = Some(Instant::now());
             }
+        }
+
+        if let Some(snd) = self.pending_sound_frame.take()
+            && let Some(ch_ref) = live_canfd.as_ref()
+        {
+            let mut snd_buf = [0u8; 20];
+            for (i, &val) in snd.iter().enumerate() {
+                snd_buf[i * 4..i * 4 + 4].copy_from_slice(&val.to_le_bytes());
+            }
+            let brs = self.canfd_data_bps > self.canfd_nominal_bps;
+            let snd_cob = 0x220u32 + u32::from(self.canfd_node_id);
+            let _ = ch_ref.send_fd(snd_cob, false, brs, &snd_buf);
         }
 
         // 3. Request one diagnostics slice every 120 ms (full 37-word refresh @ ~2 Hz)
@@ -1723,7 +2219,7 @@ impl RtlinkDaemonState {
                     }
                 }
                 if let Some(jl) = live_jlink.as_ref() {
-                    if let Err(e) = self.tick_seqlock_mailbox(jl, now_s) {
+                    if let Err(e) = self.tick_seqlock_mailbox(jl, now_s, dt_s) {
                         self.push_log("warn", "jlink", format!("实时邮箱同步中断: {e}"));
                         *live_jlink = None;
                         self.last_hw_error_at = Some(Instant::now());
@@ -1737,7 +2233,7 @@ impl RtlinkDaemonState {
         self.tick(dt_s);
     }
 
-    pub fn tick(&mut self, _dt_s: f64) {
+    pub fn tick(&mut self, dt_s: f64) {
         let now_s = self.started.elapsed().as_secs_f64();
 
         let backed_off = self
@@ -1761,6 +2257,7 @@ impl RtlinkDaemonState {
                     }
                     if got_any {
                         self.record_hardware_sample();
+                        self.step_gravity_and_midi(dt_s);
                         self.queue_scope_sample(now_s);
                     }
                     if self.transport == "jlink" {
@@ -1842,27 +2339,10 @@ impl RtlinkDaemonState {
         req_buf[32..34].copy_from_slice(&want_cw.to_le_bytes());
         req_buf[34] = desired_mode as u8;
 
-        let base_target = self
-            .rxpdo_values
-            .get("target")
-            .and_then(as_f64)
-            .unwrap_or(0.0);
-        let exc_offset = if (cur_statusword & 0x0004) != 0 && self.excitation_shape != "none" {
-            self.compute_excitation_offset(now_s)
-        } else {
-            0.0
-        };
-        let eff_target = (base_target + exc_offset) as f32;
-        let vel_ff = self
-            .rxpdo_values
-            .get("velocity_ff")
-            .and_then(as_f64)
-            .unwrap_or(0.0) as f32;
-        let trq_ff = self
-            .rxpdo_values
-            .get("torque_ff")
-            .and_then(as_f64)
-            .unwrap_or(0.0) as f32;
+        let (eff_t, eff_v, eff_q) = self.compute_effective_motion_commands(cur_statusword, now_s);
+        let eff_target = eff_t as f32;
+        let vel_ff = eff_v as f32;
+        let trq_ff = eff_q as f32;
 
         let routed_off = self
             .profile
@@ -2063,12 +2543,39 @@ impl RtlinkDaemonState {
                 WorkflowPhase::PendingConfirm => ("pending_confirm", 100u8),
                 WorkflowPhase::Committed => ("committed", 100u8),
             };
+            let title = wf["title"].as_str().unwrap_or(wf_id);
+            let default_verb = if title.contains("辨识") {
+                "辨识"
+            } else if title.contains("标零") {
+                "标零"
+            } else if title.contains("标定") {
+                "标定"
+            } else {
+                "校准"
+            };
+            let action_lbl = wf["actionLabel"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(default_verb);
+            let default_re_lbl = format!("重新{action_lbl}");
+            let re_action_lbl = wf["reActionLabel"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&default_re_lbl);
+            let default_done_lbl = format!("已{action_lbl}");
+            let completed_lbl = wf["completedLabel"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&default_done_lbl);
             let scatter_len = self.workflow_scatter.get(wf_id).map_or(0, Vec::len);
             out.push(json!({
                 "step": idx + 1,
                 "id": wf_id,
-                "title": wf["title"].as_str().unwrap_or(wf_id),
+                "title": title,
                 "subtitle": wf["subtitle"].as_str().unwrap_or(""),
+                "actionLabel": action_lbl,
+                "reActionLabel": re_action_lbl,
+                "completedLabel": completed_lbl,
                 "phase": phase_str,
                 "calibrated": calibrated,
                 "variants": variants_out,
@@ -2365,42 +2872,22 @@ impl RtlinkDaemonState {
                 .collect()
         };
 
-        let mut mode_options = Vec::new();
-        let mut target_max = 20.0_f64;
-        for p in &self.profile.panels {
-            if let Some(ws) = p["widgets"].as_array() {
-                for w in ws {
-                    if w["id"].as_str() == Some("ctrl.mode")
-                        && let Some(opts) = w["options"].as_array()
-                        && !opts.is_empty()
-                    {
-                        mode_options = opts.clone();
-                    }
-                    if w["id"].as_str() == Some("ctrl.target")
-                        && let Some(hi) = w["max"].as_f64()
-                    {
-                        target_max = hi.abs().max(1.0);
-                    }
-                }
-            }
-        }
-        let effective_mode = self
-            .rxpdo_values
-            .get("mode")
-            .cloned()
-            .filter(|v| !v.is_null())
-            .unwrap_or_else(|| json!(9));
-        let active_mode_opt = mode_options.iter().find(|o| o["value"] == effective_mode);
-        let target_unit = active_mode_opt
-            .and_then(|o| o["unit"].as_str())
-            .unwrap_or("")
-            .to_owned();
-        if let Some(mode_span) = active_mode_opt
-            .and_then(|o| o["defaultSpan"].as_f64())
-            .filter(|v| v.is_finite() && *v > 0.0)
-        {
-            target_max = mode_span;
-        }
+        let (
+            effective_mode,
+            mode_options,
+            target_unit,
+            target_max,
+            mode_has_vel_ff,
+            mode_has_trq_ff,
+            effort_unit,
+            vel_span,
+            effort_span,
+        ) = self.compute_mode_capabilities();
+        let effort_ff_label = if effort_unit == "N·m" {
+            "力矩前馈"
+        } else {
+            "电流前馈"
+        };
 
         let status_summary = self.compute_status_summary();
         let diagnostics = self.compute_diagnostics(&status_summary);
@@ -2420,6 +2907,12 @@ impl RtlinkDaemonState {
             "targetUnit": target_unit,
             "modeOptions": mode_options,
             "targetMax": target_max,
+            "modeHasVelFf": mode_has_vel_ff,
+            "modeHasTrqFf": mode_has_trq_ff,
+            "effortUnit": effort_unit,
+            "effortFfLabel": effort_ff_label,
+            "velSpan": vel_span,
+            "effortSpan": effort_span,
             "profileName": self.profile.name,
             "profilePath": self.profile_path.as_ref().map(|p| p.display().to_string()),
             "connection": {
@@ -2458,6 +2951,14 @@ impl RtlinkDaemonState {
                 "amplitude": self.excitation_amp,
                 "frequencyHz": self.excitation_freq_hz
             },
+            "waveforms": {
+                "running": self.waveform_running,
+                "target": self.wave_target.to_json(),
+                "velocityFf": self.wave_vel_ff.to_json(),
+                "torqueFf": self.wave_trq_ff.to_json()
+            },
+            "gravity": self.gravity.to_json(&effort_unit),
+            "midi": self.midi.to_full_json(),
             "workflows": self.serialize_workflows(),
             "elfSymbols": elf_symbols,
             "watchVariables": watch_variables,
@@ -2493,6 +2994,40 @@ impl RtlinkDaemonState {
         self.excitation_shape.hash(&mut h);
         self.excitation_amp.to_bits().hash(&mut h);
         self.excitation_freq_hz.to_bits().hash(&mut h);
+        self.waveform_running.hash(&mut h);
+        self.wave_target.hash_into(&mut h);
+        self.wave_vel_ff.hash_into(&mut h);
+        self.wave_trq_ff.hash_into(&mut h);
+        self.gravity.reference_rad.map(f64::to_bits).hash(&mut h);
+        self.gravity.swing_deg.to_bits().hash(&mut h);
+        self.gravity.damping.to_bits().hash(&mut h);
+        self.gravity.max_effort.to_bits().hash(&mut h);
+        self.gravity.manual_sin.to_bits().hash(&mut h);
+        self.gravity.manual_cos.to_bits().hash(&mut h);
+        self.gravity.id_runner.is_some().hash(&mut h);
+        self.gravity.pending_model.is_some().hash(&mut h);
+        self.gravity.comp_runner.is_some().hash(&mut h);
+        self.midi.song.name.hash(&mut h);
+        self.midi.track_index.hash(&mut h);
+        self.midi.playing.hash(&mut h);
+        self.midi.paused.hash(&mut h);
+        self.midi.torque_axis.hash(&mut h);
+        self.midi.harmonics.hash(&mut h);
+        self.midi.polyphony.hash(&mut h);
+        self.midi.attack_ms.hash(&mut h);
+        self.midi.decay_ms.hash(&mut h);
+        self.midi.sustain.to_bits().hash(&mut h);
+        self.midi.release_ms.hash(&mut h);
+        self.midi.amplitude_a.to_bits().hash(&mut h);
+        self.midi.rate.to_bits().hash(&mut h);
+        self.midi.volume.to_bits().hash(&mut h);
+        self.midi.transpose.hash(&mut h);
+        self.rxpdo_values
+            .get("mode")
+            .and_then(as_f64)
+            .unwrap_or(9.0)
+            .to_bits()
+            .hash(&mut h);
         self.elf_symbols.len().hash(&mut h);
         let cal_mask = if self.connected {
             self.txpdo_values
@@ -2520,24 +3055,22 @@ impl RtlinkDaemonState {
     }
 
     pub fn build_fast_state(&self) -> Value {
-        let effective_mode = self
-            .rxpdo_values
-            .get("mode")
-            .cloned()
-            .filter(|v| !v.is_null())
-            .unwrap_or_else(|| json!(9));
-        let target_unit = self
-            .profile
-            .panels
-            .iter()
-            .filter_map(|p| p["widgets"].as_array())
-            .flatten()
-            .find(|w| w["id"].as_str() == Some("ctrl.mode"))
-            .and_then(|w| w["options"].as_array())
-            .and_then(|opts| opts.iter().find(|o| o["value"] == effective_mode))
-            .and_then(|o| o["unit"].as_str())
-            .unwrap_or("")
-            .to_owned();
+        let (
+            effective_mode,
+            _,
+            target_unit,
+            target_max,
+            mode_has_vel_ff,
+            mode_has_trq_ff,
+            effort_unit,
+            vel_span,
+            effort_span,
+        ) = self.compute_mode_capabilities();
+        let effort_ff_label = if effort_unit == "N·m" {
+            "力矩前馈"
+        } else {
+            "电流前馈"
+        };
         let status_summary = self.compute_status_summary();
         let diagnostics = self.compute_diagnostics(&status_summary);
         let host_command_values = self.compute_host_command_values();
@@ -2554,10 +3087,25 @@ impl RtlinkDaemonState {
             "connectionSummary": self.compute_connection_summary(),
             "effectiveMode": effective_mode,
             "targetUnit": target_unit,
+            "targetMax": target_max,
+            "modeHasVelFf": mode_has_vel_ff,
+            "modeHasTrqFf": mode_has_trq_ff,
+            "effortUnit": effort_unit,
+            "effortFfLabel": effort_ff_label,
+            "velSpan": vel_span,
+            "effortSpan": effort_span,
             "txpdoValues": self.txpdo_values,
             "rxpdoActualValues": self.rxpdo_actual_values,
             "hostCommandValues": host_command_values,
             "rxpdoValues": self.rxpdo_values,
+            "waveforms": {
+                "running": self.waveform_running,
+                "target": self.wave_target.to_json(),
+                "velocityFf": self.wave_vel_ff.to_json(),
+                "torqueFf": self.wave_trq_ff.to_json()
+            },
+            "gravity": self.gravity.to_json(&effort_unit),
+            "midi": self.midi.to_fast_json(),
             "workflows": self.serialize_workflows(),
             "logs": self.serialize_logs()
         })
@@ -2759,6 +3307,11 @@ pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
                 state.actual_sample_hz = 0.0;
                 state.sample_window_count = 0;
                 state.mbox_release_requested = true;
+                state.waveform_running = false;
+                state.gravity.id_runner = None;
+                state.gravity.comp_runner = None;
+                state.gravity.current_effort = 0.0;
+                state.midi.stop();
                 state.pending_flag_pulses.clear();
                 state.pending_ctrl_pulses.clear();
                 state.push_log("info", "connect", "已断开设备连接");
@@ -2913,10 +3466,19 @@ pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
             }))
         }
         "conn.toggle_enable" => {
+            if !state.connected {
+                return Err("尚未连接关节设备".into());
+            }
             let mut writes = serde_json::Map::new();
             if state.is_drive_enabled() {
+                state.waveform_running = false;
+                state.gravity.id_runner = None;
+                state.gravity.comp_runner = None;
+                state.gravity.current_effort = 0.0;
                 writes.insert("rxpdo.controlword".into(), json!(6));
                 writes.insert("rxpdo.target".into(), json!(0.0));
+                writes.insert("rxpdo.velocity_ff".into(), json!(0.0));
+                writes.insert("rxpdo.torque_ff".into(), json!(0.0));
                 state.apply_declarative_writes(&writes);
                 state.push_log("info", "control", "下发失能停机指令");
             } else {
@@ -3010,16 +3572,26 @@ pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
             }))
         }
         "conn.clear_fault" => {
+            if !state.connected {
+                return Err("尚未连接关节设备".into());
+            }
+            state.waveform_running = false;
+            state.gravity.id_runner = None;
+            state.gravity.comp_runner = None;
+            state.gravity.current_effort = 0.0;
+            state.midi.stop();
             if state.has_seqlock_mailbox() {
                 state.pending_ctrl_pulses.push_back(128);
                 state.pending_ctrl_pulses.push_back(128);
                 state.pending_ctrl_pulses.push_back(6);
                 state.rxpdo_values.insert("controlword".into(), json!(6));
                 state.rxpdo_values.insert("target".into(), json!(0.0));
+                state.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
                 state.rxpdo_values.insert("torque_ff".into(), json!(0.0));
             } else {
                 let mut writes = serde_json::Map::new();
                 writes.insert("rxpdo.target".into(), json!(0.0));
+                writes.insert("rxpdo.velocity_ff".into(), json!(0.0));
                 writes.insert("rxpdo.torque_ff".into(), json!(0.0));
                 writes.insert("rxpdo.controlword".into(), json!(128));
                 state.apply_declarative_writes(&writes);
@@ -3036,10 +3608,19 @@ pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
             }))
         }
         "conn.reboot" | "conn.reset" => {
+            if !state.connected {
+                return Err("尚未连接关节设备".into());
+            }
             state.rxpdo_values.insert("controlword".into(), json!(6));
             state.rxpdo_values.insert("target".into(), json!(0.0));
+            state.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
             state.rxpdo_values.insert("torque_ff".into(), json!(0.0));
             state.excitation_shape = "none".into();
+            state.waveform_running = false;
+            state.gravity.id_runner = None;
+            state.gravity.comp_runner = None;
+            state.gravity.current_effort = 0.0;
+            state.midi.stop();
             for phase in state.workflow_states.values_mut() {
                 *phase = WorkflowPhase::Idle;
             }
@@ -3148,7 +3729,16 @@ pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
             }
         }
         "control.write" => {
+            if !state.connected {
+                return Err("尚未连接关节设备，无法下发控制指令".into());
+            }
             if let Some(writes) = params["writes"].as_object() {
+                if writes.contains_key("rxpdo.mode") || writes.contains_key("mode") {
+                    state.waveform_running = false;
+                    state.rxpdo_values.insert("target".into(), json!(0.0));
+                    state.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
+                    state.rxpdo_values.insert("torque_ff".into(), json!(0.0));
+                }
                 state.apply_declarative_writes(writes);
             }
             if let Some(exc) = params["excitation"].as_object() {
@@ -3168,7 +3758,367 @@ pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
             state.revision += 1;
             Ok(state.build_fast_state())
         }
+        "waveform.set" => {
+            if let Some(ch_name) = params["channel"].as_str()
+                && let Some(patch) = params
+                    .get("patch")
+                    .and_then(Value::as_object)
+                    .or_else(|| params.as_object())
+            {
+                match ch_name {
+                    "target" => state.wave_target.update_from_json(patch),
+                    "velocityFf" | "velocity_ff" => state.wave_vel_ff.update_from_json(patch),
+                    "torqueFf" | "torque_ff" => state.wave_trq_ff.update_from_json(patch),
+                    _ => {}
+                }
+            } else {
+                if let Some(p) = params["target"].as_object() {
+                    state.wave_target.update_from_json(p);
+                }
+                if let Some(p) = params["velocityFf"].as_object() {
+                    state.wave_vel_ff.update_from_json(p);
+                }
+                if let Some(p) = params["torqueFf"].as_object() {
+                    state.wave_trq_ff.update_from_json(p);
+                }
+            }
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "waveform.toggle" => {
+            if !state.connected {
+                return Err("尚未连接关节设备，无法启动波形激励".into());
+            }
+            let want_run = params["running"]
+                .as_bool()
+                .unwrap_or(!state.waveform_running);
+            if want_run {
+                let any_enabled = state.wave_target.shape != "none"
+                    || state.wave_vel_ff.shape != "none"
+                    || state.wave_trq_ff.shape != "none";
+                if !any_enabled {
+                    return Err("请至少为「目标」或「前馈」通道选择一种波形".into());
+                }
+                state.waveform_started = Instant::now();
+                state.waveform_running = true;
+                state.push_log("info", "waveform", "已启动参数化波形发生器");
+            } else {
+                state.waveform_running = false;
+                state.push_log("info", "waveform", "已停止参数化波形发生器");
+            }
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "gravity.capture_ref" => {
+            if !state.connected {
+                return Err("尚未连接关节设备，无法采集基准位置".into());
+            }
+            let pos = state
+                .txpdo_values
+                .get("output_position_rad")
+                .or_else(|| state.txpdo_values.get("motor_position_rad"))
+                .copied()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| "尚未读取到有效的输出轴位置反馈".to_owned())?;
+            state.gravity.reference_rad = Some(pos);
+            state.push_log(
+                "info",
+                "gravity",
+                format!("已采集单摆基准位置: {:.1}° ({pos:.3} rad)", pos.to_degrees()),
+            );
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "gravity.set_params" => {
+            if let Some(v) = params.get("swingDeg").and_then(as_f64) {
+                state.gravity.swing_deg = v.clamp(10.0, 150.0);
+            }
+            if let Some(v) = params.get("rampSpeedRadS").and_then(as_f64) {
+                state.gravity.ramp_speed_rad_s = v.clamp(0.05, 1.5);
+            }
+            if let Some(v) = params.get("holdSeconds").and_then(as_f64) {
+                state.gravity.hold_s = v.clamp(0.5, 5.0);
+            }
+            if let Some(v) = params.get("damping").and_then(as_f64) {
+                state.gravity.damping = v.clamp(0.0, 20.0);
+            }
+            if let Some(v) = params.get("maxEffort").and_then(as_f64) {
+                state.gravity.max_effort = v.clamp(0.1, 300.0);
+            }
+            if let Some(v) = params.get("sinCoeff").and_then(as_f64) {
+                state.gravity.manual_sin = v.clamp(-300.0, 300.0);
+            }
+            if let Some(v) = params.get("cosCoeff").and_then(as_f64) {
+                state.gravity.manual_cos = v.clamp(-300.0, 300.0);
+            }
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "gravity.start_id" => {
+            if !state.connected {
+                return Err("尚未连接关节设备，无法启动重力辨识".into());
+            }
+            let center = state
+                .gravity
+                .reference_rad
+                .or_else(|| {
+                    state
+                        .txpdo_values
+                        .get("output_position_rad")
+                        .or_else(|| state.txpdo_values.get("motor_position_rad"))
+                        .copied()
+                        .filter(|v| v.is_finite())
+                })
+                .ok_or_else(|| "请先连接设备并采集有效的输出轴基准位置".to_owned())?;
+            state.gravity.reference_rad = Some(center);
+            state.gravity.comp_runner = None;
+            state.gravity.pending_model = None;
+            state.waveform_running = false;
+            let cur_mode = state
+                .rxpdo_values
+                .get("mode")
+                .and_then(as_f64)
+                .map(|v| v.round() as i8)
+                .unwrap_or(9);
+            state.gravity.saved_mode = Some(cur_mode);
+            state.gravity.id_runner = Some(crate::gravity::GravityIdRunner::new(
+                center,
+                state.gravity.swing_deg,
+                state.gravity.ramp_speed_rad_s,
+                state.gravity.hold_s,
+            ));
+            state.rxpdo_values.insert("mode".into(), json!(8));
+            state.rxpdo_values.insert("controlword".into(), json!(15));
+            state.rxpdo_values.insert("target".into(), json!(center));
+            state.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
+            state.rxpdo_values.insert("torque_ff".into(), json!(0.0));
+            state.push_log(
+                "info",
+                "gravity",
+                format!(
+                    "已启动单摆重力辨识 (中心 {:.1}° · 摆角 ±{:.0}° · 13 个双向驻留点)",
+                    center.to_degrees(),
+                    state.gravity.swing_deg
+                ),
+            );
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "gravity.confirm" => {
+            if !state.connected {
+                return Err("尚未连接关节设备".into());
+            }
+            let Some(m) = state.gravity.pending_model.take() else {
+                return Err("当前没有待确认的重力辨识模型".into());
+            };
+            state.gravity.model = Some(m);
+            state.gravity.manual_sin = m.sin_coeff;
+            state.gravity.manual_cos = m.cos_coeff;
+            state.push_log(
+                "info",
+                "gravity",
+                format!(
+                    "已应用单摆重力模型: sin={:.4}, cos={:.4} (下垂零位 {:.1}°)",
+                    m.sin_coeff,
+                    m.cos_coeff,
+                    m.zero_angle_rad().to_degrees()
+                ),
+            );
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "gravity.discard" => {
+            state.gravity.pending_model = None;
+            state.push_log("warn", "gravity", "已放弃本次重力辨识模型");
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "gravity.toggle_comp" => {
+            if !state.connected {
+                return Err("尚未连接关节设备，无法开启重力补偿".into());
+            }
+            if state.gravity.comp_runner.is_some() {
+                state.gravity.comp_runner = None;
+                state.gravity.current_effort = 0.0;
+                state.rxpdo_values.insert("controlword".into(), json!(6));
+                state.rxpdo_values.insert("target".into(), json!(0.0));
+                if let Some(prev_m) = state.gravity.saved_mode.take() {
+                    state.rxpdo_values.insert("mode".into(), json!(prev_m));
+                }
+                state.push_log("info", "gravity", "已停止重力补偿并失能输出");
+            } else {
+                let Some(model) = state.gravity.active_model() else {
+                    return Err("请先完成重力辨识或设置非零的 sin / cos 重力系数".into());
+                };
+                state.gravity.id_runner = None;
+                state.waveform_running = false;
+                let cur_mode = state
+                    .rxpdo_values
+                    .get("mode")
+                    .and_then(as_f64)
+                    .map(|v| v.round() as i8)
+                    .unwrap_or(9);
+                state.gravity.saved_mode = Some(cur_mode);
+                let init_eff = state
+                    .txpdo_values
+                    .get("iq_a")
+                    .copied()
+                    .unwrap_or(0.0);
+                state.gravity.comp_runner = Some(crate::gravity::GravityCompRunner::new(
+                    init_eff,
+                    state.gravity.max_effort,
+                ));
+                let (_, _, _, _, _, _, effort_unit, _, _) = state.compute_mode_capabilities();
+                let comp_mode = if effort_unit == "N·m" { 4 } else { 10 };
+                state.rxpdo_values.insert("mode".into(), json!(comp_mode));
+                state.rxpdo_values.insert("controlword".into(), json!(15));
+                state.push_log(
+                    "info",
+                    "gravity",
+                    format!(
+                        "已开启重力补偿 (幅值 {:.3} {effort_unit} · 阻尼 {:.3})",
+                        model.amplitude(),
+                        state.gravity.damping
+                    ),
+                );
+            }
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "gravity.stop" => {
+            state.gravity.id_runner = None;
+            state.gravity.comp_runner = None;
+            state.gravity.current_effort = 0.0;
+            state.rxpdo_values.insert("controlword".into(), json!(6));
+            state.rxpdo_values.insert("target".into(), json!(0.0));
+            if let Some(prev_m) = state.gravity.saved_mode.take() {
+                state.rxpdo_values.insert("mode".into(), json!(prev_m));
+            }
+            state.push_log("warn", "gravity", "已停止重力辨识/补偿流程");
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "midi.demo" => {
+            state.midi.load_demo();
+            state.push_log("info", "midi", "已加载内置示例曲目: Nokia Tune");
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "midi.load" => {
+            let p = params["path"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| "缺少 MIDI 文件路径".to_owned())?;
+            state.midi.load_path(Path::new(p))?;
+            state.push_log(
+                "info",
+                "midi",
+                format!("已加载 MIDI 曲目: {} ({} 条轨道)", state.midi.song.name, state.midi.song.tracks.len()),
+            );
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "midi.set" => {
+            if let Some(ti) = params.get("trackIndex").and_then(as_f64) {
+                let idx = (ti.round().max(0.0) as usize).min(state.midi.song.tracks.len().saturating_sub(1));
+                if idx != state.midi.track_index {
+                    state.midi.track_index = idx;
+                    state.midi.position_s = 0.0;
+                }
+            }
+            if let Some(ax) = params.get("torqueAxis").and_then(Value::as_str) {
+                state.midi.torque_axis = ax.eq_ignore_ascii_case("q");
+            }
+            if let Some(hm) = params.get("harmonics").and_then(Value::as_str) {
+                state.midi.harmonics = hm.eq_ignore_ascii_case("harmonic");
+            }
+            if let Some(poly) = params.get("polyphony").and_then(as_f64) {
+                let p = match poly.round() as u8 {
+                    0 | 1 => 1,
+                    2 => 2,
+                    _ => 4,
+                };
+                if state.midi.polyphony != p {
+                    state.midi.polyphony = p;
+                    state.midi.settings_dirty = true;
+                }
+            }
+            if let Some(v) = params.get("attackMs").and_then(as_f64) {
+                state.midi.attack_ms = (v.round() as u8).clamp(2, 250);
+                state.midi.settings_dirty = true;
+            }
+            if let Some(v) = params.get("decayMs").and_then(as_f64) {
+                state.midi.decay_ms = (v.round() as u8).clamp(2, 250);
+                state.midi.settings_dirty = true;
+            }
+            if let Some(v) = params.get("sustain").and_then(as_f64) {
+                state.midi.sustain = v.clamp(0.0, 1.0);
+                state.midi.settings_dirty = true;
+            }
+            if let Some(v) = params.get("releaseMs").and_then(as_f64) {
+                state.midi.release_ms = (v.round() as u8).clamp(4, 250);
+                state.midi.settings_dirty = true;
+            }
+            if let Some(v) = params.get("amplitudeA").and_then(as_f64) {
+                state.midi.amplitude_a = v.clamp(0.05, 30.0);
+                state.midi.settings_dirty = true;
+            }
+            if let Some(v) = params.get("rate").and_then(as_f64) {
+                state.midi.rate = v.clamp(0.25, 4.0);
+            }
+            if let Some(v) = params.get("volumePct").and_then(as_f64) {
+                state.midi.volume = (v / 100.0).clamp(0.0, 1.0);
+                state.midi.settings_dirty = true;
+            }
+            if let Some(v) = params.get("transpose").and_then(as_f64) {
+                state.midi.transpose = (v.round() as i32).clamp(-24, 24);
+            }
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "midi.toggle_play" => {
+            if !state.connected {
+                return Err("尚未连接关节设备，无法播放 MIDI".into());
+            }
+            if state.midi.playing && !state.midi.paused {
+                state.midi.paused = true;
+                state.midi.stop_pulse_pending = true;
+                state.push_log("info", "midi", "已暂停 MIDI 播放");
+            } else {
+                if state.midi.position_s >= state.midi.duration_s() - 0.02 {
+                    state.midi.position_s = 0.0;
+                }
+                state.midi.playing = true;
+                state.midi.paused = false;
+                state.midi.settings_dirty = true;
+                state.last_sound_step_at = Instant::now();
+                if !state.is_drive_enabled() {
+                    let mut writes = serde_json::Map::new();
+                    writes.insert("rxpdo.controlword".into(), json!(15));
+                    state.apply_declarative_writes(&writes);
+                }
+                state.push_log("info", "midi", format!("开始播放 MIDI: {}", state.midi.song.name));
+            }
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "midi.stop" => {
+            state.midi.stop();
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "midi.seek" => {
+            if let Some(pos) = params.get("positionS").and_then(as_f64) {
+                let dur = state.midi.duration_s();
+                state.midi.position_s = pos.clamp(0.0, dur.max(0.0));
+            }
+            state.revision += 1;
+            Ok(state.build_fast_state())
+        }
         "sdo.write" => {
+            if !state.connected {
+                return Err("尚未连接关节设备，无法在线写入 SDO".into());
+            }
             let key = params["key"]
                 .as_str()
                 .ok_or_else(|| "缺少 SDO key".to_owned())?;
@@ -3182,16 +4132,17 @@ pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
             Ok(state.build_full_state())
         }
         "sdo.refresh" => {
-            if state.connected {
-                let sdos = state.profile.sdo.clone();
-                let refs: Vec<&ObjectEntry> = sdos.iter().collect();
-                if let Ok(mut io) = state.try_open_hardware_io(&refs) {
-                    for entry in &sdos {
-                        if let Ok(v) = io.read_entry(entry) {
-                            state
-                                .sdo_values
-                                .insert(entry.key().to_owned(), entry.format_value(v));
-                        }
+            if !state.connected {
+                return Err("尚未连接关节设备，无法读取 SDO".into());
+            }
+            let sdos = state.profile.sdo.clone();
+            let refs: Vec<&ObjectEntry> = sdos.iter().collect();
+            if let Ok(mut io) = state.try_open_hardware_io(&refs) {
+                for entry in &sdos {
+                    if let Ok(v) = io.read_entry(entry) {
+                        state
+                            .sdo_values
+                            .insert(entry.key().to_owned(), entry.format_value(v));
                     }
                 }
             }
@@ -3204,6 +4155,9 @@ pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
             Ok(state.build_full_state())
         }
         "sdo.save_flash" => {
+            if !state.connected {
+                return Err("尚未连接关节设备，无法持久化至 Flash".into());
+            }
             state.push_log("info", "sdo", "已发送参数持久化指令，当前 SDO 参数已写入 Flash");
             state.revision += 1;
             Ok(json!({
@@ -3212,6 +4166,9 @@ pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
             }))
         }
         "sdo.restore_defaults" => {
+            if !state.connected {
+                return Err("尚未连接关节设备，无法重置 SDO".into());
+            }
             let mut writes = serde_json::Map::new();
             for entry in &state.profile.sdo {
                 if entry.writable
@@ -3226,6 +4183,9 @@ pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
             Ok(state.build_full_state())
         }
         "workflow.start" => {
+            if !state.connected {
+                return Err("尚未连接关节设备，无法启动校准或辨识流程".into());
+            }
             let wf_id = params["id"]
                 .as_str()
                 .ok_or_else(|| "缺少校准流程 id".to_owned())?;
@@ -3234,6 +4194,9 @@ pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
             Ok(state.build_full_state())
         }
         "workflow.confirm" => {
+            if !state.connected {
+                return Err("尚未连接关节设备".into());
+            }
             let wf_id = params["id"]
                 .as_str()
                 .ok_or_else(|| "缺少校准流程 id".to_owned())?;
@@ -3245,6 +4208,9 @@ pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
             }))
         }
         "workflow.discard" => {
+            if !state.connected {
+                return Err("尚未连接关节设备".into());
+            }
             let wf_id = params["id"]
                 .as_str()
                 .ok_or_else(|| "缺少校准流程 id".to_owned())?;
@@ -3580,6 +4546,7 @@ mod tests {
     fn declarative_v3_workflow_executes_writes_polls_scatter_and_commits() {
         let path = yita_rtlink_path();
         let mut state = RtlinkDaemonState::new(Some(&path), None);
+        state.connected = true;
 
         let _ = handle_rpc_request(
             &mut state,
@@ -3654,17 +4621,19 @@ mod tests {
     }
 
     #[test]
-    fn all_rtstudio_rtlink_rpc_methods_succeed_when_disconnected() {
+    fn offline_config_rpcs_succeed_and_online_device_rpcs_reject_when_disconnected() {
         let path = yita_rtlink_path();
         let mut state = RtlinkDaemonState::new(Some(&path), None);
         for (method, params) in [
             ("daemon.info", json!({})),
             ("state.fast", json!({})),
             ("state.full", json!({})),
-            ("control.write", json!({"writes": {"rxpdo.controlword": 6, "rxpdo.target": 0.0}})),
             ("conn.set", json!({"sampleHz": 2000.0, "jlinkSpeedKhz": 8000})),
             ("conn.refresh_probes", json!({})),
-            ("sdo.restore_defaults", json!({})),
+            ("waveform.set", json!({"channel": "target", "patch": {"shape": "sine", "amplitude": 2.5}})),
+            ("gravity.set_params", json!({"swingDeg": 60.0, "damping": 0.2})),
+            ("midi.demo", json!({})),
+            ("midi.set", json!({"polyphony": 4, "torqueAxis": "d"})),
             ("logs.clear", json!({})),
         ] {
             let resp = handle_rpc_request(
@@ -3673,7 +4642,28 @@ mod tests {
             );
             assert!(
                 resp.get("error").is_none(),
-                "rtlink RPC `{method}` returned unexpected error: {resp}"
+                "offline rtlink RPC `{method}` returned unexpected error: {resp}"
+            );
+        }
+
+        for (method, params) in [
+            ("conn.toggle_enable", json!({})),
+            ("conn.clear_fault", json!({})),
+            ("conn.reboot", json!({})),
+            ("control.write", json!({"writes": {"rxpdo.target": 1.0}})),
+            ("workflow.start", json!({"id": "electrical_zero"})),
+            ("waveform.toggle", json!({"running": true})),
+            ("gravity.start_id", json!({})),
+            ("midi.toggle_play", json!({})),
+            ("sdo.restore_defaults", json!({})),
+        ] {
+            let resp = handle_rpc_request(
+                &mut state,
+                &json!({"jsonrpc": "2.0", "id": 11, "method": method, "params": params}),
+            );
+            assert!(
+                resp.get("error").is_some(),
+                "online rtlink RPC `{method}` should be rejected when disconnected: {resp}"
             );
         }
     }

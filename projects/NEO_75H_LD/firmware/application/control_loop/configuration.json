@@ -210,50 +210,6 @@
     {
       "moduleId": "app-control",
       "pageId": "app-control",
-      "key": "torqueOutputVelocityCutoffHz",
-      "type": "number",
-      "unit": "Hz",
-      "label": "输出轴速度低通",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueOutputVelocityCutoffHz",
-      "value": 60.0
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueKt",
-      "type": "number",
-      "unit": "",
-      "label": "Kt",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueKt",
-      "value": 1.0
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueKs",
-      "type": "number",
-      "unit": "s",
-      "label": "Ks",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueKs",
-      "value": 0.0
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueKv",
-      "type": "number",
-      "unit": "N·m/(rad/s)",
-      "label": "Kv",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueKv",
-      "value": 30.0
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
       "key": "controlLoopSchemaVersion",
       "type": "number",
       "unit": "",
@@ -261,6 +217,23 @@
       "hidden": true,
       "path": "/instances/app-control/parameters/controlLoopSchemaVersion",
       "value": 2
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "speedFeedback",
+      "type": "speed-feedback",
+      "unit": "",
+      "label": "速度计算",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/speedFeedback",
+      "value": {
+        "motor_reduction": {
+          "method": "pll",
+          "bandwidthHz": 50,
+          "filterHz": null
+        }
+      }
     },
     {
       "moduleId": "app-control",
@@ -309,63 +282,35 @@
     {
       "moduleId": "app-control",
       "pageId": "app-control",
-      "key": "torqueDivider",
+      "key": "torqueKt",
       "type": "number",
       "unit": "",
-      "label": "分频系数",
-      "hidden": false,
-      "path": "/instances/app-control/parameters/torqueDivider",
-      "value": 1
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "speedDivider",
-      "type": "number",
-      "unit": "",
-      "label": "分频系数",
-      "hidden": false,
-      "path": "/instances/app-control/parameters/speedDivider",
-      "value": 1
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "positionDivider",
-      "type": "number",
-      "unit": "",
-      "label": "分频系数",
-      "hidden": false,
-      "path": "/instances/app-control/parameters/positionDivider",
-      "value": 1
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "pdDivider",
-      "type": "number",
-      "unit": "",
-      "label": "分频系数",
-      "hidden": false,
-      "path": "/instances/app-control/parameters/pdDivider",
-      "value": 1
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "speedFeedback",
-      "type": "speed-feedback",
-      "unit": "",
-      "label": "速度计算",
+      "label": "Kt",
       "hidden": true,
-      "path": "/instances/app-control/parameters/speedFeedback",
-      "value": {
-        "motor_reduction": {
-          "method": "pll",
-          "bandwidthHz": 50,
-          "filterHz": null
-        }
-      }
+      "path": "/instances/app-control/parameters/torqueKt",
+      "value": 1.0
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueKs",
+      "type": "number",
+      "unit": "s",
+      "label": "Ks",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueKs",
+      "value": 0.0
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueKv",
+      "type": "number",
+      "unit": "N·m/(rad/s)",
+      "label": "Kv",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueKv",
+      "value": 30.0
     },
     {
       "moduleId": "app-control",
@@ -376,7 +321,7 @@
       "label": "力矩上限",
       "hidden": true,
       "path": "/instances/app-control/parameters/torqueLimitNm",
-      "value": 60
+      "value": 50.0
     },
     {
       "moduleId": "app-control",
@@ -432,6 +377,61 @@
       "hidden": true,
       "path": "/instances/app-control/parameters/torqueVelocityCutoffHz",
       "value": 60.0
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueOutputVelocityCutoffHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "输出轴速度低通",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueOutputVelocityCutoffHz",
+      "value": 60.0
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueDivider",
+      "type": "number",
+      "unit": "",
+      "label": "分频系数",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/torqueDivider",
+      "value": 1
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "speedDivider",
+      "type": "number",
+      "unit": "",
+      "label": "分频系数",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/speedDivider",
+      "value": 1
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "positionDivider",
+      "type": "number",
+      "unit": "",
+      "label": "分频系数",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/positionDivider",
+      "value": 1
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "pdDivider",
+      "type": "number",
+      "unit": "",
+      "label": "分频系数",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/pdDivider",
+      "value": 1
     }
   ],
   "children": [],

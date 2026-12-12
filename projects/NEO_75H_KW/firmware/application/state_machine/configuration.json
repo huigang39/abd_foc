@@ -127,13 +127,13 @@
     {
       "moduleId": "app-state",
       "pageId": "app-state",
-      "key": "profileVelocityRadS",
-      "type": "number",
-      "unit": "rad/s",
-      "label": "轮廓速度上限",
+      "key": "homingMethod",
+      "type": "select",
+      "unit": "",
+      "label": "回零方法",
       "hidden": false,
-      "path": "/instances/app-state/parameters/profileVelocityRadS",
-      "value": 0.3
+      "path": "/instances/app-state/parameters/homingMethod",
+      "value": "37"
     },
     {
       "moduleId": "app-state",
@@ -149,13 +149,13 @@
     {
       "moduleId": "app-state",
       "pageId": "app-state",
-      "key": "homingMethod",
-      "type": "select",
-      "unit": "",
-      "label": "回零方法",
+      "key": "profileVelocityRadS",
+      "type": "number",
+      "unit": "rad/s",
+      "label": "轮廓速度上限",
       "hidden": false,
-      "path": "/instances/app-state/parameters/homingMethod",
-      "value": "37"
+      "path": "/instances/app-state/parameters/profileVelocityRadS",
+      "value": 0.3
     }
   ],
   "children": [],

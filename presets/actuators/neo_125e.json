@@ -7,28 +7,28 @@
     "motor": {
       "polePairs": 20,
       "statorSlots": null,
-      "resistanceOhm": null,
-      "inductanceDH": null,
-      "inductanceQH": null,
-      "fluxWb": null,
+      "resistanceOhm": 0.025,
+      "inductanceDH": 1.8e-05,
+      "inductanceQH": 2.2e-05,
+      "fluxWb": 0.0062,
       "torqueConstantNmA": null,
       "ratedCurrentA": 29.698,
       "maxCurrentA": 90.51,
-      "ratedSpeedRpm": null,
-      "maxSpeedRpm": 10000,
-      "inertiaKgM2": null,
-      "ratedTorqueNm": null,
-      "maxTorqueNm": null,
+      "ratedSpeedRpm": 1800.0,
+      "maxSpeedRpm": 4500.0,
+      "inertiaKgM2": 0.000145,
+      "ratedTorqueNm": 6.8,
+      "maxTorqueNm": 20.5,
       "warningTemperatureC": 80.0,
       "maxTemperatureC": 120.0,
       "ntcModel": "PT5_25E2"
     },
     "reducer": {
-      "ratio": 1.0,
+      "ratio": 18.0,
       "efficiency": null,
       "backlashArcmin": null,
-      "ratedOutputTorqueNm": null,
-      "maxOutputTorqueNm": null,
+      "ratedOutputTorqueNm": 120.0,
+      "maxOutputTorqueNm": 320.0,
       "peakTorqueMargin": 2.0
     },
     "torqueCalibration": [],
@@ -40,6 +40,12 @@
       "path": "CM7/FocDriver/config/actuators/NEO/NEO_125E.json",
       "sha256": "ed895d0d12abeeb6e4456303ab6af7672466f7c3a1c61d992b11b7762cb45b5b"
     },
-    "torqueCalibrationEnabled": false
+    "torqueCalibrationEnabled": false,
+    "neoBoard": {
+      "shuntResistanceOhm": 0.00075,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScale": 133.33333333333334,
+      "gateDriver": "discrete"
+    }
   }
 }

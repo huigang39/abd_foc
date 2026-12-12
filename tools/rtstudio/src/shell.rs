@@ -2696,6 +2696,10 @@ fn render_device_status_modal(ctx: &StudioCtx) -> AnyElement {
         let c_cls = c.clone();
         let c_backdrop = c.clone();
         let c_clear = c.clone();
+        let c_conn = c.clone();
+        let conn_memo = computed(move || {
+            c_conn.link_fast.get()["connected"].as_bool() == Some(true)
+        });
 
         view()
             .absolute()
@@ -2737,19 +2741,23 @@ fn render_device_status_modal(ctx: &StudioCtx) -> AnyElement {
                                     .flex_row()
                                     .items_center()
                                     .gap_2()
-                                    .child(action_btn(
-                                        "清除故障",
-                                        Some("refresh"),
-                                        BtnTone::Outline,
-                                        false,
-                                        move || {
-                                            c_clear.call_rtlink(
-                                                "conn.clear_fault",
-                                                json!({}),
-                                                Some("已发送清除故障指令"),
-                                            );
-                                        },
-                                    ))
+                                    .child(dynamic(move || {
+                                        let is_conn = conn_memo.get();
+                                        let cc = c_clear.clone();
+                                        action_btn(
+                                            "清除故障",
+                                            Some("refresh"),
+                                            BtnTone::Outline,
+                                            !is_conn,
+                                            move || {
+                                                cc.call_rtlink(
+                                                    "conn.clear_fault",
+                                                    json!({}),
+                                                    Some("已发送清除故障指令"),
+                                                );
+                                            },
+                                        )
+                                    }))
                                     .child(action_btn(
                                         "关闭",
                                         Some("close"),

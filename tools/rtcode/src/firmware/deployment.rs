@@ -1359,9 +1359,14 @@ mod tests {
             .unwrap()
             .parent()
             .unwrap()
-            .join("projects/NEO_75H_KW/NEO_75H_KW.json");
-        let bytes = std::fs::read(path).expect("read NEO_75H_KW.json");
-        serde_json::from_slice(&bytes).expect("parse project json")
+            .join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json");
+        let bytes = std::fs::read(path).expect("read NEO_75H_KW.rtcode.json");
+        let raw: Value = serde_json::from_slice(&bytes).expect("parse project json");
+        if crate::project_v3::is_v3(&raw) {
+            crate::project_v3::expand_v3_to_internal(&raw)
+        } else {
+            raw
+        }
     }
 
     #[test]

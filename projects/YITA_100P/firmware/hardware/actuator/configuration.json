@@ -47,6 +47,7 @@
     },
     "reducer": {
       "ratio": 22.1538,
+      "ratedOutputTorqueNm": 45.0,
       "maxOutputTorqueNm": 90.0,
       "peakTorqueMargin": 1.2,
       "efficiency": null,

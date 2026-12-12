@@ -29,13 +29,13 @@
     {
       "moduleId": "app-scheduler",
       "pageId": "app-scheduler",
-      "key": "hardwareProfile",
+      "key": "scheduler",
       "type": "select",
       "unit": "",
-      "label": "配置来源",
+      "label": "调度方式",
       "hidden": true,
-      "path": "/instances/app-scheduler/parameters/hardwareProfile",
-      "value": "custom"
+      "path": "/instances/app-scheduler/parameters/scheduler",
+      "value": "cooperative"
     },
     {
       "moduleId": "app-scheduler",
@@ -51,13 +51,13 @@
     {
       "moduleId": "app-scheduler",
       "pageId": "app-scheduler",
-      "key": "scheduler",
+      "key": "hardwareProfile",
       "type": "select",
       "unit": "",
-      "label": "调度方式",
+      "label": "配置来源",
       "hidden": true,
-      "path": "/instances/app-scheduler/parameters/scheduler",
-      "value": "cooperative"
+      "path": "/instances/app-scheduler/parameters/hardwareProfile",
+      "value": "custom"
     }
   ],
   "children": [],

@@ -302,22 +302,8 @@
           }
         },
         {
-          "id": "GATE_DISABLE",
-          "name": "门极禁止",
-          "kind": "gpio",
-          "instance": "GPIO",
-          "pins": {
-            "IO": "PE1"
-          },
-          "settings": {
-            "direction": "output",
-            "pull": "none",
-            "initialLevel": "high"
-          }
-        },
-        {
           "id": "inverter-temperature",
-          "name": "逆变器温度",
+          "name": "驱动板温度",
           "kind": "adc",
           "instance": "ADC2",
           "pins": {
@@ -346,9 +332,24 @@
             "sampleCycles": 32.5,
             "trigger": "",
             "currentGain": null,
-            "dividerOhm": 10000
+            "dividerOhm": 10000,
+            "ntcModel": "PT5_25E2"
           },
           "preset": "temperature"
+        },
+        {
+          "id": "GATE_DISABLE",
+          "name": "门极禁止",
+          "kind": "gpio",
+          "instance": "GPIO",
+          "pins": {
+            "IO": "PE1"
+          },
+          "settings": {
+            "direction": "output",
+            "pull": "none",
+            "initialLevel": "high"
+          }
         },
         {
           "id": "kw-uart",
@@ -389,7 +390,7 @@
       "label": "设计母线电压",
       "hidden": true,
       "path": "/instances/hw-peripherals/parameters/busVoltageV",
-      "value": 48
+      "value": 48.0
     },
     {
       "moduleId": "hw-peripherals",
@@ -400,7 +401,7 @@
       "label": "电流测量链增益",
       "hidden": true,
       "path": "/instances/hw-peripherals/parameters/currentGain",
-      "value": 0.025
+      "value": 10.0
     },
     {
       "moduleId": "hw-peripherals",
@@ -590,7 +591,7 @@
       "value": [
         {
           "id": "motor-data",
-          "name": "读取双角度",
+          "name": "主数据",
           "purpose": "data",
           "mode": "request_response",
           "requestHex": "3B",
@@ -604,7 +605,7 @@
           "dataBits": 24,
           "byteOrder": "little",
           "valueScale": 0.000047936899621426287,
-          "valueOffset": 0,
+          "valueOffset": 0.0,
           "checksum": "xor8",
           "checksumStart": 0,
           "statusOffset": 7,
@@ -834,7 +835,7 @@
       "value": [
         {
           "id": "output-data",
-          "name": "读取双角度",
+          "name": "主数据",
           "purpose": "data",
           "mode": "request_response",
           "requestHex": "3B",
@@ -847,8 +848,8 @@
           "dataType": "unsigned",
           "dataBits": 24,
           "byteOrder": "little",
-          "valueScale": 0.000011984224905356658,
-          "valueOffset": 0,
+          "valueScale": 0.000011984224905356572,
+          "valueOffset": 0.0,
           "checksum": "xor8",
           "checksumStart": 0,
           "statusOffset": 7,
@@ -1080,6 +1081,17 @@
     {
       "moduleId": "hw-drivers",
       "pageId": "board",
+      "key": "torqueSensorGain",
+      "type": "number",
+      "unit": "",
+      "label": "增益系数",
+      "hidden": false,
+      "path": "/instances/hw-drivers/parameters/torqueSensorGain",
+      "value": -1.0
+    },
+    {
+      "moduleId": "hw-drivers",
+      "pageId": "board",
       "key": "torqueSensorTiming",
       "type": "select",
       "unit": "",
@@ -1263,28 +1275,6 @@
       "hidden": true,
       "path": "/instances/hw-drivers/parameters/customDrivers",
       "value": []
-    },
-    {
-      "moduleId": "hw-drivers",
-      "pageId": "board",
-      "key": "motorEncoderCapability",
-      "type": null,
-      "unit": "",
-      "label": "",
-      "hidden": false,
-      "path": "/instances/hw-drivers/parameters/motorEncoderCapability",
-      "value": "present"
-    },
-    {
-      "moduleId": "hw-drivers",
-      "pageId": "board",
-      "key": "torqueSensorGain",
-      "type": "number",
-      "unit": "",
-      "label": "增益系数",
-      "hidden": false,
-      "path": "/instances/hw-drivers/parameters/torqueSensorGain",
-      "value": -1
     }
   ],
   "children": [],
@@ -1385,9 +1375,10 @@
     "vendor": "st",
     "mcu": "STM32H745",
     "board": "NEO",
-    "busVoltageV": 48,
-    "busVoltageMinV": 24.0,
+    "busVoltageV": 48.0,
+    "busVoltageMinV": 18.0,
     "busVoltageMaxV": 60.0,
+    "ratedCurrentA": 10.889,
     "maxCurrentA": 33.234,
     "pwmHz": 20000,
     "adcBits": 14,
@@ -1396,10 +1387,148 @@
     "flashKiB": 2048,
     "eraseKiB": 128,
     "firmwareReserveKiB": 896,
-    "phaseCurrentScale": 40,
+    "phaseCurrentScale": 40.0,
     "terminalVoltageScale": 21.000000853333336,
     "busVoltageScale": 19.000000015515152,
+    "shuntResistanceOhm": 0.0025,
+    "currentAmplifierGain": 10.0,
     "bindings": [],
+    "memoryLayout": {
+      "mcu": "STM32H745",
+      "board": "NEO",
+      "banks": [
+        {
+          "id": "internal-flash-1",
+          "name": "Bank 1",
+          "baseAddress": 134217728,
+          "sizeKiB": 1024,
+          "executable": true,
+          "sectors": [
+            {
+              "id": "bank1-sector0",
+              "name": "Sector 0",
+              "offsetKiB": 0,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector1",
+              "name": "Sector 1",
+              "offsetKiB": 128,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector2",
+              "name": "Sector 2",
+              "offsetKiB": 256,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector3",
+              "name": "Sector 3",
+              "offsetKiB": 384,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector4",
+              "name": "Sector 4",
+              "offsetKiB": 512,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector5",
+              "name": "Sector 5",
+              "offsetKiB": 640,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector6",
+              "name": "Sector 6",
+              "offsetKiB": 768,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank1-sector7",
+              "name": "Sector 7",
+              "offsetKiB": 896,
+              "sizeKiB": 128,
+              "reserved": false
+            }
+          ]
+        },
+        {
+          "id": "internal-flash-2",
+          "name": "Bank 2",
+          "baseAddress": 135266304,
+          "sizeKiB": 1024,
+          "executable": true,
+          "sectors": [
+            {
+              "id": "bank2-sector0",
+              "name": "Sector 0",
+              "offsetKiB": 0,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector1",
+              "name": "Sector 1",
+              "offsetKiB": 128,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector2",
+              "name": "Sector 2",
+              "offsetKiB": 256,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector3",
+              "name": "Sector 3",
+              "offsetKiB": 384,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector4",
+              "name": "Sector 4",
+              "offsetKiB": 512,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector5",
+              "name": "Sector 5",
+              "offsetKiB": 640,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector6",
+              "name": "Sector 6",
+              "offsetKiB": 768,
+              "sizeKiB": 128,
+              "reserved": false
+            },
+            {
+              "id": "bank2-sector7",
+              "name": "Sector 7",
+              "offsetKiB": 896,
+              "sizeKiB": 128,
+              "reserved": false
+            }
+          ]
+        }
+      ]
+    },
     "hardware": {
       "hw-platform": {
         "architecture": "arm",
@@ -1543,6 +1672,42 @@
             }
           },
           {
+            "id": "inverter-temperature",
+            "name": "驱动板温度",
+            "kind": "adc",
+            "instance": "ADC2",
+            "pins": {
+              "INP15": "PA3"
+            },
+            "settings": {
+              "adcBits": 14,
+              "sampleCycles": 32.5,
+              "trigger": "",
+              "currentGain": null,
+              "ntcModel": "NCP15XV103J03RC",
+              "dividerOhm": 3300
+            },
+            "preset": "temperature"
+          },
+          {
+            "id": "common-temperature",
+            "name": "电机温度 UV 相",
+            "kind": "adc",
+            "instance": "ADC1",
+            "pins": {
+              "INP16": "PA0"
+            },
+            "settings": {
+              "adcBits": 14,
+              "sampleCycles": 32.5,
+              "trigger": "",
+              "currentGain": null,
+              "dividerOhm": 10000,
+              "ntcModel": "PT5_25E2"
+            },
+            "preset": "temperature"
+          },
+          {
             "id": "GATE_DISABLE",
             "name": "门极禁止",
             "kind": "gpio",
@@ -1575,8 +1740,8 @@
           }
         ],
         "currentTopology": "three_shunt",
-        "busVoltageV": 48,
-        "currentGain": null,
+        "busVoltageV": 48.0,
+        "currentGain": 10.0,
         "adcOffsetDurationMs": 50,
         "adcReferenceV": 3.3,
         "pwmHz": 20000,
@@ -1599,7 +1764,7 @@
         "motorEncoderCommands": [
           {
             "id": "motor-data",
-            "name": "读取双角度",
+            "name": "主数据",
             "purpose": "data",
             "mode": "request_response",
             "requestHex": "3B",
@@ -1613,7 +1778,7 @@
             "dataBits": 24,
             "byteOrder": "little",
             "valueScale": 0.000047936899621426287,
-            "valueOffset": 0,
+            "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
             "statusOffset": 7,
@@ -1623,7 +1788,7 @@
         ],
         "motorEncoderAngleDomain": "mechanical",
         "encoderBits": 17,
-        "motorEncoderCountsPerRev": null,
+        "motorEncoderCountsPerRev": 131072,
         "motorEncoderDirection": "calibration",
         "motorEncoderTiming": "fast",
         "motorEncoderRateHz": 20000,
@@ -1643,7 +1808,7 @@
         "outputEncoderCommands": [
           {
             "id": "output-data",
-            "name": "读取双角度",
+            "name": "主数据",
             "purpose": "data",
             "mode": "request_response",
             "requestHex": "3B",
@@ -1657,7 +1822,7 @@
             "dataBits": 24,
             "byteOrder": "little",
             "valueScale": 0.000011984224905356572,
-            "valueOffset": 0,
+            "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
             "statusOffset": 7,
@@ -1667,7 +1832,7 @@
         ],
         "outputEncoderAngleDomain": "mechanical",
         "outputEncoderBits": 19,
-        "outputEncoderCountsPerRev": null,
+        "outputEncoderCountsPerRev": 524288,
         "outputEncoderDirection": "positive",
         "outputEncoderTiming": "fast",
         "outputEncoderRateHz": 20000,
@@ -1685,6 +1850,7 @@
         "torqueSensorUnit": "nm",
         "torqueSensorRangeNm": null,
         "torqueSensorScale": null,
+        "torqueSensorGain": -1.0,
         "torqueSensorTiming": "periodic",
         "torqueSensorBitrate": 256000,
         "gateDriverCapability": "present",
@@ -1701,17 +1867,9 @@
         "gateDriverTimeoutUs": null,
         "gateDriverBitrate": null,
         "hallCapability": "unconfirmed",
-        "customDrivers": [],
-        "torqueSensorGain": -1
+        "customDrivers": []
       }
-    },
-    "memoryLayout": {
-      "mcu": "",
-      "board": "",
-      "banks": []
-    },
-    "currentAmplifierGain": 10,
-    "shuntResistanceOhm": 0.0025
+    }
   },
   "target": {
     "vendor": "st",
@@ -1855,6 +2013,7 @@
         }
       ]
     },
+    "placementMode": "layers",
     "placements": {
       "hw": {
         "bankId": "internal-flash-1",
@@ -1898,7 +2057,6 @@
         ],
         "budgetKiB": null
       }
-    },
-    "placementMode": "layers"
+    }
   }
 }

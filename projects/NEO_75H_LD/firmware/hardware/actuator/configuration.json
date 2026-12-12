@@ -25,34 +25,33 @@
     "torque_calibration"
   ],
   "equipment": {
-    "id": "neo-actuator",
+    "id": "neo_75h_ld",
     "name": "NEO_75H_LD",
     "motor": {
       "polePairs": 10,
-      "statorSlots": null,
       "resistanceOhm": 0.15,
       "inductanceDH": 0.0001755,
       "inductanceQH": 0.000189,
       "fluxWb": 0.007977,
-      "torqueConstantNmA": null,
       "ratedCurrentA": 10.889,
       "maxCurrentA": 33.234,
-      "ratedSpeedRpm": null,
-      "maxSpeedRpm": 10000,
+      "ratedSpeedRpm": 2500.0,
+      "maxSpeedRpm": 5500.0,
+      "ntcModel": "PT5_25E2",
       "inertiaKgM2": 0.0000261,
       "ratedTorqueNm": 1.05,
       "maxTorqueNm": 3.15,
       "warningTemperatureC": 80.0,
       "maxTemperatureC": 120.0,
-      "ntcModel": "PT5_25E2"
+      "torqueConstantNmA": null
     },
     "reducer": {
       "ratio": 51.0,
-      "efficiency": null,
-      "backlashArcmin": null,
-      "ratedOutputTorqueNm": null,
+      "ratedOutputTorqueNm": 25.0,
       "maxOutputTorqueNm": 50.0,
-      "peakTorqueMargin": 2.0
+      "peakTorqueMargin": 2.0,
+      "efficiency": null,
+      "backlashArcmin": null
     },
     "torqueCalibration": [
       {
@@ -136,21 +135,6 @@
         "torqueNm": 70.4
       }
     ],
-    "sensors": {
-      "torque": "LD"
-    },
-    "source": {
-      "project": "neofsa",
-      "path": "CM7/FocDriver/config/actuators/NEO/NEO_75H_LD.json",
-      "sha256": "85ab0824911eee7ba28b9293a78fe2173e191f943b7a72cb6179d17cce6ba488",
-      "torqueCalibration": {
-        "path": "CM7/FocDriver/tools/params/param_list_factory_data.py",
-        "sha256": "e92386b0a566d73f0ea5c9e2794c5667c6e1a041113c612087389fb334f7a4c7",
-        "axis": "output",
-        "currentUnit": "A",
-        "torqueUnit": "N*m"
-      }
-    },
     "torqueCalibrationEnabled": true
   }
 }

@@ -196,6 +196,7 @@ static void background_tasks(uint32_t now) {
         if (service_communication) service_communication();
         DriveOutput feedback = drive.previous_output;
         feedback.gate_enabled = sample.output.gate_enabled;
+        host.completed_calibrations = parameters.completed_calibrations;
         host_feedback(
             &host, &host_mailbox, &drive.sample.frame, &drive.config, &feedback);
         neo_shared_memory_feedback(&neo_shared, &drive.sample.frame, &drive.config, &feedback);

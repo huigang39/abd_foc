@@ -41,7 +41,7 @@
           "name": "共享内存",
           "transport": "shared_memory",
           "protocol": "neo_shared_memory",
-          "timeoutMs": 0
+          "timeoutMs": null
         }
       ]
     },
@@ -65,7 +65,7 @@
       "label": "",
       "hidden": false,
       "path": "/instances/app-communication/parameters/timeoutMs",
-      "value": 0
+      "value": null
     }
   ],
   "children": [],

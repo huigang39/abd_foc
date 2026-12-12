@@ -114,7 +114,7 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
         !positive(drive_config->profile.effort_slope))
         return false;
     if ((drive_config->supported_modes & CONTROL_MODE_BIT(CONTROL_MODE_HM)) &&
-        ((drive_config->profile.homing_method != 35 && drive_config->profile.homing_method != 37) ||
+        (drive_config->profile.homing_method != 37 ||
          !isfinite(drive_config->profile.home_offset)))
         return false;
     if ((drive_config->supported_modes &

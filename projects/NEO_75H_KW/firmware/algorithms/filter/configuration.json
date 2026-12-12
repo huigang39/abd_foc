@@ -12,7 +12,7 @@
       "value": {
         "id": "load_torque_low_pass",
         "type": "load_torque_low_pass",
-        "name": "$i18n:reference.catalog.children.alg-filter.2.template.name",
+        "name": "负载力矩低通滤波器",
         "compiled": true,
         "enabled": true,
         "routing": {},
@@ -28,7 +28,7 @@
       "value": {
         "id": "load_torque_motor_speed_notch",
         "type": "load_torque_motor_speed_notch",
-        "name": "$i18n:reference.catalog.children.alg-filter.4.template.name",
+        "name": "负载力矩动态陷波器",
         "compiled": true,
         "enabled": false,
         "routing": {},
@@ -50,25 +50,9 @@
       "pageId": "algo-filter",
       "path": "/instances/algo-filter/parameters/children/2",
       "value": {
-        "id": "motor_temperature_low_pass",
-        "type": "motor_temperature_low_pass",
-        "name": "电机温度低通",
-        "compiled": true,
-        "enabled": true,
-        "routing": {},
-        "parameters": {
-          "cutoffHz": 0.8
-        }
-      }
-    },
-    {
-      "moduleId": "algo-filter",
-      "pageId": "algo-filter",
-      "path": "/instances/algo-filter/parameters/children/3",
-      "value": {
-        "id": "inverter_temperature_low_pass",
-        "type": "inverter_temperature_low_pass",
-        "name": "逆变器温度低通",
+        "id": "temperature_low_pass",
+        "type": "temperature_low_pass",
+        "name": "温度低通滤波器",
         "compiled": true,
         "enabled": true,
         "routing": {},

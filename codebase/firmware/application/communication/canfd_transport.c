@@ -126,6 +126,46 @@ static void handle_rxpdo_frame(CanFdTransport *state, const uint8_t *data, uint8
     atomic_thread_fence(memory_order_seq_cst);
 }
 
+static void handle_midi_sound_frame(CanFdTransport *state,
+                                    const uint8_t *data,
+                                    uint8_t len,
+                                    uint32_t now_us) {
+    if (len < 20u)
+        return;
+    state->last_master_rx_us = now_us;
+    HostMailbox snap = {0};
+    uint32_t next_c = (state->mailbox.commit + 2u) & ~1u;
+    if (next_c == 0u)
+        next_c = 2u;
+    snap.version = 4u;
+    snap.commit = next_c;
+    snap.session = CANFD_SESSION_MAGIC;
+    snap.lease_us = 500000u;
+    snap.request = 1u;
+    snap.controlword = state->mailbox.controlword ? state->mailbox.controlword : 6u;
+    snap.mode = state->mailbox.mode ? state->mailbox.mode : 10;
+    snap.flags = 0u;
+    snap.sequence = state->mailbox.sequence + 1u;
+    for (unsigned i = 0u; i < 10u; ++i)
+        snap.values[i] = state->mailbox.values[i];
+    for (unsigned i = 0u; i < 5u; ++i)
+        snap.values[10u + i] = get_f32_le(data + i * 4u);
+
+    state->mailbox.session = snap.session;
+    state->mailbox.lease_us = snap.lease_us;
+    state->mailbox.request = snap.request;
+    state->mailbox.controlword = snap.controlword;
+    state->mailbox.mode = snap.mode;
+    state->mailbox.flags = snap.flags;
+    state->mailbox.sequence = snap.sequence;
+    for (unsigned i = 10u; i < 15u; ++i)
+        state->mailbox.values[i] = snap.values[i];
+    state->mailbox.reserved = host_request_checksum(&snap);
+    atomic_thread_fence(memory_order_seq_cst);
+    state->mailbox.commit = next_c;
+    atomic_thread_fence(memory_order_seq_cst);
+}
+
 static void handle_stream_cfg_frame(CanFdTransport *state,
                                     const uint8_t *data,
                                     uint8_t len,
@@ -240,6 +280,8 @@ void canfd_transport_poll(CanFdTransport *state,
             break;
         if (rx.id == (uint16_t)(0x200u + state->node_id)) {
             handle_rxpdo_frame(state, rx.data, rx.length, now_us);
+        } else if (rx.id == (uint16_t)(0x220u + state->node_id)) {
+            handle_midi_sound_frame(state, rx.data, rx.length, now_us);
         } else if (rx.id == (uint16_t)(0x2A0u + state->node_id)) {
             handle_stream_cfg_frame(state, rx.data, rx.length, now_us);
         } else if (rx.id == (uint16_t)(0x600u + state->node_id) || rx.id == 0x600u) {

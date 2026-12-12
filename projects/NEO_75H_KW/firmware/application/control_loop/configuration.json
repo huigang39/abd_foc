@@ -210,50 +210,6 @@
     {
       "moduleId": "app-control",
       "pageId": "app-control",
-      "key": "torqueRateCutoffHz",
-      "type": "number",
-      "unit": "Hz",
-      "label": "微分低通(0 默认100)",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueRateCutoffHz",
-      "value": 50
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueKt",
-      "type": "number",
-      "unit": "",
-      "label": "Kt",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueKt",
-      "value": 2.4
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueKs",
-      "type": "number",
-      "unit": "s",
-      "label": "Ks",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueKs",
-      "value": 0.006
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueKv",
-      "type": "number",
-      "unit": "N·m/(rad/s)",
-      "label": "Kv",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueKv",
-      "value": 65
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
       "key": "controlLoopSchemaVersion",
       "type": "number",
       "unit": "",
@@ -261,6 +217,23 @@
       "hidden": true,
       "path": "/instances/app-control/parameters/controlLoopSchemaVersion",
       "value": 2
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "speedFeedback",
+      "type": "speed-feedback",
+      "unit": "",
+      "label": "速度计算",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/speedFeedback",
+      "value": {
+        "motor_reduction": {
+          "method": "pll",
+          "bandwidthHz": 50,
+          "filterHz": null
+        }
+      }
     },
     {
       "moduleId": "app-control",
@@ -309,6 +282,116 @@
     {
       "moduleId": "app-control",
       "pageId": "app-control",
+      "key": "torqueKt",
+      "type": "number",
+      "unit": "",
+      "label": "Kt",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueKt",
+      "value": 2.4
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueKs",
+      "type": "number",
+      "unit": "s",
+      "label": "Ks",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueKs",
+      "value": 0.006
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueKv",
+      "type": "number",
+      "unit": "N·m/(rad/s)",
+      "label": "Kv",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueKv",
+      "value": 65
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueLimitNm",
+      "type": "number",
+      "unit": "N·m",
+      "label": "力矩上限",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueLimitNm",
+      "value": 50.0
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueSlewNmS",
+      "type": "number",
+      "unit": "N·m/s",
+      "label": "指令变化率",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueSlewNmS",
+      "value": 400
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueReferenceCutoffHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "指令低通(0 关闭)",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueReferenceCutoffHz",
+      "value": 0
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueMeasurementCutoffHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "测量低通(0 默认200)",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueMeasurementCutoffHz",
+      "value": 400
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueRateCutoffHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "微分低通(0 默认100)",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueRateCutoffHz",
+      "value": 50
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueVelocityCutoffHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "速度低通",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueVelocityCutoffHz",
+      "value": 200
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueOutputVelocityCutoffHz",
+      "type": "number",
+      "unit": "Hz",
+      "label": "输出轴速度低通",
+      "hidden": true,
+      "path": "/instances/app-control/parameters/torqueOutputVelocityCutoffHz",
+      "value": 20
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
       "key": "torqueDivider",
       "type": "number",
       "unit": "",
@@ -349,89 +432,6 @@
       "hidden": false,
       "path": "/instances/app-control/parameters/pdDivider",
       "value": 1
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "speedFeedback",
-      "type": "speed-feedback",
-      "unit": "",
-      "label": "速度计算",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/speedFeedback",
-      "value": {
-        "motor_reduction": {
-          "method": "pll",
-          "bandwidthHz": 50,
-          "filterHz": null
-        }
-      }
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueLimitNm",
-      "type": "number",
-      "unit": "N·m",
-      "label": "力矩上限",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueLimitNm",
-      "value": 60
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueSlewNmS",
-      "type": "number",
-      "unit": "N·m/s",
-      "label": "指令变化率",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueSlewNmS",
-      "value": 400
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueReferenceCutoffHz",
-      "type": "number",
-      "unit": "Hz",
-      "label": "指令低通(0 关闭)",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueReferenceCutoffHz",
-      "value": 0
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueMeasurementCutoffHz",
-      "type": "number",
-      "unit": "Hz",
-      "label": "测量低通(0 默认200)",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueMeasurementCutoffHz",
-      "value": 400
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueVelocityCutoffHz",
-      "type": "number",
-      "unit": "Hz",
-      "label": "速度低通",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueVelocityCutoffHz",
-      "value": 200
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "torqueOutputVelocityCutoffHz",
-      "type": "number",
-      "unit": "Hz",
-      "label": "输出轴速度低通",
-      "hidden": true,
-      "path": "/instances/app-control/parameters/torqueOutputVelocityCutoffHz",
-      "value": 20
     }
   ],
   "children": [],

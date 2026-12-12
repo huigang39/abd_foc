@@ -14,9 +14,9 @@
       "torqueConstantNmA": null,
       "ratedCurrentA": 30.264,
       "maxCurrentA": 90.227,
-      "ratedSpeedRpm": null,
-      "maxSpeedRpm": 10000,
-      "inertiaKgM2": null,
+      "ratedSpeedRpm": 2500.0,
+      "maxSpeedRpm": 6000.0,
+      "inertiaKgM2": 6.4e-05,
       "ratedTorqueNm": 3.0,
       "maxTorqueNm": 11.0,
       "warningTemperatureC": 80.0,
@@ -27,8 +27,8 @@
       "ratio": 21.764,
       "efficiency": null,
       "backlashArcmin": null,
-      "ratedOutputTorqueNm": null,
-      "maxOutputTorqueNm": null,
+      "ratedOutputTorqueNm": 65.3,
+      "maxOutputTorqueNm": 180.0,
       "peakTorqueMargin": 2.0
     },
     "torqueCalibration": [],
@@ -40,6 +40,12 @@
       "path": "CM7/FocDriver/config/actuators/NEO/NEO_95E_MINI.json",
       "sha256": "321bc76a9f3d90b63a3496a0946a657305cbdc6732a037057add2ed8198cf828"
     },
-    "torqueCalibrationEnabled": false
+    "torqueCalibrationEnabled": false,
+    "neoBoard": {
+      "shuntResistanceOhm": 0.0011,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScale": 90.9090909090909,
+      "gateDriver": "discrete"
+    }
   }
 }

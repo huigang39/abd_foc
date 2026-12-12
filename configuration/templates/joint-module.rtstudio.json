@@ -352,7 +352,7 @@
                 {
                   "label": "额定/峰值力矩",
                   "prefix": "额定",
-                  "valuePath": "$act/motor/ratedTorqueNm",
+                  "valuePath": "$code/v3/actuator/reducer/ratedOutputTorqueNm",
                   "subPrefix": "峰值",
                   "subValuePath": "$code/v3/actuator/reducer/maxOutputTorqueNm",
                   "decimals": 1,
@@ -498,10 +498,10 @@
                       "kind": "field",
                       "control": "number",
                       "label": "额定输出力矩",
-                      "valuePath": "$act/motor/ratedTorqueNm",
+                      "valuePath": "$code/v3/actuator/reducer/ratedOutputTorqueNm",
                       "unit": "N·m",
                       "min": 0,
-                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/ratedTorqueNm", "value": "$value" } }
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/reducer/ratedOutputTorqueNm", "value": "$value" } }
                     },
                     {
                       "kind": "field",
@@ -1719,7 +1719,7 @@
             },
             "center": {
               "kind": "tabs",
-              "panels": ["op::scope", "op::sdo", "op::variables", "op::connection"]
+              "panels": ["op::scope", "op::sdo", "op::midi", "op::variables", "op::connection"]
             },
             "bottom": {
               "size": 156,
@@ -1745,7 +1745,7 @@
               "kind": "h_split",
               "children": [
                 { "size": 540, "node": { "kind": "tabs", "panels": ["op::scope"] } },
-                { "size": 540, "node": { "kind": "tabs", "panels": ["op::sdo", "op::variables", "op::connection"] } }
+                { "size": 540, "node": { "kind": "tabs", "panels": ["op::sdo", "op::midi", "op::variables", "op::connection"] } }
               ]
             },
             "bottom": {
@@ -1774,6 +1774,7 @@
                   "label": "使能",
                   "icon": "power-off",
                   "tone": "primary",
+                  "disabledWhen": { "path": "$link/connected", "ne": true },
                   "activeWhenPath": "$link/enabled",
                   "activeLabel": "失能",
                   "activeIcon": "power-off",
@@ -1784,12 +1785,14 @@
                   "label": "重启",
                   "icon": "refresh",
                   "tone": "outline",
+                  "disabledWhen": { "path": "$link/connected", "ne": true },
                   "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已重启目标设备" }
                 },
                 {
                   "label": "状态",
                   "icon": "gauge",
                   "tone": "outline",
+                  "disabledWhen": { "path": "$link/connected", "ne": true },
                   "tonePath": "$link/diagnostics/buttonTone",
                   "onClick": { "action": "open_status_modal" }
                 }
@@ -1801,112 +1804,24 @@
               "valuePath": "$ui/control_tab",
               "options": [
                 { "value": "motion", "label": "运动" },
-                { "value": "calibration", "label": "校准" }
+                { "value": "calibration", "label": "校准" },
+                { "value": "gravity", "label": "重力补偿" }
               ],
               "onChange": { "action": "set_ui", "key": "control_tab", "value": "$value" }
             },
             {
-              "kind": "card",
-              "title": "指令",
-              "when": { "path": "$ui/control_tab", "eq": "motion" },
-              "headerActions": [
-                {
-                  "label": "归零",
-                  "tone": "outline",
-                  "onClick": {
-                    "action": "batch",
-                    "steps": [
-                      { "action": "set_ui", "key": "target_draft", "value": 0.0 },
-                      { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "writes": { "rxpdo.target": 0.0, "rxpdo.torque_ff": 0.0 }, "log": "目标给定已归零" } }
-                    ]
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "kind": "field",
-                  "control": "select",
-                  "label": "控制模式",
-                  "valuePath": "$link/effectiveMode",
-                  "optionsPath": "$link/modeOptions",
-                  "maxWidth": 300,
-                  "onChange": {
-                    "action": "batch",
-                    "steps": [
-                      { "action": "set_ui", "key": "target_draft", "value": 0.0 },
-                      { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "writes": { "rxpdo.mode": "$value", "rxpdo.target": 0.0 } } }
-                    ]
-                  }
-                },
-                {
-                  "kind": "segmented_tabs",
-                  "variant": "underline",
-                  "valuePath": "$ui/motion_input_mode",
-                  "options": [
-                    { "value": "manual", "label": "手动" },
-                    { "value": "waveform", "label": "波形" }
-                  ],
-                  "onChange": { "action": "set_ui", "key": "motion_input_mode", "value": "$value" }
-                },
-                {
-                  "kind": "field",
-                  "when": { "path": "$ui/motion_input_mode", "ne": "waveform" },
-                  "control": "slider_number",
-                  "label": "目标给定",
-                  "valuePath": "$ui/target_draft",
-                  "spanPath": "$link/targetMax",
-                  "defaultSpan": 5.0,
-                  "onChange": { "action": "set_ui", "key": "target_draft", "value": "$value" },
-                  "trailingAction": {
-                    "label": "下发",
-                    "tone": "primary",
-                    "onClick": { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "writes": { "rxpdo.target": "$ui/target_draft" }, "log": "下发目标给定" } }
-                  }
-                },
-                {
-                  "kind": "stack",
-                  "when": { "path": "$ui/motion_input_mode", "eq": "waveform" },
-                  "children": [
-                    {
-                      "kind": "waveform_preview",
-                      "shapePath": "$link/excitation/shape",
-                      "amplitudePath": "$link/excitation/amplitude",
-                      "offsetPath": "$link/excitation/offset",
-                      "freqPath": "$link/excitation/frequencyHz",
-                      "height": 112
-                    },
-                    {
-                      "kind": "field",
-                      "control": "select",
-                      "label": "波形类型",
-                      "valuePath": "$link/excitation/shape",
-                      "maxWidth": 280,
-                      "options": [
-                        { "value": "none", "label": "停止输出" },
-                        { "value": "sine", "label": "正弦波" },
-                        { "value": "square", "label": "方波" },
-                        { "value": "triangle", "label": "三角波" },
-                        { "value": "sawtooth", "label": "锯齿波" },
-                        { "value": "chirp", "label": "扫频 (Chirp)" }
-                      ],
-                      "onChange": { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "excitation": { "shape": "$value" } } }
-                    },
-                    {
-                      "kind": "grid",
-                      "children": [
-                        { "kind": "field", "control": "number", "label": "幅值", "valuePath": "$link/excitation/amplitude", "min": 0, "onChange": { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "excitation": { "amplitude": "$value" } } } },
-                        { "kind": "field", "control": "number", "label": "频率", "valuePath": "$link/excitation/frequencyHz", "unit": "Hz", "min": 0.05, "max": 200, "onChange": { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "excitation": { "frequencyHz": "$value" } } } }
-                      ]
-                    }
-                  ]
-                }
-              ]
+              "kind": "motion_command_panel",
+              "when": { "path": "$ui/control_tab", "eq": "motion" }
             },
             {
               "kind": "workflow_list",
               "when": { "path": "$ui/control_tab", "eq": "calibration" },
               "workflowsPath": "$link/workflows",
               "focusPanelOnStart": "op::scope"
+            },
+            {
+              "kind": "gravity_panel",
+              "when": { "path": "$ui/control_tab", "eq": "gravity" }
             }
           ]
         },
@@ -1966,6 +1881,16 @@
           ]
         },
         {
+          "id": "op::midi",
+          "title": "MIDI",
+          "icon": "music",
+          "closable": true,
+          "layout": "fill",
+          "blocks": [
+            { "kind": "midi_panel" }
+          ]
+        },
+        {
           "id": "op::variables",
           "title": "变量监视",
           "icon": "variables",
@@ -2008,6 +1933,7 @@
                   "label": "重启设备",
                   "icon": "refresh",
                   "tone": "outline",
+                  "disabledWhen": { "path": "$link/connected", "ne": true },
                   "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已重启目标设备" }
                 }
               ],
@@ -2120,6 +2046,7 @@
                   "label": "重启设备",
                   "icon": "refresh",
                   "tone": "outline",
+                  "disabledWhen": { "path": "$link/connected", "ne": true },
                   "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已发送重启指令" }
                 }
               ],

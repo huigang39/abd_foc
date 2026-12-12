@@ -591,14 +591,19 @@ pub fn run(
             crate::daemon::run_daemon(port, prof.as_deref().map(Path::new), scope_port)
         }
         "midi" => {
-            let track = match find_option(args, "--file") {
-                Some(p) => crate::midi::MidiTrackData::load_file(Path::new(&p))?,
-                None => crate::midi::MidiTrackData::default(),
+            let song = match find_option(args, "--file") {
+                Some(p) => crate::midi::MidiSong::load_file(Path::new(&p))?,
+                None => crate::midi::MidiSong::default(),
             };
+            let track = song
+                .tracks
+                .first()
+                .ok_or_else(|| "MIDI 文件中无可用轨道".to_owned())?;
             Ok(json!({
-                "title": track.title,
+                "title": format!("{} · {}", song.name, track.title),
                 "durationS": track.duration_s,
                 "noteCount": track.notes.len(),
+                "trackCount": song.tracks.len(),
                 "canvas": track.build_piano_roll_canvas(0.0, false)
             }))
         }

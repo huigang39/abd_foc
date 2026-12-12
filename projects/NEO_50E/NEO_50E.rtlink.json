@@ -1,0 +1,3097 @@
+{
+  "schema": "rtlink-profile/v3",
+  "name": "NEO_50E",
+  "description": "NEO_50E (STM32H745) 自动生成的通用设备运行描述包",
+  "companionScopeProfile": "NEO_50E.rtscope.json",
+  "connection": {
+    "transport": "jlink",
+    "supportsEthercat": false,
+    "supportsCanfd": false,
+    "device": "STM32H745II",
+    "interface": "swd",
+    "speedKhz": 4000,
+    "elf": "build/cm7.elf",
+    "flashAddress": "0x08000000",
+    "mailboxAddress": "0x38000100",
+    "parametersAddress": "0x38000800",
+    "identityAddress": "0x2001FFC0",
+    "uidAddress": "0x1FF1E800",
+    "uidBytes": 12,
+    "mailbox": {
+      "protocol": "seqlock-v4",
+      "size": 256,
+      "magic": "0x4A4C4E4B",
+      "session": "0x52544C4B",
+      "leaseUs": 500000,
+      "enableSequence": [
+        6,
+        7,
+        15
+      ],
+      "targetRouting": [
+        {
+          "modes": [
+            1,
+            8,
+            -128
+          ],
+          "offset": 40
+        },
+        {
+          "modes": [
+            3,
+            9,
+            -126,
+            -125
+          ],
+          "offset": 44
+        },
+        {
+          "modes": [
+            4,
+            10
+          ],
+          "offset": 48
+        }
+      ]
+    },
+    "canfd": {
+      "protocol": "generic-canfd-pdo-v1",
+      "nodeId": 1,
+      "nominalBitrate": 1000000,
+      "dataBitrate": 4000000,
+      "termination": false,
+      "txPdoCobBase": 384,
+      "rxPdoCobBase": 512,
+      "streamCfgCobBase": 672,
+      "sdoReqCobBase": 1536,
+      "sdoRespCobBase": 1408,
+      "enableSequence": [
+        6,
+        7,
+        15
+      ],
+      "targetRouting": [
+        {
+          "modes": [
+            1,
+            8,
+            -128
+          ],
+          "offset": 8
+        },
+        {
+          "modes": [
+            3,
+            9,
+            -126,
+            -125
+          ],
+          "offset": 12
+        },
+        {
+          "modes": [
+            4,
+            10
+          ],
+          "offset": 16
+        }
+      ],
+      "rxPdo": {
+        "size": 64,
+        "sequenceOffset": 0,
+        "entries": [
+          {
+            "id": "rxpdo.controlword",
+            "offset": 4,
+            "type": "u16"
+          },
+          {
+            "id": "rxpdo.mode",
+            "offset": 6,
+            "type": "i8"
+          },
+          {
+            "id": "rxpdo.cal_command",
+            "offset": 7,
+            "type": "u8"
+          },
+          {
+            "id": "rxpdo.target",
+            "offset": 12,
+            "type": "f32"
+          },
+          {
+            "id": "rxpdo.velocity_ff",
+            "offset": 12,
+            "type": "f32"
+          },
+          {
+            "id": "rxpdo.torque_ff",
+            "offset": 16,
+            "type": "f32"
+          },
+          {
+            "id": "rxpdo.pd_kp",
+            "offset": 24,
+            "type": "f32"
+          },
+          {
+            "id": "rxpdo.pd_kd",
+            "offset": 28,
+            "type": "f32"
+          }
+        ]
+      },
+      "txPdo": {
+        "size": 64,
+        "timestampOffset": 8,
+        "timestampScaleSec": 1e-6,
+        "entries": [
+          {
+            "id": "statusword",
+            "offset": 0,
+            "type": "u16"
+          },
+          {
+            "id": "feedback_mode",
+            "offset": 2,
+            "type": "i8"
+          },
+          {
+            "id": "valid_flags",
+            "offset": 3,
+            "type": "u8"
+          },
+          {
+            "id": "fault_bits",
+            "offset": 4,
+            "type": "u32"
+          },
+          {
+            "id": "sample_us",
+            "offset": 8,
+            "type": "u32"
+          },
+          {
+            "id": "motor_position_rad",
+            "offset": 12,
+            "type": "f32"
+          },
+          {
+            "id": "motor_speed_rpm",
+            "offset": 16,
+            "type": "f32",
+            "scale": 9.549296585513721
+          },
+          {
+            "id": "output_position_rad",
+            "offset": 20,
+            "type": "f32"
+          },
+          {
+            "id": "output_speed_rad_s",
+            "offset": 24,
+            "type": "f32"
+          },
+          {
+            "id": "iq_a",
+            "offset": 28,
+            "type": "f32"
+          },
+          {
+            "id": "em_torque_nm",
+            "offset": 32,
+            "type": "f32"
+          },
+          {
+            "id": "load_torque_nm",
+            "offset": 36,
+            "type": "f32"
+          },
+          {
+            "id": "bus_voltage_v",
+            "offset": 40,
+            "type": "f32"
+          },
+          {
+            "id": "inverter_temp_c",
+            "offset": 44,
+            "type": "i16",
+            "scale": 0.01
+          },
+          {
+            "id": "motor_temp_c",
+            "offset": 46,
+            "type": "i16",
+            "scale": 0.01
+          },
+          {
+            "id": "id_a",
+            "offset": 48,
+            "type": "f32"
+          },
+          {
+            "id": "calibration_progress",
+            "offset": 52,
+            "type": "u16",
+            "scale": 0.1
+          },
+          {
+            "id": "pending_calibration_confirm",
+            "offset": 54,
+            "type": "u8"
+          },
+          {
+            "id": "rx_output_position_rad",
+            "offset": 56,
+            "type": "f32"
+          },
+          {
+            "id": "rx_output_speed_rad_s",
+            "offset": 56,
+            "type": "f32"
+          },
+          {
+            "id": "rx_motor_position_rad",
+            "offset": 56,
+            "type": "f32",
+            "scale": 25.775
+          },
+          {
+            "id": "rx_motor_speed_rpm",
+            "offset": 56,
+            "type": "f32",
+            "scale": 246.13311949161616
+          },
+          {
+            "id": "rx_iq_a",
+            "offset": 56,
+            "type": "f32"
+          },
+          {
+            "id": "rx_controlword",
+            "offset": 60,
+            "type": "u16"
+          },
+          {
+            "id": "rx_mode",
+            "offset": 62,
+            "type": "i8"
+          },
+          {
+            "id": "completed_calibrations",
+            "offset": 63,
+            "type": "u8"
+          }
+        ]
+      }
+    }
+  },
+  "diagnostics": {
+    "modalTitle": "状态",
+    "note": "",
+    "parametersAddress": "0x38000800",
+    "ethercatPdoStart": "0x2080",
+    "timing": {
+      "title": "FOC 状态",
+      "frequencyHz": 20000,
+      "periodUs": 50.0,
+      "budgetUs": 40.0
+    },
+    "alertCodes": {
+      "1": "无感启动超时: 观测器未达到切换条件",
+      "3": "无感观测器失锁: 角度或速度反馈无效",
+      "4": "无感参数或采样周期无效",
+      "11": "高频注入定位超时: 未取得稳定的转子位置信号",
+      "12": "高频注入极性检测失败: 正反向响应差异不足",
+      "13": "高频注入失锁: 定位信号过弱或相位波动过大"
+    },
+    "drivers": [
+      {
+        "slot": 0,
+        "id": "encoder",
+        "name": "弓望编码器",
+        "model": 1,
+        "present": true,
+        "reportHz": 20000,
+        "models": {
+          "1": "弓望编码器",
+          "2": "金刚编码器"
+        },
+        "statusBits": {
+          "1": [
+            {
+              "mask": 1,
+              "text": "电机超速",
+              "faultMask": 2097152
+            },
+            {
+              "mask": 4,
+              "text": "电机端气隙异常(过近或过远)",
+              "faultMask": 4194304
+            },
+            {
+              "mask": 16,
+              "text": "编码器过温(超过 125 °C)",
+              "faultMask": 8388608
+            }
+          ]
+        }
+      }
+    ],
+    "faults": [
+      {
+        "bit": 1073741824,
+        "id": "sensorless",
+        "title": "无感启动失败或观测器失锁",
+        "category": "软件"
+      },
+      {
+        "bit": 1,
+        "id": "adc",
+        "title": "电流采样异常",
+        "category": "硬件"
+      },
+      {
+        "bit": 2,
+        "id": "phase_current",
+        "title": "相电流过流",
+        "category": "硬件"
+      },
+      {
+        "bit": 536870912,
+        "id": "foc_interrupt_timeout",
+        "title": "FOC 中断超时",
+        "category": "软件"
+      },
+      {
+        "bit": 4,
+        "id": "bus_voltage",
+        "title": "母线欠压/过压",
+        "category": "硬件"
+      },
+      {
+        "bit": 8,
+        "id": "bus_undervoltage",
+        "title": "母线欠压",
+        "category": "硬件"
+      },
+      {
+        "bit": 268435456,
+        "id": "bus_overvoltage",
+        "title": "母线过压",
+        "category": "硬件"
+      },
+      {
+        "bit": 4096,
+        "id": "encoder_timeout",
+        "title": "编码器通信超时",
+        "category": "硬件"
+      },
+      {
+        "bit": 8192,
+        "id": "encoder_checksum",
+        "title": "编码器数据校验失败",
+        "category": "硬件"
+      },
+      {
+        "bit": 2097152,
+        "id": "gw_overspeed",
+        "title": "弓望: 电机超速",
+        "category": "硬件"
+      },
+      {
+        "bit": 4194304,
+        "id": "gw_airgap",
+        "title": "弓望: 电机端气隙异常",
+        "category": "硬件"
+      },
+      {
+        "bit": 8388608,
+        "id": "gw_overtemperature",
+        "title": "弓望: 编码器过温",
+        "category": "硬件"
+      },
+      {
+        "bit": 16777216,
+        "id": "overspeed",
+        "title": "超速保护",
+        "category": "机械"
+      },
+      {
+        "bit": 2147483648,
+        "id": "control_oscillation",
+        "title": "振荡保护",
+        "category": "软件"
+      },
+      {
+        "bit": 33554432,
+        "id": "torque_zero",
+        "title": "力矩标零失败",
+        "category": "校准"
+      },
+      {
+        "bit": 67108864,
+        "id": "torque_timeout",
+        "title": "力矩传感器通信超时",
+        "category": "硬件"
+      },
+      {
+        "bit": 134217728,
+        "id": "torque_checksum",
+        "title": "力矩传感器数据校验失败",
+        "category": "硬件"
+      },
+      {
+        "bit": 16,
+        "id": "command",
+        "title": "控制指令超时或无效",
+        "category": "软件"
+      },
+      {
+        "bit": 32,
+        "id": "numeric",
+        "title": "控制数值异常",
+        "category": "软件"
+      },
+      {
+        "bit": 64,
+        "id": "timing",
+        "title": "控制周期异常",
+        "category": "软件"
+      },
+      {
+        "bit": 128,
+        "id": "calibration",
+        "title": "校准检查未通过(设备未提供具体原因)",
+        "category": "校准"
+      },
+      {
+        "bit": 256,
+        "id": "gate_driver",
+        "title": "栅极驱动故障",
+        "category": "硬件"
+      },
+      {
+        "bit": 512,
+        "id": "phase_current_offset",
+        "title": "电流采样零偏超限",
+        "category": "硬件"
+      },
+      {
+        "bit": 1024,
+        "id": "phase_loss",
+        "title": "电机缺相",
+        "category": "硬件"
+      },
+      {
+        "bit": 2048,
+        "id": "encoder_electrical_offset",
+        "title": "电角度零位未校准",
+        "category": "校准"
+      },
+      {
+        "bit": 16384,
+        "id": "calibration_travel",
+        "title": "校准转动行程异常",
+        "category": "校准"
+      },
+      {
+        "bit": 32768,
+        "id": "calibration_direction",
+        "title": "校准编码器方向不一致",
+        "category": "校准"
+      },
+      {
+        "bit": 65536,
+        "id": "calibration_angle",
+        "title": "校准电角度偏差超限",
+        "category": "校准"
+      },
+      {
+        "bit": 131072,
+        "id": "calibration_output",
+        "title": "校准输出轴运动不匹配",
+        "category": "校准"
+      },
+      {
+        "bit": 262144,
+        "id": "calibration_coherence",
+        "title": "校准测量结果过于分散",
+        "category": "校准"
+      },
+      {
+        "bit": 524288,
+        "id": "motor_overtemperature",
+        "title": "电机过温",
+        "category": "机械"
+      },
+      {
+        "bit": 1048576,
+        "id": "inverter_overtemperature",
+        "title": "驱动板过温",
+        "category": "硬件"
+      }
+    ]
+  },
+  "sdo": [
+    {
+      "id": "actuator.pole_pairs",
+      "name": "actuator.pole_pairs",
+      "label": "极对数",
+      "layer": "硬件",
+      "group": "执行器",
+      "section": "电机参数",
+      "type": "i32",
+      "unit": "对",
+      "min": 1.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 10,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.actuator.pole_pairs",
+        "mailboxOffset": 692,
+        "index": "0x2500:0x01"
+      }
+    },
+    {
+      "id": "actuator.resistance_ohm",
+      "name": "actuator.resistance_ohm",
+      "label": "相电阻",
+      "layer": "硬件",
+      "group": "执行器",
+      "section": "电机参数",
+      "type": "f32",
+      "unit": "Ω",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.135,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.actuator.resistance_ohm",
+        "mailboxOffset": 696,
+        "index": "0x2500:0x02"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "actuator.inductance_d_h",
+      "name": "actuator.inductance_d_h",
+      "label": "直轴电感 Ld",
+      "layer": "硬件",
+      "group": "执行器",
+      "section": "电机参数",
+      "type": "f32",
+      "unit": "H",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.00008,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.actuator.inductance_d_h",
+        "mailboxOffset": 700,
+        "index": "0x2500:0x03"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "actuator.inductance_q_h",
+      "name": "actuator.inductance_q_h",
+      "label": "交轴电感 Lq",
+      "layer": "硬件",
+      "group": "执行器",
+      "section": "电机参数",
+      "type": "f32",
+      "unit": "H",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.0000915,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.actuator.inductance_q_h",
+        "mailboxOffset": 704,
+        "index": "0x2500:0x04"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "actuator.flux_wb",
+      "name": "actuator.flux_wb",
+      "label": "永磁磁链",
+      "layer": "硬件",
+      "group": "执行器",
+      "section": "电机参数",
+      "type": "f32",
+      "unit": "Wb",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.004671,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.actuator.flux_wb",
+        "mailboxOffset": 708,
+        "index": "0x2500:0x05"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "actuator.inertia_kg_m2",
+      "name": "actuator.inertia_kg_m2",
+      "label": "转子转动惯量",
+      "layer": "硬件",
+      "group": "执行器",
+      "section": "电机参数",
+      "type": "f32",
+      "unit": "kg·m²",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 6.5e-6,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.actuator.inertia_kg_m2",
+        "mailboxOffset": 712,
+        "index": "0x2500:0x06"
+      }
+    },
+    {
+      "id": "actuator.rated_current_a",
+      "name": "actuator.rated_current_a",
+      "label": "额定电流",
+      "layer": "硬件",
+      "group": "执行器",
+      "section": "电机参数",
+      "type": "f32",
+      "unit": "A",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 10.041,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.actuator.rated_current_a",
+        "mailboxOffset": 716,
+        "index": "0x2500:0x07"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "actuator.max_current_a",
+      "name": "actuator.max_current_a",
+      "label": "峰值电流",
+      "layer": "硬件",
+      "group": "执行器",
+      "section": "电机参数",
+      "type": "f32",
+      "unit": "A",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 30.123,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.actuator.max_current_a",
+        "mailboxOffset": 720,
+        "index": "0x2500:0x08"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "actuator.rated_speed_rpm",
+      "name": "actuator.rated_speed_rpm",
+      "label": "额定速度",
+      "layer": "硬件",
+      "group": "执行器",
+      "section": "电机参数",
+      "type": "f32",
+      "unit": "rpm",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 2500.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.actuator.rated_speed_rpm",
+        "mailboxOffset": 724,
+        "index": "0x2500:0x09"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "actuator.max_speed_rpm",
+      "name": "actuator.max_speed_rpm",
+      "label": "峰值速度",
+      "layer": "硬件",
+      "group": "执行器",
+      "section": "电机参数",
+      "type": "f32",
+      "unit": "rpm",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 5300.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.actuator.max_speed_rpm",
+        "mailboxOffset": 728,
+        "index": "0x2500:0x0A"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "actuator.reducer_ratio",
+      "name": "actuator.reducer_ratio",
+      "label": "减速比",
+      "layer": "硬件",
+      "group": "执行器",
+      "section": "减速器参数",
+      "type": "f32",
+      "unit": ":1",
+      "min": 1.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 25.775,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.actuator.reducer_ratio",
+        "mailboxOffset": 732,
+        "index": "0x2501:0x01"
+      }
+    },
+    {
+      "id": "actuator.rated_torque_nm",
+      "name": "actuator.rated_torque_nm",
+      "label": "额定输出力矩",
+      "layer": "硬件",
+      "group": "执行器",
+      "section": "减速器参数",
+      "type": "f32",
+      "unit": "N·m",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.5,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.actuator.rated_torque_nm",
+        "mailboxOffset": 736,
+        "index": "0x2501:0x02"
+      }
+    },
+    {
+      "id": "actuator.max_output_torque_nm",
+      "name": "actuator.max_output_torque_nm",
+      "label": "最大输出力矩",
+      "layer": "硬件",
+      "group": "执行器",
+      "section": "减速器参数",
+      "type": "f32",
+      "unit": "N·m",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 41.8,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.actuator.max_output_torque_nm",
+        "mailboxOffset": 740,
+        "index": "0x2501:0x03"
+      }
+    },
+    {
+      "id": "board.max_current_a",
+      "name": "board.max_current_a",
+      "label": "最大采样电流",
+      "layer": "硬件",
+      "group": "驱动板",
+      "section": "电流采样",
+      "type": "f32",
+      "unit": "A",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 30.123,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.board.max_current_a",
+        "mailboxOffset": 744,
+        "index": "0x2510:0x01"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "board.shunt_resistance_ohm",
+      "name": "board.shunt_resistance_ohm",
+      "label": "采样电阻",
+      "layer": "硬件",
+      "group": "驱动板",
+      "section": "电流采样",
+      "type": "f32",
+      "unit": "Ω",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.0025,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.board.shunt_resistance_ohm",
+        "mailboxOffset": 748,
+        "index": "0x2510:0x02"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "board.current_amp_gain",
+      "name": "board.current_amp_gain",
+      "label": "电流运放增益",
+      "layer": "硬件",
+      "group": "驱动板",
+      "section": "电流采样",
+      "type": "f32",
+      "unit": "倍",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 10.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.board.current_amp_gain",
+        "mailboxOffset": 752,
+        "index": "0x2510:0x03"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "board.phase_current_scale_a",
+      "name": "board.phase_current_scale_a",
+      "label": "相电流满量程",
+      "layer": "硬件",
+      "group": "驱动板",
+      "section": "电流采样",
+      "type": "f32",
+      "unit": "A",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 40.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.board.phase_current_scale_a",
+        "mailboxOffset": 756,
+        "index": "0x2510:0x04"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "board.adc_bits",
+      "name": "board.adc_bits",
+      "label": "ADC 有效位数",
+      "layer": "硬件",
+      "group": "驱动板",
+      "section": "电流采样",
+      "type": "i32",
+      "unit": "bit",
+      "min": 1.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 14,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.board.adc_bits",
+        "mailboxOffset": 760,
+        "index": "0x2510:0x05"
+      }
+    },
+    {
+      "id": "board.bus_voltage_v",
+      "name": "board.bus_voltage_v",
+      "label": "母线标称电压",
+      "layer": "硬件",
+      "group": "驱动板",
+      "section": "电压采样",
+      "type": "f32",
+      "unit": "V",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 48.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.board.bus_voltage_v",
+        "mailboxOffset": 764,
+        "index": "0x2511:0x01"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "board.bus_voltage_scale",
+      "name": "board.bus_voltage_scale",
+      "label": "母线电压转换系数",
+      "layer": "硬件",
+      "group": "驱动板",
+      "section": "电压采样",
+      "type": "f32",
+      "unit": "V/V",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 19.000000015515152,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.board.bus_voltage_scale",
+        "mailboxOffset": 768,
+        "index": "0x2511:0x02"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "board.terminal_voltage_scale",
+      "name": "board.terminal_voltage_scale",
+      "label": "端电压转换系数",
+      "layer": "硬件",
+      "group": "驱动板",
+      "section": "电压采样",
+      "type": "f32",
+      "unit": "V/V",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 21.000000853333336,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.board.terminal_voltage_scale",
+        "mailboxOffset": 772,
+        "index": "0x2511:0x03"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "board.pwm_hz",
+      "name": "board.pwm_hz",
+      "label": "PWM 载波频率",
+      "layer": "硬件",
+      "group": "驱动板",
+      "section": "PWM",
+      "type": "f32",
+      "unit": "Hz",
+      "min": 1000.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 20000,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.board.pwm_hz",
+        "mailboxOffset": 776,
+        "index": "0x2512:0x01"
+      }
+    },
+    {
+      "id": "board.current_loop_divider",
+      "name": "board.current_loop_divider",
+      "label": "电流环分频",
+      "layer": "硬件",
+      "group": "驱动板",
+      "section": "PWM",
+      "type": "i32",
+      "unit": "",
+      "min": 1.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 1,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.board.current_loop_divider",
+        "mailboxOffset": 780,
+        "index": "0x2512:0x02"
+      }
+    },
+    {
+      "id": "board.deadtime_ns",
+      "name": "board.deadtime_ns",
+      "label": "死区时间",
+      "layer": "硬件",
+      "group": "驱动板",
+      "section": "PWM",
+      "type": "f32",
+      "unit": "ns",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 500,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.board.deadtime_ns",
+        "mailboxOffset": 784,
+        "index": "0x2512:0x03"
+      }
+    },
+    {
+      "id": "hw-drivers.gateDriverSourceHighMa",
+      "name": "gateDriverSourceHighMa",
+      "label": "高边开通电流",
+      "layer": "硬件",
+      "group": "驱动板",
+      "type": "i32",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "writable": true,
+      "defaultValue": "1000",
+      "options": {
+        "50": "50 mA",
+        "100": "100 mA",
+        "150": "150 mA",
+        "300": "300 mA",
+        "350": "350 mA",
+        "400": "400 mA",
+        "450": "450 mA",
+        "550": "550 mA",
+        "600": "600 mA",
+        "650": "650 mA",
+        "700": "700 mA",
+        "850": "850 mA",
+        "900": "900 mA",
+        "950": "950 mA",
+        "1000": "1000 mA"
+      },
+      "binding": {
+        "symbol": "g_sdo.hw_drivers.gateDriverSourceHighMa",
+        "mailboxOffset": 676,
+        "index": "0x21F7:0x00"
+      },
+      "section": "栅极驱动器"
+    },
+    {
+      "id": "hw-drivers.gateDriverSinkHighMa",
+      "name": "gateDriverSinkHighMa",
+      "label": "高边关断电流",
+      "layer": "硬件",
+      "group": "驱动板",
+      "type": "i32",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "writable": true,
+      "defaultValue": "2000",
+      "options": {
+        "100": "100 mA",
+        "200": "200 mA",
+        "300": "300 mA",
+        "600": "600 mA",
+        "700": "700 mA",
+        "800": "800 mA",
+        "900": "900 mA",
+        "1100": "1100 mA",
+        "1200": "1200 mA",
+        "1300": "1300 mA",
+        "1400": "1400 mA",
+        "1700": "1700 mA",
+        "1800": "1800 mA",
+        "1900": "1900 mA",
+        "2000": "2000 mA"
+      },
+      "binding": {
+        "symbol": "g_sdo.hw_drivers.gateDriverSinkHighMa",
+        "mailboxOffset": 680,
+        "index": "0x21F8:0x00"
+      },
+      "section": "栅极驱动器"
+    },
+    {
+      "id": "hw-drivers.gateDriverSourceLowMa",
+      "name": "gateDriverSourceLowMa",
+      "label": "低边开通电流",
+      "layer": "硬件",
+      "group": "驱动板",
+      "type": "i32",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "writable": true,
+      "defaultValue": "1000",
+      "options": {
+        "50": "50 mA",
+        "100": "100 mA",
+        "150": "150 mA",
+        "300": "300 mA",
+        "350": "350 mA",
+        "400": "400 mA",
+        "450": "450 mA",
+        "550": "550 mA",
+        "600": "600 mA",
+        "650": "650 mA",
+        "700": "700 mA",
+        "850": "850 mA",
+        "900": "900 mA",
+        "950": "950 mA",
+        "1000": "1000 mA"
+      },
+      "binding": {
+        "symbol": "g_sdo.hw_drivers.gateDriverSourceLowMa",
+        "mailboxOffset": 684,
+        "index": "0x21F9:0x00"
+      },
+      "section": "栅极驱动器"
+    },
+    {
+      "id": "hw-drivers.gateDriverSinkLowMa",
+      "name": "gateDriverSinkLowMa",
+      "label": "低边关断电流",
+      "layer": "硬件",
+      "group": "驱动板",
+      "type": "i32",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "writable": true,
+      "defaultValue": "2000",
+      "options": {
+        "100": "100 mA",
+        "200": "200 mA",
+        "300": "300 mA",
+        "600": "600 mA",
+        "700": "700 mA",
+        "800": "800 mA",
+        "900": "900 mA",
+        "1100": "1100 mA",
+        "1200": "1200 mA",
+        "1300": "1300 mA",
+        "1400": "1400 mA",
+        "1700": "1700 mA",
+        "1800": "1800 mA",
+        "1900": "1900 mA",
+        "2000": "2000 mA"
+      },
+      "binding": {
+        "symbol": "g_sdo.hw_drivers.gateDriverSinkLowMa",
+        "mailboxOffset": 688,
+        "index": "0x21FA:0x00"
+      },
+      "section": "栅极驱动器"
+    },
+    {
+      "id": "algo-current.bandwidthHz",
+      "name": "bandwidthHz",
+      "label": "电流环带宽",
+      "layer": "算法",
+      "group": "电流环",
+      "type": "f32",
+      "unit": "Hz",
+      "min": null,
+      "max": null,
+      "writable": true,
+      "defaultValue": 1000,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.algo_current.bandwidthHz",
+        "mailboxOffset": 620,
+        "index": "0x20E0:0x00"
+      }
+    },
+    {
+      "id": "algo-current.decoupling",
+      "name": "decoupling",
+      "label": "电压前馈",
+      "layer": "算法",
+      "group": "电流环",
+      "type": "u8",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "writable": true,
+      "defaultValue": 1,
+      "options": {
+        "1": "启用",
+        "0": "禁用"
+      },
+      "binding": {
+        "symbol": "g_sdo.algo_current.decoupling",
+        "mailboxOffset": 624,
+        "index": "0x20E1:0x00"
+      }
+    },
+    {
+      "id": "algo-current.angleSource",
+      "name": "angleSource",
+      "label": "电角度源",
+      "layer": "算法",
+      "group": "电流环",
+      "type": "i32",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "writable": true,
+      "defaultValue": "encoder",
+      "options": {
+        "forced": "强拖",
+        "encoder": "编码器",
+        "flux": "无感"
+      },
+      "binding": {
+        "symbol": "g_sdo.algo_current.angleSource",
+        "mailboxOffset": 628,
+        "index": "0x20E6:0x00"
+      }
+    },
+    {
+      "id": "algo-current.angleDelayCycles",
+      "name": "angleDelayCycles",
+      "label": "角度延迟补偿",
+      "layer": "算法",
+      "group": "电流环",
+      "type": "f32",
+      "unit": "周期",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 1.5,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.algo_current.angleDelayCycles",
+        "mailboxOffset": 632,
+        "index": "0x20EF:0x00"
+      }
+    },
+    {
+      "id": "app-control.speedKp",
+      "name": "speedKp",
+      "label": "Kp",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "A/(rad/s)",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 5,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.speedKp",
+        "mailboxOffset": 568,
+        "index": "0x2044:0x00"
+      },
+      "section": "速度环"
+    },
+    {
+      "id": "app-control.speedKi",
+      "name": "speedKi",
+      "label": "Ki",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "A/rad",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 10,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.speedKi",
+        "mailboxOffset": 572,
+        "index": "0x2045:0x00"
+      },
+      "section": "速度环"
+    },
+    {
+      "id": "app-control.speedDivider",
+      "name": "speedDivider",
+      "label": "分频系数",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "",
+      "min": 1.0,
+      "max": 65535.0,
+      "writable": true,
+      "defaultValue": 1,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.speedDivider",
+        "mailboxOffset": 588,
+        "index": "0x2070:0x00"
+      },
+      "section": "速度环"
+    },
+    {
+      "id": "app-control.positionKp",
+      "name": "positionKp",
+      "label": "Kp",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "1/s",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 5,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.positionKp",
+        "mailboxOffset": 576,
+        "index": "0x2047:0x00"
+      },
+      "section": "位置环"
+    },
+    {
+      "id": "app-control.positionDivider",
+      "name": "positionDivider",
+      "label": "分频系数",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "",
+      "min": 1.0,
+      "max": 65535.0,
+      "writable": true,
+      "defaultValue": 1,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.positionDivider",
+        "mailboxOffset": 592,
+        "index": "0x2071:0x00"
+      },
+      "section": "位置环"
+    },
+    {
+      "id": "app-control.pdKp",
+      "name": "pdKp",
+      "label": "Kp",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "N·m/rad",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 2,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.pdKp",
+        "mailboxOffset": 580,
+        "index": "0x204A:0x00"
+      },
+      "section": "PD环"
+    },
+    {
+      "id": "app-control.pdKd",
+      "name": "pdKd",
+      "label": "Kd",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "N·m/(rad/s)",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.2,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.pdKd",
+        "mailboxOffset": 584,
+        "index": "0x204B:0x00"
+      },
+      "section": "PD环"
+    },
+    {
+      "id": "app-control.pdDivider",
+      "name": "pdDivider",
+      "label": "分频系数",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "",
+      "min": 1.0,
+      "max": 65535.0,
+      "writable": true,
+      "defaultValue": 1,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.pdDivider",
+        "mailboxOffset": 596,
+        "index": "0x2072:0x00"
+      },
+      "section": "PD环"
+    },
+    {
+      "id": "algo-modulation.method",
+      "name": "method",
+      "label": "调制方式",
+      "layer": "算法",
+      "group": "调制器",
+      "type": "i32",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "writable": false,
+      "defaultValue": "svpwm",
+      "options": {
+        "svpwm": "SVPWM",
+        "spwm": "SPWM"
+      },
+      "binding": {
+        "symbol": "g_sdo.algo_modulation.method",
+        "mailboxOffset": 636,
+        "index": "0x2100:0x00"
+      }
+    },
+    {
+      "id": "algo-modulation.dutyMax",
+      "name": "dutyMax",
+      "label": "最大占空比",
+      "layer": "算法",
+      "group": "调制器",
+      "type": "f32",
+      "unit": "",
+      "min": 0.0,
+      "max": 1.0,
+      "writable": true,
+      "defaultValue": 0.99,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.algo_modulation.dutyMax",
+        "mailboxOffset": 640,
+        "index": "0x2102:0x00"
+      }
+    },
+    {
+      "id": "algo-observer.sensorless.pll_bandwidth_hz",
+      "name": "pll_bandwidth_hz",
+      "label": "锁相环带宽",
+      "layer": "算法",
+      "group": "观测器",
+      "section": "无感控制",
+      "type": "f32",
+      "unit": "Hz",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 50.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.algo_observer.sensorless.pll_bandwidth_hz",
+        "mailboxOffset": 644,
+        "index": "0x2200:0x00"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "algo-observer.sensorless.startup_current_a",
+      "name": "startup_current_a",
+      "label": "强拖电流",
+      "layer": "算法",
+      "group": "观测器",
+      "section": "无感控制",
+      "type": "f32",
+      "unit": "A",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 1.2,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.algo_observer.sensorless.startup_current_a",
+        "mailboxOffset": 648,
+        "index": "0x2201:0x00"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "algo-observer.sensorless.handoff_electrical_hz",
+      "name": "handoff_electrical_hz",
+      "label": "切换电频率",
+      "layer": "算法",
+      "group": "观测器",
+      "section": "无感控制",
+      "type": "f32",
+      "unit": "Hz",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 40.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.algo_observer.sensorless.handoff_electrical_hz",
+        "mailboxOffset": 652,
+        "index": "0x2202:0x00"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "algo-observer.sensorless.startup_acceleration_hz_s",
+      "name": "startup_acceleration_hz_s",
+      "label": "启动加速度",
+      "layer": "算法",
+      "group": "观测器",
+      "section": "无感控制",
+      "type": "f32",
+      "unit": "Hz/s",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 10.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.algo_observer.sensorless.startup_acceleration_hz_s",
+        "mailboxOffset": 656,
+        "index": "0x2203:0x00"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "algo-observer.sensorless.handoff_time_ms",
+      "name": "handoff_time_ms",
+      "label": "切换时长",
+      "layer": "算法",
+      "group": "观测器",
+      "section": "无感控制",
+      "type": "f32",
+      "unit": "ms",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 500.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.algo_observer.sensorless.handoff_time_ms",
+        "mailboxOffset": 660,
+        "index": "0x2204:0x00"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "algo-filter.temperature_low_pass.cutoffHz",
+      "name": "cutoffHz",
+      "label": "截止频率",
+      "layer": "算法",
+      "group": "滤波器",
+      "section": "温度低通滤波器",
+      "type": "f32",
+      "unit": "Hz",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.8,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.algo_filter.temperature_low_pass.cutoffHz",
+        "mailboxOffset": 664,
+        "index": "0x2480:0x00"
+      },
+      "exclusiveMin": true
+    },
+    {
+      "id": "algo-compensator.friction.gain",
+      "name": "gain",
+      "label": "增益",
+      "layer": "算法",
+      "group": "补偿器",
+      "section": "摩擦",
+      "type": "f32",
+      "unit": "",
+      "min": 0.0,
+      "max": 100.0,
+      "writable": true,
+      "defaultValue": 0.85,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.algo_compensator.friction.gain",
+        "mailboxOffset": 668,
+        "index": "0x24D0:0x00"
+      }
+    },
+    {
+      "id": "algo-compensator.friction.limitA",
+      "name": "limitA",
+      "label": "补偿上限",
+      "layer": "算法",
+      "group": "补偿器",
+      "section": "摩擦",
+      "type": "f32",
+      "unit": "A",
+      "min": 1e-6,
+      "max": 1000000.0,
+      "writable": true,
+      "defaultValue": 5.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.algo_compensator.friction.limitA",
+        "mailboxOffset": 672,
+        "index": "0x24D1:0x00"
+      }
+    },
+    {
+      "id": "app-calibration.nonlinearCurrentA",
+      "name": "nonlinearCurrentA",
+      "label": "强拖电流",
+      "layer": "算法",
+      "group": "校准",
+      "type": "f32",
+      "unit": "A",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 1.2,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_calibration.nonlinearCurrentA",
+        "mailboxOffset": 604,
+        "index": "0x2085:0x00"
+      },
+      "section": "编码器标定"
+    },
+    {
+      "id": "app-calibration.nonlinearSpeedRadS",
+      "name": "nonlinearSpeedRadS",
+      "label": "标定速度",
+      "layer": "算法",
+      "group": "校准",
+      "type": "f32",
+      "unit": "rad/s",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.3,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_calibration.nonlinearSpeedRadS",
+        "mailboxOffset": 608,
+        "index": "0x2087:0x00"
+      },
+      "section": "编码器标定"
+    },
+    {
+      "id": "app-calibration.electricalZeroCurrentA",
+      "name": "electricalZeroCurrentA",
+      "label": "强拖电流",
+      "layer": "算法",
+      "group": "校准",
+      "type": "f32",
+      "unit": "A",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 1,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_calibration.electricalZeroCurrentA",
+        "mailboxOffset": 600,
+        "index": "0x2083:0x00"
+      },
+      "section": "电角度零位校准"
+    },
+    {
+      "id": "app-calibration.frictionCurrentA",
+      "name": "frictionCurrentA",
+      "label": "电流上限",
+      "layer": "算法",
+      "group": "校准",
+      "type": "f32",
+      "unit": "A",
+      "min": 0.01,
+      "max": null,
+      "writable": true,
+      "defaultValue": 2.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_calibration.frictionCurrentA",
+        "mailboxOffset": 612,
+        "index": "0x2088:0x00"
+      },
+      "section": "摩擦辨识"
+    },
+    {
+      "id": "app-calibration.frictionSpeedRadS",
+      "name": "frictionSpeedRadS",
+      "label": "最高速度",
+      "layer": "算法",
+      "group": "校准",
+      "type": "f32",
+      "unit": "rad/s",
+      "min": 0.02,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.5,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_calibration.frictionSpeedRadS",
+        "mailboxOffset": 616,
+        "index": "0x2089:0x00"
+      },
+      "section": "摩擦辨识"
+    },
+    {
+      "id": "app-scheduler.profilingEnabled",
+      "name": "profilingEnabled",
+      "label": "模块耗时测量",
+      "layer": "应用",
+      "group": "调度器",
+      "type": "u8",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "writable": false,
+      "defaultValue": 0,
+      "options": {
+        "1": "启用",
+        "0": "禁用"
+      },
+      "binding": {
+        "symbol": "g_sdo.app_scheduler.profilingEnabled",
+        "mailboxOffset": 512,
+        "index": "0x2000:0x00"
+      }
+    },
+    {
+      "id": "app-scheduler.eventLogEnabled",
+      "name": "eventLogEnabled",
+      "label": "运行事件记录",
+      "layer": "应用",
+      "group": "调度器",
+      "type": "u8",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "writable": false,
+      "defaultValue": 0,
+      "options": {
+        "1": "启用",
+        "0": "禁用"
+      },
+      "binding": {
+        "symbol": "g_sdo.app_scheduler.eventLogEnabled",
+        "mailboxOffset": 516,
+        "index": "0x2001:0x00"
+      }
+    },
+    {
+      "id": "app-scheduler.task_diagnostics_hz",
+      "name": "task_diagnostics_hz",
+      "label": "故障检测频率",
+      "layer": "应用",
+      "group": "调度器",
+      "section": "调度任务",
+      "type": "f32",
+      "unit": "Hz",
+      "min": 1.0,
+      "max": 50000.0,
+      "writable": false,
+      "defaultValue": 1000.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_scheduler.task_diagnostics_hz",
+        "mailboxOffset": 788,
+        "index": "0x2011:0x00"
+      }
+    },
+    {
+      "id": "app-scheduler.task_control_hz",
+      "name": "task_control_hz",
+      "label": "$i18n:reference.example.design.schedule.tasks.1.name频率",
+      "layer": "应用",
+      "group": "调度器",
+      "section": "调度任务",
+      "type": "f32",
+      "unit": "Hz",
+      "min": 1.0,
+      "max": 50000.0,
+      "writable": false,
+      "defaultValue": 1000.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_scheduler.task_control_hz",
+        "mailboxOffset": 792,
+        "index": "0x2012:0x00"
+      }
+    },
+    {
+      "id": "app-scheduler.task_communication_hz",
+      "name": "task_communication_hz",
+      "label": "$i18n:reference.example.design.schedule.tasks.2.name频率",
+      "layer": "应用",
+      "group": "调度器",
+      "section": "调度任务",
+      "type": "f32",
+      "unit": "Hz",
+      "min": 1.0,
+      "max": 50000.0,
+      "writable": false,
+      "defaultValue": 1000.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_scheduler.task_communication_hz",
+        "mailboxOffset": 796,
+        "index": "0x2013:0x00"
+      }
+    },
+    {
+      "id": "app-scheduler.task_calibration_hz",
+      "name": "task_calibration_hz",
+      "label": "$i18n:reference.example.design.schedule.tasks.3.name频率",
+      "layer": "应用",
+      "group": "调度器",
+      "section": "调度任务",
+      "type": "f32",
+      "unit": "Hz",
+      "min": 1.0,
+      "max": 50000.0,
+      "writable": false,
+      "defaultValue": 1000.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_scheduler.task_calibration_hz",
+        "mailboxOffset": 800,
+        "index": "0x2014:0x00"
+      }
+    },
+    {
+      "id": "app-scheduler.task_temperature_hz",
+      "name": "task_temperature_hz",
+      "label": "温度采样频率",
+      "layer": "应用",
+      "group": "调度器",
+      "section": "调度任务",
+      "type": "f32",
+      "unit": "Hz",
+      "min": 1.0,
+      "max": 1000.0,
+      "writable": false,
+      "defaultValue": 50.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_scheduler.task_temperature_hz",
+        "mailboxOffset": 804,
+        "index": "0x2015:0x00"
+      }
+    },
+    {
+      "id": "app-scheduler.task_sound_hz",
+      "name": "task_sound_hz",
+      "label": "MIDI频率",
+      "layer": "应用",
+      "group": "调度器",
+      "section": "调度任务",
+      "type": "f32",
+      "unit": "Hz",
+      "min": 100.0,
+      "max": 2000.0,
+      "writable": false,
+      "defaultValue": 1000.0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_scheduler.task_sound_hz",
+        "mailboxOffset": 808,
+        "index": "0x2016:0x00"
+      }
+    },
+    {
+      "id": "app-state.stateMachine",
+      "name": "stateMachine",
+      "label": "驱动状态机",
+      "layer": "应用",
+      "group": "状态机",
+      "type": "i32",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "writable": false,
+      "defaultValue": "cia402",
+      "options": {
+        "cia402": "CiA 402"
+      },
+      "binding": {
+        "symbol": "g_sdo.app_state.stateMachine",
+        "mailboxOffset": 520,
+        "index": "0x2020:0x00"
+      }
+    },
+    {
+      "id": "app-state.cia402DefaultMode",
+      "name": "cia402DefaultMode",
+      "label": "默认操作模式",
+      "layer": "应用",
+      "group": "状态机",
+      "type": "i32",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "writable": true,
+      "defaultValue": "none",
+      "options": {
+        "none": "等待主站指定",
+        "pp": "PP · 轮廓位置",
+        "pv": "PV · 轮廓速度",
+        "pt": "PT · 轮廓力矩",
+        "hm": "HM · 回零",
+        "csp": "CSP · 周期同步位置",
+        "csv": "CSV · 周期同步速度",
+        "cst": "CST · 周期同步力矩",
+        "pd": "PD · 力位混合",
+        "asc": "ASC · 主动短路制动"
+      },
+      "binding": {
+        "symbol": "g_sdo.app_state.cia402DefaultMode",
+        "mailboxOffset": 524,
+        "index": "0x2022:0x00"
+      }
+    },
+    {
+      "id": "app-state.profileAccelerationRadS2",
+      "name": "profileAccelerationRadS2",
+      "label": "轮廓加速度",
+      "layer": "应用",
+      "group": "状态机",
+      "type": "f32",
+      "unit": "rad/s²",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.5,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_state.profileAccelerationRadS2",
+        "mailboxOffset": 528,
+        "index": "0x2023:0x00"
+      }
+    },
+    {
+      "id": "app-state.profileDecelerationRadS2",
+      "name": "profileDecelerationRadS2",
+      "label": "轮廓减速度",
+      "layer": "应用",
+      "group": "状态机",
+      "type": "f32",
+      "unit": "rad/s²",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 1,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_state.profileDecelerationRadS2",
+        "mailboxOffset": 532,
+        "index": "0x2024:0x00"
+      }
+    },
+    {
+      "id": "app-state.profileTorqueSlopeNmS",
+      "name": "profileTorqueSlopeNmS",
+      "label": "轮廓力矩斜率",
+      "layer": "应用",
+      "group": "状态机",
+      "type": "f32",
+      "unit": "N·m/s",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.5,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_state.profileTorqueSlopeNmS",
+        "mailboxOffset": 536,
+        "index": "0x2025:0x00"
+      }
+    },
+    {
+      "id": "app-state.profilePositionWindowRad",
+      "name": "profilePositionWindowRad",
+      "label": "位置到达窗口",
+      "layer": "应用",
+      "group": "状态机",
+      "type": "f32",
+      "unit": "rad",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.02,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_state.profilePositionWindowRad",
+        "mailboxOffset": 540,
+        "index": "0x2026:0x00"
+      }
+    },
+    {
+      "id": "app-state.profileVelocityWindowRadS",
+      "name": "profileVelocityWindowRadS",
+      "label": "速度到达窗口",
+      "layer": "应用",
+      "group": "状态机",
+      "type": "f32",
+      "unit": "rad/s",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.03,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_state.profileVelocityWindowRadS",
+        "mailboxOffset": 544,
+        "index": "0x2027:0x00"
+      }
+    },
+    {
+      "id": "app-state.profileTorqueWindowNm",
+      "name": "profileTorqueWindowNm",
+      "label": "力矩到达窗口",
+      "layer": "应用",
+      "group": "状态机",
+      "type": "f32",
+      "unit": "N·m",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.03,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_state.profileTorqueWindowNm",
+        "mailboxOffset": 548,
+        "index": "0x2028:0x00"
+      }
+    },
+    {
+      "id": "app-state.profileTargetTimeMs",
+      "name": "profileTargetTimeMs",
+      "label": "到达稳定时间",
+      "layer": "应用",
+      "group": "状态机",
+      "type": "f32",
+      "unit": "ms",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 100,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_state.profileTargetTimeMs",
+        "mailboxOffset": 552,
+        "index": "0x2029:0x00"
+      }
+    },
+    {
+      "id": "app-state.homingMethod",
+      "name": "homingMethod",
+      "label": "回零方法",
+      "layer": "应用",
+      "group": "状态机",
+      "type": "i32",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "writable": true,
+      "defaultValue": "37",
+      "options": {
+        "37": "37 · 当前位置设零"
+      },
+      "binding": {
+        "symbol": "g_sdo.app_state.homingMethod",
+        "mailboxOffset": 556,
+        "index": "0x202A:0x00"
+      }
+    },
+    {
+      "id": "app-state.homeOffsetRad",
+      "name": "homeOffsetRad",
+      "label": "回零偏置",
+      "layer": "应用",
+      "group": "状态机",
+      "type": "f32",
+      "unit": "rad",
+      "min": null,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_state.homeOffsetRad",
+        "mailboxOffset": 560,
+        "index": "0x202B:0x00"
+      }
+    },
+    {
+      "id": "app-state.profileVelocityRadS",
+      "name": "profileVelocityRadS",
+      "label": "轮廓速度上限",
+      "layer": "应用",
+      "group": "状态机",
+      "type": "f32",
+      "unit": "rad/s",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.3,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_state.profileVelocityRadS",
+        "mailboxOffset": 564,
+        "index": "0x202C:0x00"
+      }
+    }
+  ],
+  "pdo": {
+    "defaultHz": 1000.0,
+    "mode": "hss",
+    "txpdo": [
+      {
+        "id": "output_position_rad",
+        "name": "output_position_rad",
+        "label": "输出轴位置",
+        "group": "输出轴",
+        "type": "f32",
+        "unit": "rad",
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 148,
+          "index": "0x6064:0x00"
+        }
+      },
+      {
+        "id": "output_speed_rad_s",
+        "name": "output_velocity_rad_s",
+        "label": "输出轴速度",
+        "group": "输出轴",
+        "type": "f32",
+        "unit": "rad/s",
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 152,
+          "index": "0x606C:0x00"
+        }
+      },
+      {
+        "id": "load_torque_nm",
+        "name": "load_torque_nm",
+        "label": "负载力矩",
+        "group": "输出轴",
+        "type": "f32",
+        "unit": "N·m",
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 164,
+          "index": "0x6077:0x00"
+        }
+      },
+      {
+        "id": "motor_position_rad",
+        "name": "motor_position_rad",
+        "label": "电机轴位置",
+        "group": "电机轴",
+        "type": "f32",
+        "unit": "rad",
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 140,
+          "index": "0x2600:0x01"
+        }
+      },
+      {
+        "id": "motor_speed_rpm",
+        "name": "motor_velocity_rpm",
+        "label": "电机轴速度",
+        "group": "电机轴",
+        "type": "f32",
+        "unit": "rpm",
+        "scale": 9.549296585513721,
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 144,
+          "index": "0x2600:0x02"
+        }
+      },
+      {
+        "id": "electrical_angle_rad",
+        "name": "electrical_angle_rad",
+        "label": "电角度",
+        "group": "电机轴",
+        "type": "f32",
+        "unit": "rad",
+        "writable": false,
+        "binding": {
+          "index": "0x2601:0x01"
+        }
+      },
+      {
+        "id": "em_torque_nm",
+        "name": "em_torque_nm",
+        "label": "电磁力矩",
+        "group": "电机轴",
+        "type": "f32",
+        "unit": "N·m",
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 160,
+          "index": "0x2602:0x01"
+        }
+      },
+      {
+        "id": "id_a",
+        "name": "id_a",
+        "label": "d 轴电流",
+        "group": "电流电压",
+        "type": "f32",
+        "unit": "A",
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 220,
+          "index": "0x2601:0x02"
+        }
+      },
+      {
+        "id": "iq_a",
+        "name": "iq_a",
+        "label": "q 轴电流",
+        "group": "电流电压",
+        "type": "f32",
+        "unit": "A",
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 156,
+          "index": "0x2601:0x03"
+        }
+      },
+      {
+        "id": "bus_voltage_v",
+        "name": "bus_voltage_v",
+        "label": "母线电压",
+        "group": "电流电压",
+        "type": "f32",
+        "unit": "V",
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 168,
+          "index": "0x6079:0x00"
+        }
+      },
+      {
+        "id": "inverter_temp_c",
+        "name": "inverter_temp_c",
+        "label": "驱动板温度",
+        "group": "温度",
+        "type": "f32",
+        "unit": "°C",
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 172,
+          "index": "0x2603:0x02"
+        }
+      },
+      {
+        "id": "motor_temp_c",
+        "name": "motor_temp_c",
+        "label": "电机温度",
+        "group": "温度",
+        "type": "f32",
+        "unit": "°C",
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 176,
+          "index": "0x2603:0x01"
+        }
+      },
+      {
+        "id": "feedback_mode",
+        "name": "feedback_mode",
+        "label": "控制模式",
+        "group": "状态",
+        "type": "i8",
+        "unit": "",
+        "writable": false,
+        "options": {
+          "1": "PP",
+          "3": "PV",
+          "4": "PT",
+          "6": "HM",
+          "8": "CSP",
+          "9": "CSV",
+          "10": "CST",
+          "-128": "PD",
+          "-124": "ASC"
+        },
+        "binding": {
+          "mailboxOffset": 126,
+          "index": "0x6061:0x00"
+        }
+      },
+      {
+        "id": "statusword",
+        "name": "statusword",
+        "label": "状态字",
+        "group": "状态",
+        "type": "u16",
+        "unit": "",
+        "format": "hex",
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 124,
+          "index": "0x6041:0x00"
+        }
+      },
+      {
+        "id": "fault_bits",
+        "name": "fault_bits",
+        "label": "故障码",
+        "group": "状态",
+        "type": "u32",
+        "unit": "",
+        "format": "hex",
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 128,
+          "index": "0x603F:0x00"
+        }
+      },
+      {
+        "id": "calibration_progress",
+        "name": "calibration_progress",
+        "label": "校准进度",
+        "group": "状态",
+        "type": "u32",
+        "unit": "%",
+        "scale": 0.1,
+        "writable": false,
+        "hidden": true,
+        "binding": {
+          "mailboxOffset": 180,
+          "bitMask": 65535,
+          "index": "0x2604:0x01"
+        }
+      },
+      {
+        "id": "pending_calibration_confirm",
+        "name": "pending_calibration_confirm",
+        "label": "校准阶段",
+        "group": "状态",
+        "type": "u32",
+        "unit": "",
+        "writable": false,
+        "hidden": true,
+        "binding": {
+          "mailboxOffset": 180,
+          "bitShift": 16,
+          "bitMask": 255,
+          "index": "0x2604:0x02"
+        }
+      },
+      {
+        "id": "completed_calibrations",
+        "name": "completed_calibrations",
+        "label": "已校准掩码",
+        "group": "状态",
+        "type": "f32",
+        "unit": "",
+        "writable": false,
+        "hidden": true,
+        "binding": {
+          "mailboxOffset": 216,
+          "index": "0x2604:0x03"
+        }
+      }
+    ],
+    "rxpdo": [
+      {
+        "id": "rx_output_position_rad",
+        "name": "rx_output_position_rad",
+        "label": "输出轴目标位置",
+        "group": "输出轴",
+        "type": "f32",
+        "unit": "rad",
+        "defaultValue": 0.0,
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 40,
+          "index": "0x607A:0x00"
+        }
+      },
+      {
+        "id": "rx_output_speed_rad_s",
+        "name": "rx_output_velocity_rad_s",
+        "label": "输出轴目标速度",
+        "group": "输出轴",
+        "type": "f32",
+        "unit": "rad/s",
+        "defaultValue": 0.0,
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 240,
+          "index": "0x60FF:0x00"
+        }
+      },
+      {
+        "id": "rx_motor_position_rad",
+        "name": "rx_motor_position_rad",
+        "label": "电机轴目标位置",
+        "group": "电机轴",
+        "type": "f32",
+        "unit": "rad",
+        "scale": 25.775,
+        "defaultValue": 0.0,
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 40,
+          "index": "0x2710:0x01"
+        }
+      },
+      {
+        "id": "rx_motor_speed_rpm",
+        "name": "rx_motor_velocity_rpm",
+        "label": "电机轴目标速度",
+        "group": "电机轴",
+        "type": "f32",
+        "unit": "rpm",
+        "scale": 246.13311949161616,
+        "defaultValue": 0.0,
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 240,
+          "index": "0x2710:0x02"
+        }
+      },
+      {
+        "id": "rx_iq_a",
+        "name": "rx_iq_a",
+        "label": "q 轴目标电流",
+        "group": "电流",
+        "type": "f32",
+        "unit": "A",
+        "defaultValue": 0.0,
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 244,
+          "index": "0x6071:0x00"
+        }
+      },
+      {
+        "id": "rx_mode",
+        "name": "rx_mode",
+        "label": "控制模式",
+        "group": "状态",
+        "type": "i8",
+        "unit": "",
+        "defaultValue": 9,
+        "writable": false,
+        "options": {
+          "1": "PP",
+          "3": "PV",
+          "4": "PT",
+          "6": "HM",
+          "8": "CSP",
+          "9": "CSV",
+          "10": "CST",
+          "-128": "PD",
+          "-124": "ASC"
+        },
+        "binding": {
+          "mailboxOffset": 250,
+          "index": "0x6060:0x00"
+        }
+      },
+      {
+        "id": "rx_controlword",
+        "name": "rx_controlword",
+        "label": "控制字",
+        "group": "状态",
+        "type": "u16",
+        "unit": "",
+        "format": "hex",
+        "defaultValue": 6,
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 248,
+          "index": "0x6040:0x00"
+        }
+      },
+      {
+        "id": "controlword",
+        "name": "controlword",
+        "label": "控制字",
+        "group": "状态",
+        "type": "u16",
+        "defaultValue": 6,
+        "writable": true,
+        "hidden": true,
+        "binding": {
+          "mailboxOffset": 32,
+          "index": "0x6040:0x00"
+        }
+      },
+      {
+        "id": "mode",
+        "name": "mode",
+        "label": "控制模式",
+        "group": "状态",
+        "type": "i8",
+        "defaultValue": 9,
+        "writable": true,
+        "hidden": true,
+        "binding": {
+          "mailboxOffset": 34,
+          "index": "0x6060:0x00"
+        }
+      },
+      {
+        "id": "target",
+        "name": "target",
+        "label": "目标给定",
+        "group": "输出轴",
+        "type": "f32",
+        "defaultValue": 0.0,
+        "writable": true,
+        "hidden": true,
+        "binding": {
+          "mailboxOffset": 44,
+          "index": "0x2700:0x01"
+        }
+      },
+      {
+        "id": "velocity_ff",
+        "name": "velocity_ff",
+        "label": "速度前馈",
+        "group": "输出轴",
+        "type": "f32",
+        "unit": "rad/s",
+        "defaultValue": 0.0,
+        "writable": true,
+        "hidden": true,
+        "binding": {
+          "mailboxOffset": 44,
+          "index": "0x60B1:0x00"
+        }
+      },
+      {
+        "id": "torque_ff",
+        "name": "torque_ff",
+        "label": "前馈电流",
+        "group": "电流",
+        "type": "f32",
+        "unit": "A",
+        "defaultValue": 0.0,
+        "writable": true,
+        "hidden": true,
+        "binding": {
+          "mailboxOffset": 48,
+          "index": "0x60B2:0x00"
+        }
+      },
+      {
+        "id": "cal_command",
+        "name": "cal_command",
+        "label": "校准控制字",
+        "group": "状态",
+        "type": "u8",
+        "defaultValue": 0,
+        "writable": true,
+        "hidden": true,
+        "binding": {
+          "mailboxOffset": 35,
+          "index": "0x2701:0x01"
+        }
+      },
+      {
+        "id": "cal_confirm",
+        "name": "cal_confirm",
+        "label": "校准确认字",
+        "group": "状态",
+        "type": "u8",
+        "defaultValue": 0,
+        "writable": true,
+        "hidden": true,
+        "binding": {
+          "mailboxOffset": 35,
+          "index": "0x2701:0x02"
+        }
+      }
+    ],
+    "hostCommands": [
+      {
+        "id": "cmd_output_position_rad",
+        "name": "cmd_output_position_rad",
+        "label": "输出轴目标位置",
+        "group": "输出轴",
+        "type": "f32",
+        "unit": "rad",
+        "defaultValue": 0.0,
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 40,
+          "index": "0x607A:0x00"
+        }
+      },
+      {
+        "id": "cmd_output_speed_rad_s",
+        "name": "cmd_output_velocity_rad_s",
+        "label": "输出轴目标速度",
+        "group": "输出轴",
+        "type": "f32",
+        "unit": "rad/s",
+        "defaultValue": 0.0,
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 44,
+          "index": "0x60FF:0x00"
+        }
+      },
+      {
+        "id": "cmd_motor_position_rad",
+        "name": "cmd_motor_position_rad",
+        "label": "电机轴目标位置",
+        "group": "电机轴",
+        "type": "f32",
+        "unit": "rad",
+        "scale": 25.775,
+        "defaultValue": 0.0,
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 40,
+          "index": "0x2720:0x01"
+        }
+      },
+      {
+        "id": "cmd_motor_speed_rpm",
+        "name": "cmd_motor_velocity_rpm",
+        "label": "电机轴目标速度",
+        "group": "电机轴",
+        "type": "f32",
+        "unit": "rpm",
+        "scale": 246.13311949161616,
+        "defaultValue": 0.0,
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 44,
+          "index": "0x2720:0x02"
+        }
+      },
+      {
+        "id": "cmd_iq_a",
+        "name": "cmd_iq_a",
+        "label": "q 轴目标电流",
+        "group": "电流",
+        "type": "f32",
+        "unit": "A",
+        "defaultValue": 0.0,
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 48,
+          "index": "0x6071:0x00"
+        }
+      },
+      {
+        "id": "cmd_mode",
+        "name": "cmd_mode",
+        "label": "控制模式",
+        "group": "状态",
+        "type": "i8",
+        "unit": "",
+        "defaultValue": 9,
+        "writable": false,
+        "options": {
+          "1": "PP",
+          "3": "PV",
+          "4": "PT",
+          "6": "HM",
+          "8": "CSP",
+          "9": "CSV",
+          "10": "CST",
+          "-128": "PD",
+          "-124": "ASC"
+        },
+        "binding": {
+          "mailboxOffset": 34,
+          "index": "0x6060:0x00"
+        }
+      },
+      {
+        "id": "cmd_controlword",
+        "name": "cmd_controlword",
+        "label": "控制字",
+        "group": "状态",
+        "type": "u16",
+        "unit": "",
+        "format": "hex",
+        "defaultValue": 6,
+        "writable": false,
+        "binding": {
+          "mailboxOffset": 32,
+          "index": "0x6040:0x00"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": "drive-control",
+      "title": "运行控制",
+      "collapsible": false,
+      "widgets": [
+        {
+          "id": "ctrl.mode",
+          "kind": "select",
+          "label": "控制模式",
+          "bind": "rxpdo.mode",
+          "searchable": true,
+          "options": [
+            {
+              "value": 1,
+              "label": "PP",
+              "note": "轮廓位置",
+              "unit": "rad",
+              "defaultSpan": 6.283
+            },
+            {
+              "value": 3,
+              "label": "PV",
+              "note": "轮廓速度",
+              "unit": "rad/s",
+              "defaultSpan": 10.157
+            },
+            {
+              "value": 4,
+              "label": "PT",
+              "note": "轮廓力矩",
+              "unit": "A",
+              "defaultSpan": 10.041
+            },
+            {
+              "value": 6,
+              "label": "HM",
+              "note": "自动回零",
+              "unit": "",
+              "defaultSpan": 10.0
+            },
+            {
+              "value": 8,
+              "label": "CSP",
+              "note": "周期同步位置",
+              "unit": "rad",
+              "defaultSpan": 6.283
+            },
+            {
+              "value": 9,
+              "label": "CSV",
+              "note": "周期同步速度",
+              "unit": "rad/s",
+              "defaultSpan": 10.157
+            },
+            {
+              "value": 10,
+              "label": "CST",
+              "note": "周期同步力矩",
+              "unit": "A",
+              "defaultSpan": 10.041
+            },
+            {
+              "value": -128,
+              "label": "PD",
+              "note": "力位混合",
+              "unit": "rad",
+              "defaultSpan": 6.283
+            },
+            {
+              "value": -124,
+              "label": "ASC",
+              "note": "主动短路制动",
+              "unit": "",
+              "defaultSpan": 10.0
+            }
+          ]
+        },
+        {
+          "id": "ctrl.target",
+          "kind": "slider",
+          "label": "目标给定",
+          "bind": "rxpdo.target",
+          "min": -30.123,
+          "max": 30.123,
+          "step": 0.05
+        },
+        {
+          "id": "ctrl.torque_ff",
+          "kind": "slider",
+          "label": "前馈电流 (A)",
+          "bind": "rxpdo.torque_ff",
+          "min": -15.0615,
+          "max": 15.0615,
+          "step": 0.02
+        },
+        {
+          "id": "ctrl.enable",
+          "kind": "button",
+          "label": "解锁并使能电机",
+          "tone": "primary",
+          "command": {
+            "write": {
+              "rxpdo.controlword": 15
+            }
+          }
+        },
+        {
+          "id": "ctrl.disable",
+          "kind": "button",
+          "label": "停止电机输出",
+          "tone": "danger",
+          "command": {
+            "write": {
+              "rxpdo.controlword": 6
+            }
+          }
+        },
+        {
+          "id": "ctrl.fault_reset",
+          "kind": "button",
+          "label": "清除故障",
+          "tone": "outline",
+          "command": {
+            "write": {
+              "rxpdo.controlword": 128
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "signal-generator",
+      "title": "激励信号源",
+      "collapsible": true,
+      "widgets": [
+        {
+          "id": "wave.shape",
+          "kind": "select",
+          "label": "波形类型",
+          "bind": "excitation.shape",
+          "options": [
+            {
+              "value": "none",
+              "label": "关闭",
+              "note": "手动给定"
+            },
+            {
+              "value": "sine",
+              "label": "正弦波",
+              "note": "Sine / 扫频"
+            },
+            {
+              "value": "square",
+              "label": "方波",
+              "note": "Square"
+            },
+            {
+              "value": "triangle",
+              "label": "三角波",
+              "note": "Triangle / 锯齿"
+            }
+          ]
+        },
+        {
+          "id": "wave.amplitude",
+          "kind": "number_input",
+          "label": "幅值",
+          "bind": "excitation.amplitude",
+          "min": 0.0,
+          "max": 30.123,
+          "defaultValue": 2.0
+        },
+        {
+          "id": "wave.frequency_hz",
+          "kind": "number_input",
+          "label": "频率 (Hz)",
+          "bind": "excitation.frequency_hz",
+          "min": 0.05,
+          "max": 200.0,
+          "defaultValue": 1.0
+        }
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "id": "encoder_joint",
+      "title": "编码器标定",
+      "subtitle": "匀速旋转自动拟合编码器安装偏心误差表（请确保轴端可自由旋转）",
+      "actionLabel": "标定",
+      "reActionLabel": "重新标定",
+      "completedLabel": "已标定",
+      "completedChannel": "txpdo.completed_calibrations",
+      "completedMask": 6,
+      "variants": [
+        {
+          "id": "all",
+          "label": "全部标定",
+          "completedMask": 6,
+          "timeoutSeconds": 375.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_hold": 132,
+            "rxpdo.cal_confirm": 0,
+            "rxpdo.cal_command": 8
+          }
+        },
+        {
+          "id": "motor",
+          "label": "电机轴标定",
+          "completedMask": 2,
+          "timeoutSeconds": 195.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_hold": 132,
+            "rxpdo.cal_confirm": 0,
+            "rxpdo.cal_command": 136
+          }
+        },
+        {
+          "id": "output",
+          "label": "输出轴标定",
+          "completedMask": 4,
+          "timeoutSeconds": 195.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_hold": 132,
+            "rxpdo.cal_confirm": 0,
+            "rxpdo.cal_command": 24
+          }
+        }
+      ],
+      "onStart": {
+        "writes": {
+          "rxpdo.controlword": 6,
+          "rxpdo.target": 0.0,
+          "rxpdo.cal_hold": 132,
+          "rxpdo.cal_confirm": 0,
+          "rxpdo.cal_command": 8
+        },
+        "openScopeTab": "live-encoder_joint"
+      },
+      "poll": {
+        "progressChannel": "txpdo.calibration_progress",
+        "stateChannel": "txpdo.pending_calibration_confirm",
+        "readyValue": 5,
+        "timeoutSeconds": 375.0,
+        "captureScatter": {
+          "xChannel": "motor_position_rad",
+          "yChannel": "electrical_angle_rad"
+        },
+        "previewScopeModel": "model-encoder_joint"
+      },
+      "onConfirm": {
+        "label": "写入",
+        "writes": {
+          "rxpdo.cal_confirm": 1,
+          "rxpdo.cal_command": 130
+        },
+        "commitScopeModel": "model-encoder_joint"
+      },
+      "onDiscard": {
+        "label": "放弃",
+        "writes": {
+          "rxpdo.cal_confirm": 2,
+          "rxpdo.cal_command": 131
+        }
+      }
+    },
+    {
+      "id": "electrical_zero",
+      "title": "电角度零位校准",
+      "subtitle": "注入微弱定位电流自动对齐编码器电角度零点（电机会轻微摆动，请保持空载）",
+      "actionLabel": "校准",
+      "reActionLabel": "重新校准",
+      "completedLabel": "已校准",
+      "completedChannel": "txpdo.completed_calibrations",
+      "completedMask": 1,
+      "onStart": {
+        "writes": {
+          "rxpdo.controlword": 6,
+          "rxpdo.target": 0.0,
+          "rxpdo.cal_hold": 132,
+          "rxpdo.cal_confirm": 0,
+          "rxpdo.cal_command": 1
+        },
+        "openScopeTab": "live-electrical_zero"
+      },
+      "poll": {
+        "progressChannel": "txpdo.calibration_progress",
+        "stateChannel": "txpdo.pending_calibration_confirm",
+        "readyValue": 5,
+        "timeoutSeconds": 120.0,
+        "captureScatter": {
+          "xChannel": "electrical_angle_rad",
+          "yChannel": "motor_position_rad"
+        },
+        "previewScopeModel": "model-electrical_zero"
+      },
+      "onConfirm": {
+        "label": "写入",
+        "writes": {
+          "rxpdo.cal_confirm": 1,
+          "rxpdo.cal_command": 130
+        },
+        "commitScopeModel": "model-electrical_zero"
+      },
+      "onDiscard": {
+        "label": "放弃",
+        "writes": {
+          "rxpdo.cal_confirm": 2,
+          "rxpdo.cal_command": 131
+        }
+      }
+    },
+    {
+      "id": "friction_id",
+      "title": "摩擦辨识",
+      "subtitle": "电机将在多组速度下空载运行，请确保输出轴悬空无遮挡",
+      "actionLabel": "辨识",
+      "reActionLabel": "重新辨识",
+      "completedLabel": "已辨识",
+      "completedChannel": "txpdo.completed_calibrations",
+      "completedMask": 16,
+      "onStart": {
+        "writes": {
+          "rxpdo.controlword": 6,
+          "rxpdo.target": 0.0,
+          "rxpdo.cal_hold": 132,
+          "rxpdo.cal_confirm": 0,
+          "rxpdo.cal_command": 128
+        },
+        "openScopeTab": "live-friction_id"
+      },
+      "poll": {
+        "progressChannel": "txpdo.calibration_progress",
+        "stateChannel": "txpdo.pending_calibration_confirm",
+        "readyValue": 5,
+        "timeoutSeconds": 120.0,
+        "captureScatter": {
+          "xChannel": "output_speed_rad_s",
+          "yChannel": "iq_a"
+        },
+        "previewScopeModel": "model-friction_id"
+      },
+      "onConfirm": {
+        "label": "写入",
+        "writes": {
+          "rxpdo.cal_confirm": 1,
+          "rxpdo.cal_command": 130
+        },
+        "commitScopeModel": "model-friction_id"
+      },
+      "onDiscard": {
+        "label": "放弃",
+        "writes": {
+          "rxpdo.cal_confirm": 2,
+          "rxpdo.cal_command": 131
+        }
+      }
+    }
+  ],
+  "custom": {
+    "sdo": [],
+    "txpdo": [],
+    "rxpdo": [],
+    "panels": [],
+    "workflows": []
+  }
+}

@@ -1184,12 +1184,16 @@ impl Configuration {
     }
 
     pub fn example() -> Self {
-        let mut value: Value =
-            serde_json::from_str(include_str!("../../../../projects/NEO_75H_KW/NEO_75H_KW.json"))
-                .unwrap();
+        let mut value: Value = serde_json::from_str(include_str!(
+            "../../../../projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"
+        ))
+        .unwrap();
 
         if let Some(configuration) = value.get_mut("configuration") {
             value = configuration.take();
+        }
+        if crate::project_v3::is_v3(&value) {
+            value = crate::project_v3::expand_v3_to_internal(&value);
         }
         let mut value = localized(value);
         migrate_module_ids(&mut value);
@@ -1199,6 +1203,9 @@ impl Configuration {
     }
 
     pub fn parse(mut value: Value) -> Result<Self, String> {
+        if crate::project_v3::is_v3(&value) {
+            value = crate::project_v3::expand_v3_to_internal(&value);
+        }
         migrate_module_ids(&mut value);
         crate::firmware_policy::initialize(&mut value);
         if value["schemaVersion"] != 2 {

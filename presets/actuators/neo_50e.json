@@ -14,9 +14,9 @@
       "torqueConstantNmA": null,
       "ratedCurrentA": 10.041,
       "maxCurrentA": 30.123,
-      "ratedSpeedRpm": null,
-      "maxSpeedRpm": 10000,
-      "inertiaKgM2": null,
+      "ratedSpeedRpm": 2500.0,
+      "maxSpeedRpm": 5300.0,
+      "inertiaKgM2": 6.5e-06,
       "ratedTorqueNm": 0.5,
       "maxTorqueNm": 1.62,
       "warningTemperatureC": 80.0,
@@ -27,8 +27,8 @@
       "ratio": 25.775,
       "efficiency": null,
       "backlashArcmin": null,
-      "ratedOutputTorqueNm": null,
-      "maxOutputTorqueNm": null,
+      "ratedOutputTorqueNm": 12.9,
+      "maxOutputTorqueNm": 41.8,
       "peakTorqueMargin": 2.0
     },
     "torqueCalibration": [],
@@ -40,6 +40,12 @@
       "path": "CM7/FocDriver/config/actuators/NEO/NEO_50E.json",
       "sha256": "5a357906a6ed1649cc7115c02ce29473165f8ee3ba33d529831c37734472a865"
     },
-    "torqueCalibrationEnabled": false
+    "torqueCalibrationEnabled": false,
+    "neoBoard": {
+      "shuntResistanceOhm": 0.0025,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScale": 40.0,
+      "gateDriver": "DRV8353S"
+    }
   }
 }

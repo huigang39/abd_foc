@@ -38,11 +38,11 @@
 | 校准 | `application/calibration/` 电角度零位校准, 结果恢复和进度 | [calibration.c](<application/calibration/calibration.c>),[编译参数](<firmware/application/calibration/config.inc>),[页面配置](<firmware/application/calibration/configuration.json>) |
 | 故障 | `application/fault/` 故障检测, 温度保护, 锁存, 恢复与故障失能入口 | [fault.c](<application/fault/fault.c>),[编译参数](<firmware/application/fault/config.inc>),[页面配置](<firmware/application/fault/configuration.json>) |
 
-### 配参
+### SDO
 
 | 配置模块 | 实现目录与职责 | 主要文件与配置 |
 | --- | --- | --- |
-| 配参 | `application/parameters/` 在线参数校验, 应用及存储服务接口 | [parameters.c](<application/parameters/parameters.c>),[编译参数](<firmware/application/parameters/config.inc>),[页面配置](<firmware/application/parameters/configuration.json>) |
+| SDO | `application/parameters/` 在线参数校验, 应用及存储服务接口 | [parameters.c](<application/parameters/parameters.c>),[编译参数](<firmware/application/parameters/config.inc>),[页面配置](<firmware/application/parameters/configuration.json>) |
 
 控制链的配置, 采样, 给定与状态由调度器装配, 类型和初始化入口见 [drive.h](<application/scheduler/drive.h>). 电流环, 状态机, 故障, 校准和速度环的运行接口分别声明在各自模块的头文件中
 

@@ -7,7 +7,7 @@
         .reference_cutoff_hz = 0.0f,
         .measurement_cutoff_hz = 400.0f,
         .rate_cutoff_hz = 50.0f,
-        .limit_nm = 60.0f,
+        .limit_nm = 50.0f,
     },
     .torque.vibration_damping = {
         .gain = 0.0f,
@@ -41,7 +41,7 @@
         .ki = 10.0f,
         .kd = 0.0f,
         .output_limit = 70.4f,
-        .speed_limit_rad_s = 20.533285f,
+        .speed_limit_rad_s = 11.293307f,
     },
     .speed_output_axis = false,
     .loop_dividers = {
@@ -60,5 +60,5 @@
         .volts_per_hz = 0.0f,
         .boost_v = 0.0f,
         .acceleration = 0.0f,
-        .speed_limit_rad_s = 20.533285f,
+        .speed_limit_rad_s = 11.293307f,
     },

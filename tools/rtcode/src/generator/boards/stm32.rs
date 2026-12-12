@@ -302,14 +302,25 @@ pub fn inspect(project: &Value) -> Value {
             "编码器接口必须为USART2 PD4/PD5/PD6, RS485 8N1, 驱动参数波特率须与外设一致且整除100MHz",
         ));
     }
-    let bits_key_for = |prefix: &str| -> String { format!("{prefix}EncoderBits") };
+    let bits_key_for = |prefix: &str| -> String {
+        if prefix == "motorEncoder" {
+            "encoderBits".into()
+        } else {
+            format!("{prefix}Bits")
+        }
+    };
     let mut binding_wrong: Vec<String> = Vec::new();
     for (capability, prefix) in [
-        ("motorEncoder", "motorEncoder"),
+        ("encoder", "motorEncoder"),
         ("outputEncoder", "outputEncoder"),
     ] {
+        let cap_key = format!("{capability}Capability");
+        let cap_ok = sensors[&cap_key] == "present"
+            || (capability == "encoder" && sensors["motorEncoderCapability"] == "present");
+        if !cap_ok {
+            binding_wrong.push(cap_key);
+        }
         for (key, expected) in [
-            (&format!("{capability}Capability"), json!("present")),
             (&format!("{prefix}Interface"), json!("uart")),
             (
                 &format!("{prefix}Resource"),

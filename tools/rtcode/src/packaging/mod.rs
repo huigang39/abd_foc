@@ -321,7 +321,14 @@ pub mod seal {
         {
             return Err("缺少有效的规则来源清单".into());
         }
-        let project: Value = serde_json::from_slice(input).map_err(|e| e.to_string())?;
+        let raw_project: Value = serde_json::from_slice(input).map_err(|e| e.to_string())?;
+        let project = if crate::project_v3::is_v3(&raw_project) {
+            let mut cfg = crate::project_v3::expand_v3_to_internal(&raw_project);
+            crate::firmware_policy::initialize(&mut cfg);
+            crate::build_view(&cfg)
+        } else {
+            raw_project
+        };
         let artifacts = result["artifacts"].as_array_mut().ok_or("缺少产物列表")?;
         let mut names = BTreeSet::new();
         for artifact in artifacts.iter_mut() {

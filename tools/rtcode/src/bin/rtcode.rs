@@ -15,10 +15,34 @@ fn find_option(args: &[String], name: &str) -> Option<String> {
 }
 
 fn strip_format_flags(args: &[String]) -> Vec<String> {
-    args.iter()
-        .filter(|arg| !matches!(arg.as_str(), "--json" | "--compact" | "--no-color"))
-        .cloned()
-        .collect()
+    let mut out = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if matches!(arg, "--json" | "--compact" | "--no-color") {
+            i += 1;
+            continue;
+        }
+        if arg == "--output-file" {
+            i += 2;
+            continue;
+        }
+        if arg.starts_with("--output-file=") {
+            i += 1;
+            continue;
+        }
+        out.push(args[i].clone());
+        i += 1;
+    }
+    // If `--quiet` or `--root <dir>` was placed before the subcommand, move the subcommand first
+    if let Some(cmd_pos) = (0..out.len())
+        .find(|&idx| !out[idx].starts_with('-') && !(idx > 0 && out[idx - 1] == "--root"))
+        && cmd_pos > 0
+    {
+        let cmd = out.remove(cmd_pos);
+        out.insert(0, cmd);
+    }
+    out
 }
 
 fn emit(

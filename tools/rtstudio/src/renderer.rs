@@ -1,8 +1,10 @@
 use crate::{
     canvas_plot::{
-        PwmTimingLabels, PwmTimingViewport, paint_oscilloscope_canvas, paint_pdo_sparkline_canvas,
-        paint_pwm_timing_canvas, paint_waveform_preview_canvas, pdo_tile_tinted_rgb,
-        pwm_timing_plot_x_bounds, scope_plot_x_bounds,
+        MIDI_PIANO_KEY_W, PwmTimingLabels, PwmTimingViewport, WavePreviewCurve,
+        paint_midi_piano_roll_canvas, paint_multi_waveform_preview_canvas,
+        paint_oscilloscope_canvas, paint_pdo_sparkline_canvas, paint_pwm_timing_canvas,
+        paint_waveform_preview_canvas, pdo_tile_tinted_rgb, pwm_timing_plot_x_bounds,
+        scope_plot_x_bounds,
     },
     data_bind::{DataContext, value_to_plain_str},
     format::{format_enum_or_value, format_range_bounds, format_smart_num},
@@ -13,7 +15,7 @@ use crate::{
         command_search_box, compact_btn, dropdown_select, enable_select, field_cell, kpi_tile,
         multi_chip_selector, num_input_box, render_page_toc_rail, render_proportion_bar,
         section_card, section_card_stateful, status_badge, tabs_bar_reactive, text_input_box,
-        underline_tabs_bar_reactive, value_slider_box_with_default_max,
+        underline_tabs_bar_reactive, value_slider_box_opts, value_slider_box_with_default_max,
     },
 };
 use nsh_base::{
@@ -91,6 +93,11 @@ fn path_needs_fast_link(path: &str) -> bool {
         || path.starts_with("$link/hostCommandValues")
         || path.starts_with("$link/rxpdoValues")
         || path.starts_with("$link/effectiveMode")
+        || path.starts_with("$link/modeHasVelFf")
+        || path.starts_with("$link/modeHasTrqFf")
+        || path.starts_with("$link/waveforms")
+        || path.starts_with("$link/gravity")
+        || path.starts_with("$link/midi")
         || path.starts_with("$link/workflows")
         || path.starts_with("$link/logs")
 }
@@ -846,6 +853,9 @@ fn render_block_unconditional(ctx: &StudioCtx, block: &Value) -> AnyElement {
         "log_table" => render_log_table_block(ctx, block),
         "stats_table" => render_stats_table_block(ctx, block),
         "waveform_preview" => render_waveform_preview_block(ctx, block),
+        "motion_command_panel" => render_motion_command_panel_block(ctx),
+        "gravity_panel" => render_gravity_panel_block(ctx),
+        "midi_panel" => render_midi_panel_block(ctx),
         "pwm_timing_diagram" => render_pwm_timing_diagram_block(ctx, block),
         "oscilloscope" => render_oscilloscope_block(ctx),
         _ => view().into_element(),
@@ -1023,18 +1033,34 @@ fn render_button_spec_opts(
     let active_tone = spec["activeTone"].as_str().map(|s| parse_btn_tone(Some(s)));
     let on_click = spec["onClick"].clone();
     let err_disable_path = spec["disableWhenErrorsPath"].as_str().map(str::to_owned);
+    let dis_when = spec
+        .get("disabledWhen")
+        .filter(|v| !v.is_null())
+        .cloned();
 
-    if err_disable_path.is_some() || tone_path.is_some() || active_when_path.is_some() {
+    if err_disable_path.is_some()
+        || dis_when.is_some()
+        || tone_path.is_some()
+        || active_when_path.is_some()
+    {
         let c_memo = ctx.clone();
         let track_fast = tone_path.as_deref().is_some_and(path_needs_fast_link)
-            || active_when_path.as_deref().is_some_and(path_needs_fast_link);
+            || active_when_path.as_deref().is_some_and(path_needs_fast_link)
+            || dis_when
+                .as_ref()
+                .and_then(|d| d["path"].as_str())
+                .is_some_and(path_needs_fast_link);
         // Memoize `(disabled, dyn_tone, is_active)` so 30 Hz `link_fast` ticks NEVER unmount/recreate
         // the button element mid-click unless its boolean state or tone actually changed!
         let btn_state_memo = computed(move || {
             with_tracked_data(&c_memo, track_fast, false, |dc| {
-                let disabled = err_disable_path
+                let err_dis = err_disable_path
                     .as_deref()
                     .is_some_and(|ep| dc.resolve(ep).as_u64().unwrap_or(0) > 0);
+                let cond_dis = dis_when
+                    .as_ref()
+                    .is_some_and(|cond| dc.eval_when(cond));
+                let disabled = err_dis || cond_dis;
                 let dt = tone_path
                     .as_deref()
                     .and_then(|tp| dc.resolve(tp).as_str().map(str::to_owned))
@@ -1442,8 +1468,12 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let min = block["min"].as_f64();
     let excl = block["exclusiveMin"].as_bool().unwrap_or(false);
     let max = block["max"].as_f64();
-    let max_w = block["maxWidth"].as_f64().unwrap_or(260.0) as f32;
+    let max_w = block["maxWidth"].as_f64().unwrap_or(0.0) as f32;
     let readonly = block["readonly"].as_bool().unwrap_or(false);
+    let dis_when = block
+        .get("disabledWhen")
+        .filter(|v| !v.is_null())
+        .cloned();
     let placeholder = block["placeholder"].as_str().unwrap_or("-").to_owned();
     let on_change = block["onChange"].clone();
     let on_click = block["onClick"].clone();
@@ -1558,33 +1588,61 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
         } else {
             36.0
         };
+        let dis_slider_memo = {
+            let c_dis = ctx.clone();
+            let dw = dis_when.clone();
+            let tf = dw
+                .as_ref()
+                .and_then(|d| d["path"].as_str())
+                .is_some_and(path_needs_fast_link);
+            computed(move || {
+                readonly
+                    || dw
+                        .as_ref()
+                        .is_some_and(|cond| with_tracked_data(&c_dis, tf, false, |dc| dc.eval_when(cond)))
+            })
+        };
 
-        let slider_ctrl = value_slider_box_with_default_max(
-            val_sig,
-            interacting_sig,
-            span_memo,
-            min,
-            max,
-            default_max,
-            slider_h,
-            unit_memo,
+        let trailing_obj = block
+            .get("trailingAction")
+            .filter(|v| v.is_object())
+            .cloned();
+        let c_trail = ctx.clone();
+        let slider_row = dynamic(move || {
+            let is_dis = dis_slider_memo.get();
+            let c_act_in = c_act.clone();
+            let act_in = act.clone();
+            let inf_in = Rc::clone(&in_flight);
+            let pend_in = Rc::clone(&pending_val);
+            let sent_in = Rc::clone(&last_sent);
+            let ts_in = Rc::clone(&last_commit_ts);
+            let slider_ctrl = value_slider_box_opts(
+                val_sig,
+                interacting_sig,
+                span_memo,
+                min,
+                max,
+                default_max,
+                slider_h,
+                is_dis,
+                unit_memo,
                 move |v| {
-                    *last_commit_ts.borrow_mut() = Some(Instant::now());
-                    last_sent.set(Some(v));
-                    if act["action"].as_str() == Some("rpc")
-                        && act["service"].as_str() == Some("rtlink")
+                    *ts_in.borrow_mut() = Some(Instant::now());
+                    sent_in.set(Some(v));
+                    if act_in["action"].as_str() == Some("rpc")
+                        && act_in["service"].as_str() == Some("rtlink")
                     {
-                        pending_val.set(Some(v));
-                        if in_flight.get() {
+                        pend_in.set(Some(v));
+                        if inf_in.get() {
                             return;
                         }
-                        in_flight.set(true);
-                        let c_pump = c_act.clone();
-                        let act_pump = act.clone();
-                        let inf_pump = Rc::clone(&in_flight);
-                        let pend_pump = Rc::clone(&pending_val);
-                        let sent_pump = Rc::clone(&last_sent);
-                        let ts_pump = Rc::clone(&last_commit_ts);
+                        inf_in.set(true);
+                        let c_pump = c_act_in.clone();
+                        let act_pump = act_in.clone();
+                        let inf_pump = Rc::clone(&inf_in);
+                        let pend_pump = Rc::clone(&pend_in);
+                        let sent_pump = Rc::clone(&sent_in);
+                        let ts_pump = Rc::clone(&ts_in);
                         nsh_core::prelude::spawn(async move {
                             while let Some(next_v) = pend_pump.take() {
                                 sent_pump.set(Some(next_v));
@@ -1601,15 +1659,11 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                 let res = nsh_core::element::blocking(move || {
                                     let out = orch.call("rtlink", &method, params);
                                     if still_scrubbing {
-                                        // Coalesce high-rate mouse/trackpad moves to ~75 Hz on the worker thread
-                                        // so the main UI thread runs at 120fps with zero RPC/signal congestion!
                                         std::thread::sleep(Duration::from_millis(13));
                                     }
                                     out
                                 })
                                 .await;
-                                // Skip main-thread signal churn while actively scrubbing (`val_sig` already tracks 120fps);
-                                // apply final state once released!
                                 if !interacting_sig.get_untracked()
                                     && pend_pump.get().is_none()
                                     && let Ok(Ok(payload)) = res
@@ -1619,24 +1673,32 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                             }
                             inf_pump.set(false);
                         });
-                } else {
-                    c_act.execute_action(&act, json!(v), None);
+                    } else {
+                        c_act_in.execute_action(&act_in, json!(v), None);
+                    }
+                },
+            );
+            if let Some(ref tr_spec) = trailing_obj {
+                let mut tr_eff = tr_spec.clone();
+                if is_dis && tr_eff.get("disabledWhen").is_none() {
+                    if let Some(ref dw_c) = dis_when {
+                        tr_eff["disabledWhen"] = dw_c.clone();
+                    }
                 }
-            },
-        );
-        let slider_row = if block.get("trailingAction").is_some_and(Value::is_object) {
-            view()
-                .flex()
-                .flex_row()
-                .items_center()
-                .w_full()
-                .gap_2()
-                .child(view().flex_1().min_w(px(0.0)).child(slider_ctrl))
-                .child(render_button_spec_opts(ctx, &block["trailingAction"], false, false))
-                .into_element()
-        } else {
-            slider_ctrl
-        };
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .w_full()
+                    .gap_2()
+                    .child(view().flex_1().min_w(px(0.0)).child(slider_ctrl))
+                    .child(render_button_spec_opts(&c_trail, &tr_eff, false, false))
+                    .into_element()
+            } else {
+                slider_ctrl
+            }
+        })
+        .into_element();
         if raw_lbl.is_empty() {
             return slider_row;
         }
@@ -1655,9 +1717,15 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             .into_element();
     }
 
+    let track_dis_fast = dis_when
+        .as_ref()
+        .and_then(|d| d["path"].as_str())
+        .is_some_and(path_needs_fast_link);
     let c = ctx.clone();
     dynamic(move || {
-        with_tracked_data(&c, false, false, |dc| {
+        with_tracked_data(&c, track_dis_fast, false, |dc| {
+            let eff_readonly =
+                readonly || dis_when.as_ref().is_some_and(|cond| dc.eval_when(cond));
             let lbl = dc.interpolate(&raw_lbl);
             let cur_val = if val_path.is_empty() {
                 Value::Null
@@ -1684,22 +1752,22 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         .and_then(|n| n.to_str())
                         .map(str::to_owned);
                     let b_txt = picked_name.unwrap_or_else(|| dc.interpolate(&btn_lbl_tpl));
-                    action_btn(b_txt, btn_icon.as_deref(), btn_tone, false, move || {
+                    action_btn(b_txt, btn_icon.as_deref(), btn_tone, eff_readonly, move || {
                         c_act.execute_action(&act_clk, Value::Null, None);
                     })
                 }
                 "switch" | "boolean" => enable_select(
                     cur_val.as_bool().unwrap_or(false),
-                    max_w.min(120.0),
-                    readonly,
+                    if max_w > 0.0 { max_w.min(120.0) } else { 120.0 },
+                    eff_readonly,
                     move |b| {
-                        if !readonly {
+                        if !eff_readonly {
                             c_act.execute_action(&act_chg, json!(b), None);
                         }
                     },
                 ),
                 "select" => {
-                    if readonly {
+                    if eff_readonly {
                         let cur_str = value_to_plain_str(&cur_val);
                         let disp = opts
                             .iter()
@@ -1715,15 +1783,17 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                             .flex()
                             .flex_row()
                             .items_center()
+                            .justify_between()
                             .w_full()
-                            .max_w(px(max_w))
+                            .when(max_w > 0.0, |s| s.max_w(px(max_w)))
                             .h(px(30.0))
                             .px_2p5()
-                            .rounded_md()
+                            .rounded(px(7.5))
                             .bg(pal::MUTED_BG)
                             .border_1()
                             .border_color(pal::BORDER)
                             .child(text(disp).text_xs().text_color(pal::TEXT_FAINT))
+                            .child(icon_svg("chevron-down", 13.0).text_color(pal::TEXT_FAINT))
                             .into_element()
                     } else {
                         dropdown_select(&cur_val, &opts, &placeholder, max_w, move |v| {
@@ -1743,7 +1813,7 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                     min,
                     excl,
                     max,
-                    readonly,
+                    eff_readonly,
                     move |n| {
                         c_act.execute_action(&act_chg, json!(n), None);
                     },
@@ -1751,9 +1821,9 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 _ => text_input_box(
                     &value_to_plain_str(&cur_val),
                     "",
-                    readonly,
+                    eff_readonly,
                     move |s| {
-                        if !readonly {
+                        if !eff_readonly {
                             c_act.execute_action(&act_chg, json!(s), None);
                         }
                     },
@@ -3458,52 +3528,59 @@ fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                             move |m| c_w.sdo_writable_only.set(m == "writable"),
                         )),
                 )
-                .child(
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1p5()
-                        .child(action_btn(
-                            "读取",
-                            Some("upload"),
-                            BtnTone::Outline,
-                            false,
-                            move || {
-                                c_ref.call_rtlink(
-                                    "sdo.refresh",
-                                    json!({}),
-                                    Some("已读取设备参数"),
-                                )
-                            },
-                        ))
-                        .child(action_btn(
-                            "写入",
-                            Some("download"),
-                            BtnTone::Primary,
-                            false,
-                            move || {
-                                c_sav.call_rtlink(
-                                    "sdo.save_flash",
-                                    json!({}),
-                                    Some("参数已写入 Flash"),
-                                )
-                            },
-                        ))
-                        .child(action_btn(
-                            "重置",
-                            Some("rotate-ccw"),
-                            BtnTone::Outline,
-                            false,
-                            move || {
-                                c_rst.call_rtlink(
-                                    "sdo.restore_defaults",
-                                    json!({}),
-                                    Some("已恢复默认参数"),
-                                )
-                            },
-                        )),
-                )
+                .child({
+                    let c_sdo_conn = c_hdr.clone();
+                    let sdo_conn_memo = computed(move || {
+                        c_sdo_conn.link_fast.get()["connected"].as_bool() == Some(true)
+                    });
+                    dynamic(move || {
+                        let is_conn = sdo_conn_memo.get();
+                        let cr = c_ref.clone();
+                        let cs = c_sav.clone();
+                        let ct = c_rst.clone();
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .child(action_btn(
+                                "读取",
+                                Some("upload"),
+                                BtnTone::Outline,
+                                !is_conn,
+                                move || {
+                                    cr.call_rtlink("sdo.refresh", json!({}), Some("已读取设备参数"))
+                                },
+                            ))
+                            .child(action_btn(
+                                "写入",
+                                Some("download"),
+                                BtnTone::Primary,
+                                !is_conn,
+                                move || {
+                                    cs.call_rtlink(
+                                        "sdo.save_flash",
+                                        json!({}),
+                                        Some("参数已写入 Flash"),
+                                    )
+                                },
+                            ))
+                            .child(action_btn(
+                                "重置",
+                                Some("rotate-ccw"),
+                                BtnTone::Outline,
+                                !is_conn,
+                                move || {
+                                    ct.call_rtlink(
+                                        "sdo.restore_defaults",
+                                        json!({}),
+                                        Some("已恢复默认参数"),
+                                    )
+                                },
+                            ))
+                            .into_element()
+                    })
+                })
         })
         // Master-detail body: Left category tree rail + Right grouped collapsible SDO table
         .child(
@@ -3746,12 +3823,16 @@ fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                     let grp_filter = c_tbl.sdo_group.get();
                                     let q = c_tbl.sdo_search.get().trim().to_ascii_lowercase();
                                     let writable_only = c_tbl.sdo_writable_only.get();
-                                    let entries = with_tracked_data(&c_tbl, false, false, |dc| {
-                                        dc.resolve(&entries_path)
-                                            .as_array()
-                                            .cloned()
-                                            .unwrap_or_default()
-                                    });
+                                    let (is_connected, entries) =
+                                        with_tracked_data(&c_tbl, false, false, |dc| {
+                                            (
+                                                dc.resolve("$link/connected").as_bool() == Some(true),
+                                                dc.resolve(&entries_path)
+                                                    .as_array()
+                                                    .cloned()
+                                                    .unwrap_or_default(),
+                                            )
+                                        });
 
                             let mut buckets: Vec<(String, &'static str, String, Vec<Value>)> =
                                 Vec::new();
@@ -3839,8 +3920,9 @@ fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                         format_range_bounds(min, excl, max)
                                     };
                                     let cur_val = &entry["value"];
+                                    let editable = writable && is_connected;
 
-                                    let val_cell = if writable {
+                                    let val_cell = if editable {
                                         if let Some(map) = opts_obj.filter(|m| !m.is_empty()) {
                                             let dd_opts: Vec<Value> = map
                                                 .iter()
@@ -3966,7 +4048,9 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let c_memo = ctx.clone();
     let skeleton = computed(move || {
         with_tracked_data(&c_memo, true, false, |dc| {
-            dc.resolve(&wf_path)
+            let connected = dc.resolve("$link/connected").as_bool() == Some(true);
+            let list = dc
+                .resolve(&wf_path)
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -3975,6 +4059,9 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         "step": w["step"],
                         "id": w["id"],
                         "title": w["title"],
+                        "actionLabel": w["actionLabel"],
+                        "reActionLabel": w["reActionLabel"],
+                        "completedLabel": w["completedLabel"],
                         "phase": w["phase"],
                         "calibrated": w["calibrated"],
                         "variants": w["variants"],
@@ -3983,13 +4070,14 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         "discardLabel": w["discardLabel"]
                     })
                 })
-                .collect::<Vec<Value>>()
+                .collect::<Vec<Value>>();
+            (connected, list)
         })
     });
 
     let c = ctx.clone();
     dynamic(move || {
-        let items = skeleton.get();
+        let (is_connected, items) = skeleton.get();
         if items.is_empty() {
             return view().into_element();
         }
@@ -3999,6 +4087,30 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             let wf_id = wf["id"].as_str().unwrap_or("").to_owned();
             let step = wf["step"].as_u64().unwrap_or((idx + 1) as u64);
             let title = wf["title"].as_str().unwrap_or("").to_owned();
+            let default_verb = if title.contains("辨识") {
+                "辨识"
+            } else if title.contains("标零") {
+                "标零"
+            } else if title.contains("标定") {
+                "标定"
+            } else {
+                "校准"
+            };
+            let action_lbl = wf["actionLabel"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(default_verb)
+                .to_owned();
+            let re_action_lbl = wf["reActionLabel"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("重新{action_lbl}"));
+            let completed_lbl = wf["completedLabel"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("已{action_lbl}"));
             let phase = wf["phase"].as_str().unwrap_or("idle").to_owned();
             let is_calibrated =
                 wf["calibrated"].as_bool().unwrap_or(false) || phase == "committed";
@@ -4012,8 +4124,8 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             } else {
                 title
             };
-            let confirm_lbl = wf["confirmLabel"].as_str().unwrap_or("确认").to_owned();
-            let discard_lbl = wf["discardLabel"].as_str().unwrap_or("取消").to_owned();
+            let confirm_lbl = wf["confirmLabel"].as_str().unwrap_or("写入").to_owned();
+            let discard_lbl = wf["discardLabel"].as_str().unwrap_or("放弃").to_owned();
 
             let c1 = c.clone();
             let c2 = c.clone();
@@ -4022,7 +4134,7 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             let fp_cp = focus_panel.clone();
 
             let actions = match phase.as_str() {
-                "running" => action_btn("中止", None, BtnTone::Danger, false, move || {
+                "running" => action_btn("中止", None, BtnTone::Danger, !is_connected, move || {
                     c1.call_rtlink("workflow.discard", json!({"id": id1}), None);
                 }),
                 "pending_confirm" => view()
@@ -4034,7 +4146,7 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         confirm_lbl,
                         Some("check"),
                         BtnTone::Primary,
-                        false,
+                        !is_connected,
                         move || {
                             c1.call_rtlink(
                                 "workflow.confirm",
@@ -4047,7 +4159,7 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         discard_lbl,
                         None,
                         BtnTone::Danger,
-                        false,
+                        !is_connected,
                         move || {
                             c2.call_rtlink("workflow.discard", json!({"id": id2}), None);
                         },
@@ -4055,8 +4167,12 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                     .into_element(),
                 _ if has_variants => view().into_element(),
                 _ => {
-                    let lbl = if is_calibrated { "重新校准" } else { "执行" };
-                    action_btn(lbl, None, BtnTone::Outline, false, move || {
+                    let lbl = if is_calibrated {
+                        re_action_lbl
+                    } else {
+                        action_lbl
+                    };
+                    action_btn(lbl, None, BtnTone::Outline, !is_connected, move || {
                         if let Some(ref panel) = fp_cp {
                             c1.focus_or_open_dock_panel(None, panel);
                         }
@@ -4126,7 +4242,7 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                                 .rounded(px(4.0))
                                                 .bg(pal::SUCCESS_SOFT)
                                                 .child(
-                                                    text("已校准")
+                                                    text(completed_lbl)
                                                         .text_size(px(10.5))
                                                         .font_weight(FontWeight::SEMIBOLD)
                                                         .text_color(pal::SUCCESS),
@@ -4155,7 +4271,7 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                             vlbl,
                                             v_done.then_some("check"),
                                             BtnTone::Outline,
-                                            false,
+                                            !is_connected,
                                             move || {
                                                 if let Some(ref panel) = fp_v {
                                                     cv.focus_or_open_dock_panel(None, panel);
@@ -6473,6 +6589,1791 @@ fn render_oscilloscope_block(ctx: &StudioCtx) -> AnyElement {
                 }))
         })
         .into_element()
+}
+
+fn make_synced_slider(
+    init_v: f64,
+    ext_memo: Memo<f64>,
+    span_memo: Memo<f64>,
+    min: Option<f64>,
+    max: Option<f64>,
+    default_max: Option<f64>,
+    height_px: f32,
+    disabled: bool,
+    unit_memo: Memo<String>,
+    on_commit: impl Fn(f64) + Clone + 'static,
+) -> (Signal<f64>, AnyElement) {
+    let val_sig = signal(init_v);
+    let inter_sig = signal(false);
+    let last_ts = Rc::new(RefCell::new(None::<Instant>));
+    {
+        let ts_sync = Rc::clone(&last_ts);
+        effect(move || {
+            let ext = ext_memo.get();
+            if inter_sig.get_untracked() {
+                return;
+            }
+            if ts_sync
+                .borrow()
+                .is_some_and(|t| t.elapsed() < Duration::from_millis(350))
+            {
+                return;
+            }
+            if (val_sig.get_untracked() - ext).abs() > 1e-6 {
+                val_sig.set(ext);
+            }
+        });
+    }
+    let ts_chg = last_ts;
+    let el = value_slider_box_opts(
+        val_sig,
+        inter_sig,
+        span_memo,
+        min,
+        max,
+        default_max,
+        height_px,
+        disabled,
+        unit_memo,
+        move |v| {
+            *ts_chg.borrow_mut() = Some(Instant::now());
+            on_commit(v);
+        },
+    );
+    (val_sig, el)
+}
+
+fn render_motion_command_panel_block(ctx: &StudioCtx) -> AnyElement {
+    let input_mode = signal("manual".to_owned());
+    let wave_ch = signal("target".to_owned());
+    let target_draft = signal(0.0_f64);
+    let target_inter = signal(false);
+    let vel_ff_draft = signal(0.0_f64);
+    let vel_ff_inter = signal(false);
+    let trq_ff_draft = signal(0.0_f64);
+    let trq_ff_inter = signal(false);
+    let preview_w = signal(240.0_f32);
+
+    let c_conn = ctx.clone();
+    let conn_memo = computed(move || {
+        c_conn.link_fast.get()["connected"].as_bool() == Some(true)
+    });
+
+    let c_meta = ctx.clone();
+    let meta_memo = computed(move || {
+        let lf = c_meta.link_full.get();
+        let is_conn = conn_memo.get();
+        let eff_mode = lf
+            .get("effectiveMode")
+            .cloned()
+            .unwrap_or_else(|| json!(9));
+        let mode_opts = lf["modeOptions"].as_array().cloned().unwrap_or_default();
+        let target_unit = lf["targetUnit"].as_str().unwrap_or("").to_owned();
+        let target_max = lf["targetMax"].as_f64().unwrap_or(10.0).max(0.1);
+        let has_vel_ff = lf["modeHasVelFf"].as_bool().unwrap_or(false);
+        let has_trq_ff = lf["modeHasTrqFf"].as_bool().unwrap_or(false);
+        let effort_unit = lf["effortUnit"].as_str().unwrap_or("A").to_owned();
+        let effort_ff_lbl = lf["effortFfLabel"]
+            .as_str()
+            .unwrap_or("电流前馈")
+            .to_owned();
+        let vel_span = lf["velSpan"].as_f64().unwrap_or(10.0).max(0.1);
+        let effort_span = lf["effortSpan"].as_f64().unwrap_or(10.0).max(0.1);
+        let waveforms = lf
+            .get("waveforms")
+            .cloned()
+            .unwrap_or_else(|| json!({"running": false}));
+        (
+            is_conn,
+            eff_mode,
+            mode_opts,
+            target_unit,
+            target_max,
+            has_vel_ff,
+            has_trq_ff,
+            effort_unit,
+            effort_ff_lbl,
+            vel_span,
+            effort_span,
+            waveforms,
+        )
+    });
+
+    let target_span_memo = computed(move || meta_memo.get().4);
+    let target_unit_memo = computed(move || meta_memo.get().3);
+    let vel_span_memo = computed(move || meta_memo.get().9);
+    let vel_unit_memo = computed(|| "rad/s".to_owned());
+    let trq_span_memo = computed(move || meta_memo.get().10);
+    let trq_unit_memo = computed(move || meta_memo.get().7);
+
+    let c = ctx.clone();
+    dynamic(move || {
+        let (
+            is_conn,
+            eff_mode,
+            mode_opts,
+            target_unit,
+            _target_max,
+            has_vel_ff,
+            has_trq_ff,
+            effort_unit,
+            effort_ff_lbl,
+            _vel_span,
+            _effort_span,
+            waveforms,
+        ) = meta_memo.get();
+        let cur_in_mode = input_mode.get();
+        let wave_running = waveforms["running"].as_bool() == Some(true);
+
+        let c_zero = c.clone();
+        let hdr_right = Some(action_btn(
+            "归零",
+            None,
+            BtnTone::Outline,
+            !is_conn,
+            move || {
+                target_draft.set(0.0);
+                vel_ff_draft.set(0.0);
+                trq_ff_draft.set(0.0);
+                if wave_running {
+                    c_zero.call_rtlink("waveform.toggle", json!({"running": false}), None);
+                }
+                c_zero.call_rtlink(
+                    "control.write",
+                    json!({
+                        "writes": {
+                            "rxpdo.target": 0.0,
+                            "rxpdo.velocity_ff": 0.0,
+                            "rxpdo.torque_ff": 0.0
+                        },
+                        "log": "目标与前馈给定已归零"
+                    }),
+                    None,
+                );
+            },
+        ));
+
+        // 1. Full-width Control Mode Dropdown (`max_width = 0.0` -> unconstrained `w_full()`)
+        let mode_ctrl = if !is_conn {
+            let cur_str = value_to_plain_str(&eff_mode);
+            let disp = mode_opts
+                .iter()
+                .find(|o| value_to_plain_str(&o["value"]) == cur_str)
+                .and_then(|o| o["label"].as_str())
+                .unwrap_or("CSV")
+                .to_owned();
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .h(px(30.0))
+                .px_2p5()
+                .rounded(px(7.5))
+                .bg(pal::MUTED_BG)
+                .border_1()
+                .border_color(pal::BORDER)
+                .child(text(disp).text_xs().text_color(pal::TEXT_FAINT))
+                .child(icon_svg("chevron-down", 13.0).text_color(pal::TEXT_FAINT))
+                .into_element()
+        } else {
+            let c_mode = c.clone();
+            dropdown_select(&eff_mode, &mode_opts, "选择控制模式", 0.0, move |v| {
+                target_draft.set(0.0);
+                vel_ff_draft.set(0.0);
+                trq_ff_draft.set(0.0);
+                c_mode.call_rtlink(
+                    "control.write",
+                    json!({
+                        "writes": {
+                            "rxpdo.mode": v,
+                            "rxpdo.target": 0.0,
+                            "rxpdo.velocity_ff": 0.0,
+                            "rxpdo.torque_ff": 0.0
+                        }
+                    }),
+                    None,
+                );
+            })
+        };
+
+        let mode_field = view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_1()
+            .child(
+                text("控制模式")
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(pal::TEXT_SECONDARY),
+            )
+            .child(mode_ctrl);
+
+        let mode_tabs = underline_tabs_bar_reactive(
+            move || input_mode.get(),
+            &[("manual", "手动"), ("waveform", "波形")],
+            true,
+            move |m| input_mode.set(m),
+        );
+
+        let sub_body = if cur_in_mode != "waveform" {
+            let t_slider = value_slider_box_opts(
+                target_draft,
+                target_inter,
+                target_span_memo,
+                None,
+                None,
+                None,
+                34.0,
+                !is_conn,
+                target_unit_memo,
+                move |v| target_draft.set(v),
+            );
+            let mut manual_col = view()
+                .flex()
+                .flex_col()
+                .w_full()
+                .gap_2p5()
+                .child(
+                    view()
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .gap_1()
+                        .child(
+                            text("目标给定")
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(pal::TEXT_SECONDARY),
+                        )
+                        .child(t_slider),
+                );
+
+            if has_vel_ff {
+                let v_slider = value_slider_box_opts(
+                    vel_ff_draft,
+                    vel_ff_inter,
+                    vel_span_memo,
+                    None,
+                    None,
+                    None,
+                    32.0,
+                    !is_conn,
+                    vel_unit_memo,
+                    move |v| vel_ff_draft.set(v),
+                );
+                manual_col = manual_col.child(
+                    view()
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .gap_1()
+                        .child(
+                            text("速度前馈")
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(pal::TEXT_SECONDARY),
+                        )
+                        .child(v_slider),
+                );
+            }
+
+            if has_trq_ff {
+                let q_slider = value_slider_box_opts(
+                    trq_ff_draft,
+                    trq_ff_inter,
+                    trq_span_memo,
+                    None,
+                    None,
+                    None,
+                    32.0,
+                    !is_conn,
+                    trq_unit_memo,
+                    move |v| trq_ff_draft.set(v),
+                );
+                manual_col = manual_col.child(
+                    view()
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .gap_1()
+                        .child(
+                            text(effort_ff_lbl.clone())
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(pal::TEXT_SECONDARY),
+                        )
+                        .child(q_slider),
+                );
+            }
+
+            let c_send = c.clone();
+            manual_col = manual_col.child(action_btn_flex(
+                "下发",
+                Some("check"),
+                BtnTone::Primary,
+                !is_conn,
+                true,
+                false,
+                move || {
+                    let t = target_draft.get_untracked();
+                    let vf = if has_vel_ff {
+                        vel_ff_draft.get_untracked()
+                    } else {
+                        0.0
+                    };
+                    let qf = if has_trq_ff {
+                        trq_ff_draft.get_untracked()
+                    } else {
+                        0.0
+                    };
+                    c_send.call_rtlink(
+                        "control.write",
+                        json!({
+                            "writes": {
+                                "rxpdo.target": t,
+                                "rxpdo.velocity_ff": vf,
+                                "rxpdo.torque_ff": qf
+                            },
+                            "log": "下发目标与前馈给定"
+                        }),
+                        None,
+                    );
+                },
+            ));
+            manual_col.into_element()
+        } else {
+            let mut sel_ch = wave_ch.get();
+            if (sel_ch == "velocityFf" && !has_vel_ff) || (sel_ch == "torqueFf" && !has_trq_ff) {
+                sel_ch = "target".to_owned();
+            }
+
+            let mk_curve = |key: &str, lbl: &str, idx: usize| -> WavePreviewCurve {
+                let wj = &waveforms[key];
+                WavePreviewCurve {
+                    label: lbl.to_owned(),
+                    shape: wj["shape"].as_str().unwrap_or("none").to_owned(),
+                    amplitude: wj["amplitude"].as_f64().unwrap_or(1.0),
+                    offset: wj["offset"].as_f64().unwrap_or(0.0),
+                    freq_hz: wj["frequencyHz"].as_f64().unwrap_or(1.0),
+                    end_freq_hz: wj["endFrequencyHz"].as_f64().unwrap_or(5.0),
+                    sweep_s: wj["sweepSeconds"].as_f64().unwrap_or(0.0),
+                    duty_pct: wj["dutyPct"].as_f64().unwrap_or(50.0),
+                    phase_deg: wj["phaseDeg"].as_f64().unwrap_or(0.0),
+                    rgb: pal::scope_rgb(dark(), idx),
+                }
+            };
+            let mut curves = vec![mk_curve("target", "目标", 0)];
+            if has_vel_ff {
+                curves.push(mk_curve("velocityFf", "速度前馈", 1));
+            }
+            if has_trq_ff {
+                curves.push(mk_curve("torqueFf", &effort_ff_lbl, 3));
+            }
+            let any_wave_on = curves.iter().any(|cv| cv.shape != "none");
+
+            let preview_el = view()
+                .w_full()
+                .h(px(110.0))
+                .rounded(px(7.0))
+                .border_1()
+                .border_color(pal::BORDER)
+                .overflow_hidden()
+                .on_layout(move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                    let w = b.size.width.0.max(160.0);
+                    if (w - preview_w.get_untracked()).abs() >= 2.0 {
+                        preview_w.set(w);
+                    }
+                })
+                .child(
+                    canvas(move || {
+                        paint_multi_waveform_preview_canvas(
+                            preview_w.get(),
+                            110.0,
+                            &curves,
+                            dark(),
+                        )
+                    })
+                    .size_full(),
+                );
+
+            let mut wave_col = view().flex().flex_col().w_full().gap_2p5().child(preview_el);
+
+            if has_vel_ff || has_trq_ff {
+                let t_lbl = if waveforms["target"]["shape"].as_str().unwrap_or("none") != "none" {
+                    "目标 ●"
+                } else {
+                    "目标"
+                };
+                let v_lbl =
+                    if waveforms["velocityFf"]["shape"].as_str().unwrap_or("none") != "none" {
+                        "速度前馈 ●"
+                    } else {
+                        "速度前馈"
+                    };
+                let q_lbl_owned =
+                    if waveforms["torqueFf"]["shape"].as_str().unwrap_or("none") != "none" {
+                        format!("{effort_ff_lbl} ●")
+                    } else {
+                        effort_ff_lbl.clone()
+                    };
+                let mut ch_opts: Vec<(&str, &str)> = vec![("target", t_lbl)];
+                if has_vel_ff {
+                    ch_opts.push(("velocityFf", v_lbl));
+                }
+                if has_trq_ff {
+                    ch_opts.push(("torqueFf", q_lbl_owned.as_str()));
+                }
+                let sel_ch_cur = sel_ch.clone();
+                wave_col = wave_col.child(tabs_bar_reactive(
+                    move || {
+                        let cur = wave_ch.get();
+                        if (cur == "velocityFf" && !has_vel_ff)
+                            || (cur == "torqueFf" && !has_trq_ff)
+                        {
+                            "target".into()
+                        } else {
+                            cur
+                        }
+                    },
+                    &ch_opts,
+                    true,
+                    true,
+                    move |next| {
+                        let _ = &sel_ch_cur;
+                        wave_ch.set(next);
+                    },
+                ));
+            }
+
+            let w_cfg = &waveforms[&sel_ch];
+            let cur_shape = w_cfg["shape"].as_str().unwrap_or("none").to_owned();
+            let ch_unit = match sel_ch.as_str() {
+                "velocityFf" => "rad/s".to_owned(),
+                "torqueFf" => effort_unit.clone(),
+                _ => target_unit.clone(),
+            };
+            let shape_opts = vec![
+                json!({"value": "none", "label": "关闭"}),
+                json!({"value": "sine", "label": "正弦波", "note": "定频 / 动态扫频"}),
+                json!({"value": "square", "label": "方波", "note": "可调占空比"}),
+                json!({"value": "triangle", "label": "三角波", "note": "对称 / 锯齿波"}),
+            ];
+            let c_sh = c.clone();
+            let ch_sh = sel_ch.clone();
+            let shape_dd = dropdown_select(&json!(cur_shape), &shape_opts, "选择波形", 0.0, move |v| {
+                c_sh.call_rtlink(
+                    "waveform.set",
+                    json!({"channel": ch_sh, "patch": {"shape": v}}),
+                    None,
+                );
+            });
+            wave_col = wave_col.child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .gap_1()
+                    .child(
+                        text("波形类型")
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(shape_dd),
+            );
+
+            if cur_shape != "none" {
+                let mk_wave_num = |lbl: &str,
+                                   field_key: &'static str,
+                                   val: f64,
+                                   u: &str,
+                                   lo: Option<f64>,
+                                   hi: Option<f64>|
+                 -> AnyElement {
+                    let c_w = c.clone();
+                    let ch_w = sel_ch.clone();
+                    view()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(104.0))
+                        .gap_1()
+                        .child(
+                            text(lbl.to_owned())
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(pal::TEXT_SECONDARY),
+                        )
+                        .child(num_input_box(Some(val), u, lo, false, hi, false, move |n| {
+                            let mut patch = serde_json::Map::new();
+                            patch.insert(field_key.into(), json!(n));
+                            c_w.call_rtlink(
+                                "waveform.set",
+                                json!({"channel": ch_w, "patch": patch}),
+                                None,
+                            );
+                        }))
+                        .into_element()
+                };
+
+                let amp_v = w_cfg["amplitude"].as_f64().unwrap_or(1.0);
+                let off_v = w_cfg["offset"].as_f64().unwrap_or(0.0);
+                let freq_v = w_cfg["frequencyHz"].as_f64().unwrap_or(1.0);
+                let end_f_v = w_cfg["endFrequencyHz"].as_f64().unwrap_or(5.0);
+                let sweep_v = w_cfg["sweepSeconds"].as_f64().unwrap_or(0.0);
+                let duty_v = w_cfg["dutyPct"].as_f64().unwrap_or(50.0);
+                let phase_v = w_cfg["phaseDeg"].as_f64().unwrap_or(0.0);
+
+                wave_col = wave_col.child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .w_full()
+                        .gap_2()
+                        .child(mk_wave_num("幅值", "amplitude", amp_v, &ch_unit, Some(0.0), None))
+                        .child(mk_wave_num("偏置", "offset", off_v, &ch_unit, None, None)),
+                );
+
+                match cur_shape.as_str() {
+                    "sine" => {
+                        let f_lbl = if sweep_v > 0.05 { "起始频率" } else { "频率" };
+                        wave_col = wave_col
+                            .child(
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .w_full()
+                                    .gap_2()
+                                    .child(mk_wave_num(
+                                        f_lbl,
+                                        "frequencyHz",
+                                        freq_v,
+                                        "Hz",
+                                        Some(0.01),
+                                        Some(500.0),
+                                    ))
+                                    .child(mk_wave_num(
+                                        "初相",
+                                        "phaseDeg",
+                                        phase_v,
+                                        "°",
+                                        Some(-360.0),
+                                        Some(360.0),
+                                    )),
+                            )
+                            .child(
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .w_full()
+                                    .gap_2()
+                                    .child(mk_wave_num(
+                                        "终止频率",
+                                        "endFrequencyHz",
+                                        end_f_v,
+                                        "Hz",
+                                        Some(0.01),
+                                        Some(500.0),
+                                    ))
+                                    .child(mk_wave_num(
+                                        "扫频周期 (0=定频)",
+                                        "sweepSeconds",
+                                        sweep_v,
+                                        "s",
+                                        Some(0.0),
+                                        Some(600.0),
+                                    )),
+                            );
+                    }
+                    "square" => {
+                        wave_col = wave_col
+                            .child(
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .w_full()
+                                    .gap_2()
+                                    .child(mk_wave_num(
+                                        "频率",
+                                        "frequencyHz",
+                                        freq_v,
+                                        "Hz",
+                                        Some(0.01),
+                                        Some(500.0),
+                                    ))
+                                    .child(mk_wave_num(
+                                        "占空比",
+                                        "dutyPct",
+                                        duty_v,
+                                        "%",
+                                        Some(1.0),
+                                        Some(99.0),
+                                    )),
+                            )
+                            .child(mk_wave_num(
+                                "初相",
+                                "phaseDeg",
+                                phase_v,
+                                "°",
+                                Some(-360.0),
+                                Some(360.0),
+                            ));
+                    }
+                    "triangle" => {
+                        wave_col = wave_col
+                            .child(
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .w_full()
+                                    .gap_2()
+                                    .child(mk_wave_num(
+                                        "频率",
+                                        "frequencyHz",
+                                        freq_v,
+                                        "Hz",
+                                        Some(0.01),
+                                        Some(500.0),
+                                    ))
+                                    .child(mk_wave_num(
+                                        "上升占比 (100%=锯齿)",
+                                        "dutyPct",
+                                        duty_v,
+                                        "%",
+                                        Some(0.0),
+                                        Some(100.0),
+                                    )),
+                            )
+                            .child(mk_wave_num(
+                                "初相",
+                                "phaseDeg",
+                                phase_v,
+                                "°",
+                                Some(-360.0),
+                                Some(360.0),
+                            ));
+                    }
+                    _ => {}
+                }
+            }
+
+            let c_run = c.clone();
+            let run_disabled = !is_conn || (!wave_running && !any_wave_on);
+            wave_col = wave_col.child(action_btn_flex(
+                if wave_running { "停止波形" } else { "启动波形" },
+                Some(if wave_running { "stop" } else { "play" }),
+                if wave_running {
+                    BtnTone::Danger
+                } else {
+                    BtnTone::Primary
+                },
+                run_disabled,
+                true,
+                false,
+                move || {
+                    c_run.call_rtlink(
+                        "waveform.toggle",
+                        json!({"running": !wave_running}),
+                        None,
+                    );
+                },
+            ));
+            wave_col.into_element()
+        };
+
+        let body = view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_3()
+            .child(mode_field)
+            .child(mode_tabs)
+            .child(sub_body)
+            .into_element();
+
+        section_card("指令", "", hdr_right, body)
+    })
+    .into_element()
+}
+
+#[derive(Clone, PartialEq)]
+struct GravityViewMeta {
+    is_conn: bool,
+    phase: String,
+    ref_txt: String,
+    swing_deg: f64,
+    has_model: bool,
+    sin_c: f64,
+    cos_c: f64,
+    damping: f64,
+    damping_u: String,
+    max_eff: f64,
+    eff_u: String,
+    summary_txt: String,
+    eff_span: f64,
+}
+
+fn render_gravity_panel_block(ctx: &StudioCtx) -> AnyElement {
+    let fast_sig = ctx.link_fast;
+    let c_meta = ctx.clone();
+    let grav_memo = computed(move || {
+        let lf = c_meta.link_full.get();
+        let fast = c_meta.link_fast.get();
+        let is_conn = fast["connected"].as_bool() == Some(true);
+        let g = if fast.get("gravity").is_some_and(Value::is_object) {
+            fast["gravity"].clone()
+        } else {
+            lf["gravity"].clone()
+        };
+        GravityViewMeta {
+            is_conn,
+            phase: g["phase"].as_str().unwrap_or("idle").to_owned(),
+            ref_txt: g["referenceText"].as_str().unwrap_or("未采集").to_owned(),
+            swing_deg: g["swingDeg"].as_f64().unwrap_or(45.0),
+            has_model: g["hasModel"].as_bool().unwrap_or(false),
+            sin_c: g["sinCoeff"].as_f64().unwrap_or(0.0),
+            cos_c: g["cosCoeff"].as_f64().unwrap_or(0.0),
+            damping: g["damping"].as_f64().unwrap_or(0.15),
+            damping_u: g["dampingUnit"].as_str().unwrap_or("A·s/rad").to_owned(),
+            max_eff: g["maxEffort"].as_f64().unwrap_or(10.0),
+            eff_u: g["effortUnit"].as_str().unwrap_or("A").to_owned(),
+            summary_txt: g["summaryText"].as_str().unwrap_or("").to_owned(),
+            eff_span: lf["effortSpan"].as_f64().unwrap_or(10.0).max(0.5),
+        }
+    });
+
+    let swing_ext = computed(move || grav_memo.get().swing_deg);
+    let swing_span = computed(|| 150.0_f64);
+    let deg_unit = computed(|| "°".to_owned());
+    let damp_ext = computed(move || grav_memo.get().damping);
+    let damp_span = computed(|| 2.0_f64);
+    let damp_unit = computed(move || grav_memo.get().damping_u);
+    let max_eff_ext = computed(move || grav_memo.get().max_eff);
+    let max_eff_span = computed(move || grav_memo.get().eff_span);
+    let eff_unit_memo = computed(move || grav_memo.get().eff_u);
+
+    let c = ctx.clone();
+    dynamic(move || {
+        let GravityViewMeta {
+            is_conn,
+            phase,
+            ref_txt,
+            swing_deg,
+            has_model,
+            sin_c,
+            cos_c,
+            damping,
+            damping_u: _,
+            max_eff,
+            eff_u,
+            summary_txt,
+            eff_span,
+        } = grav_memo.get();
+        let is_idle = phase == "idle";
+        let is_comp = phase == "compensating";
+
+        // Card 1: 基准位置
+        let c_cap = c.clone();
+        let fast_pos = fast_sig;
+        let step1_hdr = Some(action_btn(
+            "采集位置",
+            Some("target"),
+            BtnTone::Outline,
+            !is_conn || !is_idle,
+            move || {
+                c_cap.call_rtlink("gravity.capture_ref", json!({}), Some("已采集基准位置"));
+            },
+        ));
+        let step1_body = view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_1p5()
+            .child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(text("当前出轴位置").text_xs().text_color(pal::TEXT_MUTED))
+                    .child(dynamic(move || {
+                        let st = fast_pos.get();
+                        let pos_txt = if st["connected"].as_bool() == Some(true) {
+                            st["txpdoValues"]["output_position_rad"]
+                                .as_f64()
+                                .or_else(|| st["txpdoValues"]["motor_position_rad"].as_f64())
+                                .map(|r| format!("{:.1}° ({r:.3} rad)", r.to_degrees()))
+                                .unwrap_or_else(|| "-".into())
+                        } else {
+                            "-".into()
+                        };
+                        text(pos_txt)
+                            .app_class("tabular-nums")
+                            .text_xs()
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_PRIMARY)
+                            .into_element()
+                    })),
+            )
+            .child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(text("已存基准位置").text_xs().text_color(pal::TEXT_MUTED))
+                    .child(
+                        text(ref_txt)
+                            .app_class("tabular-nums")
+                            .text_xs()
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_PRIMARY),
+                    ),
+            )
+            .into_element();
+
+        // Card 2: 重力辨识
+        let c_sw = c.clone();
+        let (_, swing_slider) = make_synced_slider(
+            swing_deg,
+            swing_ext,
+            swing_span,
+            Some(10.0),
+            Some(150.0),
+            None,
+            30.0,
+            !is_conn || !is_idle,
+            deg_unit,
+            move |v| {
+                c_sw.call_rtlink("gravity.set_params", json!({"swingDeg": v}), None);
+            },
+        );
+        let c_id1 = c.clone();
+        let c_id2 = c.clone();
+        let fast_prog = fast_sig;
+        let id_action_el = match phase.as_str() {
+            "identifying" => view()
+                .flex()
+                .flex_col()
+                .w_full()
+                .gap_2()
+                .child(dynamic(move || {
+                    let g = &fast_prog.get()["gravity"];
+                    let pct = g["progressPct"].as_u64().unwrap_or(0).min(100) as f32;
+                    let wp = g["waypoint"].as_u64().unwrap_or(0);
+                    let tot = g["totalWaypoints"].as_u64().unwrap_or(13);
+                    view()
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .gap_1()
+                        .child(
+                            view()
+                                .w_full()
+                                .h(px(5.5))
+                                .rounded_full()
+                                .bg(pal::MUTED_BG)
+                                .overflow_hidden()
+                                .child(
+                                    view()
+                                        .h_full()
+                                        .w(relative(pct / 100.0))
+                                        .bg(pal::ACCENT_BLUE),
+                                ),
+                        )
+                        .child(
+                            text(format!("{pct:.0}% · 驻留点 {wp}/{tot}"))
+                                .text_xs()
+                                .text_color(pal::TEXT_FAINT),
+                        )
+                        .into_element()
+                }))
+                .child(action_btn_flex(
+                    "中止辨识",
+                    None,
+                    BtnTone::Danger,
+                    !is_conn,
+                    true,
+                    false,
+                    move || {
+                        c_id1.call_rtlink("gravity.stop", json!({}), None);
+                    },
+                ))
+                .into_element(),
+            "pending_confirm" => view()
+                .flex()
+                .flex_row()
+                .w_full()
+                .gap_2()
+                .child(action_btn_flex(
+                    "写入",
+                    Some("check"),
+                    BtnTone::Primary,
+                    !is_conn,
+                    true,
+                    false,
+                    move || {
+                        c_id1.call_rtlink(
+                            "gravity.confirm",
+                            json!({}),
+                            Some("已应用重力辨识模型"),
+                        );
+                    },
+                ))
+                .child(action_btn_flex(
+                    "放弃",
+                    None,
+                    BtnTone::Danger,
+                    !is_conn,
+                    true,
+                    false,
+                    move || {
+                        c_id2.call_rtlink("gravity.discard", json!({}), None);
+                    },
+                ))
+                .into_element(),
+            _ => action_btn_flex(
+                if has_model { "重新辨识" } else { "辨识" },
+                None,
+                BtnTone::Outline,
+                !is_conn || is_comp,
+                true,
+                false,
+                move || {
+                    c_id1.call_rtlink("gravity.start_id", json!({}), None);
+                },
+            ),
+        };
+
+        let mut step2_col = view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_2p5()
+            .child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .gap_1()
+                    .child(
+                        text("辨识摆角 (±)")
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(swing_slider),
+            );
+        if !summary_txt.is_empty() {
+            step2_col = step2_col.child(
+                view()
+                    .p_2()
+                    .rounded(px(6.5))
+                    .bg(pal::CARD_SUBTLE)
+                    .border_1()
+                    .border_color(pal::BORDER)
+                    .child(text(summary_txt).text_xs().text_color(pal::TEXT_SECONDARY)),
+            );
+        }
+        step2_col = step2_col.child(id_action_el);
+        let step2_hdr = has_model.then(|| status_badge("已辨识", "success"));
+
+        // Card 3: 重力补偿
+        let c_dp = c.clone();
+        let (_, damp_slider) = make_synced_slider(
+            damping,
+            damp_ext,
+            damp_span,
+            Some(0.0),
+            Some(10.0),
+            Some(1.0),
+            30.0,
+            !is_conn,
+            damp_unit,
+            move |v| {
+                c_dp.call_rtlink("gravity.set_params", json!({"damping": v}), None);
+            },
+        );
+        let c_lim = c.clone();
+        let (_, lim_slider) = make_synced_slider(
+            max_eff,
+            max_eff_ext,
+            max_eff_span,
+            Some(0.1),
+            Some(300.0),
+            Some(eff_span),
+            30.0,
+            !is_conn,
+            eff_unit_memo,
+            move |v| {
+                c_lim.call_rtlink("gravity.set_params", json!({"maxEffort": v}), None);
+            },
+        );
+        let c_sin = c.clone();
+        let c_cos = c.clone();
+        let coeff_row = view()
+            .flex()
+            .flex_row()
+            .w_full()
+            .gap_2()
+            .child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(96.0))
+                    .gap_1()
+                    .child(
+                        text("sin 系数")
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(num_input_box(
+                        Some(sin_c),
+                        &eff_u,
+                        None,
+                        false,
+                        None,
+                        !is_conn,
+                        move |v| {
+                            c_sin.call_rtlink("gravity.set_params", json!({"sinCoeff": v}), None);
+                        },
+                    )),
+            )
+            .child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(96.0))
+                    .gap_1()
+                    .child(
+                        text("cos 系数")
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(num_input_box(
+                        Some(cos_c),
+                        &eff_u,
+                        None,
+                        false,
+                        None,
+                        !is_conn,
+                        move |v| {
+                            c_cos.call_rtlink("gravity.set_params", json!({"cosCoeff": v}), None);
+                        },
+                    )),
+            );
+
+        let c_comp = c.clone();
+        let fast_eff = fast_sig;
+        let eff_u_live = eff_u.clone();
+        let mut step3_col = view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_2p5()
+            .child(coeff_row)
+            .child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .gap_1()
+                    .child(
+                        text("速度阻尼")
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(damp_slider),
+            )
+            .child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .gap_1()
+                    .child(
+                        text("输出限幅")
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(lim_slider),
+            );
+        if is_comp {
+            step3_col = step3_col.child(dynamic(move || {
+                let cur_e = fast_eff.get()["gravity"]["currentEffort"]
+                    .as_f64()
+                    .unwrap_or(0.0);
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .px_2p5()
+                    .py_1p5()
+                    .rounded(px(6.5))
+                    .bg(pal::SUCCESS_SOFT)
+                    .border_1()
+                    .border_color(pal::SUCCESS_BORDER)
+                    .child(
+                        text("实时补偿输出")
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal::SUCCESS),
+                    )
+                    .child(
+                        text(format!("{cur_e:+.3} {eff_u_live}"))
+                            .app_class("tabular-nums")
+                            .text_xs()
+                            .font_family(pal::FONT_MONO)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(pal::SUCCESS),
+                    )
+                    .into_element()
+            }));
+        }
+        step3_col = step3_col.child(action_btn_flex(
+            if is_comp {
+                "停止重力补偿"
+            } else {
+                "开启重力补偿"
+            },
+            Some(if is_comp { "stop" } else { "play" }),
+            if is_comp {
+                BtnTone::Danger
+            } else {
+                BtnTone::Primary
+            },
+            !is_conn || (!is_comp && (!has_model || phase == "identifying")),
+            true,
+            false,
+            move || {
+                c_comp.call_rtlink("gravity.toggle_comp", json!({}), None);
+            },
+        ));
+
+        view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_2p5()
+            .child(section_card("基准位置", "", step1_hdr, step1_body))
+            .child(section_card("重力辨识", "", step2_hdr, step2_col.into_element()))
+            .child(section_card(
+                "重力补偿",
+                "",
+                is_comp.then(|| status_badge("补偿中", "success")),
+                step3_col.into_element(),
+            ))
+            .into_element()
+    })
+    .into_element()
+}
+
+#[derive(Clone, PartialEq)]
+struct MidiViewMeta {
+    is_conn: bool,
+    song_name: String,
+    track_idx: u64,
+    track_opts: Vec<Value>,
+    dur_s: f64,
+    min_p: u8,
+    max_p: u8,
+    notes_rc: Rc<Vec<(u8, f64, f64, u8)>>,
+    torque_axis: String,
+    harmonics: String,
+    polyphony: u64,
+    attack_ms: f64,
+    decay_ms: f64,
+    sustain: f64,
+    release_ms: f64,
+    amp_a: f64,
+    rate: f64,
+    vol_pct: f64,
+    transpose: f64,
+}
+
+fn render_midi_panel_block(ctx: &StudioCtx) -> AnyElement {
+    let roll_size = signal((640.0_f32, 260.0_f32));
+    let view_window = signal((0.0_f64, 12.0_f64));
+    let scrubbing = Rc::new(std::cell::Cell::new(false));
+    let fast_sig = ctx.link_fast;
+
+    let c_meta = ctx.clone();
+    let midi_full_memo = computed(move || {
+        let lf = c_meta.link_full.get();
+        let is_conn = c_meta.link_fast.get()["connected"].as_bool() == Some(true);
+        let m = &lf["midi"];
+        let notes_rc: Rc<Vec<(u8, f64, f64, u8)>> = Rc::new(
+            m["notes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|arr| {
+                    let a = arr.as_array()?;
+                    Some((
+                        a.first()?.as_u64()? as u8,
+                        a.get(1)?.as_f64()?,
+                        a.get(2)?.as_f64()?,
+                        a.get(3)?.as_u64().unwrap_or(100) as u8,
+                    ))
+                })
+                .collect(),
+        );
+        MidiViewMeta {
+            is_conn,
+            song_name: m["songName"].as_str().unwrap_or("Nokia Tune").to_owned(),
+            track_idx: m["trackIndex"].as_u64().unwrap_or(0),
+            track_opts: m["trackOptions"].as_array().cloned().unwrap_or_default(),
+            dur_s: m["durationS"].as_f64().unwrap_or(10.0).max(0.1),
+            min_p: m["minPitch"].as_u64().unwrap_or(48) as u8,
+            max_p: m["maxPitch"].as_u64().unwrap_or(76) as u8,
+            notes_rc,
+            torque_axis: m["torqueAxis"].as_str().unwrap_or("d").to_owned(),
+            harmonics: m["harmonics"].as_str().unwrap_or("sine").to_owned(),
+            polyphony: m["polyphony"].as_u64().unwrap_or(4),
+            attack_ms: m["attackMs"].as_f64().unwrap_or(8.0),
+            decay_ms: m["decayMs"].as_f64().unwrap_or(50.0),
+            sustain: m["sustain"].as_f64().unwrap_or(0.8),
+            release_ms: m["releaseMs"].as_f64().unwrap_or(60.0),
+            amp_a: m["amplitudeA"].as_f64().unwrap_or(0.8),
+            rate: m["rate"].as_f64().unwrap_or(1.0),
+            vol_pct: m["volumePct"].as_f64().unwrap_or(100.0),
+            transpose: m["transpose"].as_f64().unwrap_or(0.0),
+        }
+    });
+
+    let amp_ext = computed(move || midi_full_memo.get().amp_a);
+    let vol_ext = computed(move || midi_full_memo.get().vol_pct);
+    let rate_ext = computed(move || midi_full_memo.get().rate);
+    let tr_ext = computed(move || midi_full_memo.get().transpose);
+    let atk_ext = computed(move || midi_full_memo.get().attack_ms);
+    let dec_ext = computed(move || midi_full_memo.get().decay_ms);
+    let sus_ext = computed(move || midi_full_memo.get().sustain);
+    let rel_ext = computed(move || midi_full_memo.get().release_ms);
+
+    let c = ctx.clone();
+    dynamic(move || {
+        let MidiViewMeta {
+            is_conn,
+            song_name,
+            track_idx,
+            track_opts,
+            dur_s,
+            min_p,
+            max_p,
+            notes_rc,
+            torque_axis,
+            harmonics,
+            polyphony,
+            attack_ms,
+            decay_ms,
+            sustain,
+            release_ms,
+            amp_a,
+            rate,
+            vol_pct,
+            transpose,
+        } = midi_full_memo.get();
+
+        let c_demo = c.clone();
+        let c_pick = c.clone();
+        let c_trk = c.clone();
+        let c_play = c.clone();
+        let c_stop = c.clone();
+        let fast_tbar = fast_sig;
+
+        // 1. Top Transport & File Bar
+        let top_bar = view()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .px_3()
+            .py_2()
+            .gap_2()
+            .bg(pal::CARD_SUBTLE)
+            .border_b_1()
+            .border_color(pal::BORDER)
+            .child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .px_2p5()
+                            .h(px(28.0))
+                            .rounded(px(7.0))
+                            .bg(pal::CARD_BG)
+                            .border_1()
+                            .border_color(pal::BORDER)
+                            .child(icon_svg("music", 13.0).text_color(pal::BRAND_INK))
+                            .child(
+                                text(song_name)
+                                    .max_w(px(180.0))
+                                    .truncate()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(pal::TEXT_PRIMARY),
+                            ),
+                    )
+                    .child(action_btn(
+                        "示例",
+                        None,
+                        BtnTone::Outline,
+                        false,
+                        move || {
+                            view_window.set((0.0, 12.0));
+                            c_demo.call_rtlink("midi.demo", json!({}), None);
+                        },
+                    ))
+                    .child(action_btn(
+                        "打开 MIDI…",
+                        Some("folder"),
+                        BtnTone::Outline,
+                        false,
+                        move || {
+                            view_window.set((0.0, 12.0));
+                            c_pick.execute_action(
+                                &json!({
+                                    "action": "pick_path",
+                                    "kind": "file",
+                                    "title": "选择 MIDI 音乐文件",
+                                    "extensions": ["mid", "midi"],
+                                    "then": {
+                                        "action": "rpc",
+                                        "service": "rtlink",
+                                        "method": "midi.load",
+                                        "params": { "path": "$picked" }
+                                    }
+                                }),
+                                Value::Null,
+                                None,
+                            );
+                        },
+                    ))
+                    .when(track_opts.len() > 1, |r| {
+                        r.child(dropdown_select(
+                            &json!(track_idx),
+                            &track_opts,
+                            "选择轨道",
+                            210.0,
+                            move |v| {
+                                c_trk.call_rtlink("midi.set", json!({"trackIndex": v}), None);
+                            },
+                        ))
+                    }),
+            )
+            .child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(dynamic(move || {
+                        let mf = &fast_tbar.get()["midi"];
+                        let pos = mf["positionS"].as_f64().unwrap_or(0.0);
+                        let dur = mf["durationS"].as_f64().unwrap_or(dur_s);
+                        let hz = mf["activeHz"].as_f64().unwrap_or(0.0);
+                        let txt = if hz >= 20.0 {
+                            format!("{pos:05.2}s / {dur:05.2}s · {hz:.0} Hz")
+                        } else {
+                            format!("{pos:05.2}s / {dur:05.2}s")
+                        };
+                        text(txt)
+                            .app_class("tabular-nums")
+                            .text_xs()
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_MUTED)
+                            .into_element()
+                    }))
+                    .child({
+                        let fast_btn = fast_sig;
+                        let play_state_memo = computed(move || {
+                            let mf = &fast_btn.get()["midi"];
+                            let pl = mf["playing"].as_bool() == Some(true);
+                            let pa = mf["paused"].as_bool() == Some(true);
+                            (pl, pa)
+                        });
+                        dynamic(move || {
+                            let (playing, paused) = play_state_memo.get();
+                            let active_play = playing && !paused;
+                            let cp = c_play.clone();
+                            let cs = c_stop.clone();
+                            view()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1p5()
+                                .child(action_btn(
+                                    if active_play { "暂停" } else { "播放" },
+                                    Some(if active_play { "pause" } else { "play" }),
+                                    BtnTone::Primary,
+                                    !is_conn,
+                                    move || {
+                                        cp.call_rtlink("midi.toggle_play", json!({}), None);
+                                    },
+                                ))
+                                .child(action_btn(
+                                    "停止",
+                                    Some("stop"),
+                                    BtnTone::Outline,
+                                    !is_conn && !playing,
+                                    move || {
+                                        cs.call_rtlink("midi.stop", json!({}), None);
+                                    },
+                                ))
+                                .into_element()
+                        })
+                    }),
+            );
+
+        // 2. Center Interactive GPU Piano Roll Canvas
+        let notes_paint = Rc::clone(&notes_rc);
+        let fast_roll = fast_sig;
+        let scrub_grant = Rc::clone(&scrubbing);
+        let scrub_move = Rc::clone(&scrubbing);
+        let scrub_rel = Rc::clone(&scrubbing);
+        let c_seek1 = c.clone();
+        let c_seek2 = c.clone();
+        let seek_at_x = move |x_px: f32, ctx_s: &StudioCtx| {
+            let (w, _) = roll_size.get_untracked();
+            let grid_w = (w - MIDI_PIANO_KEY_W).max(40.0);
+            let frac = ((x_px - MIDI_PIANO_KEY_W) / grid_w).clamp(0.0, 1.0);
+            let (vs, vsp) = view_window.get_untracked();
+            let eff_span = vsp.min(dur_s.max(2.0));
+            let target_s = (vs + f64::from(frac) * eff_span).clamp(0.0, dur_s);
+            ctx_s.call_rtlink("midi.seek", json!({"positionS": target_s}), None);
+        };
+        let seek_g = seek_at_x;
+        let seek_m = seek_at_x;
+
+        let roll_canvas = view()
+            .flex_1()
+            .w_full()
+            .min_h(px(160.0))
+            .cursor(Cursor::Pointer)
+            .on_layout(move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                let nw = b.size.width.0.max(200.0);
+                let nh = b.size.height.0.max(120.0);
+                let (ow, oh) = roll_size.get_untracked();
+                if (nw - ow).abs() >= 2.0 || (nh - oh).abs() >= 2.0 {
+                    roll_size.set((nw, nh));
+                }
+            })
+            .on_wheel(move |e: &WheelEvent| {
+                let (_, dy) = e.delta.xy();
+                if dy.abs() < 0.05 {
+                    return;
+                }
+                let (vs, vsp) = view_window.get_untracked();
+                let max_sp = dur_s.max(4.0).min(120.0);
+                let factor = if dy < 0.0 { 0.82 } else { 1.22 };
+                let next_sp = (vsp * factor).clamp(2.0, max_sp);
+                let next_st = vs.clamp(0.0, (dur_s - next_sp).max(0.0));
+                view_window.set((next_st, next_sp));
+            })
+            .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| {
+                req.claim();
+            }))
+            .on_responder_grant(move |e: &ResponderEvent| {
+                if e.gesture.position.x.0 >= MIDI_PIANO_KEY_W {
+                    scrub_grant.set(true);
+                    seek_g(e.gesture.position.x.0, &c_seek1);
+                }
+            })
+            .on_responder_move(move |e: &ResponderEvent| {
+                if scrub_move.get() {
+                    seek_m(e.gesture.position.x.0, &c_seek2);
+                }
+            })
+            .on_responder_release(move |_: &ResponderEvent| {
+                scrub_rel.set(false);
+            })
+            .child(
+                canvas(move || {
+                    let (w, h) = roll_size.get();
+                    let mf = &fast_roll.get()["midi"];
+                    let cur_s = mf["positionS"].as_f64().unwrap_or(0.0);
+                    let playing =
+                        mf["playing"].as_bool() == Some(true) && mf["paused"].as_bool() != Some(true);
+                    let (mut vs, vsp) = view_window.get();
+                    let eff_sp = vsp.min(dur_s.max(2.5));
+                    if playing && (cur_s < vs || cur_s > vs + eff_sp * 0.88) {
+                        vs = (cur_s - eff_sp * 0.12).clamp(0.0, (dur_s - eff_sp).max(0.0));
+                    }
+                    paint_midi_piano_roll_canvas(
+                        w,
+                        h,
+                        &notes_paint,
+                        min_p,
+                        max_p,
+                        dur_s,
+                        cur_s,
+                        vs,
+                        eff_sp,
+                        playing,
+                        dark(),
+                    )
+                })
+                .size_full(),
+            );
+
+        // 3. Bottom Synth & ADSR Controls
+        let c_ax = c.clone();
+        let c_hm = c.clone();
+        let c_po = c.clone();
+        let ax_cur = torque_axis.clone();
+        let hm_cur = harmonics.clone();
+        let po_cur = polyphony.to_string();
+
+        let mk_mini_slider = |lbl: &str,
+                              init: f64,
+                              ext: Memo<f64>,
+                              span: f64,
+                              lo: f64,
+                              hi: f64,
+                              def_hi: Option<f64>,
+                              u: &'static str,
+                              key: &'static str|
+         -> AnyElement {
+            let c_s = c.clone();
+            let sp_m = computed(move || span);
+            let u_m = computed(move || u.to_owned());
+            let (_, sl) = make_synced_slider(
+                init,
+                ext,
+                sp_m,
+                Some(lo),
+                Some(hi),
+                def_hi,
+                28.0,
+                false,
+                u_m,
+                move |v| {
+                    let mut m = serde_json::Map::new();
+                    m.insert(key.into(), json!(v));
+                    c_s.call_rtlink("midi.set", Value::Object(m), None);
+                },
+            );
+            view()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(116.0))
+                .gap_0p5()
+                .child(
+                    text(lbl.to_owned())
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(pal::TEXT_SECONDARY),
+                )
+                .child(sl)
+                .into_element()
+        };
+
+        let bottom_panel = view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .px_3()
+            .py_2p5()
+            .gap_2()
+            .bg(pal::CARD_BG)
+            .border_t_1()
+            .border_color(pal::BORDER)
+            .child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .child(text("注入").text_xs().text_color(pal::TEXT_MUTED))
+                            .child(tabs_bar_reactive(
+                                move || ax_cur.clone(),
+                                &[("d", "d 轴 (不转)"), ("q", "q 轴")],
+                                true,
+                                false,
+                                move |v| c_ax.call_rtlink("midi.set", json!({"torqueAxis": v}), None),
+                            )),
+                    )
+                    .child(
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .child(text("音色").text_xs().text_color(pal::TEXT_MUTED))
+                            .child(tabs_bar_reactive(
+                                move || hm_cur.clone(),
+                                &[("sine", "正弦"), ("harmonic", "谐波")],
+                                true,
+                                false,
+                                move |v| c_hm.call_rtlink("midi.set", json!({"harmonics": v}), None),
+                            )),
+                    )
+                    .child(
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .child(text("声部").text_xs().text_color(pal::TEXT_MUTED))
+                            .child(tabs_bar_reactive(
+                                move || po_cur.clone(),
+                                &[("1", "单音"), ("2", "双音"), ("4", "四音")],
+                                true,
+                                false,
+                                move |v| {
+                                    let n = v.parse::<u8>().unwrap_or(4);
+                                    c_po.call_rtlink("midi.set", json!({"polyphony": n}), None);
+                                },
+                            )),
+                    ),
+            )
+            .child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .w_full()
+                    .gap_2p5()
+                    .child(mk_mini_slider(
+                        "电流幅值",
+                        amp_a,
+                        amp_ext,
+                        3.0,
+                        0.05,
+                        15.0,
+                        Some(3.0),
+                        "A",
+                        "amplitudeA",
+                    ))
+                    .child(mk_mini_slider(
+                        "音量",
+                        vol_pct,
+                        vol_ext,
+                        100.0,
+                        0.0,
+                        100.0,
+                        None,
+                        "%",
+                        "volumePct",
+                    ))
+                    .child(mk_mini_slider(
+                        "倍速",
+                        rate,
+                        rate_ext,
+                        2.0,
+                        0.25,
+                        4.0,
+                        None,
+                        "x",
+                        "rate",
+                    ))
+                    .child(mk_mini_slider(
+                        "移调",
+                        transpose,
+                        tr_ext,
+                        24.0,
+                        -24.0,
+                        24.0,
+                        None,
+                        "st",
+                        "transpose",
+                    )),
+            )
+            .when(polyphony > 1, |col| {
+                col.child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .w_full()
+                        .gap_2p5()
+                        .child(mk_mini_slider(
+                            "起音 (Attack)",
+                            attack_ms,
+                            atk_ext,
+                            100.0,
+                            2.0,
+                            250.0,
+                            None,
+                            "ms",
+                            "attackMs",
+                        ))
+                        .child(mk_mini_slider(
+                            "衰减 (Decay)",
+                            decay_ms,
+                            dec_ext,
+                            100.0,
+                            2.0,
+                            250.0,
+                            None,
+                            "ms",
+                            "decayMs",
+                        ))
+                        .child(mk_mini_slider(
+                            "保持 (Sustain)",
+                            sustain,
+                            sus_ext,
+                            1.0,
+                            0.0,
+                            1.0,
+                            None,
+                            "",
+                            "sustain",
+                        ))
+                        .child(mk_mini_slider(
+                            "释音 (Release)",
+                            release_ms,
+                            rel_ext,
+                            120.0,
+                            4.0,
+                            250.0,
+                            None,
+                            "ms",
+                            "releaseMs",
+                        )),
+                )
+            });
+
+        view()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(pal::APP_BG)
+            .overflow_hidden()
+            .child(top_bar)
+            .child(roll_canvas)
+            .child(bottom_panel)
+            .into_element()
+    })
+    .into_element()
 }
 
 // suppress unused warning if format_smart_num isn't directly called here

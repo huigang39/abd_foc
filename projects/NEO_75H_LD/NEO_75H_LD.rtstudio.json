@@ -1,0 +1,10 @@
+{
+  "schema": "rtstudio-workbench/v1",
+  "name": "NEO_75H_LD",
+  "extends": "../../configuration/templates/joint-module.rtstudio.json",
+  "project": "NEO_75H_LD.rtcode.json",
+  "rtlinkProfile": "NEO_75H_LD.rtlink.json",
+  "rtscopeProfile": "NEO_75H_LD.rtscope.json",
+  "overrides": {},
+  "custom": {}
+}

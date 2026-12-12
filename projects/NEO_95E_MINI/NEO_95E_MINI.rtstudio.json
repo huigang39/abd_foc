@@ -1,0 +1,10 @@
+{
+  "schema": "rtstudio-workbench/v1",
+  "name": "NEO_95E_MINI",
+  "extends": "../../configuration/templates/joint-module.rtstudio.json",
+  "project": "NEO_95E_MINI.rtcode.json",
+  "rtlinkProfile": "NEO_95E_MINI.rtlink.json",
+  "rtscopeProfile": "NEO_95E_MINI.rtscope.json",
+  "overrides": {},
+  "custom": {}
+}

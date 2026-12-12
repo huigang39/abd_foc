@@ -335,8 +335,8 @@ pub fn initial_workspace_states(
                     .or_else(|| find_dock_preset_layout(ws, default_preset_id))
                     .unwrap_or_else(|| default_fallback_dock_layout(ws));
 
-                let layout = if requested_preset.is_some() && active_ws == ws_id {
-                    from_preset
+                let mut layout = if requested_preset.is_some() && active_ws == ws_id {
+                    from_preset.clone()
                 } else {
                     persisted_raw
                         .get(&ws_id)
@@ -350,8 +350,29 @@ pub fn initial_workspace_states(
                                     .any(|pid| layout_has_panel(l, pid))
                             })
                         })
-                        .unwrap_or(from_preset)
+                        .unwrap_or_else(|| from_preset.clone())
                 };
+                if layout_has_panel(&from_preset, "op::midi")
+                    && !layout_has_panel(&layout, "op::midi")
+                {
+                    fn insert_midi_tab(node: &mut DockNode) -> bool {
+                        match node {
+                            DockNode::Tabs { panels, .. } => {
+                                let pos = panels
+                                    .iter()
+                                    .position(|p| p.as_str() == "op::sdo")
+                                    .map(|i| i + 1)
+                                    .unwrap_or(panels.len());
+                                panels.insert(pos, PanelId::new("op::midi"));
+                                true
+                            }
+                            DockNode::Split { children, .. } => {
+                                children.iter_mut().rev().any(insert_midi_tab)
+                            }
+                        }
+                    }
+                    let _ = insert_midi_tab(&mut layout.center);
+                }
                 dock_layouts.insert(ws_id, layout);
             }
             _ => {}

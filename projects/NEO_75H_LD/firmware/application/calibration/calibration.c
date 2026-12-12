@@ -105,7 +105,7 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
     if (!drive_state->calibrating)
         return;
     const float control_dt = (float)elapsed_us * 1e-6f;
-    float id_ref = 0, angle = 0;
+    float id_ref = 0, angle = 0, omega = 0;
     drive_state->calibration_time_s += control_dt;
     const uint32_t poles = (uint32_t)drive_config->pole_pairs, total = 2u * poles;
     const bool reverse = drive_state->calibration_cycles >= poles;
@@ -155,6 +155,8 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
         const float u = fminf(1.0f, drive_state->calibration_time_s / cal->sweep_s);
         const float progress = u * u * (3.0f - 2.0f * u);
         angle = (reverse ? 1.0f - progress : progress) * TAU;
+        if (drive_state->calibration_time_s < cal->sweep_s)
+            omega = direction * (6.0f * u * (1.0f - u) / cal->sweep_s) * TAU;
         if (drive_state->calibration_time_s >= cal->sweep_s + cal->hold_s) {
             const float travel = fabsf(drive_state->calibration_motion) * drive_config->pole_pairs;
             if (!isfinite(travel) || travel < cal->travel_min_rad || travel > cal->travel_max_rad) {
@@ -232,5 +234,6 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
     }
     drive_state->calibration_angle_rad = angle;
     drive_state->calibration_id_a = id_ref;
+    drive_state->forced_speed_rad_s = omega;
     drive_state_update(drive_state, out);
 }

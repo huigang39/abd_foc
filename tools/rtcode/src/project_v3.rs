@@ -580,7 +580,34 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
             }
         }
     }
-    reducer.entry("ratio").or_insert_with(|| json!(1.0));
+    let ratio_val = reducer
+        .get("ratio")
+        .and_then(Value::as_f64)
+        .filter(|r| r.is_finite() && *r > 0.0)
+        .unwrap_or(1.0);
+    reducer.entry("ratio").or_insert_with(|| json!(ratio_val));
+    if !reducer.contains_key("ratedOutputTorqueNm")
+        && let Some(mot_rt) = motor.get("ratedTorqueNm").and_then(Value::as_f64)
+        && mot_rt.is_finite()
+        && mot_rt > 0.0
+    {
+        let max_out = reducer
+            .get("maxOutputTorqueNm")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let est = if ratio_val <= 1.01 || (mot_rt >= 5.0 && max_out > 0.0 && max_out <= mot_rt * 5.0)
+        {
+            mot_rt
+        } else {
+            let raw_out = (mot_rt * ratio_val * 10.0).round() / 10.0;
+            if max_out > 0.0 && raw_out > max_out {
+                (max_out * 0.5 * 10.0).round() / 10.0
+            } else {
+                raw_out
+            }
+        };
+        reducer.insert("ratedOutputTorqueNm".into(), json!(est));
+    }
 
     let act_id = act["id"]
         .as_str()

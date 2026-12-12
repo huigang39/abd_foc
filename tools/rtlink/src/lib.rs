@@ -1,9 +1,12 @@
+#![recursion_limit = "256"]
+
 pub mod canfd;
 pub mod cli;
 pub mod daemon;
 pub mod driver_diagnostics;
 pub mod duration;
 pub mod ethercat;
+pub mod gravity;
 pub mod gui_bridge;
 pub mod jlink;
 pub mod memory;

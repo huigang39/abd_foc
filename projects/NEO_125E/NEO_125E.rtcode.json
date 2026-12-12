@@ -1,0 +1,665 @@
+{
+  "schema": "actuator-project/v3",
+  "schemaVersion": 3,
+  "id": "neo_125e",
+  "name": "NEO_125E",
+  "revision": 1,
+  "updatedAt": "2026-12-12T00:00:00.000Z",
+  "board": {
+    "presetId": "neo",
+    "id": "neo",
+    "name": "NEO",
+    "boardModel": "NEO",
+    "vendor": "st",
+    "mcu": "STM32H745",
+    "power": {
+      "busVoltageV": 48.0,
+      "busVoltageMinV": 18.0,
+      "busVoltageMaxV": 60.0,
+      "ratedCurrentA": 29.698,
+      "maxCurrentA": 90.51,
+      "pwmHz": 20000,
+      "deadtimeNs": 500,
+      "adcBits": 14,
+      "shuntResistanceOhm": 0.00075,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScaleA": 133.33333333333334,
+      "busVoltageScaleV": 19.000000015515152,
+      "terminalVoltageScaleV": 21.000000853333336,
+      "adcReferenceV": 3.3,
+      "flashKiB": 2048,
+      "eraseKiB": 128,
+      "firmwareReserveKiB": 896
+    },
+    "clocks": {
+      "architecture": "arm",
+      "clockSource": "external",
+      "oscillatorHz": 25000000,
+      "busClockHz": 200000000,
+      "timerClockHz": 200000000,
+      "coreConfigs": {
+        "cm7": {
+          "clockHz": 400000000,
+          "systemTickHz": 1000,
+          "irqPriorityBits": 4,
+          "controlIrqPriority": "realtime",
+          "communicationIrqPriority": null,
+          "floatAbi": "hard",
+          "instructionCache": "enabled",
+          "dataCache": "enabled"
+        },
+        "cm4": {
+          "clockHz": 200000000,
+          "systemTickHz": 1000,
+          "irqPriorityBits": 4,
+          "controlIrqPriority": "realtime",
+          "communicationIrqPriority": null,
+          "floatAbi": "hard",
+          "instructionCache": "disabled",
+          "dataCache": "disabled"
+        }
+      },
+      "cm7FaultSnapshot": false,
+      "cm4FaultSnapshot": false
+    },
+    "peripherals": [
+      {
+        "id": "HRTIM1",
+        "name": "三相PWM",
+        "kind": "pwm",
+        "instance": "HRTIM1",
+        "pins": {
+          "A1": "PC6",
+          "A2": "PC7",
+          "B1": "PC8",
+          "B2": "PA8",
+          "C1": "PA9",
+          "C2": "PA10"
+        },
+        "settings": {
+          "mode": "pwm",
+          "alignment": "center",
+          "polarity": "high"
+        },
+        "preset": "pwm"
+      },
+      {
+        "id": "ADC1",
+        "name": "U相电流",
+        "kind": "adc",
+        "instance": "ADC1",
+        "pins": {
+          "INP0": "PA0_C"
+        },
+        "settings": {
+          "sampleCycles": 1.5,
+          "trigger": "HRTIM1",
+          "currentGain": 0.0075,
+          "adcBits": 14
+        },
+        "preset": "phase-current"
+      },
+      {
+        "id": "ADC2",
+        "name": "V相电流",
+        "kind": "adc",
+        "instance": "ADC2",
+        "pins": {
+          "INP1": "PA1_C"
+        },
+        "settings": {
+          "sampleCycles": 1.5,
+          "trigger": "HRTIM1",
+          "currentGain": 0.0075,
+          "adcBits": 14
+        },
+        "preset": "phase-current"
+      },
+      {
+        "id": "ADC3",
+        "name": "W相电流",
+        "kind": "adc",
+        "instance": "ADC3",
+        "pins": {
+          "INP1": "PC3_C"
+        },
+        "settings": {
+          "sampleCycles": 1.5,
+          "trigger": "HRTIM1",
+          "currentGain": 0.0075,
+          "adcBits": 14
+        },
+        "preset": "phase-current"
+      },
+      {
+        "id": "ADC3-bus-voltage",
+        "name": "母线电压",
+        "kind": "adc",
+        "instance": "ADC3",
+        "pins": {
+          "INP9": "PF4"
+        },
+        "settings": {
+          "sampleCycles": 1.5,
+          "trigger": "HRTIM1",
+          "currentGain": null,
+          "adcBits": 14
+        },
+        "preset": "bus-voltage"
+      },
+      {
+        "id": "USART2",
+        "name": "双编码器接口",
+        "kind": "uart",
+        "instance": "USART2",
+        "pins": {
+          "TX": "PD5",
+          "RX": "PD6",
+          "DE": "PD4"
+        },
+        "settings": {
+          "bitrate": 6250000,
+          "physical": "rs485",
+          "parity": "none",
+          "stopBits": "1"
+        }
+      },
+      {
+        "id": "inverter-temperature",
+        "name": "驱动板温度",
+        "kind": "adc",
+        "instance": "ADC2",
+        "pins": {
+          "INP15": "PA3"
+        },
+        "settings": {
+          "adcBits": 14,
+          "sampleCycles": 32.5,
+          "trigger": "",
+          "currentGain": null,
+          "ntcModel": "NCP15XV103J03RC",
+          "dividerOhm": 3300
+        },
+        "preset": "temperature"
+      },
+      {
+        "id": "common-temperature",
+        "name": "电机温度 UV 相",
+        "kind": "adc",
+        "instance": "ADC1",
+        "pins": {
+          "INP16": "PA0"
+        },
+        "settings": {
+          "adcBits": 14,
+          "sampleCycles": 32.5,
+          "trigger": "",
+          "currentGain": null,
+          "dividerOhm": 10000,
+          "ntcModel": "PT5_25E2"
+        },
+        "preset": "temperature"
+      },
+      {
+        "id": "GATE_DISABLE",
+        "name": "门极禁止",
+        "kind": "gpio",
+        "instance": "GPIO",
+        "pins": {
+          "IO": "PE1"
+        },
+        "settings": {
+          "direction": "output",
+          "pull": "none",
+          "initialLevel": "high"
+        }
+      }
+    ],
+    "peripheralSettings": {
+      "currentTopology": "three_shunt",
+      "busVoltageV": 48,
+      "currentGain": 10.0,
+      "adcOffsetDurationMs": 50,
+      "adcReferenceV": 3.3,
+      "pwmHz": 20000,
+      "currentLoopDivider": 1,
+      "adcBits": 14,
+      "deadtimeNs": 500,
+      "hardwareTripCapability": "absent"
+    },
+    "driverChips": {
+      "gateDriverCapability": "present",
+      "gateDriverModel": "discrete",
+      "gateDriverEnablePin": "PE1",
+      "gateDriverEnableLevel": "low"
+    },
+    "bindings": {
+      "motorEncoder": "USART2",
+      "outputEncoder": "USART2",
+      "torqueSensor": null,
+      "gateDriver": null
+    }
+  },
+  "actuator": {
+    "presetId": "neo_125e",
+    "id": "neo_125e",
+    "name": "NEO_125E",
+    "motor": {
+      "polePairs": 20,
+      "resistanceOhm": 0.025,
+      "inductanceDH": 0.000018,
+      "inductanceQH": 0.000022,
+      "fluxWb": 0.0062,
+      "ratedCurrentA": 29.698,
+      "maxCurrentA": 90.51,
+      "ratedSpeedRpm": 1800.0,
+      "maxSpeedRpm": 4500.0,
+      "inertiaKgM2": 0.000145,
+      "ratedTorqueNm": 6.8,
+      "maxTorqueNm": 20.5,
+      "warningTemperatureC": 80.0,
+      "maxTemperatureC": 120.0,
+      "ntcModel": "PT5_25E2"
+    },
+    "reducer": {
+      "ratio": 18.0,
+      "ratedOutputTorqueNm": 120.0,
+      "maxOutputTorqueNm": 320.0,
+      "peakTorqueMargin": 2.0
+    },
+    "sensors": {
+      "motorEncoder": {
+        "encoderCapability": "present",
+        "motorEncoderType": "absolute",
+        "motorEncoderVendor": "gongwang",
+        "motorEncoderModel": "MC_ENCODER_GW_OUTER",
+        "motorEncoderInterface": "uart",
+        "motorEncoderCommands": [
+          {
+            "id": "motor-data",
+            "name": "主数据",
+            "purpose": "data",
+            "mode": "request_response",
+            "requestHex": "3B",
+            "periodUs": null,
+            "startupDelayUs": 200000,
+            "headerHex": "3B",
+            "footerHex": "",
+            "frameBytes": 9,
+            "dataOffset": 1,
+            "dataType": "unsigned",
+            "dataBits": 24,
+            "byteOrder": "little",
+            "valueScale": 0.000047936899621426287,
+            "valueOffset": 0.0,
+            "checksum": "xor8",
+            "checksumStart": 0,
+            "statusOffset": 7,
+            "statusMask": 0,
+            "statusExpected": 0
+          }
+        ],
+        "motorEncoderAngleDomain": "mechanical",
+        "encoderBits": 17,
+        "motorEncoderCountsPerRev": 131072,
+        "motorEncoderTiming": "fast",
+        "motorEncoderRateHz": 20000,
+        "motorEncoderTimeoutUs": 250,
+        "motorEncoderBitrate": 6250000
+      },
+      "outputEncoder": {
+        "outputEncoderCapability": "present",
+        "outputEncoderType": "absolute",
+        "outputEncoderVendor": "gongwang",
+        "outputEncoderModel": "MC_ENCODER_GW_INNER",
+        "outputEncoderInterface": "uart",
+        "outputEncoderCommands": [
+          {
+            "id": "output-data",
+            "name": "主数据",
+            "purpose": "data",
+            "mode": "request_response",
+            "requestHex": "3B",
+            "periodUs": null,
+            "startupDelayUs": 200000,
+            "headerHex": "3B",
+            "footerHex": "",
+            "frameBytes": 9,
+            "dataOffset": 4,
+            "dataType": "unsigned",
+            "dataBits": 24,
+            "byteOrder": "little",
+            "valueScale": 0.000011984224905356572,
+            "valueOffset": 0.0,
+            "checksum": "xor8",
+            "checksumStart": 0,
+            "statusOffset": 7,
+            "statusMask": 0,
+            "statusExpected": 0
+          }
+        ],
+        "outputEncoderAngleDomain": "mechanical",
+        "outputEncoderBits": 19,
+        "outputEncoderCountsPerRev": 524288,
+        "outputEncoderDirection": "positive",
+        "outputEncoderTiming": "fast",
+        "outputEncoderRateHz": 20000,
+        "outputEncoderTimeoutUs": 250,
+        "outputEncoderBitrate": 6250000
+      },
+      "torqueSensor": {
+        "torqueCapability": "absent",
+        "torqueSensorModel": "none",
+        "torqueSensorUnit": "nm",
+        "torqueSensorTiming": "periodic",
+        "torqueSensorGain": -1,
+        "enabled": false
+      }
+    }
+  },
+  "firmware": {
+    "modules": {
+      "app-scheduler": {
+        "enabled": true
+      },
+      "app-state": {
+        "enabled": true,
+        "parameters": {
+          "stateMachine": "cia402",
+          "cia402Modes": [
+            "pp",
+            "pv",
+            "pt",
+            "csp",
+            "csv",
+            "cst",
+            "pd",
+            "asc",
+            "hm"
+          ],
+          "profileAccelerationRadS2": 0.5,
+          "profileDecelerationRadS2": 1.0,
+          "profileTorqueSlopeNmS": 0.5,
+          "profilePositionWindowRad": 0.02,
+          "profileVelocityWindowRadS": 0.03,
+          "profileTorqueWindowNm": 0.03,
+          "profileTargetTimeMs": 100,
+          "profileVelocityRadS": 0.3,
+          "homeOffsetRad": 0.0,
+          "homingMethod": "37"
+        }
+      },
+      "app-control": {
+        "enabled": true,
+        "parameters": {
+          "controlLoops": [
+            "speed",
+            "position",
+            "pd"
+          ],
+          "speedKp": 5.0,
+          "speedKi": 10.0,
+          "speedKd": 0.0,
+          "positionKp": 5.0,
+          "pdKp": 2.0,
+          "pdKd": 0.2,
+          "positionFeedback": "motor_reduction",
+          "controlLoopSchemaVersion": 2,
+          "torqueReferenceCutoffHz": 0,
+          "torqueMeasurementCutoffHz": 200,
+          "torqueRateCutoffHz": 100,
+          "torqueDivider": 1,
+          "speedDivider": 1,
+          "positionDivider": 1,
+          "pdDivider": 1,
+          "speedFeedback": {
+            "motor_reduction": {
+              "method": "pll",
+              "bandwidthHz": 50,
+              "filterHz": null
+            }
+          }
+        }
+      },
+      "app-communication": {
+        "enabled": true,
+        "parameters": {
+          "bus": "shared_memory",
+          "protocol": "neo_shared_memory",
+          "buses": [
+            {
+              "id": "ethercat",
+              "name": "共享内存",
+              "transport": "shared_memory",
+              "protocol": "neo_shared_memory"
+            }
+          ],
+          "protocolBusId": "ethercat"
+        }
+      },
+      "app-calibration": {
+        "enabled": true,
+        "parameters": {
+          "procedures": [
+            "motor_encoder_nonlinear",
+            "electrical_zero",
+            "friction"
+          ],
+          "enabledProcedures": [
+            "motor_encoder_nonlinear",
+            "electrical_zero",
+            "friction"
+          ],
+          "electricalZeroCurrentA": 2.0,
+          "nonlinearSource": "observer:flux:flux.angle",
+          "nonlinearCurrentA": 2.0,
+          "nonlinearSpeedRadS": 0.3,
+          "frictionCurrentA": 2.5,
+          "frictionSpeedRadS": 0.5
+        }
+      },
+      "app-params": {
+        "enabled": true
+      },
+      "app-fault": {
+        "enabled": true,
+        "parameters": {
+          "faultAction": "disable"
+        }
+      },
+      "algo-current": {
+        "enabled": true,
+        "parameters": {
+          "bandwidthHz": 1000,
+          "angleSource": "encoder"
+        }
+      },
+      "algo-modulation": {
+        "enabled": true,
+        "parameters": {
+          "method": "svpwm",
+          "dutyMin": 0.04,
+          "dutyMax": 0.99
+        }
+      },
+      "algo-observer": {
+        "enabled": true,
+        "parameters": {
+          "children": [
+            {
+              "id": "flux",
+              "type": "flux",
+              "name": "磁链观测器",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "pllBandwidthHz": 50
+              }
+            }
+          ],
+          "sensorlessObserver": "flux"
+        }
+      },
+      "algo-filter": {
+        "enabled": true,
+        "parameters": {
+          "children": [
+            {
+              "id": "temperature_low_pass",
+              "type": "temperature_low_pass",
+              "name": "温度低通滤波器",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "cutoffHz": 0.8
+              }
+            }
+          ]
+        }
+      },
+      "algo-compensator": {
+        "enabled": true,
+        "parameters": {
+          "children": [
+            {
+              "id": "angle-delay",
+              "name": "电角度延迟补偿",
+              "type": "angle_delay",
+              "compiled": true,
+              "enabled": true,
+              "routing": {
+                "source": "feedback.angle"
+              },
+              "parameters": {
+                "delayCycles": 1.5,
+                "delayUs": null
+              }
+            },
+            {
+              "id": "friction",
+              "type": "friction",
+              "name": "摩擦补偿",
+              "compiled": true,
+              "enabled": true,
+              "routing": {
+                "source": "feedback.speed"
+              },
+              "parameters": {
+                "gain": 0.85,
+                "limitA": 5.0
+              }
+            }
+          ]
+        }
+      }
+    },
+    "memory": {
+      "placementMode": "layers",
+      "placements": {
+        "parameters": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector1",
+            "bank1-sector1"
+          ]
+        },
+        "motion-calibration": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector2",
+            "bank1-sector2"
+          ]
+        },
+        "fault-records": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector3",
+            "bank1-sector3"
+          ]
+        },
+        "hw": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector4",
+            "bank1-sector4"
+          ]
+        },
+        "algo": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector5",
+            "bank1-sector5"
+          ]
+        },
+        "app": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector6",
+            "bank1-sector6"
+          ]
+        }
+      }
+    },
+    "schedule": {
+      "tasks": [
+        {
+          "id": "diagnostics",
+          "name": "故障检测",
+          "trigger": "diagnostics",
+          "frequencyHz": 1000,
+          "priority": 1,
+          "budgetUs": null,
+          "entries": [
+            "diagnostics.step"
+          ]
+        },
+        {
+          "id": "control",
+          "name": "控制环",
+          "trigger": "control",
+          "frequencyHz": 1000,
+          "priority": 2,
+          "budgetUs": null,
+          "entries": [
+            "state_machine.step",
+            "motion.step"
+          ]
+        }
+      ]
+    },
+    "faultRules": [],
+    "execution": {
+      "bootCore": "cm7"
+    },
+    "build": {
+      "compiler": "armclang",
+      "optimization": "O2",
+      "lto": false,
+      "firmwareTarget": "foc-v1"
+    },
+    "policy": {
+      "adcRailPercent": 0.2,
+      "calibrationStartS": 1.2,
+      "calibrationRampS": 1,
+      "calibrationSweepS": 1,
+      "calibrationHoldS": 1,
+      "calibrationTravelMinPi": 1,
+      "calibrationTravelMaxPi": 3,
+      "calibrationRepeatDeg": 30,
+      "calibrationReverseDeg": 90,
+      "calibrationOutputMinRatio": 0.25,
+      "calibrationOutputMaxRatio": 4,
+      "calibrationCoherence": 0.5
+    },
+    "activeFaultKinds": [],
+    "protocol": {
+      "transport": "shared_memory",
+      "nodeId": null,
+      "bitrate": null,
+      "dataBitrate": 4000000,
+      "timeoutMs": null
+    }
+  }
+}

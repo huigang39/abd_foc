@@ -66,7 +66,7 @@ void parameters_backup_open(Parameters *parameters, const DriveConfig *limits, P
         parameter_store_init(store, selected);
         store->access_context = parameters->store.access_context;
         if (!store->generation && store->written_bytes)
-            for (unsigned slot = 0; slot < PARAMETER_SECTOR_BYTES / PARAMETER_SLOT_BYTES; ++slot)
+            for (unsigned slot = 0; slot < store->slot_count; ++slot)
                 if (!store->snapshots[slot].valid &&
                     store->snapshots[slot].problem != PARAMETER_SNAPSHOT_INCOMPLETE)
                     store->readonly = true;
@@ -478,7 +478,7 @@ void parameters_backup_response(Parameters *parameters, uint32_t response[64],
     ParameterStore *store = region_store(parameters, request[3]);
     if (!store || !store->available) { response[1] = PARAMETER_UNSUPPORTED; return; }
     if (store->phase) { response[1] = PARAMETER_BUSY; return; }
-    const unsigned slots = PARAMETER_SECTOR_BYTES / PARAMETER_SLOT_BYTES;
+    const unsigned slots = store->slot_count ? store->slot_count : PARAMETER_MAX_SLOTS;
     if (request[4] >= slots) { response[1] = PARAMETER_INVALID; return; }
     response[8] = request[3];
     if (request[2] == PARAMETER_HISTORY) {

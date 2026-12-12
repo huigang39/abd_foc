@@ -14,8 +14,8 @@
       "hidden": true,
       "path": "/instances/app-calibration/parameters/procedures",
       "value": [
-        "electrical_zero",
         "motor_encoder_nonlinear",
+        "electrical_zero",
         "friction",
         "torque_ripple"
       ]
@@ -30,8 +30,8 @@
       "hidden": true,
       "path": "/instances/app-calibration/parameters/enabledProcedures",
       "value": [
-        "electrical_zero",
         "motor_encoder_nonlinear",
+        "electrical_zero",
         "friction",
         "torque_ripple"
       ]
@@ -54,7 +54,7 @@
       "type": "number",
       "unit": "A",
       "label": "强拖电流",
-      "hidden": true,
+      "hidden": false,
       "path": "/instances/app-calibration/parameters/electricalZeroCurrentA",
       "value": 2.0
     },
@@ -76,7 +76,7 @@
       "type": "number",
       "unit": "A",
       "label": "强拖电流",
-      "hidden": true,
+      "hidden": false,
       "path": "/instances/app-calibration/parameters/nonlinearCurrentA",
       "value": 1.2
     },
@@ -97,7 +97,7 @@
       "key": "nonlinearSpeedRadS",
       "type": "number",
       "unit": "rad/s",
-      "label": "标定转速",
+      "label": "标定速度",
       "hidden": false,
       "path": "/instances/app-calibration/parameters/nonlinearSpeedRadS",
       "value": 0.3

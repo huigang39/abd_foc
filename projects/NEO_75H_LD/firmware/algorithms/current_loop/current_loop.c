@@ -158,6 +158,7 @@ void current_loop_step(CurrentLoopState *realtime,
     if (ref->mode_sequence != realtime->mode_sequence) {
         realtime->mode_sequence = ref->mode_sequence;
         realtime->forced_angle_rad = 0;
+        realtime->have_ref_angle = false;
         off(realtime);
     }
     DriveMonitor *diagnostic_monitor = &realtime->monitor;
@@ -331,8 +332,14 @@ void current_loop_step(CurrentLoopState *realtime,
     realtime->sample.sound_available_a = 0;
     const float dt = realtime->current_dt_s;
     realtime->current_dt_s = 0;
-    realtime->forced_angle_rad = current_wrap_angle(
-        realtime->forced_angle_rad + ref->electrical_speed_rad_s * dt);
+    if (!realtime->have_ref_angle || ref->angle_rad != realtime->last_ref_angle_rad) {
+        realtime->last_ref_angle_rad = ref->angle_rad;
+        realtime->have_ref_angle = true;
+        realtime->forced_angle_rad = 0;
+    } else {
+        realtime->forced_angle_rad = current_wrap_angle(
+            realtime->forced_angle_rad + ref->electrical_speed_rad_s * dt);
+    }
     const float forced_angle = ref->angle_rad + realtime->forced_angle_rad;
     float angle = ref->sensorless ? realtime->sensorless.output.angle_rad : ref->forced
                             ? forced_angle

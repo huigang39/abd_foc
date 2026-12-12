@@ -90,6 +90,7 @@ typedef struct {
     bool timed_out, enable_requested, torque_zero_pending, position_zero_pending;
     bool calibration_hold, calibration_commit_pending, calibration_discard_pending;
     bool operation_started;
+    uint32_t completed_calibrations;
     uint32_t parameter_request, parameter_sequence, parameter_status;
     uint32_t parameter_group, parameter_operation;
     float parameter_input[8], parameter_values[8];

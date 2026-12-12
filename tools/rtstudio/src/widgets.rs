@@ -1062,6 +1062,33 @@ pub fn value_slider_box_with_default_max(
     unit_sig: Memo<String>,
     on_change: impl Fn(f64) + Clone + 'static,
 ) -> AnyElement {
+    value_slider_box_opts(
+        val_sig,
+        interacting_sig,
+        base_span_sig,
+        min_bound,
+        max_bound,
+        default_max,
+        height_px,
+        false,
+        unit_sig,
+        on_change,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn value_slider_box_opts(
+    val_sig: Signal<f64>,
+    interacting_sig: Signal<bool>,
+    base_span_sig: Memo<f64>,
+    min_bound: Option<f64>,
+    max_bound: Option<f64>,
+    default_max: Option<f64>,
+    height_px: f32,
+    disabled: bool,
+    unit_sig: Memo<String>,
+    on_change: impl Fn(f64) + Clone + 'static,
+) -> AnyElement {
     let editing = signal(false);
     let dragging = signal(false);
     let locked_span = signal(None::<f64>);
@@ -1132,17 +1159,21 @@ pub fn value_slider_box_with_default_max(
         }
     });
 
-    view()
+    let outer = view()
         .w_full()
         .h(px(h_px))
+        .when(disabled, |s| {
+            s.opacity(0.46).pointer_events(PointerEvents::None)
+        })
         .on_layout(move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
             let w = b.size.width.0.max(60.0);
             if (w - box_w.get_untracked()).abs() >= 1.0 {
                 box_w.set(w);
             }
-        })
+        });
+    outer
         .child(dynamic(move || {
-            if editing.get() {
+            if !disabled && editing.get() {
                 let u_base_s = unit_sig.get();
                 let u_base_b = u_base_s.clone();
                 let u_txt = edit_unit_disp.get();
@@ -1842,6 +1873,13 @@ pub fn dropdown_select(
     let meta_for_chg = Rc::clone(&meta_rc);
     let on_sel = Rc::new(on_select);
 
+    let trig_w = signal(if max_width > 0.0 && max_width.is_finite() {
+        max_width.max(148.0)
+    } else {
+        180.0
+    });
+    let has_max_w = max_width > 0.0 && max_width.is_finite();
+
     let trigger = view()
         .app_class("shadow-2xs transition duration-150 ease-out active:scale-[0.99]")
         .flex()
@@ -1849,7 +1887,7 @@ pub fn dropdown_select(
         .items_center()
         .justify_between()
         .w_full()
-        .max_w(px(max_width))
+        .when(has_max_w, |s| s.max_w(px(max_width)))
         .h(px(30.0))
         .px_2p5()
         .gap_2()
@@ -1865,6 +1903,12 @@ pub fn dropdown_select(
             }
         })
         .hover(|h| h.border_color(pal::BORDER_STRONG))
+        .on_layout(move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+            let w = b.size.width.0.max(148.0);
+            if (w - trig_w.get_untracked()).abs() >= 2.0 {
+                trig_w.set(w);
+            }
+        })
         .child(
             text(move || {
                 if let Some(ck) = chosen_sig.get()
@@ -1913,10 +1957,10 @@ pub fn dropdown_select(
         .popup_class(
             "shadow-xl transition duration-150 ease-out starting:opacity-0 starting:scale-95",
         )
-        .popup_style(|s| {
+        .popup_style(move |s| {
             s.flex()
                 .flex_col()
-                .min_w(px(148.0))
+                .min_w(px(trig_w.get().max(148.0)))
                 .max_h(px(320.0))
                 .p(px(5.0))
                 .gap(px(4.0))

@@ -12,100 +12,105 @@ pub fn schema() -> Value {
     json!({
         "tool": "rtcode",
         "version": env!("CARGO_PKG_VERSION"),
-        "description": "FOC configuration validator, C firmware code generator, and cross-compiler CLI",
+        "description": "FOC 工程配置校验、C 固件代码生成、交叉编译与设备描述包生成 CLI",
         "globalFlags": [
-            {"flag": "--root <dir>", "description": "Workspace root containing codebase/ (defaults to auto-detected workspace root)"},
-            {"flag": "--json", "description": "Print pretty-formatted raw JSON on stdout instead of human-readable tables"},
-            {"flag": "--compact", "description": "Print single-line JSON on stdout"},
-            {"flag": "--no-color", "description": "Disable ANSI terminal colors in formatted output"},
-            {"flag": "--output-file <path>", "description": "Write result to UTF-8 file (JSON when path ends in .json)"},
-            {"flag": "--quiet", "description": "Suppress progress logs on stderr"}
+            {"flag": "--root <dir>", "description": "指定包含 codebase/ 的工作区根目录（默认自动探测）"},
+            {"flag": "--json", "description": "输出格式化的原始 JSON（不渲染终端表格）"},
+            {"flag": "--compact", "description": "输出单行紧凑 JSON"},
+            {"flag": "--no-color", "description": "禁用终端 ANSI 颜色"},
+            {"flag": "--output-file <path>", "description": "将输出结果写入 UTF-8 文件（.json 后缀自动输出 JSON）"},
+            {"flag": "--quiet", "description": "静默模式，抑制 stderr 阶段进度日志"}
         ],
         "commands": [
             {
                 "name": "schema",
                 "aliases": ["help", "--help", "-h"],
-                "description": "Return machine-readable CLI schema and usage examples"
+                "description": "查看 CLI 命令说明、全局参数与常用示例"
             },
             {
                 "name": "catalog",
                 "args": ["[summary|platforms|mcus|boards|actuators|modules]", "[--kind <kind>]", "[--id <id>]"],
-                "description": "Inspect bundled hardware definitions and configuration module schemas"
+                "description": "查看内置硬件平台、芯片、驱动板、执行器预设与固件配置模块"
             },
             {
                 "name": "toolchains",
                 "args": ["[--cached]", "[--project <file>]"],
-                "description": "Discover or list cached ARM/RISC-V toolchains and check target compatibility"
+                "description": "扫描或列出 ARM / RISC-V 交叉编译工具链并检查目标芯片匹配性"
             },
             {
                 "name": "inspect",
-                "args": ["--project <file>", "[--profile <id|name>]", "[--deployment <external-collab|full-direct|full-bootloader>]", "[--drivers <file>]", "[--set <path=json>...]", "[--strict]"],
-                "description": "Validate project configuration, parameters, memory policy, and board capabilities"
+                "args": ["--project <file>", "[--profile <id|name>]", "[--deployment <tpl>]", "[--set <path=json>...]", "[--strict]"],
+                "description": "校验工程配置、控制环参数、Flash 分区策略与硬件外设能力"
+            },
+            {
+                "name": "init",
+                "args": ["--name <name>", "[--board <preset>]", "[--actuator <preset>]", "[--project <base_file>]", "--output <dir>"],
+                "description": "基于驱动板与执行器预设初始化或升级 v3 工程及配套运行描述包"
             },
             {
                 "name": "migrate",
                 "args": ["--project <file>", "[--set <path=json>...]", "[--write <file>]"],
-                "description": "Normalize and migrate project configuration to current schema"
+                "description": "规范化并迁移工程配置文件至当前 v3 Schema"
             },
             {
                 "name": "generate",
                 "args": ["--project <file>", "[--output <dir>]", "[--drivers <file>]", "[--set <path=json>...]"],
-                "description": "Generate standalone C firmware source tree and assembly reports"
+                "description": "生成独立 C 固件源码树与配套运行描述包"
             },
             {
                 "name": "build",
-                "args": ["--project <file>", "[--profile <id|name>]", "[--deployment <external-collab|full-direct|full-bootloader>]", "[--output <dir>]", "[--drivers <file>]", "[--compiler <gcc|armclang>]", "[--toolchain-id <id>]", "[--set <path=json>...]"],
-                "description": "Generate C source tree and compile target MCU firmware (.hex/.bin/.elf)"
+                "args": ["--project <file>", "[--output <dir>]", "[--compiler <gcc|armclang>]", "[--toolchain-id <id>]", "[--set <path=json>...]"],
+                "description": "生成 C 固件源码并交叉编译目标芯片固件 (.hex / .bin / .elf)"
+            },
+            {
+                "name": "profile",
+                "args": ["--project <file>", "[--output <dir>]"],
+                "description": "生成配套 <project>.rtstudio.json、<project>.rtlink.json 与 <project>.rtscope.json"
             },
             {
                 "name": "bootloader",
                 "aliases": ["bootloader-generate"],
                 "args": ["--project <file>", "--output <dir>"],
-                "description": "Generate bootloader source tree for the project MCU"
-            },
-            {
-                "name": "profile",
-                "args": ["--project <file>", "[--output <dir>]"],
-                "description": "Emit declarative <project>.rtlink.json (rtlink-profile/v3) & <project>.rtscope.json (rtscope-profile/v1)"
+                "description": "生成目标芯片 Bootloader 固件源码树"
             },
             {
                 "name": "serve",
                 "args": ["[--project <file>]", "[--port <port>]", "[--stdio]"],
-                "description": "Run interactive JSON-RPC 2.0 domain data server for rtstudio"
+                "description": "启动供 rtstudio 调用的 JSON-RPC 2.0 工程配置守护服务"
             },
             {
                 "name": "bundle",
                 "args": ["--project <file>", "[--output <dir>]", "[--set <path=json>...]"],
-                "description": "Export portable configuration bundle summary and pinout files"
+                "description": "导出便携配置摘要包与引脚分配清单"
             },
             {
                 "name": "module-source",
                 "args": ["--module <module-id>"],
-                "description": "Inspect codebase source composition for a specific firmware module"
+                "description": "查看指定固件模块的源码文件组成"
             },
             {
                 "name": "driver-source",
                 "args": ["--descriptor <file>"],
-                "description": "Generate custom driver C parser source from descriptor JSON"
+                "description": "根据自定义驱动描述符生成 C 解析源码"
             },
             {
                 "name": "driver-register",
                 "args": ["--input <file>", "--document <file>"],
-                "description": "Validate custom driver registration package against workspace rules"
+                "description": "校验自定义外设驱动注册包"
             },
             {
                 "name": "review-candidates",
                 "args": ["--input <file>"],
-                "description": "Validate build review optimization candidates"
+                "description": "校验构建分析与优化候选项"
             }
         ],
         "examples": [
             "rtcode catalog summary",
-            "rtcode catalog modules --id app-control",
-            "rtcode toolchains --project projects/NEO_75H_LD/NEO_75H_LD.json",
-            "rtcode inspect --project projects/NEO_75H_LD/NEO_75H_LD.json",
-            "rtcode build --project projects/NEO_75H_LD/NEO_75H_LD.json",
-            "rtcode inspect --project projects/NEO_75H_LD/NEO_75H_LD.json --set instances.app-control.parameters.torqueLimitNm=60"
+            "rtcode catalog actuators",
+            "rtcode toolchains --project projects/NEO_75H_LD/NEO_75H_LD.rtcode.json",
+            "rtcode inspect --project projects/NEO_75H_LD/NEO_75H_LD.rtcode.json",
+            "rtcode build --project projects/NEO_75H_LD/NEO_75H_LD.rtcode.json",
+            "rtcode profile --project projects/YITA_100P/YITA_100P.rtcode.json --output projects/YITA_100P"
         ]
     })
 }
@@ -331,11 +336,24 @@ fn run_catalog(args: &[String]) -> Result<Value, String> {
             })).collect::<Vec<_>>(),
             "actuators": actuators.iter().map(|item| {
                 let asset = if item["asset"].is_object() { &item["asset"] } else { item };
+                let peak_i = asset["motor"]
+                    .get("maxCurrentA")
+                    .filter(|v| !v.is_null())
+                    .or_else(|| asset["motor"].get("peakCurrentA"))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                let rated_i = asset["motor"].get("ratedCurrentA").cloned().unwrap_or(Value::Null);
+                let max_t = asset["reducer"]
+                    .get("maxOutputTorqueNm")
+                    .cloned()
+                    .unwrap_or(Value::Null);
                 json!({
                     "id": asset["id"],
                     "name": asset["name"],
                     "gearRatio": asset["reducer"]["ratio"],
-                    "peakCurrentA": asset["motor"]["peakCurrentA"]
+                    "ratedCurrentA": rated_i,
+                    "peakCurrentA": peak_i,
+                    "maxOutputTorqueNm": max_t
                 })
             }).collect::<Vec<_>>(),
             "modules": modules.iter().map(|item| json!({
@@ -386,6 +404,7 @@ pub fn run(
         action,
         "catalog"
             | "inspect"
+            | "init"
             | "migrate"
             | "generate"
             | "build"
@@ -506,6 +525,42 @@ pub fn run(
     let generator = generator::Generator::with_assets(&root, &root);
     if action == "module-source" {
         return generator.module_source(&required_option(args, "--module")?);
+    }
+
+    if action == "init" {
+        let name = required_option(args, "--name")?;
+        let out_dir = PathBuf::from(required_option(args, "--output")?);
+        std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+        let base_proj = find_option(args, "--project");
+        let mut session =
+            crate::serve::ServeState::new(root.clone(), base_proj.as_deref().map(Path::new))?;
+        if base_proj.is_none() {
+            session.new_project();
+        }
+        if let Some(board_id) = find_option(args, "--board") {
+            session.apply_mutation(&json!({"op": "apply_board_preset", "presetId": board_id}))?;
+        }
+        if let Some(act_id) = find_option(args, "--actuator") {
+            session.apply_mutation(&json!({"op": "apply_actuator_preset", "presetId": act_id}))?;
+        }
+        let slug = name.to_ascii_lowercase();
+        session.apply_mutation(&json!({"op": "set_pointer", "pointer": "/name", "value": name}))?;
+        session.apply_mutation(&json!({"op": "set_pointer", "pointer": "/id", "value": slug}))?;
+        let target_rtcode = out_dir.join(format!("{name}.rtcode.json"));
+        session.save_project(Some(&target_rtcode))?;
+        let view = crate::build_view(&session.configuration);
+        let studio_path = crate::rtlink_profile::write_rtstudio_profile(&out_dir, &view)?;
+        let (link_path, scope_path) =
+            crate::rtlink_profile::write_companion_profiles_and_notify(&out_dir, &view, None)?;
+        let profile = crate::rtlink_profile::build_rtlink_profile(&view, None);
+        return Ok(json!({
+            "status": "emitted",
+            "projectPath": target_rtcode,
+            "studioPath": studio_path,
+            "path": link_path,
+            "scopePath": scope_path,
+            "profile": profile
+        }));
     }
 
     let project_arg = required_option(args, "--project")?;

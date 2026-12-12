@@ -122,8 +122,13 @@
             "type": "f32"
           },
           {
+            "id": "rxpdo.velocity_ff",
+            "offset": 12,
+            "type": "f32"
+          },
+          {
             "id": "rxpdo.torque_ff",
-            "offset": 20,
+            "offset": 16,
             "type": "f32"
           },
           {
@@ -2468,23 +2473,18 @@
             },
             {
               "value": "sine",
-              "label": "Sine",
-              "note": "正弦波"
+              "label": "正弦波",
+              "note": "Sine / 扫频"
             },
             {
               "value": "square",
-              "label": "Square",
-              "note": "方波"
+              "label": "方波",
+              "note": "Square"
             },
             {
               "value": "triangle",
-              "label": "Triangle",
-              "note": "三角波"
-            },
-            {
-              "value": "step",
-              "label": "Step",
-              "note": "阶跃脉冲"
+              "label": "三角波",
+              "note": "Triangle / 锯齿"
             }
           ]
         },
@@ -2514,6 +2514,9 @@
       "id": "encoder_joint",
       "title": "编码器标定",
       "subtitle": "匀速旋转自动拟合编码器安装偏心误差表（请确保轴端可自由旋转）",
+      "actionLabel": "标定",
+      "reActionLabel": "重新标定",
+      "completedLabel": "已标定",
       "completedChannel": "txpdo.completed_calibrations",
       "completedMask": 6,
       "variants": [
@@ -2598,6 +2601,9 @@
       "id": "electrical_zero",
       "title": "电角度零位校准",
       "subtitle": "注入微弱定位电流自动对齐编码器电角度零点（电机会轻微摆动，请保持空载）",
+      "actionLabel": "校准",
+      "reActionLabel": "重新校准",
+      "completedLabel": "已校准",
       "completedChannel": "txpdo.completed_calibrations",
       "completedMask": 1,
       "onStart": {

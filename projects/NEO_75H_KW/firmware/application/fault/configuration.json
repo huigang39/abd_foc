@@ -137,38 +137,6 @@
   ],
   "faults": [
     {
-      "id": "fault-inverter_overtemperature",
-      "code": 16387,
-      "name": "INVERTER_OVERTEMPERATURE",
-      "source": "hw-peripherals",
-      "severity": "error",
-      "action": "stop",
-      "latched": true,
-      "recovery": "command",
-      "description": "",
-      "detection": {
-        "kind": "inverter_overtemperature",
-        "warningC": 80.0,
-        "tripC": 105.0,
-        "recoveryC": 70.0
-      }
-    },
-    {
-      "id": "fault-foc-interrupt-timeout",
-      "code": 16388,
-      "name": "FOC_INTERRUPT_TIMEOUT",
-      "source": "app-scheduler",
-      "severity": "error",
-      "action": "stop",
-      "latched": true,
-      "recovery": "command",
-      "description": "",
-      "detection": {
-        "kind": "foc_interrupt_timeout",
-        "marginPercent": 20
-      }
-    },
-    {
       "id": "fault-overcurrent",
       "code": 4097,
       "name": "过流",
@@ -181,6 +149,36 @@
         "kind": "phase_current"
       },
       "description": "相电流超过限幅触发停机; 复位需命令授权"
+    },
+    {
+      "id": "fault-overvoltage-bus_undervoltage",
+      "code": 16390,
+      "name": "母线欠压",
+      "source": "app-fault",
+      "severity": "critical",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "bus_undervoltage",
+        "thresholdV": 24.0
+      },
+      "description": "母线电压低于欠压阈值"
+    },
+    {
+      "id": "fault-overvoltage-bus_overvoltage",
+      "code": 16391,
+      "name": "母线过压",
+      "source": "app-fault",
+      "severity": "critical",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "detection": {
+        "kind": "bus_overvoltage",
+        "thresholdV": 60.0
+      },
+      "description": "母线电压高于过压阈值"
     },
     {
       "id": "fault-electrical-offset",
@@ -228,6 +226,102 @@
       }
     },
     {
+      "id": "fault-inverter_overtemperature",
+      "code": 16387,
+      "name": "INVERTER_OVERTEMPERATURE",
+      "source": "hw-peripherals",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "",
+      "detection": {
+        "kind": "inverter_overtemperature",
+        "warningC": 80.0,
+        "tripC": 105.0,
+        "recoveryC": 70.0
+      }
+    },
+    {
+      "id": "fault-foc-interrupt-timeout",
+      "code": 16388,
+      "name": "FOC_INTERRUPT_TIMEOUT",
+      "source": "app-scheduler",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "",
+      "detection": {
+        "kind": "foc_interrupt_timeout",
+        "marginPercent": 20
+      }
+    },
+    {
+      "id": "fault-encoder_timeout",
+      "code": 25004,
+      "name": "ENCODER_TIMEOUT",
+      "source": "hw-drivers",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "",
+      "detection": {
+        "kind": "encoder_timeout",
+        "motorTimeoutMs": 2,
+        "outputTimeoutMs": 2
+      }
+    },
+    {
+      "id": "fault-encoder_checksum",
+      "code": 25005,
+      "name": "ENCODER_CHECKSUM",
+      "source": "hw-drivers",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "",
+      "detection": {
+        "kind": "encoder_checksum",
+        "failureDurationMs": 0
+      }
+    },
+    {
+      "id": "fault-overspeed",
+      "code": 16392,
+      "name": "超速保护",
+      "source": "app-fault",
+      "severity": "critical",
+      "action": "brake",
+      "latched": true,
+      "recovery": "command",
+      "description": "输出轴或电机换算转速持续超过配置的超速阈值达到触发时间, 立即执行配置的保护动作(默认 ASC 主动短路制动), 检查控制极性, 反馈或指令后手动复位",
+      "detection": {
+        "kind": "overspeed",
+        "maxSpeedRadS": 23.5,
+        "durationMs": 15.0
+      }
+    },
+    {
+      "id": "fault-control-oscillation",
+      "code": 16393,
+      "name": "振荡保护",
+      "source": "app-fault",
+      "severity": "critical",
+      "action": "brake",
+      "latched": true,
+      "recovery": "command",
+      "description": "使能运行期间, q 轴电流指令或采样电流在检测窗口内发生超过配置幅值与周数的高频往复振荡, 立即执行配置的保护动作(默认 ASC 主动短路制动), 适当降低控制环增益后手动复位",
+      "detection": {
+        "kind": "control_oscillation",
+        "amplitudeA": 5.0,
+        "minCycles": 4,
+        "windowMs": 250.0
+      }
+    },
+    {
       "id": "fault-torque_zero",
       "code": 25001,
       "name": "TORQUE_ZERO",
@@ -272,37 +366,6 @@
       }
     },
     {
-      "id": "fault-encoder_timeout",
-      "code": 25004,
-      "name": "ENCODER_TIMEOUT",
-      "source": "hw-drivers",
-      "severity": "error",
-      "action": "stop",
-      "latched": true,
-      "recovery": "command",
-      "description": "",
-      "detection": {
-        "kind": "encoder_timeout",
-        "motorTimeoutMs": 2,
-        "outputTimeoutMs": 2
-      }
-    },
-    {
-      "id": "fault-encoder_checksum",
-      "code": 25005,
-      "name": "ENCODER_CHECKSUM",
-      "source": "hw-drivers",
-      "severity": "error",
-      "action": "stop",
-      "latched": true,
-      "recovery": "command",
-      "description": "",
-      "detection": {
-        "kind": "encoder_checksum",
-        "failureDurationMs": 0
-      }
-    },
-    {
       "id": "fault-sensorless",
       "code": 16389,
       "name": "SENSORLESS",
@@ -314,69 +377,6 @@
       "description": "",
       "detection": {
         "kind": "sensorless"
-      }
-    },
-    {
-      "id": "fault-overvoltage-bus_undervoltage",
-      "code": 16390,
-      "name": "母线欠压",
-      "source": "app-fault",
-      "severity": "critical",
-      "action": "stop",
-      "latched": true,
-      "recovery": "command",
-      "detection": {
-        "kind": "bus_undervoltage",
-        "thresholdV": 24.0
-      },
-      "description": "母线电压低于欠压阈值"
-    },
-    {
-      "id": "fault-overvoltage-bus_overvoltage",
-      "code": 16391,
-      "name": "母线过压",
-      "source": "app-fault",
-      "severity": "critical",
-      "action": "stop",
-      "latched": true,
-      "recovery": "command",
-      "detection": {
-        "kind": "bus_overvoltage",
-        "thresholdV": 60.0
-      },
-      "description": "母线电压高于过压阈值"
-    },
-    {
-      "id": "fault-overspeed",
-      "code": 16392,
-      "name": "超速保护",
-      "source": "app-fault",
-      "severity": "critical",
-      "action": "brake",
-      "latched": true,
-      "recovery": "command",
-      "description": "输出轴或电机换算转速持续超过配置的超速阈值达到触发时间, 立即执行配置的保护动作(默认 ASC 主动短路制动), 检查控制极性, 反馈或指令后手动复位",
-      "detection": {
-        "kind": "overspeed",
-        "maxSpeedRadS": 23.5,
-        "durationMs": 15.0
-      }
-    },
-    {
-      "id": "fault-control-oscillation",
-      "code": 16393,
-      "name": "振荡保护",
-      "source": "app-fault",
-      "severity": "critical",
-      "action": "brake",
-      "latched": true,
-      "recovery": "command",
-      "description": "使能运行期间, q 轴电流指令或采样电流在检测窗口内发生超过配置幅值与周数的高频往复振荡, 立即执行配置的保护动作(默认 ASC 主动短路制动), 适当降低控制环增益后手动复位",
-      "detection": {
-        "kind": "control_oscillation",
-        "amplitudeA": 5.0,
-        "minCycles": 4,
-        "windowMs": 250.0
       }
     }
   ]
