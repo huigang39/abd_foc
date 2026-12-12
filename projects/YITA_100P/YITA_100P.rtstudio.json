@@ -1,0 +1,10 @@
+{
+  "schema": "rtstudio-workbench/v1",
+  "name": "YITA_100P",
+  "extends": "../../configuration/templates/joint-module.rtstudio.json",
+  "project": "YITA_100P.rtcode.json",
+  "rtlinkProfile": "YITA_100P.rtlink.json",
+  "rtscopeProfile": "YITA_100P.rtscope.json",
+  "overrides": {},
+  "custom": {}
+}

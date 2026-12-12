@@ -222,11 +222,57 @@ pub fn data_directory() -> PathBuf {
     }
 }
 
+pub fn clean_project_stem<'a>(file: &'a Path, fallback: &'a str) -> &'a str {
+    if let Some(fname) = file.file_name().and_then(|s| s.to_str()) {
+        for suffix in [
+            ".rtcode.json",
+            ".rtstudio.json",
+            ".rtlink.json",
+            ".rtscope.json",
+            ".json",
+        ] {
+            if let Some(stripped) = fname.strip_suffix(suffix)
+                && !stripped.is_empty()
+            {
+                return stripped;
+            }
+        }
+    }
+    file.file_stem().and_then(|s| s.to_str()).unwrap_or(fallback)
+}
+
+pub fn resolve_project_file(dir_or_file: &Path) -> PathBuf {
+    if dir_or_file.is_dir()
+        && let Some(stem) = dir_or_file.file_name().and_then(|s| s.to_str())
+    {
+        let rtcode_p = dir_or_file.join(format!("{stem}.rtcode.json"));
+        if rtcode_p.is_file() {
+            return rtcode_p;
+        }
+        let legacy_p = dir_or_file.join(format!("{stem}.json"));
+        if legacy_p.is_file() {
+            return legacy_p;
+        }
+    }
+    if !dir_or_file.exists()
+        && let Some(fname) = dir_or_file.file_name().and_then(|s| s.to_str())
+        && let Some(stem) = fname.strip_suffix(".json")
+        && !stem.ends_with(".rtcode")
+        && let Some(parent) = dir_or_file.parent()
+    {
+        let rtcode_p = parent.join(format!("{stem}.rtcode.json"));
+        if rtcode_p.is_file() {
+            return rtcode_p;
+        }
+    }
+    dir_or_file.to_path_buf()
+}
+
 pub fn project_output(name: &str, file: Option<&Path>) -> PathBuf {
     match file {
         Some(file) => {
             let parent = file.parent().unwrap_or(Path::new("."));
-            let stem = file.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
+            let stem = clean_project_stem(file, name);
             let same_folder = parent
                 .file_name()
                 .and_then(|s| s.to_str())

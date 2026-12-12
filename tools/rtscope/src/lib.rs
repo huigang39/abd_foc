@@ -2,6 +2,7 @@
 pub mod analysis;
 pub mod cli;
 pub mod daemon;
+pub mod expr;
 pub mod gui_bridge;
 pub mod hub;
 pub mod render;

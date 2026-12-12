@@ -1,0 +1,1736 @@
+{
+  "schema": "rtstudio-workbench/v1",
+  "name": "joint-module-template",
+  "title": "rtstudio",
+  "window": {
+    "title": "rtstudio",
+    "width": 1380,
+    "height": 860,
+    "minWidth": 1020,
+    "minHeight": 660
+  },
+  "aliases": {
+    "$act": "$code/configuration/catalog/actuators/{$code/activeActuatorIndex}",
+    "$drv": "$code/configuration/catalog/drivers/{$code/activeDriverIndex}",
+    "$actPtr": "/catalog/actuators/{$code/activeActuatorIndex}",
+    "$drvPtr": "/catalog/drivers/{$code/activeDriverIndex}"
+  },
+  "uiState": {
+    "control_tab": "motion",
+    "motion_input_mode": "manual",
+    "pdo_tab": "txpdo"
+  },
+  "topbar": {
+    "projectLabel": "{{$code/projectName}}",
+    "dirtyPath": "$code/dirty",
+    "workspaceProjectsPath": "$code/presets/workspaceProjects",
+    "menus": [
+      {
+        "id": "project",
+        "title": "工程",
+        "includeWorkspaceProjects": true,
+        "items": [
+          { "label": "新建工程", "onClick": { "action": "project_new" } },
+          { "label": "打开工程…", "shortcut": "⌘O", "onClick": { "action": "project_open" } },
+          { "separator": true },
+          { "label": "保存工程", "shortcut": "⌘S", "onClick": { "action": "project_save" } }
+        ]
+      },
+      {
+        "id": "build",
+        "title": "构建",
+        "items": [
+          {
+            "label": "重新检查",
+            "onClick": {
+              "action": "rpc",
+              "service": "rtcode",
+              "method": "project.mutate",
+              "params": { "op": "recheck" },
+              "toast": "已完成工程配置检查"
+            }
+          },
+          {
+            "label": "导出配置备份",
+            "onClick": {
+              "action": "rpc",
+              "service": "rtcode",
+              "method": "project.mutate",
+              "params": { "op": "export_bundle" },
+              "toast": "已导出配置备份"
+            }
+          },
+          { "separator": true },
+          { "label": "仅生成源码", "onClick": { "action": "project_generate" } },
+          { "label": "编译固件", "onClick": { "action": "project_build" } },
+          { "label": "烧录固件", "onClick": { "action": "navigate", "workspace": "configure", "page": "build" } }
+        ]
+      },
+      {
+        "id": "window",
+        "title": "窗口",
+        "kind": "window_menu"
+      },
+      {
+        "id": "appearance",
+        "title": "外观",
+        "items": [
+          { "heading": "主题" },
+          { "label": "跟随系统", "onClick": { "action": "set_appearance", "mode": "system" } },
+          { "label": "浅色", "onClick": { "action": "set_appearance", "mode": "light" } },
+          { "label": "深色", "onClick": { "action": "set_appearance", "mode": "dark" } }
+        ]
+      },
+      {
+        "id": "help",
+        "title": "帮助",
+        "items": [
+          { "heading": "ABD-FOC · RTStudio" },
+          { "separator": true },
+          { "label": "CLI 服务设置…", "onClick": { "action": "open_tools_modal" } }
+        ]
+      }
+    ],
+    "transport": {
+      "valuePath": "$link/transport",
+      "options": [
+        { "value": "jlink", "label": "J-Link" },
+        { "value": "ethercat", "label": "EtherCAT" }
+      ],
+      "onChange": {
+        "action": "rpc",
+        "service": "rtlink",
+        "method": "conn.set",
+        "params": { "transport": "$value" }
+      }
+    },
+    "connectButton": {
+      "connectedPath": "$link/connected",
+      "connectLabel": "连接关节",
+      "disconnectLabel": "断开关节",
+      "onClick": {
+        "action": "rpc",
+        "service": "rtlink",
+        "method": "conn.toggle",
+        "params": {}
+      }
+    },
+    "settingsButton": {
+      "label": "连接设置",
+      "icon": "settings",
+      "onClick": {
+        "action": "open_panel",
+        "workspace": "operate",
+        "panel": "op::connection"
+      }
+    }
+  },
+  "statusBar": {
+    "projectNamePath": "$code/projectName",
+    "mcuPath": "$code/v3/board/mcu",
+    "dirtyPath": "$code/dirty",
+    "errorsPath": "$code/validation/totalErrors",
+    "warningsPath": "$code/validation/totalWarnings",
+    "runtimeStatusPath": "$link/statusSummary",
+    "connectionSummaryPath": "$link/connectionSummary"
+  },
+  "workspaces": [
+    {
+      "id": "configure",
+      "title": "配置",
+      "icon": "configure",
+      "kind": "sidebar_pages",
+      "sidebarTitle": "配置目录",
+      "sidebarWidth": 188,
+      "defaultPage": "overview",
+      "errorCountPath": "$code/validation/totalErrors",
+      "groups": [
+        {
+          "title": "",
+          "items": [
+            { "id": "overview", "title": "概览", "icon": "overview", "errorPath": "$code/validation/pageCounts/overview" },
+            { "id": "build", "title": "构建", "icon": "build", "errorPath": "$code/validation/pageCounts/build" }
+          ]
+        },
+        {
+          "title": "硬件",
+          "items": [
+            { "id": "actuator", "title": "执行器", "icon": "actuator", "errorPath": "$code/validation/pageCounts/actuator" },
+            { "id": "board", "title": "驱动板", "icon": "board", "errorPath": "$code/validation/pageCounts/board" }
+          ]
+        },
+        {
+          "title": "算法",
+          "items": [
+            { "id": "algo-current", "title": "电流环", "icon": "algo-current", "errorPath": "$code/validation/pageCounts/algo-current" },
+            { "id": "algo-modulation", "title": "调制器", "icon": "algo-modulation", "errorPath": "$code/validation/pageCounts/algo-modulation" },
+            { "id": "algo-observer", "title": "观测器", "icon": "algo-observer", "errorPath": "$code/validation/pageCounts/algo-observer" },
+            { "id": "algo-filter", "title": "滤波器", "icon": "algo-filter", "errorPath": "$code/validation/pageCounts/algo-filter" },
+            { "id": "algo-compensator", "title": "补偿器", "icon": "algo-compensator", "errorPath": "$code/validation/pageCounts/algo-compensator" }
+          ]
+        },
+        {
+          "title": "应用",
+          "items": [
+            { "id": "app-scheduler", "title": "调度器", "icon": "app-scheduler", "errorPath": "$code/validation/pageCounts/app-scheduler" },
+            { "id": "app-state", "title": "状态机", "icon": "app-state", "errorPath": "$code/validation/pageCounts/app-state" },
+            { "id": "app-control", "title": "控制环", "icon": "app-control", "errorPath": "$code/validation/pageCounts/app-control" },
+            { "id": "app-communication", "title": "通信", "icon": "app-communication", "errorPath": "$code/validation/pageCounts/app-communication" },
+            { "id": "app-calibration", "title": "校准", "icon": "app-calibration", "errorPath": "$code/validation/pageCounts/app-calibration" },
+            { "id": "app-fault", "title": "故障", "icon": "app-fault", "errorPath": "$code/validation/pageCounts/app-fault" }
+          ]
+        }
+      ],
+      "pages": [
+        {
+          "id": "overview",
+          "title": "概览",
+          "icon": "overview",
+          "maxWidth": 1080,
+          "blocks": [
+            {
+              "kind": "card",
+              "title": "工程信息",
+              "headerActions": [
+                { "label": "新建工程", "icon": "folder", "tone": "ghost", "onClick": { "action": "project_new" } },
+                { "label": "打开工程", "icon": "folder", "tone": "ghost", "onClick": { "action": "project_open" } }
+              ],
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    {
+                      "kind": "field",
+                      "control": "text",
+                      "label": "工程名称",
+                      "valuePath": "$code/projectName",
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "set_pointer", "pointer": "/name", "value": "$value" }
+                      }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "button",
+                      "label": "执行器",
+                      "buttonLabel": "{{$code/v3/actuator/name}}",
+                      "icon": "actuator",
+                      "tone": "outline",
+                      "onClick": { "action": "navigate", "workspace": "configure", "page": "actuator" }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "button",
+                      "label": "驱动板",
+                      "buttonLabel": "{{$code/v3/board/displayLabel}}",
+                      "icon": "board",
+                      "tone": "outline",
+                      "onClick": { "action": "navigate", "workspace": "configure", "page": "board" }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "配置流程",
+              "children": [
+                {
+                  "kind": "nav_matrix",
+                  "columns": [
+                    {
+                      "title": "硬件",
+                      "items": [
+                        { "title": "执行器", "icon": "actuator", "page": "actuator" },
+                        { "title": "驱动板", "icon": "board", "page": "board" }
+                      ]
+                    },
+                    {
+                      "title": "控制",
+                      "items": [
+                        { "title": "算法", "icon": "algo-current", "page": "algo-current" },
+                        { "title": "应用", "icon": "app-scheduler", "page": "app-scheduler" }
+                      ]
+                    },
+                    {
+                      "title": "交付",
+                      "items": [
+                        { "title": "编译与烧录", "icon": "build", "page": "build" },
+                        { "title": "运行调试", "icon": "operate", "workspace": "operate", "page": "overview" }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "配置检查",
+              "headerBadge": {
+                "countPath": "$code/validation/totalErrors",
+                "zeroLabel": "检查通过",
+                "nonZeroTemplate": "{{$code/validation/totalErrors}} 项待修正"
+              },
+              "children": [
+                {
+                  "kind": "validation_list",
+                  "issuesPath": "$code/validation/issues",
+                  "passedText": "基本检查通过"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "actuator",
+          "title": "执行器",
+          "icon": "actuator",
+          "maxWidth": 1080,
+          "blocks": [
+            {
+              "kind": "card",
+              "title": "执行器选型",
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "预设模板",
+                      "valuePath": "$act/id",
+                      "optionsPath": "$code/presets/actuators",
+                      "maxWidth": 280,
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "apply_actuator_preset", "presetId": "$value" }
+                      }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "text",
+                      "label": "名称",
+                      "valuePath": "$act/name",
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/name", "value": "$value" }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "电机参数",
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "极对数",
+                      "valuePath": "$act/motor/polePairs",
+                      "unit": "对",
+                      "min": 1,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/polePairs", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "相电阻",
+                      "valuePath": "$act/motor/resistanceOhm",
+                      "unit": "Ω",
+                      "min": 0,
+                      "exclusiveMin": true,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/resistanceOhm", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "直轴电感 Ld",
+                      "valuePath": "$act/motor/inductanceDH",
+                      "unit": "H",
+                      "min": 0,
+                      "exclusiveMin": true,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/inductanceDH", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "交轴电感 Lq",
+                      "valuePath": "$act/motor/inductanceQH",
+                      "unit": "H",
+                      "min": 0,
+                      "exclusiveMin": true,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/inductanceQH", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "永磁磁链",
+                      "valuePath": "$act/motor/fluxWb",
+                      "unit": "Wb",
+                      "min": 0,
+                      "exclusiveMin": true,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/fluxWb", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "转子转动惯量",
+                      "valuePath": "$act/motor/inertiaKgM2",
+                      "unit": "kg·m²",
+                      "min": 0,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/inertiaKgM2", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "额定电流",
+                      "valuePath": "$act/motor/ratedCurrentA",
+                      "unit": "A",
+                      "min": 0,
+                      "exclusiveMin": true,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/ratedCurrentA", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "峰值电流",
+                      "valuePath": "$act/motor/maxCurrentA",
+                      "unit": "A",
+                      "min": 0,
+                      "exclusiveMin": true,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/maxCurrentA", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "额定转速",
+                      "valuePath": "$act/motor/ratedSpeedRpm",
+                      "unit": "rpm",
+                      "min": 0,
+                      "exclusiveMin": true,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/ratedSpeedRpm", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "最高转速",
+                      "valuePath": "$act/motor/maxSpeedRpm",
+                      "unit": "rpm",
+                      "min": 0,
+                      "exclusiveMin": true,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/maxSpeedRpm", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "告警温度",
+                      "valuePath": "$act/motor/warningTemperatureC",
+                      "unit": "°C",
+                      "min": 0,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/warningTemperatureC", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "极限温度",
+                      "valuePath": "$act/motor/maxTemperatureC",
+                      "unit": "°C",
+                      "min": 0,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/maxTemperatureC", "value": "$value" } }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "减速器参数",
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "减速比",
+                      "valuePath": "$act/reducer/ratio",
+                      "unit": ":1",
+                      "min": 1,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/reducer/ratio", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "额定输出力矩",
+                      "valuePath": "$act/motor/ratedTorqueNm",
+                      "unit": "N·m",
+                      "min": 0,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/ratedTorqueNm", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "最大输出力矩",
+                      "valuePath": "$code/v3/actuator/reducer/maxOutputTorqueNm",
+                      "unit": "N·m",
+                      "min": 0,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/reducer/maxOutputTorqueNm", "value": "$value" } }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "kpi_grid",
+              "items": [
+                { "label": "电机转矩常数 Kt", "formula": "1.5 * {{$act/motor/polePairs}} * {{$act/motor/fluxWb}}", "decimals": 4, "unit": "N·m/A" },
+                { "label": "出轴等效转矩常数", "formula": "1.5 * {{$act/motor/polePairs}} * {{$act/motor/fluxWb}} * max(1, {{$act/reducer/ratio}})", "decimals": 2, "unit": "N·m/A" },
+                { "label": "电气时间常数 τe", "formula": "({{$act/motor/inductanceQH}} / max(0.000001, {{$act/motor/resistanceOhm}})) * 1000", "decimals": 3, "unit": "ms" },
+                { "label": "出轴额定转速", "formula": "{{$act/motor/ratedSpeedRpm}} / max(1, {{$act/reducer/ratio}})", "decimals": 1, "unit": "rpm" }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "传感器选择",
+              "children": [
+                {
+                  "kind": "field",
+                  "control": "multiselect",
+                  "label": "",
+                  "valuePath": "$code/actuatorSensors",
+                  "options": [
+                    { "value": "encoder", "label": "编码器" },
+                    { "value": "torque", "label": "力矩传感器" }
+                  ],
+                  "onChange": {
+                    "action": "rpc",
+                    "service": "rtcode",
+                    "method": "project.mutate",
+                    "params": { "op": "set_actuator_sensors", "sensors": "$value" }
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "编码器",
+              "when": { "path": "$code/actuatorSensors", "contains": "encoder" },
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "编码器型号",
+                      "valuePath": "$code/driverDevices/encoderDeviceId",
+                      "optionsPath": "$code/driverDevices/encoderOptions",
+                      "maxWidth": 260,
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "apply_driver_device", "role": "encoder", "deviceId": "$value" }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "力矩传感器",
+              "when": { "path": "$code/actuatorSensors", "contains": "torque" },
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "传感器型号",
+                      "valuePath": "$code/driverDevices/torqueDeviceId",
+                      "optionsPath": "$code/driverDevices/torqueOptions",
+                      "maxWidth": 260,
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "apply_driver_device", "role": "torque", "deviceId": "$value" }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "board",
+          "title": "驱动板",
+          "icon": "board",
+          "maxWidth": 1080,
+          "blocks": [
+            {
+              "kind": "card",
+              "title": "驱动板选型",
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "预设模板",
+                      "valuePath": "$drv/id",
+                      "optionsPath": "$code/presets/boards",
+                      "maxWidth": 250,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "apply_board_preset", "presetId": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "text",
+                      "label": "名称",
+                      "valuePath": "$drv/name",
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$drvPtr}}/name", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "MCU 型号",
+                      "valuePath": "$code/configuration/target/mcu",
+                      "optionsPath": "$code/presets/mcus",
+                      "maxWidth": 220,
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_mcu", "mcu": "$value" } }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "时钟",
+              "children": [
+                { "kind": "dynamic_fields", "fieldsPath": "$code/clockFields" }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "电流采样",
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    { "kind": "field", "control": "number", "label": "最大采样电流", "valuePath": "$code/v3/board/power/maxCurrentA", "unit": "A", "min": 0, "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$drvPtr}}/maxCurrentA", "value": "$value" } } },
+                    { "kind": "field", "control": "number", "label": "采样电阻", "valuePath": "$code/v3/board/power/shuntResistanceOhm", "unit": "Ω", "min": 0, "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$drvPtr}}/shuntResistanceOhm", "value": "$value" } } },
+                    { "kind": "field", "control": "number", "label": "电流运放增益", "valuePath": "$code/v3/board/power/currentAmplifierGain", "unit": "倍", "min": 0, "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$drvPtr}}/currentAmplifierGain", "value": "$value" } } },
+                    { "kind": "field", "control": "number", "label": "相电流满量程", "valuePath": "$code/v3/board/power/phaseCurrentScaleA", "unit": "A", "min": 0, "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$drvPtr}}/phaseCurrentScale", "value": "$value" } } },
+                    { "kind": "field", "control": "number", "label": "ADC 有效位数", "valuePath": "$code/v3/board/power/adcBits", "unit": "bit", "min": 1, "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$drvPtr}}/adcBits", "value": "$value" } } }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "电压采样与 PWM",
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    { "kind": "field", "control": "number", "label": "母线标称电压", "valuePath": "$code/v3/board/power/busVoltageV", "unit": "V", "min": 0, "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$drvPtr}}/busVoltageV", "value": "$value" } } },
+                    { "kind": "field", "control": "number", "label": "PWM 载波频率", "valuePath": "$code/v3/board/power/pwmHz", "unit": "Hz", "min": 0, "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$drvPtr}}/pwmHz", "value": "$value" } } },
+                    { "kind": "field", "control": "number", "label": "死区时间", "valuePath": "$code/v3/board/power/deadtimeNs", "unit": "ns", "min": 0, "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$drvPtr}}/deadtimeNs", "value": "$value" } } }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "传感器通信接口",
+              "when": { "path": "$code/driverDevices/hasAnyActuatorSensor", "eq": true },
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    {
+                      "kind": "field",
+                      "when": { "path": "$code/driverDevices/hasEncoder", "eq": true },
+                      "control": "select",
+                      "label": "编码器 ({{$code/driverDevices/encoderDeviceTitle}})",
+                      "valuePath": "$code/driverDevices/encoderInterfaceValue",
+                      "optionsPath": "$code/driverDevices/encoderInterfaceOptions",
+                      "maxWidth": 280,
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "bind_sensor_interface", "role": "encoder", "target": "$value" }
+                      }
+                    },
+                    {
+                      "kind": "field",
+                      "when": { "path": "$code/driverDevices/hasTorque", "eq": true },
+                      "control": "select",
+                      "label": "力矩传感器 ({{$code/driverDevices/torqueDeviceTitle}})",
+                      "valuePath": "$code/driverDevices/torqueInterfaceValue",
+                      "optionsPath": "$code/driverDevices/torqueInterfaceOptions",
+                      "maxWidth": 280,
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "bind_sensor_interface", "role": "torque", "target": "$value" }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "外设引脚映射",
+              "children": [
+                {
+                  "kind": "data_table",
+                  "rowsPath": "$code/peripheralRows",
+                  "columns": [
+                    { "key": "name", "title": "功能角色", "width": 140, "tone": "primary" },
+                    { "key": "instance", "title": "外设实例", "width": 95, "tone": "accent" },
+                    { "key": "pinsText", "title": "引脚分配", "width": 220, "tone": "primary" },
+                    { "key": "settingsText", "title": "硬件设置", "flex": true, "tone": "muted" }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "FLASH",
+              "children": [
+                { "kind": "proportion_bar", "planPath": "$code/flashPlan" },
+                {
+                  "kind": "segmented_tabs",
+                  "when": { "path": "$code/mcuDefinition/sectorRangeMode", "eq": true },
+                  "valuePath": "$code/configuration/memory/placementMode",
+                  "options": [
+                    { "value": "unified", "label": "合并单镜像" },
+                    { "value": "layers", "label": "三层独立分区" }
+                  ],
+                  "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_flash_mode", "mode": "$value" } }
+                },
+                { "kind": "dynamic_fields", "fieldsPath": "$code/flashPlan/fields" }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "栅极驱动器",
+              "enableToggle": {
+                "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverCapability",
+                "trueValue": "present",
+                "falseValue": "absent",
+                "onChange": {
+                  "action": "rpc",
+                  "service": "rtcode",
+                  "method": "project.mutate",
+                  "params": { "op": "set_pointer", "pointer": "/instances/hw-drivers/parameters/gateDriverCapability", "value": "$value" }
+                }
+              },
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "驱动方案",
+                      "valuePath": "$code/driverDevices/gateDeviceId",
+                      "optionsPath": "$code/driverDevices/gateOptions",
+                      "maxWidth": 220,
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "apply_driver_device", "role": "gate", "deviceId": "$value" }
+                      }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "text",
+                      "label": "使能引脚",
+                      "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverEnablePin",
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "set_pointer", "pointer": "/instances/hw-drivers/parameters/gateDriverEnablePin", "value": "$value" }
+                      }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "使能有效电平",
+                      "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverEnableLevel",
+                      "maxWidth": 180,
+                      "options": [
+                        { "value": "high", "label": "高电平有效" },
+                        { "value": "low", "label": "低电平有效" }
+                      ],
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "set_pointer", "pointer": "/instances/hw-drivers/parameters/gateDriverEnableLevel", "value": "$value" }
+                      }
+                    },
+                    {
+                      "kind": "field",
+                      "when": { "path": "$code/driverDevices/gateDeviceId", "ne": "discrete" },
+                      "control": "select",
+                      "label": "通信接口",
+                      "valuePath": "$code/driverDevices/gateInterfaceValue",
+                      "optionsPath": "$code/driverDevices/gateInterfaceOptions",
+                      "maxWidth": 240,
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "bind_sensor_interface", "role": "gate", "target": "$value" }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "algo-current",
+          "title": "电流环",
+          "icon": "algo-current",
+          "maxWidth": 1080,
+          "blocks": [{ "kind": "catalog_module", "moduleId": "algo-current" }]
+        },
+        {
+          "id": "algo-modulation",
+          "title": "调制器",
+          "icon": "algo-modulation",
+          "maxWidth": 1080,
+          "blocks": [{ "kind": "catalog_module", "moduleId": "algo-modulation" }]
+        },
+        {
+          "id": "algo-observer",
+          "title": "观测器",
+          "icon": "algo-observer",
+          "maxWidth": 1080,
+          "blocks": [
+            {
+              "kind": "card",
+              "title": "观测器选择",
+              "children": [
+                {
+                  "kind": "field",
+                  "control": "multiselect",
+                  "label": "",
+                  "valuePath": "$code/compiledChildren/algo-observer",
+                  "options": [
+                    { "value": "flux", "label": "磁链观测器" },
+                    { "value": "smo", "label": "滑模观测器" },
+                    { "value": "torque_dob", "label": "负载力矩扰动观测器" }
+                  ],
+                  "onChange": {
+                    "action": "rpc",
+                    "service": "rtcode",
+                    "method": "project.mutate",
+                    "params": { "op": "set_compiled_children", "moduleId": "algo-observer", "types": "$value" }
+                  }
+                }
+              ]
+            },
+            { "kind": "catalog_module", "moduleId": "algo-observer", "hideToggle": true, "onlyGrouped": true }
+          ]
+        },
+        {
+          "id": "algo-filter",
+          "title": "滤波器",
+          "icon": "algo-filter",
+          "maxWidth": 1080,
+          "blocks": [
+            {
+              "kind": "card",
+              "title": "滤波器选择",
+              "children": [
+                {
+                  "kind": "field",
+                  "control": "multiselect",
+                  "label": "",
+                  "valuePath": "$code/compiledChildren/algo-filter",
+                  "options": [
+                    { "value": "motor_temperature_low_pass", "label": "电机温度低通" },
+                    { "value": "inverter_temperature_low_pass", "label": "逆变器温度低通" },
+                    { "value": "load_torque_low_pass", "label": "负载力矩低通" },
+                    { "value": "load_torque_motor_speed_notch", "label": "负载力矩动态陷波" }
+                  ],
+                  "onChange": {
+                    "action": "rpc",
+                    "service": "rtcode",
+                    "method": "project.mutate",
+                    "params": { "op": "set_compiled_children", "moduleId": "algo-filter", "types": "$value" }
+                  }
+                }
+              ]
+            },
+            { "kind": "catalog_module", "moduleId": "algo-filter", "hideToggle": true, "onlyGrouped": true }
+          ]
+        },
+        {
+          "id": "algo-compensator",
+          "title": "补偿器",
+          "icon": "algo-compensator",
+          "maxWidth": 1080,
+          "blocks": [
+            {
+              "kind": "card",
+              "title": "补偿器选择",
+              "children": [
+                {
+                  "kind": "field",
+                  "control": "multiselect",
+                  "label": "",
+                  "valuePath": "$code/compiledChildren/algo-compensator",
+                  "options": [
+                    { "value": "angle_delay", "label": "角度延迟补偿" },
+                    { "value": "current_calibration", "label": "电流零偏校准" },
+                    { "value": "friction", "label": "摩擦补偿" },
+                    { "value": "torque_harmonic", "label": "负载力矩倍频" },
+                    { "value": "torque_inertia", "label": "负载力矩动态惯量" }
+                  ],
+                  "onChange": {
+                    "action": "rpc",
+                    "service": "rtcode",
+                    "method": "project.mutate",
+                    "params": { "op": "set_compiled_children", "moduleId": "algo-compensator", "types": "$value" }
+                  }
+                }
+              ]
+            },
+            { "kind": "catalog_module", "moduleId": "algo-compensator", "hideToggle": true, "onlyGrouped": true }
+          ]
+        },
+        {
+          "id": "app-scheduler",
+          "title": "调度器",
+          "icon": "app-scheduler",
+          "maxWidth": 1080,
+          "blocks": [
+            {
+              "kind": "card",
+              "title": "FOC 时序",
+              "children": [
+                {
+                  "kind": "foc_timing_diagram",
+                  "pwmHzPath": "$code/v3/board/power/pwmHz",
+                  "dividerPath": "$code/configuration/instances/hw-peripherals/parameters/currentLoopDivider",
+                  "deadtimePath": "$code/v3/board/power/deadtimeNs",
+                  "height": 396
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "实时调度任务",
+              "children": [
+                {
+                  "kind": "data_table",
+                  "rowsPath": "$code/scheduleRows",
+                  "columns": [
+                    { "key": "name", "title": "任务", "width": 210, "tone": "primary" },
+                    { "key": "entries", "title": "执行链路", "flex": true, "tone": "muted" },
+                    { "key": "rateText", "title": "调度频率", "width": 110, "tone": "accent" }
+                  ]
+                }
+              ]
+            },
+            { "kind": "catalog_module", "moduleId": "app-scheduler" }
+          ]
+        },
+        {
+          "id": "app-state",
+          "title": "状态机",
+          "icon": "app-state",
+          "maxWidth": 1080,
+          "blocks": [{ "kind": "catalog_module", "moduleId": "app-state" }]
+        },
+        {
+          "id": "app-control",
+          "title": "控制环",
+          "icon": "app-control",
+          "maxWidth": 1080,
+          "blocks": [
+            {
+              "kind": "card",
+              "title": "控制环选择",
+              "children": [
+                {
+                  "kind": "field",
+                  "control": "multiselect",
+                  "label": "",
+                  "valuePath": "$code/configuration/instances/app-control/parameters/controlLoops",
+                  "options": [
+                    { "value": "speed", "label": "速度环" },
+                    { "value": "position", "label": "位置环" },
+                    { "value": "pd", "label": "PD 阻抗环" },
+                    { "value": "torque", "label": "力矩环" }
+                  ],
+                  "onChange": {
+                    "action": "rpc",
+                    "service": "rtcode",
+                    "method": "project.mutate",
+                    "params": { "op": "set_pointer", "pointer": "/instances/app-control/parameters/controlLoops", "value": "$value" }
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "catalog_module",
+              "moduleId": "app-control",
+              "hideToggle": true,
+              "groups": [
+                {
+                  "title": "反馈来源",
+                  "keys": ["outerHz", "positionFeedback", "speedFeedback", "commandSource", "activeMode"]
+                },
+                {
+                  "title": "力矩环",
+                  "when": { "path": "$code/configuration/instances/app-control/parameters/controlLoops", "contains": "torque" },
+                  "prefixes": ["torque", "vibrationDamping"]
+                },
+                {
+                  "title": "速度环 ({{$code/loopRates/speedHz:.0}} Hz)",
+                  "when": { "path": "$code/configuration/instances/app-control/parameters/controlLoops", "contains": "speed" },
+                  "keys": ["speedDivider", "speedKp", "speedKi", "speedKd"]
+                },
+                {
+                  "title": "位置环 ({{$code/loopRates/positionHz:.0}} Hz)",
+                  "when": { "path": "$code/configuration/instances/app-control/parameters/controlLoops", "contains": "position" },
+                  "keys": ["positionDivider", "positionKp", "positionKi", "positionKd"]
+                },
+                {
+                  "title": "PD 阻抗环 ({{$code/loopRates/pdHz:.0}} Hz)",
+                  "when": { "path": "$code/configuration/instances/app-control/parameters/controlLoops", "contains": "pd" },
+                  "keys": ["pdDivider", "pdKp", "pdKd"]
+                },
+                {
+                  "title": "开环调试",
+                  "keys": ["ifCurrentA", "vfVoltsPerHz", "vfBoostV", "openLoopAccelerationRadS2"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "app-communication",
+          "title": "通信",
+          "icon": "app-communication",
+          "maxWidth": 1080,
+          "blocks": [{ "kind": "catalog_module", "moduleId": "app-communication" }]
+        },
+        {
+          "id": "app-calibration",
+          "title": "校准",
+          "icon": "app-calibration",
+          "maxWidth": 1080,
+          "blocks": [
+            {
+              "kind": "card",
+              "title": "校准功能选择",
+              "children": [
+                {
+                  "kind": "field",
+                  "control": "multiselect",
+                  "label": "",
+                  "valuePath": "$code/calibrationFeatures",
+                  "options": [
+                    { "value": "electrical_zero", "label": "电角度零位" },
+                    { "value": "nonlinear", "label": "编码器非线性标定" },
+                    { "value": "friction", "label": "摩擦辨识" },
+                    { "value": "torque_ripple", "label": "齿槽与力矩脉动" }
+                  ],
+                  "onChange": {
+                    "action": "rpc",
+                    "service": "rtcode",
+                    "method": "project.mutate",
+                    "params": { "op": "set_calibration_features", "features": "$value" }
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "catalog_module",
+              "moduleId": "app-calibration",
+              "hideToggle": true,
+              "onlyGrouped": true,
+              "groups": [
+                {
+                  "title": "电角度零位",
+                  "when": { "path": "$code/calibrationFeatures", "contains": "electrical_zero" },
+                  "prefixes": ["electricalZero"]
+                },
+                {
+                  "title": "编码器非线性标定",
+                  "when": { "path": "$code/calibrationFeatures", "contains": "nonlinear" },
+                  "prefixes": ["nonlinear"]
+                },
+                {
+                  "title": "摩擦辨识",
+                  "when": { "path": "$code/calibrationFeatures", "contains": "friction" },
+                  "prefixes": ["friction"]
+                },
+                {
+                  "title": "齿槽与力矩脉动辨识",
+                  "when": { "path": "$code/calibrationFeatures", "contains": "torque_ripple" },
+                  "prefixes": ["ripple"]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "app-fault",
+          "title": "故障",
+          "icon": "app-fault",
+          "maxWidth": 1080,
+          "blocks": [
+            { "kind": "catalog_module", "moduleId": "app-fault" },
+            {
+              "kind": "card",
+              "title": "已配置故障保护",
+              "when": { "path": "$code/faultRows", "notEmpty": true },
+              "children": [
+                {
+                  "kind": "data_table",
+                  "rowsPath": "$code/faultRows",
+                  "columns": [
+                    { "key": "codeHex", "title": "故障码", "width": 90, "tone": "accent" },
+                    { "key": "name", "title": "故障名称", "flex": true, "tone": "primary" },
+                    { "key": "actionLabel", "title": "响应动作", "width": 110, "tone": "muted" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "build",
+          "title": "构建",
+          "icon": "build",
+          "maxWidth": 1080,
+          "blocks": [
+            {
+              "kind": "card",
+              "title": "检查环境",
+              "headerActions": [
+                {
+                  "label": "导入源码库",
+                  "icon": "folder",
+                  "tone": "ghost",
+                  "onClick": {
+                    "action": "pick_path",
+                    "kind": "folder",
+                    "title": "选择外部 codebase 目录",
+                    "then": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_codebase", "path": "$picked" } }
+                  }
+                },
+                {
+                  "label": "导入平台 SDK",
+                  "icon": "folder",
+                  "tone": "ghost",
+                  "onClick": {
+                    "action": "pick_path",
+                    "kind": "folder",
+                    "title": "选择平台 SDK 目录",
+                    "then": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_sdk", "platformId": "{{$code/buildEnv/platformId}}", "path": "$picked" } }
+                  }
+                },
+                {
+                  "label": "重新检查",
+                  "icon": "refresh",
+                  "tone": "ghost",
+                  "onClick": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "rescan_toolchains" } }
+                }
+              ],
+              "children": [
+                { "kind": "env_checks_grid", "itemsPath": "$code/buildEnv/envChecks" },
+                {
+                  "kind": "status_banner",
+                  "when": { "path": "$code/lastBuildStatus", "notEmpty": true },
+                  "textPath": "$code/lastBuildStatus"
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "部署与引导",
+              "children": [
+                {
+                  "kind": "segmented_tabs",
+                  "valuePath": "$code/buildEnv/bootMode",
+                  "options": [
+                    { "value": "none", "label": "不启用(直启)" },
+                    { "value": "managed", "label": "ABD 生成" },
+                    { "value": "external", "label": "外部保留" }
+                  ],
+                  "onChange": {
+                    "action": "rpc",
+                    "service": "rtcode",
+                    "method": "project.mutate",
+                    "params": { "op": "set_boot_mode", "mode": "$value" }
+                  }
+                },
+                { "kind": "status_banner", "textPath": "$code/buildEnv/bootSummary" }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "编译固件",
+              "headerBadge": {
+                "countPath": "$code/validation/totalErrors",
+                "zeroLabel": "检查已通过",
+                "nonZeroTemplate": "{{$code/validation/totalErrors}} 项待修正"
+              },
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "编译器工具链",
+                      "valuePath": "$code/effectiveToolchainId",
+                      "optionsPath": "$code/buildEnv/toolchainOptions",
+                      "placeholder": "未检测到匹配工具链",
+                      "maxWidth": 280,
+                      "trailingAction": {
+                        "label": "扫描",
+                        "icon": "refresh",
+                        "onClick": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "rescan_toolchains" } }
+                      },
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "/build/toolchainId", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "优化等级",
+                      "valuePath": "$code/effectiveOptimization",
+                      "maxWidth": 200,
+                      "options": [
+                        { "value": "O2", "label": "O2" },
+                        { "value": "O3", "label": "O3" },
+                        { "value": "Os", "label": "Os" },
+                        { "value": "Og", "label": "Og" }
+                      ],
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "/build/optimization", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "boolean",
+                      "label": "链接优化 (LTO)",
+                      "valuePath": "$code/configuration/build/lto",
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "/build/lto", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "boolean",
+                      "label": "固件加密",
+                      "valuePath": "$code/configuration/build/encryptFirmware",
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "/build/encryptFirmware", "value": "$value" } }
+                    }
+                  ]
+                },
+                {
+                  "kind": "action_row",
+                  "buttons": [
+                    { "label": "仅生成源码", "icon": "code", "tone": "outline", "disableWhenErrorsPath": "$code/validation/totalErrors", "onClick": { "action": "project_generate" } },
+                    { "label": "导出配置备份", "icon": "download", "tone": "outline", "disableWhenErrorsPath": "$code/validation/totalErrors", "onClick": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "export_bundle" }, "toast": "已导出配置备份" } },
+                    { "label": "重新检查", "icon": "refresh", "tone": "outline", "onClick": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "recheck" } } }
+                  ]
+                },
+                { "kind": "proportion_bar", "planPath": "$code/flashPlan" }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "烧录固件",
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    {
+                      "kind": "field",
+                      "control": "text",
+                      "label": "固件镜像文件 (.hex / .bin / .elf)",
+                      "valuePath": "$link/connection/firmwareFile",
+                      "trailingAction": {
+                        "label": "选择固件…",
+                        "icon": "folder",
+                        "onClick": {
+                          "action": "pick_path",
+                          "kind": "file",
+                          "title": "选择待烧录固件镜像",
+                          "extensions": ["hex", "bin", "elf", "axf"],
+                          "then": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "firmwareFile": "$picked" } }
+                        }
+                      },
+                      "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "firmwareFile": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "调试器",
+                      "valuePath": "$link/connection/jlinkProbe",
+                      "optionsPath": "$link/connection/probes",
+                      "maxWidth": 220,
+                      "trailingAction": {
+                        "label": "刷新",
+                        "icon": "refresh",
+                        "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.refresh_probes", "params": {} }
+                      },
+                      "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkProbe": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "text",
+                      "label": "芯片型号",
+                      "valuePath": "$link/connection/jlinkDevice",
+                      "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkDevice": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "调试接口",
+                      "valuePath": "$link/connection/jlinkInterface",
+                      "maxWidth": 150,
+                      "options": [
+                        { "value": "swd", "label": "SWD" },
+                        { "value": "jtag", "label": "JTAG" }
+                      ],
+                      "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkInterface": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "number",
+                      "label": "调试速度",
+                      "valuePath": "$link/connection/jlinkSpeedKhz",
+                      "unit": "KHz",
+                      "min": 100,
+                      "max": 50000,
+                      "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkSpeedKhz": "$value" } }
+                    }
+                  ]
+                },
+                {
+                  "kind": "action_row",
+                  "buttons": [
+                    { "label": "编译固件", "icon": "build", "tone": "primary", "disableWhenErrorsPath": "$code/validation/totalErrors", "onClick": { "action": "project_build" } },
+                    { "label": "烧录固件", "icon": "download", "tone": "primary", "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.flash", "params": {}, "toast": "固件烧录完成" } }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "operate",
+      "title": "运行",
+      "icon": "operate",
+      "kind": "dock_area",
+      "activeDotPath": "$link/connected",
+      "defaultPreset": "standard",
+      "presets": [
+        {
+          "id": "standard",
+          "title": "恢复默认布局",
+          "layout": {
+            "left": {
+              "size": 288,
+              "root": {
+                "kind": "v_split",
+                "children": [
+                  { "size": 420, "node": { "kind": "tabs", "panels": ["op::control"] } },
+                  { "size": 348, "node": { "kind": "tabs", "panels": ["op::pdo"] } }
+                ]
+              }
+            },
+            "center": {
+              "kind": "tabs",
+              "panels": ["op::scope", "op::sdo", "op::variables", "op::connection"]
+            },
+            "bottom": {
+              "size": 156,
+              "root": {
+                "kind": "tabs",
+                "panels": ["op::logs", "op::stats"]
+              }
+            }
+          }
+        },
+        {
+          "id": "dual_tuning",
+          "title": "示波器 + SDO 同屏",
+          "layout": {
+            "left": {
+              "size": 292,
+              "root": {
+                "kind": "tabs",
+                "panels": ["op::control", "op::pdo"]
+              }
+            },
+            "center": {
+              "kind": "h_split",
+              "children": [
+                { "size": 540, "node": { "kind": "tabs", "panels": ["op::scope"] } },
+                { "size": 540, "node": { "kind": "tabs", "panels": ["op::sdo", "op::variables", "op::connection"] } }
+              ]
+            },
+            "bottom": {
+              "size": 168,
+              "root": {
+                "kind": "tabs",
+                "panels": ["op::logs", "op::stats"]
+              }
+            }
+          }
+        }
+      ],
+      "panels": [
+        {
+          "id": "op::control",
+          "title": "控制",
+          "icon": "control",
+          "closable": false,
+          "layout": "scroll",
+          "blocks": [
+            {
+              "kind": "status_control_box",
+              "title": "设备状态",
+              "badgeLabelPath": "$link/statusSummary/shortLabel",
+              "badgeTonePath": "$link/statusSummary/tone",
+              "buttons": [
+                {
+                  "label": "使能",
+                  "icon": "zap",
+                  "tone": "primary",
+                  "onClick": { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "writes": { "rxpdo.controlword": 15 }, "log": "下发使能指令 (0x0F)" } }
+                },
+                {
+                  "label": "失能",
+                  "tone": "danger",
+                  "onClick": { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0 }, "log": "下发失能停机指令" } }
+                },
+                {
+                  "label": "复位",
+                  "icon": "refresh",
+                  "tone": "outline",
+                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reset", "params": {} }
+                }
+              ]
+            },
+            {
+              "kind": "segmented_tabs",
+              "variant": "underline",
+              "valuePath": "$ui/control_tab",
+              "options": [
+                { "value": "motion", "label": "运动" },
+                { "value": "calibration", "label": "校准" }
+              ],
+              "onChange": { "action": "set_ui", "key": "control_tab", "value": "$value" }
+            },
+            {
+              "kind": "card",
+              "title": "控制模式与给定",
+              "when": { "path": "$ui/control_tab", "eq": "motion" },
+              "headerActions": [
+                {
+                  "label": "归零",
+                  "tone": "outline",
+                  "onClick": { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "writes": { "rxpdo.target": 0.0, "rxpdo.torque_ff": 0.0 }, "log": "目标给定已归零" } }
+                }
+              ],
+              "children": [
+                {
+                  "kind": "field",
+                  "control": "select",
+                  "label": "控制模式",
+                  "valuePath": "$link/effectiveMode",
+                  "optionsPath": "$link/modeOptions",
+                  "maxWidth": 300,
+                  "onChange": { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "writes": { "rxpdo.mode": "$value" } } }
+                },
+                {
+                  "kind": "segmented_tabs",
+                  "variant": "underline",
+                  "valuePath": "$ui/motion_input_mode",
+                  "options": [
+                    { "value": "manual", "label": "手动" },
+                    { "value": "waveform", "label": "波形" }
+                  ],
+                  "onChange": { "action": "set_ui", "key": "motion_input_mode", "value": "$value" }
+                },
+                {
+                  "kind": "field",
+                  "when": { "path": "$ui/motion_input_mode", "ne": "waveform" },
+                  "control": "slider_number",
+                  "label": "目标给定",
+                  "valuePath": "$link/rxpdoValues/target",
+                  "spanPath": "$link/targetMax",
+                  "defaultSpan": 20.0,
+                  "onChange": { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "writes": { "rxpdo.target": "$value" } } }
+                },
+                {
+                  "kind": "stack",
+                  "when": { "path": "$ui/motion_input_mode", "eq": "waveform" },
+                  "children": [
+                    {
+                      "kind": "waveform_preview",
+                      "shapePath": "$link/excitation/shape",
+                      "amplitudePath": "$link/excitation/amplitude",
+                      "offsetPath": "$link/excitation/offset",
+                      "freqPath": "$link/excitation/frequencyHz",
+                      "height": 112
+                    },
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "波形类型",
+                      "valuePath": "$link/excitation/shape",
+                      "maxWidth": 280,
+                      "options": [
+                        { "value": "none", "label": "停止输出" },
+                        { "value": "sine", "label": "正弦波" },
+                        { "value": "square", "label": "方波" },
+                        { "value": "triangle", "label": "三角波" },
+                        { "value": "sawtooth", "label": "锯齿波" },
+                        { "value": "chirp", "label": "扫频 (Chirp)" }
+                      ],
+                      "onChange": { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "excitation": { "shape": "$value" } } }
+                    },
+                    {
+                      "kind": "grid",
+                      "children": [
+                        { "kind": "field", "control": "number", "label": "幅值", "valuePath": "$link/excitation/amplitude", "min": 0, "onChange": { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "excitation": { "amplitude": "$value" } } } },
+                        { "kind": "field", "control": "number", "label": "频率", "valuePath": "$link/excitation/frequencyHz", "unit": "Hz", "min": 0.05, "max": 200, "onChange": { "action": "rpc", "service": "rtlink", "method": "control.write", "params": { "excitation": { "frequencyHz": "$value" } } } }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "workflow_list",
+              "when": { "path": "$ui/control_tab", "eq": "calibration" },
+              "workflowsPath": "$link/workflows",
+              "focusPanelOnStart": "op::scope"
+            }
+          ]
+        },
+        {
+          "id": "op::pdo",
+          "title": "PDO",
+          "icon": "pdo",
+          "closable": true,
+          "layout": "fill",
+          "blocks": [
+            {
+              "kind": "pdo_table",
+              "tabStateKey": "pdo_tab",
+              "tabs": [
+                { "id": "txpdo", "label": "TxPDO 反馈", "entriesPath": "$link/txpdoEntries", "valuesPath": "$link/txpdoValues", "requireConnected": true, "scopeToggle": true },
+                { "id": "rxpdo", "label": "RxPDO 指令", "entriesPath": "$link/rxpdoEntries", "valuesPath": "$link/rxpdoValues", "requireConnected": false, "scopeToggle": false }
+              ],
+              "sampleHzPath": "$link/connection/sampleHz"
+            }
+          ]
+        },
+        {
+          "id": "op::scope",
+          "title": "示波器",
+          "icon": "scope",
+          "closable": false,
+          "layout": "fill",
+          "blocks": [
+            { "kind": "oscilloscope" }
+          ]
+        },
+        {
+          "id": "op::sdo",
+          "title": "SDO",
+          "icon": "sdo",
+          "closable": true,
+          "layout": "fill",
+          "blocks": [
+            {
+              "kind": "sdo_table",
+              "entriesPath": "$link/sdoEntries",
+              "allGroupsLabel": "全部模块",
+              "searchPlaceholder": "搜索参数名、模块或索引…",
+              "writableLabel": "仅可调参数",
+              "allObjectsLabel": "全部对象",
+              "refreshLabel": "读取设备",
+              "saveLabel": "保存到 Flash"
+            }
+          ]
+        },
+        {
+          "id": "op::variables",
+          "title": "变量监视",
+          "icon": "variables",
+          "closable": true,
+          "layout": "fill",
+          "blocks": [
+            {
+              "kind": "searchable_table",
+              "rowsPath": "$link/watchVariables",
+              "searchPlaceholder": "搜索变量…",
+              "columns": [
+                { "key": "name", "title": "变量 / 通道", "width": 180, "tone": "primary" },
+                { "key": "type", "title": "类型", "width": 76, "tone": "accent" },
+                { "key": "address", "title": "地址 / 绑定", "flex": true, "tone": "muted" }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "op::connection",
+          "title": "连接设置",
+          "icon": "connection",
+          "closable": true,
+          "layout": "scroll",
+          "blocks": [
+            {
+              "kind": "card",
+              "title": "J-Link 连接设置",
+              "when": { "path": "$link/transport", "ne": "ethercat" },
+              "headerActions": [
+                { "label": "SDO", "icon": "sdo", "tone": "outline", "onClick": { "action": "open_panel", "workspace": "operate", "panel": "op::sdo" } },
+                { "label": "变量监视", "icon": "variables", "tone": "outline", "onClick": { "action": "open_panel", "workspace": "operate", "panel": "op::variables" } },
+                {
+                  "label": "刷新探针",
+                  "icon": "refresh",
+                  "tone": "outline",
+                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.refresh_probes", "params": {}, "toast": "探针列表已刷新" }
+                }
+              ],
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    { "kind": "field", "control": "select", "label": "调试器", "valuePath": "$link/connection/jlinkProbe", "optionsPath": "$link/connection/probes", "maxWidth": 230, "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkProbe": "$value" } } },
+                    { "kind": "field", "control": "text", "label": "目标芯片", "valuePath": "$link/connection/jlinkDevice", "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkDevice": "$value" } } },
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "调试接口",
+                      "valuePath": "$link/connection/jlinkInterface",
+                      "maxWidth": 160,
+                      "options": [
+                        { "value": "swd", "label": "SWD" },
+                        { "value": "jtag", "label": "JTAG" }
+                      ],
+                      "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkInterface": "$value" } }
+                    },
+                    { "kind": "field", "control": "number", "label": "调试速度", "valuePath": "$link/connection/jlinkSpeedKhz", "unit": "KHz", "min": 100, "max": 50000, "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkSpeedKhz": "$value" } } },
+                    { "kind": "field", "control": "number", "label": "采样频率", "valuePath": "$link/connection/sampleHz", "unit": "Hz", "min": 10, "max": 50000, "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "sampleHz": "$value" } } }
+                  ]
+                },
+                {
+                  "kind": "field",
+                  "control": "text",
+                  "label": "固件符号文件 (.elf)",
+                  "valuePath": "$link/connection/elfPath",
+                  "trailingAction": {
+                    "label": "浏览…",
+                    "icon": "folder",
+                    "onClick": {
+                      "action": "pick_path",
+                      "kind": "file",
+                      "title": "选择固件 ELF 文件",
+                      "extensions": ["elf", "axf"],
+                      "then": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "elfPath": "$picked" } }
+                    }
+                  },
+                  "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "elfPath": "$value" } }
+                },
+                {
+                  "kind": "action_row",
+                  "buttons": [
+                    { "label": "复位设备", "icon": "refresh", "tone": "outline", "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reset", "params": {}, "toast": "已发送复位指令" } }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "card",
+              "title": "EtherCAT 连接设置",
+              "when": { "path": "$link/transport", "eq": "ethercat" },
+              "headerActions": [
+                { "label": "SDO", "icon": "sdo", "tone": "outline", "onClick": { "action": "open_panel", "workspace": "operate", "panel": "op::sdo" } }
+              ],
+              "children": [
+                {
+                  "kind": "grid",
+                  "children": [
+                    { "kind": "field", "control": "select", "label": "有线网卡", "valuePath": "$link/connection/ethercatNic", "optionsPath": "$link/connection/adapters", "maxWidth": 280, "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "ethercatNic": "$value" } } },
+                    { "kind": "field", "control": "number", "label": "从站位置", "valuePath": "$link/connection/ethercatSlave", "min": 1, "max": 255, "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "ethercatSlave": "$value" } } },
+                    { "kind": "field", "control": "number", "label": "周期频率", "valuePath": "$link/connection/sampleHz", "unit": "Hz", "min": 10, "max": 10000, "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "sampleHz": "$value" } } }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "op::logs",
+          "title": "日志",
+          "icon": "logs",
+          "closable": true,
+          "layout": "fill",
+          "toolbarActions": [
+            {
+              "icon": "trash",
+              "label": "清空",
+              "onClick": { "action": "rpc", "service": "rtlink", "method": "logs.clear", "params": {} }
+            }
+          ],
+          "blocks": [
+            { "kind": "log_table", "rowsPath": "$link/logs" }
+          ]
+        },
+        {
+          "id": "op::stats",
+          "title": "统计",
+          "icon": "stats",
+          "closable": true,
+          "layout": "fill",
+          "blocks": [
+            {
+              "kind": "stats_table",
+              "rowsPath": "$scope/statsRows",
+              "headers": ["信号通道", "实时值", "均值", "最小", "最大", "峰峰值", "RMS"]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -3,7 +3,7 @@ name = "rtcode"
 version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "Schema-driven embedded firmware configuration server, real-time validator, C code generator, cross-compiler, and offline electromechanical simulator CLI"
+description = "Schema-driven embedded firmware configuration server, real-time validator, C code generator, and cross-compiler CLI"
 
 [dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
@@ -15,7 +15,6 @@ regex = "1"
 ryu-js = "1"
 percent-encoding = "2"
 object = { version = "0.37", default-features = false, features = ["read", "compression"] }
-libloading = "0.8"
 tempfile = "3"
 
 [build-dependencies]

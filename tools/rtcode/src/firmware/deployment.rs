@@ -1435,9 +1435,11 @@ mod tests {
             .unwrap()
             .parent()
             .unwrap()
-            .join("projects/YITA_100P/YITA_100P.json");
-        let bytes = std::fs::read(path).expect("read YITA_100P.json");
-        let mut project: Value = serde_json::from_slice(&bytes).expect("parse YITA_100P.json");
+            .join("projects/YITA_100P/YITA_100P.rtcode.json");
+        let bytes = std::fs::read(path).expect("read YITA_100P.rtcode.json");
+        let mut project: Value =
+            serde_json::from_slice(&bytes).expect("parse YITA_100P.rtcode.json");
+        crate::configuration::migrate_module_ids(&mut project);
 
         project["memory"]["placements"]["parameters"] = json!({
             "bankId": "xpi0",

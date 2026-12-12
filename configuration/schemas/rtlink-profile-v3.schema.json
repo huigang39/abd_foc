@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abd-foc.local/schemas/rtlink-profile-v3.schema.json",
+  "title": "rtlink Device Runtime Profile (v3)",
+  "description": "Domain-agnostic hardware communication, SDO/PDO 3-mode variable binding (ELF DWARF symbol + mailboxOffset + EtherCAT CoE index), control panels, and state-machine workflow descriptor.",
+  "type": "object",
+  "required": ["schema", "name", "connection", "sdo", "pdo"],
+  "properties": {
+    "schema": { "const": "rtlink-profile/v3" },
+    "name": { "type": "string" },
+    "description": { "type": "string" },
+    "companionScopeProfile": { "type": ["string", "null"] },
+    "connection": {
+      "type": "object",
+      "properties": {
+        "transport": { "type": "string", "enum": ["jlink", "ethercat"] },
+        "supportsEthercat": { "type": "boolean" },
+        "device": { "type": "string" },
+        "interface": { "type": "string", "enum": ["swd", "jtag"] },
+        "speedKhz": { "type": "integer", "minimum": 100 },
+        "elf": { "type": ["string", "null"] },
+        "flashAddress": { "type": ["string", "null"] },
+        "mailboxAddress": { "type": ["string", "null"] },
+        "parametersAddress": { "type": ["string", "null"] },
+        "identityAddress": { "type": ["string", "null"] },
+        "uidAddress": { "type": ["string", "null"] },
+        "uidBytes": { "type": ["integer", "null"] },
+        "ethercatInterface": { "type": ["string", "null"] },
+        "slave": { "type": ["integer", "null"] }
+      }
+    },
+    "sdo": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/objectEntry" }
+    },
+    "pdo": {
+      "type": "object",
+      "properties": {
+        "defaultHz": { "type": "number", "minimum": 1 },
+        "mode": { "type": "string" },
+        "txpdo": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/objectEntry" }
+        },
+        "rxpdo": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/objectEntry" }
+        }
+      }
+    },
+    "panels": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "workflows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "onStart": {
+            "type": "object",
+            "properties": {
+              "writes": { "type": "object" },
+              "openScopeTab": { "type": ["string", "null"] }
+            }
+          },
+          "poll": {
+            "type": "object",
+            "properties": {
+              "progressChannel": { "type": ["string", "null"] },
+              "stateChannel": { "type": ["string", "null"] },
+              "readyValue": {},
+              "timeoutSeconds": { "type": "number" },
+              "captureScatter": {
+                "type": ["object", "null"],
+                "properties": {
+                  "xChannel": { "type": "string" },
+                  "yChannel": { "type": "string" }
+                }
+              },
+              "previewScopeModel": { "type": ["string", "null"] }
+            }
+          },
+          "onConfirm": {
+            "type": "object",
+            "properties": {
+              "label": { "type": "string" },
+              "writes": { "type": "object" },
+              "commitScopeModel": { "type": ["string", "null"] }
+            }
+          },
+          "onDiscard": {
+            "type": "object",
+            "properties": {
+              "label": { "type": "string" },
+              "writes": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+    "custom": {
+      "type": "object",
+      "properties": {
+        "sdo": { "type": "array", "items": { "$ref": "#/$defs/objectEntry" } },
+        "txpdo": { "type": "array", "items": { "$ref": "#/$defs/objectEntry" } },
+        "rxpdo": { "type": "array", "items": { "$ref": "#/$defs/objectEntry" } },
+        "panels": { "type": "array", "items": { "type": "object" } },
+        "workflows": { "type": "array", "items": { "type": "object" } }
+      }
+    }
+  },
+  "$defs": {
+    "objectEntry": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "label": { "type": "string" },
+        "group": { "type": "string" },
+        "type": { "type": "string" },
+        "unit": { "type": "string" },
+        "min": { "type": ["number", "null"] },
+        "max": { "type": ["number", "null"] },
+        "defaultValue": {},
+        "writable": { "type": "boolean" },
+        "options": { "type": "object" },
+        "binding": {
+          "type": "object",
+          "properties": {
+            "symbol": { "type": ["string", "null"] },
+            "mailboxOffset": { "type": ["integer", "null"] },
+            "address": { "type": ["string", "null"] },
+            "index": { "type": ["string", "null"] }
+          }
+        }
+      }
+    }
+  }
+}

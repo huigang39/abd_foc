@@ -9,9 +9,10 @@ pub mod firmware;
 pub mod generator;
 pub mod packaging;
 pub mod project;
+pub mod project_v3;
 pub mod rtlink_profile;
+pub mod rtscope_profile;
 pub mod serve;
-pub mod simulation;
 pub mod validation;
 
 pub mod bootloader {

@@ -389,6 +389,9 @@ pub fn is_drv8353_spi_resource(drivers_params: &Value, resource: &Value) -> bool
 }
 
 pub fn migrate_module_ids(value: &mut Value) {
+    if crate::project_v3::is_v3(value) {
+        *value = crate::project_v3::expand_v3_to_internal(value);
+    }
     if let Some(instances) = value.get_mut("instances").and_then(Value::as_object_mut) {
         for (old, new) in [
             ("alg-current", "algo-current"),
@@ -705,7 +708,7 @@ pub fn migrate_module_ids(value: &mut Value) {
     crate::firmware_policy::migrate_configuration(value);
 }
 
-fn load_empty_template() -> Value {
+pub(crate) fn load_empty_template() -> Value {
     let external = crate::paths::workspace_root().join("configuration/empty.json");
     let parsed = std::fs::read_to_string(&external)
         .ok()

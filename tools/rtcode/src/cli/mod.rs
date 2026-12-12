@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::{
     build_review, compiler, compiler_foc, driver_integration, driver_registration, flash_usage,
-    generator, model, seal, simulation, toolchains,
+    generator, model, seal, toolchains,
 };
 
 pub fn schema() -> Value {
@@ -64,24 +64,14 @@ pub fn schema() -> Value {
                 "description": "Generate bootloader source tree for the project MCU"
             },
             {
-                "name": "simulate",
-                "args": ["--project <file>", "[--set <path=json>...]"],
-                "description": "Generate and compile host native simulation controller shared library"
-            },
-            {
-                "name": "sim",
-                "args": ["--project <file>", "[--duration <sec>]", "[--amplitude <val>]", "[--csv <file>]"],
-                "description": "Run offline PMSM electromechanical simulation and emit waveform + 2D rotor vector frames"
-            },
-            {
                 "name": "profile",
                 "args": ["--project <file>", "[--output <dir>]"],
-                "description": "Emit declarative <project>.rtlink.json (rtlink-profile/v2) runtime descriptor"
+                "description": "Emit declarative <project>.rtlink.json (rtlink-profile/v3) & <project>.rtscope.json (rtscope-profile/v1)"
             },
             {
                 "name": "serve",
                 "args": ["[--project <file>]", "[--port <port>]", "[--stdio]"],
-                "description": "Run interactive JSON-RPC 2.0 server emitting rtui/v1 configuration and simulation UI trees"
+                "description": "Run interactive JSON-RPC 2.0 domain data server for rtstudio"
             },
             {
                 "name": "bundle",
@@ -231,11 +221,29 @@ fn apply_override(document: &mut Value, assignment: &str) -> Result<(), String> 
     Ok(())
 }
 
+fn is_v3_override_path(assignment: &str) -> bool {
+    let raw_path = assignment.split_once('=').map(|(p, _)| p.trim()).unwrap_or("");
+    for prefix in [
+        "board.",
+        "actuator.",
+        "firmware.",
+        "/board/",
+        "/actuator/",
+        "/firmware/",
+    ] {
+        if raw_path.starts_with(prefix) {
+            return true;
+        }
+    }
+    false
+}
+
 fn load_project_configuration(
     path: &Path,
     overrides: &[String],
 ) -> Result<(Vec<u8>, Value, bool), String> {
-    let bytes = std::fs::read(path).map_err(|error| format!("read-project: {error}"))?;
+    let resolved = crate::paths::resolve_project_file(path);
+    let bytes = std::fs::read(&resolved).map_err(|error| format!("read-project: {error}"))?;
     let parsed: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     let wrapped = parsed.get("configuration").is_some_and(Value::is_object);
     let mut configuration = if wrapped {
@@ -243,8 +251,23 @@ fn load_project_configuration(
     } else {
         parsed
     };
-    for assignment in overrides {
-        apply_override(&mut configuration, assignment)?;
+    if crate::project_v3::is_v3(&configuration) {
+        let mut remaining = Vec::new();
+        for assignment in overrides {
+            if is_v3_override_path(assignment) {
+                apply_override(&mut configuration, assignment)?;
+            } else {
+                remaining.push(assignment);
+            }
+        }
+        configuration = crate::project_v3::expand_v3_to_internal(&configuration);
+        for assignment in remaining {
+            apply_override(&mut configuration, assignment)?;
+        }
+    } else {
+        for assignment in overrides {
+            apply_override(&mut configuration, assignment)?;
+        }
     }
     Ok((bytes, configuration, wrapped))
 }
@@ -369,8 +392,6 @@ pub fn run(
             | "toolchains"
             | "bootloader"
             | "bootloader-generate"
-            | "simulate"
-            | "sim"
             | "profile"
             | "serve"
             | "bundle"
@@ -519,13 +540,18 @@ pub fn run(
     if action == "migrate" {
         crate::configuration::migrate_module_ids(&mut configuration);
         crate::firmware_policy::initialize(&mut configuration);
-        let output_value = if wrapped {
+        let target_doc = if has_flag(args, "--v2") {
+            configuration.clone()
+        } else {
+            crate::project_v3::compact_to_v3(&configuration)
+        };
+        let output_value = if wrapped && has_flag(args, "--v2") {
             let mut outer: Value =
                 serde_json::from_slice(&raw_bytes).map_err(|error| error.to_string())?;
-            outer["configuration"] = configuration.clone();
+            outer["configuration"] = target_doc;
             outer
         } else {
-            configuration.clone()
+            target_doc
         };
         if let Some(write_path) = find_option(args, "--write") {
             let serialized =
@@ -534,58 +560,10 @@ pub fn run(
         }
         return Ok(json!({
             "status": "migrated",
+            "schema": output_value.get("schema").cloned().unwrap_or_else(|| json!("v2")),
             "wrapped": wrapped,
             "fingerprint": model::configuration_fingerprint(&crate::build_view(&configuration)),
             "project": output_value
-        }));
-    }
-
-    if action == "simulate" {
-        let parsed = crate::configuration::Configuration::parse(configuration)?;
-        let project = crate::Project::from_configuration(parsed);
-        return simulation::prepare(&project);
-    }
-
-    if action == "sim" {
-        crate::firmware_policy::initialize(&mut configuration);
-        let view = crate::build_view(&configuration);
-        let mut cfg = simulation::solver::SimConfig::from_project(&view);
-        if let Some(dur) = find_option(args, "--duration").and_then(|s| s.parse::<f64>().ok()) {
-            cfg.experiment.duration = dur.clamp(0.01, 60.0);
-        }
-        if let Some(amp) = find_option(args, "--amplitude").and_then(|s| s.parse::<f64>().ok()) {
-            cfg.experiment.amplitude = amp;
-        }
-        let mut engine = simulation::solver::SimEngine::new(cfg.clone())?;
-        let mut frames = vec![engine.frame()];
-        while !engine.finished() && frames.len() < 20_000 {
-            frames.push(engine.advance()?);
-        }
-        if let Some(csv_path) = find_option(args, "--csv") {
-            let mut csv = String::from("time_s");
-            for ch in &simulation::solver::SIM_CHANNELS {
-                csv.push(',');
-                csv.push_str(ch.key);
-            }
-            csv.push('\n');
-            for f in &frames {
-                csv.push_str(&format!("{:.6}", f.time));
-                for v in &f.values {
-                    csv.push_str(&format!(",{v:.6}"));
-                }
-                csv.push('\n');
-            }
-            std::fs::write(&csv_path, csv).map_err(|e| e.to_string())?;
-        }
-        let latest = frames.last().unwrap();
-        let scene = simulation::solver::build_scene_vector_canvas(&cfg, latest);
-        return Ok(json!({
-            "status": "completed",
-            "samples": frames.len(),
-            "durationS": latest.time,
-            "finalOutputSpeedRpm": latest.values[1],
-            "finalIqA": latest.values[6],
-            "scene": scene
         }));
     }
 
@@ -593,13 +571,19 @@ pub fn run(
         crate::firmware_policy::initialize(&mut configuration);
         let view = crate::build_view(&configuration);
         let profile = crate::rtlink_profile::build_rtlink_profile(&view, None);
+        let scope_profile = crate::rtscope_profile::build_rtscope_profile(&view);
         if let Some(out_dir) = find_option(args, "--output") {
-            let written =
-                crate::rtlink_profile::write_rtlink_profile(Path::new(&out_dir), &view, None)?;
+            let out_path = Path::new(&out_dir);
+            let studio_written = crate::rtlink_profile::write_rtstudio_profile(out_path, &view)?;
+            let (rtlink_written, rtscope_written) =
+                crate::rtlink_profile::write_companion_profiles_and_notify(out_path, &view, None)?;
             return Ok(json!({
                 "status": "emitted",
-                "path": written,
-                "profile": profile
+                "studioPath": studio_written,
+                "path": rtlink_written,
+                "scopePath": rtscope_written,
+                "profile": profile,
+                "scopeProfile": scope_profile
             }));
         }
         return Ok(profile);
@@ -781,7 +765,7 @@ pub fn run(
         }))
     };
     if generate_only {
-        let _ = crate::rtlink_profile::write_rtlink_profile(&output, &project, None);
+        let _ = crate::rtlink_profile::write_companion_profiles_and_notify(&output, &project, None);
         report("[封存] 打包固件与构建报告");
         return seal::seal(
             &root,
@@ -809,15 +793,25 @@ pub fn run(
     if let Some(artifact) = driver_artifact {
         compiled["artifacts"].as_array_mut().unwrap().push(artifact);
     }
-    if let Ok(prof_path) = crate::rtlink_profile::write_rtlink_profile(&output, &project, None)
-        && let Ok(prof_bytes) = std::fs::read(&prof_path)
+    if let Ok((prof_path, scope_path)) =
+        crate::rtlink_profile::write_companion_profiles_and_notify(&output, &project, None)
     {
-        compiled["artifacts"].as_array_mut().unwrap().push(json!({
-            "kind": "rtlink-profile",
-            "path": prof_path,
-            "size": prof_bytes.len(),
-            "sha256": compiler::sha256(&prof_bytes)
-        }));
+        if let Ok(prof_bytes) = std::fs::read(&prof_path) {
+            compiled["artifacts"].as_array_mut().unwrap().push(json!({
+                "kind": "rtlink-profile",
+                "path": prof_path,
+                "size": prof_bytes.len(),
+                "sha256": compiler::sha256(&prof_bytes)
+            }));
+        }
+        if let Ok(scope_bytes) = std::fs::read(&scope_path) {
+            compiled["artifacts"].as_array_mut().unwrap().push(json!({
+                "kind": "rtscope-profile",
+                "path": scope_path,
+                "size": scope_bytes.len(),
+                "sha256": compiler::sha256(&scope_bytes)
+            }));
+        }
     }
     report("[封存] 打包固件与构建报告");
     let mut sealed = seal::seal(

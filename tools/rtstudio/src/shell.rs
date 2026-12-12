@@ -1,406 +1,403 @@
 use crate::{
-    cli_client::{CliOrchestrator, SharedOrchestrator},
-    svg_canvas::{render_chart_tab_svg, render_vector_canvas_svg},
+    cli_client::{CliOrchestrator, SharedOrchestrator, ToolPathsConfig},
+    data_bind::DataContext,
+    renderer::render_workspace,
+    state::{StudioCtx, ToastItem, initial_workspace_states, layout_has_panel},
+    theme::{animated_tab_icon, icon_svg, pal, toast_kind_icon_and_color},
+    widgets::{BtnTone, action_btn, tabs_bar_reactive},
+    workbench::load_workbench,
 };
-use nsh_core::{element::{ImageSrc, input}, prelude::*};
+use nsh_base::{
+    Anchor, PopoverEvent, SwipeDirection, ToastManager, ToastMotion, ToastStackState, button,
+    dock::{DockArea, DockAreaApi, PanelId},
+    popover, tab, tabs, title_bar, toast, toast_stack,
+};
+use nsh_core::{
+    desktop::{QuitRequestOptions, WindowAttributes, WindowPosition},
+    element::{blocking, desktop, input, overlay, scroll},
+    geometry::Axis,
+    prelude::*,
+};
 use serde_json::{Value, json};
 use std::{
+    cell::RefCell,
+    collections::BTreeMap,
     path::PathBuf,
+    rc::Rc,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct NotificationItem {
-    pub tone: String,
-    pub title: String,
-    pub detail: String,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct PopupSelectState {
-    pub provider: String,
-    pub widget_id: String,
-    pub is_multi: bool,
-    pub current: Value,
-    pub options: Vec<Value>,
-}
-
 #[derive(Clone, Default)]
 pub struct LaunchConfig {
     pub initial_mode: Option<String>,
+    pub initial_preset: Option<String>,
+    pub initial_panel: Option<String>,
+    pub initial_open_menu: Option<String>,
+    pub workbench_path: Option<PathBuf>,
     pub project_path: Option<PathBuf>,
     pub profile_path: Option<PathBuf>,
     pub smoke_seconds: Option<f64>,
     pub orchestrator: Option<SharedOrchestrator>,
 }
 
-static LAUNCH_CONFIG: std::sync::RwLock<Option<LaunchConfig>> = std::sync::RwLock::new(None);
+static LAUNCH_CONFIG: Mutex<Option<LaunchConfig>> = Mutex::new(None);
 
-pub fn set_launch_config(cfg: LaunchConfig) {
-    *LAUNCH_CONFIG.write().unwrap_or_else(|e| e.into_inner()) = Some(cfg);
+pub fn set_launch_config(config: LaunchConfig) {
+    if let Ok(mut guard) = LAUNCH_CONFIG.lock() {
+        *guard = Some(config);
+    }
 }
 
 fn current_launch_config() -> LaunchConfig {
     LAUNCH_CONFIG
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
         .unwrap_or_default()
 }
 
-#[derive(Debug, Clone, PartialEq, Props)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
 pub struct StudioAppProps {}
 
-#[derive(Clone)]
-struct DispatchCtx {
-    orch: SharedOrchestrator,
-    booting: Signal<bool>,
-    rtcode_snap: Signal<Value>,
-    rtlink_snap: Signal<Value>,
-    rtscope_snap: Signal<Value>,
-    active_mode: Signal<String>,
-    popup_select: Signal<Option<PopupSelectState>>,
-    select_query: Signal<String>,
-    open_upward_menu: Signal<Option<String>>,
-    notifications: Signal<Vec<NotificationItem>>,
-    notif_open: Signal<bool>,
-    notif_height: Signal<f32>,
-    show_exit_modal: Signal<bool>,
-}
-
-impl DispatchCtx {
-    fn shutdown_and_quit(&self) {
-        if let Ok(mut g) = self.orch.lock() {
-            g.shutdown();
-        }
-        std::process::exit(0);
-    }
-
-    fn push_notification(&self, tone: &str, title: &str, detail: &str) {
-        let mut list = self.notifications.get();
-        list.insert(
-            0,
-            NotificationItem {
-                tone: tone.to_owned(),
-                title: title.to_owned(),
-                detail: detail.to_owned(),
-            },
-        );
-        if list.len() > 60 {
-            list.truncate(60);
-        }
-        self.notifications.set(list);
-    }
-
-    fn send_event(&self, provider: &str, widget_id: &str, event: &str, value: Value) {
-        let params = json!({
-            "id": widget_id,
-            "event": event,
-            "value": value
-        });
-        let result = if let Ok(guard) = self.orch.lock() {
-            guard.call(provider, "ui.event", params)
-        } else {
-            Err("后台连接忙".into())
-        };
-
-        match result {
-            Ok(snap) => {
-                let effect = snap.get("effect").cloned().unwrap_or(Value::Null);
-                match provider {
-                    "rtcode" => self.rtcode_snap.set(snap),
-                    "rtlink" => self.rtlink_snap.set(snap),
-                    "rtscope" => self.rtscope_snap.set(snap),
-                    _ => {}
-                }
-                self.apply_effect(provider, &effect);
-            }
-            Err(err) => {
-                self.push_notification("danger", "命令执行未完成", &err);
-            }
-        }
-    }
-
-    fn apply_effect(&self, source_provider: &str, effect: &Value) {
-        if effect.is_null() {
-            return;
-        }
-        if effect["quit"].as_bool() == Some(true) {
-            self.shutdown_and_quit();
-        }
-        if let Some(nav) = effect.get("navigate").filter(|v| v.is_object()) {
-            if let Some(m) = nav["mode"].as_str() {
-                self.active_mode.set(m.to_owned());
-            }
-            if let Some(pane) = nav["pane"].as_str() {
-                let target_pane = if pane == "connection" {
-                    "operate-connection".to_owned()
-                } else {
-                    pane.to_owned()
-                };
-                self.send_event("rtlink", &format!("pane:{target_pane}"), "click", Value::Null);
-            }
-        }
-        if let Some(prof_path) = effect["loadProfile"].as_str() {
-            if let Ok(guard) = self.orch.lock()
-                && let Ok(link_snap) =
-                    guard.call("rtlink", "profile.load", json!({"path": prof_path}))
-            {
-                self.rtlink_snap.set(link_snap);
-            }
-        }
-        if let Some(tab_id) = effect["focusScopeTab"].as_str() {
-            if let Ok(guard) = self.orch.lock()
-                && let Ok(scope_snap) = guard.call("rtscope", "ui.snapshot", json!({}))
-            {
-                let _ = tab_id;
-                self.rtscope_snap.set(scope_snap);
-            }
-        }
-        if let Some(n) = effect.get("notify").filter(|v| v.is_object()) {
-            self.push_notification(
-                n["tone"].as_str().unwrap_or("info"),
-                n["title"].as_str().unwrap_or("通知"),
-                n["detail"].as_str().unwrap_or(""),
-            );
-        }
-        if let Some(dlg) = effect.get("fileDialog").filter(|v| v.is_object()) {
-            let kind = dlg["kind"].as_str().unwrap_or("open_file");
-            let title = dlg["title"].as_str().unwrap_or("选择路径");
-            let reply_id = dlg["replyEventId"].as_str().unwrap_or("");
-            let chosen = if kind == "pick_folder" {
-                rfd::FileDialog::new().set_title(title).pick_folder()
-            } else {
-                let mut fd = rfd::FileDialog::new().set_title(title);
-                if let Some(filters) = dlg["filters"].as_array() {
-                    for f in filters {
-                        if let Some(pair) = f.as_array()
-                            && pair.len() == 2
-                            && let Some(name) = pair[0].as_str()
-                            && let Some(exts) = pair[1].as_array()
-                        {
-                            let ext_strs: Vec<&str> =
-                                exts.iter().filter_map(Value::as_str).collect();
-                            fd = fd.add_filter(name, &ext_strs);
-                        }
-                    }
-                }
-                fd.pick_file()
-            };
-            if let Some(path) = chosen
-                && !reply_id.is_empty()
-            {
-                self.send_event(
-                    source_provider,
-                    reply_id,
-                    "change",
-                    json!(path.display().to_string()),
-                );
-            }
-        }
-    }
-}
-
-struct AsyncBootPayload {
-    code_snap: Value,
-    link_snap: Value,
-    scope_snap: Value,
-    has_code: bool,
-    has_operate: bool,
+struct BootPayload {
+    code_state: Value,
+    link_full: Value,
+    scope_frame: Value,
 }
 
 #[component]
 pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     let cfg = current_launch_config();
-    let explicit_initial_mode = cfg.initial_mode.clone();
+    let loaded_wb = load_workbench(
+        cfg.workbench_path.as_deref(),
+        cfg.project_path.as_deref(),
+        cfg.profile_path.as_deref(),
+    );
 
-    let (orch, init_code, init_link, init_scope, init_booting, default_mode, pending_boot) =
-        if let Some(provided_orch) = cfg.orchestrator {
-            let (c, l, s, hc, ho) = {
-                let g = provided_orch.lock().unwrap();
-                let c = g.call("rtcode", "ui.snapshot", json!({})).unwrap_or(Value::Null);
-                let l = g.call("rtlink", "ui.snapshot", json!({})).unwrap_or(Value::Null);
-                let s = g.call("rtscope", "ui.snapshot", json!({})).unwrap_or(Value::Null);
-                let hc = g.discovered.rtcode_port.is_some();
-                let ho =
-                    g.discovered.rtlink_port.is_some() || g.discovered.rtscope_port.is_some();
-                (c, l, s, hc, ho)
-            };
-            let mode = explicit_initial_mode.clone().unwrap_or_else(|| {
-                if hc {
-                    "configure".into()
-                } else if ho {
-                    "operate".into()
-                } else {
-                    "settings".into()
-                }
-            });
-            (provided_orch, c, l, s, false, mode, None)
+    let (init_ws, init_pages, init_dock_layouts) = initial_workspace_states(
+        &loaded_wb.doc,
+        cfg.initial_mode.as_deref(),
+        cfg.initial_preset.as_deref(),
+        cfg.initial_panel.as_deref(),
+    );
+
+    let init_ui_state = if loaded_wb.doc["uiState"].is_object() {
+        loaded_wb.doc["uiState"].clone()
+    } else {
+        json!({})
+    };
+
+    let init_proj = loaded_wb.project_path.clone();
+    let init_prof = loaded_wb.rtlink_profile_path.clone();
+    let init_scope_prof = loaded_wb.rtscope_profile_path.clone();
+
+    let (orch, init_code, init_link, init_scope, init_booting, pending_boot) =
+        if let Some(provided) = cfg.orchestrator {
+            let c = provided
+                .call("rtcode", "project.state", json!({}))
+                .unwrap_or(Value::Null);
+            let l = provided
+                .call("rtlink", "state.get", json!({}))
+                .unwrap_or(Value::Null);
+            let s = provided
+                .call("rtscope", "scope.frame", json!({}))
+                .unwrap_or(Value::Null);
+            (provided, c, l, s, false, None)
         } else {
-            let shared_orch = Arc::new(Mutex::new(CliOrchestrator::empty()));
-            let slot: Arc<Mutex<Option<AsyncBootPayload>>> = Arc::new(Mutex::new(None));
+            let shared_orch = Arc::new(CliOrchestrator::empty());
+            let slot: Arc<Mutex<Option<BootPayload>>> = Arc::new(Mutex::new(None));
             let bg_orch = Arc::clone(&shared_orch);
             let bg_slot = Arc::clone(&slot);
-            let proj = cfg.project_path.clone();
-            let prof = cfg.profile_path.clone();
+
             std::thread::spawn(move || {
-                let ready = CliOrchestrator::start(proj.as_deref(), prof.as_deref());
-                let c = ready.call("rtcode", "ui.snapshot", json!({})).unwrap_or(Value::Null);
-                let l = ready.call("rtlink", "ui.snapshot", json!({})).unwrap_or(Value::Null);
-                let s = ready
-                    .call("rtscope", "ui.snapshot", json!({}))
-                    .unwrap_or(Value::Null);
-                let hc = ready.discovered.rtcode_port.is_some();
-                let ho = ready.discovered.rtlink_port.is_some()
-                    || ready.discovered.rtscope_port.is_some();
-                if let Ok(mut g) = bg_orch.lock() {
-                    *g = ready;
+                let connected =
+                    CliOrchestrator::start(init_proj.as_deref(), init_prof.as_deref());
+                bg_orch.connect_from(connected);
+
+                // Ensure companion profiles are always loaded even on bare `rtstudio` launch
+                if init_prof.is_none()
+                    && let Ok(prof) = bg_orch.call("rtcode", "project.profile", json!({}))
+                {
+                    let _ = bg_orch.call("rtlink", "profile.apply", json!({"profile": prof}));
                 }
-                if let Ok(mut ps) = bg_slot.lock() {
-                    *ps = Some(AsyncBootPayload {
-                        code_snap: c,
-                        link_snap: l,
-                        scope_snap: s,
-                        has_code: hc,
-                        has_operate: ho,
+                if let Some(ref sp_path) = init_scope_prof {
+                    let _ = bg_orch.call(
+                        "rtscope",
+                        "scope.load_profile",
+                        json!({"path": sp_path.display().to_string()}),
+                    );
+                } else if let Ok(sprof) =
+                    bg_orch.call("rtcode", "project.scope_profile", json!({}))
+                {
+                    let _ =
+                        bg_orch.call("rtscope", "scope.apply_profile", json!({"profile": sprof}));
+                }
+
+                let code_state = bg_orch
+                    .call("rtcode", "project.state", json!({}))
+                    .unwrap_or(Value::Null);
+                let link_full = bg_orch
+                    .call("rtlink", "state.get", json!({}))
+                    .unwrap_or(Value::Null);
+                let scope_frame = bg_orch
+                    .call("rtscope", "scope.frame", json!({}))
+                    .unwrap_or(Value::Null);
+                if let Ok(mut g) = bg_slot.lock() {
+                    *g = Some(BootPayload {
+                        code_state,
+                        link_full,
+                        scope_frame,
                     });
                 }
             });
-            let mode = explicit_initial_mode
-                .clone()
-                .unwrap_or_else(|| "configure".into());
+
             (
                 shared_orch,
                 Value::Null,
                 Value::Null,
                 Value::Null,
                 true,
-                mode,
                 Some(slot),
             )
         };
 
-    let booting = signal(init_booting);
-    let rtcode_snap = signal(init_code);
-    let rtlink_snap = signal(init_link);
-    let rtscope_snap = signal(init_scope);
-    let active_mode = signal(default_mode);
-    let popup_select: Signal<Option<PopupSelectState>> = signal(None);
-    let select_query = signal(String::new());
-    let open_upward_menu: Signal<Option<String>> = signal(None);
-    let notifications: Signal<Vec<NotificationItem>> = signal(Vec::new());
-    let notif_open = signal(false);
-    let notif_height = signal(220.0_f32);
-    let show_exit_modal = signal(false);
+    let win_title = loaded_wb.doc["window"]["title"]
+        .as_str()
+        .or_else(|| loaded_wb.doc["title"].as_str())
+        .unwrap_or("rtstudio")
+        .to_owned();
+    let win_w = loaded_wb.doc["window"]["width"]
+        .as_f64()
+        .unwrap_or(1380.0) as f32;
+    let win_h = loaded_wb.doc["window"]["height"]
+        .as_f64()
+        .unwrap_or(860.0) as f32;
+    let min_w = loaded_wb.doc["window"]["minWidth"]
+        .as_f64()
+        .unwrap_or(1020.0) as f32;
+    let min_h = loaded_wb.doc["window"]["minHeight"]
+        .as_f64()
+        .unwrap_or(660.0) as f32;
 
-    let dcx = DispatchCtx {
+    let ctx = StudioCtx {
         orch: Arc::clone(&orch),
-        booting,
-        rtcode_snap,
-        rtlink_snap,
-        rtscope_snap,
-        active_mode,
-        popup_select,
-        select_query,
-        open_upward_menu,
-        notifications,
-        notif_open,
-        notif_height,
-        show_exit_modal,
+        booting: signal(init_booting),
+        workbench: signal(loaded_wb.doc),
+        workbench_path: signal(loaded_wb.workbench_path),
+        active_workspace: signal(init_ws),
+        active_pages: signal(init_pages),
+        ui_state: signal(init_ui_state),
+        appearance_pref: signal(Appearance::System),
+        code_state: signal(init_code),
+        link_full: signal(init_link.clone()),
+        link_fast: signal(init_link),
+        scope_frame: signal(init_scope),
+        active_job: signal(None),
+        pdo_group: signal("全部".into()),
+        pdo_collapsed: signal(std::collections::BTreeSet::new()),
+        sdo_layer: signal("全部".into()),
+        sdo_group: signal("全部".into()),
+        sdo_collapsed: signal(std::collections::BTreeSet::new()),
+        sdo_search: signal(String::new()),
+        sdo_writable_only: signal(true),
+        table_search: signal(String::new()),
+        show_exit_modal: signal(false),
+        show_tools_modal: signal(false),
+        dock_layouts: signal(init_dock_layouts),
+        dock_ref: component_ref::<DockArea>(),
+        notifications: signal(Vec::<ToastItem>::new()),
+        toast_manager: Rc::new(RefCell::new(ToastManager::new(ToastMotion::sonner()))),
+        toast_contents: signal(BTreeMap::new()),
+        keyed_toast_ids: Rc::new(RefCell::new(BTreeMap::new())),
+        lingering_timeouts: Rc::new(RefCell::new(BTreeMap::new())),
+        visible_toasts: signal(Vec::new()),
+        toast_stack_state: ToastStackState::new(),
+        next_toast_id: Rc::new(RefCell::new(0)),
+        unread_count: signal(0),
     };
 
+    // 50ms NSH `ToastManager` lifecycle ticker (pauses timeouts while hovered/expanded!)
+    {
+        let toast_tick_ctx = ctx.clone();
+        let _ = set_interval(Duration::from_millis(50), move || {
+            let paused = toast_tick_ctx.toast_stack_state.is_expanded();
+            toast_tick_ctx.advance_toasts(paused);
+        });
+    }
+
+    if matches!(
+        cfg.initial_open_menu.as_deref(),
+        Some("demo-toasts" | "demo-notifications")
+    ) {
+        let demo_ctx = ctx.clone();
+        let open_pop = cfg.initial_open_menu.as_deref() == Some("demo-notifications");
+        let _ = set_timeout(Duration::from_millis(700), move || {
+            demo_ctx.push_toast("info", "已连接共享守护会话", "rtlink · J-Link JTAG 4 MHz");
+            demo_ctx.push_toast(
+                "warning",
+                "母线电压接近上限阈值",
+                "当前 53.6 V · 告警门限 54.0 V",
+            );
+            demo_ctx.push_toast("success", "工程与配套 JSON 已保存", "YITA_100P.rtcode.json");
+            if open_pop {
+                demo_ctx.unread_count.set(0);
+            }
+        });
+    }
+
+    {
+        let save_ctx = ctx.clone();
+        on_key("mod+s", move |_| {
+            save_ctx.save_project(false);
+        });
+    }
+    {
+        let open_ctx = ctx.clone();
+        on_key("mod+o", move |_| {
+            open_ctx.open_project_dialog();
+        });
+    }
+
     if let Some(smoke_s) = cfg.smoke_seconds {
-        let smoke_ctx = dcx.clone();
+        let smoke_ctx = ctx.clone();
         let _ = set_timeout(Duration::from_secs_f64(smoke_s.max(0.2)), move || {
             smoke_ctx.shutdown_and_quit();
         });
     }
 
-    // Apply initial async CLI connection payload + periodic live refresh of operate snapshots
-    let poll_orch = Arc::clone(&orch);
-    let _ = set_interval(Duration::from_millis(80), move || {
-        if booting.get()
-            && let Some(ref slot) = pending_boot
-            && let Ok(mut guard) = slot.lock()
-            && let Some(payload) = guard.take()
-        {
-            rtcode_snap.set(payload.code_snap);
-            rtlink_snap.set(payload.link_snap);
-            rtscope_snap.set(payload.scope_snap);
-            if explicit_initial_mode.is_none() {
-                let resolved_mode = if payload.has_code {
-                    "configure"
-                } else if payload.has_operate {
-                    "operate"
-                } else {
-                    "settings"
-                };
-                active_mode.set(resolved_mode.to_owned());
+    // Background ~16 Hz telemetry & oscilloscope sync loop
+    {
+        let poll_ctx = ctx.clone();
+        let poll_busy = Rc::new(RefCell::new(false));
+        let req_panel = cfg.initial_panel.clone();
+        let _ = set_interval(Duration::from_millis(62), move || {
+            if poll_ctx.booting.get_untracked() {
+                if let Some(ref slot) = pending_boot
+                    && let Ok(mut guard) = slot.try_lock()
+                    && let Some(payload) = guard.take()
+                {
+                    poll_ctx.apply_rtcode_payload(payload.code_state);
+                    poll_ctx.apply_rtlink_payload(payload.link_full, None);
+                    poll_ctx.scope_frame.set(payload.scope_frame);
+                    poll_ctx.booting.set(false);
+
+                    if let Some(ref pid) = req_panel
+                        && pid.starts_with("op::")
+                    {
+                        let p_owned = pid.clone();
+                        let p_ctx = poll_ctx.clone();
+                        let _ = set_timeout(Duration::from_millis(60), move || {
+                            p_ctx.focus_or_open_dock_panel(None, &p_owned);
+                        });
+                    }
+                }
+                return;
             }
-            booting.set(false);
-            return;
-        }
-        if !booting.get()
-            && active_mode.get() == "operate"
-            && let Ok(g) = poll_orch.lock()
-        {
-            if let Ok(l) = g.call("rtlink", "ui.snapshot", json!({})) {
-                rtlink_snap.set(l);
+
+            if *poll_busy.borrow() {
+                return;
             }
-            if let Ok(s) = g.call("rtscope", "ui.snapshot", json!({})) {
-                rtscope_snap.set(s);
-            }
+            let cur_ws = poll_ctx.active_workspace.get_untracked();
+            let in_dock_ws = poll_ctx.workbench.get_untracked()["workspaces"]
+                .as_array()
+                .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(&cur_ws)))
+                .is_some_and(|w| w["kind"].as_str() == Some("dock_area"));
+            let prev_full_rev = poll_ctx.link_full.get_untracked()["fullRevision"]
+                .as_u64()
+                .unwrap_or(0);
+
+            *poll_busy.borrow_mut() = true;
+            let busy_flag = Rc::clone(&poll_busy);
+            let bg_orch = Arc::clone(&poll_ctx.orch);
+            let c = poll_ctx.clone();
+
+            spawn(async move {
+                let res = blocking(move || {
+                    let fast = bg_orch.try_call_nonblocking("rtlink", "state.fast", json!({}));
+                    let need_full = fast
+                        .as_ref()
+                        .and_then(|f| f["fullRevision"].as_u64())
+                        .is_some_and(|r| prev_full_rev == 0 || r != prev_full_rev);
+                    let full = if need_full {
+                        bg_orch.try_call_nonblocking("rtlink", "state.get", json!({}))
+                    } else {
+                        None
+                    };
+                    let scope = if in_dock_ws {
+                        bg_orch.try_call_nonblocking("rtscope", "scope.frame", json!({}))
+                    } else {
+                        None
+                    };
+                    (fast, full, scope)
+                })
+                .await;
+                *busy_flag.borrow_mut() = false;
+                if let Ok((fast, full, scope)) = res {
+                    if let Some(fl) = full {
+                        c.apply_rtlink_payload(fl, None);
+                    } else if let Some(f) = fast
+                        && c.link_fast.get_untracked() != f
+                    {
+                        c.link_fast.set(f);
+                    }
+                    if let Some(sc) = scope
+                        && c.scope_frame.get_untracked() != sc
+                    {
+                        c.scope_frame.set(sc);
+                    }
+                }
+            });
+        });
+    }
+
+    let root_ctx = ctx.clone();
+    let close_ctx = ctx.clone();
+    let mut q_opts = QuitRequestOptions::default();
+    q_opts.main_window_close = true;
+    desktop::set_quit_request_options(q_opts);
+    desktop::on_quit_request(move || {
+        let dirty = close_ctx.code_state.get_untracked()["dirty"].as_bool() == Some(true);
+        if dirty {
+            desktop::cancel_quit_request();
+            close_ctx.show_exit_modal.set(true);
+        } else {
+            close_ctx.shutdown_and_quit();
         }
     });
 
-    let shell_ctx = dcx.clone();
     let make_shell = move || {
-        let top_ctx = shell_ctx.clone();
-        let body_ctx = shell_ctx.clone();
-        let status_ctx = shell_ctx.clone();
-        let popup_ctx = shell_ctx.clone();
-        let notif_ctx = shell_ctx.clone();
-        let exit_ctx = shell_ctx.clone();
-
-        view()
-            .flex()
-            .flex_col()
-            .w_full()
-            .h_full()
-            .bg(rgb(0xF1F5F9))
-            .text_color(rgb(0x0F172A))
-            .child(dynamic(move || render_top_bar(&top_ctx)))
-            .child(
-                view()
-                    .flex()
-                    .flex_1()
-                    .w_full()
-                    .overflow_hidden()
-                    .child(dynamic(move || render_mode_body(&body_ctx))),
-            )
-            .child(dynamic(move || render_status_bar(&status_ctx)))
-            .child(dynamic(move || render_select_overlay(&popup_ctx)))
-            .child(dynamic(move || render_notification_drawer(&notif_ctx)))
-            .child(dynamic(move || render_unsaved_exit_overlay(&exit_ctx)))
+        let rc = root_ctx.clone();
+        dynamic(move || {
+            if rc.booting.get() {
+                return render_boot_splash();
+            }
+            render_workbench(&rc)
+        })
     };
 
-    if os().is_desktop() && idiom() != nsh_core::platform::Idiom::Terminal {
-        let mut attrs = nsh_core::desktop::WindowAttributes::default();
-        attrs.min_size = Some(Some(Size::new(px(1020.0), px(660.0))));
+    if is_desktop() && idiom() != nsh_core::platform::Idiom::Terminal {
+        let mut tb = nsh_core::desktop::TitleBarOptions::default();
+        tb.style = nsh_core::desktop::TitleBarStyle::Hidden;
+        tb.height = Some(px(48.0));
+
+        let mut attrs = WindowAttributes::default();
+        attrs.title_bar = Some(tb);
+        attrs.min_size = Some(Some(Size::new(px(min_w), px(min_h))));
         attrs.close_on_press = Some(false);
-        let close_ctx = dcx;
-        nsh_core::element::desktop::window()
+        let close_w = ctx;
+        desktop::window()
             .id("main")
-            .title("rtstudio")
-            .default_size(Size::new(px(1360.0), px(860.0)))
-            .default_position(nsh_core::desktop::WindowPosition::Center)
+            .title(&win_title)
+            .default_size(Size::new(px(win_w), px(win_h)))
+            .default_position(WindowPosition::Center)
             .attributes(attrs)
             .on_close_press(move |_| {
-                if close_ctx.rtcode_snap.get()["dirty"].as_bool() == Some(true) {
-                    close_ctx.show_exit_modal.set(true);
+                let dirty = close_w.code_state.get_untracked()["dirty"].as_bool() == Some(true);
+                if dirty {
+                    close_w.show_exit_modal.set(true);
                 } else {
-                    close_ctx.shutdown_and_quit();
+                    close_w.shutdown_and_quit();
                 }
             })
             .content(make_shell)
@@ -410,2064 +407,1852 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     }
 }
 
-fn render_top_bar(ctx: &DispatchCtx) -> AnyElement {
-    let mode = ctx.active_mode.get();
-    let code_snap = ctx.rtcode_snap.get();
-    let link_snap = ctx.rtlink_snap.get();
-
-    let has_code = !code_snap.is_null();
-    let has_operate = !link_snap.is_null() || !ctx.rtscope_snap.get().is_null();
-
-    let title_str = if !code_snap.is_null() {
-        code_snap["windowTitle"]
-            .as_str()
-            .unwrap_or("rtstudio")
-            .to_owned()
-    } else {
-        "rtstudio".to_owned()
-    };
-    let dirty = code_snap["dirty"].as_bool() == Some(true);
-
-    let mut mode_tabs = Vec::new();
-    if has_code {
-        mode_tabs.push(("configure", "配置"));
-        mode_tabs.push(("simulate", "仿真"));
-    }
-    if has_operate {
-        mode_tabs.push(("operate", "运行"));
-    }
-    mode_tabs.push(("settings", "工具链与壳设置"));
-
-    let mut left_group = view().flex().flex_row().items_center().gap_2();
-    for (mid, mlabel) in mode_tabs {
-        let selected = mode == mid;
-        let c = ctx.clone();
-        let target = mid.to_owned();
-        left_group = left_group.child(
-            view()
-                .px_3()
-                .py_1p5()
-                .rounded_md()
-                .cursor(Cursor::Pointer)
-                .bg(if selected {
-                    rgb(0x6366F1)
-                } else {
-                    rgb(0xF8FAFC)
-                })
-                .border_1()
-                .border_color(if selected {
-                    rgb(0x6366F1)
-                } else {
-                    rgb(0xE2E8F0)
-                })
-                .on_press(move |_: &()| {
-                    c.active_mode.set(target.clone());
-                    if target == "configure" || target == "simulate" {
-                        c.send_event("rtcode", &format!("mode:{target}"), "click", Value::Null);
-                    }
-                })
-                .child(
-                    text(mlabel.to_owned())
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(if selected {
-                            rgb(0xFFFFFF)
-                        } else {
-                            rgb(0x334155)
-                        }),
-                ),
-        );
-    }
-
-    // Bold & enlarged project title spaced comfortably away from left mode buttons!
-    let title_display = if dirty {
-        format!("{title_str} *")
-    } else {
-        title_str
-    };
-    left_group = left_group.child(
-        view().pl_5().child(
-            text(title_display)
-                .text_lg()
-                .font_weight(FontWeight::BOLD)
-                .text_color(rgb(0x0F172A)),
-        ),
-    );
-
-    // Right toolbar actions from active provider + Notification Center + Exit check
-    let mut right_group = view().flex().flex_row().items_center().gap_2();
-    let (toolbar_provider, actions_val) = if mode == "operate" {
-        ("rtlink", &link_snap["toolbar"]["actions"])
-    } else {
-        ("rtcode", &code_snap["toolbar"]["actions"])
-    };
-    if let Some(actions) = actions_val.as_array() {
-        for act in actions {
-            right_group = right_group.child(render_widget(ctx, toolbar_provider, act));
-        }
-    }
-
-    let notif_cnt = ctx.notifications.get().len();
-    let c_notif = ctx.clone();
-    right_group = right_group.child(
-        view()
-            .px_3()
-            .py_1p5()
-            .rounded_md()
-            .bg(rgb(0xF8FAFC))
-            .border_1()
-            .border_color(rgb(0xCBD5E1))
-            .cursor(Cursor::Pointer)
-            .on_press(move |_: &()| {
-                let open = c_notif.notif_open.get();
-                c_notif.notif_open.set(!open);
-            })
-            .child(
-                text(if notif_cnt > 0 {
-                    format!("通知 ({notif_cnt})")
-                } else {
-                    "通知".into()
-                })
+fn render_boot_splash() -> AnyElement {
+    view()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .size_full()
+        .gap_2()
+        .bg(pal::APP_BG)
+        .child(
+            text("正在启动工作台…")
                 .text_sm()
-                .text_color(rgb(0x334155)),
-            ),
-    );
-
-    let c_quit = ctx.clone();
-    right_group = right_group.child(
-        view()
-            .px_2p5()
-            .py_1p5()
-            .rounded_md()
-            .bg(rgb(0xFFFFFF))
-            .border_1()
-            .border_color(rgb(0xE2E8F0))
-            .cursor(Cursor::Pointer)
-            .on_press(move |_: &()| {
-                if c_quit.rtcode_snap.get()["dirty"].as_bool() == Some(true) {
-                    c_quit.show_exit_modal.set(true);
-                } else {
-                    c_quit.shutdown_and_quit();
-                }
-            })
-            .child(text("退出").text_sm().text_color(rgb(0x475569))),
-    );
-
-    view()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .w_full()
-        .px_4()
-        .py_2p5()
-        .bg(rgb(0xFFFFFF))
-        .border_b_1()
-        .border_color(rgb(0xE2E8F0))
-        .child(left_group)
-        .child(right_group)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_PRIMARY),
+        )
         .into_element()
 }
 
-fn render_mode_body(ctx: &DispatchCtx) -> AnyElement {
-    if ctx.booting.get() {
-        return view()
-            .flex()
-            .flex_col()
-            .w_full()
-            .p_6()
-            .child(
-                view()
-                    .flex()
-                    .flex_col()
-                    .p_5()
-                    .gap_2()
-                    .rounded_lg()
-                    .bg(rgb(0xFFFFFF))
-                    .border_1()
-                    .border_color(rgb(0xE2E8F0))
-                    .child(
-                        text("正在连接外部 CLI 引擎...")
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(
-                        text("正在探测并连接 rtcode / rtlink / rtscope 本地服务")
-                            .text_xs()
-                            .text_color(rgb(0x64748B)),
-                    ),
-            )
-            .into_element();
-    }
-    let mode = ctx.active_mode.get();
-    match mode.as_str() {
-        "configure" => {
-            let snap = ctx.rtcode_snap.get();
-            if let Some(modes) = snap["modes"].as_array()
-                && let Some(cfg_mode) = modes.iter().find(|m| m["id"].as_str() == Some("configure"))
-            {
-                return render_nav_detail_layout(ctx, "rtcode", cfg_mode);
-            }
-            render_missing_provider_card(ctx, "rtcode")
-        }
-        "simulate" => {
-            let snap = ctx.rtcode_snap.get();
-            if let Some(modes) = snap["modes"].as_array()
-                && let Some(sim_mode) = modes.iter().find(|m| m["id"].as_str() == Some("simulate"))
-            {
-                return render_single_dock_layout(ctx, "rtcode", &sim_mode["dock"]);
-            }
-            render_missing_provider_card(ctx, "rtcode")
-        }
-        "operate" => render_operate_split_dock(ctx),
-        _ => render_settings_view(ctx),
-    }
-}
-
-fn render_nav_detail_layout(ctx: &DispatchCtx, provider: &str, mode_doc: &Value) -> AnyElement {
-    let nav = &mode_doc["navTree"];
-    let active_id = nav["activeId"].as_str().unwrap_or("");
-    let mut nav_col = view()
-        .flex()
-        .flex_col()
-        .w(px(210.0))
-        .h_full()
-        .p_3()
-        .gap_1p5()
-        .bg(rgb(0xFFFFFF))
-        .border_r_1()
-        .border_color(rgb(0xE2E8F0));
-
-    if let Some(items) = nav["items"].as_array() {
-        for item in items {
-            let page_id = item["pageId"].as_str().unwrap_or("");
-            let ev_id = item["id"].as_str().unwrap_or("").to_owned();
-            let title = item["title"].as_str().unwrap_or("").to_owned();
-            let badge = item["badge"].as_u64().unwrap_or(0);
-            let selected = page_id == active_id;
-            let c = ctx.clone();
-            let prov = provider.to_owned();
-
-            let mut row = view()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .w_full()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .cursor(Cursor::Pointer)
-                .bg(if selected {
-                    rgb(0xEEF2FF)
-                } else {
-                    rgb(0xFFFFFF)
-                })
-                .on_press(move |_: &()| {
-                    c.open_upward_menu.set(None);
-                    c.send_event(&prov, &ev_id, "click", Value::Null);
-                })
-                .child(
-                    text(title)
-                        .text_sm()
-                        .font_weight(if selected {
-                            FontWeight::SEMIBOLD
-                        } else {
-                            FontWeight::NORMAL
-                        })
-                        .text_color(if selected {
-                            rgb(0x4F46E5)
-                        } else {
-                            rgb(0x334155)
-                        }),
-                );
-
-            if badge > 0 {
-                row = row.child(
-                    view()
-                        .px_1p5()
-                        .py_0p5()
-                        .rounded_full()
-                        .bg(rgb(0xFEE2E2))
-                        .child(
-                            text(badge.to_string())
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(0xDC2626)),
-                        ),
-                );
-            }
-            nav_col = nav_col.child(row);
-        }
-    }
-
-    let mut cards_stack = view().flex().flex_col().w_full().p_4().gap_3();
-    if let Some(cards) = mode_doc["content"].as_array() {
-        for card in cards {
-            cards_stack = cards_stack.child(render_widget(ctx, provider, card));
-        }
-    }
+fn render_workbench(ctx: &StudioCtx) -> AnyElement {
+    let c_top = ctx.clone();
+    let c_rail = ctx.clone();
+    let c_body = ctx.clone();
+    let c_bar = ctx.clone();
+    let c_toast = ctx.clone();
+    let c_exit = ctx.clone();
+    let c_tools = ctx.clone();
 
     view()
-        .flex()
-        .flex_row()
-        .w_full()
-        .h_full()
-        .child(nav_col)
-        .child(scroll().flex_1().h_full().child(cards_stack))
-        .into_element()
-}
-
-fn render_single_dock_layout(ctx: &DispatchCtx, provider: &str, dock: &Value) -> AnyElement {
-    let mut stack = view().flex().flex_col().w_full().p_4().gap_3();
-    if let Some(panes) = dock["panes"].as_array() {
-        for pane in panes {
-            let p_title = pane["title"].as_str().unwrap_or("面板");
-            let mut inner = view().flex().flex_col().w_full().gap_2();
-            if let Some(children) = pane["children"].as_array() {
-                for ch in children {
-                    inner = inner.child(render_widget(ctx, provider, ch));
-                }
-            }
-            stack = stack.child(
-                view()
-                    .flex()
-                    .flex_col()
-                    .w_full()
-                    .p_3()
-                    .gap_2()
-                    .rounded_lg()
-                    .bg(rgb(0xFFFFFF))
-                    .border_1()
-                    .border_color(rgb(0xE2E8F0))
-                    .child(
-                        text(p_title.to_owned())
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(0x0F172A)),
-                    )
-                    .child(inner),
-            );
-        }
-    }
-    scroll().w_full().h_full().child(stack).into_element()
-}
-
-fn render_operate_split_dock(ctx: &DispatchCtx) -> AnyElement {
-    let link_snap = ctx.rtlink_snap.get();
-    let scope_snap = ctx.rtscope_snap.get();
-
-    // Left panel: rtlink dock tabs + active pane cards
-    let active_pane = link_snap["activePane"]
-        .as_str()
-        .unwrap_or("operate-control");
-    let panes = link_snap["dock"]["panes"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-
-    let mut pane_tabs = view()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_1p5()
-        .px_3()
-        .py_2()
-        .bg(rgb(0xFFFFFF))
-        .border_b_1()
-        .border_color(rgb(0xE2E8F0));
-
-    for pane in &panes {
-        let pid = pane["id"].as_str().unwrap_or("").to_owned();
-        let ptitle = pane["title"].as_str().unwrap_or(&pid).to_owned();
-        let selected = pid == active_pane;
-        let c = ctx.clone();
-        pane_tabs = pane_tabs.child(
-            view()
-                .px_2p5()
-                .py_1()
-                .rounded_md()
-                .cursor(Cursor::Pointer)
-                .bg(if selected {
-                    rgb(0xEEF2FF)
-                } else {
-                    rgb(0xF8FAFC)
-                })
-                .border_1()
-                .border_color(if selected {
-                    rgb(0x6366F1)
-                } else {
-                    rgb(0xE2E8F0)
-                })
-                .on_press(move |_: &()| {
-                    c.send_event("rtlink", &format!("pane:{pid}"), "click", Value::Null);
-                })
-                .child(
-                    text(ptitle)
-                        .text_xs()
-                        .font_weight(if selected {
-                            FontWeight::SEMIBOLD
-                        } else {
-                            FontWeight::NORMAL
-                        })
-                        .text_color(if selected {
-                            rgb(0x4F46E5)
-                        } else {
-                            rgb(0x475569)
-                        }),
-                ),
-        );
-    }
-
-    let mut left_cards = view().flex().flex_col().w_full().p_3().gap_3();
-    if let Some(cur_pane) = panes.iter().find(|p| p["id"].as_str() == Some(active_pane))
-        && let Some(children) = cur_pane["children"].as_array()
-    {
-        for ch in children {
-            left_cards = left_cards.child(render_widget(ctx, "rtlink", ch));
-        }
-    }
-
-    let left_dock = view()
+        .relative()
         .flex()
         .flex_col()
-        .w(px(500.0))
-        .h_full()
-        .border_r_1()
-        .border_color(rgb(0xE2E8F0))
-        .child(pane_tabs)
-        .child(scroll().flex_1().w_full().child(left_cards));
-
-    // Right panel: rtscope multi-tab chart_canvas + live statistics table
-    let mut right_stack = view().flex().flex_col().w_full().p_3().gap_3();
-    if !scope_snap.is_null() {
-        right_stack = right_stack
-            .child(render_widget(ctx, "rtscope", &scope_snap["chart"]))
-            .child(render_widget(ctx, "rtscope", &scope_snap["statsCard"]));
-    } else {
-        right_stack = right_stack.child(render_missing_provider_card(ctx, "rtscope"));
-    }
-
-    view()
-        .flex()
-        .flex_row()
-        .w_full()
-        .h_full()
-        .child(left_dock)
-        .child(scroll().flex_1().h_full().child(right_stack))
-        .into_element()
-}
-
-fn render_widget(ctx: &DispatchCtx, provider: &str, node: &Value) -> AnyElement {
-    let kind = node["kind"].as_str().unwrap_or("");
-    match kind {
-        "card" | "disclosure" => render_card(ctx, provider, node),
-        "field_grid" => render_field_grid(ctx, provider, node),
-        "text_input" | "number_input" => render_input_box(ctx, provider, node),
-        "select" => render_select_trigger(ctx, provider, node, false),
-        "multi_select" => render_select_trigger(ctx, provider, node, true),
-        "switch" => render_switch(ctx, provider, node),
-        "slider" => render_slider(ctx, provider, node),
-        "segmented" => render_segmented(ctx, provider, node),
-        "button" => render_button(ctx, provider, node),
-        "action_row" => {
-            let mut row = view().flex().flex_row().flex_wrap().items_center().gap_2();
-            if let Some(acts) = node["actions"].as_array() {
-                for a in acts {
-                    row = row.child(render_widget(ctx, provider, a));
-                }
-            }
-            row.into_element()
-        }
-        "upward_menu" => render_upward_menu(ctx, provider, node),
-        "badge" => {
-            let txt = node["text"].as_str().unwrap_or("").to_owned();
-            let (bg_c, fg_c) = match node["tone"].as_str().unwrap_or("info") {
-                "success" => (0xDCFCE7, 0x15803D),
-                "danger" => (0xFEE2E2, 0xB91C1C),
-                "warning" => (0xFEF3C7, 0xB45309),
-                _ => (0xEEF2FF, 0x4338CA),
-            };
-            view()
-                .px_2p5()
-                .py_1()
-                .rounded_md()
-                .bg(rgb(bg_c))
-                .child(
-                    text(txt)
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(fg_c)),
-                )
-                .into_element()
-        }
-        "notice" => {
-            let txt = node["text"].as_str().unwrap_or("").to_owned();
-            let is_err = node["tone"].as_str() == Some("danger");
-            view()
-                .w_full()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .bg(if is_err { rgb(0xFEF2F2) } else { rgb(0xF8FAFC) })
-                .border_1()
-                .border_color(if is_err { rgb(0xFECACA) } else { rgb(0xE2E8F0) })
-                .child(
-                    text(txt)
-                        .text_xs()
-                        .text_color(if is_err { rgb(0xB91C1C) } else { rgb(0x475569) }),
-                )
-                .into_element()
-        }
-        "virtual_table" => render_virtual_table(ctx, provider, node),
-        "chart_canvas" => render_chart_canvas(ctx, provider, node),
-        "vector_canvas" => {
-            let svg_str = render_vector_canvas_svg(node);
-            let h = node["height"].as_f64().unwrap_or(164.0) as f32;
-            view()
-                .w_full()
-                .h(px(h))
-                .child(svg(ImageSrc::svg_markup(&svg_str)).w_full().h_full())
-                .into_element()
-        }
-        _ => view().into_element(),
-    }
-}
-
-fn render_card(ctx: &DispatchCtx, provider: &str, node: &Value) -> AnyElement {
-    let title = node["title"].as_str().unwrap_or("").to_owned();
-    let subtitle = node["subtitle"].as_str().unwrap_or("").to_owned();
-    let collapsed = node["collapsed"].as_bool() == Some(true);
-    let border_col = if node["tone"].as_str() == Some("danger") {
-        0xFCA5A5
-    } else {
-        0xE2E8F0
-    };
-
-    let mut header_left = view().flex().flex_row().items_center().gap_2();
-    header_left = header_left.child(
-        text(title)
-            .text_sm()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(0x0F172A)),
-    );
-    if !subtitle.is_empty() {
-        header_left = header_left.child(text(subtitle).text_xs().text_color(rgb(0x64748B)));
-    }
-
-    let mut header_right = view().flex().flex_row().items_center().gap_2();
-    if let Some(acts) = node["headerActions"].as_array() {
-        for a in acts {
-            header_right = header_right.child(render_widget(ctx, provider, a));
-        }
-    }
-
-    let mut card = view()
-        .flex()
-        .flex_col()
-        .w_full()
-        .p_4()
-        .gap_3()
-        .rounded_lg()
-        .bg(rgb(0xFFFFFF))
-        .border_1()
-        .border_color(rgb(border_col))
+        .size_full()
+        .font_family(pal::FONT_UI)
+        .bg(pal::DOCK_CHROME_BG)
+        .text_color(pal::TEXT_PRIMARY)
         .child(
             view()
                 .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .w_full()
-                .child(header_left)
-                .child(header_right),
-        );
-
-    if !collapsed
-        && let Some(children) = node["children"].as_array()
-        && !children.is_empty()
-    {
-        let mut body = view().flex().flex_col().w_full().gap_3();
-        for ch in children {
-            body = body.child(render_widget(ctx, provider, ch));
-        }
-        card = card.child(body);
-    }
-
-    card.into_element()
-}
-
-fn render_field_grid(ctx: &DispatchCtx, provider: &str, node: &Value) -> AnyElement {
-    let cols = node["columns"].as_u64().unwrap_or(1).max(1) as usize;
-    let rows = node["rows"].as_array().cloned().unwrap_or_default();
-
-    let mut grid = view().flex().flex_col().w_full().gap_2p5();
-    for chunk in rows.chunks(cols) {
-        let mut line = view().flex().flex_row().items_start().w_full().gap_4();
-        for item in chunk {
-            let lbl = item["label"].as_str().unwrap_or("").to_owned();
-            let err = item["error"].as_str().map(str::to_owned);
-            let mut ctrl_row = view().flex().flex_row().items_center().flex_1().gap_2();
-            ctrl_row = ctrl_row.child(render_widget(ctx, provider, &item["control"]));
-            if item["trailingAction"].is_object() {
-                ctrl_row = ctrl_row.child(render_widget(ctx, provider, &item["trailingAction"]));
-            }
-
-            let mut cell = view()
-                .flex()
                 .flex_col()
                 .flex_1()
-                .gap_1()
+                .w_full()
+                .min_h(px(0.0))
+                .pt_2()
+                .px_2()
+                .pb_1p5()
+                .gap_2()
+                .overflow_hidden()
+                .child(render_top_titlebar(&c_top))
                 .child(
                     view()
                         .flex()
                         .flex_row()
-                        .items_center()
+                        .flex_1()
                         .w_full()
-                        .gap_3()
+                        .min_h(px(0.0))
+                        .gap_2()
+                        .overflow_hidden()
+                        .child(render_activity_rail(&c_rail))
                         .child(
-                            view().w(px(132.0)).child(
-                                text(lbl)
-                                    .text_sm()
-                                    .text_color(rgb(0x475569)),
-                            ),
+                            view()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .h_full()
+                                .min_w(px(0.0))
+                                .min_h(px(0.0))
+                                .overflow_hidden()
+                                .child(dynamic(move || {
+                                    let wb = c_body.workbench.get();
+                                    let cur_id = c_body.active_workspace.get();
+                                    let Some(ws_spec) = wb["workspaces"].as_array().and_then(|arr| {
+                                        arr.iter()
+                                            .find(|w| w["id"].as_str() == Some(&cur_id))
+                                            .or_else(|| arr.first())
+                                    }) else {
+                                        return view().into_element();
+                                    };
+                                    render_workspace(&c_body, ws_spec)
+                                })),
+                        ),
+                ),
+        )
+        .child(render_status_bar(&c_bar))
+        .child(render_toast_overlay(&c_toast))
+        .child(render_unsaved_exit_modal(&c_exit))
+        .child(render_tools_settings_modal(&c_tools))
+        .into_element()
+}
+
+fn render_top_titlebar(ctx: &StudioCtx) -> AnyElement {
+    let traffic_pad = if cfg!(target_os = "macos") {
+        72.0
+    } else {
+        12.0
+    };
+
+    let c_left = ctx.clone();
+    let c_right = ctx.clone();
+
+    title_bar()
+        .w_full()
+        .h(px(46.0))
+        .pl(px(traffic_pad))
+        .pr_3()
+        .rounded_lg()
+        .bg(pal::CARD_BG)
+        .border_1()
+        .border_color(pal::BORDER)
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .size_full()
+                .gap_3()
+                .child(render_inline_menubar_and_title(&c_left))
+                .child(render_right_toolbar_strip(&c_right)),
+        )
+        .into_element()
+}
+
+fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
+    let open_menu_id = signal(current_launch_config().initial_open_menu);
+    let c_menus = ctx.clone();
+    let c_title = ctx.clone();
+
+    view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2p5()
+        .min_w(px(0.0))
+        .window_drag(false)
+        .child(dynamic(move || {
+            let wb = c_menus.workbench.get();
+            let topbar = &wb["topbar"];
+            let menus = topbar["menus"].as_array().cloned().unwrap_or_default();
+            let ws_proj_path = topbar["workspaceProjectsPath"]
+                .as_str()
+                .unwrap_or("$code/workspaceProjects")
+                .to_owned();
+
+            let mut menubar = view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_0p5()
+                .window_drag(false);
+
+            for menu_spec in menus {
+                let mid = menu_spec["id"]
+                    .as_str()
+                    .or_else(|| menu_spec["title"].as_str())
+                    .unwrap_or("menu")
+                    .to_owned();
+                let mtitle = menu_spec["title"].as_str().unwrap_or(&mid).to_owned();
+                let mkind = menu_spec["kind"].as_str().unwrap_or("items").to_owned();
+                let mitems = menu_spec["items"].as_array().cloned().unwrap_or_default();
+                let inc_projects = menu_spec["includeWorkspaceProjects"]
+                    .as_bool()
+                    .unwrap_or(false);
+
+                let mid_open = mid.clone();
+                let mid_chg = mid.clone();
+                let c_pop = c_menus.clone();
+                let proj_path_cp = ws_proj_path.clone();
+
+                menubar = menubar.child(
+                    popover()
+                        .open(move || open_menu_id.get().as_deref() == Some(mid_open.as_str()))
+                        .placement(Placement::Bottom)
+                        .align(Align::Start)
+                        .offset(px(4.0))
+                        .on_open_change(move |ev: &PopoverEvent| {
+                            if let PopoverEvent::OpenChange(next, _) = ev {
+                                if *next {
+                                    open_menu_id.set(Some(mid_chg.clone()));
+                                } else if open_menu_id.get_untracked().as_deref()
+                                    == Some(mid_chg.as_str())
+                                {
+                                    open_menu_id.set(None);
+                                }
+                            }
+                        })
+                        .trigger(
+                            view()
+                                .focusable(true)
+                                .role(AccessibilityRole::Button)
+                                .flex()
+                                .items_center()
+                                .h(px(28.0))
+                                .px_2p5()
+                                .rounded_md()
+                                .cursor(Cursor::Pointer)
+                                .hover(|h| h.bg(pal::HOVER_SURFACE))
+                                .child(
+                                    text(mtitle)
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(pal::TEXT_PRIMARY),
+                                ),
                         )
-                        .child(ctrl_row),
-                );
-            if let Some(e) = err {
-                cell = cell.child(
-                    view().pl(px(144.0)).child(
-                        text(e)
-                            .text_xs()
-                            .text_color(rgb(0xDC2626)),
-                    ),
+                        .child(if mkind == "window_menu" {
+                            render_window_menu_popover(&c_pop, open_menu_id)
+                        } else {
+                            render_declarative_menu_popover_reactive(
+                                &c_pop,
+                                &mitems,
+                                if inc_projects {
+                                    Some(proj_path_cp)
+                                } else {
+                                    None
+                                },
+                                open_menu_id,
+                            )
+                        }),
                 );
             }
-            line = line.child(cell);
-        }
-        grid = grid.child(line);
-    }
-    grid.into_element()
-}
+            menubar.into_element()
+        }))
+        .child(view().w(px(1.0)).h(px(18.0)).bg(pal::BORDER))
+        .child(dynamic(move || {
+            let wb = c_title.workbench.get();
+            let topbar = &wb["topbar"];
+            let st = c_title.code_state.get();
+            let lf = c_title.link_full.get_untracked();
+            let lfast = c_title.link_fast.get_untracked();
+            let sc = c_title.scope_frame.get_untracked();
+            let ui = c_title.ui_state.get_untracked();
+            let dc = DataContext {
+                code: &st,
+                link_full: &lf,
+                link_fast: &lfast,
+                scope: &sc,
+                ui: &ui,
+                aliases: &wb["aliases"],
+            };
+            let label_tpl = topbar["projectLabel"]
+                .as_str()
+                .unwrap_or("{{$code/projectName}}");
+            let disp_title = dc.interpolate(label_tpl);
+            let dirty = topbar["dirtyPath"]
+                .as_str()
+                .is_some_and(|p| dc.resolve(p).as_bool() == Some(true));
+            let c_qsave = c_title.clone();
 
-fn render_input_box(ctx: &DispatchCtx, provider: &str, node: &Value) -> AnyElement {
-    let wid = node["id"].as_str().unwrap_or("").to_owned();
-    let unit = node["unit"].as_str().unwrap_or("").to_owned();
-    let placeholder = node["placeholder"].as_str().unwrap_or("").to_owned();
-    let readonly = node["readonly"].as_bool() == Some(true);
-    let max_w = node["maxWidth"].as_f64().unwrap_or(220.0) as f32;
-
-    let val_str = match &node["value"] {
-        Value::String(s) => s.clone(),
-        Value::Number(n) => n.to_string(),
-        Value::Bool(b) => b.to_string(),
-        _ => String::new(),
-    };
-
-    let mut row = view().flex().flex_row().items_center().gap_1p5();
-    if readonly {
-        row = row.child(
             view()
-                .w(px(max_w))
-                .px_2p5()
-                .py_1p5()
-                .rounded_md()
-                .bg(rgb(0xF8FAFC))
-                .border_1()
-                .border_color(rgb(0xE2E8F0))
-                .child(text(val_str).text_sm().text_color(rgb(0x475569))),
-        );
-    } else {
-        let c_sub = ctx.clone();
-        let prov_sub = provider.to_owned();
-        let wid_sub = wid.clone();
-        let is_live_search = wid.ends_with(".search");
-
-        let mut inp = input()
-            .w(px(max_w))
-            .px_2p5()
-            .py_1p5()
-            .rounded_md()
-            .bg(rgb(0xFFFFFF))
-            .border_1()
-            .border_color(rgb(0xCBD5E1))
-            .text_sm()
-            .text_color(rgb(0x0F172A))
-            .default_value(val_str)
-            .placeholder(placeholder)
-            .on_submit(move |txt: &str| {
-                c_sub.send_event(&prov_sub, &wid_sub, "change", json!(txt));
-            });
-
-        if is_live_search {
-            let c_chg = ctx.clone();
-            let prov_chg = provider.to_owned();
-            let wid_chg = wid;
-            inp = inp.on_change(move |txt: &str| {
-                c_chg.send_event(&prov_chg, &wid_chg, "change", json!(txt));
-            });
-        }
-        row = row.child(inp);
-    }
-
-    if !unit.is_empty() {
-        row = row.child(text(unit).text_xs().text_color(rgb(0x64748B)));
-    }
-    row.into_element()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .window_drag(false)
+                .child(
+                    text(disp_title)
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(pal::TEXT_PRIMARY),
+                )
+                .when(dirty, |r| {
+                    r.child(action_btn(
+                        "保存",
+                        None,
+                        BtnTone::Primary,
+                        false,
+                        move || c_qsave.save_project(false),
+                    ))
+                })
+                .into_element()
+        }))
+        .into_element()
 }
 
-fn render_select_trigger(
-    ctx: &DispatchCtx,
-    provider: &str,
-    node: &Value,
-    is_multi: bool,
+fn render_declarative_menu_popover_reactive(
+    ctx: &StudioCtx,
+    items: &[Value],
+    ws_projects_path: Option<String>,
+    open_sig: Signal<Option<String>>,
 ) -> AnyElement {
-    let wid = node["id"].as_str().unwrap_or("").to_owned();
-    let max_w = node["maxWidth"].as_f64().unwrap_or(260.0) as f32;
-    let options = node["options"].as_array().cloned().unwrap_or_default();
-    let cur = if is_multi {
-        node.get("values").cloned().unwrap_or_else(|| json!([]))
-    } else {
-        node.get("value").cloned().unwrap_or(Value::Null)
-    };
-
-    let display_text = if is_multi {
-        let vals = cur.as_array().cloned().unwrap_or_default();
-        if vals.is_empty() {
-            "-".to_owned()
-        } else {
-            let labels: Vec<String> = vals
-                .iter()
-                .map(|v| {
-                    options
-                        .iter()
-                        .find(|o| &o["value"] == v)
-                        .and_then(|o| o["label"].as_str())
-                        .unwrap_or_else(|| v.as_str().unwrap_or("?"))
-                        .to_owned()
-                })
-                .collect();
-            labels.join(", ")
-        }
-    } else if cur.is_null() || cur.as_str() == Some("") || cur.as_str() == Some("unselected") {
-        "-".to_owned()
-    } else {
-        options
-            .iter()
-            .find(|o| o["value"] == cur)
-            .and_then(|o| o["label"].as_str())
-            .map(str::to_owned)
-            .unwrap_or_else(|| match &cur {
-                Value::String(s) if !s.is_empty() => s.clone(),
-                Value::Number(n) => n.to_string(),
-                _ => "-".to_owned(),
-            })
-    };
-
     let c = ctx.clone();
-    let prov = provider.to_owned();
-    view()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .w(px(max_w))
-        .px_3()
-        .py_1p5()
-        .rounded_md()
-        .bg(rgb(0xFFFFFF))
-        .border_1()
-        .border_color(rgb(0xCBD5E1))
-        .cursor(Cursor::Pointer)
-        .on_press(move |_: &()| {
-            c.select_query.set(String::new());
-            c.popup_select.set(Some(PopupSelectState {
-                provider: prov.clone(),
-                widget_id: wid.clone(),
-                is_multi,
-                current: cur.clone(),
-                options: options.clone(),
-            }));
-        })
-        .child(text(display_text).text_sm().text_color(rgb(0x0F172A)))
-        .child(text("▾").text_xs().text_color(rgb(0x64748B)))
-        .into_element()
+    let items_vec = items.to_vec();
+    dynamic(move || {
+        let st = c.code_state.get();
+        let wb = c.workbench.get_untracked();
+        let lf = c.link_full.get_untracked();
+        let lfast = c.link_fast.get_untracked();
+        let sc = c.scope_frame.get_untracked();
+        let ui = c.ui_state.get_untracked();
+        let dc = DataContext {
+            code: &st,
+            link_full: &lf,
+            link_fast: &lfast,
+            scope: &sc,
+            ui: &ui,
+            aliases: &wb["aliases"],
+        };
+        let ws_projects = ws_projects_path
+            .as_deref()
+            .and_then(|p| dc.resolve(p).as_array().cloned())
+            .unwrap_or_default();
+        render_declarative_menu_popover(&c, &items_vec, &ws_projects, open_sig)
+    })
+    .into_element()
 }
 
-fn render_switch(ctx: &DispatchCtx, provider: &str, node: &Value) -> AnyElement {
-    let wid = node["id"].as_str().unwrap_or("").to_owned();
-    let checked = node["checked"]
-        .as_bool()
-        .or_else(|| node["value"].as_bool())
-        .unwrap_or(false);
-    let c = ctx.clone();
-    let prov = provider.to_owned();
-
-    // Clean pill toggle without redundant "启用" label
-    view()
+fn render_declarative_menu_popover(
+    ctx: &StudioCtx,
+    items: &[Value],
+    ws_projects: &[Value],
+    open_sig: Signal<Option<String>>,
+) -> AnyElement {
+    let mut col = view()
         .flex()
-        .flex_row()
-        .items_center()
-        .w(px(38.0))
-        .h(px(21.0))
-        .px_0p5()
-        .rounded_full()
-        .cursor(Cursor::Pointer)
-        .bg(if checked {
-            rgb(0x6366F1)
-        } else {
-            rgb(0xCBD5E1)
-        })
-        .justify_between()
-        .on_press(move |_: &()| {
-            c.send_event(&prov, &wid, "change", json!(!checked));
-        })
-        .child(view().w(px(if checked { 16.0 } else { 0.0 })).h(px(1.0)))
-        .child(
-            view()
-                .w(px(17.0))
-                .h(px(17.0))
-                .rounded_full()
-                .bg(rgb(0xFFFFFF)),
-        )
-        .into_element()
-}
-
-fn render_slider(ctx: &DispatchCtx, provider: &str, node: &Value) -> AnyElement {
-    let wid = node["id"].as_str().unwrap_or("").to_owned();
-    let min = node["min"].as_f64().unwrap_or(-10.0);
-    let max = node["max"].as_f64().unwrap_or(10.0);
-    let step = node["step"].as_f64().unwrap_or(0.1).max(0.001);
-    let cur = node["value"].as_f64().unwrap_or(0.0);
-
-    let c_dec = ctx.clone();
-    let p_dec = provider.to_owned();
-    let w_dec = wid.clone();
-
-    let c_zero = ctx.clone();
-    let p_zero = provider.to_owned();
-    let w_zero = wid.clone();
-
-    let c_inc = ctx.clone();
-    let p_inc = provider.to_owned();
-    let w_inc = wid.clone();
-
-    let c_inp = ctx.clone();
-    let p_inp = provider.to_owned();
-
-    view()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap_1p5()
-        .child(
-            view()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .bg(rgb(0xF8FAFC))
-                .border_1()
-                .border_color(rgb(0xCBD5E1))
-                .cursor(Cursor::Pointer)
-                .on_press(move |_: &()| {
-                    let next = (cur - step * 5.0).clamp(min, max);
-                    c_dec.send_event(&p_dec, &w_dec, "change", json!(next));
-                })
-                .child(text("-").text_sm()),
-        )
-        .child(
-            input()
-                .w(px(96.0))
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .bg(rgb(0xFFFFFF))
-                .border_1()
-                .border_color(rgb(0xCBD5E1))
-                .text_sm()
-                .default_value(format!("{cur:.3}"))
-                .on_submit(move |txt: &str| {
-                    if let Ok(v) = txt.trim().parse::<f64>() {
-                        c_inp.send_event(&p_inp, &wid, "change", json!(v.clamp(min, max)));
-                    }
-                }),
-        )
-        .child(
-            view()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .bg(rgb(0xF8FAFC))
-                .border_1()
-                .border_color(rgb(0xCBD5E1))
-                .cursor(Cursor::Pointer)
-                .on_press(move |_: &()| {
-                    let next = (cur + step * 5.0).clamp(min, max);
-                    c_inc.send_event(&p_inc, &w_inc, "change", json!(next));
-                })
-                .child(text("+").text_sm()),
-        )
-        .child(
-            view()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .bg(rgb(0xF8FAFC))
-                .border_1()
-                .border_color(rgb(0xE2E8F0))
-                .cursor(Cursor::Pointer)
-                .on_press(move |_: &()| {
-                    c_zero.send_event(&p_zero, &w_zero, "change", json!(0.0));
-                })
-                .child(text("归零").text_xs().text_color(rgb(0x64748B))),
-        )
-        .into_element()
-}
-
-fn render_segmented(ctx: &DispatchCtx, provider: &str, node: &Value) -> AnyElement {
-    let wid = node["id"].as_str().unwrap_or("").to_owned();
-    let cur = &node["value"];
-    let mut group = view()
-        .flex()
-        .flex_row()
-        .items_center()
-        .p_0p5()
+        .flex_col()
+        .w(px(228.0))
+        .p_1p5()
         .gap_0p5()
-        .rounded_md()
-        .bg(rgb(0xF1F5F9))
+        .rounded_lg()
+        .bg(pal::POPOVER_BG)
         .border_1()
-        .border_color(rgb(0xE2E8F0));
+        .border_color(pal::BORDER_STRONG);
 
-    if let Some(opts) = node["options"].as_array() {
-        for opt in opts {
-            let val = opt["value"].clone();
-            let lbl = opt["label"].as_str().unwrap_or("").to_owned();
-            let selected = &val == cur;
-            let c = ctx.clone();
-            let prov = provider.to_owned();
-            let w = wid.clone();
-            group = group.child(
-                view()
-                    .px_2p5()
-                    .py_1()
-                    .rounded_sm()
-                    .cursor(Cursor::Pointer)
-                    .bg(if selected {
-                        rgb(0xFFFFFF)
-                    } else {
-                        rgb(0xF1F5F9)
-                    })
-                    .on_press(move |_: &()| {
-                        c.send_event(&prov, &w, "change", val.clone());
-                    })
-                    .child(
-                        text(lbl)
-                            .text_xs()
-                            .font_weight(if selected {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::NORMAL
-                            })
-                            .text_color(if selected {
-                                rgb(0x0F172A)
-                            } else {
-                                rgb(0x64748B)
-                            }),
-                    ),
+    for item in items {
+        if item["separator"].as_bool() == Some(true) {
+            col = col.child(view().h(px(1.0)).my_1().bg(pal::BORDER));
+            continue;
+        }
+        if let Some(hdr) = item["heading"].as_str() {
+            col = col.child(
+                view().px_2p5().py_1().child(
+                    text(hdr.to_owned())
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(pal::TEXT_FAINT),
+                ),
             );
+            continue;
         }
+        let lbl = item["label"].as_str().unwrap_or("").to_owned();
+        let sc = item["shortcut"].as_str().unwrap_or("").to_owned();
+        let on_clk = item["onClick"].clone();
+        let c_act = ctx.clone();
+        col = col.child(menu_row(&lbl, &sc, false, move || {
+            open_sig.set(None);
+            c_act.execute_action(&on_clk, Value::Null, None);
+        }));
     }
-    group.into_element()
+
+    if !ws_projects.is_empty() {
+        col = col
+            .child(view().h(px(1.0)).my_1().bg(pal::BORDER))
+            .child(
+                view().px_2p5().py_1().child(
+                    text("工作区工程")
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(pal::TEXT_FAINT),
+                ),
+            );
+        let cur_name = ctx.code_state.get_untracked()["projectName"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
+        let mut proj_list = view().flex().flex_col();
+        for p in ws_projects {
+            let stem = p["value"].as_str().unwrap_or("").to_owned();
+            let note = p["note"].as_str().unwrap_or("").to_owned();
+            let is_cur = stem == cur_name;
+            let c_sw = ctx.clone();
+            let s_cp = stem.clone();
+            proj_list = proj_list.child(menu_row(&stem, &note, is_cur, move || {
+                open_sig.set(None);
+                c_sw.call_rtcode(
+                    "project.mutate",
+                    json!({"op": "open_workspace_project", "stem": s_cp}),
+                    None,
+                );
+            }));
+        }
+        col = col.child(scroll().max_h(px(180.0)).child(proj_list));
+    }
+
+    col.into_element()
 }
 
-fn render_button(ctx: &DispatchCtx, provider: &str, node: &Value) -> AnyElement {
-    let wid = node["id"].as_str().unwrap_or("").to_owned();
-    let label = node["label"].as_str().unwrap_or("").to_owned();
-    let disabled = node["disabled"].as_bool() == Some(true);
-    let tone = node["tone"].as_str().unwrap_or("outline");
-
-    let (bg_c, border_c, fg_c) = if disabled {
-        (0xF1F5F9, 0xE2E8F0, 0x94A3B8)
-    } else {
-        match tone {
-            "primary" => (0x6366F1, 0x6366F1, 0xFFFFFF),
-            "danger" => (0xDC2626, 0xDC2626, 0xFFFFFF),
-            "ghost" => (0xF8FAFC, 0xF1F5F9, 0x334155),
-            _ => (0xFFFFFF, 0xCBD5E1, 0x0F172A),
-        }
-    };
-
+fn render_window_menu_popover(
+    ctx: &StudioCtx,
+    open_sig: Signal<Option<String>>,
+) -> AnyElement {
     let c = ctx.clone();
-    let prov = provider.to_owned();
-    let mut btn = view()
-        .px_3()
-        .py_1p5()
-        .rounded_md()
-        .bg(rgb(bg_c))
-        .border_1()
-        .border_color(rgb(border_c))
-        .child(
-            text(label)
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(fg_c)),
-        );
+    dynamic(move || {
+        let wb = c.workbench.get();
+        let ws_id = c.active_workspace.get();
+        let layouts = c.dock_layouts.get();
+        let ws_spec = wb["workspaces"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(&ws_id)));
 
-    if !disabled {
-        btn = btn.cursor(Cursor::Pointer).on_press(move |_: &()| {
-            c.send_event(&prov, &wid, "click", Value::Null);
-        });
-    }
-    btn.into_element()
-}
-
-fn render_upward_menu(ctx: &DispatchCtx, provider: &str, node: &Value) -> AnyElement {
-    let wid = node["id"].as_str().unwrap_or("").to_owned();
-    let label = node["label"].as_str().unwrap_or("+ 添加").to_owned();
-    let items = node["items"].as_array().cloned().unwrap_or_default();
-    let disabled = node["disabled"].as_bool() == Some(true) || items.is_empty();
-    let is_open = !disabled && ctx.open_upward_menu.get().as_deref() == Some(wid.as_str());
-
-    let mut wrapper = view().flex().flex_col().items_start().gap_1p5();
-
-    // Upward-expanding options panel rendered ABOVE the trigger button!
-    if is_open {
-        let mut menu_box = view()
+        let mut col = view()
             .flex()
             .flex_col()
+            .w(px(228.0))
             .p_1p5()
-            .gap_1()
+            .gap_0p5()
             .rounded_lg()
-            .bg(rgb(0xFFFFFF))
+            .bg(pal::POPOVER_BG)
             .border_1()
-            .border_color(rgb(0xCBD5E1));
-        for item in &items {
-            let item_id = item["id"].as_str().unwrap_or("").to_owned();
-            let item_lbl = item["label"].as_str().unwrap_or("").to_owned();
-            let c = ctx.clone();
-            let prov = provider.to_owned();
-            menu_box = menu_box.child(
-                view()
-                    .px_3()
-                    .py_1p5()
-                    .rounded_md()
-                    .bg(rgb(0xF8FAFC))
-                    .cursor(Cursor::Pointer)
-                    .on_press(move |_: &()| {
-                        c.open_upward_menu.set(None);
-                        c.send_event(&prov, &item_id, "click", Value::Null);
-                    })
-                    .child(text(item_lbl).text_sm().text_color(rgb(0x0F172A))),
-            );
+            .border_color(pal::BORDER_STRONG);
+
+        let is_dock = ws_spec.is_some_and(|w| w["kind"].as_str() == Some("dock_area"));
+        if !is_dock {
+            let target_dock_ws = wb["workspaces"]
+                .as_array()
+                .and_then(|arr| {
+                    arr.iter()
+                        .find(|w| w["kind"].as_str() == Some("dock_area"))
+                })
+                .and_then(|w| w["id"].as_str())
+                .unwrap_or("operate")
+                .to_owned();
+            let c_go = c.clone();
+            col = col
+                .child(
+                    view().px_2p5().py_1p5().child(
+                        text("配置视图为固定布局")
+                            .text_xs()
+                            .text_color(pal::TEXT_FAINT),
+                    ),
+                )
+                .child(view().h(px(1.0)).my_1().bg(pal::BORDER))
+                .child(menu_row("切换到运行视图", "", false, move || {
+                    open_sig.set(None);
+                    c_go.active_workspace.set(target_dock_ws.clone());
+                }));
+            return col.into_element();
         }
-        wrapper = wrapper.child(menu_box);
-    }
 
-    let c_trig = ctx.clone();
-    let wid_trig = wid;
-    let mut trig = view()
-        .px_3p5()
-        .py_1p5()
-        .rounded_md()
-        .bg(if disabled {
-            rgb(0xF1F5F9)
-        } else {
-            rgb(0xFFFFFF)
-        })
-        .border_1()
-        .border_color(if disabled {
-            rgb(0xE2E8F0)
-        } else {
-            rgb(0xCBD5E1)
-        })
-        .child(
-            text(label)
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if disabled {
-                    rgb(0x94A3B8)
-                } else {
-                    rgb(0x0F172A)
-                }),
-        );
+        let ws_spec = ws_spec.unwrap();
+        let cur_layout = layouts.get(&ws_id);
+        let panels = ws_spec["panels"].as_array().cloned().unwrap_or_default();
+        let presets = ws_spec["presets"].as_array().cloned().unwrap_or_default();
+        let area_ref = c.dock_ref.clone();
 
-    if !disabled {
-        trig = trig.cursor(Cursor::Pointer).on_press(move |_: &()| {
-            let cur = c_trig.open_upward_menu.get();
-            if cur.as_deref() == Some(wid_trig.as_str()) {
-                c_trig.open_upward_menu.set(None);
-            } else {
-                c_trig.open_upward_menu.set(Some(wid_trig.clone()));
+        for p in panels {
+            let pid = p["id"].as_str().unwrap_or("").to_owned();
+            let ptitle = p["title"].as_str().unwrap_or(&pid).to_owned();
+            let closable = p["closable"].as_bool().unwrap_or(true);
+            let shown = cur_layout.is_some_and(|l| layout_has_panel(l, &pid));
+            let c_op = c.clone();
+            let area_t = area_ref.clone();
+            let pid_click = pid;
+
+            col = col.child(menu_row(
+                &ptitle,
+                if shown { "✓" } else { "" },
+                shown,
+                move || {
+                    if shown && closable {
+                        if let Some(api) = area_t.api::<DockAreaApi>() {
+                            api.close_panel(PanelId::new(pid_click.clone()));
+                        }
+                    } else {
+                        c_op.focus_or_open_dock_panel(None, &pid_click);
+                    }
+                },
+            ));
+        }
+
+        if !presets.is_empty() {
+            col = col.child(view().h(px(1.0)).my_1().bg(pal::BORDER));
+            for pr in presets {
+                let pr_id = pr["id"].as_str().unwrap_or("").to_owned();
+                let pr_title = pr["title"].as_str().unwrap_or(&pr_id).to_owned();
+                let c_pr = c.clone();
+                let ws_cp = ws_id.clone();
+                col = col.child(menu_row(&pr_title, "", false, move || {
+                    open_sig.set(None);
+                    c_pr.apply_dock_preset(&ws_cp, &pr_id);
+                }));
             }
-        });
-    }
+        }
 
-    wrapper.child(trig).into_element()
+        col.into_element()
+    })
+    .into_element()
 }
 
-fn render_virtual_table(ctx: &DispatchCtx, provider: &str, node: &Value) -> AnyElement {
-    let cols = node["columns"].as_array().cloned().unwrap_or_default();
-    let rows = node["rows"].as_array().cloned().unwrap_or_default();
+fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
+    let c = ctx.clone();
+    let c_save = ctx.clone();
+    let c_tools = ctx.clone();
 
-    let mut header = view()
+    // NSH Gallery `Tool palette` (`ToolbarDemo.tsx` -> `Palette()`):
+    // Vertical tool track (`p-[3px]`, `gap-[2px]`, `rounded-[10px]`, `border-control`, `bg-card`, `shadow-xs`),
+    // persistent `tabs(Axis::Vertical)` so `finish.on` (`TOOL_ON_BG`) springs vertically (`280ms / 0.85 damping`)
+    // between tools without unmounting, plus `active:scale-[0.90]` press sink, hairline `<Rule />`, and `<Command />` tools!
+    view()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_between()
+        .w(px(38.0))
+        .h_full()
+        .p(px(3.0))
+        .flex_shrink_0()
+        .rounded(px(10.0))
+        .bg(pal::CARD_BG)
+        .border_1()
+        .border_color(pal::CONTROL_BORDER)
+        .app_class("shadow-2xs")
+        .child(
+            view()
+                .flex()
+                .flex_col()
+                .items_center()
+                .w_full()
+                .gap(px(2.0))
+                .child(dynamic(move || {
+                    // Only rebuilds if the `.rtstudio.json` workbench definition itself is swapped!
+                    let wb = c.workbench.get();
+                    let workspaces = wb["workspaces"].as_array().cloned().unwrap_or_default();
+                    let aliases = wb["aliases"].clone();
+
+                    let mut palette_tabs = tabs()
+                        .orientation(Some(Axis::Vertical))
+                        .relative()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .w_full()
+                        .gap(px(2.0))
+                        .indicator_class("inset-x-0 rounded-[7px] shadow-2xs")
+                        .indicator_style(|s| {
+                            s.bg(pal::TOOL_ON_BG)
+                                .border_1()
+                                .border_color(pal::TOOL_ON_BORDER)
+                        });
+
+                    for ws in workspaces {
+                        let ws_id = ws["id"].as_str().unwrap_or("").to_owned();
+                        let ws_icon = ws["icon"].as_str().unwrap_or(&ws_id).to_owned();
+                        let err_path = ws["errorCountPath"].as_str().map(str::to_owned);
+                        let act_path = ws["activeDotPath"].as_str().map(str::to_owned);
+
+                        let id_sel = ws_id.clone();
+                        let id_hov = ws_id.clone();
+                        let id_ico = ws_id.clone();
+                        let id_sw = ws_id;
+                        let ws_sig_sel = c.active_workspace;
+                        let ws_sig_hov = c.active_workspace;
+                        let ws_sig_ico = c.active_workspace;
+                        let c_sw = c.clone();
+                        let c_dot = c.clone();
+                        let al_dot = aliases.clone();
+
+                        palette_tabs = palette_tabs.child(
+                            tab()
+                                .selected(move || ws_sig_sel.get() == id_sel)
+                                .app_class("transition-transform duration-150 ease-out active:scale-[0.90]")
+                                .relative()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .size(px(30.0))
+                                .rounded(px(7.0))
+                                .cursor(Cursor::Pointer)
+                                .hover(|h| {
+                                    h.bg(move || {
+                                        if ws_sig_hov.get() == id_hov {
+                                            pal::HOVER_CLEAR
+                                        } else {
+                                            pal::HOVER_WHISPER
+                                        }
+                                    })
+                                })
+                                .on_press(move || c_sw.active_workspace.set(id_sw.clone()))
+                                .child(animated_tab_icon(&ws_icon, 16.0, move || {
+                                    ws_sig_ico.get() == id_ico
+                                }))
+                                .when(err_path.is_some() || act_path.is_some(), |t| {
+                                    t.child(dynamic(move || {
+                                        let err_dot = err_path.as_deref().is_some_and(|p| {
+                                            let code = c_dot.code_state.get();
+                                            let fast = c_dot.link_fast.get_untracked();
+                                            let lf = c_dot.link_full.get_untracked();
+                                            let sc = c_dot.scope_frame.get_untracked();
+                                            let ui = c_dot.ui_state.get_untracked();
+                                            let dc = DataContext {
+                                                code: &code,
+                                                link_full: &lf,
+                                                link_fast: &fast,
+                                                scope: &sc,
+                                                ui: &ui,
+                                                aliases: &al_dot,
+                                            };
+                                            dc.resolve(p).as_u64().unwrap_or(0) > 0
+                                        });
+                                        let act_dot = act_path.as_deref().is_some_and(|p| {
+                                            let fast = c_dot.link_fast.get();
+                                            let code = c_dot.code_state.get_untracked();
+                                            let lf = c_dot.link_full.get_untracked();
+                                            let sc = c_dot.scope_frame.get_untracked();
+                                            let ui = c_dot.ui_state.get_untracked();
+                                            let dc = DataContext {
+                                                code: &code,
+                                                link_full: &lf,
+                                                link_fast: &fast,
+                                                scope: &sc,
+                                                ui: &ui,
+                                                aliases: &al_dot,
+                                            };
+                                            dc.resolve(p).as_bool() == Some(true)
+                                        });
+                                        if err_dot || act_dot {
+                                            view()
+                                                .pointer_events(PointerEvents::None)
+                                                .absolute()
+                                                .top(px(3.5))
+                                                .right(px(3.5))
+                                                .size(px(5.5))
+                                                .rounded_full()
+                                                .bg(if err_dot { pal::DANGER } else { pal::SUCCESS })
+                                                .into_element()
+                                        } else {
+                                            view().into_element()
+                                        }
+                                    }))
+                                }),
+                        );
+                    }
+
+                    palette_tabs.into_element()
+                }))
+                // NSH Gallery `Tool palette` `<Rule vertical />` hairline separator + `<Command />` tools
+                .child(view().w(px(22.0)).h(px(1.0)).my_1().bg(pal::BORDER))
+                .child({
+                    let c_sv_press = c_save.clone();
+                    let code_sig = c_save.code_state;
+                    button()
+                        .app_class("transition-transform duration-150 ease-out active:scale-[0.90]")
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(30.0))
+                        .rounded(px(7.0))
+                        .cursor(Cursor::Pointer)
+                        .hover(|h| h.bg(pal::HOVER_WHISPER))
+                        .on_press(move || c_sv_press.save_project(false))
+                        .child(icon_svg("save", 15.0).text_color(pal::TEXT_MUTED))
+                        .child(dynamic(move || {
+                            if code_sig.get()["dirty"].as_bool() == Some(true) {
+                                view()
+                                    .pointer_events(PointerEvents::None)
+                                    .absolute()
+                                    .top(px(4.0))
+                                    .right(px(4.0))
+                                    .size(px(5.0))
+                                    .rounded_full()
+                                    .bg(pal::WARNING)
+                                    .into_element()
+                            } else {
+                                view().into_element()
+                            }
+                        }))
+                }),
+        )
+        .child({
+            let show_sig = c_tools.show_tools_modal;
+            button()
+                .app_class("transition-transform duration-150 ease-out active:scale-[0.90]")
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(30.0))
+                .rounded(px(7.0))
+                .cursor(Cursor::Pointer)
+                .hover(|h| h.bg(pal::HOVER_WHISPER))
+                .on_press(move || show_sig.set(true))
+                .child(icon_svg("terminal", 15.0).text_color(pal::TEXT_MUTED))
+        })
+        .into_element()
+}
+
+fn render_right_toolbar_strip(ctx: &StudioCtx) -> AnyElement {
+    let init_notif_open = matches!(
+        current_launch_config().initial_open_menu.as_deref(),
+        Some("notifications" | "demo-notifications")
+    );
+    let notif_pop = signal(init_notif_open);
+    let c_conn = ctx.clone();
+    let c_notif = ctx.clone();
+
+    view()
         .flex()
         .flex_row()
         .items_center()
+        .gap_2()
+        .window_drag(false)
+        .child(dynamic(move || {
+            // Rebuilds ONLY if `.rtstudio.json` workbench spec changes, keeping NSH `Tabs` mounted for smooth spring motion!
+            let wb = c_conn.workbench.get();
+            let topbar = wb["topbar"].clone();
+            let aliases = wb["aliases"].clone();
+            let conn_path = topbar["connectButton"]["connectedPath"]
+                .as_str()
+                .map(str::to_owned);
+
+            let c_chk = c_conn.clone();
+            let al_chk = aliases.clone();
+            let cp_chk = conn_path.clone();
+            let is_connected_memo = computed(move || {
+                cp_chk.as_deref().is_some_and(|p| {
+                    let fast = c_chk.link_fast.get();
+                    let code = c_chk.code_state.get_untracked();
+                    let lf = c_chk.link_full.get_untracked();
+                    let sc = c_chk.scope_frame.get_untracked();
+                    let ui = c_chk.ui_state.get_untracked();
+                    let dc = DataContext {
+                        code: &code,
+                        link_full: &lf,
+                        link_fast: &fast,
+                        scope: &sc,
+                        ui: &ui,
+                        aliases: &al_chk,
+                    };
+                    dc.resolve(p).as_bool() == Some(true)
+                })
+            });
+
+            let mut row = view().flex().flex_row().items_center().gap_1p5();
+
+            if let Some(tr_spec) = topbar.get("transport").filter(|v| v.is_object()) {
+                let val_path = tr_spec["valuePath"].as_str().unwrap_or("").to_owned();
+                let opts = tr_spec["options"].as_array().cloned().unwrap_or_default();
+                let pairs: Vec<(&str, &str)> = opts
+                    .iter()
+                    .filter_map(|o| Some((o["value"].as_str()?, o["label"].as_str()?)))
+                    .collect();
+                let on_chg = tr_spec["onChange"].clone();
+                let c_cur = c_conn.clone();
+                let al_cur = aliases.clone();
+                let tr_memo = computed(move || {
+                    let fast = c_cur.link_fast.get();
+                    let code = c_cur.code_state.get_untracked();
+                    let lf = c_cur.link_full.get_untracked();
+                    let sc = c_cur.scope_frame.get_untracked();
+                    let ui = c_cur.ui_state.get_untracked();
+                    let dc = DataContext {
+                        code: &code,
+                        link_full: &lf,
+                        link_fast: &fast,
+                        scope: &sc,
+                        ui: &ui,
+                        aliases: &al_cur,
+                    };
+                    dc.resolve(&val_path)
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned()
+                });
+                let c_tr = c_conn.clone();
+                row = row.child(tabs_bar_reactive(
+                    move || tr_memo.get(),
+                    &pairs,
+                    false,
+                    false,
+                    move |next| {
+                        if is_connected_memo.get_untracked() {
+                            c_tr.push_toast(
+                                "warning",
+                                "请先断开设备连接",
+                                "断开后可切换通信方式",
+                            );
+                        } else {
+                            c_tr.execute_action(&on_chg, json!(next), None);
+                        }
+                    },
+                ));
+            }
+
+            if let Some(cb_spec) = topbar.get("connectButton").filter(|v| v.is_object()).cloned() {
+                let c_btn = c_conn.clone();
+                row = row.child(dynamic(move || {
+                    let connected = is_connected_memo.get();
+                    let lbl = if connected {
+                        cb_spec["disconnectLabel"].as_str().unwrap_or("断开")
+                    } else {
+                        cb_spec["connectLabel"].as_str().unwrap_or("连接")
+                    };
+                    let on_clk = cb_spec["onClick"].clone();
+                    let c_tg = c_btn.clone();
+                    action_btn(
+                        lbl,
+                        Some(if connected { "unlink" } else { "connection" }),
+                        if connected {
+                            BtnTone::Danger
+                        } else {
+                            BtnTone::Primary
+                        },
+                        false,
+                        move || {
+                            c_tg.execute_action(&on_clk, Value::Null, None);
+                        },
+                    )
+                }));
+            }
+
+            if let Some(sb_spec) = topbar.get("settingsButton").filter(|v| v.is_object()) {
+                let lbl = sb_spec["label"].as_str().unwrap_or("连接设置");
+                let icon = sb_spec["icon"].as_str().unwrap_or("settings");
+                let on_clk = sb_spec["onClick"].clone();
+                let c_sb = c_conn.clone();
+                row = row.child(action_btn(
+                    lbl,
+                    Some(icon),
+                    BtnTone::Outline,
+                    false,
+                    move || {
+                        c_sb.execute_action(&on_clk, Value::Null, None);
+                    },
+                ));
+            }
+
+            row.into_element()
+        }))
+        .child(view().w(px(1.0)).h(px(18.0)).bg(pal::BORDER))
+        .child({
+            let unread_for_open = c_notif.unread_count;
+            let unread_sig = c_notif.unread_count;
+            popover()
+                .open(move || notif_pop.get())
+                .placement(Placement::Bottom)
+                .align(Align::End)
+                .offset(px(6.0))
+                .on_open_change(move |ev: &PopoverEvent| {
+                    if let PopoverEvent::OpenChange(next, _) = ev {
+                        if *next {
+                            unread_for_open.set(0);
+                        }
+                        notif_pop.set(*next);
+                    }
+                })
+                .trigger(
+                    view()
+                        .focusable(true)
+                        .role(AccessibilityRole::Button)
+                        .app_class("transition duration-150 ease-out active:scale-90")
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(28.0))
+                        .rounded(px(7.0))
+                        .cursor(Cursor::Pointer)
+                        .hover(|h| h.bg(pal::HOVER_SURFACE))
+                        .child(icon_svg("bell", 14.5).text_color(pal::TEXT_SECONDARY))
+                        .child(dynamic(move || {
+                            let unread = unread_sig.get();
+                            if unread > 0 {
+                                let badge_txt = if unread > 9 {
+                                    "9+".to_owned()
+                                } else {
+                                    unread.to_string()
+                                };
+                                view()
+                                    .pointer_events(PointerEvents::None)
+                                    .absolute()
+                                    .top(px(1.0))
+                                    .right(px(1.0))
+                                    .min_w(px(14.5))
+                                    .h(px(14.5))
+                                    .px_1()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .bg(pal::PRIMARY)
+                                    .border_1()
+                                    .border_color(pal::PRIMARY_BORDER)
+                                    .child(
+                                        text(badge_txt)
+                                            .app_class("tabular-nums")
+                                            .text_size(px(9.5))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(pal::PRIMARY_FG),
+                                    )
+                                    .into_element()
+                            } else {
+                                view().into_element()
+                            }
+                        })),
+                )
+                .child(dynamic(move || {
+                    // NSH Gallery `popoverLook` + `<Row first={i === 0}>` Notification Center
+                    let list = c_notif.notifications.get();
+                    let count = list.len();
+                    let c_clr = c_notif.clone();
+
+                    let header = view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .px_3p5()
+                        .py_2p5()
+                        .border_b_1()
+                        .border_color(pal::BORDER)
+                        .child(
+                            view()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    text("通知")
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(pal::TEXT_PRIMARY),
+                                )
+                                .when(count > 0, |r| {
+                                    r.child(
+                                        view()
+                                            .min_w(px(18.0))
+                                            .h(px(16.0))
+                                            .px(px(5.0))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded_full()
+                                            .bg(pal::CARD_SUBTLE)
+                                            .border_1()
+                                            .border_color(pal::BORDER)
+                                            .child(
+                                                text(count.to_string())
+                                                    .app_class("tabular-nums")
+                                                    .text_size(px(10.0))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(pal::TEXT_MUTED),
+                                            ),
+                                    )
+                                }),
+                        )
+                        .when(count > 0, |r| {
+                            r.child(
+                                button()
+                                    .app_class("transition duration-150 ease-out active:scale-95")
+                                    .h(px(22.0))
+                                    .px_2()
+                                    .rounded(px(6.0))
+                                    .flex()
+                                    .items_center()
+                                    .cursor(Cursor::Pointer)
+                                    .hover(|h| h.bg(pal::HOVER_SURFACE))
+                                    .on_press(move || {
+                                        c_clr.clear_notifications();
+                                        c_clr.dismiss_all_toasts();
+                                    })
+                                    .child(
+                                        text("清空")
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(pal::TEXT_MUTED),
+                                    ),
+                            )
+                        });
+
+                    let body = if list.is_empty() {
+                        view()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .justify_center()
+                            .py_7()
+                            .px_4()
+                            .gap_1p5()
+                            .child(icon_svg("bell", 18.0).text_color(pal::TEXT_FAINT))
+                            .child(
+                                text("暂无通知")
+                                    .text_size(px(12.5))
+                                    .text_color(pal::TEXT_MUTED),
+                            )
+                            .into_element()
+                    } else {
+                        let mut rows = view().flex().flex_col().w_full();
+                        for (idx, n) in list.iter().take(20).enumerate() {
+                            let (ic_name, ic_col) = toast_kind_icon_and_color(&n.tone);
+                            let nid = n.id;
+                            let c_rm = c_notif.clone();
+                            let age = n.age_label();
+
+                            rows = rows.child(
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .items_start()
+                                    .gap_2p5()
+                                    .px_3p5()
+                                    .py_2p5()
+                                    .when(idx > 0, |r| {
+                                        r.border_t_1().border_color(pal::BORDER)
+                                    })
+                                    .hover(|h| h.bg(pal::CARD_SUBTLE))
+                                    .child(
+                                        view()
+                                            .mt(px(1.5))
+                                            .flex_shrink_0()
+                                            .child(icon_svg(ic_name, 16.0).text_color(ic_col)),
+                                    )
+                                    .child(
+                                        view()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(2.0))
+                                            .child(
+                                                view()
+                                                    .flex()
+                                                    .flex_row()
+                                                    .items_baseline()
+                                                    .justify_between()
+                                                    .gap_2()
+                                                    .child(
+                                                        text(n.title.clone())
+                                                            .text_size(px(13.0))
+                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .text_color(pal::TEXT_PRIMARY),
+                                                    )
+                                                    .child(
+                                                        text(age)
+                                                            .app_class("tabular-nums")
+                                                            .text_size(px(11.0))
+                                                            .flex_shrink_0()
+                                                            .text_color(pal::TEXT_FAINT),
+                                                    ),
+                                            )
+                                            .when(!n.detail.is_empty(), |v| {
+                                                v.child(
+                                                    text(n.detail.clone())
+                                                        .app_class("tabular-nums")
+                                                        .text_size(px(12.0))
+                                                        .text_color(pal::TEXT_MUTED),
+                                                )
+                                            }),
+                                    )
+                                    .child(
+                                        button()
+                                            .app_class(
+                                                "transition duration-150 ease-out active:scale-90",
+                                            )
+                                            .size(px(22.0))
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded_full()
+                                            .cursor(Cursor::Pointer)
+                                            .hover(|h| h.bg(pal::HOVER_SURFACE))
+                                            .on_press(move || c_rm.dismiss_notification(nid))
+                                            .child(
+                                                icon_svg("close", 12.5)
+                                                    .text_color(pal::TEXT_MUTED),
+                                            ),
+                                    ),
+                            );
+                        }
+                        scroll()
+                            .w_full()
+                            .max_h(px(320.0))
+                            .child(rows)
+                            .into_element()
+                    };
+
+                    view()
+                        .w(px(344.0))
+                        .rounded(px(10.0))
+                        .overflow_hidden()
+                        .bg(pal::POPOVER_BG)
+                        .border_1()
+                        .border_color(pal::CONTROL_BORDER)
+                        .app_class("shadow-lg")
+                        .child(header)
+                        .child(body)
+                        .into_element()
+                }))
+        })
+        .into_element()
+}
+
+fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
+    let c = ctx.clone();
+    dynamic(move || {
+        let wb = c.workbench.get();
+        let cur_ws = c.active_workspace.get();
+        let job = c.active_job.get();
+        let code = c.code_state.get();
+        let fast = c.link_fast.get();
+        let lf = c.link_full.get();
+        let sc = c.scope_frame.get_untracked();
+        let ui = c.ui_state.get_untracked();
+        let dc = DataContext {
+            code: &code,
+            link_full: &lf,
+            link_fast: &fast,
+            scope: &sc,
+            ui: &ui,
+            aliases: &wb["aliases"],
+        };
+
+        let sb = &wb["statusBar"];
+        let is_dock_ws = wb["workspaces"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(&cur_ws)))
+            .is_some_and(|w| w["kind"].as_str() == Some("dock_area"));
+
+        let running_wf = fast["workflows"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|w| w["phase"].as_str() == Some("running")));
+
+        let mut jump_page: Option<String> = None;
+        let mut right_badge = String::new();
+
+        // Tone: "neutral" | "accent" | "success" | "warning" | "danger"
+        let (tone, head, summary) = if let Some(job_title) = job {
+            let proj = dc
+                .resolve(sb["projectNamePath"].as_str().unwrap_or("$code/projectName"))
+                .as_str()
+                .unwrap_or("")
+                .to_owned();
+            ("accent", job_title, proj)
+        } else if let Some(wf) = running_wf {
+            let wf_title = wf["title"].as_str().unwrap_or("进行中").to_owned();
+            let pct = wf["progressPct"].as_u64().unwrap_or(0);
+            right_badge = format!("{pct}%");
+            ("success", wf_title, "进行中".to_owned())
+        } else if !is_dock_ws {
+            let errs = dc
+                .resolve(
+                    sb["errorsPath"]
+                        .as_str()
+                        .unwrap_or("$code/validation/totalErrors"),
+                )
+                .as_u64()
+                .unwrap_or(0);
+            let warns = dc
+                .resolve(
+                    sb["warningsPath"]
+                        .as_str()
+                        .unwrap_or("$code/validation/totalWarnings"),
+                )
+                .as_u64()
+                .unwrap_or(0);
+            let dirty = dc
+                .resolve(sb["dirtyPath"].as_str().unwrap_or("$code/dirty"))
+                .as_bool()
+                == Some(true);
+            let proj = dc
+                .resolve(sb["projectNamePath"].as_str().unwrap_or("$code/projectName"))
+                .as_str()
+                .unwrap_or("")
+                .to_owned();
+            let mcu = dc
+                .resolve(sb["mcuPath"].as_str().unwrap_or("$code/v3/board/mcu"))
+                .as_str()
+                .unwrap_or("")
+                .to_owned();
+
+            let mut parts: Vec<String> = Vec::new();
+            let (t, h) = if errs > 0 {
+                let first_err = dc
+                    .resolve("$code/validation/firstErrorMessage")
+                    .as_str()
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                let err_pg = dc
+                    .resolve("$code/validation/firstErrorPage")
+                    .as_str()
+                    .unwrap_or("overview")
+                    .to_owned();
+                jump_page = Some(err_pg);
+                if !first_err.is_empty() {
+                    if errs > 1 {
+                        parts.push(format!("{first_err} (共 {errs} 项)"));
+                    } else {
+                        parts.push(first_err);
+                    }
+                } else {
+                    parts.push(format!("{errs} 项需要修正"));
+                }
+                ("danger", "配置错误".to_owned())
+            } else if warns > 0 {
+                let first_w = dc
+                    .resolve("$code/validation/firstWarningMessage")
+                    .as_str()
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                let warn_pg = dc
+                    .resolve("$code/validation/firstWarningPage")
+                    .as_str()
+                    .unwrap_or("overview")
+                    .to_owned();
+                jump_page = Some(warn_pg);
+                if !first_w.is_empty() {
+                    parts.push(first_w);
+                }
+                ("warning", "配置警告".to_owned())
+            } else if dirty {
+                ("accent", "未保存".to_owned())
+            } else {
+                ("neutral", "就绪".to_owned())
+            };
+
+            if dirty && h != "未保存" {
+                parts.push("未保存".into());
+            }
+            if !proj.is_empty() {
+                parts.push(proj);
+            }
+            if !mcu.is_empty() {
+                parts.push(mcu);
+            }
+            if let Some(last_bld) = dc.resolve("$code/lastBuildStatus").as_str()
+                && !last_bld.is_empty()
+                && errs == 0
+            {
+                parts.push(last_bld.to_owned());
+            }
+            (t, h, parts.join(" · "))
+        } else {
+            let st_sum = dc.resolve(
+                sb["runtimeStatusPath"]
+                    .as_str()
+                    .unwrap_or("$link/statusSummary"),
+            );
+            let short_lbl = st_sum["shortLabel"]
+                .as_str()
+                .or_else(|| st_sum["label"].as_str())
+                .unwrap_or("未连接")
+                .to_owned();
+            let raw_tone = st_sum["tone"].as_str().unwrap_or("neutral");
+            let bar_tone = match raw_tone {
+                "danger" => "danger",
+                "warning" => "warning",
+                "success" => "success",
+                "info" => "accent",
+                _ => "neutral",
+            };
+            let conn_sum = dc
+                .resolve(
+                    sb["connectionSummaryPath"]
+                        .as_str()
+                        .unwrap_or("$link/connectionSummary"),
+                )
+                .as_str()
+                .unwrap_or("")
+                .to_owned();
+            let mut parts = Vec::new();
+            if raw_tone == "danger"
+                && let Some(full_lbl) = st_sum["label"].as_str()
+                && full_lbl != short_lbl
+            {
+                parts.push(full_lbl.to_owned());
+            }
+            if !conn_sum.is_empty() {
+                parts.push(conn_sum);
+            }
+            if dc.resolve("$code/dirty").as_bool() == Some(true) {
+                parts.push("工程未保存".into());
+            }
+            let hz = dc
+                .resolve("$link/connection/sampleHz")
+                .as_f64()
+                .unwrap_or(1000.0);
+            if dc.resolve("$link/connected").as_bool() == Some(true) {
+                right_badge = format!("{hz:.0} Hz");
+            }
+            (bar_tone, short_lbl, parts.join(" · "))
+        };
+
+        let (bg_c, border_c, head_c, sub_c) = match tone {
+            "danger" => (
+                AdaptiveColor::rgb(0xDC2626, 0xB91C1C),
+                AdaptiveColor::rgb(0xB91C1C, 0xEF4444),
+                AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
+                AdaptiveColor::rgb(0xFEE2E2, 0xFECACA),
+            ),
+            "warning" => (
+                AdaptiveColor::rgb(0xF59E0B, 0xB45309),
+                AdaptiveColor::rgb(0xD97706, 0xF59E0B),
+                AdaptiveColor::rgb(0x1C1917, 0xFFFBEB),
+                AdaptiveColor::rgb(0x292524, 0xFEF3C7),
+            ),
+            "success" => (
+                AdaptiveColor::rgb(0x16A34A, 0x15803D),
+                AdaptiveColor::rgb(0x15803D, 0x22C55E),
+                AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
+                AdaptiveColor::rgb(0xDCFCE7, 0xDCFCE7),
+            ),
+            "accent" => (
+                AdaptiveColor::rgb(0x7C52CC, 0x6B42B8),
+                AdaptiveColor::rgb(0x6B42B8, 0x9F7AEA),
+                AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
+                AdaptiveColor::rgb(0xEDE9FE, 0xEDE9FE),
+            ),
+            _ => (
+                pal::CARD_BG,
+                pal::BORDER,
+                pal::TEXT_SECONDARY,
+                pal::TEXT_MUTED,
+            ),
+        };
+
+        let c_jump = c.clone();
+        let ws_for_jump = cur_ws.clone();
+        let left_head = if let Some(dest) = jump_page {
+            button()
+                .flex()
+                .flex_row()
+                .items_center()
+                .cursor(Cursor::Pointer)
+                .on_press(move || {
+                    c_jump.navigate_page(Some(&ws_for_jump), &dest);
+                })
+                .child(
+                    text(format!("● {head}"))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(head_c),
+                )
+                .into_element()
+        } else {
+            text(format!("● {head}"))
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(head_c)
+                .into_element()
+        };
+
+        view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .h(px(26.0))
+            .px_3()
+            .gap_2p5()
+            .flex_shrink_0()
+            .bg(bg_c)
+            .border_t_1()
+            .border_color(border_c)
+            .overflow_hidden()
+            .child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2p5()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .child(left_head)
+                    .when(!summary.is_empty(), |r| {
+                        r.child(
+                            text(summary)
+                                .text_xs()
+                                .text_color(sub_c)
+                                .flex_1(),
+                        )
+                    }),
+            )
+            .when(!right_badge.is_empty(), |r| {
+                r.child(
+                    text(right_badge)
+                        .text_xs()
+                        .font_family(pal::FONT_MONO)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(head_c),
+                )
+            })
+            .into_element()
+    })
+    .into_element()
+}
+
+fn menu_row(
+    label: &str,
+    shortcut: &str,
+    selected: bool,
+    on_click: impl Fn() + 'static,
+) -> AnyElement {
+    let lbl = label.to_owned();
+    let sc = shortcut.to_owned();
+    button()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
         .w_full()
         .px_2p5()
         .py_1p5()
-        .bg(rgb(0xF8FAFC))
-        .border_b_1()
-        .border_color(rgb(0xE2E8F0));
-
-    for col in &cols {
-        let w = col["width"].as_f64().unwrap_or(110.0) as f32;
-        let t = col["title"].as_str().unwrap_or("").to_owned();
-        header = header.child(
-            view().w(px(w)).pr_2().child(
-                text(t)
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(0x64748B)),
-            ),
-        );
-    }
-
-    let mut body = view().flex().flex_col().w_full();
-    if rows.is_empty() {
-        body = body.child(
-            view()
-                .w_full()
-                .p_4()
-                .child(text("暂无数据记录").text_xs().text_color(rgb(0x94A3B8))),
-        );
-    } else {
-        for r in rows.iter().take(120) {
-            let edit_col = r["editableColumn"].as_u64().map(|u| u as usize);
-            let edit_ev = r["editEventId"].as_str().unwrap_or("").to_owned();
-            let mut row_el = view()
-                .flex()
-                .flex_row()
-                .items_center()
-                .w_full()
-                .px_2p5()
-                .py_1p5()
-                .border_b_1()
-                .border_color(rgb(0xF1F5F9));
-
-            if let Some(cells) = r["cells"].as_array() {
-                for (ci, cell_val) in cells.iter().enumerate() {
-                    let w = cols
-                        .get(ci)
-                        .and_then(|c| c["width"].as_f64())
-                        .unwrap_or(110.0) as f32;
-                    let cell_txt = cell_val.as_str().unwrap_or("").to_owned();
-                    if edit_col == Some(ci) && !edit_ev.is_empty() {
-                        let c = ctx.clone();
-                        let prov = provider.to_owned();
-                        let ev = edit_ev.clone();
-                        row_el = row_el.child(
-                            view().w(px(w)).pr_2().child(
-                                input()
-                                    .w_full()
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(rgb(0xFFFFFF))
-                                    .border_1()
-                                    .border_color(rgb(0xCBD5E1))
-                                    .text_xs()
-                                    .default_value(cell_txt)
-                                    .on_submit(move |txt: &str| {
-                                        c.send_event(&prov, &ev, "change", json!(txt));
-                                    }),
-                            ),
-                        );
-                    } else {
-                        row_el = row_el.child(
-                            view().w(px(w)).pr_2().child(
-                                text(cell_txt)
-                                    .text_xs()
-                                    .text_color(rgb(0x1E293B)),
-                            ),
-                        );
-                    }
-                }
-            }
-            body = body.child(row_el);
-        }
-    }
-
-    view()
-        .flex()
-        .flex_col()
-        .w_full()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(0xE2E8F0))
-        .overflow_hidden()
-        .child(header)
-        .child(body)
-        .into_element()
-}
-
-fn render_chart_canvas(ctx: &DispatchCtx, provider: &str, node: &Value) -> AnyElement {
-    let active_tab_id = node["activeTab"].as_str().unwrap_or("");
-    let tabs = node["tabs"].as_array().cloned().unwrap_or_default();
-
-    let mut tab_bar = view()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .w_full()
-        .gap_2();
-
-    let mut tab_pills = view().flex().flex_row().flex_wrap().items_center().gap_1p5();
-    for t in &tabs {
-        let tid = t["id"].as_str().unwrap_or("").to_owned();
-        let ttitle = t["title"].as_str().unwrap_or(&tid).to_owned();
-        let removable = t["removable"].as_bool() == Some(true);
-        let selected = tid == active_tab_id;
-        let c = ctx.clone();
-        let prov = provider.to_owned();
-        let tid_click = tid.clone();
-
-        let mut pill = view()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_1p5()
-            .px_2p5()
-            .py_1()
-            .rounded_md()
-            .cursor(Cursor::Pointer)
-            .bg(if selected {
-                rgb(0x6366F1)
-            } else {
-                rgb(0xF8FAFC)
-            })
-            .border_1()
-            .border_color(if selected {
-                rgb(0x6366F1)
-            } else {
-                rgb(0xCBD5E1)
-            })
-            .on_press(move |_: &()| {
-                c.send_event(&prov, &format!("scope.tab:{tid_click}"), "click", Value::Null);
-            })
-            .child(
-                text(ttitle)
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(if selected {
-                        rgb(0xFFFFFF)
-                    } else {
-                        rgb(0x334155)
-                    }),
-            );
-
-        if removable {
-            let c_close = ctx.clone();
-            let prov_close = provider.to_owned();
-            let tid_close = tid;
-            pill = pill.child(
-                view()
-                    .px_1()
-                    .on_press(move |_: &()| {
-                        c_close.send_event(
-                            &prov_close,
-                            &format!("scope.close_tab:{tid_close}"),
-                            "click",
-                            Value::Null,
-                        );
-                    })
-                    .child(
-                        text("×").text_xs().text_color(if selected {
-                            rgb(0xE0E7FF)
-                        } else {
-                            rgb(0x64748B)
-                        }),
-                    ),
-            );
-        }
-        tab_pills = tab_pills.child(pill);
-    }
-
-    let mut tool_btns = view().flex().flex_row().items_center().gap_1p5();
-    if let Some(acts) = node["toolbarActions"].as_array() {
-        for a in acts {
-            tool_btns = tool_btns.child(render_widget(ctx, provider, a));
-        }
-    }
-    tab_bar = tab_bar.child(tab_pills).child(tool_btns);
-
-    let active_tab = tabs
-        .iter()
-        .find(|t| t["id"].as_str() == Some(active_tab_id))
-        .or_else(|| tabs.first())
-        .cloned()
-        .unwrap_or_else(|| json!({}));
-
-    let svg_markup = render_chart_tab_svg(&active_tab, 760.0, 320.0);
-
-    view()
-        .flex()
-        .flex_col()
-        .w_full()
-        .p_3()
-        .gap_2p5()
-        .rounded_lg()
-        .bg(rgb(0xFFFFFF))
-        .border_1()
-        .border_color(rgb(0xE2E8F0))
-        .child(tab_bar)
-        .child(
-            view()
-                .w_full()
-                .h(px(320.0))
-                .child(svg(ImageSrc::svg_markup(&svg_markup)).w_full().h_full()),
-        )
-        .into_element()
-}
-
-/// Overlay searchable dropdown: extends freely above root view without scroll clipping,
-/// spaces search input comfortably from options, and right-aligns Chinese `note` without `·`!
-fn render_select_overlay(ctx: &DispatchCtx) -> AnyElement {
-    let Some(popup) = ctx.popup_select.get() else {
-        return view().into_element();
-    };
-    let query = ctx.select_query.get().trim().to_ascii_lowercase();
-
-    let c_dismiss = ctx.clone();
-    let c_search = ctx.clone();
-
-    let mut list_stack = view().flex().flex_col().w_full().gap_1();
-    for opt in &popup.options {
-        let val = opt["value"].clone();
-        let lbl = opt["label"].as_str().unwrap_or("").to_owned();
-        let note = opt["note"].as_str().unwrap_or("").to_owned();
-
-        if !query.is_empty()
-            && !lbl.to_ascii_lowercase().contains(&query)
-            && !note.to_ascii_lowercase().contains(&query)
-        {
-            continue;
-        }
-
-        let is_selected = if popup.is_multi {
-            popup
-                .current
-                .as_array()
-                .is_some_and(|arr| arr.contains(&val))
+        .rounded(px(5.0))
+        .cursor(Cursor::Pointer)
+        .bg(if selected {
+            pal::SIDEBAR_ACTIVE
         } else {
-            popup.current == val
-        };
-
-        let c_pick = ctx.clone();
-        let prov = popup.provider.clone();
-        let wid = popup.widget_id.clone();
-        let is_multi = popup.is_multi;
-        let cur_copy = popup.current.clone();
-        let opts_copy = popup.options.clone();
-
-        let left_text = if is_multi {
-            format!(
-                "{}  {}",
-                if is_selected { "[✓]" } else { "[ ]" },
-                lbl
-            )
-        } else {
-            lbl
-        };
-
-        let mut row = view()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .w_full()
-            .px_3()
-            .py_2()
-            .rounded_md()
-            .cursor(Cursor::Pointer)
-            .bg(if is_selected {
-                rgb(0xEEF2FF)
-            } else {
-                rgb(0xFFFFFF)
-            })
-            .on_press(move |_: &()| {
-                if is_multi {
-                    let mut arr = cur_copy.as_array().cloned().unwrap_or_default();
-                    if let Some(pos) = arr.iter().position(|x| x == &val) {
-                        arr.remove(pos);
-                    } else {
-                        arr.push(val.clone());
-                    }
-                    let next_val = Value::Array(arr);
-                    c_pick.send_event(&prov, &wid, "change", next_val.clone());
-                    c_pick.popup_select.set(Some(PopupSelectState {
-                        provider: prov.clone(),
-                        widget_id: wid.clone(),
-                        is_multi: true,
-                        current: next_val,
-                        options: opts_copy.clone(),
-                    }));
-                } else {
-                    c_pick.popup_select.set(None);
-                    c_pick.send_event(&prov, &wid, "change", val.clone());
-                }
-            })
-            .child(
-                text(left_text)
-                    .text_sm()
-                    .font_weight(if is_selected {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::NORMAL
-                    })
-                    .text_color(if is_selected {
-                        rgb(0x4F46E5)
-                    } else {
-                        rgb(0x0F172A)
-                    }),
-            );
-
-        // Right-aligned Chinese note without any `·` separator!
-        if !note.is_empty() {
-            row = row.child(
-                text(note)
-                    .text_xs()
-                    .text_color(if is_selected {
-                        rgb(0x6366F1)
-                    } else {
-                        rgb(0x64748B)
-                    }),
-            );
-        }
-        list_stack = list_stack.child(row);
-    }
-
-    let c_close_btn = ctx.clone();
-    overlay()
+            AdaptiveColor::TRANSPARENT
+        })
+        .hover(|h| h.bg(pal::HOVER_SURFACE))
+        .on_press(on_click)
         .child(
-            view()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(rgba(0x0F172A55))
-                .on_press(move |_: &()| {
-                    c_dismiss.popup_select.set(None);
-                })
-                .child(
-                    view()
-                        .flex()
-                        .flex_col()
-                        .w(px(420.0))
-                        .max_h(px(440.0))
-                        .p_3p5()
-                        .gap_3() // Comfortable gap between search input and first option!
-                        .rounded_xl()
-                        .bg(rgb(0xFFFFFF))
-                        .border_1()
-                        .border_color(rgb(0xCBD5E1))
-                        .on_press(|_: &()| {})
-                        .child(
-                            view()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    input()
-                                        .flex_1()
-                                        .px_3()
-                                        .py_1p5()
-                                        .rounded_md()
-                                        .bg(rgb(0xF8FAFC))
-                                        .border_1()
-                                        .border_color(rgb(0xCBD5E1))
-                                        .text_sm()
-                                        .auto_focus(true)
-                                        .placeholder("搜索选项...")
-                                        .on_change(move |txt: &str| {
-                                            c_search.select_query.set(txt.to_owned());
-                                        }),
-                                )
-                                .child(
-                                    view()
-                                        .px_2p5()
-                                        .py_1p5()
-                                        .rounded_md()
-                                        .bg(rgb(0xF1F5F9))
-                                        .cursor(Cursor::Pointer)
-                                        .on_press(move |_: &()| {
-                                            c_close_btn.popup_select.set(None);
-                                        })
-                                        .child(text("完成").text_xs().text_color(rgb(0x334155))),
-                                ),
-                        )
-                        .child(scroll().flex_1().w_full().child(list_stack)),
-                ),
-        )
-        .into_element()
-}
-
-/// Smoothly downward-stretchable Notification Center drawer!
-fn render_notification_drawer(ctx: &DispatchCtx) -> AnyElement {
-    if !ctx.notif_open.get() {
-        return view().into_element();
-    }
-    let items = ctx.notifications.get();
-    let cur_h = ctx.notif_height.get();
-
-    let c_clear = ctx.clone();
-    let c_close = ctx.clone();
-    let c_shrink = ctx.clone();
-    let c_grow = ctx.clone();
-
-    let mut list = view().flex().flex_col().w_full().p_3().gap_2();
-    if items.is_empty() {
-        list = list.child(text("暂无通知消息").text_xs().text_color(rgb(0x94A3B8)));
-    } else {
-        for n in &items {
-            let border_c = match n.tone.as_str() {
-                "danger" => 0xFCA5A5,
-                "success" => 0x86EFAC,
-                _ => 0xE2E8F0,
-            };
-            list = list.child(
-                view()
-                    .flex()
-                    .flex_col()
-                    .w_full()
-                    .p_2p5()
-                    .gap_1()
-                    .rounded_md()
-                    .bg(rgb(0xF8FAFC))
-                    .border_1()
-                    .border_color(rgb(border_c))
-                    .child(
-                        text(n.title.clone())
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(0x0F172A)),
-                    )
-                    .child(text(n.detail.clone()).text_xs().text_color(rgb(0x475569))),
-            );
-        }
-    }
-
-    overlay()
-        .child(
-            view()
-                .absolute()
-                .top(px(52.0))
-                .right(px(16.0))
-                .flex()
-                .flex_col()
-                .w(px(360.0))
-                .h(px(cur_h))
-                .rounded_xl()
-                .bg(rgb(0xFFFFFF))
-                .border_1()
-                .border_color(rgb(0xCBD5E1))
-                .overflow_hidden()
-                .child(
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .px_3()
-                        .py_2()
-                        .bg(rgb(0xF8FAFC))
-                        .border_b_1()
-                        .border_color(rgb(0xE2E8F0))
-                        .child(
-                            text("通知中心")
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD),
-                        )
-                        .child(
-                            view()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    view()
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(rgb(0xFFFFFF))
-                                        .border_1()
-                                        .border_color(rgb(0xE2E8F0))
-                                        .cursor(Cursor::Pointer)
-                                        .on_press(move |_: &()| {
-                                            c_clear.notifications.set(Vec::new());
-                                        })
-                                        .child(text("清空").text_xs()),
-                                )
-                                .child(
-                                    view()
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(rgb(0xFFFFFF))
-                                        .border_1()
-                                        .border_color(rgb(0xE2E8F0))
-                                        .cursor(Cursor::Pointer)
-                                        .on_press(move |_: &()| {
-                                            c_close.notif_open.set(false);
-                                        })
-                                        .child(text("收起").text_xs()),
-                                ),
-                        ),
-                )
-                .child(scroll().flex_1().w_full().child(list))
-                .child(
-                    // Bottom stretch bar: fast zero-lag height expansion / contraction
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .px_3()
-                        .py_1p5()
-                        .bg(rgb(0xF8FAFC))
-                        .border_t_1()
-                        .border_color(rgb(0xE2E8F0))
-                        .child(
-                            view()
-                                .px_2()
-                                .py_0p5()
-                                .cursor(Cursor::Pointer)
-                                .on_press(move |_: &()| {
-                                    c_shrink
-                                        .notif_height
-                                        .set((c_shrink.notif_height.get() - 90.0).max(160.0));
-                                })
-                                .child(text("▲ 收短").text_xs().text_color(rgb(0x64748B))),
-                        )
-                        .child(
-                            view()
-                                .px_2()
-                                .py_0p5()
-                                .cursor(Cursor::Pointer)
-                                .on_press(move |_: &()| {
-                                    c_grow
-                                        .notif_height
-                                        .set((c_grow.notif_height.get() + 110.0).min(580.0));
-                                })
-                                .child(text("▼ 向下拉伸放大").text_xs().text_color(rgb(0x4F46E5))),
-                        ),
-                ),
-        )
-        .into_element()
-}
-
-/// Unsaved changes exit confirmation modal with primary `保存并退出`, red `不保存`, and `取消`!
-fn render_unsaved_exit_overlay(ctx: &DispatchCtx) -> AnyElement {
-    if !ctx.show_exit_modal.get() {
-        return view().into_element();
-    }
-    let modal_doc = &ctx.rtcode_snap.get()["unsavedExitModal"];
-    let title = modal_doc["title"]
-        .as_str()
-        .unwrap_or("未保存的修改")
-        .to_owned();
-    let msg = modal_doc["message"]
-        .as_str()
-        .unwrap_or("当前存在未保存的修改，退出前是否保存？")
-        .to_owned();
-
-    let c_save = ctx.clone();
-    let c_discard = ctx.clone();
-    let c_cancel = ctx.clone();
-
-    overlay()
-        .child(
-            view()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(rgba(0x0F172A66))
-                .child(
-                    view()
-                        .flex()
-                        .flex_col()
-                        .w(px(400.0))
-                        .p_5()
-                        .gap_4()
-                        .rounded_xl()
-                        .bg(rgb(0xFFFFFF))
-                        .border_1()
-                        .border_color(rgb(0xCBD5E1))
-                        .child(
-                            text(title)
-                                .text_lg()
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(0x0F172A)),
-                        )
-                        .child(text(msg).text_sm().text_color(rgb(0x475569)))
-                        .child(
-                            view()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .justify_end()
-                                .gap_2()
-                                .child(
-                                    view()
-                                        .px_3()
-                                        .py_1p5()
-                                        .rounded_md()
-                                        .bg(rgb(0xFFFFFF))
-                                        .border_1()
-                                        .border_color(rgb(0xCBD5E1))
-                                        .cursor(Cursor::Pointer)
-                                        .on_press(move |_: &()| {
-                                            c_cancel.show_exit_modal.set(false);
-                                        })
-                                        .child(text("取消").text_sm()),
-                                )
-                                .child(
-                                    view()
-                                        .px_3()
-                                        .py_1p5()
-                                        .rounded_md()
-                                        .bg(rgb(0xDC2626))
-                                        .cursor(Cursor::Pointer)
-                                        .on_press(move |_: &()| {
-                                            c_discard.shutdown_and_quit();
-                                        })
-                                        .child(
-                                            text("不保存")
-                                                .text_sm()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(rgb(0xFFFFFF)),
-                                        ),
-                                )
-                                .child(
-                                    view()
-                                        .px_3p5()
-                                        .py_1p5()
-                                        .rounded_md()
-                                        .bg(rgb(0x6366F1))
-                                        .cursor(Cursor::Pointer)
-                                        .on_press(move |_: &()| {
-                                            c_save.send_event(
-                                                "rtcode",
-                                                "exit.save_and_quit",
-                                                "click",
-                                                Value::Null,
-                                            );
-                                        })
-                                        .child(
-                                            text("保存并退出")
-                                                .text_sm()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(rgb(0xFFFFFF)),
-                                        ),
-                                ),
-                        ),
-                ),
-        )
-        .into_element()
-}
-
-/// Bottom status bar: solid theme color (`#6366F1`) whenever `dirty` / `tone == "unsaved"`!
-fn render_status_bar(ctx: &DispatchCtx) -> AnyElement {
-    let mode = ctx.active_mode.get();
-    let code_snap = ctx.rtcode_snap.get();
-    let link_snap = ctx.rtlink_snap.get();
-
-    let dirty = code_snap["dirty"].as_bool() == Some(true);
-    let sb = if mode == "operate" && !dirty {
-        &link_snap["statusBar"]
-    } else {
-        &code_snap["statusBar"]
-    };
-
-    let tone = if dirty {
-        "unsaved"
-    } else {
-        sb["tone"].as_str().unwrap_or("idle")
-    };
-    let head = if dirty {
-        "修改未保存"
-    } else {
-        sb["head"].as_str().unwrap_or("就绪")
-    };
-    let summary = sb["summary"].as_str().unwrap_or("rtstudio · rtui/v1");
-
-    let (bg_c, fg_c, border_c) = match tone {
-        "unsaved" => (0x6366F1, 0xFFFFFF, 0x4F46E5),
-        "connected" => (0x059669, 0xFFFFFF, 0x047857),
-        "error" => (0xDC2626, 0xFFFFFF, 0xB91C1C),
-        _ => (0xFFFFFF, 0x475569, 0xE2E8F0),
-    };
-
-    view()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .w_full()
-        .px_4()
-        .py_1p5()
-        .bg(rgb(bg_c))
-        .border_t_1()
-        .border_color(rgb(border_c))
-        .child(
-            view()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .child(
-                    text(head.to_owned())
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(fg_c)),
-                )
-                .child(text(summary.to_owned()).text_xs().text_color(rgb(fg_c))),
-        )
-        .child(
-            text("Native Shell (NSH) · rtui/v1")
+            text(lbl)
                 .text_xs()
-                .text_color(rgb(fg_c)),
+                .font_weight(if selected {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(pal::TEXT_PRIMARY),
         )
+        .when(!sc.is_empty(), |r| {
+            r.child(text(sc).text_xs().text_color(pal::TEXT_FAINT))
+        })
         .into_element()
 }
 
-fn render_missing_provider_card(ctx: &DispatchCtx, tool: &str) -> AnyElement {
-    let c = ctx.clone();
-    view()
+/// Official NSH Gallery `<Toaster />` (`examples/gallery/toast.tsx` + `toastLook` in `ui.tsx`):
+/// Built directly on `nsh_base::{toast_stack, toast, Anchor::BottomRight, SwipeDirection::Right}`:
+/// - Stacked Sonner-style 3D peeking layers (`collapsed_peek: 14px`, `collapsed_scale_step: 0.05`)
+/// - Hovering spreads the stack with springs and pauses auto-dismiss timers
+/// - Swiping right or pressing `×` / `Escape` dismisses with smooth 200ms shrink/slide motion
+/// - In-place reactive updates (`toast_contents`) morph `"loading"` jobs into `"success"` / `"danger"`!
+fn render_toast_overlay(ctx: &StudioCtx) -> AnyElement {
+    let visible_sig = ctx.visible_toasts;
+    let contents_sig = ctx.toast_contents;
+    let stack_state = ctx.toast_stack_state;
+    let c_cancel = ctx.clone();
+    let c_each = ctx.clone();
+
+    overlay()
+        .pointer_events(PointerEvents::BoxNone)
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .px_4()
+        .pt_4()
+        .pb(px(38.0))
         .flex()
         .flex_col()
-        .w_full()
-        .p_6()
-        .gap_3()
+        .items_end()
         .child(
-            view()
-                .flex()
-                .flex_col()
-                .p_5()
-                .gap_3()
-                .rounded_lg()
-                .bg(rgb(0xFFFFFF))
-                .border_1()
-                .border_color(rgb(0xE2E8F0))
-                .child(
-                    text(format!("未检测到外部 CLI 工具: {tool}"))
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    text("您可以在「工具链与壳设置」中指定可执行文件路径，或将其放入系统 PATH。")
-                        .text_xs()
-                        .text_color(rgb(0x64748B)),
-                )
-                .child(
-                    view()
-                        .px_3()
-                        .py_1p5()
-                        .w(px(140.0))
-                        .rounded_md()
-                        .bg(rgb(0x6366F1))
-                        .cursor(Cursor::Pointer)
-                        .on_press(move |_: &()| {
-                            c.active_mode.set("settings".into());
-                        })
-                        .child(
-                            text("前往设置路径")
-                                .text_xs()
-                                .text_color(rgb(0xFFFFFF)),
-                        ),
-                ),
+            toast_stack()
+                .placement(Anchor::BottomRight)
+                .state(stack_state)
+                .w(px(340.0))
+                .on_cancel(move || c_cancel.dismiss_newest_toast())
+                .child(each(
+                    visible_sig,
+                    |(id, _)| *id,
+                    move |entry_sig, _| {
+                        let c_swipe = c_each.clone();
+                        let c_x = c_each.clone();
+
+                        toast()
+                            .transition_status(move || entry_sig.get().1)
+                            .accessibility_label(move || {
+                                let id = entry_sig.get().0;
+                                contents_sig.get().get(&id).map(|it| {
+                                    if it.detail.is_empty() {
+                                        SharedString::from(it.title.clone())
+                                    } else {
+                                        SharedString::from(format!("{}. {}", it.title, it.detail))
+                                    }
+                                })
+                            })
+                            .swipe_direction(Some(SwipeDirection::Right))
+                            .app_class("transition-all duration-200 ease-out shadow-lg")
+                            .starting_class("opacity-0 translate-y-4")
+                            .ending_class("opacity-0 scale-95")
+                            .swiping_class("transition-none")
+                            .on_dismiss_request(move || {
+                                c_swipe.dismiss_toast(entry_sig.get_untracked().0);
+                            })
+                            // Exact `toastLook()` desktop geometry & surface (`10px` radius, `12×14` padding, `12px` gap, `raised` fill + `border`)
+                            .w_full()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .py_3()
+                            .px_3p5()
+                            .rounded(px(10.0))
+                            .bg(pal::RAISED_BG)
+                            .border_1()
+                            .border_color(pal::CONTROL_BORDER)
+                            .child(dynamic(move || {
+                                let id = entry_sig.get().0;
+                                let Some(it) = contents_sig.get().get(&id).cloned() else {
+                                    return view().into_element();
+                                };
+                                let (ic_name, ic_col) = toast_kind_icon_and_color(&it.tone);
+                                let is_loading = it.tone == "loading";
+                                let c_close = c_x.clone();
+
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .w_full()
+                                    .gap_3()
+                                    // Leading 18px `<KindIcon />`
+                                    .child(
+                                        view()
+                                            .size(px(18.0))
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .when(is_loading, |v| v.app_class("animate-spin"))
+                                            .child(icon_svg(ic_name, 18.0).text_color(ic_col)),
+                                    )
+                                    // Center `toastTitle` (14px semibold) + `toastText` (13px muted tabular-nums) + optional 4px progress bar
+                                    .child(
+                                        view()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(2.0))
+                                            .child(
+                                                text(it.title)
+                                                    .text_size(px(13.5))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(pal::TEXT_PRIMARY),
+                                            )
+                                            .when(!it.detail.is_empty(), |v| {
+                                                v.child(
+                                                    text(it.detail)
+                                                        .app_class("tabular-nums")
+                                                        .text_size(px(12.5))
+                                                        .text_color(pal::TEXT_MUTED),
+                                                )
+                                            })
+                                            .when(it.progress.is_some(), |v| {
+                                                let pct =
+                                                    (it.progress.unwrap_or(0.0).clamp(0.0, 1.0)
+                                                        * 100.0)
+                                                        as f32;
+                                                v.child(
+                                                    view()
+                                                        .h(px(4.0))
+                                                        .mt_1p5()
+                                                        .w_full()
+                                                        .rounded(px(2.0))
+                                                        .overflow_hidden()
+                                                        .bg(pal::TRACK_BG)
+                                                        .child(
+                                                            view()
+                                                                .h(px(4.0))
+                                                                .w(relative(pct / 100.0))
+                                                                .rounded(px(2.0))
+                                                                .bg(if it.tone == "success" {
+                                                                    pal::SUCCESS
+                                                                } else {
+                                                                    pal::PRIMARY
+                                                                }),
+                                                        ),
+                                                )
+                                            }),
+                                    )
+                                    // Trailing `toastCloseLook()` (`24×24` circle, bare until hovered, `active:scale-90`)
+                                    .child(
+                                        button()
+                                            .app_class(
+                                                "transition duration-150 ease-out active:scale-90",
+                                            )
+                                            .size(px(24.0))
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded_full()
+                                            .cursor(Cursor::Pointer)
+                                            .hover(|h| h.bg(pal::HOVER_SURFACE))
+                                            .on_press(move || c_close.dismiss_toast(id))
+                                            .child(
+                                                icon_svg("close", 13.5)
+                                                    .text_color(pal::TEXT_MUTED),
+                                            ),
+                                    )
+                                    .into_element()
+                            }))
+                    },
+                )),
         )
         .into_element()
 }
 
-fn render_settings_view(ctx: &DispatchCtx) -> AnyElement {
-    let (disc, cfg) = {
-        let g = ctx.orch.lock().unwrap();
-        (g.discovered.clone(), g.config.clone())
-    };
+fn render_unsaved_exit_modal(ctx: &StudioCtx) -> AnyElement {
+    let c = ctx.clone();
+    dynamic(move || {
+        if !c.show_exit_modal.get() {
+            return view().into_element();
+        }
+        let name = c.code_state.get()["projectName"]
+            .as_str()
+            .unwrap_or("当前工程")
+            .to_owned();
+        let c_sav = c.clone();
+        let c_dsc = c.clone();
+        let c_can = c.clone();
 
-    let mk_tool_row = |tool_name: &'static str,
-                       detected: Option<PathBuf>,
-                       port: Option<u16>,
-                       configured: Option<String>| {
-        let status = match (&detected, port) {
-            (Some(p), Some(pt)) => format!("已连接 127.0.0.1:{pt} ({})", p.display()),
-            (Some(p), None) => format!("已发现文件 ({})", p.display()),
-            (None, _) => "未发现 (使用默认探测)".into(),
-        };
-        let c_pick = ctx.clone();
         view()
+            .absolute()
+            .inset_0()
             .flex()
-            .flex_row()
             .items_center()
-            .justify_between()
-            .w_full()
-            .py_2()
-            .border_b_1()
-            .border_color(rgb(0xF1F5F9))
+            .justify_center()
+            .bg(AdaptiveColor::rgb(0x000000, 0x000000).opacity(0.45))
             .child(
                 view()
                     .flex()
                     .flex_col()
-                    .gap_0p5()
+                    .w(px(380.0))
+                    .p_4()
+                    .gap_3()
+                    .rounded_xl()
+                    .bg(pal::POPOVER_BG)
+                    .border_1()
+                    .border_color(pal::BORDER_STRONG)
                     .child(
-                        text(tool_name.to_owned())
+                        text("工程尚未保存")
                             .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD),
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(pal::TEXT_PRIMARY),
                     )
-                    .child(text(status).text_xs().text_color(rgb(0x64748B)))
                     .child(
-                        text(format!(
-                            "自定义路径: {}",
-                            configured.unwrap_or_else(|| "自动探测".into())
-                        ))
-                        .text_xs()
-                        .text_color(rgb(0x94A3B8)),
+                        text(format!("是否保存「{name}」的修改？"))
+                            .text_xs()
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(
+                        view()
+                            .flex()
+                            .flex_row()
+                            .justify_end()
+                            .gap_2()
+                            .child(action_btn("取消", None, BtnTone::Outline, false, move || {
+                                c_can.show_exit_modal.set(false);
+                            }))
+                            .child(action_btn(
+                                "不保存",
+                                None,
+                                BtnTone::Danger,
+                                false,
+                                move || c_dsc.shutdown_and_quit(),
+                            ))
+                            .child(action_btn(
+                                "保存并退出",
+                                None,
+                                BtnTone::Primary,
+                                false,
+                                move || c_sav.save_project(true),
+                            )),
                     ),
             )
-            .child(
-                view()
-                    .px_3()
-                    .py_1p5()
-                    .rounded_md()
-                    .bg(rgb(0xFFFFFF))
-                    .border_1()
-                    .border_color(rgb(0xCBD5E1))
-                    .cursor(Cursor::Pointer)
-                    .on_press(move |_: &()| {
-                        if let Some(chosen) = rfd::FileDialog::new()
-                            .set_title(format!("选择 {tool_name} 可执行文件"))
-                            .pick_file()
-                        {
-                            if let Ok(mut g) = c_pick.orch.lock() {
-                                let p_str = Some(chosen.display().to_string());
-                                match tool_name {
-                                    "rtcode" => g.config.rtcode = p_str,
-                                    "rtlink" => g.config.rtlink = p_str,
-                                    "rtscope" => g.config.rtscope = p_str,
-                                    _ => {}
-                                }
-                                let _ = g.config.save();
-                                g.reconnect();
-                                if let Ok(s) = g.call("rtcode", "ui.snapshot", json!({})) {
-                                    c_pick.rtcode_snap.set(s);
-                                }
-                                if let Ok(s) = g.call("rtlink", "ui.snapshot", json!({})) {
-                                    c_pick.rtlink_snap.set(s);
-                                }
-                                if let Ok(s) = g.call("rtscope", "ui.snapshot", json!({})) {
-                                    c_pick.rtscope_snap.set(s);
-                                }
-                            }
-                        }
-                    })
-                    .child(text("指定可执行文件...").text_xs()),
-            )
-    };
+            .into_element()
+    })
+    .into_element()
+}
 
-    let c_reconn = ctx.clone();
-    scroll()
-        .w_full()
-        .h_full()
-        .child(
+fn render_tools_settings_modal(ctx: &StudioCtx) -> AnyElement {
+    let c = ctx.clone();
+    let rev = signal(0u32);
+    dynamic(move || {
+        let _ = rev.get();
+        if !c.show_tools_modal.get() {
+            return view().into_element();
+        }
+        let disc = c.orch.discovered();
+        let cfg = c.orch.config();
+        let c_cls = c.clone();
+        let c_rec = c.clone();
+
+        let mk_row = |tool: &'static str,
+                      bin: Option<PathBuf>,
+                      port: Option<u16>,
+                      custom: Option<String>| {
+            let draft = signal(custom.unwrap_or_default());
+            let orch_sv = Arc::clone(&c.orch);
+            let status_txt = match (bin, port) {
+                (Some(b), Some(p)) => format!("127.0.0.1:{p} · {}", b.display()),
+                (Some(b), None) => format!("未连接 · {}", b.display()),
+                _ => "未检测到可执行文件".into(),
+            };
             view()
                 .flex()
                 .flex_col()
-                .w_full()
-                .p_4()
-                .gap_3()
+                .gap_1()
+                .p_2p5()
+                .rounded_md()
+                .bg(pal::CARD_SUBTLE)
+                .border_1()
+                .border_color(pal::BORDER)
                 .child(
                     view()
                         .flex()
-                        .flex_col()
-                        .w_full()
-                        .p_4()
-                        .gap_3()
-                        .rounded_lg()
-                        .bg(rgb(0xFFFFFF))
-                        .border_1()
-                        .border_color(rgb(0xE2E8F0))
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
                         .child(
-                            view()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .child(
-                                    text("外部独立 CLI 引擎连接管理")
-                                        .text_sm()
-                                        .font_weight(FontWeight::SEMIBOLD),
-                                )
-                                .child(
-                                    view()
-                                        .px_3()
-                                        .py_1p5()
-                                        .rounded_md()
-                                        .bg(rgb(0x6366F1))
-                                        .cursor(Cursor::Pointer)
-                                        .on_press(move |_: &()| {
-                                            if let Ok(mut g) = c_reconn.orch.lock() {
-                                                g.reconnect();
-                                                if let Ok(s) =
-                                                    g.call("rtcode", "ui.snapshot", json!({}))
-                                                {
-                                                    c_reconn.rtcode_snap.set(s);
-                                                }
-                                                if let Ok(s) =
-                                                    g.call("rtlink", "ui.snapshot", json!({}))
-                                                {
-                                                    c_reconn.rtlink_snap.set(s);
-                                                }
-                                                if let Ok(s) =
-                                                    g.call("rtscope", "ui.snapshot", json!({}))
-                                                {
-                                                    c_reconn.rtscope_snap.set(s);
-                                                }
-                                            }
-                                        })
-                                        .child(
-                                            text("重新探测并连接")
-                                                .text_xs()
-                                                .text_color(rgb(0xFFFFFF)),
-                                        ),
-                                ),
+                            text(tool.to_owned())
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(pal::TEXT_PRIMARY),
                         )
-                        .child(mk_tool_row(
-                            "rtcode",
-                            disc.rtcode_bin,
-                            disc.rtcode_port,
-                            cfg.rtcode,
-                        ))
-                        .child(mk_tool_row(
-                            "rtlink",
-                            disc.rtlink_bin,
-                            disc.rtlink_port,
-                            cfg.rtlink,
-                        ))
-                        .child(mk_tool_row(
-                            "rtscope",
-                            disc.rtscope_bin,
-                            disc.rtscope_port,
-                            cfg.rtscope,
-                        )),
-                ),
-        )
-        .into_element()
+                        .child(text(status_txt).text_xs().text_color(pal::TEXT_FAINT)),
+                )
+                .child(
+                    input()
+                        .w_full()
+                        .h(px(26.0))
+                        .px_2()
+                        .rounded(px(4.0))
+                        .bg(pal::CARD_BG)
+                        .border_1()
+                        .border_color(pal::BORDER)
+                        .text_xs()
+                        .text_color(pal::TEXT_PRIMARY)
+                        .value(move || draft.get())
+                        .placeholder("留空自动从 ~/.cargo/bin 或 PATH 发现")
+                        .on_change(move |s: &str| draft.set(s.to_owned()))
+                        .on_blur(move || {
+                            let v = draft.get_untracked();
+                            let opt = (!v.trim().is_empty()).then(|| v.trim().to_owned());
+                            let _ = orch_sv.set_tool_path(tool, opt);
+                        }),
+                )
+        };
+
+        view()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(AdaptiveColor::rgb(0x000000, 0x000000).opacity(0.45))
+            .child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .w(px(500.0))
+                    .p_4()
+                    .gap_3()
+                    .rounded_xl()
+                    .bg(pal::POPOVER_BG)
+                    .border_1()
+                    .border_color(pal::BORDER_STRONG)
+                    .child(
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                text("CLI 服务设置")
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(pal::TEXT_PRIMARY),
+                            )
+                            .child(action_btn("关闭", None, BtnTone::Outline, false, move || {
+                                c_cls.show_tools_modal.set(false);
+                            })),
+                    )
+                    .child(mk_row("rtcode", disc.rtcode_bin, disc.rtcode_port, cfg.rtcode))
+                    .child(mk_row("rtlink", disc.rtlink_bin, disc.rtlink_port, cfg.rtlink))
+                    .child(mk_row("rtscope", disc.rtscope_bin, disc.rtscope_port, cfg.rtscope))
+                    .child(
+                        view()
+                            .flex()
+                            .flex_row()
+                            .justify_between()
+                            .items_center()
+                            .child(
+                                text(ToolPathsConfig::config_file().display().to_string())
+                                    .text_xs()
+                                    .text_color(pal::TEXT_FAINT),
+                            )
+                            .child(action_btn(
+                                "重连服务",
+                                Some("refresh"),
+                                BtnTone::Primary,
+                                false,
+                                move || {
+                                    let ctx_r = c_rec.clone();
+                                    let orch = Arc::clone(&ctx_r.orch);
+                                    spawn(async move {
+                                        let res = blocking(move || {
+                                            orch.reconnect();
+                                            if let Ok(prof) =
+                                                orch.call("rtcode", "project.profile", json!({}))
+                                            {
+                                                let _ = orch.call(
+                                                    "rtlink",
+                                                    "profile.apply",
+                                                    json!({"profile": prof}),
+                                                );
+                                            }
+                                            if let Ok(sprof) = orch.call(
+                                                "rtcode",
+                                                "project.scope_profile",
+                                                json!({}),
+                                            ) {
+                                                let _ = orch.call(
+                                                    "rtscope",
+                                                    "scope.apply_profile",
+                                                    json!({"profile": sprof}),
+                                                );
+                                            }
+                                            let cs = orch
+                                                .call("rtcode", "project.state", json!({}))
+                                                .unwrap_or(Value::Null);
+                                            let ls = orch
+                                                .call("rtlink", "state.get", json!({}))
+                                                .unwrap_or(Value::Null);
+                                            let ss = orch
+                                                .call("rtscope", "scope.frame", json!({}))
+                                                .unwrap_or(Value::Null);
+                                            (cs, ls, ss)
+                                        })
+                                        .await;
+                                        if let Ok((cs, ls, ss)) = res {
+                                            ctx_r.apply_rtcode_payload(cs);
+                                            ctx_r.apply_rtlink_payload(ls, None);
+                                            ctx_r.scope_frame.set(ss);
+                                        }
+                                        rev.set(rev.get_untracked() + 1);
+                                    });
+                                },
+                            )),
+                    ),
+            )
+            .into_element()
+    })
+    .into_element()
 }

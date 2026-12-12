@@ -55,6 +55,19 @@ pub struct ProfileConnection {
     pub uid_bytes: Option<usize>,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ObjectBinding {
+    #[serde(default)]
+    pub symbol: Option<String>,
+    #[serde(default)]
+    pub mailbox_offset: Option<u32>,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub index: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjectEntry {
@@ -64,13 +77,19 @@ pub struct ObjectEntry {
     #[serde(default)]
     pub label: Option<String>,
     #[serde(default)]
+    pub layer: Option<String>,
+    #[serde(default)]
     pub group: Option<String>,
+    #[serde(default)]
+    pub section: Option<String>,
     #[serde(default)]
     pub address: Option<String>,
     #[serde(default)]
     pub symbol: Option<String>,
     #[serde(default, alias = "sdo")]
     pub index: Option<String>,
+    #[serde(default)]
+    pub binding: Option<ObjectBinding>,
     #[serde(rename = "type", default = "default_scalar_name")]
     pub data_type: String,
     #[serde(default = "default_little_endian")]
@@ -82,11 +101,15 @@ pub struct ObjectEntry {
     #[serde(default)]
     pub min: Option<f64>,
     #[serde(default)]
+    pub exclusive_min: bool,
+    #[serde(default)]
     pub max: Option<f64>,
     #[serde(default)]
     pub unit: Option<String>,
     #[serde(default = "default_writable")]
     pub writable: bool,
+    #[serde(default)]
+    pub default_value: Option<Value>,
     #[serde(default)]
     pub format: Option<String>,
     #[serde(default, alias = "options")]
@@ -130,6 +153,21 @@ pub struct PdoProfile {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ProfileCustomExtensions {
+    #[serde(default)]
+    pub sdo: Vec<ObjectEntry>,
+    #[serde(default)]
+    pub txpdo: Vec<ObjectEntry>,
+    #[serde(default)]
+    pub rxpdo: Vec<ObjectEntry>,
+    #[serde(default)]
+    pub panels: Vec<Value>,
+    #[serde(default)]
+    pub workflows: Vec<Value>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DeviceProfile {
     #[serde(default)]
     pub schema: Option<String>,
@@ -137,6 +175,8 @@ pub struct DeviceProfile {
     pub name: String,
     #[serde(default)]
     pub description: Option<String>,
+    #[serde(default)]
+    pub companion_scope_profile: Option<String>,
     #[serde(default)]
     pub connection: ProfileConnection,
     #[serde(default)]
@@ -147,6 +187,8 @@ pub struct DeviceProfile {
     pub panels: Vec<Value>,
     #[serde(default)]
     pub workflows: Vec<Value>,
+    #[serde(default)]
+    pub custom: ProfileCustomExtensions,
     #[serde(skip)]
     pub base_dir: Option<PathBuf>,
 }
@@ -200,6 +242,50 @@ impl ObjectEntry {
         self.label.as_deref().unwrap_or(&self.name)
     }
 
+    pub fn effective_address(&self) -> Option<&str> {
+        self.binding
+            .as_ref()
+            .and_then(|b| b.address.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| self.address.as_deref().filter(|s| !s.trim().is_empty()))
+    }
+
+    pub fn effective_symbol(&self) -> Option<&str> {
+        self.binding
+            .as_ref()
+            .and_then(|b| b.symbol.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| self.symbol.as_deref().filter(|s| !s.trim().is_empty()))
+    }
+
+    pub fn effective_mailbox_offset(&self) -> Option<u32> {
+        self.binding.as_ref().and_then(|b| b.mailbox_offset)
+    }
+
+    pub fn effective_index(&self) -> Option<&str> {
+        self.binding
+            .as_ref()
+            .and_then(|b| b.index.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| self.index.as_deref().filter(|s| !s.trim().is_empty()))
+    }
+
+    pub fn binding_summary(&self) -> String {
+        if let Some(idx) = self.effective_index()
+            && let Some(sym) = self.effective_symbol()
+        {
+            format!("{idx} · {sym}")
+        } else if let Some(idx) = self.effective_index() {
+            idx.to_owned()
+        } else if let Some(sym) = self.effective_symbol() {
+            sym.to_owned()
+        } else if let Some(addr) = self.effective_address() {
+            addr.to_owned()
+        } else {
+            "-".to_owned()
+        }
+    }
+
     pub fn matches_query(&self, query: &str) -> bool {
         let q = query.trim();
         self.key().eq_ignore_ascii_case(q)
@@ -209,12 +295,10 @@ impl ObjectEntry {
                 .as_deref()
                 .is_some_and(|l| l.eq_ignore_ascii_case(q))
             || self
-                .symbol
-                .as_deref()
+                .effective_symbol()
                 .is_some_and(|s| s.eq_ignore_ascii_case(q))
             || self
-                .index
-                .as_deref()
+                .effective_index()
                 .is_some_and(|idx| idx.eq_ignore_ascii_case(q))
     }
 
@@ -334,12 +418,13 @@ impl ObjectEntry {
         Ok(val)
     }
 
-    fn resolve_memory(
+    fn resolve_memory_with_mailbox(
         &self,
         loaded_symbols: Option<&[Arc<MemoryVariable>]>,
+        mailbox_base: Option<u32>,
     ) -> Result<Option<ResolvedBinding>, String> {
         let explicit_scalar = ScalarType::from_name(&self.data_type);
-        if let Some(addr_raw) = self.address.as_deref().filter(|s| !s.trim().is_empty()) {
+        if let Some(addr_raw) = self.effective_address() {
             let address = parse_hex_or_u32(addr_raw, "内存地址")?;
             let scalar = self.scalar_type()?;
             return Ok(Some(ResolvedBinding::Memory {
@@ -348,29 +433,41 @@ impl ObjectEntry {
                 little_endian: self.little_endian,
             }));
         }
-        if let Some(sym) = self.symbol.as_deref().filter(|s| !s.trim().is_empty()) {
-            let vars = loaded_symbols.ok_or_else(|| {
-                format!(
+        if let Some(sym) = self.effective_symbol() {
+            if let Some(vars) = loaded_symbols {
+                if let Some(found) = vars
+                    .iter()
+                    .find(|v| v.name == sym)
+                    .or_else(|| vars.iter().find(|v| v.name.ends_with(&format!(".{sym}"))))
+                {
+                    return Ok(Some(ResolvedBinding::Memory {
+                        address: found.address,
+                        scalar: explicit_scalar.unwrap_or(found.scalar),
+                        little_endian: found.little_endian,
+                    }));
+                } else if self.effective_mailbox_offset().is_none() || mailbox_base.is_none() {
+                    return Err(format!("在 ELF 中未找到符号\"{sym}\""));
+                }
+            } else if self.effective_mailbox_offset().is_none() || mailbox_base.is_none() {
+                return Err(format!(
                     "对象\"{}\"绑定了符号\"{sym}\", 请通过 --elf 或 profile.connection.elf 提供 ELF 文件",
                     self.key()
-                )
-            })?;
-            let found = vars
-                .iter()
-                .find(|v| v.name == sym)
-                .or_else(|| vars.iter().find(|v| v.name.ends_with(&format!(".{sym}"))))
-                .ok_or_else(|| format!("在 ELF 中未找到符号\"{sym}\""))?;
+                ));
+            }
+        }
+        if let (Some(base), Some(off)) = (mailbox_base, self.effective_mailbox_offset()) {
+            let scalar = self.scalar_type()?;
             return Ok(Some(ResolvedBinding::Memory {
-                address: found.address,
-                scalar: explicit_scalar.unwrap_or(found.scalar),
-                little_endian: found.little_endian,
+                address: base.wrapping_add(off),
+                scalar,
+                little_endian: self.little_endian,
             }));
         }
         Ok(None)
     }
 
     fn resolve_bus(&self) -> Result<Option<ResolvedBinding>, String> {
-        if let Some(idx_raw) = self.index.as_deref().filter(|s| !s.trim().is_empty()) {
+        if let Some(idx_raw) = self.effective_index() {
             let (index, subindex) = parse_object_index(idx_raw)?;
             let scalar = self.scalar_type()?;
             return Ok(Some(ResolvedBinding::BusObject {
@@ -394,6 +491,15 @@ impl ObjectEntry {
         transport: Option<TransportKind>,
         loaded_symbols: Option<&[Arc<MemoryVariable>]>,
     ) -> Result<ResolvedBinding, String> {
+        self.resolve_for_transport_with_mailbox(transport, loaded_symbols, None)
+    }
+
+    pub fn resolve_for_transport_with_mailbox(
+        &self,
+        transport: Option<TransportKind>,
+        loaded_symbols: Option<&[Arc<MemoryVariable>]>,
+        mailbox_base: Option<u32>,
+    ) -> Result<ResolvedBinding, String> {
         match transport {
             Some(TransportKind::Ethercat) => {
                 if let Some(bus) = self.resolve_bus()? {
@@ -405,23 +511,23 @@ impl ObjectEntry {
                 ))
             }
             Some(TransportKind::Jlink) => {
-                if let Some(mem) = self.resolve_memory(loaded_symbols)? {
+                if let Some(mem) = self.resolve_memory_with_mailbox(loaded_symbols, mailbox_base)? {
                     return Ok(mem);
                 }
                 Err(format!(
-                    "对象\"{}\"未定义 J-Link 内存地址或 ELF 符号 (address / symbol)",
+                    "对象\"{}\"未定义 J-Link 内存地址、ELF 符号或邮箱偏移 (address / symbol / mailboxOffset)",
                     self.key()
                 ))
             }
             _ => {
-                if let Some(mem) = self.resolve_memory(loaded_symbols)? {
+                if let Some(mem) = self.resolve_memory_with_mailbox(loaded_symbols, mailbox_base)? {
                     return Ok(mem);
                 }
                 if let Some(bus) = self.resolve_bus()? {
                     return Ok(bus);
                 }
                 Err(format!(
-                    "对象\"{}\"缺少 address, symbol 或 index 绑定定义",
+                    "对象\"{}\"缺少 address, symbol, mailboxOffset 或 index 绑定定义",
                     self.key()
                 ))
             }
@@ -433,18 +539,23 @@ impl ObjectEntry {
             id: Some(var.name.clone()),
             name: var.name.clone(),
             label: None,
+            layer: None,
             group: Some(group.to_owned()),
+            section: None,
             address: Some(format!("0x{:08X}", var.address)),
             symbol: Some(var.name.clone()),
             index: None,
+            binding: None,
             data_type: var.scalar.label().to_owned(),
             little_endian: var.little_endian,
             scale: 1.0,
             offset: 0.0,
             min: None,
+            exclusive_min: false,
             max: None,
             unit: None,
             writable,
+            default_value: None,
             format: None,
             enum_labels: BTreeMap::new(),
             hz: None,
@@ -487,18 +598,23 @@ impl ObjectEntry {
                     id: Some(name.clone()),
                     name,
                     label: None,
+                    layer: None,
                     group: Some("RAM".into()),
+                    section: None,
                     address: Some(addr_str),
                     symbol: None,
                     index: None,
+                    binding: None,
                     data_type: ty_str,
                     little_endian: le,
                     scale: 1.0,
                     offset: 0.0,
                     min: None,
+                    exclusive_min: false,
                     max: None,
                     unit: None,
                     writable: true,
+                    default_value: None,
                     format: None,
                     enum_labels: BTreeMap::new(),
                     hz: None,
@@ -522,18 +638,23 @@ impl ObjectEntry {
                     id: Some(name.clone()),
                     name,
                     label: None,
+                    layer: None,
                     group: Some("CoE".into()),
+                    section: None,
                     address: None,
                     symbol: None,
                     index: Some(idx_pair),
+                    binding: None,
                     data_type: ty_str,
                     little_endian: true,
                     scale: 1.0,
                     offset: 0.0,
                     min: None,
+                    exclusive_min: false,
                     max: None,
                     unit: None,
                     writable: true,
+                    default_value: None,
                     format: None,
                     enum_labels: BTreeMap::new(),
                     hz: None,
@@ -552,18 +673,23 @@ impl ObjectEntry {
                     id: Some(name.clone()),
                     name,
                     label: None,
+                    layer: None,
                     group: Some("CoE".into()),
+                    section: None,
                     address: None,
                     symbol: None,
                     index: Some(idx_pair),
+                    binding: None,
                     data_type: "u32".into(),
                     little_endian: true,
                     scale: 1.0,
                     offset: 0.0,
                     min: None,
+                    exclusive_min: false,
                     max: None,
                     unit: None,
                     writable: true,
+                    default_value: None,
                     format: None,
                     enum_labels: BTreeMap::new(),
                     hz: None,
@@ -577,18 +703,23 @@ impl ObjectEntry {
                 id: Some(name.clone()),
                 name,
                 label: None,
+                layer: None,
                 group: Some("RAM".into()),
+                section: None,
                 address: Some(clean.to_owned()),
                 symbol: None,
                 index: None,
+                binding: None,
                 data_type: "f32".into(),
                 little_endian: true,
                 scale: 1.0,
                 offset: 0.0,
                 min: None,
+                exclusive_min: false,
                 max: None,
                 unit: None,
                 writable: true,
+                default_value: None,
                 format: None,
                 enum_labels: BTreeMap::new(),
                 hz: None,
@@ -624,18 +755,23 @@ impl ObjectEntry {
             id: Some(name.clone()),
             name,
             label: None,
+            layer: None,
             group: Some("ELF".into()),
+            section: None,
             address: None,
             symbol: Some(sym_name.to_owned()),
             index: None,
+            binding: None,
             data_type: explicit_ty.unwrap_or("f32").to_owned(),
             little_endian: true,
             scale: 1.0,
             offset: 0.0,
             min: None,
+            exclusive_min: false,
             max: None,
             unit: None,
             writable: true,
+            default_value: None,
             format: None,
             enum_labels: BTreeMap::new(),
             hz: None,
@@ -646,11 +782,65 @@ impl ObjectEntry {
 }
 
 impl DeviceProfile {
+    pub fn normalized(mut self) -> Self {
+        for item in std::mem::take(&mut self.custom.sdo) {
+            if let Some(pos) = self.sdo.iter().position(|e| e.key() == item.key()) {
+                self.sdo[pos] = item;
+            } else {
+                self.sdo.push(item);
+            }
+        }
+        for item in std::mem::take(&mut self.custom.txpdo) {
+            if let Some(pos) = self.pdo.txpdo.iter().position(|e| e.key() == item.key()) {
+                self.pdo.txpdo[pos] = item;
+            } else {
+                self.pdo.txpdo.push(item);
+            }
+        }
+        for item in std::mem::take(&mut self.custom.rxpdo) {
+            if let Some(pos) = self.pdo.rxpdo.iter().position(|e| e.key() == item.key()) {
+                self.pdo.rxpdo[pos] = item;
+            } else {
+                self.pdo.rxpdo.push(item);
+            }
+        }
+        for p in std::mem::take(&mut self.custom.panels) {
+            let pid = p["id"].as_str().unwrap_or("");
+            if !pid.is_empty()
+                && let Some(pos) = self.panels.iter().position(|x| x["id"].as_str() == Some(pid))
+            {
+                self.panels[pos] = p;
+            } else {
+                self.panels.push(p);
+            }
+        }
+        for w in std::mem::take(&mut self.custom.workflows) {
+            let wid = w["id"].as_str().unwrap_or("");
+            if !wid.is_empty()
+                && let Some(pos) = self
+                    .workflows
+                    .iter()
+                    .position(|x| x["id"].as_str() == Some(wid))
+            {
+                self.workflows[pos] = w;
+            } else {
+                self.workflows.push(w);
+            }
+        }
+        self
+    }
+
+    pub fn mailbox_base_address(&self) -> Option<u32> {
+        let raw = self.connection.mailbox_address.as_deref()?.trim();
+        parse_hex_or_u32(raw, "mailboxAddress").ok()
+    }
+
     pub fn load_from_path(path: &Path) -> Result<Self, String> {
         let bytes = std::fs::read(path)
             .map_err(|e| format!("无法读取 Profile 文件 {}: {e}", path.display()))?;
         let mut profile: Self = serde_json::from_slice(&bytes)
             .map_err(|e| format!("Profile JSON 解析失败 ({}): {e}", path.display()))?;
+        profile = profile.normalized();
         profile.base_dir = path.parent().map(Path::to_path_buf);
         Ok(profile)
     }
@@ -752,6 +942,7 @@ impl DeviceProfile {
 
 pub struct ObjectIo {
     pub transport: Option<TransportKind>,
+    pub mailbox_base: Option<u32>,
     pub symbols: Option<Vec<Arc<MemoryVariable>>>,
     pub shared_jlink: Option<crate::session_share::ActiveSessionInfo>,
     pub shared_ethercat: Option<crate::session_share::ActiveSessionInfo>,
@@ -774,13 +965,15 @@ impl ObjectIo {
         slave: u16,
         entries: &[&ObjectEntry],
     ) -> Result<Self, String> {
+        let mailbox_base = profile.and_then(DeviceProfile::mailbox_base_address);
         let need_symbols = entries.iter().any(|e| {
-            e.symbol.as_ref().is_some_and(|s| !s.trim().is_empty())
-                && e.address.as_ref().is_none_or(|a| a.trim().is_empty())
+            e.effective_symbol().is_some()
+                && e.effective_address().is_none()
+                && (e.effective_mailbox_offset().is_none() || mailbox_base.is_none())
                 && transport != Some(TransportKind::Ethercat)
         });
         let loaded_symbols = if let Some(path) = &elf_path
-            && (need_symbols || path.is_file())
+            && path.is_file()
         {
             Some(symbols::load(path)?.variables)
         } else if need_symbols {
@@ -792,7 +985,11 @@ impl ObjectIo {
         let mut needs_memory = false;
         let mut needs_bus = false;
         for entry in entries {
-            match entry.resolve_for_transport(transport, loaded_symbols.as_deref())? {
+            match entry.resolve_for_transport_with_mailbox(
+                transport,
+                loaded_symbols.as_deref(),
+                mailbox_base,
+            )? {
                 ResolvedBinding::Memory { .. } => needs_memory = true,
                 ResolvedBinding::BusObject { .. } => needs_bus = true,
             }
@@ -884,6 +1081,7 @@ impl ObjectIo {
 
         Ok(Self {
             transport,
+            mailbox_base,
             symbols: loaded_symbols,
             shared_jlink,
             shared_ethercat,
@@ -894,7 +1092,11 @@ impl ObjectIo {
     }
 
     pub fn read_entry(&mut self, entry: &ObjectEntry) -> Result<f64, String> {
-        let binding = entry.resolve_for_transport(self.transport, self.symbols.as_deref())?;
+        let binding = entry.resolve_for_transport_with_mailbox(
+            self.transport,
+            self.symbols.as_deref(),
+            self.mailbox_base,
+        )?;
         let raw_val = match binding {
             ResolvedBinding::Memory {
                 address,
@@ -953,7 +1155,11 @@ impl ObjectIo {
         }
         let validated = entry.validate_bounds(physical_value)?;
         let raw_val = entry.physical_to_raw(validated);
-        let binding = entry.resolve_for_transport(self.transport, self.symbols.as_deref())?;
+        let binding = entry.resolve_for_transport_with_mailbox(
+            self.transport,
+            self.symbols.as_deref(),
+            self.mailbox_base,
+        )?;
         match binding {
             ResolvedBinding::Memory {
                 address,
@@ -1062,5 +1268,66 @@ mod tests {
         let adhoc_coe = ObjectEntry::parse_adhoc("0x6041:0x00:u16", None, None).unwrap();
         assert_eq!(adhoc_coe.index.as_deref(), Some("0x6041:0x00"));
         assert_eq!(adhoc_coe.data_type, "u16");
+    }
+
+    #[test]
+    fn v3_yita_rtlink_profile_resolves_3_mode_bindings() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let prof = DeviceProfile::load_from_path(&root.join("projects/YITA_100P/YITA_100P.rtlink.json"))
+            .expect("load YITA_100P.rtlink.json");
+        assert_eq!(prof.schema.as_deref(), Some("rtlink-profile/v3"));
+        assert_eq!(
+            prof.companion_scope_profile.as_deref(),
+            Some("YITA_100P.rtscope.json")
+        );
+        let mbox = prof.mailbox_base_address().expect("mailbox base");
+        assert_eq!(mbox, 0xF020_0000);
+
+        let iq = prof.find_any("iq_a").expect("find iq_a txpdo");
+        // Without ELF loaded, J-Link falls back seamlessly to mailboxAddress + mailboxOffset!
+        assert_eq!(
+            iq.resolve_for_transport_with_mailbox(Some(TransportKind::Jlink), None, Some(mbox))
+                .unwrap(),
+            ResolvedBinding::Memory {
+                address: 0xF020_0000 + 64 + 24,
+                scalar: ScalarType::F32,
+                little_endian: true,
+            }
+        );
+        // With ELF symbol loaded, DWARF symbol address takes priority!
+        let fake_syms = vec![Arc::new(MemoryVariable {
+            id: 1,
+            name: "g_pdo_tx.iq_a".into(),
+            address: 0x0008_1234,
+            scalar: ScalarType::F32,
+            little_endian: true,
+        })];
+        assert_eq!(
+            iq.resolve_for_transport_with_mailbox(
+                Some(TransportKind::Jlink),
+                Some(&fake_syms),
+                Some(mbox),
+            )
+            .unwrap(),
+            ResolvedBinding::Memory {
+                address: 0x0008_1234,
+                scalar: ScalarType::F32,
+                little_endian: true,
+            }
+        );
+        // EtherCAT CoE index resolves simultaneously!
+        assert_eq!(
+            iq.resolve_for_transport_with_mailbox(Some(TransportKind::Ethercat), None, Some(mbox))
+                .unwrap(),
+            ResolvedBinding::BusObject {
+                index: 0x2601,
+                subindex: 0x03,
+                scalar: ScalarType::F32,
+            }
+        );
     }
 }

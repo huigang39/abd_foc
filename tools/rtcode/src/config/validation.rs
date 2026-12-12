@@ -997,7 +997,7 @@ mod tests {
             "NEO_95E",
             "NEO_95E_MINI",
         ] {
-            let path = root.join(name).join(format!("{name}.json"));
+            let path = crate::paths::resolve_project_file(&root.join(name));
             let bytes = std::fs::read(&path)
                 .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
             let value: serde_json::Value = serde_json::from_slice(&bytes)
@@ -1026,10 +1026,11 @@ mod tests {
             .unwrap()
             .parent()
             .unwrap()
-            .join("projects/YITA_100P/YITA_100P.json");
+            .join("projects/YITA_100P/YITA_100P.rtcode.json");
         let bytes = std::fs::read(&path).unwrap();
         let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        value["instances"]["app-state"]["parameters"]["stateMachine"] = serde_json::json!("unselected");
+        value["firmware"]["modules"]["app-state"]["parameters"]["stateMachine"] =
+            serde_json::json!("unselected");
         let project = crate::configuration::Configuration::parse(value)
             .map(Project::from_configuration)
             .unwrap();

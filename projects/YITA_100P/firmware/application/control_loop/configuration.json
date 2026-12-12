@@ -220,50 +220,6 @@
     {
       "moduleId": "app-control",
       "pageId": "app-control",
-      "key": "torqueDivider",
-      "type": "number",
-      "unit": "",
-      "label": "分频系数",
-      "hidden": false,
-      "path": "/instances/app-control/parameters/torqueDivider",
-      "value": 1
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "speedDivider",
-      "type": "number",
-      "unit": "",
-      "label": "分频系数",
-      "hidden": false,
-      "path": "/instances/app-control/parameters/speedDivider",
-      "value": 1
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "positionDivider",
-      "type": "number",
-      "unit": "",
-      "label": "分频系数",
-      "hidden": false,
-      "path": "/instances/app-control/parameters/positionDivider",
-      "value": 1
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
-      "key": "pdDivider",
-      "type": "number",
-      "unit": "",
-      "label": "分频系数",
-      "hidden": false,
-      "path": "/instances/app-control/parameters/pdDivider",
-      "value": 1
-    },
-    {
-      "moduleId": "app-control",
-      "pageId": "app-control",
       "key": "speedFeedback",
       "type": "speed-feedback",
       "unit": "",
@@ -354,6 +310,50 @@
       "hidden": true,
       "path": "/instances/app-control/parameters/torqueRateCutoffHz",
       "value": 100
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "torqueDivider",
+      "type": "number",
+      "unit": "",
+      "label": "分频系数",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/torqueDivider",
+      "value": 1
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "speedDivider",
+      "type": "number",
+      "unit": "",
+      "label": "分频系数",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/speedDivider",
+      "value": 1
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "positionDivider",
+      "type": "number",
+      "unit": "",
+      "label": "分频系数",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/positionDivider",
+      "value": 1
+    },
+    {
+      "moduleId": "app-control",
+      "pageId": "app-control",
+      "key": "pdDivider",
+      "type": "number",
+      "unit": "",
+      "label": "分频系数",
+      "hidden": false,
+      "path": "/instances/app-control/parameters/pdDivider",
+      "value": 1
     }
   ],
   "children": [],

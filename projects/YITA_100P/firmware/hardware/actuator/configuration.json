@@ -29,30 +29,28 @@
     "name": "YITA_100P",
     "motor": {
       "polePairs": 14,
-      "statorSlots": null,
       "resistanceOhm": 0.095833333,
       "inductanceDH": 0.000089633333333,
       "inductanceQH": 0.0000932,
       "fluxWb": 0.006063,
-      "torqueConstantNmA": null,
       "ratedCurrentA": 40.0,
       "maxCurrentA": 80.0,
       "ratedSpeedRpm": 1000.0,
       "maxSpeedRpm": 3000.0,
+      "ntcModel": "B3900_100K",
       "inertiaKgM2": 0.00001,
       "ratedTorqueNm": 45.0,
       "maxTorqueNm": 90.0,
       "warningTemperatureC": 85.0,
       "maxTemperatureC": 105.0,
-      "ntcModel": "B3900_100K"
+      "torqueConstantNmA": null
     },
     "reducer": {
       "ratio": 22.1538,
-      "efficiency": null,
-      "backlashArcmin": null,
-      "ratedOutputTorqueNm": null,
       "maxOutputTorqueNm": 90.0,
-      "peakTorqueMargin": 1.2
+      "peakTorqueMargin": 1.2,
+      "efficiency": null,
+      "backlashArcmin": null
     },
     "torqueCalibration": [],
     "torqueCalibrationEnabled": false

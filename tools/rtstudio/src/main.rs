@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use nsh_core::{
-    desktop::MainWindowOptions,
+    desktop::{MainWindowOptions, TitleBarOptions, TitleBarStyle},
     element::Root,
     geometry::{Size, px},
     platform::Appearance,
@@ -27,19 +27,33 @@ fn find_option(args: &[String], name: &str) -> Option<String> {
 
 fn parse_launch_config() -> LaunchConfig {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let initial_mode = if args.iter().any(|a| a == "--operate" || a == "--preview-scope") {
+    let initial_mode = if args.iter().any(|a| a == "--preview-scope" || a == "--scope") {
+        Some("scope".into())
+    } else if args.iter().any(|a| a == "--operate") {
         Some("operate".into())
-    } else if args.iter().any(|a| a == "--simulate") {
-        Some("simulate".into())
     } else {
         find_option(&args, "--mode")
     };
+    let workbench_path = find_option(&args, "--workbench")
+        .map(PathBuf::from)
+        .or_else(|| {
+            args.iter()
+                .find(|a| !a.starts_with('-') && a.ends_with(".rtstudio.json"))
+                .map(PathBuf::from)
+        });
     let project_path = find_option(&args, "--project").map(PathBuf::from);
     let profile_path = find_option(&args, "--profile").map(PathBuf::from);
+    let initial_preset = find_option(&args, "--preset");
+    let initial_panel = find_option(&args, "--panel");
+    let initial_open_menu = find_option(&args, "--open-menu");
     let smoke_seconds = find_option(&args, "--smoke-seconds").and_then(|s| s.parse::<f64>().ok());
 
     LaunchConfig {
         initial_mode,
+        initial_preset,
+        initial_panel,
+        initial_open_menu,
+        workbench_path,
         project_path,
         profile_path,
         smoke_seconds,
@@ -49,12 +63,26 @@ fn parse_launch_config() -> LaunchConfig {
 
 fn build_root(config: LaunchConfig) -> Root {
     set_launch_config(config);
+    let mut tb = TitleBarOptions::default();
+    tb.style = TitleBarStyle::Hidden;
+    tb.height = Some(px(44.0));
+
     let mut mw = MainWindowOptions::default();
-    mw.default_size = Some(Size::new(px(1360.0), px(860.0)));
-    Root::new::<StudioApp>(StudioAppProps::default)
+    mw.default_size = Some(Size::new(px(1380.0), px(860.0)));
+    mw.attributes.title_bar = Some(tb);
+    mw.attributes.min_size = Some(Some(Size::new(px(1020.0), px(660.0))));
+
+    let mut root = Root::new::<StudioApp>(StudioAppProps::default)
         .app_id("dev.rtstudio.app")
-        .appearance(Appearance::Light)
-        .main_window(mw)
+        .appearance(Appearance::System)
+        // Load ONLY the 7-segment LCD font (`Digital-7 Mono`) for PDO digital readouts;
+        // all other UI text & tabular numbers use NSH Gallery's native system typography.
+        .font(include_bytes!("../../../assets/fonts/Digital-7-Mono.ttf").as_slice())
+        .main_window(mw);
+    if let Ok(toks) = nsh_base::tokens_of(Some(rtstudio::theme::GALLERY_THEME_JSON)) {
+        root = root.tokens(toks);
+    }
+    root
 }
 
 #[cfg(windows)]
@@ -68,8 +96,8 @@ fn main() -> std::process::ExitCode {
     let options = AppOptions {
         app_id: "dev.rtstudio.app".into(),
         title: "rtstudio".into(),
-        appearance: WinAppearance::Light,
-        size: (1360, 860),
+        appearance: WinAppearance::System,
+        size: (1380, 860),
         limits: Limits::standalone(),
         login_item: false,
         ..AppOptions::default()
@@ -79,14 +107,40 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(target_os = "macos")]
 fn main() -> std::process::ExitCode {
+    use nsh_platform_macos::{
+        AppOptions, AppSource, Appearance as MacAppearance, Limits, run_app,
+    };
+
     let config = parse_launch_config();
     let root = build_root(config);
-    nsh_platform_macos::run_rust_app(root, "rtstudio")
+    let options = AppOptions {
+        app_id: "dev.rtstudio.app".into(),
+        title: "rtstudio".into(),
+        appearance: MacAppearance::System,
+        size: (1380, 860),
+        limits: Limits::standalone(),
+        login_item: false,
+        ..AppOptions::default()
+    };
+    run_app(AppSource::Rust(root), options)
 }
 
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
+    use nsh_platform_linux::{
+        AppOptions, AppSource, Appearance as LinuxAppearance, Limits, run_app,
+    };
+
     let config = parse_launch_config();
     let root = build_root(config);
-    nsh_platform_linux::run_rust_app(root, "rtstudio")
+    let options = AppOptions {
+        app_id: "dev.rtstudio.app".into(),
+        title: "rtstudio".into(),
+        appearance: LinuxAppearance::System,
+        size: (1380, 860),
+        limits: Limits::standalone(),
+        login_item: false,
+        ..AppOptions::default()
+    };
+    run_app(AppSource::Rust(root), options)
 }
