@@ -10,25 +10,9 @@
       "pageId": "algo-filter",
       "path": "/instances/algo-filter/parameters/children/0",
       "value": {
-        "id": "motor_temperature_low_pass",
-        "type": "motor_temperature_low_pass",
-        "name": "电机温度低通",
-        "compiled": true,
-        "enabled": true,
-        "routing": {},
-        "parameters": {
-          "cutoffHz": 0.8
-        }
-      }
-    },
-    {
-      "moduleId": "algo-filter",
-      "pageId": "algo-filter",
-      "path": "/instances/algo-filter/parameters/children/1",
-      "value": {
-        "id": "inverter_temperature_low_pass",
-        "type": "inverter_temperature_low_pass",
-        "name": "逆变器温度低通",
+        "id": "temperature_low_pass",
+        "type": "temperature_low_pass",
+        "name": "温度低通",
         "compiled": true,
         "enabled": true,
         "routing": {},

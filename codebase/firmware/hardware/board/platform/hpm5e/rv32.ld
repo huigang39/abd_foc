@@ -272,6 +272,7 @@ SECTIONS
     } > AXI_SRAM_NONCACHEABLE
 
     .ahb_sram (NOLOAD) : {
+        . = ALIGN(4);
         KEEP(*(.ahb_sram))
         KEEP(*(.ahb_sram.*))
     } > AHB_SRAM

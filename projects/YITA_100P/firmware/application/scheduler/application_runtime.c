@@ -15,6 +15,9 @@
 PLATFORM_NOINIT(".host_mailbox", 4) volatile HostMailbox host_mailbox;
 PLATFORM_NOINIT(".parameter_mailbox", 4) volatile ParameterMailbox parameter_mailbox;
 static Parameters parameters;
+#include "board_policy.h"
+#include "canfd_transport.h"
+static CanFdTransport canfd_transport;
 static DriveState drive;
 static ControlExchange control_exchange;
 static HardwareExchange hardware_exchange;
@@ -88,8 +91,14 @@ static void background_tasks(uint32_t now) {
         control_parameter_revision = parameters.revision;
         }
         if (task == TASK_COMMUNICATION) {
-        DriveCommand command =
-            host_command(&host, &host_mailbox, now, &drive.config, &drive.previous_output);
+        canfd_transport_poll(&canfd_transport, &parameters, &drive.config, now);
+        DriveCommand command = host_dual_command(&host,
+                                                 &host_mailbox,
+                                                 &canfd_transport.host,
+                                                 &canfd_transport.mailbox,
+                                                 now,
+                                                 &drive.config,
+                                                 &drive.previous_output);
             if (parameters_control_saving(&parameters)) {
                 command.enable = false;
                 command.calibrate = false;
@@ -99,6 +108,9 @@ static void background_tasks(uint32_t now) {
                 host.enable_requested = false;
                 host.calibration_requested = false;
                 host.reset_pending = false;
+                canfd_transport.host.enable_requested = false;
+                canfd_transport.host.calibration_requested = false;
+                canfd_transport.host.reset_pending = false;
             }
             const bool power_idle = !sample.output.gate_enabled &&
                 !drive.calibrating && !drive.torque.zero.active;
@@ -119,6 +131,8 @@ static void background_tasks(uint32_t now) {
             drive_state_command(&drive, &command);
             if (!parameters_saving(&parameters))
                 host_parameters(&host, &drive, &project_config);
+            if (!parameters_saving(&parameters))
+                host_parameters(&canfd_transport.host, &drive, &project_config);
         }
         if (task == TASK_CALIBRATION) {
             calibration_step(&drive, scheduler.tasks[TASK_CALIBRATION].elapsed_us);
@@ -175,6 +189,17 @@ static void background_tasks(uint32_t now) {
     parameters_service(&parameters,
                        &drive,
                        &project_config,
+                       &canfd_transport.param_mailbox,
+                       1,
+                       canfd_transport.host.owner,
+                       applied_parameter_revision,
+                       (canfd_transport.host.owner && !canfd_transport.host.timed_out &&
+                        !canfd_transport.host.command_bad) ||
+                           disabled,
+                       disabled);
+    parameters_service(&parameters,
+                       &drive,
+                       &project_config,
                        &parameter_mailbox,
                        0,
                        host.owner,
@@ -187,6 +212,8 @@ static void background_tasks(uint32_t now) {
         feedback.gate_enabled = sample.output.gate_enabled;
         host_feedback(
             &host, &host_mailbox, &drive.sample.frame, &drive.config, &feedback);
+        canfd_transport_feedback(
+            &canfd_transport, &drive.sample.frame, &drive.config, &feedback, now);
     }
 }
 
@@ -207,6 +234,11 @@ bool application_runtime_init(CurrentTransport *current,
         !hardware_exchange_init(&hardware_exchange, hardware, hardware_timeout_us))
         return false;
     host_init_checked(&host, &host_mailbox);
+    canfd_transport_init(&canfd_transport,
+                         &parameters,
+                         BOARD_CANFD_NODE_ID,
+                         BOARD_CANFD_NOMINAL_BPS,
+                         BOARD_CANFD_DATA_BPS);
     parameters_init(&parameters, &drive, &project_config, storage, session);
     parameters_mailbox_init(&parameters, &parameter_mailbox);
     control_parameter_revision = parameters.revision;
@@ -227,6 +259,7 @@ void application_runtime_poll(void) {
     if (!application_clock_us) {
         return;
     }
+    canfd_transport_poll(&canfd_transport, &parameters, &drive.config, application_clock_us());
     background_tasks(application_clock_us());
 }
 

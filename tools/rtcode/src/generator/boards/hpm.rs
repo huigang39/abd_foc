@@ -33,9 +33,12 @@ pub fn inspect(p: &Value) -> Value {
         "请选择 YTD-DRV-HPMMAIN62H-V101 板型",
     );
     require(
-        p["operation"]["transport"] == "jlink" && !crate::generator::foc_policy::ethercat_enabled(p),
+        matches!(
+            p["operation"]["transport"].as_str(),
+            Some("jlink" | "canfd")
+        ) && !crate::generator::foc_policy::ethercat_enabled(p),
         "operation.transport",
-        "HPM 板当前运行通道为 J-Link/JTAG; 内置 EtherCAT ESC, CAN-FD 和 USB 协议尚未接入",
+        "HPM 板当前支持 J-Link 与 CAN-FD (MCAN0 PB00/PB01/PB02); 内置 EtherCAT ESC 尚未接入",
     );
     for key in ["clockSource", "oscillatorHz", "busClockHz", "timerClockHz"] {
         require(
@@ -76,7 +79,7 @@ pub fn inspect(p: &Value) -> Value {
         require(
             sensors[key] == hw["hw-drivers"][key],
             &format!("hw-drivers.{key}"),
-            "门极使能必须为 PF06 高有效, FD6288Q 不使用 SPI 寄存器配置",
+            "门极使能必须为 PF06 低有效, 预驱不使用 SPI 寄存器配置",
         );
     }
 
@@ -209,9 +212,9 @@ pub fn inspect(p: &Value) -> Value {
                 };
                 if i == 4 {
                     require(
-                        models[0] == 2,
+                        models[0] != 0,
                         "hw-peripherals.resources",
-                        "板载 NTC 型号必须为 NCP15XV103J03RC",
+                        "请在驱动板选型中选择有效的板载 NTC 型号",
                     );
                 }
             }

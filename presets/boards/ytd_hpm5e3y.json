@@ -118,7 +118,7 @@
           },
           {
             "id": "inverter-temperature",
-            "name": "逆变器温度",
+            "name": "驱动板温度",
             "kind": "adc",
             "instance": "ADC0",
             "preset": "temperature",
@@ -239,7 +239,7 @@
         "gateDriverCapability": "present",
         "gateDriverModel": "discrete",
         "gateDriverEnablePin": "PF06",
-        "gateDriverEnableLevel": "high",
+        "gateDriverEnableLevel": "low",
         "gateDriverSourceHighMa": "unselected",
         "gateDriverSinkHighMa": "unselected",
         "gateDriverSourceLowMa": "unselected",

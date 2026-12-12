@@ -175,6 +175,7 @@
         "execution": { "type": "object" },
         "build": { "type": "object" },
         "layerVersions": { "type": "object" },
+        "protocol": { "type": "object" },
         "policy": { "type": "object" }
       }
     }

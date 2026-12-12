@@ -43,7 +43,7 @@ pub fn limits(project: &Value, kind: &str) -> Result<Value, String> {
     let title = if kind == KINDS[0] {
         "电机过温"
     } else {
-        "逆变器过温"
+        "驱动板过温"
     };
     if entries.next().is_some() {
         return Err(format!("{title}不能重复添加"));

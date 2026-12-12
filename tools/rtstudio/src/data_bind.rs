@@ -207,6 +207,13 @@ impl<'a> DataContext<'a> {
                     picked_path
                         .map(|p| Value::String(p.to_owned()))
                         .unwrap_or(Value::Null)
+                } else if !s.contains("{{")
+                    && (s.starts_with("$ui/")
+                        || s.starts_with("$link/")
+                        || s.starts_with("$code/")
+                        || s.starts_with("$scope/"))
+                {
+                    self.resolve(s)
                 } else if s.starts_with('$') && !s.contains("{{") {
                     Value::String(self.expand_path(s))
                 } else {

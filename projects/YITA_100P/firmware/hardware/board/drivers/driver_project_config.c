@@ -20,8 +20,8 @@ const EncoderConfig encoder_config = {
     .output_offset_rad = 0.0f,
     .request_period_us = 64,
     .response_timeout_us = 500,
-    .motor_fresh_timeout_us = 500,
-    .output_fresh_timeout_us = 500,
+    .motor_fresh_timeout_us = 1000,
+    .output_fresh_timeout_us = 1000,
     .startup_delay_us = 200000,
     .checksum_failure_us = 0,
 };
@@ -45,5 +45,5 @@ const TorqueSensorUartConfig torque_sensor_uart_config = {
 const GateDriverConfig gate_driver_config = {
     .port = 6u,
     .pin = 6u,
-    .enable_high = true,
+    .enable_high = false,
 };

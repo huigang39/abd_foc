@@ -9,6 +9,10 @@ pub fn shared_memory_enabled(project: &Value) -> bool {
     crate::communication::enabled(project, "shared_memory")
 }
 
+pub fn canfd_enabled(project: &Value) -> bool {
+    crate::communication::enabled(project, "canfd")
+}
+
 pub fn ethercat_core(project: &Value) -> &str {
     text(&project["execution"]["assignments"]["app-communication"])
 }
@@ -96,8 +100,11 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
         crate::temperature::limits(project, "inverter_overtemperature")?;
     let comms = &project["instances"]["app-communication"]["parameters"];
     for bus in array(&comms["buses"]) {
-        if bus["transport"] != "ethercat" && bus["transport"] != "shared_memory" {
-            return Err("当前固件支持 EtherCAT, 共享内存和 J-Link".into());
+        if !matches!(
+            bus["transport"].as_str(),
+            Some("ethercat" | "shared_memory" | "canfd")
+        ) {
+            return Err("当前固件支持 CAN-FD, EtherCAT, 共享内存和 J-Link".into());
         }
     }
     let timeout = crate::firmware_policy::command_timeout_us(project)?;
@@ -356,7 +363,7 @@ pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
         "drive":config,"memoryPolicy":crate::generator::foc_board::effective_memory_policy(project),
         "encoderTimeoutUs":{"motor":project["instances"]["hw-drivers"]["parameters"]["motorEncoderTimeoutUs"],
             "output":project["instances"]["hw-drivers"]["parameters"]["outputEncoderTimeoutUs"]},
-        "faults":faults,"transports":{"jlink":true,"ethercat":ethercat_enabled(project)},
+        "faults":faults,"transports":{"jlink":true,"ethercat":ethercat_enabled(project),"canfd":canfd_enabled(project)},
         "calibrationStorage":if crate::generator::hpm_board::is_target(project){"unavailable"}else{"host-backup-only"},"reservedFlashIsNotPersistence":true,
         "backgroundTasks":crate::schedule::BACKGROUND_TASKS.iter().chain(std::iter::once(&crate::schedule::TEMPERATURE_TASK)).enumerate().map(|(index,id)|json!({"id":id,"periodUs":config["task_period_us"][index],"priority":config["task_priority"][index]})).collect::<Vec<_>>(),
         "execution":"adc-current-loop-with-periodic-background-tasks","hardwareVerified":false,

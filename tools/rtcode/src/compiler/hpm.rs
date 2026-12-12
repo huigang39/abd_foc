@@ -162,7 +162,7 @@ pub(crate) fn compile(
     .iter()
     .map(|p| format!("{soc}/{p}"))
     .collect();
-    for driver in ["adc16", "pwmv2", "pllctlv2", "uart", "ewdg", "pmp"] {
+    for driver in ["adc16", "pwmv2", "pllctlv2", "uart", "ewdg", "pmp", "mcan"] {
         sdk_sources.push(format!("drivers/src/hpm_{driver}_drv.c"));
     }
     sdk_sources.push("arch/riscv/l1c/hpm_l1c_drv.c".into());
@@ -767,7 +767,8 @@ pub(crate) fn compile(
     } else {
         0
     };
-    let updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{"rv32":flash_base as u32},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":0xF0201FC0u32,"imageAddress":flash_base as u32,"resetHandler":obj.entry()},"operationJlink":{"version":4,"address":0xF0200000u32,"size":256,"interface":"JTAG"},"operationParameters":{"revision":2,"groups":if speed {63} else {51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-if-vf-asc","requiredSensorMask":required_sensors,"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":false,"speedFeedbackEnabled":speed,"dynamicPidEnabled":false,"electricalOffsetRecovery":false},"operationTransports":{"jlink":true,"ethercat":false,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["parameters"]["policy"],"target":{"adapter":"hpm5e3y-ytd","protocol":"min-foc-jlink-v4"},"trace":{},"unsupported":["ethercat-esc","canfd-protocol","usb-protocol"],"hardwareVerified":true,"compiledAt":chrono::Utc::now().to_rfc3339()});
+    let canfd = crate::generator::foc_policy::canfd_enabled(project);
+    let updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{"rv32":flash_base as u32},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":0xF0201FC0u32,"imageAddress":flash_base as u32,"resetHandler":obj.entry()},"operationJlink":{"version":4,"address":0xF0200000u32,"size":256,"interface":"JTAG"},"operationParameters":{"revision":2,"groups":if speed {63} else {51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-if-vf-asc","requiredSensorMask":required_sensors,"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":false,"speedFeedbackEnabled":speed,"dynamicPidEnabled":false,"electricalOffsetRecovery":false},"operationTransports":{"jlink":true,"ethercat":false,"canfd":canfd,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["parameters"]["policy"],"target":{"adapter":"hpm5e3y-ytd","protocol":"min-foc-jlink-v4"},"trace":{},"unsupported":["ethercat-esc","usb-protocol"],"hardwareVerified":true,"compiledAt":chrono::Utc::now().to_rfc3339()});
     for (k, v) in updates.as_object().unwrap() {
         manifest[k] = v.clone();
     }

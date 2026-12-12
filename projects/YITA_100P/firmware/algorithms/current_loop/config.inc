@@ -1,7 +1,7 @@
     .current.kp_d = 0.56318283f,
     .current.kp_q = 0.58559287f,
     .current.ki = 602.1386f,
-    .current.current_limit_a = 78.045f,
+    .current.current_limit_a = 8.0f,
     .current.feedforward = true,
     .current.angle_delay_cycles = 1.5f,
     .current_divider = 1,

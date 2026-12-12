@@ -270,7 +270,7 @@
           },
           {
             "id": "common-temperature",
-            "name": "逆变器温度",
+            "name": "驱动板温度",
             "kind": "adc",
             "instance": "",
             "pins": {},

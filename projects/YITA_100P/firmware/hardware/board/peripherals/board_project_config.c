@@ -1,7 +1,7 @@
 #include "board_peripherals.h"
 
 const BoardConfig board_config = {
-    .pwm_hz = 15625,
+    .pwm_hz = 20000,
     .deadtime_ns = 500,
     .adc_clock_hz = 50000000,
     .adc_bits = 16,

@@ -27,6 +27,8 @@ pub struct ChannelProfileDef {
     pub id: String,
     pub label: String,
     #[serde(default)]
+    pub group: Option<String>,
+    #[serde(default)]
     pub unit: String,
     #[serde(default)]
     pub axis_group: Option<String>,
@@ -170,6 +172,7 @@ impl ScopeProfile {
 pub struct ResolvedChannelMeta {
     pub id: String,
     pub label: String,
+    pub group: String,
     pub unit: String,
     pub color: String,
     pub axis_group: String,
@@ -215,6 +218,8 @@ pub struct ScopeTab {
 
 pub struct RtscopeDaemonState {
     pub ui_revision: u64,
+    pub sample_seq: u64,
+    pub clear_seq: u64,
     pub profile: Option<ScopeProfile>,
     pub profile_path: Option<PathBuf>,
     pub max_points: usize,
@@ -242,7 +247,7 @@ pub struct RtscopeDaemonState {
 
 impl Default for RtscopeDaemonState {
     fn default() -> Self {
-        Self::new(50_000, 2.0)
+        Self::new(200_000, 2.0)
     }
 }
 
@@ -250,10 +255,12 @@ impl RtscopeDaemonState {
     pub fn new(max_points: usize, window_s: f64) -> Self {
         let mut state = Self {
             ui_revision: 1,
+            sample_seq: 0,
+            clear_seq: 0,
             profile: None,
             profile_path: None,
             max_points: max_points.max(1000),
-            window_s: window_s.clamp(0.05, 3600.0),
+            window_s: window_s.max(0.02),
             viewport_px: 960,
             paused: false,
             scale_mode: "dual".into(),
@@ -320,7 +327,7 @@ impl RtscopeDaemonState {
             }
             if pt.id == "main" {
                 if let Some(w) = pt.window_seconds {
-                    self.window_s = w.clamp(0.05, 3600.0);
+                    self.window_s = w.max(0.02);
                 }
                 if let Some(sm) = &pt.scale_mode {
                     self.scale_mode = sm.clone();
@@ -363,6 +370,13 @@ impl RtscopeDaemonState {
                 self.active_tab = self.tabs[0].id.clone();
             }
         }
+        if self.channels.is_empty() {
+            for ch in &prof.channels {
+                if !ch.id.is_empty() && !self.channels.contains(&ch.id) {
+                    self.channels.push(ch.id.clone());
+                }
+            }
+        }
         self.profile = Some(prof);
         self.user_customized_channels = false;
         self.refresh_default_visible_channels();
@@ -377,6 +391,10 @@ impl RtscopeDaemonState {
             return ResolvedChannelMeta {
                 id: found.id.clone(),
                 label: found.label.clone(),
+                group: found
+                    .group
+                    .clone()
+                    .unwrap_or_else(|| "通道".to_owned()),
                 unit: found.unit.clone(),
                 color: found
                     .color
@@ -394,6 +412,7 @@ impl RtscopeDaemonState {
         ResolvedChannelMeta {
             id: id.to_owned(),
             label: id.to_owned(),
+            group: "通道".to_owned(),
             unit: String::new(),
             color: PALETTE[fallback_idx % PALETTE.len()].to_owned(),
             axis_group: "generic".to_owned(),
@@ -481,15 +500,18 @@ impl RtscopeDaemonState {
                 row[1 + col] = val;
             }
         }
-        for existing in &mut self.samples {
-            if existing.len() < row.len() {
-                existing.resize(row.len(), f64::NAN);
+        if added_channel {
+            for existing in &mut self.samples {
+                if existing.len() < row.len() {
+                    existing.resize(row.len(), f64::NAN);
+                }
             }
         }
         if self.samples.len() >= self.max_points {
             self.samples.pop_front();
         }
         self.samples.push_back(row);
+        self.sample_seq = self.sample_seq.wrapping_add(1);
 
         // Single-shot trigger detection & post-trigger auto-freeze
         if self.trigger_mode == "single" && self.single_armed {
@@ -531,10 +553,11 @@ impl RtscopeDaemonState {
         let search_floor = (latest_t - self.window_s * 2.5).max(0.0);
         let rising = self.trigger_edge != "falling";
         let lvl = self.trigger_level;
+        let start_idx = self.samples.partition_point(|r| r[0] < search_floor);
 
         let mut prev: Option<(f64, f64)> = None;
         let mut last_crossing: Option<f64> = None;
-        for row in self.samples.iter().filter(|r| r[0] >= search_floor) {
+        for row in self.samples.range(start_idx..) {
             let Some(y) = row.get(1 + col).copied().filter(|v| v.is_finite()) else {
                 continue;
             };
@@ -582,7 +605,7 @@ impl RtscopeDaemonState {
         let removable = preset.as_ref().map(|p| p.removable).unwrap_or(true);
         if let Some(p) = &preset {
             if let Some(w) = p.window_seconds {
-                self.window_s = w.clamp(0.05, 3600.0);
+                self.window_s = w.max(0.02);
             }
             if let Some(sm) = &p.scale_mode {
                 self.scale_mode = sm.clone();
@@ -897,13 +920,15 @@ impl RtscopeDaemonState {
 
                     let mut series_json = Vec::new();
                     let mut raw_for_cursors: Vec<(ResolvedChannelMeta, Vec<[f64; 2]>)> = Vec::new();
+                    let win_start_idx = self.samples.partition_point(|r| r[0] < t_min);
+                    let win_end_idx = self.samples.partition_point(|r| r[0] <= t_max + 1e-6);
+                    let ov_stride = (self.samples.len() / 192).max(1);
                     for ch_name in selected {
                         if let Some(col) = self.channels.iter().position(|c| c == ch_name) {
                             let meta = self.channel_meta(ch_name, col);
                             let raw: Vec<[f64; 2]> = self
                                 .samples
-                                .iter()
-                                .filter(|r| r[0] >= t_min && r[0] <= t_max + 1e-6)
+                                .range(win_start_idx..win_end_idx)
                                 .filter_map(|r| {
                                     let y = r.get(1 + col).copied()?;
                                     y.is_finite().then_some([r[0], y])
@@ -938,15 +963,15 @@ impl RtscopeDaemonState {
                                     (decimate_minmax(&raw, max_buckets), axis)
                                 };
 
-                            let full_raw: Vec<[f64; 2]> = self
+                            let overview_pts: Vec<[f64; 2]> = self
                                 .samples
                                 .iter()
+                                .step_by(ov_stride)
                                 .filter_map(|r| {
                                     let y = r.get(1 + col).copied()?;
                                     y.is_finite().then_some([r[0], y])
                                 })
                                 .collect();
-                            let overview_pts = decimate_minmax(&full_raw, 96);
 
                             let display_lbl = if meta.unit.is_empty() {
                                 meta.label.clone()
@@ -1093,12 +1118,12 @@ impl RtscopeDaemonState {
 
         let mut stat_rows = Vec::new();
         let mut sparklines = serde_json::Map::new();
+        let stat_start_idx = self.samples.partition_point(|r| r[0] < t_min);
         for (col, ch_name) in self.channels.iter().enumerate() {
             let meta = self.channel_meta(ch_name, col);
             let win_pts: Vec<[f64; 2]> = self
                 .samples
-                .iter()
-                .filter(|r| r[0] >= t_min)
+                .range(stat_start_idx..)
                 .filter_map(|r| {
                     let v = r.get(1 + col).copied()?;
                     v.is_finite().then_some([r[0], v])
@@ -1141,10 +1166,10 @@ impl RtscopeDaemonState {
                             title_with_unit,
                             format!("{latest:.4}"),
                             format!("{mean:.4}"),
-                            format!("{min:.4}"),
-                            format!("{max:.4}"),
+                            format!("{rms:.4}"),
                             format!("{:.4}", max - min),
-                            format!("{rms:.4}")
+                            format!("{max:.4}"),
+                            format!("{min:.4}")
                         ]
                     }));
                 }
@@ -1263,7 +1288,7 @@ impl RtscopeDaemonState {
         } else if action == "wheel_zoom" || action == "plot.wheel_dy" {
             if let Some(dy) = value.as_f64().or_else(|| params["dy"].as_f64()) {
                 let factor = if dy < 0.0 { 0.8 } else { 1.25 };
-                self.window_s = (self.window_s * factor).clamp(0.05, 120.0);
+                self.window_s = (self.window_s * factor).max(0.02);
                 self.ui_revision += 1;
             }
         } else if action == "place_cursor" || action == "scope.place_cursor" {
@@ -1346,6 +1371,7 @@ impl RtscopeDaemonState {
             self.ui_revision += 1;
         } else if action == "clear" || action == "scope.clear" {
             self.samples.clear();
+            self.clear_seq = self.clear_seq.wrapping_add(1);
             self.cursor_a = None;
             self.cursor_b = None;
             self.single_triggered_at = None;
@@ -1356,7 +1382,7 @@ impl RtscopeDaemonState {
                 .or_else(|| value.as_str().and_then(|s| s.parse::<f64>().ok()))
                 .or_else(|| params["windowS"].as_f64())
             {
-                self.window_s = w.clamp(0.05, 3600.0);
+                self.window_s = w.max(0.02);
                 self.ui_revision += 1;
             }
         } else if action == "set_scale_mode" || action == "scope.scale_mode" {
@@ -1674,7 +1700,7 @@ pub fn handle_rpc_request(state: &mut RtscopeDaemonState, req: &Value) -> Value 
         "ping" | "daemon.info" => Ok(json!({
             "tool": "rtscope",
             "version": env!("CARGO_PKG_VERSION"),
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "profileName": state.profile.as_ref().map(|p| p.name.as_str()),
             "samples": state.samples.len(),
             "channels": state.channels
@@ -1707,6 +1733,85 @@ pub fn handle_rpc_request(state: &mut RtscopeDaemonState, req: &Value) -> Value 
                 .unwrap_or_default();
             state.ingest(t, &chs, &vals);
             Ok(json!({"ok": true}))
+        }
+        "scope.ingest_batch" => {
+            let chs: Vec<String> = params["channels"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(rows) = params["rows"].as_array() {
+                let mut vals_buf = Vec::with_capacity(chs.len());
+                for r in rows {
+                    if let Some(arr) = r.as_array()
+                        && let Some(t) = arr.first().and_then(Value::as_f64)
+                    {
+                        vals_buf.clear();
+                        for v in arr.iter().skip(1) {
+                            vals_buf.push(v.as_f64().unwrap_or(f64::NAN));
+                        }
+                        state.ingest(t, &chs, &vals_buf);
+                    }
+                }
+            }
+            Ok(json!({"ok": true, "seq": state.sample_seq}))
+        }
+        "scope.poll_samples" => {
+            let since = params["sinceSeq"].as_u64().unwrap_or(0);
+            let max_rows = params["maxRows"].as_u64().unwrap_or(8192) as usize;
+            let include_meta = params["includeMeta"].as_bool().unwrap_or(true);
+            let available = state.samples.len();
+            let delta = (state.sample_seq.saturating_sub(since)) as usize;
+            let take_n = delta.min(available).min(max_rows);
+            let start_idx = available.saturating_sub(take_n);
+            let rows: Vec<&Vec<f64>> = state.samples.range(start_idx..).collect();
+
+            if include_meta {
+                let mut ch_defs = Vec::new();
+                for (idx, ch_name) in state.channels.iter().enumerate() {
+                    let meta = state.channel_meta(ch_name, idx);
+                    ch_defs.push(json!({
+                        "id": meta.id,
+                        "label": meta.label,
+                        "group": meta.group,
+                        "unit": meta.unit,
+                        "color": meta.color,
+                        "colorIndex": idx,
+                        "axisGroup": meta.axis_group,
+                        "dashed": meta.dashed,
+                        "hidden": state.is_hidden_channel(ch_name, idx)
+                    }));
+                }
+                let axis_groups = state
+                    .profile
+                    .as_ref()
+                    .map(|p| json!(p.axis_groups))
+                    .unwrap_or_else(|| json!({}));
+                Ok(json!({
+                    "seq": state.sample_seq,
+                    "clearSeq": state.clear_seq,
+                    "uiRevision": state.ui_revision,
+                    "channels": state.channels,
+                    "channelDefs": ch_defs,
+                    "axisGroups": axis_groups,
+                    "defaultVisible": state.visible_channels,
+                    "defaultWindowS": state.window_s,
+                    "defaultScaleMode": state.scale_mode,
+                    "rows": rows
+                }))
+            } else {
+                Ok(json!({
+                    "seq": state.sample_seq,
+                    "clearSeq": state.clear_seq,
+                    "uiRevision": state.ui_revision,
+                    "channels": state.channels,
+                    "rows": rows
+                }))
+            }
         }
         "scope.open_tab" | "scope.open_live_tab" => {
             let tab_id = params["tabId"].as_str().unwrap_or("live-cal").to_owned();
@@ -1898,7 +2003,7 @@ mod tests {
                     "bus_voltage_v".into(),
                     "inverter_temp_c".into(),
                     "iq_a".into(),
-                    "iq_target_a".into(),
+                    "rx_iq_a".into(),
                     "output_speed_rad_s".into(),
                     "statusword".into(),
                 ],
@@ -1917,14 +2022,14 @@ mod tests {
         let plot = &frame["plot"];
         let series = plot["series"].as_array().unwrap();
         assert_eq!(series.len(), 3);
-        assert_eq!(series[0]["id"], "iq_a");
+        assert_eq!(series[0]["id"], "output_speed_rad_s");
         assert_eq!(series[0]["yAxis"], "left");
-        assert_eq!(series[1]["id"], "iq_target_a");
-        assert_eq!(series[1]["yAxis"], "left");
-        assert_eq!(series[2]["id"], "output_speed_rad_s");
+        assert_eq!(series[1]["id"], "iq_a");
+        assert_eq!(series[1]["yAxis"], "right");
+        assert_eq!(series[2]["id"], "rx_iq_a");
         assert_eq!(series[2]["yAxis"], "right");
-        assert_eq!(plot["yLabel"], "电流 (A)");
-        assert_eq!(plot["y2Label"], "角速度 (rad/s)");
+        assert_eq!(plot["yLabel"], "速度 (rad/s)");
+        assert_eq!(plot["y2Label"], "电流 (A)");
 
         let frame2 = state
             .apply_scope_action(&json!({"action": "toggle_channel", "channel": "bus_voltage_v"}))
@@ -1963,7 +2068,13 @@ mod tests {
         let readout = &frame["plot"]["cursorReadout"];
         let dx = readout["dx"].as_f64().unwrap();
         let freq = readout["freqHz"].as_f64().unwrap();
-        let dy = readout["deltas"][0]["dy"].as_f64().unwrap();
+        let dy = readout["deltas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["id"] == "iq_a")
+            .and_then(|d| d["dy"].as_f64())
+            .unwrap();
         assert!((dx - 0.25).abs() < 1e-6);
         assert!((freq - 4.0).abs() < 1e-6);
         assert!((dy - 1.2).abs() < 1e-6);

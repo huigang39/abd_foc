@@ -139,7 +139,7 @@ pub mod pal {
     pub const FONT_UI: &str =
         "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif";
     pub const FONT_MONO: &str = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
-    pub const FONT_LCD: &str = "Digital-7, 'Digital-7 Mono', ui-monospace, monospace";
+    pub const FONT_LCD: &str = "Digital-7 Mono";
 
     // Surfaces (`background`, `inset`, `sidebar`, `card`, `raised`, `field`, `muted`, `popover`)
     pub const APP_BG: AdaptiveColor = AdaptiveColor::rgb(0xF6F6F9, 0x16191F);
@@ -154,8 +154,9 @@ pub mod pal {
     pub const RAISED_BG: AdaptiveColor = AdaptiveColor::rgb(0xF3F4F7, 0x33353B);
     pub const FIELD_BG: AdaptiveColor = AdaptiveColor::rgb(0xFFFFFF, 0x16191F);
     pub const FIELD_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xC1C2C4, 0x393C42);
-    pub const THUMB_BG: AdaptiveColor = AdaptiveColor::rgb(0xFFFFFF, 0x16191F);
-    pub const TRACK_BG: AdaptiveColor = AdaptiveColor::rgb(0xE9EAED, 0x33363C);
+    pub const THUMB_BG: AdaptiveColor = AdaptiveColor::rgb(0xFFFFFF, 0x3A3E47);
+    pub const THUMB_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xE2E4E8, 0x4A4F5A);
+    pub const TRACK_BG: AdaptiveColor = AdaptiveColor::rgb(0xECEEF1, 0x252830);
     pub const TOOL_ON_BG: AdaptiveColor = AdaptiveColor::rgb(0xDFE1E6, 0x4B4F57);
     pub const TOOL_ON_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xC3C6CC, 0x5B606A);
     pub const MUTED_BG: AdaptiveColor = AdaptiveColor::rgb(0xEEEFF2, 0x2A2D33);
@@ -326,10 +327,16 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
         "cpu" | "board" => {
             r#"<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 9h6v6H9zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>"#
         }
-        "actuator" | "gear" => {
-            r#"<circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>"#
+        "actuator" | "gear" | "motor" => {
+            r#"<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>"#
         }
         "zap" | "algo-current" => r#"<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>"#,
+        "power-off" | "power" => {
+            r#"<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>"#
+        }
+        "gauge" | "status" => {
+            r#"<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>"#
+        }
         "wave" | "algo-modulation" => {
             r#"<path d="M2 12c2.5-6 5-6 7.5 0s5 6 7.5 0 3.5-4 5-2"/>"#
         }
@@ -370,6 +377,9 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
         "download" | "flash" => {
             r#"<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>"#
         }
+        "upload" => {
+            r#"<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>"#
+        }
         "activity" | "scope" => r#"<path d="M22 12h-4l-3 8-6-16-3 8H2"/>"#,
         "database" | "sdo" => {
             r#"<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/>"#
@@ -385,6 +395,9 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
         "layout" | "dock" => {
             r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M9 14h12"/>"#
         }
+        "window-panels" => {
+            r#"<rect x="3" y="4" width="7" height="16" rx="1.8"/><rect x="13.5" y="4" width="7.5" height="6.5" rx="1.8"/><rect x="13.5" y="13.5" width="7.5" height="6.5" rx="1.8"/>"#
+        }
         "split" => {
             r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M15 12h3M16.5 10.5v3"/>"#
         }
@@ -394,7 +407,7 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
         "minus" => r#"<path d="M5 12h14"/>"#,
         "maximize" => r#"<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>"#,
         "minimize" => r#"<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>"#,
-        "close" => r#"<path d="M6 6l12 12M18 6 6 18"/>"#,
+        "close" | "x" => r#"<path d="M6 6l12 12M18 6 6 18"/>"#,
         "check" => r#"<path d="m5 12.5 4.5 4.5L19 7.5"/>"#,
         "chevron-down" => r#"<path d="m6 9 6 6 6-6"/>"#,
         "chevron-right" => r#"<path d="m9 6 6 6-6 6"/>"#,

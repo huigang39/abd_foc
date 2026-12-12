@@ -35,6 +35,7 @@ bool uart_port_open(const UartConfig *config, uint32_t clock) {
         return false;
     HPM_IOC->PAD[binding.tx_pad].FUNC_CTL = binding.tx_function;
     HPM_IOC->PAD[binding.rx_pad].FUNC_CTL = binding.rx_function;
+    HPM_IOC->PAD[binding.rx_pad].PAD_CTL = IOC_PAD_PAD_CTL_PE_SET(1) | IOC_PAD_PAD_CTL_PS_SET(1);
     HPM_IOC->PAD[binding.de_pad].FUNC_CTL = binding.de_function;
     uart_config_t hardware;
     uart_default_config(state->registers, &hardware);

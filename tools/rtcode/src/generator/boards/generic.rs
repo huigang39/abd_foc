@@ -112,7 +112,7 @@ pub fn inspect(project: &Value, platform: &Platform) -> Value {
             _ => {
                 issues.push(issue(
                     "board-temperature",
-                    "请选择温度通道角色: 逆变器或电机",
+                    "请选择温度通道角色: 驱动板或电机",
                     "hw-peripherals.resources",
                 ));
                 continue;

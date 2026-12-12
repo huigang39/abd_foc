@@ -30,8 +30,8 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
 
     let axis_groups = json!({
         "current": { "title": "电流 (A)" },
-        "speed": { "title": "角速度 (rad/s)" },
-        "rpm": { "title": "转速 (rpm)" },
+        "speed": { "title": "速度 (rad/s)" },
+        "rpm": { "title": "速度 (rpm)" },
         "angle": { "title": "角度 (rad)" },
         "torque": { "title": "力矩 (N·m)" },
         "voltage": { "title": "母线电压 (V)" },
@@ -39,32 +39,60 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         "percent": { "title": "进度 (%)" }
     });
 
-    let channels = vec![
-        json!({ "id": "iq_a", "label": "q轴电流 Iq", "unit": "A", "axisGroup": "current", "color": "#0EA5E9", "defaultVisible": true, "dashed": false }),
-        json!({ "id": "iq_target_a", "label": "目标电流", "unit": "A", "axisGroup": "current", "color": "#F59E0B", "defaultVisible": true, "dashed": true }),
-        json!({ "id": "id_a", "label": "d轴电流 Id", "unit": "A", "axisGroup": "current", "color": "#6366F1", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "output_speed_rad_s", "label": "出轴角速度", "unit": "rad/s", "axisGroup": "speed", "color": "#10B981", "defaultVisible": true, "dashed": false }),
-        json!({ "id": "output_position_rad", "label": "出轴位置", "unit": "rad", "axisGroup": "angle", "color": "#8B5CF6", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "motor_speed_rpm", "label": "电机转速", "unit": "rpm", "axisGroup": "rpm", "color": "#14B8A6", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "motor_position_rad", "label": "电机转角", "unit": "rad", "axisGroup": "angle", "color": "#EC4899", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "electrical_angle_rad", "label": "电角度", "unit": "rad", "axisGroup": "angle", "color": "#F97316", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "load_torque_nm", "label": "负载力矩", "unit": "N·m", "axisGroup": "torque", "color": "#EF4444", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "em_torque_nm", "label": "电磁力矩", "unit": "N·m", "axisGroup": "torque", "color": "#D946EF", "defaultVisible": false, "dashed": true }),
-        json!({ "id": "bus_voltage_v", "label": "母线电压", "unit": "V", "axisGroup": "voltage", "color": "#EAB308", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "motor_temp_c", "label": "电机温度", "unit": "°C", "axisGroup": "temp", "color": "#FB7185", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "inverter_temp_c", "label": "驱动板温度", "unit": "°C", "axisGroup": "temp", "color": "#94A3B8", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "target", "label": "给定指令", "unit": "", "axisGroup": "current", "color": "#A855F7", "defaultVisible": false, "dashed": true }),
-        json!({ "id": "torque_ff", "label": "前馈电流", "unit": "A", "axisGroup": "current", "color": "#38BDF8", "defaultVisible": false, "dashed": true }),
-        json!({ "id": "velocity_ff", "label": "速度前馈", "unit": "rad/s", "axisGroup": "speed", "color": "#34D399", "defaultVisible": false, "dashed": true }),
+    let has_torque_sensor =
+        project["instances"]["hw-drivers"]["parameters"]["torqueCapability"].as_str()
+            == Some("present");
+
+    let mut channels = vec![
+        // TxPDO · 输出轴
+        json!({ "id": "output_position_rad", "label": "输出轴位置", "group": "TxPDO · 输出轴", "unit": "rad", "axisGroup": "angle", "color": "#8B5CF6", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "output_speed_rad_s", "label": "输出轴速度", "group": "TxPDO · 输出轴", "unit": "rad/s", "axisGroup": "speed", "color": "#10B981", "defaultVisible": true, "dashed": false }),
+    ];
+    if has_torque_sensor {
+        channels.push(json!({ "id": "load_torque_nm", "label": "负载力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#EF4444", "defaultVisible": false, "dashed": false }));
+    }
+    channels.extend([
+        // TxPDO · 电机轴
+        json!({ "id": "motor_position_rad", "label": "电机轴位置", "group": "TxPDO · 电机轴", "unit": "rad", "axisGroup": "angle", "color": "#EC4899", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "motor_speed_rpm", "label": "电机轴速度", "group": "TxPDO · 电机轴", "unit": "rpm", "axisGroup": "rpm", "color": "#14B8A6", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "electrical_angle_rad", "label": "电角度", "group": "TxPDO · 电机轴", "unit": "rad", "axisGroup": "angle", "color": "#F97316", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "em_torque_nm", "label": "电磁力矩", "group": "TxPDO · 电机轴", "unit": "N·m", "axisGroup": "torque", "color": "#D946EF", "defaultVisible": false, "dashed": true }),
+        // TxPDO · 电流电压
+        json!({ "id": "iq_a", "label": "q 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#0EA5E9", "defaultVisible": true, "dashed": false }),
+        json!({ "id": "bus_voltage_v", "label": "母线电压", "group": "TxPDO · 电流电压", "unit": "V", "axisGroup": "voltage", "color": "#EAB308", "defaultVisible": false, "dashed": false }),
+        // TxPDO · 温度
+        json!({ "id": "inverter_temp_c", "label": "驱动板温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#94A3B8", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "motor_temp_c", "label": "电机温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#FB7185", "defaultVisible": false, "dashed": false }),
+        // RxPDO (MCU 实际接收)
+        json!({ "id": "rx_output_position_rad", "label": "Rx 输出轴目标位置", "group": "RxPDO · 实际接收", "unit": "rad", "axisGroup": "angle", "color": "#A78BFA", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "rx_output_speed_rad_s", "label": "Rx 输出轴目标速度", "group": "RxPDO · 实际接收", "unit": "rad/s", "axisGroup": "speed", "color": "#34D399", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "rx_motor_position_rad", "label": "Rx 电机轴目标位置", "group": "RxPDO · 实际接收", "unit": "rad", "axisGroup": "angle", "color": "#F472B6", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "rx_motor_speed_rpm", "label": "Rx 电机轴目标速度", "group": "RxPDO · 实际接收", "unit": "rpm", "axisGroup": "rpm", "color": "#2DD4BF", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "rx_iq_a", "label": "Rx q 轴目标电流", "group": "RxPDO · 实际接收", "unit": "A", "axisGroup": "current", "color": "#F59E0B", "defaultVisible": true, "dashed": true }),
+        // 上位机下发指令
+        json!({ "id": "cmd_output_position_rad", "label": "下发 输出轴目标位置", "group": "上位机 · 下发指令", "unit": "rad", "axisGroup": "angle", "color": "#C084FC", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_output_speed_rad_s", "label": "下发 输出轴目标速度", "group": "上位机 · 下发指令", "unit": "rad/s", "axisGroup": "speed", "color": "#6EE7B7", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_motor_position_rad", "label": "下发 电机轴目标位置", "group": "上位机 · 下发指令", "unit": "rad", "axisGroup": "angle", "color": "#F9A8D4", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_motor_speed_rpm", "label": "下发 电机轴目标速度", "group": "上位机 · 下发指令", "unit": "rpm", "axisGroup": "rpm", "color": "#5EEAD4", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_iq_a", "label": "下发 q 轴目标电流", "group": "上位机 · 下发指令", "unit": "A", "axisGroup": "current", "color": "#38BDF8", "defaultVisible": false, "dashed": true }),
+        // Hidden internal status/workflow channels
+        json!({ "id": "feedback_mode", "label": "控制模式", "unit": "", "hidden": true }),
         json!({ "id": "statusword", "label": "状态字", "unit": "", "hidden": true }),
-        json!({ "id": "fault_bits", "label": "故障位图", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits", "label": "故障码", "unit": "", "hidden": true }),
         json!({ "id": "calibration_progress", "label": "校准进度", "unit": "%", "axisGroup": "percent", "hidden": true }),
         json!({ "id": "pending_calibration_confirm", "label": "待确认校准结果", "unit": "", "hidden": true }),
+        json!({ "id": "rx_mode", "label": "Rx 控制模式", "unit": "", "hidden": true }),
+        json!({ "id": "rx_controlword", "label": "Rx 控制字", "unit": "", "hidden": true }),
+        json!({ "id": "cmd_mode", "label": "下发控制模式", "unit": "", "hidden": true }),
+        json!({ "id": "cmd_controlword", "label": "下发控制字", "unit": "", "hidden": true }),
         json!({ "id": "controlword", "label": "控制字", "unit": "", "hidden": true }),
         json!({ "id": "mode", "label": "控制模式", "unit": "", "hidden": true }),
+        json!({ "id": "target", "label": "目标给定", "unit": "", "hidden": true }),
+        json!({ "id": "velocity_ff", "label": "速度前馈", "unit": "rad/s", "hidden": true }),
+        json!({ "id": "torque_ff", "label": "前馈电流", "unit": "A", "hidden": true }),
         json!({ "id": "cal_command", "label": "校准指令", "unit": "", "hidden": true }),
         json!({ "id": "cal_confirm", "label": "校准确认字", "unit": "", "hidden": true }),
-    ];
+    ]);
 
     let preset_tabs = vec![
         json!({
@@ -104,7 +132,7 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         }),
         json!({
             "id": "live-friction_id",
-            "title": "摩擦辨识 · 转速与电流",
+            "title": "摩擦辨识 · 速度与电流",
             "kind": "time",
             "openOnDemand": true,
             "removable": true,

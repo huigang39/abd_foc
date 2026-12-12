@@ -40,7 +40,7 @@
         .kp = 7.0f,
         .ki = 10.0f,
         .kd = 0.0f,
-        .output_limit = 78.045f,
+        .output_limit = 8.0f,
         .speed_limit_rad_s = 14.18083f,
     },
     .speed_output_axis = false,

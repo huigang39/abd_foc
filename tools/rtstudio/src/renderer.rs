@@ -1,27 +1,28 @@
 use crate::{
     canvas_plot::{
-        FocTimingViewport, foc_timing_plot_x_bounds, paint_foc_timing_canvas, paint_lcd_pdo_row,
-        paint_oscilloscope_canvas, paint_waveform_preview_canvas, scope_plot_x_bounds,
+        PwmTimingLabels, PwmTimingViewport, paint_oscilloscope_canvas, paint_pdo_sparkline_canvas,
+        paint_pwm_timing_canvas, paint_waveform_preview_canvas, pdo_tile_tinted_rgb,
+        pwm_timing_plot_x_bounds, scope_plot_x_bounds,
     },
     data_bind::{DataContext, value_to_plain_str},
-    format::{format_enum_or_value, format_range_bounds, format_si_scaled, format_smart_num},
-    state::{StudioCtx, persist_dock_layouts},
-    svg_canvas::ChartHoverReadout,
+    format::{format_enum_or_value, format_range_bounds, format_smart_num},
+    state::{ScopeSampleBuffer, StudioCtx, persist_dock_layouts},
     theme::{animated_tab_icon, dark, icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, compact_btn, dropdown_select, enable_select, field_cell, kpi_tile,
-        live_search_box, multi_chip_selector, num_input_box, parse_hex_rgb, render_proportion_bar,
+        BtnTone, CommandSearchEntry, PageTocRegistry, action_btn, action_btn_flex,
+        command_search_box, compact_btn, dropdown_select, enable_select, field_cell, kpi_tile,
+        multi_chip_selector, num_input_box, render_page_toc_rail, render_proportion_bar,
         section_card, section_card_stateful, status_badge, tabs_bar_reactive, text_input_box,
-        underline_tabs_bar_reactive, value_slider_box,
+        underline_tabs_bar_reactive, value_slider_box_with_default_max,
     },
 };
 use nsh_base::{
-    button,
+    CommandEntry, CommandGroup, CommandItem, PopoverEvent, button, command,
     dock::{
         DockAreaApi, DockAreaLayout, DockDropIndicator, DockPanel, DockPanelOptions,
         DockPlacement, DockTab, dock_area,
     },
-    tab, tabs,
+    popover, tab, tabs,
 };
 use nsh_core::{
     element::{ClaimRequest, ResponderEvent, TouchClaim, canvas, scroll},
@@ -80,9 +81,14 @@ fn with_tracked_data<R>(
 
 fn path_needs_fast_link(path: &str) -> bool {
     path.starts_with("$link/connected")
+        || path.starts_with("$link/enabled")
+        || path.starts_with("$link/actualSampleHz")
         || path.starts_with("$link/transport")
         || path.starts_with("$link/statusSummary")
+        || path.starts_with("$link/diagnostics")
         || path.starts_with("$link/txpdoValues")
+        || path.starts_with("$link/rxpdoActualValues")
+        || path.starts_with("$link/hostCommandValues")
         || path.starts_with("$link/rxpdoValues")
         || path.starts_with("$link/effectiveMode")
         || path.starts_with("$link/workflows")
@@ -104,7 +110,7 @@ fn render_sidebar_pages_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElemen
     let sidebar_w = ws_spec["sidebarWidth"].as_f64().unwrap_or(188.0) as f32;
     let sidebar_title = ws_spec["sidebarTitle"]
         .as_str()
-        .unwrap_or("配置目录")
+        .unwrap_or("")
         .to_owned();
     let groups = ws_spec["groups"].as_array().cloned().unwrap_or_default();
     let pages = ws_spec["pages"].as_array().cloned().unwrap_or_default();
@@ -393,24 +399,45 @@ fn render_sidebar_pages_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElemen
                             let max_w = page_spec["maxWidth"].as_f64().unwrap_or(1080.0) as f32;
                             let blocks =
                                 page_spec["blocks"].as_array().cloned().unwrap_or_default();
+                            let toc = PageTocRegistry::new();
                             let mut col = view().flex().flex_col().w_full().gap_3p5();
-                            for b in &blocks {
+                            for (b_idx, b) in blocks.iter().enumerate() {
+                                provide_context(toc.for_block(b_idx as u32));
                                 col = col.child(render_block(&c_page, b));
                             }
 
-                            scroll()
+                            view()
+                                .flex()
+                                .flex_row()
                                 .w_full()
                                 .h_full()
+                                .min_w(px(0.0))
+                                .min_h(px(0.0))
                                 .bg(pal::APP_BG)
                                 .child(
-                                    view()
-                                        .flex()
-                                        .flex_col()
-                                        .w_full()
-                                        .max_w(px(max_w))
-                                        .p_4()
-                                        .child(col),
+                                    scroll()
+                                        .flex_1()
+                                        .h_full()
+                                        .min_w(px(0.0))
+                                        .bg(pal::APP_BG)
+                                        .child(
+                                            view()
+                                                .flex()
+                                                .flex_col()
+                                                .items_center()
+                                                .w_full()
+                                                .child(
+                                                    view()
+                                                        .flex()
+                                                        .flex_col()
+                                                        .w_full()
+                                                        .max_w(px(max_w))
+                                                        .p_4()
+                                                        .child(col),
+                                                ),
+                                        ),
                                 )
+                                .child(render_page_toc_rail(toc))
                                 .into_element()
                         })),
                 ),
@@ -418,11 +445,29 @@ fn render_sidebar_pages_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElemen
         .into_element()
 }
 
+fn resolve_dock_panel_spec(panels: &[Value], pid: &str) -> Option<Value> {
+    if let Some(found) = panels.iter().find(|p| p["id"].as_str() == Some(pid)) {
+        return Some(found.clone());
+    }
+    if let Some(num_str) = pid.strip_prefix("op::scope:")
+        && let Some(base) = panels.iter().find(|p| p["id"].as_str() == Some("op::scope"))
+    {
+        let mut cloned = base.clone();
+        if let Some(obj) = cloned.as_object_mut() {
+            obj.insert("id".into(), json!(pid));
+            obj.insert("title".into(), json!(format!("示波器 {num_str}")));
+            obj.insert("closable".into(), json!(true));
+        }
+        return Some(cloned);
+    }
+    None
+}
+
 fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
     let ws_id = ws_spec["id"].as_str().unwrap_or("operate").to_owned();
     let panels = ws_spec["panels"].as_array().cloned().unwrap_or_default();
 
-    let panel_opts: Vec<DockPanelOptions> = panels
+    let mut panel_opts: Vec<DockPanelOptions> = panels
         .iter()
         .filter_map(|p| {
             let pid = p["id"].as_str()?;
@@ -432,6 +477,15 @@ fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
             Some(opt)
         })
         .collect();
+
+    if panels.iter().any(|p| p["id"].as_str() == Some("op::scope")) {
+        for n in 2..=32 {
+            let mut opt = DockPanelOptions::new(format!("op::scope:{n}"));
+            opt.closable = Some(true);
+            opt.zoomable = Some(true);
+            panel_opts.push(opt);
+        }
+    }
 
     let layouts_sig = ctx.dock_layouts;
     let ws_for_layout = ws_id.clone();
@@ -475,18 +529,19 @@ fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
         )
         .render_tab(move |tab: &DockTab| {
             let pid_str = tab.panel.as_str();
-            let p_spec = panels_for_tab
-                .iter()
-                .find(|p| p["id"].as_str() == Some(pid_str));
+            let p_spec = resolve_dock_panel_spec(&panels_for_tab, pid_str);
             let title = p_spec
+                .as_ref()
                 .and_then(|p| p["title"].as_str())
                 .unwrap_or(pid_str)
                 .to_owned();
             let icon = p_spec
+                .as_ref()
                 .and_then(|p| p["icon"].as_str())
                 .unwrap_or("overview")
                 .to_owned();
             let has_osc = p_spec
+                .as_ref()
                 .and_then(|p| p["blocks"].as_array())
                 .is_some_and(|bs| bs.iter().any(|b| b["kind"].as_str() == Some("oscilloscope")));
 
@@ -495,9 +550,7 @@ fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
             let pid_close = tab.panel.clone();
             let area_close = ref_for_tab.clone();
 
-            let is_live = has_osc
-                && c_tab.scope_frame.get()["paused"].as_bool() == Some(false)
-                && c_tab.scope_frame.get()["sampleCount"].as_u64().unwrap_or(0) > 0;
+            let is_live = has_osc && c_tab.link_fast.get()["connected"].as_bool() == Some(true);
 
             view()
                 .flex()
@@ -566,11 +619,8 @@ fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
             let group_id = tab.group;
             let zoomed = tab.zoomed;
             let area_z = ref_for_tbar.clone();
-            let tbar_actions = panels_for_tbar
-                .iter()
-                .find(|p| p["id"].as_str() == Some(pid_str))
-                .and_then(|p| p["toolbarActions"].as_array())
-                .cloned()
+            let tbar_actions = resolve_dock_panel_spec(&panels_for_tbar, pid_str)
+                .and_then(|p| p["toolbarActions"].as_array().cloned())
                 .unwrap_or_default();
 
             let mut bar = view()
@@ -632,16 +682,17 @@ fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
         })
         .render_drag_preview(move |tab: &DockTab| {
             let pid_str = tab.panel.as_str();
-            let p_spec = panels_for_drag
-                .iter()
-                .find(|p| p["id"].as_str() == Some(pid_str));
+            let p_spec = resolve_dock_panel_spec(&panels_for_drag, pid_str);
             let title = p_spec
+                .as_ref()
                 .and_then(|p| p["title"].as_str())
                 .unwrap_or(pid_str)
                 .to_owned();
             let icon = p_spec
+                .as_ref()
                 .and_then(|p| p["icon"].as_str())
-                .unwrap_or("overview");
+                .unwrap_or("overview")
+                .to_owned();
             view()
                 .flex()
                 .flex_row()
@@ -653,7 +704,7 @@ fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
                 .bg(pal::POPOVER_BG)
                 .border_1()
                 .border_color(pal::BORDER_STRONG)
-                .child(icon_svg(icon, 13.0).text_color(pal::TEXT_PRIMARY))
+                .child(icon_svg(&icon, 13.0).text_color(pal::TEXT_PRIMARY))
                 .child(
                     text(title)
                         .text_xs()
@@ -684,13 +735,10 @@ fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
         })
         .render_panel(move |panel: &DockPanel| {
             let pid = panel.id.as_str();
-            let Some(p_spec) = panels_for_render
-                .iter()
-                .find(|p| p["id"].as_str() == Some(pid))
-            else {
+            let Some(p_spec) = resolve_dock_panel_spec(&panels_for_render, pid) else {
                 return view().into_element();
             };
-            render_dock_panel_body(&c_panel, p_spec)
+            render_dock_panel_body(&c_panel, &p_spec)
         })
         .on_layout_change(move |next: &DockAreaLayout| {
             let mut map = layouts_sig.get_untracked();
@@ -754,8 +802,12 @@ pub fn render_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             with_tracked_data(&c_vis, needs_fast, false, |dc| dc.eval_when(&cond))
         });
         let c = ctx.clone();
+        let saved_toc = use_context::<PageTocRegistry>();
         return dynamic(move || {
             if is_visible.get() {
+                if let Some(ref t) = saved_toc {
+                    provide_context(t.clone());
+                }
                 render_block_unconditional(&c, &stripped)
             } else {
                 view().into_element()
@@ -776,7 +828,9 @@ fn render_block_unconditional(ctx: &StudioCtx, block: &Value) -> AnyElement {
         "env_checks_grid" => render_env_checks_grid_block(ctx, block),
         "segmented_tabs" => render_segmented_tabs_block(ctx, block),
         "field" => render_field_block(ctx, block),
+        "param_table" => render_param_table_block(ctx, block),
         "dynamic_fields" => render_dynamic_fields_block(ctx, block),
+        "dynamic_cards" => render_dynamic_cards_block(ctx, block),
         "catalog_module" => render_catalog_module_block(ctx, block),
         "nav_matrix" => render_nav_matrix_block(ctx, block),
         "validation_list" => render_validation_list_block(ctx, block),
@@ -792,7 +846,7 @@ fn render_block_unconditional(ctx: &StudioCtx, block: &Value) -> AnyElement {
         "log_table" => render_log_table_block(ctx, block),
         "stats_table" => render_stats_table_block(ctx, block),
         "waveform_preview" => render_waveform_preview_block(ctx, block),
-        "foc_timing_diagram" => render_foc_timing_diagram_block(ctx, block),
+        "pwm_timing_diagram" => render_pwm_timing_diagram_block(ctx, block),
         "oscilloscope" => render_oscilloscope_block(ctx),
         _ => view().into_element(),
     }
@@ -819,19 +873,24 @@ fn render_card_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
         };
         let on_chg = toggle_spec["onChange"].clone();
         let needs_fast = path_needs_fast_link(&val_path);
-        let c = ctx.clone();
-
-        return dynamic(move || {
-            let (cur_val, title) = with_tracked_data(&c, needs_fast, false, |dc| {
+        let c_memo = ctx.clone();
+        let tv_memo = true_val.clone();
+        let state_memo = computed(move || {
+            with_tracked_data(&c_memo, needs_fast, false, |dc| {
                 let cv = dc.resolve(&val_path);
+                let is_on = cv == tv_memo || cv.as_bool() == Some(true);
                 let t = if raw_title.contains("{{") {
                     dc.interpolate(&raw_title)
                 } else {
                     raw_title.clone()
                 };
-                (cv, t)
-            });
-            let is_on = cur_val == true_val || cur_val.as_bool() == Some(true);
+                (is_on, t)
+            })
+        });
+        let c = ctx.clone();
+
+        return dynamic(move || {
+            let (is_on, title) = state_memo.get();
             let c_tog = c.clone();
             let act_cp = on_chg.clone();
             let tv = true_val.clone();
@@ -855,6 +914,7 @@ fn render_card_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
         .into_element();
     }
 
+    let raw_right = block["rightText"].as_str().unwrap_or("").to_owned();
     let header_right = if !actions.is_empty() {
         let mut r = view().flex().flex_row().items_center().gap_1p5();
         for a in actions {
@@ -878,6 +938,20 @@ fn render_card_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         status_badge(dc.interpolate(tpl), "danger")
                     }
                 })
+            })
+            .into_element(),
+        )
+    } else if !raw_right.is_empty() {
+        let c_rt = ctx.clone();
+        Some(
+            dynamic(move || {
+                let txt = with_tracked_data(&c_rt, false, false, |dc| dc.interpolate(&raw_right));
+                text(txt)
+                    .app_class("tabular-nums")
+                    .text_xs()
+                    .font_family(pal::FONT_MONO)
+                    .text_color(pal::TEXT_MUTED)
+                    .into_element()
             })
             .into_element(),
         )
@@ -930,26 +1004,76 @@ fn render_stack_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
 }
 
 fn render_button_spec(ctx: &StudioCtx, spec: &Value) -> AnyElement {
+    render_button_spec_opts(ctx, spec, false, false)
+}
+
+fn render_button_spec_opts(
+    ctx: &StudioCtx,
+    spec: &Value,
+    flex_fill: bool,
+    compact_pad: bool,
+) -> AnyElement {
     let raw_lbl = spec["label"].as_str().unwrap_or("").to_owned();
     let icon = spec["icon"].as_str();
-    let tone = parse_btn_tone(spec["tone"].as_str());
+    let base_tone = parse_btn_tone(spec["tone"].as_str());
+    let tone_path = spec["tonePath"].as_str().map(str::to_owned);
+    let active_when_path = spec["activeWhenPath"].as_str().map(str::to_owned);
+    let active_lbl = spec["activeLabel"].as_str().map(str::to_owned);
+    let active_icon = spec["activeIcon"].as_str().map(str::to_owned);
+    let active_tone = spec["activeTone"].as_str().map(|s| parse_btn_tone(Some(s)));
     let on_click = spec["onClick"].clone();
     let err_disable_path = spec["disableWhenErrorsPath"].as_str().map(str::to_owned);
 
-    if let Some(ep) = err_disable_path {
+    if err_disable_path.is_some() || tone_path.is_some() || active_when_path.is_some() {
+        let c_memo = ctx.clone();
+        let track_fast = tone_path.as_deref().is_some_and(path_needs_fast_link)
+            || active_when_path.as_deref().is_some_and(path_needs_fast_link);
+        // Memoize `(disabled, dyn_tone, is_active)` so 30 Hz `link_fast` ticks NEVER unmount/recreate
+        // the button element mid-click unless its boolean state or tone actually changed!
+        let btn_state_memo = computed(move || {
+            with_tracked_data(&c_memo, track_fast, false, |dc| {
+                let disabled = err_disable_path
+                    .as_deref()
+                    .is_some_and(|ep| dc.resolve(ep).as_u64().unwrap_or(0) > 0);
+                let dt = tone_path
+                    .as_deref()
+                    .and_then(|tp| dc.resolve(tp).as_str().map(str::to_owned))
+                    .map(|s| parse_btn_tone(Some(&s)))
+                    .unwrap_or(base_tone);
+                let act = active_when_path
+                    .as_deref()
+                    .is_some_and(|ap| dc.resolve(ap).as_bool() == Some(true));
+                (disabled, dt, act)
+            })
+        });
         let c = ctx.clone();
         let ic = icon.map(str::to_owned);
         return dynamic(move || {
-            let errs = with_tracked_data(&c, false, false, |dc| {
-                dc.resolve(&ep).as_u64().unwrap_or(0)
-            });
+            let (is_disabled, dyn_tone, is_active) = btn_state_memo.get();
+            let eff_lbl = if is_active {
+                active_lbl.clone().unwrap_or_else(|| raw_lbl.clone())
+            } else {
+                raw_lbl.clone()
+            };
+            let eff_ic = if is_active {
+                active_icon.as_deref().or(ic.as_deref())
+            } else {
+                ic.as_deref()
+            };
+            let eff_tone = if is_active {
+                active_tone.unwrap_or(dyn_tone)
+            } else {
+                dyn_tone
+            };
             let c_act = c.clone();
             let act_cp = on_click.clone();
-            action_btn(
-                raw_lbl.clone(),
-                ic.as_deref(),
-                tone,
-                errs > 0,
+            action_btn_flex(
+                eff_lbl,
+                eff_ic,
+                eff_tone,
+                is_disabled,
+                flex_fill,
+                compact_pad,
                 move || c_act.execute_action(&act_cp, Value::Null, None),
             )
         })
@@ -957,7 +1081,7 @@ fn render_button_spec(ctx: &StudioCtx, spec: &Value) -> AnyElement {
     }
 
     let c = ctx.clone();
-    action_btn(raw_lbl, icon, tone, false, move || {
+    action_btn_flex(raw_lbl, icon, base_tone, false, flex_fill, compact_pad, move || {
         c.execute_action(&on_click, Value::Null, None);
     })
 }
@@ -1047,18 +1171,17 @@ fn render_status_banner_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
 }
 
 fn render_status_control_box_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
-    let title = block["title"].as_str().unwrap_or("").to_owned();
+    let title = block["title"].as_str().unwrap_or("").trim().to_owned();
     let lbl_path = block["badgeLabelPath"].as_str().unwrap_or("").to_owned();
     let tone_path = block["badgeTonePath"].as_str().unwrap_or("").to_owned();
     let btns = block["buttons"].as_array().cloned().unwrap_or_default();
 
-    let mut btn_row = view().flex().flex_row().items_center().gap_1p5();
+    let mut btn_row = view().flex().flex_row().items_center().w_full().gap_1p5();
     for b in &btns {
-        btn_row = btn_row.child(render_button_spec(ctx, b));
+        btn_row = btn_row.child(render_button_spec_opts(ctx, b, true, true));
     }
 
-    let c = ctx.clone();
-    view()
+    let mut card = view()
         .flex()
         .flex_col()
         .w_full()
@@ -1067,8 +1190,11 @@ fn render_status_control_box_block(ctx: &StudioCtx, block: &Value) -> AnyElement
         .rounded_lg()
         .bg(pal::CARD_SUBTLE)
         .border_1()
-        .border_color(pal::BORDER)
-        .child(
+        .border_color(pal::BORDER);
+
+    if !title.is_empty() {
+        let c = ctx.clone();
+        card = card.child(
             view()
                 .flex()
                 .flex_row()
@@ -1080,24 +1206,27 @@ fn render_status_control_box_block(ctx: &StudioCtx, block: &Value) -> AnyElement
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal::TEXT_PRIMARY),
                 )
-                .child(dynamic(move || {
-                    with_tracked_data(&c, true, false, |dc| {
-                        let l = dc
-                            .resolve(&lbl_path)
-                            .as_str()
-                            .unwrap_or("-")
-                            .to_owned();
-                        let t = dc
-                            .resolve(&tone_path)
-                            .as_str()
-                            .unwrap_or("neutral")
-                            .to_owned();
-                        status_badge(l, &t)
-                    })
-                })),
-        )
-        .child(btn_row)
-        .into_element()
+                .when(!lbl_path.is_empty(), |hdr| {
+                    hdr.child(dynamic(move || {
+                        with_tracked_data(&c, true, false, |dc| {
+                            let l = dc
+                                .resolve(&lbl_path)
+                                .as_str()
+                                .unwrap_or("-")
+                                .to_owned();
+                            let t = dc
+                                .resolve(&tone_path)
+                                .as_str()
+                                .unwrap_or("neutral")
+                                .to_owned();
+                            status_badge(l, &t)
+                        })
+                    }))
+                }),
+        );
+    }
+
+    card.child(btn_row).into_element()
 }
 
 fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
@@ -1123,30 +1252,110 @@ fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             for it in &items {
                 let lbl = it["label"].as_str().unwrap_or("");
                 let unit = it["unit"].as_str().unwrap_or("");
-                let val_str = if !connected {
-                    "-".into()
-                } else if let Some(formula) = it["formula"].as_str() {
-                    let dec = it["decimals"].as_u64().unwrap_or(2) as usize;
-                    dc.eval_formula(formula)
-                        .map(|v| format!("{v:.dec$}"))
-                        .unwrap_or_else(|| "-".into())
-                } else if let Some(vp) = it["valuePath"].as_str() {
-                    let raw = dc.resolve(vp);
-                    if let Some(dec) = it["decimals"].as_u64() {
-                        let d = dec as usize;
-                        raw.as_f64()
-                            .map(|v| format!("{v:.d$}"))
-                            .unwrap_or_else(|| "0".into())
+                let prefix = it["prefix"].as_str().unwrap_or("");
+                let sub_prefix = it["subPrefix"].as_str().unwrap_or("");
+                let dec_opt = it["decimals"].as_u64().map(|d| d as usize);
+
+                let eval_item_val = |formula_opt: Option<&str>,
+                                     vp_opt: Option<&str>,
+                                     tpl_opt: Option<&str>|
+                 -> String {
+                    if !connected {
+                        "-".into()
+                    } else if let Some(formula) = formula_opt {
+                        let dec = dec_opt.unwrap_or(2);
+                        dc.eval_formula(formula)
+                            .map(|v| format!("{v:.dec$}"))
+                            .unwrap_or_else(|| "-".into())
+                    } else if let Some(vp) = vp_opt {
+                        let raw = dc.resolve(vp);
+                        if let Some(d) = dec_opt {
+                            raw.as_f64()
+                                .map(|v| format!("{v:.d$}"))
+                                .unwrap_or_else(|| "0".into())
+                        } else {
+                            value_to_plain_str(&raw)
+                        }
+                    } else if let Some(tpl) = tpl_opt {
+                        dc.interpolate(tpl)
                     } else {
-                        value_to_plain_str(&raw)
+                        "-".into()
                     }
-                } else if let Some(tpl) = it["value"].as_str() {
-                    dc.interpolate(tpl)
-                } else {
-                    "-".into()
                 };
 
-                if (min_w - 128.0).abs() > 1.0 {
+                let val_str = eval_item_val(
+                    it["formula"].as_str(),
+                    it["valuePath"].as_str(),
+                    it["value"].as_str(),
+                );
+                let has_sub = it.get("subFormula").is_some_and(|v| !v.is_null())
+                    || it.get("subValuePath").is_some_and(|v| !v.is_null())
+                    || it.get("subValue").is_some_and(|v| !v.is_null());
+
+                if has_sub {
+                    let sub_val_str = eval_item_val(
+                        it["subFormula"].as_str(),
+                        it["subValuePath"].as_str(),
+                        it["subValue"].as_str(),
+                    );
+                    let mk_line = |tag: &str, v_txt: String| {
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_baseline()
+                            .justify_between()
+                            .w_full()
+                            .gap_2()
+                            .child(
+                                text(tag.to_owned())
+                                    .text_xs()
+                                    .text_color(pal::TEXT_MUTED),
+                            )
+                            .child(
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .items_baseline()
+                                    .gap_1()
+                                    .child(
+                                        text(v_txt)
+                                            .app_class("tabular-nums")
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(pal::TEXT_PRIMARY),
+                                    )
+                                    .when(!unit.is_empty(), |s| {
+                                        s.child(
+                                            text(unit.to_owned())
+                                                .text_xs()
+                                                .text_color(pal::TEXT_MUTED),
+                                        )
+                                    }),
+                            )
+                    };
+                    row = row.child(
+                        view()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w(px(min_w.max(150.0)))
+                            .px_3()
+                            .py_2()
+                            .gap_1()
+                            .rounded_md()
+                            .bg(pal::CARD_BG)
+                            .border_1()
+                            .border_color(pal::BORDER)
+                            .child(
+                                text(lbl.to_owned())
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(pal::TEXT_SECONDARY),
+                            )
+                            .child(mk_line(prefix, val_str))
+                            .child(mk_line(sub_prefix, sub_val_str)),
+                    );
+                } else if (min_w - 128.0).abs() > 1.0 {
                     row = row.child(
                         view()
                             .flex()
@@ -1194,7 +1403,7 @@ fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
 fn render_segmented_tabs_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let val_path = block["valuePath"].as_str().unwrap_or("").to_owned();
     let variant = block["variant"].as_str().unwrap_or("tabs");
-    let fill = block["fill"].as_bool().unwrap_or(false);
+    let fill = block["fill"].as_bool().unwrap_or(true);
     let compact = block["compact"].as_bool().unwrap_or(false);
     let opts = block["options"].as_array().cloned().unwrap_or_default();
     let on_change = block["onChange"].clone();
@@ -1239,15 +1448,30 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let on_change = block["onChange"].clone();
     let on_click = block["onClick"].clone();
     let btn_lbl_tpl = block["buttonLabel"].as_str().unwrap_or("").to_owned();
-    let btn_icon = block["icon"].as_str().map(str::to_owned);
+    let btn_icon = block["icon"]
+        .as_str()
+        .or_else(|| block["buttonIcon"].as_str())
+        .map(str::to_owned);
     let btn_tone = parse_btn_tone(block["tone"].as_str());
     let trailing = block["trailingAction"].clone();
     let span_path = block["spanPath"].as_str().map(str::to_owned);
     let def_span = block["defaultSpan"].as_f64().unwrap_or(20.0);
+    let bare_control = block["bareControl"].as_bool() == Some(true);
 
-    // Combined bipolar drag-slider + click-to-edit ValueSlider (`baa1227:app/src/toolkit/render.rs:756`)
+    // Combined drag-slider + click-to-edit ValueSlider (`baa1227:app/src/toolkit/render.rs:756`)
     if control_kind == "slider_number" {
-        let init_v = ctx.with_data_untracked(|dc| dc.resolve(&val_path).as_f64().unwrap_or(0.0));
+        let clamp_init = move |mut v: f64| -> f64 {
+            if let Some(lo) = min {
+                v = v.max(lo);
+            }
+            if let Some(hi) = max {
+                v = v.min(hi);
+            }
+            v
+        };
+        let init_v = clamp_init(
+            ctx.with_data_untracked(|dc| dc.resolve(&val_path).as_f64().unwrap_or(0.0)),
+        );
         let val_sig = signal(init_v);
         let interacting_sig = signal(false);
         let in_flight = Rc::new(std::cell::Cell::new(false));
@@ -1255,7 +1479,7 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
         let last_sent = Rc::new(std::cell::Cell::new(None::<f64>));
         let last_commit_ts = Rc::new(RefCell::new(None::<Instant>));
 
-        // Keep `val_sig` synchronized when external commands (e.g. "归零") update `$link/rxpdoValues/target`,
+        // Keep `val_sig` synchronized when external commands update `val_path`,
         // while suppressing stale background-poll or in-flight RPC echo snap-backs during/after user scrubbing!
         {
             let c_sync = ctx.clone();
@@ -1265,9 +1489,10 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             let sent_sync = Rc::clone(&last_sent);
             let ts_sync = Rc::clone(&last_commit_ts);
             effect(move || {
-                let ext_v = with_tracked_data(&c_sync, true, false, |dc| {
+                let raw_ext = with_tracked_data(&c_sync, true, false, |dc| {
                     dc.resolve(&vp_sync).as_f64().unwrap_or(0.0)
                 });
+                let ext_v = clamp_init(raw_ext);
                 let mut prev = last_ext.borrow_mut();
                 if (ext_v - *prev).abs() > 1e-9 {
                     *prev = ext_v;
@@ -1317,34 +1542,32 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 return explicit_unit.clone();
             }
             with_tracked_data(&c_unit, true, false, |dc| {
-                match dc.resolve("$link/effectiveMode").as_i64() {
-                    Some(8 | 1) => "rad".into(),
-                    Some(9 | 3) => "rad/s".into(),
-                    Some(10 | 4) => "A".into(),
-                    _ => String::new(),
-                }
+                dc.resolve("$link/targetUnit")
+                    .as_str()
+                    .unwrap_or("")
+                    .to_owned()
             })
         });
 
         let c_act = ctx.clone();
         let act = on_change;
 
-        return view()
-            .flex()
-            .flex_col()
-            .w_full()
-            .gap_1()
-            .child(
-                text(raw_lbl)
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(pal::TEXT_SECONDARY),
-            )
-            .child(value_slider_box(
-                val_sig,
-                interacting_sig,
-                span_memo,
-                unit_memo,
+        let default_max = block["defaultMax"].as_f64();
+        let slider_h = if min.is_some() && (max.is_some() || default_max.is_some()) {
+            30.0
+        } else {
+            36.0
+        };
+
+        let slider_ctrl = value_slider_box_with_default_max(
+            val_sig,
+            interacting_sig,
+            span_memo,
+            min,
+            max,
+            default_max,
+            slider_h,
+            unit_memo,
                 move |v| {
                     *last_commit_ts.borrow_mut() = Some(Instant::now());
                     last_sent.set(Some(v));
@@ -1396,11 +1619,39 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                             }
                             inf_pump.set(false);
                         });
-                    } else {
-                        c_act.execute_action(&act, json!(v), None);
-                    }
-                },
-            ))
+                } else {
+                    c_act.execute_action(&act, json!(v), None);
+                }
+            },
+        );
+        let slider_row = if block.get("trailingAction").is_some_and(Value::is_object) {
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .w_full()
+                .gap_2()
+                .child(view().flex_1().min_w(px(0.0)).child(slider_ctrl))
+                .child(render_button_spec_opts(ctx, &block["trailingAction"], false, false))
+                .into_element()
+        } else {
+            slider_ctrl
+        };
+        if raw_lbl.is_empty() {
+            return slider_row;
+        }
+        return view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_1()
+            .child(
+                text(raw_lbl)
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(pal::TEXT_SECONDARY),
+            )
+            .child(slider_row)
             .into_element();
     }
 
@@ -1425,7 +1676,14 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
 
             let mut inner_ctrl = match control_kind.as_str() {
                 "button" => {
-                    let b_txt = dc.interpolate(&btn_lbl_tpl);
+                    let picked_name = cur_val
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .and_then(|s| std::path::Path::new(s).file_name())
+                        .and_then(|n| n.to_str())
+                        .map(str::to_owned);
+                    let b_txt = picked_name.unwrap_or_else(|| dc.interpolate(&btn_lbl_tpl));
                     action_btn(b_txt, btn_icon.as_deref(), btn_tone, false, move || {
                         c_act.execute_action(&act_clk, Value::Null, None);
                     })
@@ -1514,10 +1772,182 @@ fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                     .into_element();
             }
 
+            if raw_lbl.is_empty() && bare_control {
+                return inner_ctrl;
+            }
             field_cell(lbl, "", None, inner_ctrl)
         })
     })
     .into_element()
+}
+
+fn build_param_table_shell(rows: Vec<(String, AnyElement, String, bool)>) -> AnyElement {
+    if rows.is_empty() {
+        return view().into_element();
+    }
+    let show_range = rows
+        .iter()
+        .any(|(_, _, r, _)| !r.trim().is_empty() && r.trim() != "-");
+
+    let hdr = view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .px_3p5()
+        .py_1p5()
+        .bg(pal::CARD_SUBTLE)
+        .border_b_1()
+        .border_color(pal::BORDER)
+        .child(
+            text("名称")
+                .w(px(236.0))
+                .flex_shrink_0()
+                .pr_3()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_MUTED),
+        )
+        .child(
+            text("数值")
+                .flex_1()
+                .min_w(px(200.0))
+                .pr_3()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_MUTED),
+        )
+        .when(show_range, |h| {
+            h.child(
+                text("范围")
+                    .w(px(148.0))
+                    .flex_shrink_0()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(pal::TEXT_MUTED),
+            )
+        });
+
+    let total = rows.len();
+    let mut body = view().flex().flex_col().w_full();
+    for (idx, (lbl, ctrl, range_txt, is_disabled)) in rows.into_iter().enumerate() {
+        body = body.child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .px_3p5()
+                .py_1p5()
+                .when(idx + 1 < total, |v| v.border_b_1().border_color(pal::BORDER))
+                .when(is_disabled, |v| v.opacity(0.48))
+                .child(
+                    text(lbl)
+                        .w(px(236.0))
+                        .flex_shrink_0()
+                        .pr_3()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(if is_disabled {
+                            pal::TEXT_FAINT
+                        } else {
+                            pal::TEXT_PRIMARY
+                        }),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(200.0))
+                        .pr_3()
+                        .child(view().w_full().max_w(px(360.0)).child(ctrl)),
+                )
+                .when(show_range, |r_view| {
+                    r_view.child(
+                        text(range_txt)
+                            .w(px(148.0))
+                            .flex_shrink_0()
+                            .app_class("tabular-nums")
+                            .text_xs()
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_FAINT),
+                    )
+                }),
+        );
+    }
+
+    view()
+        .flex()
+        .flex_col()
+        .w_full()
+        .rounded_md()
+        .border_1()
+        .border_color(pal::BORDER)
+        .overflow_hidden()
+        .child(hdr)
+        .child(body)
+        .into_element()
+}
+
+fn render_param_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
+    let items = block["children"].as_array().cloned().unwrap_or_default();
+    let c = ctx.clone();
+
+    dynamic(move || {
+        with_tracked_data(&c, false, false, |dc| {
+            let mut rows = Vec::new();
+            for item in &items {
+                if item.get("when").is_some_and(|w| !w.is_null()) && !dc.eval_when(&item["when"]) {
+                    continue;
+                }
+                let raw_lbl = item["label"].as_str().unwrap_or("");
+                let lbl = dc.interpolate(raw_lbl);
+                let is_disabled = item["readonly"].as_bool() == Some(true)
+                    || (item.get("disabledWhen").is_some_and(|dw| !dw.is_null())
+                        && dc.eval_when(&item["disabledWhen"]));
+                let control_kind = item["control"].as_str().unwrap_or("text");
+                let range_txt = if matches!(control_kind, "number" | "integer" | "slider_number") {
+                    format_range_bounds(
+                        item["min"].as_f64(),
+                        item["exclusiveMin"].as_bool().unwrap_or(false),
+                        item["max"].as_f64(),
+                    )
+                } else {
+                    "-".into()
+                };
+                let mut bare = item.clone();
+                bare["label"] = json!("");
+                bare["bareControl"] = json!(true);
+                bare["maxWidth"] = json!(360.0);
+                if is_disabled {
+                    bare["readonly"] = json!(true);
+                }
+                let ctrl = render_field_block(&c, &bare);
+                rows.push((lbl, ctrl, range_txt, is_disabled));
+            }
+            build_param_table_shell(rows)
+        })
+    })
+    .into_element()
+}
+
+fn build_schema_param_table(ctx: &StudioCtx, fields: &[Value], readonly: bool) -> AnyElement {
+    let mut rows = Vec::with_capacity(fields.len());
+    for f in fields {
+        let lbl = f["label"].as_str().unwrap_or("").to_owned();
+        let ty = f["type"].as_str().unwrap_or("number");
+        let f_disabled = f["disabled"].as_bool() == Some(true);
+        let eff_readonly = readonly || f_disabled;
+        let range_txt = if matches!(ty, "number" | "integer") {
+            format_range_bounds(
+                f["min"].as_f64(),
+                f["exclusiveMin"].as_bool().unwrap_or(false),
+                f["max"].as_f64(),
+            )
+        } else {
+            "-".into()
+        };
+        let ctrl = render_schema_descriptor_control(ctx, f, eff_readonly);
+        rows.push((lbl, ctrl, range_txt, eff_readonly));
+    }
+    build_param_table_shell(rows)
 }
 
 fn render_dynamic_fields_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
@@ -1531,26 +1961,61 @@ fn render_dynamic_fields_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 .cloned()
                 .unwrap_or_default()
         });
-        let mut grid = view().flex().flex_row().flex_wrap().w_full().gap_3();
-        for f in &fields {
-            grid = grid.child(render_schema_descriptor_cell(&c, f, false));
-        }
-        grid.into_element()
+        build_schema_param_table(&c, &fields, false)
     })
     .into_element()
 }
 
-fn render_schema_descriptor_cell(ctx: &StudioCtx, f: &Value, readonly: bool) -> AnyElement {
-    let lbl = f["label"].as_str().unwrap_or("");
+fn render_dynamic_cards_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
+    let cards_path = block["cardsPath"].as_str().unwrap_or("").to_owned();
+    let c = ctx.clone();
+    let saved_toc = use_context::<PageTocRegistry>();
+
+    dynamic(move || {
+        if let Some(ref t) = saved_toc {
+            provide_context(t.clone());
+        }
+        let cards = with_tracked_data(&c, false, false, |dc| {
+            dc.resolve(&cards_path)
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        });
+        if cards.is_empty() {
+            return view().into_element();
+        }
+        let mut stack = view().flex().flex_col().w_full().gap_3p5();
+        for card in &cards {
+            let title = card["title"].as_str().unwrap_or("").to_owned();
+            let fields = card["fields"].as_array().cloned().unwrap_or_default();
+            if fields.is_empty() {
+                continue;
+            }
+            stack = stack.child(section_card(
+                title,
+                "",
+                None,
+                build_schema_param_table(&c, &fields, false),
+            ));
+        }
+        stack.into_element()
+    })
+    .into_element()
+}
+
+fn render_schema_descriptor_control(ctx: &StudioCtx, f: &Value, readonly: bool) -> AnyElement {
     let ty = f["type"].as_str().unwrap_or("number");
     let unit = f["unit"].as_str().unwrap_or("");
     let min = f["min"].as_f64();
     let excl = f["exclusiveMin"].as_bool().unwrap_or(false);
     let max = f["max"].as_f64();
     let val = &f["value"];
+    let key = f["key"].as_str().unwrap_or("").to_owned();
     let op = f["op"].as_str().unwrap_or("set_pointer").to_owned();
     let ptr = f["pointer"].as_str().unwrap_or("").to_owned();
     let region = f["region"].as_str().unwrap_or("").to_owned();
+    let task_id = f["taskId"].as_str().unwrap_or("").to_owned();
+    let fault_id = f["faultId"].as_str().unwrap_or("").to_owned();
 
     let c = ctx.clone();
     let commit = move |new_val: Value| {
@@ -1563,6 +2028,30 @@ fn render_schema_descriptor_cell(ctx: &StudioCtx, f: &Value, readonly: bool) -> 
                 json!({ "op": op, "region": region, "sector": new_val }),
                 None,
             );
+        } else if op == "set_schedule_task_freq" {
+            c.call_rtcode(
+                "project.mutate",
+                json!({ "op": op, "taskId": task_id, "frequencyHz": new_val }),
+                None,
+            );
+        } else if op == "set_angle_delay" {
+            c.call_rtcode(
+                "project.mutate",
+                json!({ "op": op, "delayCycles": new_val }),
+                None,
+            );
+        } else if op == "set_sensorless_param" || op == "set_sensorless_child_param" {
+            c.call_rtcode(
+                "project.mutate",
+                json!({ "op": op, "key": key, "value": new_val }),
+                None,
+            );
+        } else if op == "set_fault_detection" {
+            c.call_rtcode(
+                "project.mutate",
+                json!({ "op": op, "faultId": fault_id, "key": key, "value": new_val }),
+                None,
+            );
         } else {
             c.call_rtcode(
                 "project.mutate",
@@ -1572,10 +2061,10 @@ fn render_schema_descriptor_cell(ctx: &StudioCtx, f: &Value, readonly: bool) -> 
         }
     };
 
-    let ctrl = match ty {
+    match ty {
         "boolean" => {
             let cb = commit.clone();
-            enable_select(val.as_bool().unwrap_or(false), 112.0, readonly, move |b| {
+            enable_select(val.as_bool().unwrap_or(false), 360.0, readonly, move |b| {
                 cb(json!(b))
             })
         }
@@ -1594,7 +2083,7 @@ fn render_schema_descriptor_cell(ctx: &StudioCtx, f: &Value, readonly: bool) -> 
                     .flex_row()
                     .items_center()
                     .w_full()
-                    .max_w(px(260.0))
+                    .max_w(px(360.0))
                     .h(px(30.0))
                     .px_2p5()
                     .rounded_md()
@@ -1605,7 +2094,7 @@ fn render_schema_descriptor_cell(ctx: &StudioCtx, f: &Value, readonly: bool) -> 
                     .into_element()
             } else {
                 let cb = commit.clone();
-                dropdown_select(val, &opts, "-", 260.0, move |v| cb(v))
+                dropdown_select(val, &opts, "-", 360.0, move |v| cb(v))
             }
         }
         "multiselect" | "array" => {
@@ -1626,19 +2115,20 @@ fn render_schema_descriptor_cell(ctx: &StudioCtx, f: &Value, readonly: bool) -> 
                 cb(json!(n))
             })
         }
-    };
-
-    field_cell(lbl, "", None, ctrl)
+    }
 }
 
 fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let mod_id = block["moduleId"].as_str().unwrap_or("").to_owned();
-    let hide_toggle = block["hideToggle"].as_bool().unwrap_or(false);
     let only_grouped = block["onlyGrouped"].as_bool().unwrap_or(false);
     let groups = block["groups"].as_array().cloned().unwrap_or_default();
     let c = ctx.clone();
+    let saved_toc = use_context::<PageTocRegistry>();
 
     dynamic(move || {
+        if let Some(ref t) = saved_toc {
+            provide_context(t.clone());
+        }
         with_tracked_data(&c, false, false, |dc| {
             let Some(mod_doc) = dc.code["moduleCatalog"]
                 .as_array()
@@ -1649,25 +2139,38 @@ fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             };
 
             let title = mod_doc["title"].as_str().unwrap_or(&mod_id);
-            let required = mod_doc["required"].as_bool().unwrap_or(false);
-            let enabled = mod_doc["enabled"].as_bool().unwrap_or(true);
-            let mod_readonly = !enabled;
-            let params = mod_doc["params"].as_array().cloned().unwrap_or_default();
+            let all_params = mod_doc["params"].as_array().cloned().unwrap_or_default();
             let children = mod_doc["children"].as_array().cloned().unwrap_or_default();
 
-            let mut hdr_right = (!required && !hide_toggle).then(|| {
-                let c_tog = c.clone();
-                let m_owned = mod_id.clone();
-                enable_select(enabled, 92.0, false, move |next| {
-                    c_tog.call_rtcode(
-                        "project.mutate",
-                        json!({"op": "toggle_module", "moduleId": m_owned, "enabled": next}),
-                        None,
-                    );
-                })
-            });
+            // Promote any `multiselect` / `array` schema parameters to dedicated full-width
+            // selection cards so pill chips flow horizontally across the full card width
+            // rather than squeezing into the 268px table cell column.
+            let mut multiselect_params = Vec::new();
+            let mut params = Vec::new();
+            for p in all_params {
+                if matches!(p["type"].as_str(), Some("multiselect" | "array")) {
+                    multiselect_params.push(p);
+                } else {
+                    params.push(p);
+                }
+            }
 
             let mut stack = view().flex().flex_col().w_full().gap_3p5();
+
+            if !only_grouped {
+                for mp in &multiselect_params {
+                    let mp_title = mp["label"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(title);
+                    stack = stack.child(section_card(
+                        mp_title,
+                        "",
+                        None,
+                        render_schema_descriptor_control(&c, mp, false),
+                    ));
+                }
+            }
 
             if !groups.is_empty() && !params.is_empty() {
                 let mut claimed = std::collections::HashSet::new();
@@ -1733,101 +2236,67 @@ fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                     if matched.is_empty() {
                         continue;
                     }
-                    let mut grid = view().flex().flex_row().flex_wrap().w_full().gap_3();
-                    for p in matched {
-                        grid = grid.child(render_schema_descriptor_cell(&c, p, mod_readonly));
-                    }
-                    stack = stack.child(section_card_stateful(
+                    let g_right = g["rightText"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(|rt| {
+                            text(dc.interpolate(rt))
+                                .app_class("tabular-nums")
+                                .text_xs()
+                                .font_family(pal::FONT_MONO)
+                                .text_color(pal::TEXT_MUTED)
+                                .into_element()
+                        });
+                    let matched_vals: Vec<Value> = matched.into_iter().cloned().collect();
+                    stack = stack.child(section_card(
                         g_title,
                         "",
-                        hdr_right.take(),
-                        grid.into_element(),
-                        enabled,
+                        g_right,
+                        build_schema_param_table(&c, &matched_vals, false),
                     ));
                 }
 
                 if !only_grouped {
-                    let unclaimed: Vec<&Value> = params
+                    let unclaimed: Vec<Value> = params
                         .iter()
                         .filter(|p| {
                             let k = p["key"].as_str().unwrap_or("");
                             !k.is_empty() && !claimed.contains(k)
                         })
+                        .cloned()
                         .collect();
                     if !unclaimed.is_empty() {
-                        let mut grid = view().flex().flex_row().flex_wrap().w_full().gap_3();
-                        for p in unclaimed {
-                            grid = grid.child(render_schema_descriptor_cell(&c, p, mod_readonly));
-                        }
-                        stack = stack.child(section_card_stateful(
+                        stack = stack.child(section_card(
                             title,
                             "",
-                            hdr_right.take(),
-                            grid.into_element(),
-                            enabled,
+                            None,
+                            build_schema_param_table(&c, &unclaimed, false),
                         ));
                     }
                 }
-            } else if !params.is_empty() || children.is_empty() {
+            } else if !only_grouped
+                && (!params.is_empty() || (children.is_empty() && multiselect_params.is_empty()))
+            {
                 let body = if params.is_empty() {
                     text("无可调参数")
                         .text_xs()
                         .text_color(pal::TEXT_MUTED)
                         .into_element()
                 } else {
-                    let mut grid = view().flex().flex_row().flex_wrap().w_full().gap_3();
-                    for p in &params {
-                        grid = grid.child(render_schema_descriptor_cell(&c, p, mod_readonly));
-                    }
-                    grid.into_element()
+                    build_schema_param_table(&c, &params, false)
                 };
-                stack = stack.child(section_card_stateful(
-                    title,
-                    "",
-                    hdr_right.take(),
-                    body,
-                    enabled,
-                ));
+                stack = stack.child(section_card(title, "", None, body));
             }
 
             for ch in &children {
-                let c_idx = ch["index"].as_u64().unwrap_or(0);
                 let c_title = ch["title"].as_str().unwrap_or("子模块");
-                let c_enabled = ch["enabled"].as_bool().unwrap_or(true);
-                let eff_enabled = enabled && c_enabled;
                 let c_fields = ch["fields"].as_array().cloned().unwrap_or_default();
-                let c_tog = c.clone();
-                let m_owned = mod_id.clone();
-
-                let right = enable_select(c_enabled, 92.0, !enabled, move |next| {
-                    c_tog.call_rtcode(
-                        "project.mutate",
-                        json!({
-                            "op": "toggle_child",
-                            "moduleId": m_owned,
-                            "index": c_idx,
-                            "enabled": next
-                        }),
-                        None,
-                    );
-                });
-
                 let body = if c_fields.is_empty() {
                     text("-").text_xs().text_color(pal::TEXT_FAINT).into_element()
                 } else {
-                    let mut g = view().flex().flex_row().flex_wrap().w_full().gap_3();
-                    for f in &c_fields {
-                        g = g.child(render_schema_descriptor_cell(&c, f, !eff_enabled));
-                    }
-                    g.into_element()
+                    build_schema_param_table(&c, &c_fields, false)
                 };
-                stack = stack.child(section_card_stateful(
-                    c_title,
-                    "",
-                    Some(right),
-                    body,
-                    eff_enabled,
-                ));
+                stack = stack.child(section_card(c_title, "", None, body));
             }
 
             stack.into_element()
@@ -2004,7 +2473,7 @@ fn render_data_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 .cloned()
                 .unwrap_or_default()
         });
-        build_table_view(&cols, &rows)
+        build_table_view(&c, &cols, &rows)
     })
     .into_element()
 }
@@ -2018,6 +2487,58 @@ fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let cols = block["columns"].as_array().cloned().unwrap_or_default();
     let search_sig = ctx.table_search;
     let c = ctx.clone();
+
+    let c_cmd = ctx.clone();
+    let rp_cmd = rows_path.clone();
+    let cols_cmd = cols.clone();
+    let search_bar_el = command_search_box(
+        search_sig,
+        ph,
+        248.0,
+        None,
+        None,
+        move || {
+            let rows = with_tracked_data(&c_cmd, false, false, |dc| {
+                dc.resolve(&rp_cmd)
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+            });
+            let k0 = cols_cmd
+                .first()
+                .and_then(|c| c["key"].as_str())
+                .unwrap_or("name");
+            let k1 = cols_cmd
+                .get(1)
+                .and_then(|c| c["key"].as_str())
+                .unwrap_or("type");
+            let k2 = cols_cmd
+                .get(2)
+                .and_then(|c| c["key"].as_str())
+                .unwrap_or("address");
+            rows.into_iter()
+                .take(250)
+                .filter_map(|r| {
+                    let lbl = r[k0].as_str()?.to_owned();
+                    let grp = r[k1].as_str().unwrap_or("对象").to_owned();
+                    let hint = r[k2].as_str().unwrap_or("").to_owned();
+                    Some(CommandSearchEntry {
+                        id: lbl.clone(),
+                        label: lbl,
+                        group: grp,
+                        icon: Some("variables"),
+                        hint: hint.clone(),
+                        keywords: vec![hint],
+                        disabled: false,
+                        checked: false,
+                    })
+                })
+                .collect()
+        },
+        move |picked| {
+            search_sig.set(picked);
+        },
+    );
 
     view()
         .flex()
@@ -2035,7 +2556,7 @@ fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 .bg(pal::CARD_SUBTLE)
                 .border_b_1()
                 .border_color(pal::BORDER)
-                .child(live_search_box(search_sig, ph, 240.0)),
+                .child(search_bar_el),
         )
         .child(
             scroll()
@@ -2064,13 +2585,42 @@ fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                             })
                             .collect()
                     };
-                    build_flat_rows_view(&cols, &filtered)
+                    build_flat_rows_view(&c, &cols, &filtered)
                 })),
         )
         .into_element()
 }
 
-fn build_table_view(cols: &[Value], rows: &[Value]) -> AnyElement {
+fn substitute_row_placeholders(template: &Value, row: &Value) -> Value {
+    match template {
+        Value::String(s) => {
+            if let Some(rk) = s
+                .strip_prefix("{{$row/")
+                .and_then(|t| t.strip_suffix("}}"))
+                .or_else(|| s.strip_prefix("$row/"))
+            {
+                row.get(rk).cloned().unwrap_or(Value::Null)
+            } else {
+                Value::String(s.clone())
+            }
+        }
+        Value::Array(arr) => Value::Array(
+            arr.iter()
+                .map(|v| substitute_row_placeholders(v, row))
+                .collect(),
+        ),
+        Value::Object(map) => {
+            let mut out = serde_json::Map::with_capacity(map.len());
+            for (k, v) in map {
+                out.insert(k.clone(), substitute_row_placeholders(v, row));
+            }
+            Value::Object(out)
+        }
+        other => other.clone(),
+    }
+}
+
+fn build_table_view(ctx: &StudioCtx, cols: &[Value], rows: &[Value]) -> AnyElement {
     let mut hdr = view()
         .flex()
         .flex_row()
@@ -2105,11 +2655,11 @@ fn build_table_view(cols: &[Value], rows: &[Value]) -> AnyElement {
         .border_color(pal::BORDER)
         .overflow_hidden()
         .child(hdr)
-        .child(build_flat_rows_view(cols, rows))
+        .child(build_flat_rows_view(ctx, cols, rows))
         .into_element()
 }
 
-fn build_flat_rows_view(cols: &[Value], rows: &[Value]) -> AnyElement {
+fn build_flat_rows_view(ctx: &StudioCtx, cols: &[Value], rows: &[Value]) -> AnyElement {
     let mut body = view().flex().flex_col().w_full();
     for (idx, r) in rows.iter().enumerate() {
         let mut row_v = view()
@@ -2126,24 +2676,103 @@ fn build_flat_rows_view(cols: &[Value], rows: &[Value]) -> AnyElement {
             let is_flex = col["flex"].as_bool().unwrap_or(false);
             let w = col["width"].as_f64().unwrap_or(120.0) as f32;
             let tone = col["tone"].as_str().unwrap_or("primary");
-            let val_txt = value_to_plain_str(&r[key]);
+            let control = col["control"].as_str().unwrap_or("");
+            let row_readonly = col["readonlyKey"]
+                .as_str()
+                .and_then(|rk| r[rk].as_bool())
+                .unwrap_or(false);
             let fg = match tone {
                 "accent" => pal::ACCENT_BLUE,
                 "muted" => pal::TEXT_MUTED,
                 _ => pal::TEXT_PRIMARY,
             };
-            let t = text(if val_txt.is_empty() { "-".into() } else { val_txt })
-                .text_xs()
-                .font_weight(if tone == "primary" {
-                    FontWeight::MEDIUM
-                } else {
-                    FontWeight::NORMAL
-                })
-                .text_color(fg);
-            row_v = row_v.child(if is_flex {
-                t.flex_1()
+
+            let cell_el: AnyElement = if !control.is_empty() && !row_readonly {
+                let row_act = substitute_row_placeholders(&col["onChange"], r);
+                let c_act = ctx.clone();
+                let ctrl_w = (w - 10.0).max(72.0);
+                match control {
+                    "select" => {
+                        let opts = col["rowOptionsKey"]
+                            .as_str()
+                            .and_then(|ok| r[ok].as_array().cloned())
+                            .or_else(|| col["options"].as_array().cloned())
+                            .or_else(|| {
+                                col["optionsPath"].as_str().and_then(|op| {
+                                    ctx.with_data_untracked(|dc| {
+                                        dc.resolve(op).as_array().cloned()
+                                    })
+                                })
+                            })
+                            .unwrap_or_default();
+                        dropdown_select(&r[key], &opts, "-", ctrl_w, move |v| {
+                            c_act.execute_action(&row_act, v, None);
+                        })
+                    }
+                    "number" | "integer" => {
+                        let unit = col["unit"].as_str().unwrap_or("");
+                        let min = col["minKey"]
+                            .as_str()
+                            .and_then(|mk| r[mk].as_f64())
+                            .or_else(|| col["min"].as_f64());
+                        let max = col["maxKey"]
+                            .as_str()
+                            .and_then(|mk| r[mk].as_f64())
+                            .or_else(|| col["max"].as_f64());
+                        let excl = col["exclusiveMin"].as_bool().unwrap_or(false);
+                        view()
+                            .w(px(ctrl_w))
+                            .child(num_input_box(
+                                r[key].as_f64(),
+                                unit,
+                                min,
+                                excl,
+                                max,
+                                false,
+                                move |n| {
+                                    c_act.execute_action(&row_act, json!(n), None);
+                                },
+                            ))
+                            .into_element()
+                    }
+                    "text" => {
+                        let val_txt = value_to_plain_str(&r[key]);
+                        view()
+                            .w(px(ctrl_w))
+                            .child(text_input_box(&val_txt, "", false, move |s| {
+                                c_act.execute_action(&row_act, json!(s), None);
+                            }))
+                            .into_element()
+                    }
+                    _ => {
+                        let val_txt = value_to_plain_str(&r[key]);
+                        text(if val_txt.is_empty() { "-".into() } else { val_txt })
+                            .text_xs()
+                            .text_color(fg)
+                            .into_element()
+                    }
+                }
             } else {
-                t.w(px(w)).flex_shrink_0()
+                let val_txt = col["readonlyTextKey"]
+                    .as_str()
+                    .and_then(|tk| r[tk].as_str())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| value_to_plain_str(&r[key]));
+                text(if val_txt.is_empty() { "-".into() } else { val_txt })
+                    .text_xs()
+                    .font_weight(if tone == "primary" {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(fg)
+                    .into_element()
+            };
+
+            row_v = row_v.child(if is_flex {
+                view().flex_1().min_w(px(0.0)).pr_2().child(cell_el)
+            } else {
+                view().w(px(w)).flex_shrink_0().pr_2().child(cell_el)
             });
         }
         body = body.child(row_v);
@@ -2154,26 +2783,6 @@ fn build_flat_rows_view(cols: &[Value], rows: &[Value]) -> AnyElement {
 // ===========================================================================
 // High-Frequency Runtime Instrument Blocks (PDO / SDO / Workflows / Logs / Stats / Scope)
 // ===========================================================================
-fn short_pdo_group_pill(group: &str) -> String {
-    match group {
-        "运动状态" => "运动".into(),
-        "电流与磁场" => "电流".into(),
-        "力矩与功率" => "力矩".into(),
-        "电源与温度" => "电源".into(),
-        "状态机与故障" => "状态".into(),
-        "运行指令" => "指令".into(),
-        "辨识与校准" => "校准".into(),
-        other => {
-            let chars: Vec<char> = other.chars().collect();
-            if chars.len() > 3 {
-                chars[..2].iter().collect()
-            } else {
-                other.to_owned()
-            }
-        }
-    }
-}
-
 fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let tab_key = block["tabStateKey"]
         .as_str()
@@ -2204,7 +2813,7 @@ fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 .to_owned()
         },
         &tab_pairs,
-        false,
+        true,
         move |tid| {
             c_sw.pdo_group.set("全部".into());
             c_sw.execute_action(
@@ -2230,7 +2839,6 @@ fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 .child(pdo_tabs_strip),
         )
         .child(dynamic(move || {
-            let sel_grp = c_bar.pdo_group.get();
             let group_names = with_tracked_data(&c_bar, false, false, |dc| {
                 let cur = dc
                     .ui
@@ -2260,71 +2868,32 @@ fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 return view().into_element();
             }
 
-            let eff_grp = if sel_grp == "全部" || group_names.iter().any(|g| g == &sel_grp) {
-                sel_grp
-            } else {
-                "全部".into()
-            };
-            let mut pills = view()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .w_full()
-                .gap_1();
-
-            let mut all_opts = vec![("全部".to_owned(), "全部".to_owned())];
+            let mut owned_pairs: Vec<(String, String)> =
+                Vec::with_capacity(1 + group_names.len());
+            owned_pairs.push(("全部".into(), "全部".into()));
             for g in &group_names {
-                all_opts.push((g.clone(), short_pdo_group_pill(g)));
+                owned_pairs.push((g.clone(), g.clone()));
             }
-
-            for (g_full, g_short) in all_opts {
-                let is_sel = eff_grp == g_full;
-                let grp_sig = c_bar.pdo_group;
-                pills = pills.child(
-                    button()
-                        .selected(is_sel)
-                        .flex_1()
-                        .min_w(px(36.0))
-                        .h(px(21.0))
-                        .px_1p5()
-                        .rounded(px(4.5))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor(Cursor::Pointer)
-                        .app_class("transition duration-150 ease-out active:scale-[0.96]")
-                        .bg(if is_sel { pal::PRIMARY } else { pal::RAISED_BG })
-                        .border_1()
-                        .border_color(if is_sel {
-                            pal::PRIMARY_BORDER
-                        } else {
-                            pal::CONTROL_BORDER
-                        })
-                        .hover(|h| {
-                            if !is_sel {
-                                h.bg(pal::HOVER_SURFACE)
-                            } else {
-                                h
-                            }
-                        })
-                        .on_press(move || grp_sig.set(g_full.clone()))
-                        .child(
-                            text(g_short)
-                                .text_xs()
-                                .font_weight(if is_sel {
-                                    FontWeight::SEMIBOLD
-                                } else {
-                                    FontWeight::NORMAL
-                                })
-                                .text_color(if is_sel {
-                                    pal::PRIMARY_FG
-                                } else {
-                                    pal::TEXT_SECONDARY
-                                }),
-                        ),
-                );
-            }
+            let pair_refs: Vec<(&str, &str)> = owned_pairs
+                .iter()
+                .map(|(v, l)| (v.as_str(), l.as_str()))
+                .collect();
+            let grp_sig = c_bar.pdo_group;
+            let grps_for_cur = group_names;
+            let bar = tabs_bar_reactive(
+                move || {
+                    let cur = grp_sig.get();
+                    if cur == "全部" || grps_for_cur.iter().any(|g| g == &cur) {
+                        cur
+                    } else {
+                        "全部".into()
+                    }
+                },
+                &pair_refs,
+                true,
+                true,
+                move |next| grp_sig.set(next),
+            );
 
             view()
                 .w_full()
@@ -2333,7 +2902,7 @@ fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 .bg(pal::CARD_BG)
                 .border_b_1()
                 .border_color(pal::BORDER)
-                .child(pills)
+                .child(bar)
                 .into_element()
         }))
         .child(
@@ -2391,21 +2960,12 @@ fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                     };
                     let show_section_headers = eff_filter == "全部" && grouped.len() > 1;
 
-                    let row_w = signal(252.0_f32);
                     let mut list = view()
                         .flex()
                         .flex_col()
                         .w_full()
                         .p_2()
-                        .gap_1p5()
-                        .on_layout(
-                            move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
-                                let inner_w = (b.size.width.0 - 28.0).max(160.0);
-                                if (inner_w - row_w.get_untracked()).abs() >= 2.0 {
-                                    row_w.set(inner_w);
-                                }
-                            },
-                        );
+                        .gap_1p5();
 
                     for (g_idx, (grp_name, items)) in grouped.into_iter().enumerate() {
                         if eff_filter != "全部" && grp_name != eff_filter {
@@ -2480,15 +3040,96 @@ fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         let key = entry["id"].as_str().unwrap_or("").to_owned();
                         let lbl = entry["label"].as_str().unwrap_or(&key).to_owned();
                         let unit = entry["unit"].as_str().unwrap_or("").to_owned();
+                        let fmt_hint = entry["format"].as_str().unwrap_or("").to_owned();
+                        let entry_ty = entry["type"].as_str().unwrap_or("f32").to_owned();
+                        let enum_opts = entry.get("options").cloned().unwrap_or(Value::Null);
 
                         let c_card = c_tbl.clone();
-                        let c_paint = c_tbl.clone();
+                        let c_val = c_tbl.clone();
                         let vp_cp = values_path.clone();
-                        let key_paint = key.clone();
+                        let key_val = key.clone();
+                        let key_spark = key.clone();
                         let key_press = key.clone();
-                        let key_dot = key;
+                        let key_dot = key.clone();
+                        let key_tile = key;
                         let unit_paint = unit.clone();
-                        let scope_sig = c_tbl.scope_frame;
+                        let active_chs_sig = c_tbl.active_scope_channels;
+                        let scope_gen_sig = c_tbl.scope_gen;
+                        let scope_buf_val = Rc::clone(&c_tbl.scope_buf);
+                        let scope_buf_spark = Rc::clone(&c_tbl.scope_buf);
+
+                        let [l_tile, l_ch] = {
+                            let (tb, cr) = pdo_tile_tinted_rgb(idx, None, false);
+                            [
+                                ((tb[0] as u32) << 16) | ((tb[1] as u32) << 8) | (tb[2] as u32),
+                                ((cr[0] as u32) << 16) | ((cr[1] as u32) << 8) | (cr[2] as u32),
+                            ]
+                        };
+                        let [d_tile, d_ch] = {
+                            let (tb, cr) = pdo_tile_tinted_rgb(idx, None, true);
+                            [
+                                ((tb[0] as u32) << 16) | ((tb[1] as u32) << 8) | (tb[2] as u32),
+                                ((cr[0] as u32) << 16) | ((cr[1] as u32) << 8) | (cr[2] as u32),
+                            ]
+                        };
+                        let tile_bg_col = AdaptiveColor::rgb(l_tile, d_tile);
+                        let ch_col = AdaptiveColor::rgb(l_ch, d_ch);
+
+                        // 60 FPS live value memo (reads directly from `scope_buf` @ 60 Hz + `link_fast` fallback!)
+                        let val_memo = computed(move || {
+                            let _ = scope_gen_sig.get();
+                            let latest_buf = scope_buf_val
+                                .borrow()
+                                .latest_and_sparkline(&key_val, 0.25, 8)
+                                .map(|(v, _)| v)
+                                .filter(|v| v.is_finite());
+                            with_tracked_data(&c_val, true, false, |dc| {
+                                let conn = dc.resolve("$link/connected").as_bool() == Some(true);
+                                if req_conn && !conn {
+                                    return ("---".to_owned(), true);
+                                }
+                                let raw_v = dc.resolve(&format!("{vp_cp}/{key_val}"));
+                                let num_v = if conn {
+                                    latest_buf.or_else(|| raw_v.as_f64())
+                                } else {
+                                    raw_v.as_f64()
+                                };
+                                if fmt_hint == "hex" || key_val.contains("controlword") || key_val == "statusword" {
+                                    if let Some(f) = num_v {
+                                        let u = f.round().max(0.0) as u64;
+                                        return if entry_ty == "u32" {
+                                            (format!("0x{u:08X}"), true)
+                                        } else {
+                                            (format!("0x{u:04X}"), true)
+                                        };
+                                    }
+                                }
+                                if let Some(map) = enum_opts.as_object()
+                                    && !map.is_empty()
+                                    && let Some(f) = num_v
+                                {
+                                    let k_int = (f.round() as i64).to_string();
+                                    if let Some(lbl_s) = map.get(&k_int).and_then(Value::as_str) {
+                                        let is_ascii = lbl_s.is_ascii();
+                                        return (lbl_s.to_owned(), is_ascii);
+                                    }
+                                }
+                                if let Some(f) = num_v {
+                                    if matches!(entry_ty.as_str(), "u8" | "i8" | "u16" | "i16" | "u32" | "i32") {
+                                        (format!("{:.0}", f.round()), true)
+                                    } else {
+                                        (format!("{f:.3}"), true)
+                                    }
+                                } else {
+                                    let s = format_enum_or_value(&raw_v, None);
+                                    let out = if s == "-" { "---".into() } else { s };
+                                    let is_ascii = out.is_ascii();
+                                    (out, is_ascii)
+                                }
+                            })
+                        });
+
+                        let spark_w = signal(132.0_f32);
 
                         let card_inner = view()
                             .flex()
@@ -2504,6 +3145,11 @@ fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                 v.cursor(Cursor::Pointer)
                                     .hover(|h| h.border_color(pal::BORDER_STRONG))
                                     .on_press(move || {
+                                        let seq = c_card
+                                            .scope_toggle_req
+                                            .get_untracked()
+                                            .map_or(1, |(n, _)| n.wrapping_add(1));
+                                        c_card.scope_toggle_req.set(Some((seq, key_press.clone())));
                                         c_card.call_rtscope(json!({
                                             "action": "toggle_channel",
                                             "channel": key_press
@@ -2525,29 +3171,15 @@ fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                             .gap_1p5()
                                             .min_w(px(0.0))
                                             .child(dynamic(move || {
-                                                let sc = scope_sig.get();
-                                                let vis = sc["visibleChannels"]
-                                                    .as_array()
-                                                    .is_some_and(|a| {
-                                                        a.iter()
-                                                            .any(|x| x.as_str() == Some(&key_dot))
-                                                    });
-                                                let c_idx = sc["sparklines"][&key_dot]["colorIndex"]
-                                                    .as_u64()
-                                                    .map(|v| v as usize)
-                                                    .unwrap_or(idx);
-                                                let [lr, lg, lb] = pal::scope_rgb(false, c_idx);
-                                                let [dr, dg, db] = pal::scope_rgb(true, c_idx);
-                                                let lc = ((lr as u32) << 16)
-                                                    | ((lg as u32) << 8)
-                                                    | (lb as u32);
-                                                let dc_u = ((dr as u32) << 16)
-                                                    | ((dg as u32) << 8)
-                                                    | (db as u32);
+                                                let vis = scope_tog
+                                                    && active_chs_sig
+                                                        .get()
+                                                        .iter()
+                                                        .any(|x| x == &key_dot);
                                                 view()
                                                     .size(px(if vis { 7.0 } else { 5.5 }))
                                                     .rounded_full()
-                                                    .bg(AdaptiveColor::rgb(lc, dc_u))
+                                                    .bg(ch_col)
                                                     .opacity(if vis || !scope_tog { 1.0 } else { 0.45 })
                                             }))
                                             .child(
@@ -2567,78 +3199,105 @@ fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                     }),
                             )
                             .child(
-                                canvas(move || {
-                                    let is_dark = dark();
-                                    let sc = c_paint.scope_frame.get();
-                                    let vis = scope_tog
-                                        && sc["visibleChannels"].as_array().is_some_and(|a| {
-                                            a.iter().any(|x| x.as_str() == Some(&key_paint))
-                                        });
-                                    let spark = &sc["sparklines"][&key_paint];
-                                    let c_idx = spark["colorIndex"]
-                                        .as_u64()
-                                        .map(|v| v as usize)
-                                        .unwrap_or(idx);
-                                    let color_hex = spark["color"].as_str();
-
-                                    let mut pts = Vec::new();
-                                    if let Some(arr) = spark["points"].as_array() {
-                                        for pt in arr {
-                                            if let (Some(tx), Some(ty)) = (
-                                                pt.get(0).and_then(Value::as_f64),
-                                                pt.get(1).and_then(Value::as_f64),
-                                            ) {
-                                                pts.push([tx, ty]);
-                                            }
-                                        }
-                                    }
-
-                                    let val_str = with_tracked_data(&c_paint, true, false, |dc| {
-                                        let conn =
-                                            dc.resolve("$link/connected").as_bool() == Some(true);
-                                        if req_conn && !conn {
-                                            return "---".into();
-                                        }
-                                        let raw_v = dc.resolve(&format!("{vp_cp}/{key_paint}"));
-                                        if key_paint == "controlword" {
-                                            if let Some(u) = raw_v.as_u64() {
-                                                return format!("0X{u:04X}");
-                                            }
-                                            if let Some(f) = raw_v.as_f64() {
-                                                return format!("0X{:04X}", f as u16);
-                                            }
-                                        }
-                                        if let Some(mean_v) =
-                                            spark["mean"].as_f64().filter(|v| conn && v.is_finite())
-                                        {
-                                            return format!("{mean_v:.3}");
-                                        }
-                                        if let Some(f) = raw_v.as_f64() {
-                                            if f.fract().abs() < 1e-9 && key_paint.contains("mode") {
-                                                format!("{f:.0}")
-                                            } else {
-                                                format!("{f:.3}")
-                                            }
-                                        } else {
-                                            let s = format_enum_or_value(&raw_v, None);
-                                            if s == "-" { "---".into() } else { s }
-                                        }
-                                    });
-
-                                    paint_lcd_pdo_row(
-                                        row_w.get(),
-                                        36.0,
-                                        &val_str,
-                                        &unit_paint,
-                                        &pts,
-                                        c_idx,
-                                        color_hex,
-                                        vis,
-                                        is_dark,
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .w_full()
+                                    .h(px(40.0))
+                                    .gap(px(6.0))
+                                    // 1. Authentic `Digital-7 Mono` TrueType LCD readout tile!
+                                    .child(
+                                        view()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .justify_end()
+                                            .w(px(122.0))
+                                            .h_full()
+                                            .px_2p5()
+                                            .rounded(px(5.0))
+                                            .bg(tile_bg_col)
+                                            .border_1()
+                                            .border_color(move || {
+                                                let vis = scope_tog
+                                                    && active_chs_sig
+                                                        .get()
+                                                        .iter()
+                                                        .any(|x| x == &key_tile);
+                                                if vis {
+                                                    ch_col.opacity(0.60)
+                                                } else {
+                                                    AdaptiveColor::TRANSPARENT
+                                                }
+                                            })
+                                            .child(dynamic(move || {
+                                                let (txt, use_lcd) = val_memo.get();
+                                                if use_lcd {
+                                                    let char_len = txt.chars().count();
+                                                    let font_sz = if char_len >= 9 {
+                                                        21.5
+                                                    } else if char_len >= 7 {
+                                                        23.5
+                                                    } else {
+                                                        26.0
+                                                    };
+                                                    text(txt)
+                                                        .font_family(pal::FONT_LCD)
+                                                        .text_size(px(font_sz))
+                                                        .letter_spacing(px(0.5))
+                                                        .whitespace_nowrap()
+                                                        .text_color(pal::TEXT_PRIMARY)
+                                                        .into_element()
+                                                } else {
+                                                    text(txt)
+                                                        .font_family(pal::FONT_UI)
+                                                        .text_sm()
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .whitespace_nowrap()
+                                                        .text_color(pal::TEXT_PRIMARY)
+                                                        .into_element()
+                                                }
+                                            })),
                                     )
-                                })
-                                .w_full()
-                                .h(px(36.0)),
+                                    // 2. 60 FPS live mini-waveform sparkline!
+                                    .child(
+                                        view()
+                                            .flex_1()
+                                            .min_w(px(24.0))
+                                            .h_full()
+                                            .on_layout(
+                                                move |b: &nsh_core::geometry::Bounds<
+                                                    nsh_core::geometry::Points,
+                                                >| {
+                                                    let w = b.size.width.0.max(24.0);
+                                                    if (w - spark_w.get_untracked()).abs() >= 1.5 {
+                                                        spark_w.set(w);
+                                                    }
+                                                },
+                                            )
+                                            .child(
+                                                canvas(move || {
+                                                    let _ = scope_gen_sig.get();
+                                                    let pts = scope_buf_spark
+                                                        .borrow()
+                                                        .latest_and_sparkline(&key_spark, 2.5, 64)
+                                                        .map(|(_, p)| p)
+                                                        .unwrap_or_default();
+                                                    paint_pdo_sparkline_canvas(
+                                                        spark_w.get(),
+                                                        40.0,
+                                                        &unit_paint,
+                                                        &pts,
+                                                        idx,
+                                                        None,
+                                                        dark(),
+                                                    )
+                                                })
+                                                .w_full()
+                                                .h_full(),
+                                            ),
+                                    ),
                             );
 
                         list = list.child(card_inner);
@@ -2651,153 +3310,14 @@ fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
 }
 
 fn normalize_sdo_hierarchy(entry: &Value) -> (&'static str, String, String) {
-    let raw_id = entry["id"].as_str().unwrap_or("");
-    let raw_grp = entry["group"].as_str().unwrap_or("其他");
-    let raw_sec = entry["section"].as_str().unwrap_or("");
-    let explicit_layer = entry["layer"].as_str().unwrap_or("");
-
-    let (mod_prefix, key_part) = raw_id.split_once('.').unwrap_or(("", raw_id));
-
-    let (inferred_layer, canon_grp, inferred_sec): (&'static str, &str, &str) = match mod_prefix {
-        "actuator" => {
-            if key_part.starts_with("reducer.") {
-                ("硬件", "执行器", "减速器参数")
-            } else {
-                ("硬件", "执行器", "电机参数")
-            }
-        }
-        "board" => ("硬件", "驱动板", "功率与采样"),
-        "hw-drivers" => {
-            if key_part.starts_with("gateDriver") {
-                ("硬件", "驱动板", "栅极驱动器")
-            } else if key_part.starts_with("torque") {
-                ("硬件", "执行器", "力矩传感器")
-            } else {
-                ("硬件", "执行器", "编码器")
-            }
-        }
-        "hw-platform" => ("硬件", "驱动板", "时钟与内核"),
-        "hw-peripherals" => ("硬件", "驱动板", "采样与外设"),
-        "algo-current" => ("算法", "电流环", ""),
-        "algo-modulation" => ("算法", "调制器", ""),
-        "algo-observer" => ("算法", "观测器", ""),
-        "algo-filter" => ("算法", "滤波器", ""),
-        "algo-compensator" => ("算法", "补偿器", ""),
-        "app-scheduler" => ("应用", "调度器", ""),
-        "app-state" => ("应用", "状态机", ""),
-        "app-control" => {
-            let s = if key_part.starts_with("position") {
-                "位置环"
-            } else if key_part.starts_with("speed") {
-                "速度环"
-            } else if key_part.starts_with("torque") {
-                "力矩环"
-            } else if key_part.starts_with("pd") {
-                "PD 阻抗"
-            } else {
-                "反馈与开环"
-            };
-            ("应用", "控制环", s)
-        }
-        "app-communication" => ("应用", "通信", ""),
-        "app-calibration" | "cal" => {
-            let s = if key_part.contains("electrical_zero") || key_part.starts_with("electricalZero")
-                || key_part.contains("zero")
-            {
-                "电角度零位"
-            } else if key_part.contains("friction") {
-                "摩擦辨识"
-            } else if key_part.contains("ripple") {
-                "纹波辨识"
-            } else if key_part.contains("ecc")
-                || key_part.contains("harm")
-                || key_part.starts_with("nonlinear")
-            {
-                "非线性标定"
-            } else {
-                ""
-            };
-            ("应用", "校准", s)
-        }
-        "app-fault" => ("应用", "故障", ""),
-        "app-params" => ("应用", "参数存储", ""),
-        _ => {
-            let ly = match raw_grp {
-                "执行器" | "电机" | "驱动板" | "驱动" | "编码器" | "输出轴编码器"
-                | "力矩传感器" | "外设" | "启动服务" => "硬件",
-                "电流环" | "调制器" | "观测器" | "滤波器" | "补偿器" => "算法",
-                _ => "应用",
-            };
-            (ly, raw_grp, "")
-        }
-    };
-
-    let final_layer = match explicit_layer {
+    let raw_grp = entry["group"].as_str().unwrap_or("其他").trim();
+    let raw_sec = entry["section"].as_str().unwrap_or("").trim();
+    let explicit_layer = match entry["layer"].as_str().unwrap_or("") {
         "硬件" => "硬件",
         "算法" => "算法",
-        "应用" => "应用",
-        _ => inferred_layer,
+        _ => "应用",
     };
-    let final_grp = if matches!(raw_grp, "驱动" | "外设" | "启动服务" | "校准与辨识参数" | "备份")
-    {
-        canon_grp.to_owned()
-    } else {
-        raw_grp.to_owned()
-    };
-    let final_sec = if !raw_sec.is_empty() {
-        raw_sec.to_owned()
-    } else {
-        inferred_sec.to_owned()
-    };
-    (final_layer, final_grp, final_sec)
-}
-
-fn sdo_group_order_key(group: &str) -> usize {
-    [
-        "执行器",
-        "驱动板",
-        "电流环",
-        "调制器",
-        "观测器",
-        "滤波器",
-        "补偿器",
-        "调度器",
-        "状态机",
-        "控制环",
-        "通信",
-        "校准",
-        "故障",
-        "参数存储",
-    ]
-    .iter()
-    .position(|g| *g == group)
-    .unwrap_or(30)
-}
-
-fn sdo_section_order_key(section: &str) -> usize {
-    [
-        "电机参数",
-        "减速器参数",
-        "编码器",
-        "力矩传感器",
-        "功率与采样",
-        "时钟与内核",
-        "采样与外设",
-        "栅极驱动器",
-        "反馈与开环",
-        "力矩环",
-        "速度环",
-        "位置环",
-        "PD 阻抗",
-        "电角度零位",
-        "编码器非线性标定",
-        "非线性标定",
-        "摩擦辨识",
-        "纹波辨识",
-    ]
-    .iter()
-    .position(|s| *s == section)
-    .unwrap_or(30)
+    (explicit_layer, raw_grp.to_owned(), raw_sec.to_owned())
 }
 
 fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
@@ -2816,14 +3336,6 @@ fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let all_obj_lbl = block["allObjectsLabel"]
         .as_str()
         .unwrap_or("全部对象")
-        .to_owned();
-    let ref_lbl = block["refreshLabel"]
-        .as_str()
-        .unwrap_or("读取设备")
-        .to_owned();
-    let sav_lbl = block["saveLabel"]
-        .as_str()
-        .unwrap_or("保存到 Flash")
         .to_owned();
 
     let c_hdr = ctx.clone();
@@ -2881,11 +3393,57 @@ fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                 c_l.sdo_group.set("全部".into());
                             },
                         ))
-                        .child(live_search_box(
-                            c_hdr.sdo_search,
-                            search_ph.clone(),
-                            218.0,
-                        ))
+                        .child({
+                            let c_sdo_cmd = c_hdr.clone();
+                            let ep_sdo_cmd = entries_path.clone();
+                            let c_sdo_pick = c_hdr.clone();
+                            command_search_box(
+                                c_hdr.sdo_search,
+                                search_ph.clone(),
+                                228.0,
+                                None,
+                                None,
+                                move || {
+                                    let arr = with_tracked_data(&c_sdo_cmd, false, false, |dc| {
+                                        dc.resolve(&ep_sdo_cmd)
+                                            .as_array()
+                                            .cloned()
+                                            .unwrap_or_default()
+                                    });
+                                    arr.into_iter()
+                                        .map(|e| {
+                                            let id = e["id"].as_str().unwrap_or("").to_owned();
+                                            let lbl = e["label"].as_str().unwrap_or(&id).to_owned();
+                                            let grp = e["group"].as_str().unwrap_or("其他").to_owned();
+                                            let sec = e["section"].as_str().unwrap_or("").to_owned();
+                                            let idx_s = e["index"].as_str().unwrap_or("").to_owned();
+                                            let heading = if sec.is_empty() {
+                                                grp.clone()
+                                            } else {
+                                                format!("{grp} · {sec}")
+                                            };
+                                            CommandSearchEntry {
+                                                id: format!("{grp}||{lbl}"),
+                                                label: lbl,
+                                                group: heading,
+                                                icon: Some("sdo"),
+                                                hint: idx_s.clone(),
+                                                keywords: vec![id, grp, sec, idx_s],
+                                                disabled: false,
+                                                checked: false,
+                                            }
+                                        })
+                                        .collect()
+                                },
+                                move |picked| {
+                                    if let Some((grp, lbl)) = picked.split_once("||") {
+                                        c_sdo_pick.sdo_layer.set("全部".into());
+                                        c_sdo_pick.sdo_group.set(grp.to_owned());
+                                        c_sdo_pick.sdo_search.set(lbl.to_owned());
+                                    }
+                                },
+                            )
+                        })
                         .child(tabs_bar_reactive(
                             move || {
                                 if wr_sig.get() {
@@ -2907,21 +3465,8 @@ fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         .items_center()
                         .gap_1p5()
                         .child(action_btn(
-                            "恢复默认",
-                            None,
-                            BtnTone::Ghost,
-                            false,
-                            move || {
-                                c_rst.call_rtlink(
-                                    "sdo.restore_defaults",
-                                    json!({}),
-                                    Some("已恢复默认参数"),
-                                )
-                            },
-                        ))
-                        .child(action_btn(
-                            ref_lbl.clone(),
-                            Some("refresh"),
+                            "读取",
+                            Some("upload"),
                             BtnTone::Outline,
                             false,
                             move || {
@@ -2933,8 +3478,8 @@ fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                             },
                         ))
                         .child(action_btn(
-                            sav_lbl.clone(),
-                            Some("database"),
+                            "写入",
+                            Some("download"),
                             BtnTone::Primary,
                             false,
                             move || {
@@ -2942,6 +3487,19 @@ fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                     "sdo.save_flash",
                                     json!({}),
                                     Some("参数已写入 Flash"),
+                                )
+                            },
+                        ))
+                        .child(action_btn(
+                            "重置",
+                            Some("rotate-ccw"),
+                            BtnTone::Outline,
+                            false,
+                            move || {
+                                c_rst.call_rtlink(
+                                    "sdo.restore_defaults",
+                                    json!({}),
+                                    Some("已恢复默认参数"),
                                 )
                             },
                         )),
@@ -3015,9 +3573,6 @@ fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                 } else {
                                     layer_groups[li].push((grp, 1));
                                 }
-                            }
-                            for bucket in &mut layer_groups {
-                                bucket.sort_by_key(|(g, _)| sdo_group_order_key(g));
                             }
 
                             let mut nav_col =
@@ -3167,68 +3722,28 @@ fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                             nav_col.into_element()
                         })),
                 )
-                // Right Grouped & Collapsible SDO Table
-                .child(
+                // Right Configuration-Style SDO Parameter Cards (`名称 | 数值 | 范围`) + Quick-Jump Outline
+                .child({
+                    let sdo_toc = PageTocRegistry::new();
+                    let sdo_toc_rail = sdo_toc.clone();
                     view()
                         .flex()
-                        .flex_col()
+                        .flex_row()
                         .flex_1()
                         .h_full()
                         .min_w(px(0.0))
                         .min_h(px(0.0))
-                        .child(
-                            view()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .px_3()
-                                .py_1p5()
-                                .bg(pal::MUTED_BG)
-                                .border_b_1()
-                                .border_color(pal::BORDER)
-                                .child(
-                                    text("参数名称")
-                                        .flex_1()
-                                        .min_w(px(110.0))
-                                        .pr_2()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(pal::TEXT_MUTED),
-                                )
-                                .child(
-                                    text("当前值")
-                                        .w(px(176.0))
-                                        .flex_shrink_0()
-                                        .pr_2()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(pal::TEXT_MUTED),
-                                )
-                                .child(
-                                    text("允许范围")
-                                        .w(px(92.0))
-                                        .flex_shrink_0()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(pal::TEXT_MUTED),
-                                )
-                                .child(
-                                    text("索引")
-                                        .w(px(96.0))
-                                        .flex_shrink_0()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(pal::TEXT_MUTED),
-                                ),
-                        )
+                        .bg(pal::APP_BG)
                         .child(
                             scroll()
                                 .flex_1()
-                                .w_full()
+                                .h_full()
+                                .min_w(px(0.0))
+                                .min_h(px(0.0))
+                                .bg(pal::APP_BG)
                                 .child(dynamic(move || {
                                     let layer_filter = c_tbl.sdo_layer.get();
                                     let grp_filter = c_tbl.sdo_group.get();
-                                    let collapsed_set = c_tbl.sdo_collapsed.get();
                                     let q = c_tbl.sdo_search.get().trim().to_ascii_lowercase();
                                     let writable_only = c_tbl.sdo_writable_only.get();
                                     let entries = with_tracked_data(&c_tbl, false, false, |dc| {
@@ -3238,346 +3753,204 @@ fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                             .unwrap_or_default()
                                     });
 
-                                    // Partition matching entries into ordered `(section_key, layer, heading, Vec<Value>)` buckets
-                                    let mut buckets: Vec<(String, &'static str, String, Vec<Value>)> =
-                                        Vec::new();
-                                    let mut shown = 0usize;
+                            let mut buckets: Vec<(String, &'static str, String, Vec<Value>)> =
+                                Vec::new();
+                            let mut shown = 0usize;
 
-                                    for entry in entries {
-                                        let writable = entry["writable"].as_bool() == Some(true);
-                                        if writable_only && !writable {
-                                            continue;
-                                        }
-                                        let (ly, grp, sec) = normalize_sdo_hierarchy(&entry);
-                                        if layer_filter != "全部" && ly != layer_filter {
-                                            continue;
-                                        }
-                                        if grp_filter != "全部" && grp != grp_filter {
-                                            continue;
-                                        }
-                                        let key = entry["id"].as_str().unwrap_or("").to_owned();
-                                        let lbl =
-                                            entry["label"].as_str().unwrap_or(&key).to_owned();
-                                        let idx_str =
-                                            entry["index"].as_str().unwrap_or("-").to_owned();
-                                        if !q.is_empty()
-                                            && !lbl.to_ascii_lowercase().contains(&q)
-                                            && !grp.to_ascii_lowercase().contains(&q)
-                                            && !sec.to_ascii_lowercase().contains(&q)
-                                            && !key.to_ascii_lowercase().contains(&q)
-                                            && !idx_str.to_ascii_lowercase().contains(&q)
-                                        {
-                                            continue;
-                                        }
+                            for entry in entries {
+                                let writable = entry["writable"].as_bool() == Some(true);
+                                if writable_only && !writable {
+                                    continue;
+                                }
+                                let (ly, grp, sec) = normalize_sdo_hierarchy(&entry);
+                                if layer_filter != "全部" && ly != layer_filter {
+                                    continue;
+                                }
+                                if grp_filter != "全部" && grp != grp_filter {
+                                    continue;
+                                }
+                                let key = entry["id"].as_str().unwrap_or("").to_owned();
+                                let lbl = entry["label"].as_str().unwrap_or(&key).to_owned();
+                                let idx_str = entry["index"].as_str().unwrap_or("-").to_owned();
+                                if !q.is_empty()
+                                    && !lbl.to_ascii_lowercase().contains(&q)
+                                    && !grp.to_ascii_lowercase().contains(&q)
+                                    && !sec.to_ascii_lowercase().contains(&q)
+                                    && !key.to_ascii_lowercase().contains(&q)
+                                    && !idx_str.to_ascii_lowercase().contains(&q)
+                                {
+                                    continue;
+                                }
 
-                                        shown += 1;
-                                        let heading = if sec.is_empty() {
-                                            grp.clone()
-                                        } else if grp_filter != "全部" {
-                                            sec.clone()
-                                        } else {
-                                            format!("{grp} · {sec}")
-                                        };
-                                        let bucket_id = format!("{ly}::{grp}::{sec}");
-                                        if let Some(b) =
-                                            buckets.iter_mut().find(|(id, ..)| *id == bucket_id)
-                                        {
-                                            b.3.push(entry);
-                                        } else {
-                                            buckets.push((bucket_id, ly, heading, vec![entry]));
-                                        }
-                                    }
+                                shown += 1;
+                                let heading = if sec.is_empty() {
+                                    grp.clone()
+                                } else if grp_filter != "全部" {
+                                    sec.clone()
+                                } else {
+                                    format!("{grp} · {sec}")
+                                };
+                                let bucket_id = format!("{ly}::{grp}::{sec}");
+                                if let Some(b) = buckets.iter_mut().find(|(id, ..)| *id == bucket_id)
+                                {
+                                    b.3.push(entry);
+                                } else {
+                                    buckets.push((bucket_id, ly, heading, vec![entry]));
+                                }
+                            }
 
-                                    if shown == 0 {
-                                        return view()
-                                            .p_6()
-                                            .child(
-                                                text("没有匹配的参数项")
-                                                    .text_xs()
-                                                    .text_color(pal::TEXT_MUTED),
-                                            )
-                                            .into_element();
-                                    }
+                            if shown == 0 {
+                                return view().into_element();
+                            }
 
-                                    buckets.sort_by_key(|(id, ly, ..)| {
-                                        let l_ord = match *ly {
-                                            "硬件" => 0,
-                                            "算法" => 1,
-                                            _ => 2,
-                                        };
-                                        let grp_part =
-                                            id.split("::").nth(1).unwrap_or("");
-                                        let sec_part =
-                                            id.split("::").nth(2).unwrap_or("");
-                                        (
-                                            l_ord,
-                                            sdo_group_order_key(grp_part),
-                                            sdo_section_order_key(sec_part),
-                                        )
-                                    });
+                            buckets.sort_by_key(|(_, ly, ..)| match *ly {
+                                "硬件" => 0,
+                                "算法" => 1,
+                                _ => 2,
+                            });
 
-                                    let mut rows = view().flex().flex_col().w_full();
+                            let mut cards_col = view()
+                                .flex()
+                                .flex_col()
+                                .w_full()
+                                .max_w(px(1080.0))
+                                .p_4()
+                                .gap_3p5();
 
-                                    for (bucket_id, ly, heading, items) in buckets {
-                                        let is_collapsed =
-                                            q.is_empty() && collapsed_set.contains(&bucket_id);
-                                        let bid_toggle = bucket_id.clone();
-                                        let col_sig = c_tbl.sdo_collapsed;
-                                        let cnt = items.len();
+                            for (b_ord, (_bucket_id, _ly, heading, items)) in
+                                buckets.into_iter().enumerate()
+                            {
+                                provide_context(sdo_toc.for_block(b_ord as u32));
+                                let mut card_rows: Vec<(String, AnyElement, String, bool)> =
+                                    Vec::with_capacity(items.len());
+                                for entry in items {
+                                    let writable = entry["writable"].as_bool() == Some(true);
+                                    let key = entry["id"].as_str().unwrap_or("").to_owned();
+                                    let lbl = entry["label"].as_str().unwrap_or(&key).to_owned();
+                                    let unit = entry["unit"].as_str().unwrap_or("").to_owned();
+                                    let min = entry["min"].as_f64();
+                                    let excl = entry["exclusiveMin"].as_bool().unwrap_or(false);
+                                    let max = entry["max"].as_f64();
+                                    let opts_obj = entry["options"].as_object();
+                                    let has_enum = opts_obj.is_some_and(|m| !m.is_empty());
+                                    let range_txt = if has_enum {
+                                        "-".into()
+                                    } else {
+                                        format_range_bounds(min, excl, max)
+                                    };
+                                    let cur_val = &entry["value"];
 
-                                        rows = rows.child(
-                                            view()
-                                                .focusable(true)
-                                                .role(AccessibilityRole::Button)
-                                                .flex()
-                                                .flex_row()
-                                                .items_center()
-                                                .justify_between()
-                                                .px_3()
-                                                .py_1p5()
-                                                .bg(pal::CARD_SUBTLE)
-                                                .border_b_1()
-                                                .border_color(pal::BORDER)
-                                                .cursor(Cursor::Pointer)
-                                                .hover(|h| h.bg(pal::HOVER_SURFACE))
-                                                .on_press(move || {
-                                                    let mut next = col_sig.get_untracked();
-                                                    if !next.remove(&bid_toggle) {
-                                                        next.insert(bid_toggle.clone());
-                                                    }
-                                                    col_sig.set(next);
-                                                })
-                                                .child(
-                                                    view()
-                                                        .flex()
-                                                        .flex_row()
-                                                        .items_center()
-                                                        .gap_1p5()
-                                                        .child(
-                                                            icon_svg(
-                                                                if is_collapsed {
-                                                                    "chevron-right"
-                                                                } else {
-                                                                    "chevron-down"
-                                                                },
-                                                                12.0,
-                                                            )
-                                                            .text_color(pal::TEXT_MUTED),
-                                                        )
-                                                        .when(grp_filter == "全部", |r| {
-                                                            r.child(
-                                                                view()
-                                                                    .px_1p5()
-                                                                    .py_0p5()
-                                                                    .rounded(px(4.0))
-                                                                    .bg(pal::MUTED_BG)
-                                                                    .child(
-                                                                        text(ly)
-                                                                            .text_xs()
-                                                                            .text_color(
-                                                                                pal::TEXT_MUTED,
-                                                                            ),
-                                                                    ),
-                                                            )
-                                                        })
-                                                        .child(
-                                                            text(heading)
-                                                                .text_xs()
-                                                                .font_weight(FontWeight::SEMIBOLD)
-                                                                .text_color(pal::TEXT_PRIMARY),
-                                                        ),
-                                                )
-                                                .child(
-                                                    text(format!("{cnt}"))
-                                                        .text_xs()
-                                                        .font_family(pal::FONT_MONO)
-                                                        .text_color(pal::TEXT_FAINT),
-                                                ),
-                                        );
-
-                                        if is_collapsed {
-                                            continue;
-                                        }
-
-                                        for entry in items {
-                                            let writable =
-                                                entry["writable"].as_bool() == Some(true);
-                                            let key =
-                                                entry["id"].as_str().unwrap_or("").to_owned();
-                                            let lbl = entry["label"]
-                                                .as_str()
-                                                .unwrap_or(&key)
-                                                .to_owned();
-                                            let idx_str = entry["index"]
-                                                .as_str()
-                                                .unwrap_or("-")
-                                                .to_owned();
-                                            let unit =
-                                                entry["unit"].as_str().unwrap_or("").to_owned();
-                                            let min = entry["min"].as_f64();
-                                            let excl =
-                                                entry["exclusiveMin"].as_bool().unwrap_or(false);
-                                            let max = entry["max"].as_f64();
-                                            let range_txt = format_range_bounds(min, excl, max);
-                                            let cur_val = &entry["value"];
-                                            let opts_obj = entry["options"].as_object();
-
-                                            let val_cell = if writable {
-                                                if let Some(map) =
-                                                    opts_obj.filter(|m| !m.is_empty())
-                                                {
-                                                    let dd_opts: Vec<Value> = map
-                                                        .iter()
-                                                        .map(|(k, v)| {
-                                                            let val_v = k
-                                                                .parse::<i64>()
-                                                                .map(|i| json!(i))
-                                                                .unwrap_or_else(|_| json!(k));
-                                                            json!({
-                                                                "value": val_v,
-                                                                "label": v.as_str().unwrap_or(k)
-                                                            })
-                                                        })
-                                                        .collect();
-                                                    let c_wr = c_tbl.clone();
-                                                    let k_wr = key.clone();
-                                                    dropdown_select(
-                                                        cur_val,
-                                                        &dd_opts,
-                                                        "-",
-                                                        166.0,
-                                                        move |v| {
-                                                            c_wr.call_rtlink(
-                                                                "sdo.write",
-                                                                json!({"key": k_wr, "value": v}),
-                                                                None,
-                                                            );
-                                                        },
-                                                    )
-                                                } else {
-                                                    let c_wr = c_tbl.clone();
-                                                    let k_wr = key.clone();
-                                                    let num_v = cur_val.as_f64().or_else(|| {
-                                                        cur_val
-                                                            .as_bool()
-                                                            .map(|b| if b { 1.0 } else { 0.0 })
-                                                    });
-                                                    view()
-                                                        .w_full()
-                                                        .child(num_input_box(
-                                                            num_v,
-                                                            &unit,
-                                                            min,
-                                                            excl,
-                                                            max,
-                                                            false,
-                                                            move |n| {
-                                                                c_wr.call_rtlink(
-                                                                    "sdo.write",
-                                                                    json!({"key": k_wr, "value": n}),
-                                                                    None,
-                                                                );
-                                                            },
-                                                        ))
-                                                        .into_element()
-                                                }
-                                            } else if opts_obj.is_none_or(|m| m.is_empty())
-                                                && let Some(num_v) = cur_val.as_f64()
-                                            {
-                                                let (disp_n, disp_u, _) =
-                                                    format_si_scaled(Some(num_v), &unit);
-                                                view()
-                                                    .flex()
-                                                    .flex_row()
-                                                    .items_center()
-                                                    .justify_between()
-                                                    .px_2p5()
-                                                    .h(px(28.0))
-                                                    .rounded(px(5.0))
-                                                    .bg(pal::MUTED_BG)
-                                                    .child(
-                                                        text(disp_n)
-                                                            .text_xs()
-                                                            .font_family(pal::FONT_MONO)
-                                                            .text_color(pal::TEXT_SECONDARY),
-                                                    )
-                                                    .when(!disp_u.is_empty(), |r| {
-                                                        r.child(
-                                                            text(disp_u)
-                                                                .text_xs()
-                                                                .font_family(pal::FONT_MONO)
-                                                                .text_color(pal::TEXT_FAINT),
-                                                        )
+                                    let val_cell = if writable {
+                                        if let Some(map) = opts_obj.filter(|m| !m.is_empty()) {
+                                            let dd_opts: Vec<Value> = map
+                                                .iter()
+                                                .map(|(k, v)| {
+                                                    let val_v = k
+                                                        .parse::<i64>()
+                                                        .map(|i| json!(i))
+                                                        .unwrap_or_else(|_| json!(k));
+                                                    json!({
+                                                        "value": val_v,
+                                                        "label": v.as_str().unwrap_or(k)
                                                     })
-                                                    .into_element()
-                                            } else {
-                                                let clean_disp = format_enum_or_value(
-                                                    cur_val,
-                                                    Some(&entry["options"]),
-                                                );
-                                                view()
-                                                    .px_2p5()
-                                                    .py_1()
-                                                    .rounded(px(5.0))
-                                                    .bg(pal::MUTED_BG)
-                                                    .child(
-                                                        text(clean_disp)
-                                                            .text_xs()
-                                                            .text_color(pal::TEXT_SECONDARY),
-                                                    )
-                                                    .into_element()
-                                            };
-
-                                            rows = rows.child(
-                                                view()
-                                                    .flex()
-                                                    .flex_row()
-                                                    .items_center()
-                                                    .px_3()
-                                                    .py_1p5()
-                                                    .border_b_1()
-                                                    .border_color(pal::BORDER)
-                                                    .hover(|h| h.bg(pal::CARD_SUBTLE))
-                                                    .child(
-                                                        text(lbl)
-                                                            .flex_1()
-                                                            .min_w(px(110.0))
-                                                            .pr_2()
-                                                            .text_xs()
-                                                            .font_weight(FontWeight::MEDIUM)
-                                                            .text_color(pal::TEXT_PRIMARY),
-                                                    )
-                                                    .child(
-                                                        view()
-                                                            .w(px(176.0))
-                                                            .flex_shrink_0()
-                                                            .pr_2()
-                                                            .child(val_cell),
-                                                    )
-                                                    .child(
-                                                        text(range_txt)
-                                                            .w(px(92.0))
-                                                            .flex_shrink_0()
-                                                            .text_xs()
-                                                            .font_family(pal::FONT_MONO)
-                                                            .text_color(pal::TEXT_FAINT),
-                                                    )
-                                                    .child(
-                                                        text(idx_str)
-                                                            .w(px(96.0))
-                                                            .flex_shrink_0()
-                                                            .text_xs()
-                                                            .font_family(pal::FONT_MONO)
-                                                            .text_color(pal::TEXT_FAINT),
-                                                    ),
-                                            );
+                                                })
+                                                .collect();
+                                            let c_wr = c_tbl.clone();
+                                            let k_wr = key.clone();
+                                            dropdown_select(
+                                                cur_val,
+                                                &dd_opts,
+                                                "-",
+                                                360.0,
+                                                move |v| {
+                                                    c_wr.call_rtlink(
+                                                        "sdo.write",
+                                                        json!({"key": k_wr, "value": v}),
+                                                        None,
+                                                    );
+                                                },
+                                            )
+                                        } else {
+                                            let c_wr = c_tbl.clone();
+                                            let k_wr = key.clone();
+                                            let num_v = cur_val.as_f64().or_else(|| {
+                                                cur_val
+                                                    .as_bool()
+                                                    .map(|b| if b { 1.0 } else { 0.0 })
+                                            });
+                                            num_input_box(
+                                                num_v,
+                                                &unit,
+                                                min,
+                                                excl,
+                                                max,
+                                                false,
+                                                move |n| {
+                                                    c_wr.call_rtlink(
+                                                        "sdo.write",
+                                                        json!({"key": k_wr, "value": n}),
+                                                        None,
+                                                    );
+                                                },
+                                            )
                                         }
-                                    }
+                                    } else if !has_enum
+                                        && let Some(num_v) = cur_val.as_f64()
+                                    {
+                                        num_input_box(
+                                            Some(num_v),
+                                            &unit,
+                                            min,
+                                            excl,
+                                            max,
+                                            true,
+                                            |_| {},
+                                        )
+                                    } else {
+                                        let clean_disp =
+                                            format_enum_or_value(cur_val, Some(&entry["options"]));
+                                        view()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .w_full()
+                                            .max_w(px(360.0))
+                                            .h(px(30.0))
+                                            .px_2p5()
+                                            .rounded(px(7.0))
+                                            .bg(pal::MUTED_BG)
+                                            .border_1()
+                                            .border_color(pal::BORDER)
+                                            .child(
+                                                text(clean_disp)
+                                                    .text_xs()
+                                                    .text_color(pal::TEXT_SECONDARY),
+                                            )
+                                            .into_element()
+                                    };
 
-                                    rows.into_element()
-                                })),
-                        ),
-                ),
+                                    card_rows.push((lbl, val_cell, range_txt, !writable));
+                                }
+
+                                cards_col = cards_col.child(section_card(
+                                    heading,
+                                    "",
+                                    None,
+                                    build_param_table_shell(card_rows),
+                                ));
+                            }
+
+                            view()
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .w_full()
+                                .child(cards_col)
+                                .into_element()
+                        })),
+                        )
+                        .child(render_page_toc_rail(sdo_toc_rail))
+                }),
         )
         .into_element()
 }
@@ -3615,10 +3988,7 @@ fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     dynamic(move || {
         let items = skeleton.get();
         if items.is_empty() {
-            return text("未配置工作流")
-                .text_xs()
-                .text_color(pal::TEXT_MUTED)
-                .into_element();
+            return view().into_element();
         }
 
         let mut stack = view().flex().flex_col().w_full().gap_2();
@@ -3799,8 +4169,39 @@ fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                             .unwrap_or_default()
                     });
                     let mut list = view().flex().flex_col().w_full();
+                    let mut last_date = String::new();
                     for entry in logs {
-                        let t = entry["timeS"].as_f64().unwrap_or(0.0);
+                        let date_s = entry["date"].as_str().unwrap_or("").trim();
+                        if !date_s.is_empty() && date_s != last_date {
+                            last_date = date_s.to_owned();
+                            list = list.child(
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_3()
+                                    .px_3()
+                                    .py_1()
+                                    .bg(pal::CARD_SUBTLE)
+                                    .border_b_1()
+                                    .border_color(pal::BORDER)
+                                    .child(
+                                        text(last_date.clone())
+                                            .text_size(px(11.0))
+                                            .font_family(pal::FONT_MONO)
+                                            .text_color(pal::TEXT_FAINT),
+                                    )
+                                    .child(view().flex_1().h(px(1.0)).bg(pal::BORDER)),
+                            );
+                        }
+                        let ts_txt = entry["timestamp"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| {
+                                let t = entry["timeS"].as_f64().unwrap_or(0.0);
+                                format!("{t:6.2}s")
+                            });
                         let lvl = entry["level"].as_str().unwrap_or("info");
                         let src = entry["source"].as_str().unwrap_or("-");
                         let msg = entry["message"].as_str().unwrap_or("");
@@ -3814,20 +4215,23 @@ fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                 .flex()
                                 .flex_row()
                                 .items_center()
-                                .gap_2()
+                                .gap_2p5()
                                 .px_3()
                                 .py_1()
                                 .border_b_1()
                                 .border_color(pal::BORDER)
                                 .child(
-                                    text(format!("{t:6.2}s"))
-                                        .w(px(54.0))
+                                    text(ts_txt)
+                                        .w(px(86.0))
+                                        .flex_shrink_0()
                                         .text_xs()
+                                        .font_family(pal::FONT_MONO)
                                         .text_color(pal::TEXT_FAINT),
                                 )
                                 .child(
                                     text(src.to_owned())
-                                        .w(px(70.0))
+                                        .w(px(72.0))
+                                        .flex_shrink_0()
                                         .text_xs()
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(lvl_c),
@@ -3911,14 +4315,7 @@ fn render_stats_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                             .unwrap_or_default()
                     });
                     if rows.is_empty() {
-                        return view()
-                            .p_4()
-                            .child(
-                                text("暂无波形统计数据")
-                                    .text_xs()
-                                    .text_color(pal::TEXT_FAINT),
-                            )
-                            .into_element();
+                        return view().into_element();
                     }
                     let mut list = view().flex().flex_col().w_full();
                     for r in rows {
@@ -4020,7 +4417,7 @@ fn render_waveform_preview_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
         .into_element()
 }
 
-fn render_foc_timing_diagram_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
+fn render_pwm_timing_diagram_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let pwm_path = block["pwmHzPath"]
         .as_str()
         .unwrap_or("$code/v3/board/power/pwmHz")
@@ -4034,6 +4431,28 @@ fn render_foc_timing_diagram_block(ctx: &StudioCtx, block: &Value) -> AnyElement
         .unwrap_or("$code/v3/board/power/deadtimeNs")
         .to_owned();
     let h_px = block["height"].as_f64().unwrap_or(392.0) as f32;
+    let mut labels = PwmTimingLabels::default();
+    if let Some(s) = block["isrName"].as_str().filter(|s| !s.is_empty()) {
+        labels.isr_name = s.to_owned();
+    }
+    if let Some(s) = block["isrTrackTitle"].as_str().filter(|s| !s.is_empty()) {
+        labels.isr_track_title = s.to_owned();
+    }
+    if let Some(s) = block["isrTrackSubtitle"].as_str().filter(|s| !s.is_empty()) {
+        labels.isr_track_subtitle = s.to_owned();
+    }
+    if let Some(s) = block["uFundLabel"].as_str().filter(|s| !s.is_empty()) {
+        labels.u_fund_label = s.to_owned();
+    }
+    if let Some(arr) = block["stages"].as_array() {
+        for (i, item) in arr.iter().take(4).enumerate() {
+            if let Some(full) = item["title"].as_str().filter(|s| !s.is_empty()) {
+                let short = item["short"].as_str().filter(|s| !s.is_empty()).unwrap_or(full);
+                labels.stages[i] = (full.to_owned(), short.to_owned());
+            }
+        }
+    }
+    let labels = Rc::new(labels);
 
     let init_div = ctx.with_data_untracked(|dc| {
         dc.resolve(&div_path)
@@ -4062,7 +4481,7 @@ fn render_foc_timing_diagram_block(ctx: &StudioCtx, block: &Value) -> AnyElement
             alive_clean.set(false);
         });
 
-        fn schedule_foc_tick(
+        fn schedule_pwm_tick(
             alive: Rc<std::cell::Cell<bool>>,
             playing: Signal<bool>,
             dragging: Signal<bool>,
@@ -4079,11 +4498,11 @@ fn render_foc_timing_diagram_block(ctx: &StudioCtx, block: &Value) -> AnyElement
                     let (af, mp) = anim.get_untracked();
                     anim.set(((af + 0.0085).rem_euclid(1.0), (mp + 0.032) % std::f64::consts::TAU));
                 }
-                schedule_foc_tick(alive, playing, dragging, anim);
+                schedule_pwm_tick(alive, playing, dragging, anim);
             });
         }
 
-        schedule_foc_tick(alive, playing_sig, dragging_sig, anim_sig);
+        schedule_pwm_tick(alive, playing_sig, dragging_sig, anim_sig);
     }
 
     let drag_anchor = Rc::new(std::cell::Cell::new((0.0_f32, default_start)));
@@ -4232,7 +4651,7 @@ fn render_foc_timing_diagram_block(ctx: &StudioCtx, block: &Value) -> AnyElement
                 .on_responder_move(move |e: &ResponderEvent| {
                     let (gx0, u0_anchor) = da_move.get();
                     let dx_px = f64::from(e.gesture.delta.x.0 - gx0);
-                    let (_, plot_w) = foc_timing_plot_x_bounds(box_w.get_untracked());
+                    let (_, plot_w) = pwm_timing_plot_x_bounds(box_w.get_untracked());
                     let (_, sp) = vp_sig.get_untracked();
                     let du = -(dx_px / f64::from(plot_w.max(80.0))) * sp;
                     vp_sig.set(((u0_anchor + du).clamp(-16.0, 36.0), sp));
@@ -4245,7 +4664,7 @@ fn render_foc_timing_diagram_block(ctx: &StudioCtx, block: &Value) -> AnyElement
                 })
                 .on_wheel(move |e: &WheelEvent| {
                     let (dx, dy) = e.delta.xy();
-                    let (pad_l, plot_w) = foc_timing_plot_x_bounds(box_w.get_untracked());
+                    let (pad_l, plot_w) = pwm_timing_plot_x_bounds(box_w.get_untracked());
                     let (mut u0, mut sp) = vp_sig.get_untracked();
                     if dx.abs() > 0.1 {
                         u0 += (f64::from(dx) / f64::from(plot_w.max(80.0))) * sp * 0.85;
@@ -4279,7 +4698,7 @@ fn render_foc_timing_diagram_block(ctx: &StudioCtx, block: &Value) -> AnyElement
                         });
                         let (u_start, u_span) = vp_sig.get();
                         let (anim_frac, mod_phase) = anim_sig.get();
-                        let vp = FocTimingViewport {
+                        let vp = PwmTimingViewport {
                             u_start,
                             u_span,
                             anim_frac,
@@ -4287,7 +4706,16 @@ fn render_foc_timing_diagram_block(ctx: &StudioCtx, block: &Value) -> AnyElement
                             playing: playing_sig.get(),
                             hover_x: hover_x_sig.get(),
                         };
-                        paint_foc_timing_canvas(box_w.get(), h_px, pwm_hz, div, dt_ns, vp, dark())
+                        paint_pwm_timing_canvas(
+                            box_w.get(),
+                            h_px,
+                            pwm_hz,
+                            div,
+                            dt_ns,
+                            vp,
+                            &labels,
+                            dark(),
+                        )
                     })
                     .w_full()
                     .h_full(),
@@ -4296,110 +4724,859 @@ fn render_foc_timing_diagram_block(ctx: &StudioCtx, block: &Value) -> AnyElement
         .into_element()
 }
 
+fn fft_radix2_in_place(re: &mut [f64], im: &mut [f64]) {
+    let n = re.len();
+    if n <= 1 || !n.is_power_of_two() || im.len() != n {
+        return;
+    }
+    let mut j = 0usize;
+    for i in 1..n {
+        let mut bit = n >> 1;
+        while (j & bit) != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j ^= bit;
+        if i < j {
+            re.swap(i, j);
+            im.swap(i, j);
+        }
+    }
+    let mut len = 2usize;
+    while len <= n {
+        let half = len >> 1;
+        let ang = -std::f64::consts::TAU / (len as f64);
+        let wlen_re = ang.cos();
+        let wlen_im = ang.sin();
+        let mut i = 0usize;
+        while i < n {
+            let mut w_re = 1.0_f64;
+            let mut w_im = 0.0_f64;
+            for k in 0..half {
+                let u_re = re[i + k];
+                let u_im = im[i + k];
+                let v_re = re[i + k + half] * w_re - im[i + k + half] * w_im;
+                let v_im = re[i + k + half] * w_im + im[i + k + half] * w_re;
+                re[i + k] = u_re + v_re;
+                im[i + k] = u_im + v_im;
+                re[i + k + half] = u_re - v_re;
+                im[i + k + half] = u_im - v_im;
+                let next_w_re = w_re * wlen_re - w_im * wlen_im;
+                w_im = w_re * wlen_im + w_im * wlen_re;
+                w_re = next_w_re;
+            }
+            i += len;
+        }
+        len <<= 1;
+    }
+}
+
+fn is_right_axis_channel(buf: &ScopeSampleBuffer, ch_id: &str, ch_def: Option<&Value>) -> bool {
+    if let Some(arr) = buf.axis_groups["right"].as_array()
+        && arr.iter().any(|v| v.as_str() == Some(ch_id))
+    {
+        return true;
+    }
+    if let Some(arr) = buf.axis_groups["left"].as_array()
+        && arr.iter().any(|v| v.as_str() == Some(ch_id))
+    {
+        return false;
+    }
+    let unit = ch_def
+        .and_then(|d| d["unit"].as_str())
+        .unwrap_or("");
+    matches!(unit, "A" | "N·m" | "Nm")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ScopeViewMode {
+    Follow,
+    All,
+    Manual { x_min: f64, x_max: f64 },
+}
+
+struct LocalScopeViewParams<'a> {
+    visible: &'a [String],
+    win_s: f64,
+    view_mode: ScopeViewMode,
+    scale_mode: &'a str,
+    trig_mode: &'a str,
+    trig_ch: &'a str,
+    trig_edge: &'a str,
+    trig_lvl: f64,
+    frozen_t: Option<f64>,
+    min_t_cut: Option<f64>,
+    cursor_a: Option<f64>,
+    cursor_b: Option<f64>,
+    px_cols: usize,
+}
+
+fn find_local_trigger_t(
+    buf: &ScopeSampleBuffer,
+    end_idx: usize,
+    min_t: f64,
+    win_s: f64,
+    trig_ch: &str,
+    rising: bool,
+    level: f64,
+) -> Option<f64> {
+    if end_idx < 4 {
+        return None;
+    }
+    let col = buf.channels.iter().position(|c| c == trig_ch)? + 1;
+    let latest_t = buf.rows.get(end_idx - 1)?.first().copied()?;
+    let search_lo_t = (latest_t - win_s * 2.2).max(min_t);
+    let lo_idx = buf
+        .rows
+        .partition_point(|r| r.first().copied().unwrap_or(0.0) < search_lo_t)
+        .min(end_idx.saturating_sub(1));
+    let target_latest = latest_t - win_s * 0.45;
+    let mut best: Option<f64> = None;
+    for idx in (lo_idx + 1)..end_idx {
+        let r0 = &buf.rows[idx - 1];
+        let r1 = &buf.rows[idx];
+        let v0 = r0.get(col).copied().unwrap_or(f64::NAN);
+        let v1 = r1.get(col).copied().unwrap_or(f64::NAN);
+        if !v0.is_finite() || !v1.is_finite() {
+            continue;
+        }
+        let crossed = if rising {
+            v0 < level && v1 >= level
+        } else {
+            v0 > level && v1 <= level
+        };
+        if crossed {
+            let t0 = r0[0];
+            let t1 = r1[0];
+            let dv = (v1 - v0).abs().max(1e-12);
+            let frac = ((level - v0).abs() / dv).clamp(0.0, 1.0);
+            let tc = t0 + frac * (t1 - t0);
+            best = Some(tc);
+            if tc >= target_latest {
+                // Keep scanning up to `target_latest`, stop once we have a crisp crossing near middle-right
+                if tc <= latest_t - win_s * 0.25 {
+                    best = Some(tc);
+                }
+            }
+        }
+    }
+    best
+}
+
+fn decimate_column_envelope(
+    buf: &ScopeSampleBuffer,
+    start_idx: usize,
+    end_idx: usize,
+    col: usize,
+    x_min: f64,
+    x_span: f64,
+    buckets: usize,
+) -> Vec<[f64; 2]> {
+    let count = end_idx.saturating_sub(start_idx);
+    if count == 0 {
+        return Vec::new();
+    }
+    let max_raw = buckets.saturating_mul(2).max(256);
+    if count <= max_raw {
+        let mut out = Vec::with_capacity(count);
+        for idx in start_idx..end_idx {
+            let row = &buf.rows[idx];
+            let t = row[0];
+            let y = row.get(col).copied().unwrap_or(f64::NAN);
+            if t.is_finite() && y.is_finite() {
+                out.push([t, y]);
+            }
+        }
+        return out;
+    }
+
+    let nb = buckets.max(128);
+    let inv_span = (nb as f64) / x_span.max(1e-9);
+    let mut out = Vec::with_capacity(nb * 2 + 4);
+    let mut cur_b: Option<usize> = None;
+    let mut first_pt = [0.0, 0.0];
+    let mut last_pt = [0.0, 0.0];
+    let mut min_pt = [0.0, f64::INFINITY];
+    let mut max_pt = [0.0, f64::NEG_INFINITY];
+    let mut min_ord = 0usize;
+    let mut max_ord = 0usize;
+    let mut ord = 0usize;
+
+    let flush_bucket = |out: &mut Vec<[f64; 2]>,
+                        first_pt: [f64; 2],
+                        last_pt: [f64; 2],
+                        min_pt: [f64; 2],
+                        max_pt: [f64; 2],
+                        min_ord: usize,
+                        max_ord: usize| {
+        out.push(first_pt);
+        if min_ord <= max_ord {
+            if (min_pt[0] - first_pt[0]).abs() > 1e-12 || (min_pt[1] - first_pt[1]).abs() > 1e-12 {
+                out.push(min_pt);
+            }
+            if (max_pt[0] - min_pt[0]).abs() > 1e-12 || (max_pt[1] - min_pt[1]).abs() > 1e-12 {
+                out.push(max_pt);
+            }
+        } else {
+            if (max_pt[0] - first_pt[0]).abs() > 1e-12 || (max_pt[1] - first_pt[1]).abs() > 1e-12 {
+                out.push(max_pt);
+            }
+            if (min_pt[0] - max_pt[0]).abs() > 1e-12 || (min_pt[1] - max_pt[1]).abs() > 1e-12 {
+                out.push(min_pt);
+            }
+        }
+        if let Some(&prev) = out.last()
+            && ((last_pt[0] - prev[0]).abs() > 1e-12 || (last_pt[1] - prev[1]).abs() > 1e-12)
+        {
+            out.push(last_pt);
+        }
+    };
+
+    for idx in start_idx..end_idx {
+        let row = &buf.rows[idx];
+        let t = row[0];
+        let y = row.get(col).copied().unwrap_or(f64::NAN);
+        if !t.is_finite() || !y.is_finite() {
+            continue;
+        }
+        let b = (((t - x_min) * inv_span).floor().max(0.0) as usize).min(nb - 1);
+        if cur_b != Some(b) {
+            if cur_b.is_some() {
+                flush_bucket(
+                    &mut out, first_pt, last_pt, min_pt, max_pt, min_ord, max_ord,
+                );
+            }
+            cur_b = Some(b);
+            first_pt = [t, y];
+            last_pt = [t, y];
+            min_pt = [t, y];
+            max_pt = [t, y];
+            min_ord = 0;
+            max_ord = 0;
+            ord = 1;
+        } else {
+            last_pt = [t, y];
+            if y < min_pt[1] {
+                min_pt = [t, y];
+                min_ord = ord;
+            }
+            if y > max_pt[1] {
+                max_pt = [t, y];
+                max_ord = ord;
+            }
+            ord += 1;
+        }
+    }
+    if cur_b.is_some() {
+        flush_bucket(
+            &mut out, first_pt, last_pt, min_pt, max_pt, min_ord, max_ord,
+        );
+    }
+    out
+}
+
+fn build_local_time_plot_doc(buf: &ScopeSampleBuffer, p: &LocalScopeViewParams<'_>) -> (Value, Option<Value>) {
+    let win_s = p.win_s.max(0.02);
+    let min_cut = p.min_t_cut.unwrap_or(f64::NEG_INFINITY);
+    let first_valid_idx = buf
+        .rows
+        .partition_point(|r| r.first().copied().unwrap_or(0.0) < min_cut);
+    let end_idx = if let Some(ft) = p.frozen_t {
+        buf.rows
+            .partition_point(|r| r.first().copied().unwrap_or(0.0) <= ft)
+            .max(first_valid_idx)
+    } else {
+        buf.rows.len()
+    };
+
+    if end_idx <= first_valid_idx || buf.channels.is_empty() {
+        return (
+            json!({
+                "xLabel": "",
+                "xMin": 0.0,
+                "xMax": win_s,
+                "scaleMode": p.scale_mode,
+                "series": []
+            }),
+            None,
+        );
+    }
+
+    let first_t = buf.rows[first_valid_idx][0];
+    let latest_t = buf.rows[end_idx - 1][0];
+
+    let mut trig_t: Option<f64> = None;
+    if p.trig_mode != "auto" && !p.trig_ch.is_empty() {
+        trig_t = find_local_trigger_t(
+            buf,
+            end_idx,
+            first_t,
+            win_s,
+            p.trig_ch,
+            p.trig_edge != "falling",
+            p.trig_lvl,
+        );
+    }
+
+    let (x_min, x_max) = match p.view_mode {
+        ScopeViewMode::Manual { x_min, x_max } if x_max > x_min + 1e-6 => (x_min, x_max),
+        ScopeViewMode::All => {
+            let span = (latest_t - first_t).max(0.05);
+            (first_t, first_t + span)
+        }
+        _ => {
+            if let Some(tt) = trig_t {
+                let lo = (tt - win_s * 0.5).max(first_t);
+                (lo, lo + win_s)
+            } else if latest_t - first_t <= win_s {
+                (first_t, first_t + win_s)
+            } else {
+                (latest_t - win_s, latest_t)
+            }
+        }
+    };
+
+    let win_start_idx = buf
+        .rows
+        .partition_point(|r| r.first().copied().unwrap_or(0.0) < x_min)
+        .max(first_valid_idx);
+    let win_end_idx = buf
+        .rows
+        .partition_point(|r| r.first().copied().unwrap_or(0.0) <= x_max)
+        .min(end_idx)
+        .max(win_start_idx);
+
+    let use_dual = p.scale_mode == "dual";
+    let normalized = p.scale_mode == "normalized";
+    let ov_total = end_idx.saturating_sub(first_valid_idx);
+
+    let mut series_arr = Vec::new();
+    let mut cursor_details = Vec::new();
+
+    for (c_idx, ch_id) in buf.channels.iter().enumerate() {
+        if !p.visible.iter().any(|v| v == ch_id) {
+            continue;
+        }
+        let col = c_idx + 1;
+        let ch_def = buf.channel_defs.get(c_idx);
+        let label = ch_def
+            .and_then(|d| d["label"].as_str())
+            .unwrap_or(ch_id.as_str());
+        let unit = ch_def.and_then(|d| d["unit"].as_str()).unwrap_or("");
+        let color_idx = ch_def
+            .and_then(|d| d["colorIndex"].as_u64())
+            .unwrap_or(c_idx as u64);
+        let color_opt = ch_def.and_then(|d| d["color"].as_str());
+        let right_axis = use_dual && !normalized && is_right_axis_channel(buf, ch_id, ch_def);
+
+        let mut pts = decimate_column_envelope(
+            buf,
+            win_start_idx,
+            win_end_idx,
+            col,
+            x_min,
+            (x_max - x_min).max(1e-6),
+            p.px_cols,
+        );
+
+        if normalized && pts.len() >= 2 {
+            let mut lo = f64::INFINITY;
+            let mut hi = f64::NEG_INFINITY;
+            for &[_, y] in &pts {
+                lo = lo.min(y);
+                hi = hi.max(y);
+            }
+            let mid = (hi + lo) * 0.5;
+            let half = ((hi - lo) * 0.5).max(1e-6);
+            for pt in &mut pts {
+                pt[1] = ((pt[1] - mid) / half) * 90.0;
+            }
+        }
+
+        if let (Some(ca), Some(cb)) = (p.cursor_a, p.cursor_b)
+            && !pts.is_empty()
+        {
+            let sample_at = |tx: f64| -> f64 {
+                pts.iter()
+                    .min_by(|a, b| (a[0] - tx).abs().total_cmp(&(b[0] - tx).abs()))
+                    .map(|pt| pt[1])
+                    .unwrap_or(0.0)
+            };
+            let ya = sample_at(ca);
+            let yb = sample_at(cb);
+            let dy = yb - ya;
+            if unit.is_empty() {
+                cursor_details.push(format!("{label}: Δ={}", format_smart_num(dy)));
+            } else {
+                cursor_details.push(format!("{label}: Δ={} {unit}", format_smart_num(dy)));
+            }
+        }
+
+        let mut ov_pts = Vec::new();
+        if ov_total >= 4 && latest_t - first_t > win_s * 1.05 {
+            let env = decimate_column_envelope(
+                buf,
+                first_valid_idx,
+                end_idx,
+                col,
+                first_t,
+                (latest_t - first_t).max(1e-6),
+                144,
+            );
+            ov_pts = env.into_iter().map(|[x, y]| json!([x, y])).collect();
+        }
+
+        let pts_json: Vec<Value> = pts.into_iter().map(|[x, y]| json!([x, y])).collect();
+        let mut s_obj = json!({
+            "id": ch_id,
+            "label": label,
+            "shortLabel": label,
+            "unit": if normalized { "%" } else { unit },
+            "colorIndex": color_idx,
+            "yAxis": if right_axis { "right" } else { "left" },
+            "points": pts_json,
+            "overview": ov_pts,
+        });
+        if let Some(hex) = color_opt {
+            s_obj["color"] = json!(hex);
+        }
+        series_arr.push(s_obj);
+    }
+
+    let mut plot_doc = json!({
+        "xLabel": "",
+        "xMin": x_min,
+        "xMax": x_max,
+        "fullXMin": first_t,
+        "fullXMax": latest_t.max(x_max),
+        "scaleMode": p.scale_mode,
+        "series": series_arr,
+    });
+
+    if p.trig_mode != "auto" {
+        plot_doc["triggerMarker"] = json!({
+            "level": p.trig_lvl,
+            "locked": trig_t.is_some(),
+            "t": trig_t,
+        });
+    }
+    if let Some(ca) = p.cursor_a {
+        plot_doc["cursorA"] = json!(ca);
+    }
+    if let Some(cb) = p.cursor_b {
+        plot_doc["cursorB"] = json!(cb);
+    }
+
+    let cursor_summary = match (p.cursor_a, p.cursor_b) {
+        (Some(ca), Some(cb)) => {
+            let dt = (cb - ca).abs();
+            let freq_str = if dt > 1e-9 {
+                format!(" ({:.2} Hz)", 1.0 / dt)
+            } else {
+                String::new()
+            };
+            Some(json!({
+                "headline": format!(
+                    "A = {:.4} s   B = {:.4} s   |Δt| = {:.4} s{}",
+                    ca, cb, dt, freq_str
+                ),
+                "details": cursor_details.join("   ")
+            }))
+        }
+        (Some(ca), None) => Some(json!({
+            "headline": format!("A = {:.4} s (点击波形放置游标 B)", ca),
+            "details": ""
+        })),
+        _ => None,
+    };
+
+    (plot_doc, cursor_summary)
+}
+
+fn build_local_fft_plot_doc(
+    buf: &ScopeSampleBuffer,
+    visible: &[String],
+    scale_mode: &str,
+    frozen_t: Option<f64>,
+    min_t_cut: Option<f64>,
+) -> Value {
+    let min_cut = min_t_cut.unwrap_or(f64::NEG_INFINITY);
+    let first_valid_idx = buf
+        .rows
+        .partition_point(|r| r.first().copied().unwrap_or(0.0) < min_cut);
+    let end_idx = if let Some(ft) = frozen_t {
+        buf.rows
+            .partition_point(|r| r.first().copied().unwrap_or(0.0) <= ft)
+            .max(first_valid_idx)
+    } else {
+        buf.rows.len()
+    };
+
+    let avail = end_idx.saturating_sub(first_valid_idx);
+    if avail < 16 || buf.channels.is_empty() {
+        return json!({
+            "xLabel": "频率 (Hz)",
+            "xMin": 0.0,
+            "xMax": 500.0,
+            "scaleMode": "single",
+            "series": []
+        });
+    }
+
+    // Choose largest power-of-two window in `[16 ..= 2048]`
+    let mut n_fft = 2048usize.min(avail);
+    n_fft = 1usize << (usize::BITS - 1 - n_fft.leading_zeros());
+    if n_fft < 16 {
+        return json!({
+            "xLabel": "频率 (Hz)",
+            "xMin": 0.0,
+            "xMax": 500.0,
+            "scaleMode": "single",
+            "series": []
+        });
+    }
+
+    let start_idx = end_idx - n_fft;
+    let t0 = buf.rows[start_idx][0];
+    let t1 = buf.rows[end_idx - 1][0];
+    let dt = ((t1 - t0) / ((n_fft - 1) as f64)).max(1e-6);
+    let fs = (1.0 / dt).clamp(1.0, 100_000.0);
+    let nyquist = fs * 0.5;
+    let half_bins = n_fft / 2;
+    let df = fs / (n_fft as f64);
+
+    let use_dual = scale_mode == "dual";
+    let mut series_arr = Vec::new();
+    let mut re = vec![0.0_f64; n_fft];
+    let mut im = vec![0.0_f64; n_fft];
+
+    for (c_idx, ch_id) in buf.channels.iter().enumerate() {
+        if !visible.iter().any(|v| v == ch_id) {
+            continue;
+        }
+        let col = c_idx + 1;
+        let ch_def = buf.channel_defs.get(c_idx);
+        let label = ch_def
+            .and_then(|d| d["label"].as_str())
+            .unwrap_or(ch_id.as_str());
+        let unit = ch_def.and_then(|d| d["unit"].as_str()).unwrap_or("");
+        let color_idx = ch_def
+            .and_then(|d| d["colorIndex"].as_u64())
+            .unwrap_or(c_idx as u64);
+        let color_opt = ch_def.and_then(|d| d["color"].as_str());
+        let right_axis = use_dual && is_right_axis_channel(buf, ch_id, ch_def);
+
+        // Compute DC mean & apply coherent-gain Hann window (`2.0` Hann amplitude correction)
+        let mut sum = 0.0_f64;
+        let mut valid_n = 0usize;
+        for k in 0..n_fft {
+            let v = buf.rows[start_idx + k]
+                .get(col)
+                .copied()
+                .unwrap_or(0.0);
+            if v.is_finite() {
+                sum += v;
+                valid_n += 1;
+            }
+        }
+        let mean = if valid_n > 0 {
+            sum / (valid_n as f64)
+        } else {
+            0.0
+        };
+
+        let denom = (n_fft - 1).max(1) as f64;
+        for k in 0..n_fft {
+            let v = buf.rows[start_idx + k]
+                .get(col)
+                .copied()
+                .filter(|x| x.is_finite())
+                .unwrap_or(mean);
+            let hann = 0.5 * (1.0 - (std::f64::consts::TAU * (k as f64) / denom).cos());
+            re[k] = (v - mean) * hann;
+            im[k] = 0.0;
+        }
+
+        fft_radix2_in_place(&mut re, &mut im);
+
+        // Single-sided amplitude spectrum (`2 / (N * 0.5) = 4 / N` with Hann coherent gain 0.5)
+        let amp_scale = 4.0 / (n_fft as f64);
+        let mut pts = Vec::with_capacity(half_bins);
+        for bin in 1..=half_bins {
+            let freq = (bin as f64) * df;
+            let mag = (re[bin].hypot(im[bin])) * amp_scale;
+            pts.push(json!([freq, mag]));
+        }
+
+        let mut s_obj = json!({
+            "id": ch_id,
+            "label": label,
+            "shortLabel": label,
+            "unit": unit,
+            "colorIndex": color_idx,
+            "yAxis": if right_axis { "right" } else { "left" },
+            "points": pts,
+            "overview": [],
+        });
+        if let Some(hex) = color_opt {
+            s_obj["color"] = json!(hex);
+        }
+        series_arr.push(s_obj);
+    }
+
+    json!({
+        "xLabel": "",
+        "xMin": 0.0,
+        "xMax": nyquist.max(10.0),
+        "scaleMode": if use_dual { "dual" } else { "single" },
+        "series": series_arr,
+    })
+}
+
 fn render_oscilloscope_block(ctx: &StudioCtx) -> AnyElement {
-    let chart_size = signal((820.0_f64, 420.0_f64));
-    let hover_x = signal(None::<f64>);
-    let last_reported_px = Rc::new(RefCell::new(0u32));
+    let time_chart_size = signal((820.0_f64, 420.0_f64));
+    let fft_chart_size = signal((820.0_f64, 240.0_f64));
+    let time_hover_x = signal(None::<f64>);
+    let fft_hover_x = signal(None::<f64>);
     let last_wheel = Rc::new(RefCell::new(Instant::now() - Duration::from_secs(1)));
 
-    let scope_sig = ctx.scope_frame;
-    let link_fast_sig = ctx.link_fast;
     let link_full_sig = ctx.link_full;
+    let scope_gen_sig = ctx.scope_gen;
+    let scope_buf_rc = Rc::clone(&ctx.scope_buf);
 
-    let active_tab_memo = computed(move || {
-        scope_sig.get()["activeTab"]
-            .as_str()
-            .unwrap_or("main")
-            .to_owned()
-    });
-    let win_key_memo = computed(move || {
-        let win_s = scope_sig.get()["windowS"].as_f64().unwrap_or(2.0);
-        if (win_s - 0.5).abs() < 0.05 {
-            "0.5".to_owned()
-        } else if (win_s - 2.0).abs() < 0.05 {
-            "2".to_owned()
-        } else if (win_s - 5.0).abs() < 0.05 {
-            "5".to_owned()
-        } else if (win_s - 10.0).abs() < 0.05 {
-            "10".to_owned()
+    // Per-dock-instance independent oscilloscope state (each multi-dock scope panel has its own!)
+    let init_vis = {
+        let b = scope_buf_rc.borrow();
+        if !b.default_visible.is_empty() {
+            b.default_visible.clone()
         } else {
-            String::new()
+            ctx.scope_frame.get_untracked()["channelChips"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|c| c["active"].as_bool() == Some(true))
+                .filter_map(|c| c["id"].as_str().map(str::to_owned))
+                .collect()
+        }
+    };
+    let visible_channels = signal(init_vis);
+    let hidden_channels = signal(std::collections::BTreeSet::<String>::new());
+    let add_ch_pop_open = signal(false);
+    let add_ch_query = signal(String::new());
+    let user_customized = signal(false);
+    let win_s_sig = signal(2.0_f64);
+    let win_interacting = signal(false);
+    let view_mode_sig = signal(ScopeViewMode::Follow);
+    let drag_last_x = Rc::new(RefCell::new(None::<f64>));
+    let scale_mode_sig = signal("dual".to_owned());
+    let trig_mode_sig = signal("auto".to_owned());
+    let trig_ch_sig = signal(String::new());
+    let trig_edge_sig = signal("rising".to_owned());
+    let trig_lvl_sig = signal(0.0_f64);
+    let show_fft_sig = signal(false);
+    let paused_sig = signal(false);
+    let frozen_t_sig = signal(None::<f64>);
+    let local_min_t_sig = signal(None::<f64>);
+    let show_cursors_sig = signal(false);
+    let cursor_a_sig = signal(None::<f64>);
+    let cursor_b_sig = signal(None::<f64>);
+    let next_cursor_b = signal(false);
+
+    // Sync active plotted channels with `ctx.active_scope_channels` & respond to PDO card clicks!
+    {
+        let act_sig = ctx.active_scope_channels;
+        effect(move || {
+            let added = visible_channels.get();
+            let hid = hidden_channels.get();
+            let plotted: Vec<String> = added
+                .into_iter()
+                .filter(|c| !hid.contains(c))
+                .collect();
+            if act_sig.get_untracked() != plotted {
+                act_sig.set(plotted);
+            }
+        });
+    }
+    {
+        let tog_req_sig = ctx.scope_toggle_req;
+        let last_handled = Rc::new(RefCell::new(0u64));
+        effect(move || {
+            if let Some((seq, ch_id)) = tog_req_sig.get()
+                && seq != *last_handled.borrow()
+            {
+                *last_handled.borrow_mut() = seq;
+                let mut next = visible_channels.get_untracked();
+                let mut hid = hidden_channels.get_untracked();
+                if let Some(pos) = next.iter().position(|x| x == &ch_id) {
+                    if hid.remove(&ch_id) {
+                        hidden_channels.set(hid);
+                    } else {
+                        next.remove(pos);
+                        visible_channels.set(next);
+                    }
+                } else {
+                    hid.remove(&ch_id);
+                    hidden_channels.set(hid);
+                    next.push(ch_id);
+                    visible_channels.set(next);
+                }
+                user_customized.set(true);
+            }
+        });
+    }
+
+    // Seed default visible channels & default trigger channel once `scope_buf` receives profile metadata
+    {
+        let buf_seed = Rc::clone(&scope_buf_rc);
+        effect(move || {
+            let _ = scope_gen_sig.get();
+            let b = buf_seed.borrow();
+            if !user_customized.get_untracked()
+                && visible_channels.get_untracked().is_empty()
+                && !b.default_visible.is_empty()
+            {
+                visible_channels.set(b.default_visible.clone());
+            }
+            if trig_ch_sig.get_untracked().is_empty() {
+                let pick = visible_channels
+                    .get_untracked()
+                    .first()
+                    .cloned()
+                    .or_else(|| b.channels.first().cloned())
+                    .unwrap_or_default();
+                if !pick.is_empty() {
+                    trig_ch_sig.set(pick);
+                }
+            }
+        });
+    }
+
+    let sample_hz_sig = signal(
+        ctx.link_full.get_untracked()["connection"]["sampleHz"]
+            .as_f64()
+            .unwrap_or(1000.0)
+            .clamp(10.0, 50_000.0),
+    );
+    let sample_interacting = signal(false);
+    {
+        let lf_hz = link_full_sig;
+        effect(move || {
+            let ext = lf_hz.get()["connection"]["sampleHz"]
+                .as_f64()
+                .unwrap_or(1000.0)
+                .clamp(10.0, 50_000.0);
+            if !sample_interacting.get_untracked()
+                && (sample_hz_sig.get_untracked() - ext).abs() > 1e-6
+            {
+                sample_hz_sig.set(ext);
+            }
+        });
+    }
+    let sample_span_memo = computed(move || 5000.0_f64);
+    let sample_unit_memo = computed(move || "Hz".to_owned());
+    let win_span_memo = computed(move || 60.0_f64);
+    let win_unit_memo = computed(move || "s".to_owned());
+
+    // Structural channel metadata memo (recomputes ONLY when channel list changes, NOT at 60 FPS!)
+    let buf_meta = Rc::clone(&scope_buf_rc);
+    let sc_fallback = ctx.scope_frame;
+    let channel_defs_memo = computed(move || {
+        let _ = scope_gen_sig.get();
+        let b = buf_meta.borrow();
+        if !b.channel_defs.is_empty() {
+            b.channel_defs.clone()
+        } else {
+            sc_fallback.get()["channelChips"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
         }
     });
-    let scale_mode_memo = computed(move || {
-        scope_sig.get()["scaleMode"]
-            .as_str()
-            .unwrap_or("dual")
-            .to_owned()
-    });
-    let trig_mode_memo = computed(move || {
-        scope_sig.get()["trigger"]["mode"]
-            .as_str()
-            .unwrap_or("auto")
-            .to_owned()
-    });
-    let trig_edge_memo = computed(move || {
-        scope_sig.get()["trigger"]["edge"]
-            .as_str()
-            .unwrap_or("rising")
-            .to_owned()
+
+    let plotted_channels_memo = computed(move || {
+        let hid = hidden_channels.get();
+        visible_channels
+            .get()
+            .into_iter()
+            .filter(|c| !hid.contains(c))
+            .collect::<Vec<_>>()
     });
 
-    let toolbar_memo = computed(move || {
-        let fr = scope_sig.get();
-        let conn = link_fast_sig.get()["connected"].as_bool() == Some(true);
-        let sample_hz = link_full_sig.get()["connection"]["sampleHz"]
-            .as_f64()
-            .unwrap_or(1000.0);
-        let active_id = fr["activeTab"].as_str().unwrap_or("main");
-        let active_kind = fr["tabs"]
-            .as_array()
-            .and_then(|arr| arr.iter().find(|t| t["id"].as_str() == Some(active_id)))
-            .and_then(|t| t["kind"].as_str())
-            .unwrap_or("time");
-        json!({
-            "online": conn && fr["paused"].as_bool() != Some(true),
-            "sampleHz": sample_hz,
-            "paused": fr["paused"],
-            "singleArmed": fr["singleArmed"],
-            "activeKind": active_kind,
-            "tabs": fr["tabs"],
-            "trigLevel": fr["trigger"]["level"],
-            "hasCursors": fr["hasCursors"],
-            "userCustomizedChannels": fr["userCustomizedChannels"],
-            "chipSkeleton": fr["channelChips"].as_array().into_iter().flatten().map(|ch| {
-                json!({
-                    "id": ch["id"],
-                    "label": ch["label"],
-                    "unit": ch["unit"],
-                    "colorIndex": ch["colorIndex"],
-                    "active": ch["active"]
-                })
-            }).collect::<Vec<_>>()
-        })
+    let buf_time = Rc::clone(&scope_buf_rc);
+    let time_plot_memo = computed(move || {
+        let _ = scope_gen_sig.get();
+        let vis = plotted_channels_memo.get();
+        let win_s = win_s_sig.get();
+        let vm = view_mode_sig.get();
+        let scale_m = scale_mode_sig.get();
+        let tm = trig_mode_sig.get();
+        let tc = trig_ch_sig.get();
+        let te = trig_edge_sig.get();
+        let tl = trig_lvl_sig.get();
+        let paused = paused_sig.get();
+        let ft = if paused { frozen_t_sig.get() } else { None };
+        let min_cut = local_min_t_sig.get();
+        let show_cur = show_cursors_sig.get();
+        let ca = if show_cur { cursor_a_sig.get() } else { None };
+        let cb = if show_cur { cursor_b_sig.get() } else { None };
+        let (w, _) = time_chart_size.get();
+        let px_cols = (w.round() as usize).clamp(240, 2400);
+        let b = buf_time.borrow();
+        build_local_time_plot_doc(
+            &b,
+            &LocalScopeViewParams {
+                visible: &vis,
+                win_s,
+                view_mode: vm,
+                scale_mode: &scale_m,
+                trig_mode: &tm,
+                trig_ch: &tc,
+                trig_edge: &te,
+                trig_lvl: tl,
+                frozen_t: ft,
+                min_t_cut: min_cut,
+                cursor_a: ca,
+                cursor_b: cb,
+                px_cols,
+            },
+        )
     });
 
-    let trig_dd_memo = computed(move || {
-        let fr = scope_sig.get();
-        json!({
-            "channel": fr["trigger"]["channel"],
-            "options": fr["trigger"]["options"]
-        })
+    let time_drawing = computed(move || {
+        let (plot_doc, _) = time_plot_memo.get();
+        let (w, h) = time_chart_size.get();
+        let (painter, _) = paint_oscilloscope_canvas(&plot_doc, w, h, dark(), time_hover_x.get());
+        painter.finish()
+    });
+    let cursor_summary_memo = computed(move || time_plot_memo.get().1);
+
+    let buf_fft = Rc::clone(&scope_buf_rc);
+    let fft_drawing = computed(move || {
+        if !show_fft_sig.get() {
+            return Painter::new().finish();
+        }
+        let _ = scope_gen_sig.get();
+        let vis = plotted_channels_memo.get();
+        let scale_m = scale_mode_sig.get();
+        let ft = if paused_sig.get() {
+            frozen_t_sig.get()
+        } else {
+            None
+        };
+        let min_cut = local_min_t_sig.get();
+        let (w, h) = fft_chart_size.get();
+        let b = buf_fft.borrow();
+        let fft_doc = build_local_fft_plot_doc(&b, &vis, &scale_m, ft, min_cut);
+        let (painter, _) = paint_oscilloscope_canvas(&fft_doc, w, h, dark(), fft_hover_x.get());
+        painter.finish()
     });
 
-    let rendered_drawing = computed(move || {
-        let plot_doc = scope_sig.get()["plot"].clone();
-        let (w, h) = chart_size.get();
-        let (painter, readout) = paint_oscilloscope_canvas(&plot_doc, w, h, dark(), hover_x.get());
-        (painter.finish(), readout)
-    });
-    let readout_sig = computed(move || rendered_drawing.get().1);
-
-    let c_top = ctx.clone();
-    let c_layout = ctx.clone();
-    let c_click = ctx.clone();
-    let c_wheel = ctx.clone();
-    let c_cur = ctx.clone();
+    let c_hz = ctx.clone();
+    let c_csv = ctx.clone();
+    let buf_for_50 = Rc::clone(&scope_buf_rc);
+    let buf_for_pause = Rc::clone(&scope_buf_rc);
+    let buf_for_clear = Rc::clone(&scope_buf_rc);
+    let buf_for_cur = Rc::clone(&scope_buf_rc);
 
     view()
         .flex()
@@ -4407,404 +5584,584 @@ fn render_oscilloscope_block(ctx: &StudioCtx) -> AnyElement {
         .w_full()
         .h_full()
         .bg(pal::APP_BG)
-        .child(dynamic(move || {
-            let meta = toolbar_memo.get();
-            let online = meta["online"].as_bool() == Some(true);
-            let sample_hz = meta["sampleHz"].as_f64().unwrap_or(1000.0);
-            let paused = meta["paused"].as_bool() == Some(true);
-            let single_armed = meta["singleArmed"].as_bool() == Some(true);
-            let tabs_arr = meta["tabs"].as_array().cloned().unwrap_or_default();
-            let has_cursors = meta["hasCursors"].as_bool() == Some(true);
-            let active_kind = meta["activeKind"].as_str().unwrap_or("time");
-            let has_closable = tabs_arr
-                .iter()
-                .any(|t| t["closable"].as_bool() == Some(true));
-
-            let tab_strip = if !has_closable && !tabs_arr.is_empty() {
-                let pairs: Vec<(&str, &str)> = tabs_arr
-                    .iter()
-                    .filter_map(|t| {
-                        let id = t["id"].as_str()?;
-                        let lbl = t["title"].as_str().unwrap_or(id);
-                        Some((id, lbl))
-                    })
-                    .collect();
-                let c_sel = c_top.clone();
-                view()
-                    .child(underline_tabs_bar_reactive(
-                        move || active_tab_memo.get(),
-                        &pairs,
-                        false,
-                        move |tid_sel| {
-                            c_sel.call_rtscope(json!({"action": "select_tab", "tabId": tid_sel}));
-                        },
-                    ))
-                    .into_element()
-            } else {
-                let mut strip = view().flex().flex_row().flex_wrap().items_center().gap_1();
-                let cur_act = active_tab_memo.get();
-                for t in &tabs_arr {
-                    let tid = t["id"].as_str().unwrap_or("").to_owned();
-                    let tlbl = t["title"].as_str().unwrap_or(&tid).to_owned();
-                    let closable = t["closable"].as_bool() == Some(true);
-                    let is_act = tid == cur_act;
-                    let c_sel = c_top.clone();
-                    let c_cls = c_top.clone();
-                    let tid_sel = tid.clone();
-                    let tid_cls = tid;
-
-                    let mut pill = view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .rounded_full()
-                        .bg(if is_act { pal::THUMB_BG } else { pal::TRACK_BG })
-                        .border_1()
-                        .border_color(if is_act {
-                            pal::CONTROL_BORDER
-                        } else {
-                            AdaptiveColor::TRANSPARENT
-                        })
-                        .child(
-                            button()
-                                .px_2p5()
-                                .h(px(24.0))
-                                .flex()
-                                .items_center()
-                                .cursor(Cursor::Pointer)
-                                .on_press(move || {
-                                    c_sel.call_rtscope(
-                                        json!({"action": "select_tab", "tabId": tid_sel}),
-                                    );
-                                })
-                                .child(
-                                    text(tlbl)
-                                        .text_xs()
-                                        .font_weight(if is_act {
-                                            FontWeight::SEMIBOLD
-                                        } else {
-                                            FontWeight::MEDIUM
-                                        })
-                                        .text_color(if is_act {
-                                            pal::TEXT_PRIMARY
-                                        } else {
-                                            pal::TEXT_MUTED
-                                        }),
-                                ),
-                        );
-                    if closable {
-                        pill = pill.child(
-                            button()
-                                .pr_2()
-                                .h(px(24.0))
-                                .flex()
-                                .items_center()
-                                .cursor(Cursor::Pointer)
-                                .on_press(move || {
-                                    c_cls.call_rtscope(
-                                        json!({"action": "close_tab", "tabId": tid_cls}),
-                                    );
-                                })
-                                .child(text("×").text_xs().text_color(pal::TEXT_FAINT)),
-                        );
-                    }
-                    strip = strip.child(pill);
-                }
-                strip.into_element()
-            };
-
-            let c_hz = c_top.clone();
-            let c_pause = c_top.clone();
-            let c_sng = c_top.clone();
-            let c_cur_t = c_top.clone();
-            let c_clr = c_top.clone();
-            let c_csv = c_top.clone();
-            let c_win = c_top.clone();
-            let c_scl = c_top.clone();
-
-            let row1 = view()
+        // Two-Row Oscilloscope Header:
+        // Row 1: Controls (Sample Rate, Time Window, Scale, Trigger, FFT Spectrum, Freeze, Cursors, Clear, CSV)
+        // Row 2: Channel Selector Pills (colored dot + label ONLY, no live numeric values)
+        .child(
+            view()
                 .flex()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_2()
+                .flex_col()
+                .w_full()
                 .px_3()
                 .py_1p5()
+                .gap_1p5()
                 .bg(pal::CARD_BG)
                 .border_b_1()
                 .border_color(pal::BORDER)
-                .child(
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(tab_strip)
-                        .child(view().w(px(98.0)).child(num_input_box(
-                            Some(sample_hz),
-                            "Hz",
-                            Some(10.0),
-                            false,
-                            Some(50_000.0),
-                            false,
-                            move |n| {
-                                c_hz.call_rtlink("conn.set", json!({"sampleHz": n}), None);
-                            },
-                        ))),
-                )
-                .child(
+                .child({
+                    let c_hz_cb = c_hz.clone();
+                    let c_csv_cb = c_csv.clone();
+                    let b50 = Rc::clone(&buf_for_50);
+                    let bpause = Rc::clone(&buf_for_pause);
+                    let bclr = Rc::clone(&buf_for_clear);
+                    let bcur = Rc::clone(&buf_for_cur);
+
                     view()
                         .flex()
                         .flex_row()
                         .flex_wrap()
                         .items_center()
-                        .gap_1p5()
-                        .when(active_kind == "time", |r| {
-                            r.child(tabs_bar_reactive(
-                                move || win_key_memo.get(),
-                                &[("0.5", "0.5s"), ("2", "2s"), ("5", "5s"), ("10", "10s")],
-                                true,
-                                false,
-                                move |w| {
-                                    if let Ok(v) = w.parse::<f64>() {
-                                        c_win.call_rtscope(
-                                            json!({"action": "set_window_s", "windowS": v}),
-                                        );
-                                    }
-                                },
-                            ))
-                            .child(tabs_bar_reactive(
-                                move || scale_mode_memo.get(),
-                                &[
-                                    ("dual", "双轴"),
-                                    ("normalized", "归一化"),
-                                    ("single", "单轴"),
-                                ],
-                                true,
-                                false,
-                                move |m| {
-                                    c_scl.call_rtscope(
-                                        json!({"action": "set_scale_mode", "scaleMode": m}),
+                        .gap_1()
+                        .child(
+                            view().w(px(104.0)).child(value_slider_box_with_default_max(
+                                sample_hz_sig,
+                                sample_interacting,
+                                sample_span_memo,
+                                Some(10.0),
+                                Some(50_000.0),
+                                Some(5000.0),
+                                26.0,
+                                sample_unit_memo,
+                                move |v| {
+                                    c_hz_cb.call_rtlink(
+                                        "conn.set",
+                                        json!({"sampleHz": v.round().max(10.0)}),
+                                        None,
                                     );
                                 },
-                            ))
-                        })
-                        .child(compact_btn(
-                            if paused { "恢复" } else { "冻结" },
-                            paused,
-                            move || c_pause.call_rtscope(json!({"action": "toggle_pause"})),
+                            )),
+                        )
+                        .child(
+                            view().w(px(100.0)).child(value_slider_box_with_default_max(
+                                win_s_sig,
+                                win_interacting,
+                                win_span_memo,
+                                Some(0.05),
+                                None,
+                                Some(60.0),
+                                26.0,
+                                win_unit_memo,
+                                move |v| {
+                                    win_s_sig.set(v.max(0.05));
+                                },
+                            )),
+                        )
+                        .child(tabs_bar_reactive(
+                            move || scale_mode_sig.get(),
+                            &[
+                                ("dual", "双轴"),
+                                ("normalized", "归一化"),
+                                ("single", "单轴"),
+                            ],
+                            true,
+                            false,
+                            move |m| scale_mode_sig.set(m),
                         ))
-                        .child(compact_btn(
-                            if single_armed { "触发中…" } else { "单次" },
-                            single_armed,
-                            move || c_sng.call_rtscope(json!({"action": "arm_single"})),
+                        .child(tabs_bar_reactive(
+                            move || trig_mode_sig.get(),
+                            &[("auto", "自动"), ("normal", "边沿"), ("single", "单次")],
+                            true,
+                            false,
+                            move |m| {
+                                if m != "single" && paused_sig.get_untracked() {
+                                    paused_sig.set(false);
+                                    frozen_t_sig.set(None);
+                                }
+                                trig_mode_sig.set(m);
+                            },
                         ))
-                        .child(compact_btn("A/B 游标", has_cursors, move || {
-                            c_cur_t.call_rtscope(json!({"action": "toggle_cursors"}))
+                        .child(dynamic(move || {
+                            let defs = channel_defs_memo.get();
+                            let cur_ch = trig_ch_sig.get();
+                            let opts: Vec<Value> = defs
+                                .iter()
+                                .filter(|d| d["hidden"].as_bool() != Some(true))
+                                .filter_map(|d| {
+                                    let id = d["id"].as_str()?;
+                                    let lbl = d["label"].as_str().unwrap_or(id);
+                                    Some(json!({"value": id, "label": lbl}))
+                                })
+                                .collect();
+                            dropdown_select(&json!(cur_ch), &opts, "触发源", 96.0, move |v| {
+                                if let Some(ch) = v.as_str() {
+                                    trig_ch_sig.set(ch.to_owned());
+                                }
+                            })
+                        }))
+                        .child(tabs_bar_reactive(
+                            move || trig_edge_sig.get(),
+                            &[("rising", "↑"), ("falling", "↓")],
+                            true,
+                            false,
+                            move |e| trig_edge_sig.set(e),
+                        ))
+                        .child(dynamic(move || {
+                            let lvl = trig_lvl_sig.get();
+                            view()
+                                .w(px(46.0))
+                                .child(num_input_box(
+                                    Some(lvl),
+                                    "",
+                                    None,
+                                    false,
+                                    None,
+                                    false,
+                                    move |n| trig_lvl_sig.set(n),
+                                ))
+                                .into_element()
+                        }))
+                        .child(compact_btn("50%", false, move || {
+                            let b = b50.borrow();
+                            let tc = trig_ch_sig.get_untracked();
+                            if let Some(pos) = b.channels.iter().position(|c| c == &tc) {
+                                let col = pos + 1;
+                                let take_n = b.rows.len().min(512);
+                                let mut lo = f64::INFINITY;
+                                let mut hi = f64::NEG_INFINITY;
+                                for r in b.rows.iter().rev().take(take_n) {
+                                    if let Some(&v) = r.get(col)
+                                        && v.is_finite()
+                                    {
+                                        lo = lo.min(v);
+                                        hi = hi.max(v);
+                                    }
+                                }
+                                if lo.is_finite() && hi.is_finite() {
+                                    trig_lvl_sig.set(((lo + hi) * 0.5 * 1000.0).round() / 1000.0);
+                                }
+                            }
+                        }))
+                        .child(dynamic(move || {
+                            let fft_on = show_fft_sig.get();
+                            compact_btn("频谱", fft_on, move || {
+                                show_fft_sig.set(!fft_on);
+                            })
+                        }))
+                        .child(dynamic(move || {
+                            let is_paused = paused_sig.get();
+                            let bp = Rc::clone(&bpause);
+                            compact_btn(
+                                if is_paused { "恢复" } else { "冻结" },
+                                is_paused,
+                                move || {
+                                    if is_paused {
+                                        paused_sig.set(false);
+                                        frozen_t_sig.set(None);
+                                    } else {
+                                        let last_t = bp
+                                            .borrow()
+                                            .rows
+                                            .back()
+                                            .and_then(|r| r.first().copied());
+                                        frozen_t_sig.set(last_t);
+                                        paused_sig.set(true);
+                                    }
+                                },
+                            )
+                        }))
+                        .child(dynamic(move || {
+                            let cur_on = show_cursors_sig.get();
+                            let bc = Rc::clone(&bcur);
+                            compact_btn("A/B 游标", cur_on, move || {
+                                if cur_on {
+                                    show_cursors_sig.set(false);
+                                    cursor_a_sig.set(None);
+                                    cursor_b_sig.set(None);
+                                } else {
+                                    let latest = bc
+                                        .borrow()
+                                        .rows
+                                        .back()
+                                        .and_then(|r| r.first().copied())
+                                        .unwrap_or(2.0);
+                                    let w = win_s_sig.get_untracked().max(0.1);
+                                    let lo = (latest - w).max(0.0);
+                                    cursor_a_sig.set(Some(lo + w * 0.30));
+                                    cursor_b_sig.set(Some(lo + w * 0.70));
+                                    next_cursor_b.set(false);
+                                    show_cursors_sig.set(true);
+                                }
+                            })
                         }))
                         .child(compact_btn("清空", false, move || {
-                            c_clr.call_rtscope(json!({"action": "clear"}))
+                            let last_t = bclr
+                                .borrow()
+                                .rows
+                                .back()
+                                .and_then(|r| r.first().copied());
+                            if let Some(t) = last_t {
+                                local_min_t_sig.set(Some(t + 1e-6));
+                            }
+                            frozen_t_sig.set(None);
+                            paused_sig.set(false);
                         }))
                         .child(compact_btn("导出 CSV", false, move || {
-                            c_csv.call_rtscope(json!({"action": "export_csv"}))
+                            c_csv_cb.call_rtscope(json!({"action": "export_csv"}));
                         }))
-                        .child(status_badge(
-                            if online { "在线" } else { "离线" },
-                            if online { "success" } else { "neutral" },
-                        )),
-                );
-
-            let mut header_col = view().flex().flex_col().w_full().child(row1);
-
-            if active_kind != "model" {
-                let t_lvl = meta["trigLevel"].as_f64().unwrap_or(0.0);
-
-                let c_tm = c_top.clone();
-                let c_tc = c_top.clone();
-                let c_te = c_top.clone();
-                let c_tl = c_top.clone();
-                let c_ta = c_top.clone();
-
-                let chips = meta["chipSkeleton"].as_array().cloned().unwrap_or_default();
-                let mut chip_row = view().flex().flex_row().flex_wrap().items_center().gap_1p5();
-                for (c_idx, ch) in chips.iter().enumerate() {
-                    let cid = ch["id"].as_str().unwrap_or("").to_owned();
-                    let clbl = ch["label"].as_str().unwrap_or(&cid).to_owned();
-                    let cunit = ch["unit"].as_str().unwrap_or("").to_owned();
-                    let active = ch["active"].as_bool() == Some(true);
-                    let pal_idx = ch["colorIndex"]
-                        .as_u64()
-                        .map(|v| v as usize)
-                        .unwrap_or(c_idx);
-                    let [lr, lg, lb] = pal::scope_rgb(false, pal_idx);
-                    let [dr, dg, db] = pal::scope_rgb(true, pal_idx);
-                    let lc = ((lr as u32) << 16) | ((lg as u32) << 8) | (lb as u32);
-                    let dc_u = ((dr as u32) << 16) | ((dg as u32) << 8) | (db as u32);
-                    let ch_col = AdaptiveColor::rgb(lc, dc_u);
-
-                    let c_tog = c_top.clone();
-                    let cid_press = cid;
-
-                    chip_row = chip_row.child(
-                        button()
-                            .selected(active)
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1p5()
-                            .h(px(23.0))
-                            .px_2()
-                            .rounded_full()
-                            .cursor(Cursor::Pointer)
-                            .bg(if active { pal::CARD_BG } else { pal::MUTED_BG })
-                            .border_1()
-                            .border_color(if active { ch_col } else { pal::BORDER })
-                            .opacity(if active { 1.0 } else { 0.6 })
-                            .on_press(move || {
-                                c_tog.call_rtscope(json!({
-                                    "action": "toggle_channel",
-                                    "channel": cid_press
-                                }));
-                            })
-                            .child(view().size(px(7.0)).rounded_full().bg(ch_col))
-                            .child(
-                                text(clbl)
-                                    .text_xs()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(pal::TEXT_PRIMARY),
-                            )
-                            .when(active, |b| {
-                                let sc_live = scope_sig;
-                                let u_cp = cunit;
-                                b.child(dynamic(move || {
-                                    let v_txt = sc_live.get()["channelChips"][c_idx]["valueText"]
-                                        .as_str()
-                                        .unwrap_or("")
-                                        .to_owned();
-                                    if v_txt.is_empty() {
-                                        view().into_element()
-                                    } else {
-                                        text(if u_cp.is_empty() {
-                                            v_txt
-                                        } else {
-                                            format!("{v_txt} {u_cp}")
-                                        })
-                                        .text_xs()
-                                        .font_family(pal::FONT_MONO)
-                                        .text_color(pal::TEXT_MUTED)
-                                        .into_element()
-                                    }
-                                }))
-                            }),
-                    );
-                }
-
-                if meta["userCustomizedChannels"].as_bool() == Some(true) {
-                    let c_rst = c_top.clone();
-                    chip_row = chip_row.child(compact_btn("默认通道", false, move || {
-                        c_rst.call_rtscope(json!({"action": "reset_channels"}))
-                    }));
-                }
-
-                let trig_dd_memo_cp = trig_dd_memo;
-                header_col = header_col.child(
-                    view()
+                })
+                // Row 2: Added Channel Pills `[ ● 通道名 | × ]` + `+ 通道` Command Picker (NO `默认通道` button!)
+                .child(dynamic(move || {
+                    let defs = channel_defs_memo.get();
+                    let vis = visible_channels.get();
+                    let hid = hidden_channels.get();
+                    let mut chip_row = view()
                         .flex()
                         .flex_row()
                         .flex_wrap()
                         .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .px_3()
-                        .py_1p5()
-                        .bg(pal::CARD_SUBTLE)
-                        .border_b_1()
-                        .border_color(pal::BORDER)
-                        .child(chip_row)
-                        .when(active_kind == "time", |r| {
-                            r.child(
+                        .gap_1p5();
+
+                    for cid in &vis {
+                        let Some((c_idx, ch)) = defs
+                            .iter()
+                            .enumerate()
+                            .find(|(_, d)| d["id"].as_str() == Some(cid.as_str()))
+                        else {
+                            continue;
+                        };
+                        if ch["hidden"].as_bool() == Some(true) {
+                            continue;
+                        }
+                        let clbl = ch["label"].as_str().unwrap_or(cid).to_owned();
+                        let is_hidden = hid.contains(cid);
+                        let pal_idx = ch["colorIndex"]
+                            .as_u64()
+                            .map(|v| v as usize)
+                            .unwrap_or(c_idx);
+                        let [lr, lg, lb] = pal::scope_rgb(false, pal_idx);
+                        let [dr, dg, db] = pal::scope_rgb(true, pal_idx);
+                        let lc = ((lr as u32) << 16) | ((lg as u32) << 8) | (lb as u32);
+                        let dc_u = ((dr as u32) << 16) | ((dg as u32) << 8) | (db as u32);
+                        let ch_col = AdaptiveColor::rgb(lc, dc_u);
+                        let cid_hide = cid.clone();
+                        let cid_del = cid.clone();
+
+                        chip_row = chip_row.child(
+                            view()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .h(px(23.0))
+                                .pl_2p5()
+                                .pr_1()
+                                .gap_1()
+                                .rounded_full()
+                                .bg(if is_hidden { pal::MUTED_BG } else { pal::CARD_BG })
+                                .border_1()
+                                .border_color(if is_hidden { pal::BORDER } else { ch_col })
+                                .opacity(if is_hidden { 0.52 } else { 1.0 })
+                                .child(
+                                    button()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .h_full()
+                                        .cursor(Cursor::Pointer)
+                                        .on_press(move || {
+                                            let mut set = hidden_channels.get_untracked();
+                                            if !set.remove(&cid_hide) {
+                                                set.insert(cid_hide.clone());
+                                            }
+                                            hidden_channels.set(set);
+                                        })
+                                        .child(view().size(px(7.0)).rounded_full().bg(ch_col))
+                                        .child(
+                                            text(clbl)
+                                                .text_xs()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(pal::TEXT_PRIMARY),
+                                        ),
+                                )
+                                .child(
+                                    button()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .size(px(16.0))
+                                        .rounded_full()
+                                        .cursor(Cursor::Pointer)
+                                        .hover(|h| h.bg(pal::HOVER_SURFACE))
+                                        .on_press(move || {
+                                            let mut next = visible_channels.get_untracked();
+                                            next.retain(|x| x != &cid_del);
+                                            let mut set = hidden_channels.get_untracked();
+                                            set.remove(&cid_del);
+                                            hidden_channels.set(set);
+                                            user_customized.set(true);
+                                            visible_channels.set(next);
+                                        })
+                                        .child(icon_svg("x", 10.5).text_color(pal::TEXT_MUTED)),
+                                ),
+                        );
+                    }
+
+                    // `+ 通道` popover powered by `nsh_base::command`!
+                    let cmd_items: Vec<CommandItem> = defs
+                        .iter()
+                        .filter(|d| d["hidden"].as_bool() != Some(true))
+                        .filter_map(|d| {
+                            let id = d["id"].as_str()?;
+                            if id.is_empty() {
+                                return None;
+                            }
+                            let lbl = d["label"].as_str().unwrap_or(id);
+                            let unit = d["unit"].as_str().unwrap_or("");
+                            let grp = d["group"].as_str().unwrap_or("通道");
+                            let is_added = vis.iter().any(|v| v == id);
+                            let mut it = CommandItem::new(id.to_owned(), lbl.to_owned())
+                                .group(grp.to_owned())
+                                .checked(is_added);
+                            if !unit.is_empty() {
+                                it = it.keywords([id.to_owned(), unit.to_owned(), grp.to_owned()]);
+                            } else {
+                                it = it.keywords([id.to_owned(), grp.to_owned()]);
+                            }
+                            Some(it)
+                        })
+                        .collect();
+                    let defs_for_item = defs.clone();
+
+                    chip_row = chip_row.child(
+                        popover()
+                            .open(move || add_ch_pop_open.get())
+                            .placement(Placement::Bottom)
+                            .align(Align::Start)
+                            .offset(px(5.0))
+                            .on_open_change(move |ev: &PopoverEvent| {
+                                if let PopoverEvent::OpenChange(next, _) = ev {
+                                    if *next {
+                                        add_ch_query.set(String::new());
+                                    }
+                                    add_ch_pop_open.set(*next);
+                                }
+                            })
+                            .trigger(
                                 view()
+                                    .focusable(true)
+                                    .role(AccessibilityRole::Button)
                                     .flex()
                                     .flex_row()
                                     .items_center()
-                                    .gap_1p5()
-                                    .child(tabs_bar_reactive(
-                                        move || trig_mode_memo.get(),
-                                        &[("auto", "自动"), ("normal", "边沿"), ("single", "单次")],
-                                        true,
-                                        false,
-                                        move |m| {
-                                            c_tm.call_rtscope(
-                                                json!({"action": "set_trigger_mode", "mode": m}),
-                                            );
-                                        },
-                                    ))
-                                    .child(dynamic(move || {
-                                        let td = trig_dd_memo_cp.get();
-                                        let t_ch = td["channel"].as_str().unwrap_or("");
-                                        let t_opts = td["options"]
-                                            .as_array()
-                                            .cloned()
-                                            .unwrap_or_default();
-                                        let c_tc2 = c_tc.clone();
-                                        dropdown_select(
-                                            &json!(t_ch),
-                                            &t_opts,
-                                            "触发源",
-                                            138.0,
-                                            move |v| {
-                                                if let Some(ch) = v.as_str() {
-                                                    c_tc2.call_rtscope(json!({
-                                                        "action": "set_trigger_channel",
-                                                        "channel": ch
-                                                    }));
-                                                }
-                                            },
-                                        )
-                                    }))
-                                    .child(tabs_bar_reactive(
-                                        move || trig_edge_memo.get(),
-                                        &[("rising", "↑"), ("falling", "↓")],
-                                        true,
-                                        false,
-                                        move |e| {
-                                            c_te.call_rtscope(
-                                                json!({"action": "set_trigger_edge", "edge": e}),
-                                            );
-                                        },
-                                    ))
-                                    .child(view().w(px(74.0)).child(num_input_box(
-                                        Some(t_lvl),
-                                        "",
-                                        None,
-                                        false,
-                                        None,
-                                        false,
-                                        move |n| {
-                                            c_tl.call_rtscope(json!({
-                                                "action": "set_trigger_level",
-                                                "level": n
-                                            }));
-                                        },
-                                    )))
-                                    .child(compact_btn("50%", false, move || {
-                                        c_ta.call_rtscope(json!({"action": "trigger_auto_level"}))
-                                    })),
+                                    .gap_1()
+                                    .h(px(23.0))
+                                    .px_2p5()
+                                    .rounded_full()
+                                    .cursor(Cursor::Pointer)
+                                    .bg(pal::RAISED_BG)
+                                    .border_1()
+                                    .border_color(pal::CONTROL_BORDER)
+                                    .hover(|h| h.bg(pal::HOVER_SURFACE))
+                                    .child(icon_svg("plus", 11.0).text_color(pal::TEXT_SECONDARY))
+                                    .child(
+                                        text("通道")
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(pal::TEXT_SECONDARY),
+                                    ),
                             )
-                        }),
-                );
-            }
-            header_col.into_element()
-        }))
+                            .child(
+                                view()
+                                    .app_class("shadow-xl transition duration-150 ease-out starting:opacity-0 starting:scale-95")
+                                    .flex()
+                                    .flex_col()
+                                    .w(px(276.0))
+                                    .p(px(6.0))
+                                    .rounded(px(10.0))
+                                    .bg(pal::POPOVER_BG)
+                                    .border_1()
+                                    .border_color(pal::CONTROL_BORDER)
+                                    .overflow_hidden()
+                                    .child(
+                                        command()
+                                            .items(cmd_items)
+                                            .query(move || Some(SharedString::from(add_ch_query.get())))
+                                            .placeholder("搜索并添加/移除通道…")
+                                            .auto_focus(true)
+                                            .separator(true)
+                                            .search_bar_style(|s| {
+                                                s.flex()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .h(px(30.0))
+                                                    .px(px(8.0))
+                                                    .mb(px(4.0))
+                                                    .gap(px(6.0))
+                                                    .rounded(px(7.0))
+                                                    .bg(pal::FIELD_BG)
+                                                    .border(px(1.5))
+                                                    .border_color(pal::BRAND_INK)
+                                            })
+                                            .search_style(|s| {
+                                                s.flex_1()
+                                                    .min_w(px(0.0))
+                                                    .text_xs()
+                                                    .text_color(pal::TEXT_PRIMARY)
+                                                    .bg(AdaptiveColor::TRANSPARENT)
+                                            })
+                                            .search_prefix(
+                                                icon_svg("search", 12.5).text_color(pal::TEXT_FAINT),
+                                            )
+                                            .list_style(|s| s.max_h(px(260.0)))
+                                            .group_style(|s| {
+                                                s.px(px(8.0))
+                                                    .pt(px(5.0))
+                                                    .pb(px(2.5))
+                                                    .text_size(px(11.0))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(pal::TEXT_MUTED)
+                                            })
+                                            .separator_style(|s| {
+                                                s.h(px(1.0)).my(px(3.5)).bg(pal::BORDER)
+                                            })
+                                            .item_class(
+                                                "group transition-colors duration-100 ease-out focus:bg-[#E4F2C3] dark:focus:bg-[#27321E]",
+                                            )
+                                            .item_style(|s| {
+                                                s.flex()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .justify_between()
+                                                    .w_full()
+                                                    .px(px(8.0))
+                                                    .py(px(5.5))
+                                                    .gap(px(8.0))
+                                                    .rounded(px(6.0))
+                                                    .cursor(Cursor::Pointer)
+                                                    .text_xs()
+                                                    .text_color(pal::TEXT_PRIMARY)
+                                            })
+                                            .render_group(|g: &CommandGroup| {
+                                                text(g.heading.clone())
+                                                    .text_size(px(11.0))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(pal::TEXT_MUTED)
+                                            })
+                                            .render_item(move |entry: &CommandEntry| {
+                                                let (pal_idx, unit) = defs_for_item
+                                                    .iter()
+                                                    .enumerate()
+                                                    .find(|(_, d)| {
+                                                        d["id"].as_str() == Some(entry.id.as_str())
+                                                    })
+                                                    .map(|(i, d)| {
+                                                        (
+                                                            d["colorIndex"]
+                                                                .as_u64()
+                                                                .map(|v| v as usize)
+                                                                .unwrap_or(i),
+                                                            d["unit"]
+                                                                .as_str()
+                                                                .unwrap_or("")
+                                                                .to_owned(),
+                                                        )
+                                                    })
+                                                    .unwrap_or((0, String::new()));
+                                                let [lr, lg, lb] = pal::scope_rgb(false, pal_idx);
+                                                let [dr, dg, db] = pal::scope_rgb(true, pal_idx);
+                                                let lc = ((lr as u32) << 16)
+                                                    | ((lg as u32) << 8)
+                                                    | (lb as u32);
+                                                let dc_u = ((dr as u32) << 16)
+                                                    | ((dg as u32) << 8)
+                                                    | (db as u32);
+                                                let dot_c = AdaptiveColor::rgb(lc, dc_u);
+
+                                                view()
+                                                    .flex()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .justify_between()
+                                                    .w_full()
+                                                    .min_w(px(0.0))
+                                                    .gap_2()
+                                                    .child(
+                                                        view()
+                                                            .flex()
+                                                            .flex_row()
+                                                            .items_center()
+                                                            .flex_1()
+                                                            .min_w(px(0.0))
+                                                            .gap_2()
+                                                            .child(
+                                                                view()
+                                                                    .size(px(7.5))
+                                                                    .rounded_full()
+                                                                    .bg(dot_c),
+                                                            )
+                                                            .child(
+                                                                text(entry.label.clone())
+                                                                    .flex_1()
+                                                                    .min_w(px(0.0))
+                                                                    .truncate()
+                                                                    .text_xs()
+                                                                    .text_color(pal::TEXT_PRIMARY),
+                                                            ),
+                                                    )
+                                                    .child(
+                                                        view()
+                                                            .flex()
+                                                            .flex_row()
+                                                            .items_center()
+                                                            .gap_1p5()
+                                                            .when(!unit.is_empty(), |r| {
+                                                                r.child(
+                                                                    text(unit)
+                                                                        .text_size(px(11.0))
+                                                                        .font_family(pal::FONT_MONO)
+                                                                        .text_color(pal::TEXT_FAINT),
+                                                                )
+                                                            })
+                                                            .child(
+                                                                view()
+                                                                    .w(px(15.0))
+                                                                    .flex()
+                                                                    .items_center()
+                                                                    .justify_center()
+                                                                    .when(entry.checked, |ck| {
+                                                                        ck.child(
+                                                                            icon_svg("check", 12.5)
+                                                                                .text_color(pal::BRAND_INK),
+                                                                        )
+                                                                    }),
+                                                            ),
+                                                    )
+                                            })
+                                            .on_query_change(move |q: &SharedString| {
+                                                add_ch_query.set(q.to_string());
+                                            })
+                                            .on_select(move |chosen: &SharedString| {
+                                                let cid = chosen.to_string();
+                                                let mut next = visible_channels.get_untracked();
+                                                if let Some(pos) =
+                                                    next.iter().position(|x| x == &cid)
+                                                {
+                                                    next.remove(pos);
+                                                } else {
+                                                    next.push(cid.clone());
+                                                }
+                                                let mut set = hidden_channels.get_untracked();
+                                                set.remove(&cid);
+                                                hidden_channels.set(set);
+                                                user_customized.set(true);
+                                                visible_channels.set(next);
+                                            })
+                                            .on_cancel(move || {
+                                                add_ch_pop_open.set(false);
+                                            }),
+                                    ),
+                            ),
+                    );
+                    chip_row.into_element()
+                })),
+        )
+        // Optional A/B Cursor Measurement Strip
         .child(dynamic(move || {
-            let cs = scope_sig.get()["cursorSummary"].clone();
-            if cs.is_null() {
+            let Some(cs) = cursor_summary_memo.get() else {
                 return view().into_element();
-            }
+            };
             let head = cs["headline"].as_str().unwrap_or("").to_owned();
             let det = cs["details"].as_str().unwrap_or("").to_owned();
-            let c_clr = c_cur.clone();
             view()
                 .flex()
                 .flex_row()
@@ -4839,64 +6196,129 @@ fn render_oscilloscope_block(ctx: &StudioCtx) -> AnyElement {
                         ),
                 )
                 .child(compact_btn("清除游标", false, move || {
-                    c_clr.call_rtscope(json!({"action": "clear_cursors"}))
+                    show_cursors_sig.set(false);
+                    cursor_a_sig.set(None);
+                    cursor_b_sig.set(None);
                 }))
                 .into_element()
         }))
-        .child(
+        // Plot Area: Time-Domain on top + optional FFT Spectrum stacked vertically underneath (`上下放置`)
+        .child({
+            let lw_wheel = Rc::clone(&last_wheel);
+            let last_press_track: Rc<RefCell<Option<(Instant, f64, f64)>>> =
+                Rc::new(RefCell::new(None));
             view()
+                .flex()
+                .flex_col()
                 .flex_1()
                 .w_full()
-                .min_h(px(190.0))
+                .min_h(px(180.0))
                 .p_2()
+                .gap_2()
                 .child(
                     view()
                         .relative()
+                        .flex_1()
                         .w_full()
-                        .h_full()
+                        .min_h(px(120.0))
                         .rounded_lg()
                         .overflow_hidden()
                         .cursor(Cursor::Crosshair)
                         .on_layout(
                             move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
                                 let w = f64::from(b.size.width.0.round()).max(260.0);
-                                let h = f64::from(b.size.height.0.round()).max(160.0);
-                                let (ow, oh) = chart_size.get_untracked();
+                                let h = f64::from(b.size.height.0.round()).max(120.0);
+                                let (ow, oh) = time_chart_size.get_untracked();
                                 if (w - ow).abs() >= 2.0 || (h - oh).abs() >= 2.0 {
-                                    chart_size.set((w, h));
-                                }
-                                let px_u32 = w as u32;
-                                let prev = *last_reported_px.borrow();
-                                if px_u32.abs_diff(prev) >= 32 {
-                                    *last_reported_px.borrow_mut() = px_u32;
-                                    c_layout.call_rtscope(
-                                        json!({"action": "viewport_px", "px": px_u32}),
-                                    );
+                                    time_chart_size.set((w, h));
                                 }
                             },
                         )
-                        .on_mouse_move(move |e: &MouseEvent| {
-                            hover_x.set(Some(f64::from(e.position.x.0)));
-                        })
-                        .on_mouse_leave(move |_: &MouseEvent| {
-                            hover_x.set(None);
-                        })
-                        .on_press(move |e: &PressEvent| {
-                            let fr = scope_sig.get_untracked();
-                            let has_cur = fr["hasCursors"].as_bool() == Some(true);
-                            if !has_cur && e.clicks < 2 {
-                                return;
+                        .on_mouse_move({
+                            let dlx = Rc::clone(&drag_last_x);
+                            move |e: &MouseEvent| {
+                                let px_x = f64::from(e.position.x.0);
+                                time_hover_x.set(Some(px_x));
+                                if e.pressed_button == Some(MouseButton::Left) {
+                                    let prev_opt = *dlx.borrow();
+                                    if let Some(prev_x) = prev_opt {
+                                        let dx = px_x - prev_x;
+                                        if dx.abs() >= 1.5 {
+                                            let (plot_doc, _) = time_plot_memo.get_untracked();
+                                            let (w, _) = time_chart_size.get_untracked();
+                                            let (_, plot_w, x_min, x_max) =
+                                                scope_plot_x_bounds(&plot_doc, w);
+                                            if plot_w > 10.0 {
+                                                let dt = -dx * (x_max - x_min) / plot_w;
+                                                view_mode_sig.set(ScopeViewMode::Manual {
+                                                    x_min: x_min + dt,
+                                                    x_max: x_max + dt,
+                                                });
+                                            }
+                                            *dlx.borrow_mut() = Some(px_x);
+                                        }
+                                    } else {
+                                        *dlx.borrow_mut() = Some(px_x);
+                                    }
+                                } else if dlx.borrow().is_some() {
+                                    *dlx.borrow_mut() = None;
+                                }
                             }
-                            let (w, _) = chart_size.get_untracked();
-                            let (pad_l, plot_w, x_min, x_max) =
-                                scope_plot_x_bounds(&fr["plot"], w);
-                            let px_x = f64::from(e.position.x.0);
-                            if px_x >= pad_l && px_x <= pad_l + plot_w {
-                                let norm = ((px_x - pad_l) / plot_w).clamp(0.0, 1.0);
-                                let x_val = x_min + norm * (x_max - x_min);
-                                c_click.call_rtscope(
-                                    json!({"action": "place_cursor", "x": x_val}),
-                                );
+                        })
+                        .on_mouse_leave({
+                            let dlx = Rc::clone(&drag_last_x);
+                            move |_: &MouseEvent| {
+                                time_hover_x.set(None);
+                                *dlx.borrow_mut() = None;
+                            }
+                        })
+                        .on_press({
+                            let lpt = Rc::clone(&last_press_track);
+                            move |e: &PressEvent| {
+                                let px_x = f64::from(e.position.x.0);
+                                let px_y = f64::from(e.position.y.0);
+                                let now = Instant::now();
+                                let mut is_dbl = e.clicks >= 2;
+                                if !is_dbl {
+                                    if let Some((prev_t, ox, oy)) = *lpt.borrow()
+                                        && now.duration_since(prev_t) <= Duration::from_millis(380)
+                                        && (px_x - ox).hypot(px_y - oy) <= 10.0
+                                    {
+                                        is_dbl = true;
+                                    }
+                                }
+                                if is_dbl {
+                                    *lpt.borrow_mut() = None;
+                                    // Authentic `abd_foc` double-click cycle:
+                                    // Manual / All -> Follow (`跟随`), Follow -> All (`全览`)!
+                                    let next_mode = match view_mode_sig.get_untracked() {
+                                        ScopeViewMode::Follow => ScopeViewMode::All,
+                                        ScopeViewMode::All | ScopeViewMode::Manual { .. } => {
+                                            ScopeViewMode::Follow
+                                        }
+                                    };
+                                    view_mode_sig.set(next_mode);
+                                    return;
+                                }
+                                *lpt.borrow_mut() = Some((now, px_x, px_y));
+                                if !show_cursors_sig.get_untracked() {
+                                    return;
+                                }
+                                let (plot_doc, _) = time_plot_memo.get_untracked();
+                                let (w, _) = time_chart_size.get_untracked();
+                                let (pad_l, plot_w, x_min, x_max) =
+                                    scope_plot_x_bounds(&plot_doc, w);
+                                if px_x >= pad_l && px_x <= pad_l + plot_w {
+                                    let norm = ((px_x - pad_l) / plot_w).clamp(0.0, 1.0);
+                                    let x_val = x_min + norm * (x_max - x_min);
+                                    if !next_cursor_b.get_untracked() {
+                                        cursor_a_sig.set(Some(x_val));
+                                        next_cursor_b.set(true);
+                                    } else {
+                                        cursor_b_sig.set(Some(x_val));
+                                        next_cursor_b.set(false);
+                                    }
+                                }
                             }
                         })
                         .on_wheel(move |e: &WheelEvent| {
@@ -4905,67 +6327,84 @@ fn render_oscilloscope_block(ctx: &StudioCtx) -> AnyElement {
                                 return;
                             }
                             let now = Instant::now();
-                            if now.duration_since(*last_wheel.borrow()) < Duration::from_millis(45)
-                            {
+                            if now.duration_since(*lw_wheel.borrow()) < Duration::from_millis(12) {
                                 return;
                             }
-                            *last_wheel.borrow_mut() = now;
-                            c_wheel.call_rtscope(
-                                json!({"action": "wheel_zoom", "dy": f64::from(dy)}),
-                            );
+                            *lw_wheel.borrow_mut() = now;
+                            // Windows `nsh-platform-windows` `WM_MOUSEWHEEL` maps wheel-up (+120) to `dy < 0.0` (zoom in)
+                            // and wheel-down (-120) to `dy > 0.0` (zoom out)!
+                            let zoom_in = dy < 0.0;
+                            let factor = if zoom_in { 1.18 } else { 1.0 / 1.18 };
+                            match view_mode_sig.get_untracked() {
+                                ScopeViewMode::Manual { x_min, x_max } => {
+                                    let (plot_doc, _) = time_plot_memo.get_untracked();
+                                    let (w, _) = time_chart_size.get_untracked();
+                                    let (pad_l, plot_w, _, _) = scope_plot_x_bounds(&plot_doc, w);
+                                    let px_x = f64::from(e.position.x.0);
+                                    let norm = if plot_w > 10.0 {
+                                        ((px_x - pad_l) / plot_w).clamp(0.0, 1.0)
+                                    } else {
+                                        0.5
+                                    };
+                                    let center = x_min + norm * (x_max - x_min);
+                                    let n_min = center + (x_min - center) / factor;
+                                    let n_max = center + (x_max - center) / factor;
+                                    if (n_max - n_min) >= 0.005 {
+                                        view_mode_sig.set(ScopeViewMode::Manual {
+                                            x_min: n_min,
+                                            x_max: n_max,
+                                        });
+                                    }
+                                }
+                                ScopeViewMode::Follow | ScopeViewMode::All => {
+                                    let cur_w = win_s_sig.get_untracked();
+                                    win_s_sig.set((cur_w / factor).max(0.02));
+                                    view_mode_sig.set(ScopeViewMode::Follow);
+                                }
+                            }
                         })
                         .child(
-                            canvas(move || Painter::from(rendered_drawing.get().0))
+                            canvas(move || Painter::from(time_drawing.get()))
                                 .w_full()
                                 .h_full(),
                         ),
-                ),
-        )
-        .child(dynamic(move || {
-            let Some(ChartHoverReadout { x_text, items }) = readout_sig.get() else {
-                return view().into_element();
-            };
-            let mut bar = view()
-                .flex()
-                .flex_row()
-                .items_center()
-                .px_3()
-                .h(px(24.0))
-                .gap_3()
-                .bg(pal::CARD_BG)
-                .border_t_1()
-                .border_color(pal::BORDER)
-                .child(
-                    text(x_text)
-                        .text_xs()
-                        .font_family(pal::FONT_MONO)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(pal::TEXT_PRIMARY),
-                );
-            for it in items {
-                let hc = parse_hex_rgb(&it.color);
-                bar = bar.child(
+                )
+                .child(dynamic(move || {
+                    if !show_fft_sig.get() {
+                        return view().into_element();
+                    }
                     view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            view()
-                                .size(px(6.5))
-                                .rounded_full()
-                                .bg(AdaptiveColor::rgb(hc, hc)),
+                        .relative()
+                        .flex_1()
+                        .w_full()
+                        .min_h(px(120.0))
+                        .rounded_lg()
+                        .overflow_hidden()
+                        .cursor(Cursor::Crosshair)
+                        .on_layout(
+                            move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                                let w = f64::from(b.size.width.0.round()).max(260.0);
+                                let h = f64::from(b.size.height.0.round()).max(120.0);
+                                let (ow, oh) = fft_chart_size.get_untracked();
+                                if (w - ow).abs() >= 2.0 || (h - oh).abs() >= 2.0 {
+                                    fft_chart_size.set((w, h));
+                                }
+                            },
                         )
+                        .on_mouse_move(move |e: &MouseEvent| {
+                            fft_hover_x.set(Some(f64::from(e.position.x.0)));
+                        })
+                        .on_mouse_leave(move |_: &MouseEvent| {
+                            fft_hover_x.set(None);
+                        })
                         .child(
-                            text(format!("{}: {}", it.label, it.value_text))
-                                .text_xs()
-                                .font_family(pal::FONT_MONO)
-                                .text_color(pal::TEXT_SECONDARY),
-                        ),
-                );
-            }
-            bar.into_element()
-        }))
+                            canvas(move || Painter::from(fft_drawing.get()))
+                                .w_full()
+                                .h_full(),
+                        )
+                        .into_element()
+                }))
+        })
         .into_element()
 }
 

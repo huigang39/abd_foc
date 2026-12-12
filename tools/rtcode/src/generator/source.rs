@@ -13,6 +13,7 @@ pub mod source_composition {
         pub algorithm_remote: bool,
         pub distributed_control: bool,
         pub shared_memory: bool,
+        pub canfd: bool,
         pub calibration_backup: bool,
         pub flux_observer: bool,
         pub sliding_mode_observer: bool,
@@ -58,6 +59,8 @@ pub mod source_composition {
                         "ethercat"
                     } else if self.shared_memory {
                         "shared_memory"
+                    } else if self.canfd {
+                        "canfd"
                     } else {
                         "debug"
                     }

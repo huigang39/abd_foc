@@ -543,7 +543,7 @@ pub fn inspect(project: &Value) -> Value {
         if text(&resource["instance"]).is_empty() {
             continue;
         }
-        let motor_channel = text(&resource["name"]) != "逆变器温度";
+        let motor_channel = !matches!(text(&resource["name"]), "驱动板温度" | "逆变器温度");
         let model = if motor_channel {
             motor_ntc_model
         } else {
@@ -555,7 +555,7 @@ pub fn inspect(project: &Value) -> Value {
             }
         };
         let channel = match (text(&resource["name"]), text(&resource["instance"])) {
-            ("逆变器温度", "ADC2") if resource["pins"] == json!({"INP15":"PA3"}) => Some(0),
+            ("驱动板温度" | "逆变器温度", "ADC2") if resource["pins"] == json!({"INP15":"PA3"}) => Some(0),
             ("电机温度 UV 相", "ADC1") if resource["pins"] == json!({"INP16":"PA0"}) => {
                 Some(1)
             }
@@ -590,7 +590,7 @@ pub fn inspect(project: &Value) -> Value {
             if motor_channel && model == 0 {
                 issues.push(issue("actuator.motor.ntcModel","电机温度采样需先在电机参数中配置 NTC 型号;本板电机温度通道为 ADC1 INP16/PA0,使用软件触发"));
             } else {
-                issues.push(issue(&format!("hw-peripherals.resources.{}",text(&resource["id"])),"温度采样需配置 NTC 型号, 匹配电流 ADC 分辨率;本板支持逆变器 ADC2 INP15/PA3, 电机 UV ADC1 INP16/PA0,使用软件触发"));
+                issues.push(issue(&format!("hw-peripherals.resources.{}",text(&resource["id"])),"温度采样需配置 NTC 型号, 匹配电流 ADC 分辨率;本板支持驱动板 ADC2 INP15/PA3, 电机 UV ADC1 INP16/PA0,使用软件触发"));
             }
             continue;
         }
@@ -619,7 +619,7 @@ pub fn inspect(project: &Value) -> Value {
         let title = if index == 1 {
             "电机过温"
         } else {
-            "逆变器过温"
+            "驱动板过温"
         };
         let range = match temperature_models[index] {
             1 => Some((-50.0, 300.0)),

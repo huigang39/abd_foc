@@ -84,7 +84,10 @@ uint32_t board_uart_clock_hz(void) {
 }
 
 void board_gate_off(void) {
-    gpio_write(6, 6, false);
+    if (gate_driver_ready())
+        gate_driver_set_enabled(false);
+    else
+        gpio_write(6, 6, !gate_driver_config.enable_high);
 }
 
 bool board_validate_config(const BoardConfig *board_config) {
@@ -150,6 +153,8 @@ static bool adc_init_unit(ADC16_Type *adc, unsigned index) {
     board_config.res = adc16_res_16_bits;
     board_config.conv_mode = adc16_conv_mode_preemption;
     board_config.adc_clk_div = adc16_clock_divider_4;
+    board_config.sel_sync_ahb = true;
+    board_config.adc_ahb_en = true;
     if (adc16_init(adc, &board_config) != status_success)
         return false;
     float cycles[2][3] = {{config.phase_sample_cycles[0],
@@ -228,13 +233,18 @@ static bool pwm_init(void) {
 bool board_init(const BoardConfig *board_config) {
     (void)platform_irq_save();
     clock_add_to_group(clock_gpio, 0);
-    if (!gpio_output_start(6, 6, false))
+    if (!gpio_output_start(6, 6, !gate_driver_config.enable_high))
         return false;
     if (!board_validate_config(board_config))
         return false;
     config = *board_config;
     if (!clocks() || !gate_driver_start(&gate_driver_config))
         return false;
+    for (unsigned p = 0; p < 3; ++p) {
+        pwmv2_disable_counter(HPM_PWM0, p);
+        pwmv2_reset_counter(HPM_PWM0, p);
+    }
+    HPM_PCFG->DCDC_MODE &= 0xfff8ffffu;
     if (!memory_init())
         return false;
 
@@ -262,14 +272,24 @@ bool board_init(const BoardConfig *board_config) {
 bool board_start(void) {
     if (!initialized)
         return false;
+    for (unsigned p = 0; p < 3; ++p) {
+        pwmv2_disable_counter(HPM_PWM0, p);
+        pwmv2_reset_counter(HPM_PWM0, p);
+    }
+    memset((void *)samples, 0, sizeof(samples));
+    adc16_init_pmt_dma(HPM_ADC0, (uint32_t)(uintptr_t)samples[0]);
+    adc16_init_pmt_dma(HPM_ADC1, (uint32_t)(uintptr_t)samples[1]);
+    adc16_clear_status_flags(HPM_ADC0, UINT32_MAX);
+    adc16_clear_status_flags(HPM_ADC1, UINT32_MAX);
     last_frame = board_now_us();
     pending = 0;
     sequence = 0;
     sticky_faults = 0;
     running = true;
+    platform_fence();
+    enable_global_irq(CSR_MSTATUS_MIE_MASK);
     pwmv2_enable_multi_counter_sync(HPM_PWM0, 7);
     pwmv2_start_pwm_output_sync(HPM_PWM0, 7);
-    enable_global_irq(CSR_MSTATUS_MIE_MASK);
     return true;
 }
 

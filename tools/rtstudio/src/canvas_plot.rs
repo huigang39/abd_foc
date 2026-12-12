@@ -227,8 +227,29 @@ pub fn paint_lcd_pdo_row(
             .map(|v| v[1])
             .fold(f64::NEG_INFINITY, f64::max);
         let min_span = minimum_sparkline_span(unit);
-        let span = ((hi_raw - lo_raw) * 1.16).max(min_span).max(1e-6);
-        let low = (hi_raw + lo_raw - span) * 0.5;
+        let raw_span = ((hi_raw - lo_raw) * 1.25).max(min_span).max(1e-4);
+        // Quantize span & center to smooth discrete steps so 1-LSB noise never causes sparkline Y-scale twitching!
+        let exp10 = 10.0_f64.powf(raw_span.log10().floor());
+        let norm_sp = raw_span / exp10;
+        let nice_mult = if norm_sp <= 1.0 {
+            1.0
+        } else if norm_sp <= 1.5 {
+            1.5
+        } else if norm_sp <= 2.0 {
+            2.0
+        } else if norm_sp <= 3.0 {
+            3.0
+        } else if norm_sp <= 5.0 {
+            5.0
+        } else if norm_sp <= 7.5 {
+            7.5
+        } else {
+            10.0
+        };
+        let span = (nice_mult * exp10).max(min_span);
+        let center_step = (span * 0.10).max(1e-6);
+        let center = (((hi_raw + lo_raw) * 0.5) / center_step).round() * center_step;
+        let low = center - span * 0.5;
 
         // Faint midline
         p = p
@@ -268,6 +289,125 @@ pub fn paint_lcd_pdo_row(
             .begin_path()
             .move_to(gx + 4.0, h * 0.5)
             .line_to(gx + gw - 4.0, h * 0.5)
+            .stroke();
+    }
+
+    p
+}
+
+pub fn pdo_tile_tinted_rgb(
+    color_idx: usize,
+    color_hex: Option<&str>,
+    is_dark: bool,
+) -> ([u8; 3], [u8; 3]) {
+    let surface = if is_dark { [22, 27, 37] } else { [255, 255, 255] };
+    let ch_rgb = parse_hex_or_palette(color_hex, is_dark, color_idx);
+    let tile_bg = mix_rgb(ch_rgb, surface, if is_dark { 0.72 } else { 0.74 });
+    (tile_bg, ch_rgb)
+}
+
+/// Renders the 60 FPS mini-waveform sparkline box on the right side of a PDO readout row!
+pub fn paint_pdo_sparkline_canvas(
+    width: f32,
+    height: f32,
+    unit: &str,
+    points: &[[f64; 2]],
+    color_idx: usize,
+    color_hex: Option<&str>,
+    is_dark: bool,
+) -> Painter {
+    let w = width.max(24.0);
+    let h = height.max(24.0);
+    let bg = if is_dark { [15, 19, 27] } else { [243, 245, 248] };
+    let border = if is_dark { [44, 52, 66] } else { [220, 224, 230] };
+    let ch_rgb = parse_hex_or_palette(color_hex, is_dark, color_idx);
+
+    let mut p = Painter::new()
+        .fill_style(rgb_c(bg[0], bg[1], bg[2]))
+        .begin_path()
+        .round_rect(rect_bounds(0.0, 0.5, w, h - 1.0), px(4.5))
+        .fill();
+
+    let finite: Vec<[f64; 2]> = points
+        .iter()
+        .copied()
+        .filter(|pt| pt[0].is_finite() && pt[1].is_finite())
+        .collect();
+
+    if finite.len() >= 2 {
+        let t0 = finite.first().unwrap()[0];
+        let t1 = finite.last().unwrap()[0];
+        let t_span = (t1 - t0).max(1e-9);
+        let lo_raw = finite.iter().map(|v| v[1]).fold(f64::INFINITY, f64::min);
+        let hi_raw = finite
+            .iter()
+            .map(|v| v[1])
+            .fold(f64::NEG_INFINITY, f64::max);
+        let min_span = minimum_sparkline_span(unit);
+        let raw_span = ((hi_raw - lo_raw) * 1.25).max(min_span).max(1e-4);
+        // Quantize span & center to smooth discrete steps so 1-LSB noise never causes sparkline Y-scale twitching!
+        let exp10 = 10.0_f64.powf(raw_span.log10().floor());
+        let norm_sp = raw_span / exp10;
+        let nice_mult = if norm_sp <= 1.0 {
+            1.0
+        } else if norm_sp <= 1.5 {
+            1.5
+        } else if norm_sp <= 2.0 {
+            2.0
+        } else if norm_sp <= 3.0 {
+            3.0
+        } else if norm_sp <= 5.0 {
+            5.0
+        } else if norm_sp <= 7.5 {
+            7.5
+        } else {
+            10.0
+        };
+        let span = (nice_mult * exp10).max(min_span);
+        let center_step = (span * 0.10).max(1e-6);
+        let center = (((hi_raw + lo_raw) * 0.5) / center_step).round() * center_step;
+        let low = center - span * 0.5;
+
+        p = p
+            .stroke_style(rgba_c(border[0], border[1], border[2], 0.45))
+            .line_width(0.7)
+            .begin_path()
+            .move_to(2.0, h * 0.5)
+            .line_to(w - 2.0, h * 0.5)
+            .stroke();
+
+        let project = |pt: [f64; 2]| -> (f32, f32) {
+            let nx = ((pt[0] - t0) / t_span).clamp(0.0, 1.0) as f32;
+            let ny = ((pt[1] - low) / span).clamp(0.0, 1.0) as f32;
+            (
+                2.5 + nx * (w - 5.0).max(1.0),
+                h - 3.5 - ny * (h - 7.0).max(1.0),
+            )
+        };
+
+        p = p
+            .stroke_style(rgb_c(ch_rgb[0], ch_rgb[1], ch_rgb[2]))
+            .line_width(1.35)
+            .line_cap(LineCap::Round)
+            .line_join(LineJoin::Round)
+            .begin_path();
+
+        for (i, &pt) in finite.iter().enumerate() {
+            let (px_x, px_y) = project(pt);
+            if i == 0 {
+                p = p.move_to(px_x, px_y);
+            } else {
+                p = p.line_to(px_x, px_y);
+            }
+        }
+        p = p.stroke();
+    } else {
+        p = p
+            .stroke_style(rgb_c(border[0], border[1], border[2]))
+            .line_width(1.0)
+            .begin_path()
+            .move_to(4.0, h * 0.5)
+            .line_to(w - 4.0, h * 0.5)
             .stroke();
     }
 
@@ -640,7 +780,9 @@ pub fn paint_oscilloscope_canvas(
     let compute_y_range = |right: bool| -> (f64, f64) {
         let mut lo = f64::INFINITY;
         let mut hi = f64::NEG_INFINITY;
+        let mut min_flr = 0.02_f64;
         for c in curves.iter().filter(|c| c.right_axis == right) {
+            min_flr = min_flr.max(minimum_sparkline_span(&c.unit) * 0.25);
             for &[_, y] in &c.points {
                 lo = lo.min(y);
                 hi = hi.max(y);
@@ -648,12 +790,29 @@ pub fn paint_oscilloscope_canvas(
         }
         if !lo.is_finite() || !hi.is_finite() {
             (-1.0, 1.0)
-        } else if (hi - lo).abs() < 1e-6 {
-            let pad = (lo.abs() * 0.12).max(0.5);
-            (lo - pad, hi + pad)
         } else {
-            let pad = (hi - lo) * 0.10;
-            (lo - pad, hi + pad)
+            let raw_span = ((hi - lo) * 1.20).max(min_flr).max(0.02);
+            let exp10 = 10.0_f64.powf(raw_span.log10().floor());
+            let norm = raw_span / exp10;
+            let mult = if norm <= 1.0 {
+                1.0
+            } else if norm <= 1.5 {
+                1.5
+            } else if norm <= 2.0 {
+                2.0
+            } else if norm <= 3.0 {
+                3.0
+            } else if norm <= 5.0 {
+                5.0
+            } else if norm <= 7.5 {
+                7.5
+            } else {
+                10.0
+            };
+            let span = mult * exp10;
+            let c_step = (span * 0.05).max(1e-6);
+            let center = (((hi + lo) * 0.5) / c_step).round() * c_step;
+            (center - span * 0.5, center + span * 0.5)
         }
     };
 
@@ -690,24 +849,37 @@ pub fn paint_oscilloscope_canvas(
         .round_rect(rect_bounds(min_x, min_y, pw, ph), px(4.0))
         .stroke();
 
-    // Top Header: Left Y1 Label | Inline Legend | Right Y2 Label
-    let y1_lbl = tab["yLabel"].as_str().unwrap_or("Y1");
-    p = p
-        .font("600 11px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
-        .text_baseline(CanvasTextBaseline::Middle)
-        .text_align(CanvasTextAlign::Left)
-        .fill_style(rgb_c(muted[0], muted[1], muted[2]))
-        .fill_text(&format!("◀ {y1_lbl}"), 10.0, 15.0);
-
-    if has_right && let Some(y2_lbl) = tab["y2Label"].as_str().filter(|s| !s.is_empty()) {
+    // Top Header: Inline Legend (XY axis labels omitted unless explicitly provided)
+    let y1_lbl = tab["yLabel"].as_str().unwrap_or("").trim();
+    if !y1_lbl.is_empty() {
         p = p
+            .font("600 11px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+            .text_baseline(CanvasTextBaseline::Middle)
+            .text_align(CanvasTextAlign::Left)
+            .fill_style(rgb_c(muted[0], muted[1], muted[2]))
+            .fill_text(&format!("◀ {y1_lbl}"), 10.0, 15.0);
+    }
+
+    let y2_lbl_opt = tab["y2Label"].as_str().map(str::trim).filter(|s| !s.is_empty());
+    if has_right && let Some(y2_lbl) = y2_lbl_opt {
+        p = p
+            .font("600 11px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+            .text_baseline(CanvasTextBaseline::Middle)
             .text_align(CanvasTextAlign::Right)
             .fill_style(rgb_c(muted[0], muted[1], muted[2]))
             .fill_text(&format!("{y2_lbl} ▶"), w - 10.0, 15.0);
     }
 
-    let mut leg_x = (min_x + 36.0).max(108.0);
-    let leg_max_x = if has_right { w - 120.0 } else { w - 16.0 };
+    let mut leg_x = if y1_lbl.is_empty() {
+        min_x + 4.0
+    } else {
+        (min_x + 36.0).max(108.0)
+    };
+    let leg_max_x = if has_right && y2_lbl_opt.is_some() {
+        w - 120.0
+    } else {
+        w - 16.0
+    };
     for c in &curves {
         let tag = if c.right_axis {
             format!("{} [右]", c.label)
@@ -808,13 +980,15 @@ pub fn paint_oscilloscope_canvas(
             .fill_text(&xlbl, gx, max_y + 4.0);
     }
 
-    let x_unit_lbl = tab["xLabel"].as_str().unwrap_or("时间 (s)");
-    p = p
-        .font("500 10.5px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
-        .text_align(CanvasTextAlign::Center)
-        .text_baseline(CanvasTextBaseline::Bottom)
-        .fill_style(rgb_c(muted[0], muted[1], muted[2]))
-        .fill_text(x_unit_lbl, min_x + pw * 0.5, h - 2.0);
+    let x_unit_lbl = tab["xLabel"].as_str().unwrap_or("").trim();
+    if !x_unit_lbl.is_empty() {
+        p = p
+            .font("500 10.5px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+            .text_align(CanvasTextAlign::Center)
+            .text_baseline(CanvasTextBaseline::Bottom)
+            .fill_style(rgb_c(muted[0], muted[1], muted[2]))
+            .fill_text(x_unit_lbl, min_x + pw * 0.5, h - 2.0);
+    }
 
     // Zero Y1 reference line
     if y1_min < 0.0 && y1_max > 0.0 {
@@ -1021,29 +1195,52 @@ pub fn paint_oscilloscope_canvas(
         }
     }
 
-    // Bottom-Right Overview Minimap (`plot.rs:641-689`)
+    // Bottom-Right Overview Minimap (`plot.rs:641-689`) — per-axis quantized Y range for zero twitching!
     let has_overview = curves.iter().any(|c| c.overview.len() >= 2);
     if has_overview && w > 420.0 && h > 195.0 {
-        let mut ox = (f64::INFINITY, f64::NEG_INFINITY);
-        let mut oy = (f64::INFINITY, f64::NEG_INFINITY);
+        let mut ox = (
+            tab["fullXMin"].as_f64().unwrap_or(f64::INFINITY),
+            tab["fullXMax"].as_f64().unwrap_or(f64::NEG_INFINITY),
+        );
+        let mut oy1 = (f64::INFINITY, f64::NEG_INFINITY);
+        let mut oy2 = (f64::INFINITY, f64::NEG_INFINITY);
         for c in &curves {
             for &[tx, ty] in &c.overview {
                 ox.0 = ox.0.min(tx);
                 ox.1 = ox.1.max(tx);
-                oy.0 = oy.0.min(ty);
-                oy.1 = oy.1.max(ty);
+                if c.right_axis {
+                    oy2.0 = oy2.0.min(ty);
+                    oy2.1 = oy2.1.max(ty);
+                } else {
+                    oy1.0 = oy1.0.min(ty);
+                    oy1.1 = oy1.1.max(ty);
+                }
             }
         }
-        // Show minimap when full history is wider than or comparable to active window
-        if ox.1 > ox.0 {
-            if (oy.1 - oy.0).abs() < 1e-6 {
-                oy.0 -= 0.5;
-                oy.1 += 0.5;
-            } else {
-                let pad = (oy.1 - oy.0) * 0.1;
-                oy.0 -= pad;
-                oy.1 += pad;
+        let quantize_ov_y = |(lo, hi): (f64, f64), fallback: (f64, f64)| -> (f64, f64) {
+            if !lo.is_finite() || !hi.is_finite() {
+                return fallback;
             }
+            let raw_sp = ((hi - lo) * 1.20).max((fallback.1 - fallback.0).abs()).max(0.05);
+            let e10 = 10.0_f64.powf(raw_sp.log10().floor());
+            let nm = raw_sp / e10;
+            let mult = if nm <= 1.0 {
+                1.0
+            } else if nm <= 2.0 {
+                2.0
+            } else if nm <= 5.0 {
+                5.0
+            } else {
+                10.0
+            };
+            let sp = mult * e10;
+            let c_st = (sp * 0.10).max(1e-6);
+            let ctr = (((hi + lo) * 0.5) / c_st).round() * c_st;
+            (ctr - sp * 0.5, ctr + sp * 0.5)
+        };
+        if ox.1 > ox.0 + 1e-6 {
+            let qy1 = quantize_ov_y(oy1, (y1_min, y1_max));
+            let qy2 = quantize_ov_y(oy2, (y2_min, y2_max));
             let mw = 144.0_f32;
             let mh = 50.0_f32;
             let mx = max_x - mw - 10.0;
@@ -1061,22 +1258,33 @@ pub fn paint_oscilloscope_canvas(
                 .stroke();
 
             let ox_span = (ox.1 - ox.0).max(1e-9);
-            let oy_span = (oy.1 - oy.0).max(1e-9);
-            let m_proj = |pt: [f64; 2]| -> (f32, f32) {
-                (
-                    mx + (((pt[0] - ox.0) / ox_span).clamp(0.0, 1.0) as f32) * mw,
-                    my + mh - 2.0 - (((pt[1] - oy.0) / oy_span).clamp(0.0, 1.0) as f32) * (mh - 4.0),
-                )
-            };
+            let qy1_span = (qy1.1 - qy1.0).max(1e-9);
+            let qy2_span = (qy2.1 - qy2.0).max(1e-9);
 
             for c in &curves {
                 if c.overview.len() < 2 {
                     continue;
                 }
-                let pts: Vec<(f32, f32)> = c.overview.iter().copied().map(m_proj).collect();
+                let (ylo, ysp) = if c.right_axis {
+                    (qy2.0, qy2_span)
+                } else {
+                    (qy1.0, qy1_span)
+                };
+                let pts: Vec<(f32, f32)> = c
+                    .overview
+                    .iter()
+                    .map(|&[tx, ty]| {
+                        (
+                            mx + (((tx - ox.0) / ox_span).clamp(0.0, 1.0) as f32) * mw,
+                            my + mh
+                                - 3.0
+                                - (((ty - ylo) / ysp).clamp(0.0, 1.0) as f32) * (mh - 6.0),
+                        )
+                    })
+                    .collect();
                 p = p
-                    .stroke_style(rgba_c(c.rgb[0], c.rgb[1], c.rgb[2], 0.8))
-                    .line_width(0.9)
+                    .stroke_style(rgba_c(c.rgb[0], c.rgb[1], c.rgb[2], 0.82))
+                    .line_width(0.95)
                     .begin_path();
                 for (i, &(px_x, px_y)) in simplify_poly(&pts, 0.35).iter().enumerate() {
                     if i == 0 {
@@ -1115,6 +1323,7 @@ pub fn paint_value_slider_canvas(
     height: f32,
     val: f64,
     span: f64,
+    vis_bounds: Option<(f64, f64)>,
     unit: &str,
     dragging: bool,
     hovered: bool,
@@ -1123,7 +1332,18 @@ pub fn paint_value_slider_canvas(
     let w = width.max(60.0);
     let h = height.max(28.0);
     let sp = span.abs().max(1e-6);
-    let frac = (((val + sp) / (2.0 * sp)).clamp(0.0, 1.0)) as f32;
+    let (origin_frac, frac) = if let Some((lo, hi)) = vis_bounds {
+        let range = (hi - lo).abs().max(1e-6);
+        let f = ((val - lo) / range).clamp(0.0, 1.0) as f32;
+        let orig = if lo <= 0.0 && hi >= 0.0 {
+            ((-lo) / range).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        (orig, f)
+    } else {
+        (0.5_f32, (((val + sp) / (2.0 * sp)).clamp(0.0, 1.0)) as f32)
+    };
 
     let bg = if is_dark { [51, 53, 59] } else { [243, 244, 247] };
     let border = if dragging {
@@ -1149,10 +1369,10 @@ pub fn paint_value_slider_canvas(
         .round_rect(rect_bounds(0.0, 0.0, w, h), px(7.0))
         .fill();
 
-    // 2. Bipolar fill from center `0.5 * w` to `frac * w`
-    if (frac - 0.5).abs() > 0.0015 {
-        let x0 = (w * 0.5_f32.min(frac)).clamp(1.0, w - 1.0);
-        let x1 = (w * 0.5_f32.max(frac)).clamp(1.0, w - 1.0);
+    // 2. Fill from `origin_frac * w` to `frac * w`
+    if (frac - origin_frac).abs() > 0.0015 {
+        let x0 = (w * origin_frac.min(frac)).clamp(1.0, w - 1.0);
+        let x1 = (w * origin_frac.max(frac)).clamp(1.0, w - 1.0);
         let fill_alpha = if dragging {
             0.28
         } else if hovered {
@@ -1167,14 +1387,16 @@ pub fn paint_value_slider_canvas(
         }
     }
 
-    // 3. Center zero tick (`50%`)
-    let mid_x = (w * 0.5).round();
-    p = p
-        .fill_style(rgba_c(tick_c[0], tick_c[1], tick_c[2], 0.65))
-        .fill_rect(mid_x - 0.5, 5.0, 1.0, (h - 10.0).max(4.0));
+    // 3. Zero tick — ONLY drawn when `0` strictly lies inside a bipolar slider (`0.05 < origin_frac < 0.95`)!
+    if origin_frac > 0.05 && origin_frac < 0.95 {
+        let zero_x = (w * origin_frac).round();
+        p = p
+            .fill_style(rgba_c(tick_c[0], tick_c[1], tick_c[2], 0.65))
+            .fill_rect(zero_x - 0.5, 5.0, 1.0, (h - 10.0).max(4.0));
+    }
 
     // 4. Cursor edge bar
-    if (frac - 0.5).abs() > 0.0015 || dragging {
+    if (frac - origin_frac).abs() > 0.0015 || dragging {
         let cx = (w * frac).clamp(2.0, w - 2.0);
         let bar_alpha = if dragging {
             0.95
@@ -1198,13 +1420,24 @@ pub fn paint_value_slider_canvas(
         .round_rect(rect_bounds(0.5, 0.5, w - 1.0, h - 1.0), px(6.5))
         .stroke();
 
-    // 6. Value text + SI unit + `‹›` scrub indicator
+    // 6. Value text + SI unit + `‹›` scrub indicator (collision-free even in compact boxes!)
     let (val_txt, unit_txt) = if val.abs() >= 1000.0 || (!dragging && val != 0.0 && val.abs() <= 0.001)
     {
         let (t, u_disp, _) = crate::format::format_si_scaled(Some(val), unit);
         (t, u_disp)
     } else {
-        let decimals = (4.0 - sp.log10().floor()).clamp(1.0, 4.0) as usize;
+        let max_dec = if w < 115.0 {
+            if val.abs() >= 100.0 {
+                1usize
+            } else if val.abs() >= 10.0 {
+                2usize
+            } else {
+                3usize
+            }
+        } else {
+            4usize
+        };
+        let decimals = ((4.0 - sp.log10().floor()).clamp(1.0, 4.0) as usize).min(max_dec);
         let raw = format!("{val:.decimals$}");
         let trimmed = raw.trim_end_matches('0').trim_end_matches('.');
         let clean = if trimmed.is_empty() || trimmed == "-0" {
@@ -1216,24 +1449,45 @@ pub fn paint_value_slider_canvas(
         (clean, norm_u.to_owned())
     };
 
+    let arrow_alpha = if dragging || hovered { 0.90 } else { 0.45 };
+    let arrow_right_x = w - 6.5;
+    let unit_right_x = w - 19.5;
+    let unit_est_w = if unit_txt.is_empty() {
+        0.0
+    } else {
+        unit_txt
+            .chars()
+            .map(|c| if c.is_ascii() { 6.8_f32 } else { 11.5_f32 })
+            .sum::<f32>()
+            + 4.0
+    };
+    let avail_val_w = (unit_right_x - unit_est_w - 11.0).max(22.0);
+    let val_base_w = (val_txt.chars().count().max(1) as f32) * 7.6;
+    let val_font_px = if val_base_w <= avail_val_w {
+        12.8_f32
+    } else {
+        (12.8 * (avail_val_w / val_base_w)).clamp(10.0, 12.8)
+    };
+
     p = p
-        .font("600 13.0px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+        .font(&format!(
+            "600 {val_font_px:.1}px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif"
+        ))
         .text_align(CanvasTextAlign::Left)
         .text_baseline(CanvasTextBaseline::Middle)
         .fill_style(rgb_c(text_pri[0], text_pri[1], text_pri[2]))
-        .fill_text(&val_txt, 10.0, h * 0.5);
+        .fill_text(&val_txt, 8.5, h * 0.5);
 
-    let arrow_alpha = if dragging || hovered { 0.90 } else { 0.45 };
     p = p
-        .font("500 11.5px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
+        .font("500 11.0px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
         .text_align(CanvasTextAlign::Right)
         .fill_style(rgba_c(text_mut[0], text_mut[1], text_mut[2], arrow_alpha))
-        .fill_text("‹›", w - 9.0, h * 0.5);
+        .fill_text("‹›", arrow_right_x, h * 0.5);
 
     if !unit_txt.is_empty() {
         p = p
             .fill_style(rgb_c(text_mut[0], text_mut[1], text_mut[2]))
-            .fill_text(&unit_txt, w - 27.0, h * 0.5);
+            .fill_text(&unit_txt, unit_right_x, h * 0.5);
     }
 
     p
@@ -1266,6 +1520,51 @@ impl Default for FocTimingViewport {
             hover_x: None,
         }
     }
+}
+
+pub type PwmTimingViewport = FocTimingViewport;
+
+#[derive(Clone, Debug)]
+pub struct PwmTimingLabels {
+    pub isr_name: String,
+    pub isr_track_title: String,
+    pub isr_track_subtitle: String,
+    pub u_fund_label: String,
+    pub stages: [(String, String); 4],
+}
+
+impl Default for PwmTimingLabels {
+    fn default() -> Self {
+        Self {
+            isr_name: "FOC ISR".into(),
+            isr_track_title: "电流环 ISR".into(),
+            isr_track_subtitle: "变换 → PI → SVPWM".into(),
+            u_fund_label: "U 基波".into(),
+            stages: [
+                ("采样变换".into(), "变换".into()),
+                ("d/q PI".into(), "PI".into()),
+                ("SVPWM".into(), "PWM".into()),
+                ("CCR 装载".into(), "CCR".into()),
+            ],
+        }
+    }
+}
+
+pub fn pwm_timing_plot_x_bounds(width: f32) -> (f32, f32) {
+    foc_timing_plot_x_bounds(width)
+}
+
+pub fn paint_pwm_timing_canvas(
+    width: f32,
+    height: f32,
+    pwm_hz: f64,
+    current_div: u32,
+    deadtime_ns: f64,
+    vp: PwmTimingViewport,
+    _labels: &PwmTimingLabels,
+    is_dark: bool,
+) -> Painter {
+    paint_foc_timing_canvas(width, height, pwm_hz, current_div, deadtime_ns, vp, is_dark)
 }
 
 pub fn foc_timing_plot_x_bounds(width: f32) -> (f32, f32) {

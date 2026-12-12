@@ -485,10 +485,11 @@ fn run_discover(args: &[String]) -> Result<Value, String> {
 
     if matches!(filter.as_str(), "all" | "canfd" | "can-fd") {
         let capability = crate::canfd::capability();
+        let adapters = crate::canfd::list_adapters();
         output["canfd"] = json!({
             "available": capability.available,
             "reason": capability.reason,
-            "adapters": []
+            "adapters": adapters
         });
     }
 

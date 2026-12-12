@@ -40,7 +40,7 @@ pub mod firmware_policy {
         (
             crate::temperature::INVERTER_FAULT,
             "inverter_overtemperature",
-            "逆变器过温",
+            "驱动板过温",
         ),
     ];
 
@@ -115,7 +115,7 @@ pub mod firmware_policy {
                 "电机有效温度达到警告阈值时提示, 达到过温阈值时执行配置的故障动作. 降至恢复温度后才允许解除; 无效温度也会触发故障"
             }
             "inverter_overtemperature" => {
-                "逆变器有效温度达到警告阈值时提示, 达到过温阈值时执行配置的故障动作. 降至恢复温度后才允许解除; 无效温度也会触发故障"
+                "驱动板有效温度达到警告阈值时提示, 达到过温阈值时执行配置的故障动作. 降至恢复温度后才允许解除; 无效温度也会触发故障"
             }
             "adc" => {
                 "电流 ADC 转换未完成, 发生溢出, 或采样值无效, 达到配置的量程边界. 检查采样通道, 采样时序和电流检测电路"
@@ -501,7 +501,10 @@ pub mod firmware_policy {
                 .iter_mut()
                 .filter(|r| r["preset"] == "temperature")
             {
-                let motor = resource["name"] != "逆变器温度";
+                if resource["name"].as_str() == Some("逆变器温度") {
+                    resource["name"] = json!("驱动板温度");
+                }
+                let motor = !matches!(resource["name"].as_str(), Some("驱动板温度" | "逆变器温度"));
                 let key = if motor {
                     "motorDividerOhm"
                 } else {

@@ -90,9 +90,9 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
             return;
         }
         ref->forced = true;
+        ref->electrical_speed_rad_s = drive_state->forced_speed_rad_s;
         ref->encoder_calibration = drive_state->calibration_kind != 0;
         if (ref->encoder_calibration) {
-            ref->electrical_speed_rad_s = drive_state->forced_speed_rad_s;
             ref->observer_blend = drive_state->calibration_observer_blend;
             ref->iq_a = drive_state->calibration_iq_a;
             const uint32_t stage = (drive_state->encoder_calibration_progress >> 16) & 0xffu;

@@ -137,6 +137,172 @@
   ],
   "faults": [
     {
+      "id": "fault-phase-current",
+      "code": 16387,
+      "name": "相电流过流",
+      "source": "hw-drivers",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "任一相采样电流的绝对值超过有效电流上限. 上限取电机, 驱动器和电流采样可测范围中的最小值",
+      "detection": {
+        "kind": "phase_current"
+      }
+    },
+    {
+      "id": "fault-bus-undervoltage",
+      "code": 16388,
+      "name": "母线欠压",
+      "source": "hw-drivers",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "母线电压低于欠压阈值",
+      "detection": {
+        "kind": "bus_undervoltage",
+        "thresholdV": 18.0
+      }
+    },
+    {
+      "id": "fault-bus-overvoltage",
+      "code": 16389,
+      "name": "母线过压",
+      "source": "hw-drivers",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "母线电压高于过压阈值",
+      "detection": {
+        "kind": "bus_overvoltage",
+        "thresholdV": 60.0
+      }
+    },
+    {
+      "id": "fault-encoder-electrical-offset",
+      "code": 16390,
+      "name": "电角度零位未校准",
+      "source": "app-calibration",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "使用编码器电角度反馈时, 尚未完成有效的电角度零位校准, 或校准偏置, 方向数据无效. 完成校准或恢复同设备的有效校准备份",
+      "detection": {
+        "kind": "encoder_electrical_offset"
+      }
+    },
+    {
+      "id": "fault-phase-current-offset",
+      "code": 16391,
+      "name": "电流采样零偏超限",
+      "source": "hw-drivers",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "上电自动测量电流零点时, 任一相 ADC 平均值偏离半量程的幅度超过零偏容差. 检查零电流状态, 传感器偏置和采样电路",
+      "detection": {
+        "kind": "phase_current_offset"
+      }
+    },
+    {
+      "id": "fault-adc",
+      "code": 16392,
+      "name": "电流采样异常",
+      "source": "hw-peripherals",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "电流 ADC 转换未完成, 发生溢出, 或采样值无效, 达到配置的量程边界. 检查采样通道, 采样时序和电流检测电路",
+      "detection": {
+        "kind": "adc"
+      }
+    },
+    {
+      "id": "fault-motor_overtemperature",
+      "code": 16393,
+      "name": "电机过温",
+      "source": "hw-peripherals",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "电机有效温度达到警告阈值时提示, 达到过温阈值时执行配置的故障动作. 降至恢复温度后才允许解除; 无效温度也会触发故障",
+      "detection": {
+        "kind": "motor_overtemperature",
+        "warningC": 85.0,
+        "tripC": 105.0,
+        "recoveryC": 75.0
+      }
+    },
+    {
+      "id": "fault-inverter_overtemperature",
+      "code": 16394,
+      "name": "驱动板过温",
+      "source": "hw-peripherals",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "驱动板有效温度达到警告阈值时提示, 达到过温阈值时执行配置的故障动作. 降至恢复温度后才允许解除; 无效温度也会触发故障",
+      "detection": {
+        "kind": "inverter_overtemperature",
+        "warningC": 80.0,
+        "tripC": 105.0,
+        "recoveryC": 70.0
+      }
+    },
+    {
+      "id": "fault-foc-interrupt-timeout",
+      "code": 16395,
+      "name": "FOC 中断超时",
+      "source": "app-scheduler",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "整次 FOC 中断耗时超过配置上限. 上限为采样中断周期乘以(100% − 裕量百分比), 含采样处理, 算法计算和 PWM 更新",
+      "detection": {
+        "kind": "foc_interrupt_timeout",
+        "marginPercent": 20
+      }
+    },
+    {
+      "id": "fault-encoder_timeout",
+      "code": 16396,
+      "name": "编码器通信超时",
+      "source": "hw-drivers",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "控制或校准所需的编码器未在规定时间内返回有效反馈, 或反馈数据超过有效期. 检查编码器供电, 接线及通信",
+      "detection": {
+        "kind": "encoder_timeout",
+        "motorTimeoutMs": 1,
+        "outputTimeoutMs": 1
+      }
+    },
+    {
+      "id": "fault-encoder_checksum",
+      "code": 16397,
+      "name": "编码器数据校验失败",
+      "source": "hw-drivers",
+      "severity": "error",
+      "action": "stop",
+      "latched": true,
+      "recovery": "command",
+      "description": "控制或校准所需的编码器数据帧校验失败, 状态字段不符或角度数值无效. 检查通信干扰, 帧格式与编码器状态",
+      "detection": {
+        "kind": "encoder_checksum",
+        "failureDurationMs": 0
+      }
+    },
+    {
       "id": "fault-overspeed",
       "code": 16385,
       "name": "超速保护",

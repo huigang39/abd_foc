@@ -1,4 +1,4 @@
-    .calibration_current_a = 8.0f,
+    .calibration_current_a = 4.0f,
     .friction_identification_enabled = false,
     .friction_identification = {
         .current_a = 2.0f,

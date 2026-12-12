@@ -26,7 +26,8 @@
   },
   "capabilities": [
     "encoder",
-    "parameterStorage"
+    "parameterStorage",
+    "canfd"
   ],
   "debug": {
     "device": "HPM5E3YxGNx",

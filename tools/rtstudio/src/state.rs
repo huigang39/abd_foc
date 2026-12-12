@@ -19,12 +19,204 @@ use nsh_core::{
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
+
+const MAX_CLIENT_SCOPE_ROWS: usize = 200_000;
+
+#[derive(Clone, Debug, Default)]
+pub struct ScopeSampleBuffer {
+    pub channels: Vec<String>,
+    pub channel_defs: Vec<Value>,
+    pub default_visible: Vec<String>,
+    pub axis_groups: Value,
+    pub seq: u64,
+    pub clear_seq: u64,
+    /// Each row has `[t_s, ch_0, ch_1, ...]`.
+    pub rows: VecDeque<Vec<f64>>,
+}
+
+impl ScopeSampleBuffer {
+    pub fn ingest_delta(&mut self, delta: &Value) -> bool {
+        let mut changed = false;
+        let incoming_clear = delta["clearSeq"].as_u64().unwrap_or(self.clear_seq);
+        let reset = delta["reset"].as_bool() == Some(true) || incoming_clear != self.clear_seq;
+
+        if let Some(chs) = delta["channels"].as_array() {
+            let next_chs: Vec<String> = chs
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect();
+            if next_chs != self.channels {
+                self.channels = next_chs;
+                self.rows.clear();
+                changed = true;
+            }
+        }
+        if let Some(defs) = delta["channelDefs"].as_array() {
+            self.channel_defs = defs.clone();
+            changed = true;
+        }
+        if let Some(dv) = delta["defaultVisible"].as_array() {
+            self.default_visible = dv
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect();
+            changed = true;
+        }
+        if !delta["axisGroups"].is_null() {
+            self.axis_groups = delta["axisGroups"].clone();
+            changed = true;
+        }
+
+        if reset {
+            self.rows.clear();
+            self.clear_seq = incoming_clear;
+            changed = true;
+        }
+
+        if let Some(new_rows) = delta["rows"].as_array()
+            && !new_rows.is_empty()
+        {
+            let expected_len = self.channels.len() + 1;
+            for r in new_rows {
+                if let Some(arr) = r.as_array() {
+                    let mut vec = Vec::with_capacity(expected_len.max(arr.len()));
+                    for x in arr {
+                        vec.push(x.as_f64().unwrap_or(f64::NAN));
+                    }
+                    if vec.len() < expected_len {
+                        vec.resize(expected_len, f64::NAN);
+                    }
+                    if let Some(prev) = self.rows.back()
+                        && prev.first().copied().unwrap_or(0.0) > vec.first().copied().unwrap_or(0.0) + 0.5
+                    {
+                        // Time reset (e.g. reconnect)
+                        self.rows.clear();
+                    }
+                    self.rows.push_back(vec);
+                }
+            }
+            while self.rows.len() > MAX_CLIENT_SCOPE_ROWS {
+                self.rows.pop_front();
+            }
+            changed = true;
+        }
+
+        if let Some(s) = delta["seq"].as_u64() {
+            self.seq = s;
+        }
+        changed
+    }
+
+    /// Wall-time-anchored bucket average + latest lookup over `self.rows` (zero frame-to-frame subsampling aliasing!).
+    pub fn latest_and_sparkline(
+        &self,
+        channel_id: &str,
+        window_s: f64,
+        max_pts: usize,
+    ) -> Option<(f64, Vec<[f64; 2]>)> {
+        let col = self.channels.iter().position(|c| c == channel_id)? + 1;
+        let len = self.rows.len();
+        if len == 0 {
+            return None;
+        }
+        let last_row = self.rows.back()?;
+        let latest_t = *last_row.first()?;
+        let latest_val = last_row.get(col).copied().unwrap_or(f64::NAN);
+        let win = window_s.max(0.2);
+        let lo_t = latest_t - win;
+        let start_idx = self
+            .rows
+            .partition_point(|r| r.first().copied().unwrap_or(0.0) < lo_t)
+            .min(len);
+        let span = len.saturating_sub(start_idx);
+        let cap = max_pts.max(16);
+        let mut pts = Vec::with_capacity(cap + 2);
+        if span <= cap {
+            for i in start_idx..len {
+                let r = &self.rows[i];
+                let t = r[0];
+                let y = r.get(col).copied().unwrap_or(f64::NAN);
+                if t.is_finite() && y.is_finite() {
+                    pts.push([t, y]);
+                }
+            }
+        } else {
+            // Anchor buckets to fixed wall-time intervals `bin_dt` so historical buckets NEVER shift or alias as new samples arrive!
+            let bin_dt = (win / cap as f64).max(1e-4);
+            let mut cur_bin: Option<i64> = None;
+            let mut sum_t = 0.0_f64;
+            let mut sum_y = 0.0_f64;
+            let mut cnt = 0u32;
+            for i in start_idx..len {
+                let r = &self.rows[i];
+                let t = r[0];
+                let y = r.get(col).copied().unwrap_or(f64::NAN);
+                if !t.is_finite() || !y.is_finite() {
+                    continue;
+                }
+                let b_id = (t / bin_dt).floor() as i64;
+                if cur_bin != Some(b_id) {
+                    if cnt > 0 {
+                        let inv = 1.0 / f64::from(cnt);
+                        pts.push([sum_t * inv, sum_y * inv]);
+                    }
+                    cur_bin = Some(b_id);
+                    sum_t = t;
+                    sum_y = y;
+                    cnt = 1;
+                } else {
+                    sum_t += t;
+                    sum_y += y;
+                    cnt += 1;
+                }
+            }
+            if cnt > 0 {
+                let inv = 1.0 / f64::from(cnt);
+                pts.push([sum_t * inv, sum_y * inv]);
+            }
+        }
+        Some((latest_val, pts))
+    }
+}
+
+pub fn collect_layout_panels(layout: &DockAreaLayout) -> Vec<String> {
+    let mut out = Vec::new();
+    collect_node_panels(&layout.center, &mut out);
+    if let Some(r) = layout.left.as_ref().filter(|r| r.open != Some(false)) {
+        collect_node_panels(&r.layout, &mut out);
+    }
+    if let Some(r) = layout.right.as_ref().filter(|r| r.open != Some(false)) {
+        collect_node_panels(&r.layout, &mut out);
+    }
+    if let Some(r) = layout.bottom.as_ref().filter(|r| r.open != Some(false)) {
+        collect_node_panels(&r.layout, &mut out);
+    }
+    out
+}
+
+fn collect_node_panels(node: &DockNode, out: &mut Vec<String>) {
+    match node {
+        DockNode::Tabs { panels, .. } => {
+            for p in panels {
+                let s = p.as_str().to_owned();
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+            }
+        }
+        DockNode::Split { children, .. } => {
+            for c in children {
+                collect_node_panels(c, out);
+            }
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToastItem {
@@ -215,6 +407,10 @@ pub struct StudioCtx {
     pub link_full: Signal<Value>,
     pub link_fast: Signal<Value>,
     pub scope_frame: Signal<Value>,
+    pub scope_buf: Rc<RefCell<ScopeSampleBuffer>>,
+    pub scope_gen: Signal<u64>,
+    pub scope_toggle_req: Signal<Option<(u64, String)>>,
+    pub active_scope_channels: Signal<Vec<String>>,
 
     // Generic table filter states & background job indicator
     pub active_job: Signal<Option<String>>,
@@ -228,6 +424,7 @@ pub struct StudioCtx {
     pub table_search: Signal<String>,
     pub show_exit_modal: Signal<bool>,
     pub show_tools_modal: Signal<bool>,
+    pub show_status_modal: Signal<bool>,
 
     // Controlled `DockArea` layouts keyed by workspace id
     pub dock_layouts: Signal<BTreeMap<String, DockAreaLayout>>,
@@ -536,6 +733,43 @@ impl StudioCtx {
         }
     }
 
+    pub fn spawn_new_scope_panel(&self) -> String {
+        let target_ws = "operate";
+        let switched = self.active_workspace.get_untracked() != target_ws;
+        if switched {
+            self.active_workspace.set(target_ws.to_owned());
+        }
+        let layouts = self.dock_layouts.get_untracked();
+        let cur_layout = layouts.get(target_ws);
+        let next_id = if cur_layout.is_some_and(|l| !layout_has_panel(l, "op::scope")) {
+            "op::scope".to_owned()
+        } else {
+            let mut chosen = "op::scope:2".to_owned();
+            for n in 2..=32 {
+                let cand = format!("op::scope:{n}");
+                if !cur_layout.is_some_and(|l| layout_has_panel(l, &cand)) {
+                    chosen = cand;
+                    break;
+                }
+            }
+            chosen
+        };
+
+        let pid = PanelId::new(next_id.clone());
+        let dock_ref = self.dock_ref.clone();
+        let run_op = move || {
+            if let Some(api) = dock_ref.api::<DockAreaApi>() {
+                api.add_panel(pid, Some(DockPlacement::Center), None);
+            }
+        };
+        if switched {
+            let _ = set_timeout(Duration::from_millis(25), run_op);
+        } else {
+            run_op();
+        }
+        next_id
+    }
+
     pub fn apply_dock_preset(&self, ws_id: &str, preset_id: &str) {
         let wb = self.workbench.get_untracked();
         let Some(ws_spec) = wb["workspaces"]
@@ -606,6 +840,9 @@ impl StudioCtx {
                     self.focus_or_open_dock_panel(ws_opt, panel);
                 }
             }
+            "new_scope_panel" => {
+                let _ = self.spawn_new_scope_panel();
+            }
             "toggle_panel" => {
                 let ws_id = spec["workspace"]
                     .as_str()
@@ -646,6 +883,9 @@ impl StudioCtx {
             }
             "open_tools_modal" => {
                 self.show_tools_modal.set(true);
+            }
+            "open_status_modal" => {
+                self.show_status_modal.set(true);
             }
             "batch" => {
                 if let Some(steps) = spec["steps"].as_array() {
@@ -751,8 +991,11 @@ impl StudioCtx {
                 "revision": state_obj["revision"],
                 "fullRevision": state_obj["fullRevision"],
                 "connected": state_obj["connected"],
+                "enabled": state_obj["enabled"],
+                "actualSampleHz": state_obj["actualSampleHz"],
                 "transport": state_obj["transport"],
                 "statusSummary": state_obj["statusSummary"],
+                "diagnostics": state_obj["diagnostics"],
                 "connectionSummary": state_obj["connectionSummary"],
                 "effectiveMode": state_obj["effectiveMode"],
                 "txpdoValues": state_obj["txpdoValues"],
@@ -833,6 +1076,7 @@ impl StudioCtx {
                         ctx.apply_rtlink_payload(l, None);
                     }
                     if let Some(s) = sc {
+                        ctx.scope_buf.borrow_mut().seq = 0;
                         ctx.scope_frame.set(s);
                     }
                     if let Some(msg) = ok_msg {
@@ -958,6 +1202,7 @@ impl StudioCtx {
                         ctx.apply_rtlink_payload(l, None);
                     }
                     if let Some(s) = sc {
+                        ctx.scope_buf.borrow_mut().seq = 0;
                         ctx.scope_frame.set(s);
                     }
                     ctx.push_toast("success", format!("已打开工程 {pname}"), "");
@@ -987,6 +1232,12 @@ impl StudioCtx {
             let res = blocking(move || {
                 let out = orch.call("rtcode", method, json!({}))?;
                 let next_st = orch.call("rtcode", "project.state", json!({}))?;
+                if let Ok(prof) = orch.call("rtcode", "project.profile", json!({})) {
+                    let _ = orch.call("rtlink", "profile.apply", json!({"profile": prof}));
+                }
+                if let Ok(sprof) = orch.call("rtcode", "project.scope_profile", json!({})) {
+                    let _ = orch.call("rtscope", "scope.apply_profile", json!({"profile": sprof}));
+                }
                 let link = orch.call("rtlink", "state.get", json!({})).ok();
                 let scope = orch.call("rtscope", "scope.frame", json!({})).ok();
                 Ok::<_, String>((out, next_st, link, scope))
@@ -1001,6 +1252,7 @@ impl StudioCtx {
                         ctx.apply_rtlink_payload(l, None);
                     }
                     if let Some(s) = sc {
+                        ctx.scope_buf.borrow_mut().seq = 0;
                         ctx.scope_frame.set(s);
                     }
                     let msg = out["title"]

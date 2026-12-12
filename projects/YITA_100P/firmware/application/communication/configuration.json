@@ -13,7 +13,7 @@
       "label": "通信总线",
       "hidden": true,
       "path": "/instances/app-communication/parameters/bus",
-      "value": "unselected"
+      "value": "canfd"
     },
     {
       "moduleId": "app-communication",
@@ -35,7 +35,15 @@
       "label": "通信总线",
       "hidden": true,
       "path": "/instances/app-communication/parameters/buses",
-      "value": []
+      "value": [
+        {
+          "id": "comms-1",
+          "name": "CAN-FD",
+          "transport": "canfd",
+          "protocol": "raw",
+          "timeoutMs": null
+        }
+      ]
     },
     {
       "moduleId": "app-communication",
@@ -46,7 +54,7 @@
       "label": "协议绑定总线",
       "hidden": true,
       "path": "/instances/app-communication/parameters/protocolBusId",
-      "value": ""
+      "value": "comms-1"
     },
     {
       "moduleId": "app-communication",
@@ -57,15 +65,15 @@
       "label": "",
       "hidden": false,
       "path": "/instances/app-communication/parameters/timeoutMs",
-      "value": 0
+      "value": null
     }
   ],
   "children": [],
   "modules": [
     {
       "moduleId": "app-communication",
-      "enabled": false,
-      "runtimeEnabled": false
+      "enabled": true,
+      "runtimeEnabled": true
     }
   ],
   "sources": [
@@ -76,6 +84,8 @@
     "firmware/application/communication/host_fast_torque.h",
     "firmware/application/communication/host_feedback.c",
     "firmware/application/communication/host_parameters.c",
+    "firmware/application/communication/canfd_transport.h",
+    "firmware/application/communication/canfd_transport.c",
     "firmware/application/communication/configuration.json"
   ],
   "generatedMembers": []

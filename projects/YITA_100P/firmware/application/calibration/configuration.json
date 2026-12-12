@@ -48,9 +48,9 @@
       "type": "number",
       "unit": "A",
       "label": "强拖电流",
-      "hidden": true,
+      "hidden": false,
       "path": "/instances/app-calibration/parameters/electricalZeroCurrentA",
-      "value": 8.0
+      "value": 4
     },
     {
       "moduleId": "app-calibration",
@@ -70,7 +70,7 @@
       "type": "number",
       "unit": "A",
       "label": "强拖电流",
-      "hidden": true,
+      "hidden": false,
       "path": "/instances/app-calibration/parameters/nonlinearCurrentA",
       "value": null
     },

@@ -3,13 +3,235 @@ use crate::{
     format::{format_range_bounds, format_si_scaled, parse_si_input},
     theme::{dark, icon_svg, pal},
 };
-use nsh_base::{PopoverEvent, button, popover, tab, tabs};
+use nsh_base::{
+    CommandEntry, CommandGroup, CommandItem, PopoverEvent, SelectEntry, SelectEvent, SelectGroup,
+    SelectItem, button, command, popover, select, tab, tabs,
+};
 use nsh_core::{
-    element::{ClaimRequest, ResponderEvent, TouchClaim, canvas, input, next_frame, scroll},
+    element::{
+        ClaimRequest, ElementRef, ResponderEvent, RevealOptions, TouchClaim, canvas, element_ref,
+        input, next_frame, scroll,
+    },
     prelude::*,
 };
 use serde_json::{Value, json};
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+#[derive(Clone)]
+pub struct TocItem {
+    pub id: u64,
+    pub block_order: u32,
+    pub seq: u64,
+    pub title: String,
+    pub el_ref: ElementRef,
+}
+
+#[derive(Clone)]
+pub struct PageTocRegistry {
+    next_id: Rc<Cell<u64>>,
+    version_counter: Rc<Cell<u64>>,
+    active_cache: Rc<Cell<Option<u64>>>,
+    block_order: u32,
+    items: Rc<RefCell<Vec<TocItem>>>,
+    pub version: Signal<u64>,
+    pub active_id: Signal<Option<u64>>,
+}
+
+impl PageTocRegistry {
+    pub fn new() -> Self {
+        Self {
+            next_id: Rc::new(Cell::new(1)),
+            version_counter: Rc::new(Cell::new(0)),
+            active_cache: Rc::new(Cell::new(None)),
+            block_order: 0,
+            items: Rc::new(RefCell::new(Vec::new())),
+            version: signal(0u64),
+            active_id: signal(None),
+        }
+    }
+
+    pub fn for_block(&self, block_order: u32) -> Self {
+        let mut c = self.clone();
+        c.block_order = block_order;
+        c
+    }
+
+    pub fn alloc_id(&self) -> u64 {
+        let id = self.next_id.get();
+        self.next_id.set(id + 1);
+        id
+    }
+
+    pub fn register_mounted(&self, id: u64, block_order: u32, title: String, el_ref: ElementRef) {
+        let mut changed = false;
+        {
+            let mut list = self.items.borrow_mut();
+            if let Some(existing) = list.iter_mut().find(|x| x.id == id) {
+                if existing.title != title || existing.block_order != block_order {
+                    existing.title = title;
+                    existing.block_order = block_order;
+                    existing.el_ref = el_ref;
+                    changed = true;
+                }
+            } else {
+                list.push(TocItem {
+                    id,
+                    block_order,
+                    seq: id,
+                    title,
+                    el_ref,
+                });
+                changed = true;
+            }
+        }
+        if changed {
+            let next = self.version_counter.get().wrapping_add(1);
+            self.version_counter.set(next);
+            let _ = self.version.try_set(next);
+        }
+    }
+
+    pub fn unregister(&self, id: u64) {
+        let removed = {
+            let mut list = self.items.borrow_mut();
+            let before = list.len();
+            list.retain(|x| x.id != id);
+            list.len() != before
+        };
+        if removed {
+            if self.active_cache.get() == Some(id) {
+                self.active_cache.set(None);
+                let _ = self.active_id.try_set(None);
+            }
+            let next = self.version_counter.get().wrapping_add(1);
+            self.version_counter.set(next);
+            let _ = self.version.try_set(next);
+        }
+    }
+
+    pub fn sorted_items(&self) -> Vec<TocItem> {
+        let mut list = self.items.borrow().clone();
+        list.sort_by_key(|x| (x.block_order, x.seq));
+        list
+    }
+}
+
+pub fn render_page_toc_rail(toc: PageTocRegistry) -> AnyElement {
+    dynamic(move || {
+        let _ = toc.version.get();
+        let cur_active = toc.active_id.get();
+        let entries = toc.sorted_items();
+        if entries.len() < 2 {
+            return view().into_element();
+        }
+        let eff_active = cur_active.or_else(|| entries.first().map(|e| e.id));
+
+        let mut list_col = view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .border_l_1()
+            .border_color(pal::BORDER)
+            .gap_0p5();
+
+        for item in entries {
+            let is_sel = eff_active == Some(item.id);
+            let id_click = item.id;
+            let ref_click = item.el_ref;
+            let active_sig = toc.active_id;
+
+            list_col = list_col.child(
+                button()
+                    .selected(is_sel)
+                    .relative()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .w_full()
+                    .min_h(px(26.0))
+                    .pl_3()
+                    .pr_2()
+                    .py_1()
+                    .rounded_r(px(6.0))
+                    .cursor(Cursor::Pointer)
+                    .bg(if is_sel {
+                        pal::SIDEBAR_ACTIVE
+                    } else {
+                        AdaptiveColor::TRANSPARENT
+                    })
+                    .hover(|h| {
+                        if !is_sel {
+                            h.bg(pal::HOVER_WHISPER)
+                        } else {
+                            h
+                        }
+                    })
+                    .on_press(move || {
+                        let _ = active_sig.try_set(Some(id_click));
+                        ref_click.reveal(RevealOptions::default());
+                    })
+                    .when(is_sel, |b| {
+                        b.child(
+                            view()
+                                .absolute()
+                                .left(px(-1.0))
+                                .top(px(5.0))
+                                .bottom(px(5.0))
+                                .w(px(2.5))
+                                .rounded_full()
+                                .bg(pal::BRAND_INK),
+                        )
+                    })
+                    .child(
+                        text(item.title)
+                            .w_full()
+                            .truncate()
+                            .text_xs()
+                            .font_weight(if is_sel {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(if is_sel {
+                                pal::TEXT_PRIMARY
+                            } else {
+                                pal::TEXT_MUTED
+                            }),
+                    ),
+            );
+        }
+
+        scroll()
+            .w(px(164.0))
+            .h_full()
+            .flex_shrink_0()
+            .bg(pal::APP_BG)
+            .child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .pt_4()
+                    .pb_4()
+                    .pr_3()
+                    .pl_1()
+                    .gap_2()
+                    .child(
+                        text("本页目录")
+                            .pl_3()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(pal::TEXT_FAINT),
+                    )
+                    .child(list_col),
+            )
+            .into_element()
+    })
+    .into_element()
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BtnTone {
@@ -25,6 +247,18 @@ pub fn action_btn(
     icon: Option<&str>,
     tone: BtnTone,
     disabled: bool,
+    on_click: impl Fn() + 'static,
+) -> AnyElement {
+    action_btn_flex(label, icon, tone, disabled, false, false, on_click)
+}
+
+pub fn action_btn_flex(
+    label: impl Into<String>,
+    icon: Option<&str>,
+    tone: BtnTone,
+    disabled: bool,
+    flex_fill: bool,
+    compact_pad: bool,
     on_click: impl Fn() + 'static,
 ) -> AnyElement {
     let lbl = label.into();
@@ -61,9 +295,14 @@ pub fn action_btn(
         ),
     };
 
-    let mut row = view().flex().flex_row().items_center().gap_1p5();
+    let mut row = view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .when(compact_pad, |s| s.gap_1())
+        .when(!compact_pad, |s| s.gap_1p5());
     if let Some(ic) = icon {
-        row = row.child(icon_svg(ic, 13.5).text_color(fg));
+        row = row.child(icon_svg(ic, if compact_pad { 13.0 } else { 13.5 }).text_color(fg));
     }
     if !lbl.is_empty() {
         row = row.child(
@@ -85,8 +324,10 @@ pub fn action_btn(
         .flex_row()
         .items_center()
         .justify_center()
+        .when(flex_fill, |s| s.flex_1().min_w(px(0.0)))
         .h(px(28.0))
-        .px_3()
+        .when(compact_pad, |s| s.px_2())
+        .when(!compact_pad, |s| s.px_3())
         .rounded(px(7.0))
         .bg(bg)
         .when(tone != BtnTone::Ghost, |s| {
@@ -204,13 +445,34 @@ pub fn tabs_bar_reactive(
     fill: bool,
     on_select: impl Fn(String) + Clone + 'static,
 ) -> AnyElement {
-    let track_h = if compact { 26.0 } else { 30.0 };
-    let inset_px = if compact { 2.5 } else { 3.0 };
-    let pad_x = if compact { 9.0 } else { 11.5 };
-    let ind_cls = if compact {
-        "inset-y-[2.5px] rounded-full shadow-2xs"
+    let dense = compact && fill && options.len() >= 5;
+    let track_h = if dense {
+        25.0
+    } else if compact {
+        26.0
     } else {
-        "inset-y-[3px] rounded-full shadow-2xs"
+        30.0
+    };
+    let inset_px = if dense {
+        2.0
+    } else if compact {
+        2.5
+    } else {
+        3.0
+    };
+    let pad_x = if dense {
+        3.0
+    } else if compact {
+        9.0
+    } else {
+        11.5
+    };
+    let ind_cls = if dense {
+        "inset-y-[2px] rounded-[5px] shadow-2xs"
+    } else if compact {
+        "inset-y-[2.5px] rounded-[5px] shadow-2xs"
+    } else {
+        "inset-y-[3px] rounded-[6px] shadow-2xs"
     };
 
     let mut wrap = tabs()
@@ -220,12 +482,12 @@ pub fn tabs_bar_reactive(
         .items_center()
         .h(px(track_h))
         .p(px(inset_px))
-        .gap(px(2.0))
-        .rounded_full()
+        .gap(px(if dense { 1.0 } else { 2.0 }))
+        .rounded(px(if compact { 7.0 } else { 8.0 }))
         .bg(pal::TRACK_BG)
         .when(fill, |s| s.w_full())
         .indicator_class(ind_cls)
-        .indicator_style(|s| s.bg(pal::THUMB_BG).border_1().border_color(pal::BORDER));
+        .indicator_style(|s| s.bg(pal::THUMB_BG).border_1().border_color(pal::THUMB_BORDER));
 
     for (val, lbl) in options {
         let v_sel = (*val).to_owned();
@@ -247,7 +509,7 @@ pub fn tabs_bar_reactive(
                 .when(fill, |s| s.flex_1())
                 .h_full()
                 .px(px(pad_x))
-                .rounded_full()
+                .rounded(px(if compact { 5.0 } else { 6.0 }))
                 .cursor(Cursor::Pointer)
                 // Critical: `rank::HOVER (34) > rank::SELECTED (32)` in nsh-core!
                 // Binding hover reactively to `HOVER_CLEAR` when selected ensures zero gray veil over the arriving white thumb!
@@ -267,7 +529,8 @@ pub fn tabs_bar_reactive(
                     // enables `nsh-core`'s smooth `Live::recolor` track without re-typesetting or width jitter!
                     text((*lbl).to_owned())
                         .app_class("transition-colors duration-200 ease-out")
-                        .text_xs()
+                        .text_size(px(if dense { 11.0 } else { 12.0 }))
+                        .whitespace_nowrap()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(move || {
                             if cur_txt() == v_txt {
@@ -340,6 +603,7 @@ pub fn underline_tabs_bar_reactive(
                     text((*lbl).to_owned())
                         .app_class("transition-colors duration-200 ease-out")
                         .text_xs()
+                        .whitespace_nowrap()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(move || {
                             if cur_txt() == v_txt {
@@ -463,6 +727,25 @@ pub fn section_card_stateful(
         })
         .overflow_hidden();
 
+    if !t.trim().is_empty()
+        && let Some(reg) = use_context::<PageTocRegistry>()
+    {
+        let entry_id = reg.alloc_id();
+        let blk_ord = reg.block_order;
+        let card_ref = element_ref();
+        let toc_title = t.clone();
+        let reg_layout = reg.clone();
+        let reg_clean = reg;
+        cleanup(move || {
+            reg_clean.unregister(entry_id);
+        });
+        card = card.element_ref(&card_ref).on_layout(
+            move |_: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                reg_layout.register_mounted(entry_id, blk_ord, toc_title.clone(), card_ref);
+            },
+        );
+    }
+
     if !t.is_empty() || header_right.is_some() {
         let mut hdr = view()
             .flex()
@@ -540,6 +823,34 @@ pub fn field_cell(
     col.into_element()
 }
 
+fn clamp_num_bounds(
+    mut v: f64,
+    min: Option<f64>,
+    exclusive_min: bool,
+    max: Option<f64>,
+) -> Option<f64> {
+    if !v.is_finite() {
+        return None;
+    }
+    if let Some(lo) = min {
+        if exclusive_min && v <= lo {
+            return None;
+        }
+        if v < lo {
+            v = lo;
+        }
+    }
+    if let Some(hi) = max
+        && v > hi
+    {
+        v = hi;
+    }
+    if v.abs() < 1e-15 {
+        v = 0.0;
+    }
+    Some(v)
+}
+
 pub fn num_input_box(
     val: Option<f64>,
     unit: &str,
@@ -550,7 +861,8 @@ pub fn num_input_box(
     on_commit: impl Fn(f64) + Clone + 'static,
 ) -> AnyElement {
     let canonical_unit = unit.to_owned();
-    let (init_txt, init_unit, init_scale) = format_si_scaled(val, &canonical_unit);
+    let clamped_init = val.and_then(|v| clamp_num_bounds(v, min, exclusive_min, max)).or(val);
+    let (init_txt, init_unit, init_scale) = format_si_scaled(clamped_init, &canonical_unit);
     let draft = signal(init_txt.clone());
     let committed_draft = Rc::new(RefCell::new(init_txt.clone()));
     let disp_unit_sig = signal(init_unit);
@@ -611,13 +923,17 @@ pub fn num_input_box(
                     draft.set(s.to_owned());
                 })
                 .on_submit(move |s: &str| {
-                    if let Some(parsed) = parse_si_input(s, scale_sig.get_untracked(), &cu_sub) {
+                    if let Some(raw_parsed) = parse_si_input(s, scale_sig.get_untracked(), &cu_sub)
+                        && let Some(parsed) = clamp_num_bounds(raw_parsed, min, exclusive_min, max)
+                    {
                         let (next_txt, next_u, next_sc) = format_si_scaled(Some(parsed), &cu_sub);
                         *cd_sub.borrow_mut() = next_txt.clone();
                         draft.set(next_txt);
                         disp_unit_sig.set(next_u);
                         scale_sig.set(next_sc);
                         cb_sub(parsed);
+                    } else {
+                        draft.set(cd_sub.borrow().clone());
                     }
                 })
                 .on_blur(move || {
@@ -625,7 +941,9 @@ pub fn num_input_box(
                     if cur.trim() == cd_blur.borrow().as_str() {
                         return;
                     }
-                    if let Some(parsed) = parse_si_input(&cur, scale_sig.get_untracked(), &cu_blur)
+                    if let Some(raw_parsed) =
+                        parse_si_input(&cur, scale_sig.get_untracked(), &cu_blur)
+                        && let Some(parsed) = clamp_num_bounds(raw_parsed, min, exclusive_min, max)
                     {
                         let (next_txt, next_u, next_sc) = format_si_scaled(Some(parsed), &cu_blur);
                         *cd_blur.borrow_mut() = next_txt.clone();
@@ -690,6 +1008,60 @@ pub fn value_slider_box(
     unit_sig: Memo<String>,
     on_change: impl Fn(f64) + Clone + 'static,
 ) -> AnyElement {
+    value_slider_box_with_bounds(
+        val_sig,
+        interacting_sig,
+        base_span_sig,
+        None,
+        None,
+        36.0,
+        unit_sig,
+        on_change,
+    )
+}
+
+/// Combined drag-slider + single-click inline text input supporting explicit `min` / `max` bounds
+/// (unipolar left-to-right fill & strictly clamped value whenever `min` is set) or unbounded bipolar `-span..=span`.
+pub fn value_slider_box_with_bounds(
+    val_sig: Signal<f64>,
+    interacting_sig: Signal<bool>,
+    base_span_sig: Memo<f64>,
+    min_bound: Option<f64>,
+    max_bound: Option<f64>,
+    height_px: f32,
+    unit_sig: Memo<String>,
+    on_change: impl Fn(f64) + Clone + 'static,
+) -> AnyElement {
+    value_slider_box_with_default_max(
+        val_sig,
+        interacting_sig,
+        base_span_sig,
+        min_bound,
+        max_bound,
+        None,
+        height_px,
+        unit_sig,
+        on_change,
+    )
+}
+
+/// Combined drag-slider + single-click inline text input supporting:
+/// - Fixed bounded range `(Some(lo), Some(hi), None)`
+/// - Expandable default full-scale `(Some(lo), max_opt, Some(default_max))` (e.g. `5 KHz` default max draggable up to `50 KHz`, or `20 s` default max draggable to infinity!)
+/// - Open-ended unipolar `(Some(lo), None, None)`
+/// - Unbounded bipolar `(None, None, None)`
+#[allow(clippy::too_many_arguments)]
+pub fn value_slider_box_with_default_max(
+    val_sig: Signal<f64>,
+    interacting_sig: Signal<bool>,
+    base_span_sig: Memo<f64>,
+    min_bound: Option<f64>,
+    max_bound: Option<f64>,
+    default_max: Option<f64>,
+    height_px: f32,
+    unit_sig: Memo<String>,
+    on_change: impl Fn(f64) + Clone + 'static,
+) -> AnyElement {
     let editing = signal(false);
     let dragging = signal(false);
     let locked_span = signal(None::<f64>);
@@ -700,14 +1072,54 @@ pub fn value_slider_box(
     let draft = signal(String::new());
     let drag_state = Rc::new(RefCell::new(ValueSliderDragState::default()));
     let input_ref = element_ref();
+    let h_px = height_px.max(26.0);
+    let fixed_bounds = if default_max.is_none() {
+        min_bound.zip(max_bound).filter(|(lo, hi)| hi > lo)
+    } else {
+        None
+    };
+    let clamp_slider_val = move |mut v: f64| -> f64 {
+        if let Some(lo) = min_bound {
+            v = v.max(lo);
+        }
+        if let Some(hi) = max_bound {
+            v = v.min(hi);
+        }
+        if v.abs() < 1e-12 {
+            0.0
+        } else {
+            v
+        }
+    };
 
-    let cb_drag = on_change.clone();
     let cb_rel = on_change.clone();
     let cb_sub = on_change.clone();
     let cb_blur = on_change;
 
     let active_span = computed(move || {
-        if let Some(sp) = locked_span.get() {
+        if let Some((lo, hi)) = fixed_bounds {
+            (hi - lo).max(1e-6)
+        } else if let Some(dm) = default_max {
+            let lo = min_bound.unwrap_or(0.0);
+            let min_sp = (dm - lo).max(1e-6);
+            let cur_sp = (val_sig.get() - lo).max(min_sp);
+            if let Some(sp) = locked_span.get() {
+                cur_sp.max(sp).max(min_sp)
+            } else {
+                cur_sp
+            }
+        } else if let Some(lo) = min_bound {
+            let cur_off = (val_sig.get() - lo).max(0.0);
+            if let Some(sp) = locked_span.get() {
+                if cur_off > sp {
+                    nice_slider_span(cur_off * 1.15)
+                } else {
+                    sp
+                }
+            } else {
+                nice_slider_span(base_span_sig.get().max(cur_off * 1.15))
+            }
+        } else if let Some(sp) = locked_span.get() {
             let v = val_sig.get().abs();
             if v > sp {
                 nice_slider_span(v * 1.15)
@@ -722,7 +1134,7 @@ pub fn value_slider_box(
 
     view()
         .w_full()
-        .h(px(36.0))
+        .h(px(h_px))
         .on_layout(move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
             let w = b.size.width.0.max(60.0);
             if (w - box_w.get_untracked()).abs() >= 1.0 {
@@ -753,21 +1165,19 @@ pub fn value_slider_box(
                             .element_ref(&input_ref)
                             .app_class("tabular-nums")
                             .flex_1()
-                            .min_w(px(40.0))
+                            .min_w(px(36.0))
                             .text_xs()
                             .text_color(pal::TEXT_PRIMARY)
                             .bg(AdaptiveColor::TRANSPARENT)
                             .value(move || draft.get())
-                            .placeholder("输入目标值 (支持 K / m)…")
+                            .placeholder("输入数值…")
                             .on_change(move |s: &str| draft.set(s.to_owned()))
                             .on_submit(move |s: &str| {
-                                if let Some(mut parsed) =
+                                if let Some(parsed_raw) =
                                     parse_si_input(s, edit_scale.get_untracked(), &u_base_s)
-                                    && parsed.is_finite()
+                                    && parsed_raw.is_finite()
                                 {
-                                    if parsed.abs() < 1e-12 {
-                                        parsed = 0.0;
-                                    }
+                                    let parsed = clamp_slider_val(parsed_raw);
                                     val_sig.set(parsed);
                                     cb_s(parsed);
                                 }
@@ -779,13 +1189,11 @@ pub fn value_slider_box(
                                     return;
                                 }
                                 let cur = draft.get_untracked();
-                                if let Some(mut parsed) =
+                                if let Some(parsed_raw) =
                                     parse_si_input(&cur, edit_scale.get_untracked(), &u_base_b)
-                                    && parsed.is_finite()
+                                    && parsed_raw.is_finite()
                                 {
-                                    if parsed.abs() < 1e-12 {
-                                        parsed = 0.0;
-                                    }
+                                    let parsed = clamp_slider_val(parsed_raw);
                                     val_sig.set(parsed);
                                     cb_b(parsed);
                                 }
@@ -808,7 +1216,6 @@ pub fn value_slider_box(
             let ds_move = Rc::clone(&drag_state);
             let ds_rel = Rc::clone(&drag_state);
             let ds_term = Rc::clone(&drag_state);
-            let cb_m = cb_drag.clone();
             let cb_r = cb_rel.clone();
             let in_ref_focus = input_ref.clone();
 
@@ -823,7 +1230,20 @@ pub fn value_slider_box(
                 .keep_touches(true)
                 .on_responder_grant(move |e: &ResponderEvent| {
                     let cur_v = val_sig.get_untracked();
-                    let sp = nice_slider_span(base_span_sig.get_untracked().max(cur_v.abs() * 1.25));
+                    let sp = if let Some((lo, hi)) = fixed_bounds {
+                        (hi - lo).max(1e-6)
+                    } else if let Some(dm) = default_max {
+                        let lo = min_bound.unwrap_or(0.0);
+                        (dm.max(cur_v) - lo).max(1e-6)
+                    } else if let Some(lo) = min_bound {
+                        nice_slider_span(
+                            base_span_sig
+                                .get_untracked()
+                                .max((cur_v - lo).max(0.0) * 1.15),
+                        )
+                    } else {
+                        nice_slider_span(base_span_sig.get_untracked().max(cur_v.abs() * 1.25))
+                    };
                     interacting_sig.set(true);
                     locked_span.set(Some(sp));
                     *ds_grant.borrow_mut() = ValueSliderDragState {
@@ -855,23 +1275,40 @@ pub fn value_slider_box(
                     }
                     st.last_x = gx;
                     let w = f64::from((box_w.get_untracked() - 4.0).max(48.0));
-                    let full_range = (st.visual_span * 2.0).max(1e-6);
+                    let full_range = if fixed_bounds.is_some() || min_bound.is_some() {
+                        st.visual_span.max(1e-6)
+                    } else {
+                        (st.visual_span * 2.0).max(1e-6)
+                    };
                     let scale = if e.modifiers.shift { 0.1 } else { 1.0 };
-                    st.raw_val += (dx / w) * full_range * scale;
-                    let decimals = (4.0 - st.visual_span.log10().floor()).clamp(1.0, 4.0);
-                    let factor = 10.0_f64.powf(decimals);
-                    let mut next = (st.raw_val * factor).round() / factor;
-                    if next.abs() < 1e-12 {
-                        next = 0.0;
+                    st.raw_val = clamp_slider_val(st.raw_val + (dx / w) * full_range * scale);
+                    if fixed_bounds.is_none()
+                        && let Some(lo) = min_bound
+                    {
+                        let min_sp = default_max
+                            .map(|dm| (dm - lo).max(1e-6))
+                            .unwrap_or_else(|| base_span_sig.get_untracked().max(1e-6));
+                        st.visual_span = (st.raw_val - lo).max(min_sp);
                     }
+                    let decimals = if st.visual_span >= 500.0 {
+                        0.0
+                    } else {
+                        (4.0 - st.visual_span.log10().floor()).clamp(1.0, 4.0)
+                    };
+                    let factor = 10.0_f64.powf(decimals);
+                    let next = clamp_slider_val((st.raw_val * factor).round() / factor);
                     let visual_span = st.visual_span;
                     drop(st);
-                    if next.abs() > visual_span {
-                        locked_span.set(Some(nice_slider_span(next.abs() * 1.15)));
+                    if fixed_bounds.is_none() {
+                        if min_bound.is_some() {
+                            locked_span.set(Some(visual_span));
+                        } else if next.abs() > visual_span {
+                            locked_span.set(Some(nice_slider_span(next.abs() * 1.15)));
+                        }
                     }
                     if (val_sig.get_untracked() - next).abs() > 1e-12 {
+                        // Pure 120 FPS GPU canvas update during scrub; commit `on_change` cleanly on release!
                         val_sig.set(next);
-                        cb_m(next);
                     }
                 })
                 .on_responder_release(move |_: &ResponderEvent| {
@@ -882,7 +1319,7 @@ pub fn value_slider_box(
                     if st.active && !st.moved {
                         let cur_v = val_sig.get_untracked();
                         let cur_u = unit_sig.get_untracked();
-                        let use_si = cur_v.abs() >= 1000.0
+                        let use_si = (cur_v.abs() >= 1000.0 && !cur_u.starts_with('K') && cur_u != "s")
                             || (cur_v != 0.0 && cur_v.abs() <= 0.001);
                         if use_si {
                             let (txt, disp_u, sc) = format_si_scaled(Some(cur_v), &cur_u);
@@ -916,11 +1353,15 @@ pub fn value_slider_box(
                 })
                 .child(
                     canvas(move || {
+                        let sp = active_span.get();
+                        let vis_bounds = fixed_bounds
+                            .or_else(|| min_bound.map(|lo| (lo, lo + sp.max(1e-6))));
                         paint_value_slider_canvas(
                             box_w.get(),
-                            36.0,
-                            val_sig.get(),
-                            active_span.get(),
+                            h_px,
+                            clamp_slider_val(val_sig.get()),
+                            sp,
+                            vis_bounds,
                             &unit_sig.get(),
                             dragging.get(),
                             hovered.get(),
@@ -997,41 +1438,354 @@ pub fn text_input_box(
     box_row.into_element()
 }
 
-pub fn live_search_box(
+#[derive(Clone, Debug, PartialEq)]
+pub struct CommandSearchEntry {
+    pub id: String,
+    pub label: String,
+    pub group: String,
+    pub icon: Option<&'static str>,
+    pub hint: String,
+    pub keywords: Vec<String>,
+    pub disabled: bool,
+    pub checked: bool,
+}
+
+/// NSH Gallery `Command list` search component (`nsh_base::command`):
+/// A crisp search trigger/field with optional `Ctrl+K` badge that opens a grouped `Command` palette popup!
+pub fn command_search_box(
     search_sig: Signal<String>,
     placeholder: impl Into<String>,
     width_px: f32,
+    shortcut_badge: Option<&'static str>,
+    open_sig: Option<Signal<bool>>,
+    entries_fn: impl Fn() -> Vec<CommandSearchEntry> + 'static,
+    on_pick: impl Fn(String) + 'static,
 ) -> AnyElement {
     let ph = placeholder.into();
-    view()
+    let ph_trig = ph.clone();
+    let open = open_sig.unwrap_or_else(|| signal(false));
+    let entries_memo = computed(entries_fn);
+    let on_pick_rc = Rc::new(on_pick);
+
+    let items_memo = computed(move || {
+        entries_memo
+            .get()
+            .into_iter()
+            .map(|e| {
+                let mut item = CommandItem::new(e.id, e.label)
+                    .disabled(e.disabled)
+                    .checked(e.checked);
+                if !e.group.is_empty() {
+                    item = item.group(e.group);
+                }
+                if !e.keywords.is_empty() {
+                    item = item.keywords(e.keywords);
+                }
+                item
+            })
+            .collect::<Vec<_>>()
+    });
+
+    let trigger = view()
+        .focusable(true)
+        .role(AccessibilityRole::Button)
         .app_class("transition-colors duration-150 ease-out")
         .flex()
         .flex_row()
         .items_center()
         .w(px(width_px))
-        .h(px(28.0))
+        .h(px(30.0))
         .px_2p5()
-        .gap_1p5()
-        .rounded(px(7.0))
+        .gap_2()
+        .rounded(px(8.0))
+        .cursor(Cursor::Text)
         .bg(pal::FIELD_BG)
-        .border_1()
-        .border_color(pal::FIELD_BORDER)
+        .border(move || px(if open.get() { 1.5 } else { 1.0 }))
+        .border_color(move || {
+            if open.get() {
+                pal::BRAND_INK
+            } else {
+                pal::FIELD_BORDER
+            }
+        })
         .hover(|h| h.border_color(pal::BORDER_STRONG))
         .child(icon_svg("search", 13.0).text_color(pal::TEXT_FAINT))
         .child(
-            input()
-                .flex_1()
-                .text_xs()
-                .text_color(pal::TEXT_PRIMARY)
-                .bg(AdaptiveColor::TRANSPARENT)
-                .value(move || search_sig.get())
-                .placeholder(ph)
-                .on_change(move |s: &str| search_sig.set(s.to_owned())),
+            text(move || {
+                let q = search_sig.get();
+                if q.is_empty() { ph_trig.clone() } else { q }
+            })
+            .flex_1()
+            .min_w(px(0.0))
+            .truncate()
+            .text_xs()
+            .text_color(move || {
+                if search_sig.get().is_empty() {
+                    pal::TEXT_FAINT
+                } else {
+                    pal::TEXT_PRIMARY
+                }
+            }),
+        )
+        .child(dynamic(move || {
+            if !search_sig.get().is_empty() {
+                return button()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(16.0))
+                    .rounded(px(4.0))
+                    .cursor(Cursor::Pointer)
+                    .hover(|h| h.bg(pal::HOVER_SURFACE))
+                    .on_press(move || search_sig.set(String::new()))
+                    .child(icon_svg("x", 11.0).text_color(pal::TEXT_MUTED))
+                    .into_element();
+            }
+            if let Some(kbd) = shortcut_badge {
+                return view()
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded(px(4.5))
+                    .bg(pal::MUTED_BG)
+                    .border_1()
+                    .border_color(pal::BORDER)
+                    .child(
+                        text(kbd.to_owned())
+                            .text_size(px(10.5))
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_MUTED),
+                    )
+                    .into_element();
+            }
+            view().into_element()
+        }));
+
+    let popup_w = width_px.max(296.0);
+    let cb_sel = Rc::clone(&on_pick_rc);
+    let ph_cmd = ph;
+
+    popover()
+        .open(move || open.get())
+        .placement(Placement::Bottom)
+        .align(Align::Start)
+        .offset(px(5.0))
+        .on_open_change(move |ev: &PopoverEvent| {
+            if let PopoverEvent::OpenChange(next, _) = ev {
+                open.set(*next);
+            }
+        })
+        .trigger(trigger)
+        .child(
+            view()
+                .app_class(
+                    "shadow-xl transition duration-150 ease-out starting:opacity-0 starting:scale-95",
+                )
+                .flex()
+                .flex_col()
+                .w(px(popup_w))
+                .rounded(px(10.0))
+                .bg(pal::POPOVER_BG)
+                .border_1()
+                .border_color(pal::CONTROL_BORDER)
+                .p(px(6.0))
+                .overflow_hidden()
+                .child(
+                    command()
+                        .items(move || items_memo.get())
+                        .query(move || Some(SharedString::from(search_sig.get())))
+                        .placeholder(ph_cmd)
+                        .auto_focus(true)
+                        .separator(true)
+                        .search_bar_style(|s| {
+                            s.flex()
+                                .flex_row()
+                                .items_center()
+                                .h(px(32.0))
+                                .px(px(9.0))
+                                .mb(px(5.0))
+                                .gap(px(7.0))
+                                .rounded(px(7.5))
+                                .bg(pal::FIELD_BG)
+                                .border(px(1.5))
+                                .border_color(pal::BRAND_INK)
+                        })
+                        .search_style(|s| {
+                            s.flex_1()
+                                .min_w(px(0.0))
+                                .text_xs()
+                                .text_color(pal::TEXT_PRIMARY)
+                                .bg(AdaptiveColor::TRANSPARENT)
+                        })
+                        .search_prefix(icon_svg("search", 13.0).text_color(pal::TEXT_FAINT))
+                        .when_some(shortcut_badge, |c, kbd| {
+                            c.search_suffix(
+                                view()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded(px(4.5))
+                                    .bg(pal::MUTED_BG)
+                                    .border_1()
+                                    .border_color(pal::BORDER)
+                                    .child(
+                                        text(kbd.to_owned())
+                                            .text_size(px(10.5))
+                                            .font_family(pal::FONT_MONO)
+                                            .text_color(pal::TEXT_MUTED),
+                                    ),
+                            )
+                        })
+                        .list_style(|s| s.max_h(px(268.0)))
+                        .group_style(|s| {
+                            s.px(px(8.0))
+                                .pt(px(6.0))
+                                .pb(px(3.0))
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(pal::TEXT_MUTED)
+                        })
+                        .separator_style(|s| s.h(px(1.0)).my(px(4.0)).bg(pal::BORDER))
+                        .item_class(
+                            "group transition-colors duration-100 ease-out focus:bg-[#E4F2C3] dark:focus:bg-[#27321E]",
+                        )
+                        .item_style(|s| {
+                            s.flex()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .w_full()
+                                .px(px(8.0))
+                                .py(px(6.0))
+                                .gap(px(8.0))
+                                .rounded(px(6.5))
+                                .cursor(Cursor::Pointer)
+                                .text_xs()
+                                .text_color(pal::TEXT_PRIMARY)
+                        })
+                        .empty(
+                            view()
+                                .py_4()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(text("无匹配项").text_xs().text_color(pal::TEXT_FAINT)),
+                        )
+                        .render_group(|g: &CommandGroup| {
+                            text(g.heading.clone())
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(pal::TEXT_MUTED)
+                        })
+                        .render_item(move |entry: &CommandEntry| {
+                            let meta = entries_memo
+                                .get_untracked()
+                                .into_iter()
+                                .find(|x| x.id == entry.id.as_str());
+                            let ic_opt = meta.as_ref().and_then(|m| m.icon);
+                            let hint_txt = meta.map(|m| m.hint).unwrap_or_default();
+                            view()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .w_full()
+                                .min_w(px(0.0))
+                                .gap_2()
+                                .child(
+                                    view()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .gap_2()
+                                        .when_some(ic_opt, |r, ic| {
+                                            r.child(
+                                                icon_svg(ic, 13.5).text_color(if entry.disabled {
+                                                    pal::TEXT_FAINT
+                                                } else {
+                                                    pal::TEXT_SECONDARY
+                                                }),
+                                            )
+                                        })
+                                        .child(
+                                            text(entry.label.clone())
+                                                .flex_1()
+                                                .min_w(px(0.0))
+                                                .truncate()
+                                                .text_xs()
+                                                .text_color(if entry.disabled {
+                                                    pal::TEXT_FAINT
+                                                } else {
+                                                    pal::TEXT_PRIMARY
+                                                }),
+                                        ),
+                                )
+                                .child(
+                                    view()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .flex_shrink_0()
+                                        .gap_1p5()
+                                        .when(!hint_txt.is_empty(), |r| {
+                                            r.child(
+                                                text(hint_txt)
+                                                    .text_size(px(11.0))
+                                                    .font_family(pal::FONT_MONO)
+                                                    .text_color(pal::TEXT_FAINT),
+                                            )
+                                        })
+                                        .child(
+                                            view()
+                                                .w(px(15.0))
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .when(entry.checked, |r| {
+                                                    r.child(
+                                                        icon_svg("check", 12.0)
+                                                            .text_color(pal::BRAND_INK),
+                                                    )
+                                                }),
+                                        ),
+                                )
+                        })
+                        .on_query_change(move |q: &SharedString| {
+                            search_sig.set(q.to_string());
+                        })
+                        .on_select({
+                            let cb = Rc::clone(&cb_sel);
+                            move |id: &SharedString| {
+                                open.set(false);
+                                cb(id.to_string());
+                            }
+                        })
+                        .on_cancel(move || {
+                            open.set(false);
+                        }),
+                ),
         )
         .into_element()
 }
 
-/// Searchable popover dropdown selector styled in NSH Gallery `listboxLook` + `popIn` spring entrance!
+pub fn live_search_box(
+    search_sig: Signal<String>,
+    placeholder: impl Into<String>,
+    width_px: f32,
+) -> AnyElement {
+    command_search_box(
+        search_sig,
+        placeholder,
+        width_px,
+        None,
+        None,
+        Vec::new,
+        move |_| {},
+    )
+}
+
+/// NSH Gallery `Select` component (`nsh_base::select`) with optional search, section groups,
+/// soft brand-green highlight, right-aligned notes, and right-aligned checkmark!
 pub fn dropdown_select(
     current: &Value,
     options: &[Value],
@@ -1039,8 +1793,7 @@ pub fn dropdown_select(
     max_width: f32,
     on_select: impl Fn(Value) + 'static,
 ) -> AnyElement {
-    let open = signal(false);
-    let filter_q = signal(String::new());
+    let is_open = signal(false);
     let opts_vec: Vec<Value> = options
         .iter()
         .filter(|o| {
@@ -1052,31 +1805,45 @@ pub fn dropdown_select(
         })
         .cloned()
         .collect();
-    let cur_clone = current.clone();
+
+    let mut select_items: Vec<SelectItem> = Vec::with_capacity(opts_vec.len());
+    let mut key_to_val: Vec<(String, Value, String, String)> = Vec::with_capacity(opts_vec.len());
+    let mut selected_key: Option<SharedString> = None;
+
+    for (idx, opt) in opts_vec.iter().enumerate() {
+        let key = format!("opt_{idx}");
+        let lbl = opt["label"].as_str().unwrap_or("-").to_owned();
+        let note = opt["note"].as_str().unwrap_or("").to_owned();
+        let is_disabled = opt["disabled"].as_bool() == Some(true);
+        let mut item = SelectItem::new(key.clone(), lbl.clone()).disabled(is_disabled);
+        if let Some(grp) = opt["group"].as_str().filter(|g| !g.trim().is_empty()) {
+            item = item.group(grp.to_owned());
+        }
+        if selected_key.is_none() && values_loose_eq(&opt["value"], current) {
+            selected_key = Some(SharedString::from(key.clone()));
+        }
+        select_items.push(item);
+        key_to_val.push((key, opt["value"].clone(), lbl, note));
+    }
+
+    let fallback_label = current
+        .as_str()
+        .filter(|s| !s.is_empty() && !matches!(*s, "unselected" | "unconfirmed"))
+        .map(str::to_owned);
+    let ph_owned = placeholder.to_owned();
+
+    let chosen_sig = signal(selected_key);
+    let searchable = select_items.len() > 7;
+    let meta_rc: Rc<Vec<(String, Value, String, String)>> = Rc::new(key_to_val);
+    let meta_for_trig = Rc::clone(&meta_rc);
+    let meta_for_color = Rc::clone(&meta_rc);
+    let fb_for_color = fallback_label.clone();
+    let meta_for_item = Rc::clone(&meta_rc);
+    let meta_for_chg = Rc::clone(&meta_rc);
     let on_sel = Rc::new(on_select);
 
-    let selected_label = opts_vec
-        .iter()
-        .find(|o| values_loose_eq(&o["value"], &cur_clone))
-        .and_then(|o| o["label"].as_str())
-        .map(str::to_owned)
-        .or_else(|| {
-            cur_clone
-                .as_str()
-                .filter(|s| !s.is_empty() && !matches!(*s, "unselected" | "unconfirmed"))
-                .map(str::to_owned)
-        });
-
-    let disp = selected_label
-        .clone()
-        .unwrap_or_else(|| placeholder.to_owned());
-    let is_placeholder = selected_label.is_none();
-    let searchable = opts_vec.len() > 7;
-
     let trigger = view()
-        .focusable(true)
-        .role(AccessibilityRole::Button)
-        .app_class("shadow-2xs transition duration-150 ease-out active:scale-[0.985]")
+        .app_class("shadow-2xs transition duration-150 ease-out active:scale-[0.99]")
         .flex()
         .flex_row()
         .items_center()
@@ -1086,182 +1853,326 @@ pub fn dropdown_select(
         .h(px(30.0))
         .px_2p5()
         .gap_2()
-        .rounded(px(7.0))
+        .rounded(px(7.5))
         .cursor(Cursor::Pointer)
-        .bg(move || {
-            if open.get() {
-                pal::HOVER_SURFACE
+        .bg(pal::FIELD_BG)
+        .border_1()
+        .border_color(move || {
+            if is_open.get() {
+                pal::BRAND_INK
             } else {
-                pal::RAISED_BG
+                pal::FIELD_BORDER
             }
         })
-        .border_1()
-        .border_color(pal::CONTROL_BORDER)
-        .hover(|h| h.bg(pal::HOVER_SURFACE))
+        .hover(|h| h.border_color(pal::BORDER_STRONG))
         .child(
-            text(disp)
-                .flex_1()
-                .min_w(px(0.0))
-                .truncate()
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if is_placeholder {
-                    pal::TEXT_FAINT
-                } else {
+            text(move || {
+                if let Some(ck) = chosen_sig.get()
+                    && let Some((_, _, lbl, _)) =
+                        meta_for_trig.iter().find(|(k, _, _, _)| k == ck.as_str())
+                {
+                    return lbl.clone();
+                }
+                fallback_label
+                    .clone()
+                    .unwrap_or_else(|| ph_owned.clone())
+            })
+            .flex_1()
+            .min_w(px(0.0))
+            .truncate()
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(move || {
+                let has_val = chosen_sig
+                    .get()
+                    .is_some_and(|ck| meta_for_color.iter().any(|(k, _, _, _)| k == ck.as_str()))
+                    || fb_for_color.is_some();
+                if has_val {
                     pal::TEXT_PRIMARY
-                }),
+                } else {
+                    pal::TEXT_FAINT
+                }
+            }),
         )
         .child(
             view()
                 .app_class("transition-transform duration-150 ease-out")
-                .rotate(move || if open.get() { deg(180.0) } else { deg(0.0) })
+                .rotate(move || if is_open.get() { deg(180.0) } else { deg(0.0) })
                 .child(icon_svg("chevron-down", 13.0).text_color(pal::TEXT_MUTED)),
         );
 
-    popover()
-        .open(move || open.get())
+    select()
+        .items(select_items)
+        .value(move || chosen_sig.get())
+        .cover(false)
         .placement(Placement::Bottom)
         .align(Align::Start)
         .offset(px(4.0))
-        .on_open_change(move |ev: &PopoverEvent| {
-            if let PopoverEvent::OpenChange(next, _) = ev {
-                if *next {
-                    filter_q.set(String::new());
-                }
-                open.set(*next);
-            }
-        })
-        .trigger(trigger)
-        .child(
-            view()
-                .app_class("shadow-lg transition duration-150 ease-out starting:opacity-0 starting:scale-95")
-                .flex()
+        .searchable(searchable)
+        .search_placeholder("搜索选项…")
+        .popup_class(
+            "shadow-xl transition duration-150 ease-out starting:opacity-0 starting:scale-95",
+        )
+        .popup_style(|s| {
+            s.flex()
                 .flex_col()
-                .min_w(px(210.0))
-                .max_w(px(max_width.max(280.0)))
-                .max_h(px(300.0))
-                .p(px(6.0))
-                .gap_1()
+                .min_w(px(148.0))
+                .max_h(px(320.0))
+                .p(px(5.0))
+                .gap(px(4.0))
                 .rounded(px(10.0))
                 .bg(pal::POPOVER_BG)
                 .border_1()
                 .border_color(pal::CONTROL_BORDER)
-                .when(searchable, |s| {
-                    s.child(
-                        view()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .h(px(28.0))
-                            .px_2()
-                            .gap_1p5()
-                            .rounded(px(6.0))
-                            .bg(pal::FIELD_BG)
-                            .border_1()
-                            .border_color(pal::FIELD_BORDER)
-                            .child(icon_svg("search", 12.5).text_color(pal::TEXT_FAINT))
-                            .child(
-                                input()
-                                    .flex_1()
-                                    .text_xs()
-                                    .text_color(pal::TEXT_PRIMARY)
-                                    .bg(AdaptiveColor::TRANSPARENT)
-                                    .value(move || filter_q.get())
-                                    .placeholder("筛选选项…")
-                                    .on_change(move |q: &str| filter_q.set(q.to_owned())),
-                            ),
-                    )
-                })
+                .overflow_hidden()
+        })
+        .search_style(|s| {
+            s.h(px(30.0))
+                .px(px(9.0))
+                .rounded(px(7.0))
+                .bg(pal::FIELD_BG)
+                .border_1()
+                .border_color(pal::FIELD_BORDER)
+                .text_xs()
+                .text_color(pal::TEXT_PRIMARY)
+        })
+        .list_style(|s| s.max_h(px(264.0)))
+        .group_style(|s| s.px(px(8.0)).pt(px(6.0)).pb(px(3.0)))
+        .item_class(
+            "group transition-colors duration-100 ease-out focus:bg-[#E4F2C3] dark:focus:bg-[#27321E] selected:bg-[#EBF5D0] dark:selected:bg-[#232D1B]",
+        )
+        .item_style(|s| {
+            s.flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .px(px(9.0))
+                .py(px(6.0))
+                .gap(px(8.0))
+                .rounded(px(6.5))
+                .cursor(Cursor::Pointer)
+                .text_xs()
+                .text_color(pal::TEXT_PRIMARY)
+        })
+        .empty(
+            view()
+                .py_3()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(text("无匹配选项").text_xs().text_color(pal::TEXT_FAINT)),
+        )
+        .render_group(|g: &SelectGroup| {
+            text(g.title.clone())
+                .text_size(px(11.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_MUTED)
+        })
+        .render_item(move |entry: &SelectEntry| {
+            let is_sel = chosen_sig
+                .get()
+                .is_some_and(|ck| ck.as_str() == entry.value.as_str());
+            let note = meta_for_item
+                .iter()
+                .find(|(k, _, _, _)| k == entry.value.as_str())
+                .map(|(_, _, _, n)| n.clone())
+                .unwrap_or_default();
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .min_w(px(0.0))
+                .gap_2()
                 .child(
-                    scroll()
-                        .max_h(px(250.0))
-                        .child(dynamic(move || {
-                            let q = filter_q.get().trim().to_ascii_lowercase();
-                            let mut list = view().flex().flex_col().gap_0p5();
-                            for opt in &opts_vec {
-                                let lbl = opt["label"].as_str().unwrap_or("-");
-                                let note = opt["note"].as_str().unwrap_or("");
-                                if !q.is_empty()
-                                    && !lbl.to_ascii_lowercase().contains(&q)
-                                    && !note.to_ascii_lowercase().contains(&q)
-                                {
-                                    continue;
-                                }
-                                let is_sel = values_loose_eq(&opt["value"], &cur_clone);
-                                let val_to_emit = opt["value"].clone();
-                                let cb = Rc::clone(&on_sel);
-                                list = list.child(
-                                    button()
-                                        .selected(is_sel)
-                                        .app_class("transition-colors duration-100 ease-out")
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .justify_between()
-                                        .w_full()
-                                        .px_2()
-                                        .py_1p5()
-                                        .gap_2p5()
-                                        .rounded(px(6.0))
-                                        .cursor(Cursor::Pointer)
-                                        .bg(if is_sel {
-                                            pal::BRAND_SOFT
-                                        } else {
-                                            AdaptiveColor::TRANSPARENT
-                                        })
-                                        .hover(|h| {
-                                            if !is_sel {
-                                                h.bg(pal::HOVER_SURFACE)
-                                            } else {
-                                                h
-                                            }
-                                        })
-                                        .on_press(move || {
-                                            open.set(false);
-                                            cb(val_to_emit.clone());
-                                        })
-                                        .child(
-                                            view()
-                                                .flex()
-                                                .flex_row()
-                                                .items_center()
-                                                .gap_1p5()
-                                                .child(
-                                                    view()
-                                                        .w(px(13.0))
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .when(is_sel, |c| {
-                                                            c.child(
-                                                                icon_svg("check", 12.0)
-                                                                    .text_color(pal::BRAND_INK),
-                                                            )
-                                                        }),
-                                                )
-                                                .child(
-                                                    text(lbl.to_owned())
-                                                        .text_xs()
-                                                        .font_weight(if is_sel {
-                                                            FontWeight::SEMIBOLD
-                                                        } else {
-                                                            FontWeight::NORMAL
-                                                        })
-                                                        .text_color(pal::TEXT_PRIMARY),
-                                                ),
-                                        )
-                                        .when(!note.is_empty(), |r| {
-                                            r.child(
-                                                text(note.to_owned())
-                                                    .text_xs()
-                                                    .text_color(pal::TEXT_FAINT),
-                                            )
-                                        }),
-                                );
-                            }
-                            list.into_element()
-                        })),
-                ),
+                    text(entry.title.clone())
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_xs()
+                        .font_weight(if is_sel {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .text_color(if entry.disabled {
+                            pal::TEXT_FAINT
+                        } else {
+                            pal::TEXT_PRIMARY
+                        }),
+                )
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .flex_shrink_0()
+                        .gap_1p5()
+                        .when(!note.is_empty(), |r| {
+                            r.child(
+                                text(note)
+                                    .text_size(px(11.0))
+                                    .text_color(pal::TEXT_FAINT),
+                            )
+                        })
+                        .child(
+                            view()
+                                .w(px(15.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .when(is_sel, |r| {
+                                    r.child(icon_svg("check", 12.5).text_color(pal::BRAND_INK))
+                                }),
+                        ),
+                )
+        })
+        .trigger(trigger)
+        .on_open_change(move |ev: &SelectEvent| {
+            if let SelectEvent::OpenChange(next, _) = ev {
+                is_open.set(*next);
+            }
+        })
+        .on_change(move |val: &Option<SharedString>| {
+            chosen_sig.set(val.clone());
+            if let Some(chosen_k) = val
+                && let Some((_, json_v, _, _)) = meta_for_chg
+                    .iter()
+                    .find(|(k, _, _, _)| k == chosen_k.as_str())
+            {
+                on_sel(json_v.clone());
+            }
+        })
+        .into_element()
+}
+
+fn render_single_multi_chip(
+    opt: &Value,
+    selected_values: &[Value],
+    on_change: &(impl Fn(Vec<Value>) + Clone + 'static),
+) -> AnyElement {
+    let val = opt["value"].clone();
+    let lbl = opt["label"].as_str().unwrap_or("-").to_owned();
+    let note = opt["note"].as_str().unwrap_or("").to_owned();
+    let disabled = opt["disabled"].as_bool() == Some(true);
+    let tip_reason = opt["disabledReason"]
+        .as_str()
+        .or_else(|| opt["tooltip"].as_str())
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let active = !disabled && selected_values.iter().any(|v| values_loose_eq(v, &val));
+    let cur_vec = selected_values.to_vec();
+    let cb = on_change.clone();
+    let disp = if note.is_empty() {
+        lbl
+    } else {
+        format!("{lbl} · {note}")
+    };
+
+    if disabled {
+        let tip_open = signal(false);
+        let disabled_chip = view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1p5()
+            .h(px(28.0))
+            .px_3()
+            .rounded(px(7.0))
+            .cursor(Cursor::NotAllowed)
+            .bg(pal::MUTED_BG)
+            .border_1()
+            .border_color(pal::BORDER)
+            .opacity(0.65)
+            .on_mouse_enter(move |_: &MouseEvent| tip_open.set(true))
+            .on_mouse_leave(move |_: &MouseEvent| tip_open.set(false))
+            .child(
+                text(disp)
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(pal::TEXT_FAINT),
+            );
+        if tip_reason.is_empty() {
+            return disabled_chip.into_element();
+        }
+        return popover()
+            .open(move || tip_open.get())
+            .placement(Placement::Top)
+            .align(Align::Center)
+            .offset(px(6.0))
+            .trigger(disabled_chip)
+            .child(
+                view()
+                    .pointer_events(PointerEvents::None)
+                    .app_class("shadow-md")
+                    .px_2p5()
+                    .py_1p5()
+                    .rounded(px(6.0))
+                    .bg(pal::POPOVER_BG)
+                    .border_1()
+                    .border_color(pal::CONTROL_BORDER)
+                    .child(
+                        text(tip_reason)
+                            .text_xs()
+                            .text_color(pal::TEXT_PRIMARY),
+                    ),
+            )
+            .into_element();
+    }
+
+    button()
+        .selected(active)
+        .app_class("shadow-2xs transition duration-150 ease-out active:scale-[0.97]")
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .h(px(28.0))
+        .px_3()
+        .rounded(px(7.0))
+        .cursor(Cursor::Pointer)
+        .bg(if active { pal::PRIMARY } else { pal::RAISED_BG })
+        .border_1()
+        .border_color(if active {
+            pal::PRIMARY_BORDER
+        } else {
+            pal::CONTROL_BORDER
+        })
+        .hover(|h| {
+            h.bg(if active {
+                pal::PRIMARY_HOVER
+            } else {
+                pal::HOVER_SURFACE
+            })
+        })
+        .on_press(move || {
+            let mut next = cur_vec.clone();
+            if let Some(pos) = next.iter().position(|x| values_loose_eq(x, &val)) {
+                next.remove(pos);
+            } else {
+                next.push(val.clone());
+            }
+            cb(next);
+        })
+        .when(active, |b| {
+            b.child(icon_svg("check", 12.0).text_color(pal::PRIMARY_FG))
+        })
+        .child(
+            text(disp)
+                .text_xs()
+                .font_weight(if active {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .text_color(if active {
+                    pal::PRIMARY_FG
+                } else {
+                    pal::TEXT_SECONDARY
+                }),
         )
         .into_element()
 }
@@ -1271,74 +2182,109 @@ pub fn multi_chip_selector(
     options: &[Value],
     on_change: impl Fn(Vec<Value>) + Clone + 'static,
 ) -> AnyElement {
-    let mut wrap = view().flex().flex_row().flex_wrap().items_center().gap_1p5();
+    let has_groups = options
+        .iter()
+        .any(|o| o["group"].as_str().is_some_and(|g| !g.trim().is_empty()));
+
+    if !has_groups {
+        let mut wrap = view().flex().flex_row().flex_wrap().items_center().gap_1p5();
+        for opt in options {
+            wrap = wrap.child(render_single_multi_chip(opt, selected_values, &on_change));
+        }
+        return wrap.into_element();
+    }
+
+    let mut buckets: Vec<(String, Vec<&Value>)> = Vec::new();
     for opt in options {
-        let val = opt["value"].clone();
-        let lbl = opt["label"].as_str().unwrap_or("-").to_owned();
-        let note = opt["note"].as_str().unwrap_or("").to_owned();
-        let active = selected_values.iter().any(|v| values_loose_eq(v, &val));
-        let cur_vec = selected_values.to_vec();
-        let cb = on_change.clone();
-        let disp = if note.is_empty() {
-            lbl
+        let grp = opt["group"]
+            .as_str()
+            .filter(|g| !g.trim().is_empty())
+            .unwrap_or("其他")
+            .to_owned();
+        if let Some((_, items)) = buckets.iter_mut().find(|(g, _)| *g == grp) {
+            items.push(opt);
         } else {
-            format!("{lbl} · {note}")
-        };
-        wrap = wrap.child(
-            button()
-                .selected(active)
-                .app_class("shadow-2xs transition duration-150 ease-out active:scale-[0.97]")
+            buckets.push((grp, vec![opt]));
+        }
+    }
+
+    let total_groups = buckets.len();
+    let mut table = view()
+        .flex()
+        .flex_col()
+        .w_full()
+        .rounded_md()
+        .border_1()
+        .border_color(pal::BORDER)
+        .overflow_hidden();
+
+    for (g_idx, (grp_name, grp_opts)) in buckets.into_iter().enumerate() {
+        let active_cnt = grp_opts
+            .iter()
+            .filter(|o| {
+                o["disabled"].as_bool() != Some(true)
+                    && selected_values.iter().any(|v| values_loose_eq(v, &o["value"]))
+            })
+            .count();
+        let total_cnt = grp_opts.len();
+
+        let mut pill_row = view()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .flex_1()
+            .min_w(px(180.0))
+            .gap_1p5();
+        for opt in grp_opts {
+            pill_row = pill_row.child(render_single_multi_chip(opt, selected_values, &on_change));
+        }
+
+        table = table.child(
+            view()
                 .flex()
                 .flex_row()
-                .items_center()
-                .gap_1p5()
-                .h(px(28.0))
+                .items_start()
+                .w_full()
                 .px_3()
-                .rounded(px(7.0))
-                .cursor(Cursor::Pointer)
-                .bg(if active { pal::PRIMARY } else { pal::RAISED_BG })
-                .border_1()
-                .border_color(if active {
-                    pal::PRIMARY_BORDER
-                } else {
-                    pal::CONTROL_BORDER
-                })
-                .hover(|h| {
-                    h.bg(if active {
-                        pal::PRIMARY_HOVER
-                    } else {
-                        pal::HOVER_SURFACE
-                    })
-                })
-                .on_press(move || {
-                    let mut next = cur_vec.clone();
-                    if let Some(pos) = next.iter().position(|x| values_loose_eq(x, &val)) {
-                        next.remove(pos);
-                    } else {
-                        next.push(val.clone());
-                    }
-                    cb(next);
-                })
-                .when(active, |b| {
-                    b.child(icon_svg("check", 12.0).text_color(pal::PRIMARY_FG))
+                .py_2()
+                .when(g_idx % 2 == 1, |v| v.bg(pal::CARD_SUBTLE))
+                .when(g_idx + 1 < total_groups, |v| {
+                    v.border_b_1().border_color(pal::BORDER)
                 })
                 .child(
-                    text(disp)
-                        .text_xs()
-                        .font_weight(if active {
-                            FontWeight::SEMIBOLD
-                        } else {
-                            FontWeight::MEDIUM
-                        })
-                        .text_color(if active {
-                            pal::PRIMARY_FG
-                        } else {
-                            pal::TEXT_SECONDARY
-                        }),
-                ),
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .w(px(136.0))
+                        .min_h(px(28.0))
+                        .flex_shrink_0()
+                        .pr_3()
+                        .child(
+                            text(grp_name)
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(pal::TEXT_PRIMARY),
+                        )
+                        .child(
+                            text(format!("{active_cnt}/{total_cnt}"))
+                                .app_class("tabular-nums")
+                                .text_xs()
+                                .font_family(pal::FONT_MONO)
+                                .text_color(if active_cnt > 0 {
+                                    pal::BRAND_INK
+                                } else {
+                                    pal::TEXT_FAINT
+                                }),
+                        ),
+                )
+                .child(pill_row),
         );
     }
-    wrap.into_element()
+
+    table.into_element()
 }
 
 pub fn enable_select(
@@ -1414,39 +2360,58 @@ pub fn render_proportion_bar(plan: &Value) -> AnyElement {
         );
     }
 
-    let mut legend = view().flex().flex_row().flex_wrap().items_center().gap_3();
-    for seg in &seg_arr {
-        let title = seg["title"].as_str().unwrap_or("");
-        let detail = seg["detail"].as_str().unwrap_or("");
-        let hex_c = parse_hex_rgb(seg["color"].as_str().unwrap_or("#3B82F6"));
-        legend = legend.child(
+    let mut legend_col = view().flex().flex_col().w_full().gap_1p5();
+    for row_segs in seg_arr.chunks(3) {
+        let mut row = view().flex().flex_row().items_center().w_full().gap_3();
+        for col_idx in 0..3 {
+            if let Some(seg) = row_segs.get(col_idx) {
+                let title = seg["title"].as_str().unwrap_or("");
+                let detail = seg["detail"].as_str().unwrap_or("");
+                let hex_c = parse_hex_rgb(seg["color"].as_str().unwrap_or("#3B82F6"));
+                row = row.child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap_1p5()
+                        .child(
+                            view()
+                                .size(px(8.0))
+                                .flex_shrink_0()
+                                .rounded(px(2.0))
+                                .bg(AdaptiveColor::rgb(hex_c, hex_c)),
+                        )
+                        .child(
+                            text(if detail.is_empty() {
+                                title.to_owned()
+                            } else {
+                                format!("{title}: {detail}")
+                            })
+                            .truncate()
+                            .text_xs()
+                            .text_color(pal::TEXT_SECONDARY),
+                        ),
+                );
+            } else {
+                row = row.child(view().flex_1().min_w(px(0.0)));
+            }
+        }
+        legend_col = legend_col.child(row);
+    }
+    if free_kib > 0.5 {
+        legend_col = legend_col.child(
             view()
                 .flex()
                 .flex_row()
-                .items_center()
-                .gap_1p5()
+                .justify_end()
+                .w_full()
                 .child(
-                    view()
-                        .size(px(8.0))
-                        .rounded(px(2.0))
-                        .bg(AdaptiveColor::rgb(hex_c, hex_c)),
-                )
-                .child(
-                    text(if detail.is_empty() {
-                        title.to_owned()
-                    } else {
-                        format!("{title}: {detail}")
-                    })
-                    .text_xs()
-                    .text_color(pal::TEXT_SECONDARY),
+                    text(format!("空闲: {free_kib:.0} / {total_kib:.0} KB"))
+                        .text_xs()
+                        .text_color(pal::TEXT_FAINT),
                 ),
-        );
-    }
-    if free_kib > 0.5 {
-        legend = legend.child(
-            text(format!("空闲: {free_kib:.0} / {total_kib:.0} KB"))
-                .text_xs()
-                .text_color(pal::TEXT_FAINT),
         );
     }
 
@@ -1456,7 +2421,7 @@ pub fn render_proportion_bar(plan: &Value) -> AnyElement {
         .w_full()
         .gap_2()
         .child(bar)
-        .child(legend)
+        .child(legend_col)
         .into_element()
 }
 

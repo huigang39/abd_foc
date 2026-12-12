@@ -2,9 +2,15 @@ use crate::{
     cli_client::{CliOrchestrator, SharedOrchestrator, ToolPathsConfig},
     data_bind::DataContext,
     renderer::render_workspace,
-    state::{StudioCtx, ToastItem, initial_workspace_states, layout_has_panel},
+    state::{
+        ScopeSampleBuffer, StudioCtx, ToastItem, collect_layout_panels, initial_workspace_states,
+        layout_has_panel,
+    },
     theme::{animated_tab_icon, icon_svg, pal, toast_kind_icon_and_color},
-    widgets::{BtnTone, action_btn, tabs_bar_reactive},
+    widgets::{
+        BtnTone, CommandSearchEntry, action_btn, command_search_box, status_badge,
+        tabs_bar_reactive,
+    },
     workbench::load_workbench,
 };
 use nsh_base::{
@@ -193,6 +199,10 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         link_full: signal(init_link.clone()),
         link_fast: signal(init_link),
         scope_frame: signal(init_scope),
+        scope_buf: Rc::new(RefCell::new(ScopeSampleBuffer::default())),
+        scope_gen: signal(0),
+        scope_toggle_req: signal(None),
+        active_scope_channels: signal(Vec::new()),
         active_job: signal(None),
         pdo_group: signal("全部".into()),
         pdo_collapsed: signal(std::collections::BTreeSet::new()),
@@ -204,6 +214,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         table_search: signal(String::new()),
         show_exit_modal: signal(false),
         show_tools_modal: signal(false),
+        show_status_modal: signal(false),
         dock_layouts: signal(init_dock_layouts),
         dock_ref: component_ref::<DockArea>(),
         notifications: signal(Vec::<ToastItem>::new()),
@@ -266,12 +277,213 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         });
     }
 
-    // Background ~16 Hz telemetry & oscilloscope sync loop
+    // Live in-window UI automation endpoint (`%TEMP%/rtstudio/rtstudio-ui.json`) so external UI tests
+    // drive `StudioCtx` signals, page navigation, inputs, builds, flashes, and controls visibly on the GUI thread.
+    {
+        type UiCmdItem = (Value, std::sync::mpsc::Sender<Value>);
+        let (ui_tx, ui_rx) = std::sync::mpsc::channel::<UiCmdItem>();
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader, Write};
+            let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", 0)) else {
+                return;
+            };
+            if let Ok(addr) = listener.local_addr() {
+                let dir = std::env::temp_dir().join("rtstudio");
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::fs::write(
+                    dir.join("rtstudio-ui.json"),
+                    serde_json::to_vec_pretty(&json!({
+                        "tool": "rtstudio",
+                        "port": addr.port(),
+                        "pid": std::process::id()
+                    }))
+                    .unwrap_or_default(),
+                );
+            }
+            for stream in listener.incoming().flatten() {
+                let tx = ui_tx.clone();
+                std::thread::spawn(move || {
+                    let Ok(mut writer) = stream.try_clone() else {
+                        return;
+                    };
+                    let reader = BufReader::new(stream);
+                    for line in reader.lines().map_while(Result::ok) {
+                        let t = line.trim();
+                        if t.is_empty() {
+                            continue;
+                        }
+                        let resp = match serde_json::from_str::<Value>(t) {
+                            Ok(cmd) => {
+                                let (rtx, rrx) = std::sync::mpsc::channel();
+                                if tx.send((cmd, rtx)).is_ok() {
+                                    rrx.recv_timeout(Duration::from_secs(5))
+                                        .unwrap_or_else(|_| json!({"ok": false, "error": "ui thread timeout"}))
+                                } else {
+                                    json!({"ok": false, "error": "ui channel closed"})
+                                }
+                            }
+                            Err(e) => json!({"ok": false, "error": e.to_string()}),
+                        };
+                        if let Ok(s) = serde_json::to_string(&resp)
+                            && (writeln!(writer, "{s}").is_err() || writer.flush().is_err())
+                        {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+
+        let ui_auto_ctx = ctx.clone();
+        let _ = set_interval(Duration::from_millis(30), move || {
+            while let Ok((cmd, reply_tx)) = ui_rx.try_recv() {
+                let kind = cmd["cmd"].as_str().unwrap_or("inspect");
+                let out = match kind {
+                    "action" => {
+                        let val = cmd.get("value").cloned().unwrap_or(Value::Null);
+                        let picked = cmd["picked"].as_str().map(str::to_owned);
+                        ui_auto_ctx.execute_action(&cmd["spec"], val, picked);
+                        json!({"ok": true})
+                    }
+                    "navigate" => {
+                        let ws = cmd["workspace"].as_str();
+                        if let Some(pg) = cmd["page"].as_str() {
+                            ui_auto_ctx.navigate_page(ws, pg);
+                        } else if let Some(w) = ws {
+                            ui_auto_ctx.active_workspace.set(w.to_owned());
+                        }
+                        if let Some(panel) = cmd["panel"].as_str() {
+                            ui_auto_ctx.focus_or_open_dock_panel(ws, panel);
+                        }
+                        json!({"ok": true})
+                    }
+                    "modal" => {
+                        if let Some(v) = cmd["status"].as_bool() {
+                            ui_auto_ctx.show_status_modal.set(v);
+                        }
+                        if let Some(v) = cmd["tools"].as_bool() {
+                            ui_auto_ctx.show_tools_modal.set(v);
+                        }
+                        if let Some(g) = cmd["sdoGroup"].as_str() {
+                            ui_auto_ctx.sdo_group.set(g.to_owned());
+                        }
+                        if let Some(l) = cmd["sdoLayer"].as_str() {
+                            ui_auto_ctx.sdo_layer.set(l.to_owned());
+                        }
+                        if let Some(g) = cmd["pdoGroup"].as_str() {
+                            ui_auto_ctx.pdo_group.set(g.to_owned());
+                        }
+                        json!({"ok": true})
+                    }
+                    _ => {
+                        let code = ui_auto_ctx.code_state.get_untracked();
+                        let lf = ui_auto_ctx.link_full.get_untracked();
+                        let lfast = ui_auto_ctx.link_fast.get_untracked();
+                        let sc = ui_auto_ctx.scope_frame.get_untracked();
+                        let notifs: Vec<Value> = ui_auto_ctx
+                            .notifications
+                            .get_untracked()
+                            .iter()
+                            .take(10)
+                            .map(|n| {
+                                json!({
+                                    "tone": n.tone,
+                                    "title": n.title,
+                                    "detail": n.detail
+                                })
+                            })
+                            .collect();
+                        let dock_panels: BTreeMap<String, Vec<String>> = ui_auto_ctx
+                            .dock_layouts
+                            .get_untracked()
+                            .iter()
+                            .map(|(k, l)| (k.clone(), collect_layout_panels(l)))
+                            .collect();
+                        let scope_rows = ui_auto_ctx.scope_buf.borrow().rows.len();
+                        json!({
+                            "ok": true,
+                            "booting": ui_auto_ctx.booting.get_untracked(),
+                            "activeWorkspace": ui_auto_ctx.active_workspace.get_untracked(),
+                            "activePages": ui_auto_ctx.active_pages.get_untracked(),
+                            "dockPanels": dock_panels,
+                            "uiState": ui_auto_ctx.ui_state.get_untracked(),
+                            "activeJob": ui_auto_ctx.active_job.get_untracked(),
+                            "showStatusModal": ui_auto_ctx.show_status_modal.get_untracked(),
+                            "notifications": notifs,
+                            "projectName": code["projectName"],
+                            "projectPath": code["projectPath"],
+                            "dirty": code["dirty"],
+                            "lastBuildStatus": code["lastBuildStatus"],
+                            "validation": code["validation"],
+                            "flashPlan": code["flashPlan"],
+                            "linkConnected": lfast["connected"],
+                            "linkEnabled": lfast["enabled"],
+                            "actualSampleHz": lfast["actualSampleHz"],
+                            "linkStatus": lfast["statusSummary"],
+                            "linkConnection": lf["connection"],
+                            "txpdoValues": lfast["txpdoValues"],
+                            "rxpdoValues": lfast["rxpdoValues"],
+                            "workflows": lfast["workflows"],
+                            "diagnostics": lfast["diagnostics"],
+                            "logs": lfast["logs"],
+                            "scopeSampleRows": scope_rows,
+                            "scopeChannelCount": sc["channels"].as_array().map_or(0, Vec::len),
+                            "sdoCount": lf["sdoEntries"].as_array().map_or(0, Vec::len)
+                        })
+                    }
+                };
+                let _ = reply_tx.send(out);
+            }
+        });
+    }
+
+    // Dedicated 60 FPS (`16 ms`) incremental oscilloscope sample stream (`scope.poll_samples`)
+    {
+        let scope_ctx = ctx.clone();
+        let scope_busy = Rc::new(RefCell::new(false));
+        let _ = set_interval(Duration::from_millis(16), move || {
+            if scope_ctx.booting.get_untracked() || *scope_busy.borrow() {
+                return;
+            }
+            let cur_ws = scope_ctx.active_workspace.get_untracked();
+            let in_dock_ws = scope_ctx.workbench.get_untracked()["workspaces"]
+                .as_array()
+                .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(&cur_ws)))
+                .is_some_and(|w| w["kind"].as_str() == Some("dock_area"));
+            if !in_dock_ws {
+                return;
+            }
+            let since_seq = scope_ctx.scope_buf.borrow().seq;
+            *scope_busy.borrow_mut() = true;
+            let busy_flag = Rc::clone(&scope_busy);
+            let bg_orch = Arc::clone(&scope_ctx.orch);
+            let c = scope_ctx.clone();
+            spawn(async move {
+                let res = blocking(move || {
+                    bg_orch.try_call_nonblocking(
+                        "rtscope",
+                        "scope.poll_samples",
+                        json!({"sinceSeq": since_seq}),
+                    )
+                })
+                .await;
+                *busy_flag.borrow_mut() = false;
+                if let Ok(Some(delta)) = res
+                    && c.scope_buf.borrow_mut().ingest_delta(&delta)
+                {
+                    c.scope_gen.set(c.scope_gen.get_untracked().wrapping_add(1));
+                }
+            });
+        });
+    }
+
+    // Background ~30 Hz telemetry & low-rate sparkline/stats sync loop
     {
         let poll_ctx = ctx.clone();
         let poll_busy = Rc::new(RefCell::new(false));
+        let poll_tick = Rc::new(RefCell::new(0u32));
         let req_panel = cfg.initial_panel.clone();
-        let _ = set_interval(Duration::from_millis(62), move || {
+        let _ = set_interval(Duration::from_millis(33), move || {
             if poll_ctx.booting.get_untracked() {
                 if let Some(ref slot) = pending_boot
                     && let Ok(mut guard) = slot.try_lock()
@@ -298,6 +510,11 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
             if *poll_busy.borrow() {
                 return;
             }
+            let tick_n = {
+                let mut t = poll_tick.borrow_mut();
+                *t = t.wrapping_add(1);
+                *t
+            };
             let cur_ws = poll_ctx.active_workspace.get_untracked();
             let in_dock_ws = poll_ctx.workbench.get_untracked()["workspaces"]
                 .as_array()
@@ -306,6 +523,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
             let prev_full_rev = poll_ctx.link_full.get_untracked()["fullRevision"]
                 .as_u64()
                 .unwrap_or(0);
+            let poll_scope_summary = in_dock_ws && tick_n.is_multiple_of(5);
 
             *poll_busy.borrow_mut() = true;
             let busy_flag = Rc::clone(&poll_busy);
@@ -324,7 +542,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
                     } else {
                         None
                     };
-                    let scope = if in_dock_ws {
+                    let scope = if poll_scope_summary {
                         bg_orch.try_call_nonblocking("rtscope", "scope.frame", json!({}))
                     } else {
                         None
@@ -379,7 +597,15 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     if is_desktop() && idiom() != nsh_core::platform::Idiom::Terminal {
         let mut tb = nsh_core::desktop::TitleBarOptions::default();
         tb.style = nsh_core::desktop::TitleBarStyle::Hidden;
-        tb.height = Some(px(48.0));
+        if cfg!(windows) {
+            tb.height = Some(px(62.0));
+            tb.controls_offset = Some(Point::new(px(9.0), px(9.0)));
+        } else if cfg!(target_os = "macos") {
+            tb.height = Some(px(54.0));
+            tb.controls_offset = Some(Point::new(px(20.0), px(23.0)));
+        } else {
+            tb.height = Some(px(48.0));
+        }
 
         let mut attrs = WindowAttributes::default();
         attrs.title_bar = Some(tb);
@@ -433,6 +659,7 @@ fn render_workbench(ctx: &StudioCtx) -> AnyElement {
     let c_toast = ctx.clone();
     let c_exit = ctx.clone();
     let c_tools = ctx.clone();
+    let c_status = ctx.clone();
 
     view()
         .relative()
@@ -487,30 +714,24 @@ fn render_workbench(ctx: &StudioCtx) -> AnyElement {
                                     render_workspace(&c_body, ws_spec)
                                 })),
                         ),
-                ),
+                )
+                .child(render_status_bar(&c_bar)),
         )
-        .child(render_status_bar(&c_bar))
         .child(render_toast_overlay(&c_toast))
         .child(render_unsaved_exit_modal(&c_exit))
         .child(render_tools_settings_modal(&c_tools))
+        .child(render_device_status_modal(&c_status))
         .into_element()
 }
 
 fn render_top_titlebar(ctx: &StudioCtx) -> AnyElement {
-    let traffic_pad = if cfg!(target_os = "macos") {
-        72.0
-    } else {
-        12.0
-    };
-
     let c_left = ctx.clone();
     let c_right = ctx.clone();
 
     title_bar()
         .w_full()
+        .min_h(px(46.0))
         .h(px(46.0))
-        .pl(px(traffic_pad))
-        .pr_3()
         .rounded_lg()
         .bg(pal::CARD_BG)
         .border_1()
@@ -522,6 +743,7 @@ fn render_top_titlebar(ctx: &StudioCtx) -> AnyElement {
                 .items_center()
                 .justify_between()
                 .size_full()
+                .px_3()
                 .gap_3()
                 .child(render_inline_menubar_and_title(&c_left))
                 .child(render_right_toolbar_strip(&c_right)),
@@ -611,7 +833,7 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
                                 ),
                         )
                         .child(if mkind == "window_menu" {
-                            render_window_menu_popover(&c_pop, open_menu_id)
+                            render_window_menu_popover(&c_pop, move || open_menu_id.set(None))
                         } else {
                             render_declarative_menu_popover_reactive(
                                 &c_pop,
@@ -794,7 +1016,7 @@ fn render_declarative_menu_popover(
 
 fn render_window_menu_popover(
     ctx: &StudioCtx,
-    open_sig: Signal<Option<String>>,
+    on_close: impl Fn() + Clone + 'static,
 ) -> AnyElement {
     let c = ctx.clone();
     dynamic(move || {
@@ -806,6 +1028,7 @@ fn render_window_menu_popover(
             .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(&ws_id)));
 
         let mut col = view()
+            .app_class("shadow-lg")
             .flex()
             .flex_col()
             .w(px(228.0))
@@ -828,6 +1051,7 @@ fn render_window_menu_popover(
                 .unwrap_or("operate")
                 .to_owned();
             let c_go = c.clone();
+            let cls = on_close.clone();
             col = col
                 .child(
                     view().px_2p5().py_1p5().child(
@@ -838,7 +1062,7 @@ fn render_window_menu_popover(
                 )
                 .child(view().h(px(1.0)).my_1().bg(pal::BORDER))
                 .child(menu_row("切换到运行视图", "", false, move || {
-                    open_sig.set(None);
+                    cls();
                     c_go.active_workspace.set(target_dock_ws.clone());
                 }));
             return col.into_element();
@@ -849,6 +1073,17 @@ fn render_window_menu_popover(
         let panels = ws_spec["panels"].as_array().cloned().unwrap_or_default();
         let presets = ws_spec["presets"].as_array().cloned().unwrap_or_default();
         let area_ref = c.dock_ref.clone();
+
+        if ws_id == "operate" {
+            let c_new = c.clone();
+            let cls_new = on_close.clone();
+            col = col
+                .child(menu_row("+ 新建示波器窗口", "", false, move || {
+                    cls_new();
+                    let _ = c_new.spawn_new_scope_panel();
+                }))
+                .child(view().h(px(1.0)).my_1().bg(pal::BORDER));
+        }
 
         for p in panels {
             let pid = p["id"].as_str().unwrap_or("").to_owned();
@@ -875,6 +1110,21 @@ fn render_window_menu_popover(
             ));
         }
 
+        if let Some(l) = cur_layout {
+            for dyn_pid in collect_layout_panels(l) {
+                if let Some(num_str) = dyn_pid.strip_prefix("op::scope:") {
+                    let ptitle = format!("示波器 {num_str}");
+                    let area_t = area_ref.clone();
+                    let pid_click = dyn_pid;
+                    col = col.child(menu_row(&ptitle, "✓", true, move || {
+                        if let Some(api) = area_t.api::<DockAreaApi>() {
+                            api.close_panel(PanelId::new(pid_click.clone()));
+                        }
+                    }));
+                }
+            }
+        }
+
         if !presets.is_empty() {
             col = col.child(view().h(px(1.0)).my_1().bg(pal::BORDER));
             for pr in presets {
@@ -882,8 +1132,9 @@ fn render_window_menu_popover(
                 let pr_title = pr["title"].as_str().unwrap_or(&pr_id).to_owned();
                 let c_pr = c.clone();
                 let ws_cp = ws_id.clone();
+                let cls = on_close.clone();
                 col = col.child(menu_row(&pr_title, "", false, move || {
-                    open_sig.set(None);
+                    cls();
                     c_pr.apply_dock_preset(&ws_cp, &pr_id);
                 }));
             }
@@ -896,18 +1147,15 @@ fn render_window_menu_popover(
 
 fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
     let c = ctx.clone();
-    let c_save = ctx.clone();
-    let c_tools = ctx.clone();
 
     // NSH Gallery `Tool palette` (`ToolbarDemo.tsx` -> `Palette()`):
-    // Vertical tool track (`p-[3px]`, `gap-[2px]`, `rounded-[10px]`, `border-control`, `bg-card`, `shadow-xs`),
-    // persistent `tabs(Axis::Vertical)` so `finish.on` (`TOOL_ON_BG`) springs vertically (`280ms / 0.85 damping`)
-    // between tools without unmounting, plus `active:scale-[0.90]` press sink, hairline `<Rule />`, and `<Command />` tools!
+    // Vertical tool track (`p-[3px]`, `gap-[2px]`, `rounded-[10px]`, `border-control`, `bg-card`, `shadow-2xs`),
+    // persistent `tabs(Axis::Vertical)` so `finish.on` (`TOOL_ON_BG`) springs vertically between workspaces.
     view()
         .flex()
         .flex_col()
         .items_center()
-        .justify_between()
+        .justify_start()
         .w(px(38.0))
         .h_full()
         .p(px(3.0))
@@ -1039,55 +1287,8 @@ fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                     }
 
                     palette_tabs.into_element()
-                }))
-                // NSH Gallery `Tool palette` `<Rule vertical />` hairline separator + `<Command />` tools
-                .child(view().w(px(22.0)).h(px(1.0)).my_1().bg(pal::BORDER))
-                .child({
-                    let c_sv_press = c_save.clone();
-                    let code_sig = c_save.code_state;
-                    button()
-                        .app_class("transition-transform duration-150 ease-out active:scale-[0.90]")
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .size(px(30.0))
-                        .rounded(px(7.0))
-                        .cursor(Cursor::Pointer)
-                        .hover(|h| h.bg(pal::HOVER_WHISPER))
-                        .on_press(move || c_sv_press.save_project(false))
-                        .child(icon_svg("save", 15.0).text_color(pal::TEXT_MUTED))
-                        .child(dynamic(move || {
-                            if code_sig.get()["dirty"].as_bool() == Some(true) {
-                                view()
-                                    .pointer_events(PointerEvents::None)
-                                    .absolute()
-                                    .top(px(4.0))
-                                    .right(px(4.0))
-                                    .size(px(5.0))
-                                    .rounded_full()
-                                    .bg(pal::WARNING)
-                                    .into_element()
-                            } else {
-                                view().into_element()
-                            }
-                        }))
-                }),
+                })),
         )
-        .child({
-            let show_sig = c_tools.show_tools_modal;
-            button()
-                .app_class("transition-transform duration-150 ease-out active:scale-[0.90]")
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(30.0))
-                .rounded(px(7.0))
-                .cursor(Cursor::Pointer)
-                .hover(|h| h.bg(pal::HOVER_WHISPER))
-                .on_press(move || show_sig.set(true))
-                .child(icon_svg("terminal", 15.0).text_color(pal::TEXT_MUTED))
-        })
         .into_element()
 }
 
@@ -1097,6 +1298,14 @@ fn render_right_toolbar_strip(ctx: &StudioCtx) -> AnyElement {
         Some("notifications" | "demo-notifications")
     );
     let notif_pop = signal(init_notif_open);
+    let cmd_search_sig = signal(String::new());
+    let cmd_pop_open = signal(false);
+    on_key_with("mod+k", KeyOptions::default(), move |_| {
+        cmd_search_sig.set(String::new());
+        cmd_pop_open.set(!cmd_pop_open.get_untracked());
+    });
+    let c_cmd_list = ctx.clone();
+    let c_cmd_pick = ctx.clone();
     let c_conn = ctx.clone();
     let c_notif = ctx.clone();
 
@@ -1106,6 +1315,162 @@ fn render_right_toolbar_strip(ctx: &StudioCtx) -> AnyElement {
         .items_center()
         .gap_2()
         .window_drag(false)
+        .child(command_search_box(
+            cmd_search_sig,
+            "搜索命令或页面…",
+            196.0,
+            Some("Ctrl+K"),
+            Some(cmd_pop_open),
+            move || {
+                let mut entries = Vec::new();
+                let wb = c_cmd_list.workbench.get();
+                if let Some(wss) = wb["workspaces"].as_array() {
+                    for ws in wss {
+                        let ws_id = ws["id"].as_str().unwrap_or("");
+                        let ws_title = ws["title"].as_str().unwrap_or(ws_id);
+                        if let Some(secs) = ws["sections"].as_array() {
+                            for sec in secs {
+                                let sec_t = sec["title"].as_str().unwrap_or(ws_title);
+                                if let Some(pages) = sec["pages"].as_array() {
+                                    for pg in pages {
+                                        if let (Some(pid), Some(pt)) =
+                                            (pg["id"].as_str(), pg["title"].as_str())
+                                        {
+                                            entries.push(CommandSearchEntry {
+                                                id: format!("page:{ws_id}:{pid}"),
+                                                label: pt.to_owned(),
+                                                group: format!("{ws_title} · {sec_t}"),
+                                                icon: Some("sliders"),
+                                                hint: String::new(),
+                                                keywords: vec![
+                                                    pid.to_owned(),
+                                                    sec_t.to_owned(),
+                                                    ws_title.to_owned(),
+                                                ],
+                                                disabled: false,
+                                                checked: false,
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(panels) = ws["panels"].as_array() {
+                            for pn in panels {
+                                if let (Some(pid), Some(pt)) =
+                                    (pn["id"].as_str(), pn["title"].as_str())
+                                {
+                                    entries.push(CommandSearchEntry {
+                                        id: format!("panel:{ws_id}:{pid}"),
+                                        label: format!("打开面板 · {pt}"),
+                                        group: "视图与面板".into(),
+                                        icon: Some("window-panels"),
+                                        hint: String::new(),
+                                        keywords: vec![pid.to_owned(), pt.to_owned()],
+                                        disabled: false,
+                                        checked: false,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                entries.extend([
+                    CommandSearchEntry {
+                        id: "act:new_scope".into(),
+                        label: "新建示波器窗口".into(),
+                        group: "视图与面板".into(),
+                        icon: Some("plus"),
+                        hint: String::new(),
+                        keywords: vec!["scope".into(), "oscilloscope".into(), "示波器".into()],
+                        disabled: false,
+                        checked: false,
+                    },
+                    CommandSearchEntry {
+                        id: "act:save".into(),
+                        label: "保存工程并生成固件配置".into(),
+                        group: "工程与设备".into(),
+                        icon: Some("save"),
+                        hint: "Ctrl+S".into(),
+                        keywords: vec!["save".into(), "project".into()],
+                        disabled: false,
+                        checked: false,
+                    },
+                    CommandSearchEntry {
+                        id: "act:connect".into(),
+                        label: "连接 / 断开关节".into(),
+                        group: "工程与设备".into(),
+                        icon: Some("connection"),
+                        hint: String::new(),
+                        keywords: vec!["jlink".into(), "connect".into()],
+                        disabled: false,
+                        checked: false,
+                    },
+                    CommandSearchEntry {
+                        id: "act:theme_dark".into(),
+                        label: "切换深色主题".into(),
+                        group: "外观".into(),
+                        icon: Some("moon"),
+                        hint: String::new(),
+                        keywords: vec!["dark".into(), "theme".into()],
+                        disabled: false,
+                        checked: c_cmd_list.appearance_pref.get() == Appearance::Dark,
+                    },
+                    CommandSearchEntry {
+                        id: "act:theme_light".into(),
+                        label: "切换浅色主题".into(),
+                        group: "外观".into(),
+                        icon: Some("sun"),
+                        hint: String::new(),
+                        keywords: vec!["light".into(), "theme".into()],
+                        disabled: false,
+                        checked: c_cmd_list.appearance_pref.get() == Appearance::Light,
+                    },
+                ]);
+                entries
+            },
+            move |picked| {
+                cmd_search_sig.set(String::new());
+                if let Some(rest) = picked.strip_prefix("page:") {
+                    if let Some((ws, pg)) = rest.split_once(':') {
+                        c_cmd_pick.navigate_page(Some(ws), pg);
+                    }
+                } else if let Some(rest) = picked.strip_prefix("panel:") {
+                    if let Some((ws, pn)) = rest.split_once(':') {
+                        c_cmd_pick.focus_or_open_dock_panel(Some(ws), pn);
+                    }
+                } else {
+                    match picked.as_str() {
+                        "act:new_scope" => {
+                            c_cmd_pick.execute_action(
+                                &json!({"action": "new_scope_panel"}),
+                                Value::Null,
+                                None,
+                            );
+                        }
+                        "act:save" => {
+                            c_cmd_pick.execute_action(
+                                &json!({"action": "project_save"}),
+                                Value::Null,
+                                None,
+                            );
+                        }
+                        "act:connect" => {
+                            c_cmd_pick.call_rtlink("conn.toggle", json!({}), None);
+                        }
+                        "act:theme_dark" => {
+                            c_cmd_pick.appearance_pref.set(Appearance::Dark);
+                            set_color_scheme(Appearance::Dark);
+                        }
+                        "act:theme_light" => {
+                            c_cmd_pick.appearance_pref.set(Appearance::Light);
+                            set_color_scheme(Appearance::Light);
+                        }
+                        _ => {}
+                    }
+                }
+            },
+        ))
         .child(dynamic(move || {
             // Rebuilds ONLY if `.rtstudio.json` workbench spec changes, keeping NSH `Tabs` mounted for smooth spring motion!
             let wb = c_conn.workbench.get();
@@ -1234,6 +1599,35 @@ fn render_right_toolbar_strip(ctx: &StudioCtx) -> AnyElement {
             row.into_element()
         }))
         .child(view().w(px(1.0)).h(px(18.0)).bg(pal::BORDER))
+        .child({
+            let win_pop = signal(false);
+            let c_win = c_notif.clone();
+            popover()
+                .open(move || win_pop.get())
+                .placement(Placement::Bottom)
+                .align(Align::End)
+                .offset(px(6.0))
+                .on_open_change(move |ev: &PopoverEvent| {
+                    if let PopoverEvent::OpenChange(next, _) = ev {
+                        win_pop.set(*next);
+                    }
+                })
+                .trigger(
+                    view()
+                        .focusable(true)
+                        .role(AccessibilityRole::Button)
+                        .app_class("transition duration-150 ease-out active:scale-90")
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(28.0))
+                        .rounded(px(7.0))
+                        .cursor(Cursor::Pointer)
+                        .hover(|h| h.bg(pal::HOVER_SURFACE))
+                        .child(icon_svg("window-panels", 15.0).text_color(pal::TEXT_SECONDARY)),
+                )
+                .child(render_window_menu_popover(&c_win, move || win_pop.set(false)))
+        })
         .child({
             let unread_for_open = c_notif.unread_count;
             let unread_sig = c_notif.unread_count;
@@ -1679,12 +2073,16 @@ fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             if dc.resolve("$code/dirty").as_bool() == Some(true) {
                 parts.push("工程未保存".into());
             }
-            let hz = dc
-                .resolve("$link/connection/sampleHz")
+            let actual_hz = dc
+                .resolve("$link/actualSampleHz")
                 .as_f64()
-                .unwrap_or(1000.0);
+                .unwrap_or(0.0);
             if dc.resolve("$link/connected").as_bool() == Some(true) {
-                right_badge = format!("{hz:.0} Hz");
+                right_badge = if actual_hz >= 1000.0 {
+                    format!("{:.2} KHz", actual_hz / 1000.0)
+                } else {
+                    format!("{:.0} Hz", actual_hz.max(0.0))
+                };
             }
             (bar_tone, short_lbl, parts.join(" · "))
         };
@@ -1709,14 +2107,14 @@ fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 AdaptiveColor::rgb(0xDCFCE7, 0xDCFCE7),
             ),
             "accent" => (
-                AdaptiveColor::rgb(0x7C52CC, 0x6B42B8),
-                AdaptiveColor::rgb(0x6B42B8, 0x9F7AEA),
-                AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
-                AdaptiveColor::rgb(0xEDE9FE, 0xEDE9FE),
+                pal::PRIMARY,
+                pal::PRIMARY_BORDER,
+                pal::PRIMARY_FG,
+                pal::PRIMARY_FG,
             ),
             _ => (
                 pal::CARD_BG,
-                pal::BORDER,
+                pal::CONTROL_BORDER,
                 pal::TEXT_SECONDARY,
                 pal::TEXT_MUTED,
             ),
@@ -1749,17 +2147,19 @@ fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
         };
 
         view()
+            .app_class("shadow-2xs transition-colors duration-150 ease-out")
             .flex()
             .flex_row()
             .items_center()
             .justify_between()
             .w_full()
-            .h(px(26.0))
+            .h(px(28.0))
             .px_3()
             .gap_2p5()
             .flex_shrink_0()
+            .rounded(px(10.0))
             .bg(bg_c)
-            .border_t_1()
+            .border_1()
             .border_color(border_c)
             .overflow_hidden()
             .child(
@@ -2250,6 +2650,343 @@ fn render_tools_settings_modal(ctx: &StudioCtx) -> AnyElement {
                                     });
                                 },
                             )),
+                    ),
+            )
+            .into_element()
+    })
+    .into_element()
+}
+
+fn render_device_status_modal(ctx: &StudioCtx) -> AnyElement {
+    let c = ctx.clone();
+    dynamic(move || {
+        if !c.show_status_modal.get() {
+            return view().into_element();
+        }
+        // Keep the modal frame, header, `清除故障` button, and `关闭` button 100% stable across 30 Hz `link_fast` updates
+        // so mouse clicks are NEVER interrupted by DOM re-mounts!
+        let c_title = c.clone();
+        let title_memo = computed(move || {
+            let fast = c_title.link_fast.get();
+            let full = c_title.link_full.get();
+            let diag = if fast.get("diagnostics").is_some_and(Value::is_object) {
+                &fast["diagnostics"]
+            } else {
+                &full["diagnostics"]
+            };
+            diag["modalTitle"]
+                .as_str()
+                .unwrap_or("设备状态诊断")
+                .to_owned()
+        });
+        let c_body = c.clone();
+        let diag_body_memo = computed(move || {
+            let fast = c_body.link_fast.get();
+            let full = c_body.link_full.get();
+            let diag = if fast.get("diagnostics").is_some_and(Value::is_object) {
+                &fast["diagnostics"]
+            } else {
+                &full["diagnostics"]
+            };
+            let alert_txt = diag["alert"].as_str().unwrap_or("").trim().to_owned();
+            let cards = diag["cards"].as_array().cloned().unwrap_or_default();
+            (alert_txt, cards)
+        });
+
+        let c_cls = c.clone();
+        let c_backdrop = c.clone();
+        let c_clear = c.clone();
+
+        view()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(AdaptiveColor::rgb(0x000000, 0x000000).opacity(0.45))
+            .on_press(move || c_backdrop.show_status_modal.set(false))
+            .child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .w(px(620.0))
+                    .max_h(px(560.0))
+                    .p_4()
+                    .gap_3()
+                    .rounded_xl()
+                    .bg(pal::POPOVER_BG)
+                    .border_1()
+                    .border_color(pal::BORDER_STRONG)
+                    .on_press(|| {})
+                    .child(
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                text(move || title_memo.get())
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(pal::TEXT_PRIMARY),
+                            )
+                            .child(
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(action_btn(
+                                        "清除故障",
+                                        Some("refresh"),
+                                        BtnTone::Outline,
+                                        false,
+                                        move || {
+                                            c_clear.call_rtlink(
+                                                "conn.clear_fault",
+                                                json!({}),
+                                                Some("已发送清除故障指令"),
+                                            );
+                                        },
+                                    ))
+                                    .child(action_btn(
+                                        "关闭",
+                                        Some("close"),
+                                        BtnTone::Outline,
+                                        false,
+                                        move || c_cls.show_status_modal.set(false),
+                                    )),
+                            ),
+                    )
+                    .child(
+                        scroll()
+                            .w_full()
+                            .max_h(px(480.0))
+                            .child(dynamic(move || {
+                                let (alert_txt, cards) = diag_body_memo.get();
+                                let mut body_col = view().flex().flex_col().w_full().gap_2p5().pr_1();
+
+                                if !alert_txt.is_empty() {
+                                    body_col = body_col.child(
+                                        view()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_2()
+                                            .p_2p5()
+                                            .rounded_lg()
+                                            .bg(pal::DANGER_SOFT)
+                                            .border_1()
+                                            .border_color(pal::DANGER_BORDER)
+                                            .child(
+                                                icon_svg("triangle-alert", 14.0)
+                                                    .text_color(pal::DANGER),
+                                            )
+                                            .child(
+                                                text(alert_txt)
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(pal::DANGER),
+                                            ),
+                                    );
+                                }
+
+                                for card in cards {
+                                    let title = card["title"].as_str().unwrap_or("").to_owned();
+                                    let meta = card["meta"].as_str().unwrap_or("").to_owned();
+                                    let c_badge_lbl =
+                                        card["badgeLabel"].as_str().unwrap_or("").to_owned();
+                                    let c_badge_tone =
+                                        card["badgeTone"].as_str().unwrap_or("neutral");
+                                    let metrics =
+                                        card["metrics"].as_array().cloned().unwrap_or_default();
+                                    let items =
+                                        card["items"].as_array().cloned().unwrap_or_default();
+                                    let empty_txt =
+                                        card["emptyText"].as_str().unwrap_or("").to_owned();
+                                    let footer_lbl =
+                                        card["footerLabel"].as_str().unwrap_or("").to_owned();
+                                    let footer_txt =
+                                        card["footerText"].as_str().unwrap_or("").to_owned();
+                                    let footer_tone =
+                                        card["footerTone"].as_str().unwrap_or("neutral");
+
+                                    let card_border = match c_badge_tone {
+                                        "danger" => pal::DANGER_BORDER,
+                                        "warning" => pal::WARNING_BORDER,
+                                        _ => pal::BORDER,
+                                    };
+
+                                    let mut card_el = view()
+                                        .flex()
+                                        .flex_col()
+                                        .w_full()
+                                        .p_3()
+                                        .gap_2p5()
+                                        .rounded_lg()
+                                        .bg(pal::CARD_BG)
+                                        .border_1()
+                                        .border_color(card_border)
+                                        .child(
+                                            view()
+                                                .flex()
+                                                .flex_row()
+                                                .items_center()
+                                                .justify_between()
+                                                .gap_2()
+                                                .child(
+                                                    view()
+                                                        .flex()
+                                                        .flex_row()
+                                                        .items_center()
+                                                        .gap_2()
+                                                        .child(
+                                                            text(title)
+                                                                .text_xs()
+                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .text_color(pal::TEXT_PRIMARY),
+                                                        )
+                                                        .when(!meta.is_empty(), |r| {
+                                                            r.child(
+                                                                text(meta)
+                                                                    .font_family(pal::FONT_MONO)
+                                                                    .text_xs()
+                                                                    .text_color(pal::TEXT_FAINT),
+                                                            )
+                                                        }),
+                                                )
+                                                .when(!c_badge_lbl.is_empty(), |r| {
+                                                    r.child(status_badge(c_badge_lbl, c_badge_tone))
+                                                }),
+                                        );
+
+                                    if !metrics.is_empty() {
+                                        for chunk in metrics.chunks(3) {
+                                            let mut row = view().flex().flex_row().w_full().gap_2();
+                                            for m in chunk {
+                                                let m_lbl =
+                                                    m["label"].as_str().unwrap_or("").to_owned();
+                                                let m_val =
+                                                    m["value"].as_str().unwrap_or("-").to_owned();
+                                                let prob = m["problem"].as_bool() == Some(true);
+                                                row = row.child(
+                                                    view()
+                                                        .flex()
+                                                        .flex_col()
+                                                        .flex_1()
+                                                        .min_w(px(0.0))
+                                                        .p_2p5()
+                                                        .gap_1()
+                                                        .rounded_md()
+                                                        .bg(if prob {
+                                                            pal::DANGER_SOFT
+                                                        } else {
+                                                            pal::CARD_SUBTLE
+                                                        })
+                                                        .border_1()
+                                                        .border_color(if prob {
+                                                            pal::DANGER_BORDER
+                                                        } else {
+                                                            pal::BORDER
+                                                        })
+                                                        .child(
+                                                            text(m_lbl)
+                                                                .text_xs()
+                                                                .text_color(pal::TEXT_MUTED),
+                                                        )
+                                                        .child(
+                                                            text(m_val)
+                                                                .font_family(pal::FONT_MONO)
+                                                                .text_sm()
+                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .text_color(if prob {
+                                                                    pal::DANGER
+                                                                } else {
+                                                                    pal::TEXT_PRIMARY
+                                                                }),
+                                                        ),
+                                                );
+                                            }
+                                            card_el = card_el.child(row);
+                                        }
+                                    }
+
+                                    if !items.is_empty() {
+                                        let mut list_col =
+                                            view().flex().flex_col().w_full().gap_1p5();
+                                        for it in items {
+                                            let it_txt =
+                                                it["text"].as_str().unwrap_or("").to_owned();
+                                            let it_tone = it["tone"].as_str().unwrap_or("danger");
+                                            let dot_c = if it_tone == "warning" {
+                                                pal::WARNING
+                                            } else {
+                                                pal::DANGER
+                                            };
+                                            list_col = list_col.child(
+                                                view()
+                                                    .flex()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .gap_2()
+                                                    .child(
+                                                        view()
+                                                            .size(px(6.0))
+                                                            .rounded_full()
+                                                            .bg(dot_c),
+                                                    )
+                                                    .child(
+                                                        text(it_txt)
+                                                            .text_xs()
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .text_color(pal::TEXT_PRIMARY),
+                                                    ),
+                                            );
+                                        }
+                                        card_el = card_el.child(list_col);
+                                    } else if !empty_txt.is_empty() && metrics.is_empty() {
+                                        card_el = card_el.child(
+                                            text(empty_txt).text_xs().text_color(pal::TEXT_FAINT),
+                                        );
+                                    }
+
+                                    if !footer_lbl.is_empty() && !footer_txt.is_empty() {
+                                        let ft_color = match footer_tone {
+                                            "danger" => pal::DANGER,
+                                            "warning" => pal::WARNING,
+                                            "success" => pal::SUCCESS,
+                                            _ => pal::TEXT_SECONDARY,
+                                        };
+                                        card_el = card_el.child(
+                                            view()
+                                                .flex()
+                                                .flex_row()
+                                                .items_center()
+                                                .justify_between()
+                                                .pt_1p5()
+                                                .border_t_1()
+                                                .border_color(pal::BORDER)
+                                                .child(
+                                                    text(footer_lbl)
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(pal::TEXT_MUTED),
+                                                )
+                                                .child(
+                                                    text(footer_txt)
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(ft_color),
+                                                ),
+                                        );
+                                    }
+
+                                    body_col = body_col.child(card_el);
+                                }
+
+                                body_col.into_element()
+                            })),
                     ),
             )
             .into_element()

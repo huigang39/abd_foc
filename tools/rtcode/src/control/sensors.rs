@@ -417,7 +417,77 @@ pub mod torque_sensor {
 pub mod temperature_filters {
     use serde_json::{Value, json};
 
+    pub fn migrate_unified(project: &mut Value) {
+        let Some(children) = project
+            .pointer_mut("/instances/algo-filter/parameters/children")
+            .and_then(Value::as_array_mut)
+        else {
+            return;
+        };
+        let has_unified = children.iter().any(|c| c["type"] == "temperature_low_pass");
+        let legacy_indices: Vec<usize> = children
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| {
+                matches!(
+                    c["type"].as_str(),
+                    Some("motor_temperature_low_pass" | "inverter_temperature_low_pass")
+                )
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if legacy_indices.is_empty() {
+            return;
+        }
+        if !has_unified {
+            let mut cutoff = 0.8_f64;
+            let mut compiled = false;
+            let mut enabled = false;
+            for &idx in &legacy_indices {
+                let c = &children[idx];
+                if let Some(hz) = c["parameters"]["cutoffHz"].as_f64().filter(|v| *v > 0.0) {
+                    cutoff = hz;
+                }
+                if c["compiled"].as_bool() != Some(false) {
+                    compiled = true;
+                }
+                if c["enabled"].as_bool() == Some(true) {
+                    enabled = true;
+                }
+            }
+            let first = legacy_indices[0];
+            children[first] = json!({
+                "id": "temperature_low_pass",
+                "type": "temperature_low_pass",
+                "name": "温度低通滤波器",
+                "compiled": compiled,
+                "enabled": enabled,
+                "routing": {},
+                "parameters": { "cutoffHz": cutoff }
+            });
+            for &idx in legacy_indices[1..].iter().rev() {
+                children.remove(idx);
+            }
+        } else {
+            children.retain(|c| {
+                !matches!(
+                    c["type"].as_str(),
+                    Some("motor_temperature_low_pass" | "inverter_temperature_low_pass")
+                )
+            });
+        }
+        for c in children.iter_mut() {
+            match c["type"].as_str() {
+                Some("temperature_low_pass") => c["name"] = json!("温度低通滤波器"),
+                Some("load_torque_low_pass") => c["name"] = json!("负载力矩低通滤波器"),
+                Some("load_torque_motor_speed_notch") => c["name"] = json!("负载力矩动态陷波器"),
+                _ => {}
+            }
+        }
+    }
+
     pub fn initialize(project: &mut Value) {
+        migrate_unified(project);
         if project.pointer("/compatibility/temperatureFilterPolicy").and_then(Value::as_str) == Some("configurable-v1") { return; }
         let Some(instance) = project.pointer_mut("/instances/algo-filter") else { return };
         if !instance["parameters"]["children"].is_array() {
@@ -425,11 +495,14 @@ pub mod temperature_filters {
         }
         let mut added = false;
         let children = instance["parameters"]["children"].as_array_mut().unwrap();
-        for (kind, name) in [("motor_temperature_low_pass", "电机温度低通"), ("inverter_temperature_low_pass", "逆变器温度低通")] {
-            if !children.iter().any(|child| child["type"] == kind) {
-                added = true;
-                children.push(json!({"id":kind,"type":kind,"name":name,"compiled":true,"enabled":true,"routing":{},"parameters":{"cutoffHz":0.8}}));
-            }
+        if !children.iter().any(|child| {
+            matches!(
+                child["type"].as_str(),
+                Some("temperature_low_pass" | "motor_temperature_low_pass" | "inverter_temperature_low_pass")
+            )
+        }) {
+            added = true;
+            children.push(json!({"id":"temperature_low_pass","type":"temperature_low_pass","name":"温度低通滤波器","compiled":true,"enabled":true,"routing":{},"parameters":{"cutoffHz":0.8}}));
         }
         if added {
             instance["enabled"] = json!(true);
@@ -443,7 +516,24 @@ pub mod temperature_filters {
         let instance = &project["instances"]["algo-filter"];
         if instance["enabled"] != true || instance["runtimeEnabled"] != true { return Ok(0); }
         let children = crate::configuration::items(&instance["parameters"]["children"]);
-        let active: Vec<_> = children.iter().filter(|child| child["type"] == kind && child["compiled"] == true && child["enabled"] == true).collect();
+        let unified: Vec<_> = children
+            .iter()
+            .filter(|child| {
+                child["type"] == "temperature_low_pass"
+                    && child["compiled"] == true
+                    && child["enabled"] == true
+            })
+            .collect();
+        let active: Vec<_> = if !unified.is_empty() {
+            unified
+        } else {
+            children
+                .iter()
+                .filter(|child| {
+                    child["type"] == kind && child["compiled"] == true && child["enabled"] == true
+                })
+                .collect()
+        };
         if active.len() > 1 { return Err("同一温度只允许启用一个低通滤波器".into()); }
         let Some(child) = active.first() else { return Ok(0) };
         let limit = crate::schedule::temperature_frequency_hz(project)? * 0.45;

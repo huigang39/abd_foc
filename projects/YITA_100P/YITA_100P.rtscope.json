@@ -6,10 +6,10 @@
       "title": "电流 (A)"
     },
     "speed": {
-      "title": "角速度 (rad/s)"
+      "title": "速度 (rad/s)"
     },
     "rpm": {
-      "title": "转速 (rpm)"
+      "title": "速度 (rpm)"
     },
     "angle": {
       "title": "角度 (rad)"
@@ -29,44 +29,9 @@
   },
   "channels": [
     {
-      "id": "iq_a",
-      "label": "q轴电流 Iq",
-      "unit": "A",
-      "axisGroup": "current",
-      "color": "#0EA5E9",
-      "defaultVisible": true,
-      "dashed": false
-    },
-    {
-      "id": "iq_target_a",
-      "label": "目标电流",
-      "unit": "A",
-      "axisGroup": "current",
-      "color": "#F59E0B",
-      "defaultVisible": true,
-      "dashed": true
-    },
-    {
-      "id": "id_a",
-      "label": "d轴电流 Id",
-      "unit": "A",
-      "axisGroup": "current",
-      "color": "#6366F1",
-      "defaultVisible": false,
-      "dashed": false
-    },
-    {
-      "id": "output_speed_rad_s",
-      "label": "出轴角速度",
-      "unit": "rad/s",
-      "axisGroup": "speed",
-      "color": "#10B981",
-      "defaultVisible": true,
-      "dashed": false
-    },
-    {
       "id": "output_position_rad",
-      "label": "出轴位置",
+      "label": "输出轴位置",
+      "group": "TxPDO · 输出轴",
       "unit": "rad",
       "axisGroup": "angle",
       "color": "#8B5CF6",
@@ -74,17 +39,19 @@
       "dashed": false
     },
     {
-      "id": "motor_speed_rpm",
-      "label": "电机转速",
-      "unit": "rpm",
-      "axisGroup": "rpm",
-      "color": "#14B8A6",
-      "defaultVisible": false,
+      "id": "output_speed_rad_s",
+      "label": "输出轴速度",
+      "group": "TxPDO · 输出轴",
+      "unit": "rad/s",
+      "axisGroup": "speed",
+      "color": "#10B981",
+      "defaultVisible": true,
       "dashed": false
     },
     {
       "id": "motor_position_rad",
-      "label": "电机转角",
+      "label": "电机轴位置",
+      "group": "TxPDO · 电机轴",
       "unit": "rad",
       "axisGroup": "angle",
       "color": "#EC4899",
@@ -92,8 +59,19 @@
       "dashed": false
     },
     {
+      "id": "motor_speed_rpm",
+      "label": "电机轴速度",
+      "group": "TxPDO · 电机轴",
+      "unit": "rpm",
+      "axisGroup": "rpm",
+      "color": "#14B8A6",
+      "defaultVisible": false,
+      "dashed": false
+    },
+    {
       "id": "electrical_angle_rad",
       "label": "电角度",
+      "group": "TxPDO · 电机轴",
       "unit": "rad",
       "axisGroup": "angle",
       "color": "#F97316",
@@ -101,17 +79,9 @@
       "dashed": false
     },
     {
-      "id": "load_torque_nm",
-      "label": "负载力矩",
-      "unit": "N·m",
-      "axisGroup": "torque",
-      "color": "#EF4444",
-      "defaultVisible": false,
-      "dashed": false
-    },
-    {
       "id": "em_torque_nm",
       "label": "电磁力矩",
+      "group": "TxPDO · 电机轴",
       "unit": "N·m",
       "axisGroup": "torque",
       "color": "#D946EF",
@@ -119,8 +89,19 @@
       "dashed": true
     },
     {
+      "id": "iq_a",
+      "label": "q 轴电流",
+      "group": "TxPDO · 电流电压",
+      "unit": "A",
+      "axisGroup": "current",
+      "color": "#0EA5E9",
+      "defaultVisible": true,
+      "dashed": false
+    },
+    {
       "id": "bus_voltage_v",
       "label": "母线电压",
+      "group": "TxPDO · 电流电压",
       "unit": "V",
       "axisGroup": "voltage",
       "color": "#EAB308",
@@ -128,17 +109,9 @@
       "dashed": false
     },
     {
-      "id": "motor_temp_c",
-      "label": "电机温度",
-      "unit": "°C",
-      "axisGroup": "temp",
-      "color": "#FB7185",
-      "defaultVisible": false,
-      "dashed": false
-    },
-    {
       "id": "inverter_temp_c",
       "label": "驱动板温度",
+      "group": "TxPDO · 温度",
       "unit": "°C",
       "axisGroup": "temp",
       "color": "#94A3B8",
@@ -146,17 +119,109 @@
       "dashed": false
     },
     {
-      "id": "target",
-      "label": "给定指令",
-      "unit": "",
-      "axisGroup": "current",
-      "color": "#A855F7",
+      "id": "motor_temp_c",
+      "label": "电机温度",
+      "group": "TxPDO · 温度",
+      "unit": "°C",
+      "axisGroup": "temp",
+      "color": "#FB7185",
+      "defaultVisible": false,
+      "dashed": false
+    },
+    {
+      "id": "rx_output_position_rad",
+      "label": "Rx 输出轴目标位置",
+      "group": "RxPDO · 实际接收",
+      "unit": "rad",
+      "axisGroup": "angle",
+      "color": "#A78BFA",
       "defaultVisible": false,
       "dashed": true
     },
     {
-      "id": "torque_ff",
-      "label": "前馈电流",
+      "id": "rx_output_speed_rad_s",
+      "label": "Rx 输出轴目标速度",
+      "group": "RxPDO · 实际接收",
+      "unit": "rad/s",
+      "axisGroup": "speed",
+      "color": "#34D399",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "rx_motor_position_rad",
+      "label": "Rx 电机轴目标位置",
+      "group": "RxPDO · 实际接收",
+      "unit": "rad",
+      "axisGroup": "angle",
+      "color": "#F472B6",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "rx_motor_speed_rpm",
+      "label": "Rx 电机轴目标速度",
+      "group": "RxPDO · 实际接收",
+      "unit": "rpm",
+      "axisGroup": "rpm",
+      "color": "#2DD4BF",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "rx_iq_a",
+      "label": "Rx q 轴目标电流",
+      "group": "RxPDO · 实际接收",
+      "unit": "A",
+      "axisGroup": "current",
+      "color": "#F59E0B",
+      "defaultVisible": true,
+      "dashed": true
+    },
+    {
+      "id": "cmd_output_position_rad",
+      "label": "下发 输出轴目标位置",
+      "group": "上位机 · 下发指令",
+      "unit": "rad",
+      "axisGroup": "angle",
+      "color": "#C084FC",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "cmd_output_speed_rad_s",
+      "label": "下发 输出轴目标速度",
+      "group": "上位机 · 下发指令",
+      "unit": "rad/s",
+      "axisGroup": "speed",
+      "color": "#6EE7B7",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "cmd_motor_position_rad",
+      "label": "下发 电机轴目标位置",
+      "group": "上位机 · 下发指令",
+      "unit": "rad",
+      "axisGroup": "angle",
+      "color": "#F9A8D4",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "cmd_motor_speed_rpm",
+      "label": "下发 电机轴目标速度",
+      "group": "上位机 · 下发指令",
+      "unit": "rpm",
+      "axisGroup": "rpm",
+      "color": "#5EEAD4",
+      "defaultVisible": false,
+      "dashed": true
+    },
+    {
+      "id": "cmd_iq_a",
+      "label": "下发 q 轴目标电流",
+      "group": "上位机 · 下发指令",
       "unit": "A",
       "axisGroup": "current",
       "color": "#38BDF8",
@@ -164,13 +229,10 @@
       "dashed": true
     },
     {
-      "id": "velocity_ff",
-      "label": "速度前馈",
-      "unit": "rad/s",
-      "axisGroup": "speed",
-      "color": "#34D399",
-      "defaultVisible": false,
-      "dashed": true
+      "id": "feedback_mode",
+      "label": "控制模式",
+      "unit": "",
+      "hidden": true
     },
     {
       "id": "statusword",
@@ -180,7 +242,7 @@
     },
     {
       "id": "fault_bits",
-      "label": "故障位图",
+      "label": "故障码",
       "unit": "",
       "hidden": true
     },
@@ -198,6 +260,30 @@
       "hidden": true
     },
     {
+      "id": "rx_mode",
+      "label": "Rx 控制模式",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "rx_controlword",
+      "label": "Rx 控制字",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "cmd_mode",
+      "label": "下发控制模式",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "cmd_controlword",
+      "label": "下发控制字",
+      "unit": "",
+      "hidden": true
+    },
+    {
       "id": "controlword",
       "label": "控制字",
       "unit": "",
@@ -207,6 +293,24 @@
       "id": "mode",
       "label": "控制模式",
       "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "target",
+      "label": "目标给定",
+      "unit": "",
+      "hidden": true
+    },
+    {
+      "id": "velocity_ff",
+      "label": "速度前馈",
+      "unit": "rad/s",
+      "hidden": true
+    },
+    {
+      "id": "torque_ff",
+      "label": "前馈电流",
+      "unit": "A",
       "hidden": true
     },
     {
@@ -274,7 +378,7 @@
     },
     {
       "id": "live-friction_id",
-      "title": "摩擦辨识 · 转速与电流",
+      "title": "摩擦辨识 · 速度与电流",
       "kind": "time",
       "openOnDemand": true,
       "removable": true,

@@ -357,7 +357,12 @@ impl Platform {
         if self.capabilities.iter().any(|c| {
             !matches!(
                 c.as_str(),
-                "encoder" | "ethercat" | "parameterStorage" | "calibrationBackup" | "hardwareTrip"
+                "encoder"
+                    | "ethercat"
+                    | "canfd"
+                    | "parameterStorage"
+                    | "calibrationBackup"
+                    | "hardwareTrip"
             )
         }) {
             return Err("平台包包含未知能力名称".into());

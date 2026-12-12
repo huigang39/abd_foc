@@ -913,7 +913,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 (module, text(&child["type"])),
                 (
                     "algo-filter",
-                    "load_torque_low_pass" | "load_torque_motor_speed_notch" | "motor_temperature_low_pass" | "inverter_temperature_low_pass"
+                    "load_torque_low_pass" | "load_torque_motor_speed_notch" | "temperature_low_pass" | "motor_temperature_low_pass" | "inverter_temperature_low_pass"
                 ) | ("algo-compensator", "friction" | "torque_harmonic" | "torque_inertia")
             ) {
                 continue;
@@ -1153,6 +1153,7 @@ pub fn write_project(
     let single_core = platform.is_some_and(|p| p.single_core);
     let ethercat = crate::generator::foc_policy::ethercat_enabled(project);
     let shared_memory = crate::generator::foc_policy::shared_memory_enabled(project);
+    let canfd = crate::generator::foc_policy::canfd_enabled(project);
     let cm4_external = crate::deployment::inspect(project).is_core_external("cm4");
     let communication_core = crate::generator::foc_policy::ethercat_core(project);
     let components = crate::generator::source_composition::Components {
@@ -1161,6 +1162,7 @@ pub fn write_project(
         speed_difference: values["capabilities"]["speed"]["method"] == "difference",
         ethercat,
         shared_memory,
+        canfd,
         ethercat_remote: ethercat && communication_core != application_core,
         algorithm_remote: !single_core
             && project["execution"]["assignments"]["app-scheduler"]
@@ -1218,6 +1220,9 @@ pub fn write_project(
                 board_ready && ethercat && platform.is_some_and(|p| p.supports("ethercat"))
             }
             "shared-memory" => board_ready && shared_memory,
+            "canfd" => {
+                board_ready && canfd && platform.is_some_and(|p| p.supports("canfd"))
+            }
             "board-common" => board_ready,
             "" => true,
             feature => {
@@ -1363,10 +1368,22 @@ pub fn write_project(
     )?;
     let cores = crate::generator::foc_board::effective_core_configs(project);
     let temperature_period = values["policy"]["temperaturePeriodUs"].as_u64().unwrap();
+    let canfd_node_id = project["design"]["protocol"]["nodeId"]
+        .as_u64()
+        .filter(|id| (1..=31).contains(id))
+        .unwrap_or(1);
+    let canfd_nominal_bps = project["design"]["protocol"]["bitrate"]
+        .as_u64()
+        .filter(|b| matches!(*b, 500_000 | 1_000_000))
+        .unwrap_or(1_000_000);
+    let canfd_data_bps = project["design"]["protocol"]["dataBitrate"]
+        .as_u64()
+        .filter(|b| matches!(*b, 1_000_000 | 2_000_000 | 4_000_000 | 5_000_000))
+        .unwrap_or(4_000_000);
     write(
         &root.join("firmware/hardware/board/config/board_policy.h"),
         format!(
-            "#ifndef BOARD_POLICY_H\n#define BOARD_POLICY_H\n#define BOARD_ICACHE {}\n#define BOARD_DCACHE {}\n#define BOARD_FRAME_TIMEOUT_US {}u\n#define BOARD_FAULT_MASK {}u\n#define TEMPERATURE_PERIOD_US {}u\n#define TEMPERATURE_FRESH_US (2u * TEMPERATURE_PERIOD_US)\n#endif\n",
+            "#ifndef BOARD_POLICY_H\n#define BOARD_POLICY_H\n#define BOARD_ICACHE {}\n#define BOARD_DCACHE {}\n#define BOARD_FRAME_TIMEOUT_US {}u\n#define BOARD_FAULT_MASK {}u\n#define TEMPERATURE_PERIOD_US {}u\n#define TEMPERATURE_FRESH_US (2u * TEMPERATURE_PERIOD_US)\n#define BOARD_CANFD_ENABLED {}\n#define BOARD_CANFD_NODE_ID {}u\n#define BOARD_CANFD_NOMINAL_BPS {}u\n#define BOARD_CANFD_DATA_BPS {}u\n#endif\n",
             u8::from(
                 cores[if deployment.is_some() {
                     "cm7"
@@ -1387,7 +1404,11 @@ pub fn write_project(
                 .as_u64()
                 .unwrap(),
             values["config"]["fault_enabled_mask"].as_u64().unwrap(),
-            temperature_period
+            temperature_period,
+            u8::from(canfd),
+            canfd_node_id,
+            canfd_nominal_bps,
+            canfd_data_bps
         ),
     )?;
     files.push(json!({"moduleId":"hw-platform","title":"固件策略","layer":"hardware","kind":"h","path":root.join("firmware/hardware/board/config/board_policy.h"),"primary":false}));

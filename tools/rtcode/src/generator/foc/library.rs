@@ -147,6 +147,7 @@ impl Library {
                     "" | "speed"
                         | "board-common"
                         | "ethercat"
+                        | "canfd"
                         | "shared-memory"
                         | "bootloader"
                         | "rotor-observer"

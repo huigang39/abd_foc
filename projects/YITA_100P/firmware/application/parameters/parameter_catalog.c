@@ -636,7 +636,7 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             "温度低通", "电机截止频率", "Hz", .001f, temperature_hz);
     if (limits->inverter_temperature_filter_us)
         add(parameters, limits, 0x6302, PARAMETER_FLOAT32, 0,
-            "温度低通", "逆变器截止频率", "Hz", .001f, temperature_hz);
+            "温度低通", "驱动板截止频率", "Hz", .001f, temperature_hz);
     if (limits->torque.filter.cutoff_hz > 0)
         add(parameters, limits, 0x6401, PARAMETER_FLOAT32, 0,
             "负载力矩低通", "截止频率", "Hz", .001f,

@@ -108,8 +108,8 @@ impl LiveRpcStream {
         )
         .map_err(|e| format!("连接本地端口 127.0.0.1:{port} 失败: {e}"))?;
         let _ = writer.set_nodelay(true);
-        let _ = writer.set_read_timeout(Some(Duration::from_secs(30)));
-        let _ = writer.set_write_timeout(Some(Duration::from_secs(5)));
+        let _ = writer.set_read_timeout(Some(Duration::from_secs(300)));
+        let _ = writer.set_write_timeout(Some(Duration::from_secs(10)));
         let reader_stream = writer
             .try_clone()
             .map_err(|e| format!("克隆本地 RPC 套接字失败: {e}"))?;
@@ -275,23 +275,42 @@ impl CliOrchestrator {
     }
 
     pub fn shutdown(&self) {
-        // Only terminate per-window `rtcode serve` child; shared `rtlink` and `rtscope` daemons
-        // remain shared across sessions.
-        if let Ok(mut ep) = self.rtcode_ep.lock() {
+        let mut owned_any = false;
+        if let Ok(mut ep) = self.rtlink_ep.lock() {
+            if let Some(port) = ep.port {
+                owned_any = true;
+                let _ = rpc_call_port(port, "conn.disconnect", json!({}));
+                std::thread::sleep(Duration::from_millis(45));
+                let _ = rpc_call_port(port, "server.shutdown", json!({}));
+            }
             ep.reset();
         }
-        if let Ok(mut ep) = self.rtlink_ep.lock() {
-            ep.live = None;
-        }
         if let Ok(mut ep) = self.rtscope_ep.lock() {
-            ep.live = None;
+            if let Some(port) = ep.port {
+                owned_any = true;
+                let _ = rpc_call_port(port, "server.shutdown", json!({}));
+            }
+            ep.reset();
+        }
+        if let Ok(mut ep) = self.rtcode_ep.lock() {
+            if ep.port.is_some() {
+                owned_any = true;
+            }
+            ep.reset();
         }
         if let Ok(mut kids) = self.children.lock() {
+            if !kids.is_empty() {
+                owned_any = true;
+            }
             for child in kids.iter_mut() {
                 let _ = child.kill();
                 let _ = child.wait();
             }
             kids.clear();
+        }
+        if owned_any {
+            let _ = fs::remove_file(std::env::temp_dir().join("rtlink/sessions/rtlink-daemon.json"));
+            let _ = fs::remove_file(std::env::temp_dir().join("rtscope/rtscope-daemon.json"));
         }
     }
 
@@ -327,6 +346,16 @@ impl CliOrchestrator {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .set_port(disc.rtscope_port);
+        // Clear transferred endpoints on `other` BEFORE `other` drops so `Drop` is a pure no-op!
+        if let Ok(mut ep) = other.rtcode_ep.lock() {
+            ep.reset();
+        }
+        if let Ok(mut ep) = other.rtlink_ep.lock() {
+            ep.reset();
+        }
+        if let Ok(mut ep) = other.rtscope_ep.lock() {
+            ep.reset();
+        }
         let mut incoming_kids = other
             .children
             .lock()
@@ -356,7 +385,17 @@ impl CliOrchestrator {
         initial_project: Option<&Path>,
         initial_profile: Option<&Path>,
     ) {
+        let scope_disc = std::env::temp_dir().join("rtscope/rtscope-daemon.json");
+        let link_disc = std::env::temp_dir().join("rtlink/sessions/rtlink-daemon.json");
+
         let cfg = self.config();
+        let rebuilt_siblings = if cfg.rtcode.is_none() || cfg.rtlink.is_none() || cfg.rtscope.is_none()
+        {
+            ensure_workspace_siblings_fresh(&[&scope_disc, &link_disc])
+        } else {
+            false
+        };
+
         let rtcode_bin = resolve_binary("rtcode", cfg.rtcode.as_deref());
         let rtlink_bin = resolve_binary("rtlink", cfg.rtlink.as_deref());
         let rtscope_bin = resolve_binary("rtscope", cfg.rtscope.as_deref());
@@ -365,29 +404,26 @@ impl CliOrchestrator {
         let mut rtlink_port = None;
         let mut rtcode_port = None;
 
-        // 1. Attach to existing shared rtscope daemon or spawn a new one
-        let scope_disc = std::env::temp_dir().join("rtscope/rtscope-daemon.json");
-        if let Some(port) = probe_discovery_port(&scope_disc) {
-            rtscope_port = Some(port);
-        } else if let Some(ref bin) = rtscope_bin
-            && let Some((port, _child)) =
-                spawn_daemon_for_port(bin, &["daemon", "--port", "0"], false)
-        {
-            rtscope_port = Some(port);
+        // 1. Always start a clean rtscope + rtlink pair for this workbench session (shutting down any orphan daemons first)
+        if !rebuilt_siblings {
+            shutdown_discovery_daemon(&link_disc);
+            shutdown_discovery_daemon(&scope_disc);
+            std::thread::sleep(Duration::from_millis(60));
         }
 
-        // 2. Attach to existing shared rtlink daemon or spawn a new one linked to rtscope
-        let link_disc = std::env::temp_dir().join("rtlink/sessions/rtlink-daemon.json");
-        if let Some(port) = probe_discovery_port(&link_disc) {
-            rtlink_port = Some(port);
-            if let Some(prof) = initial_profile {
-                let _ = rpc_call_port(
-                    port,
-                    "profile.load",
-                    json!({"path": prof.display().to_string()}),
-                );
-            }
-        } else if let Some(ref bin) = rtlink_bin {
+        if let Some(ref bin) = rtscope_bin
+            && let Some((port, Some(child))) =
+                spawn_daemon_for_port(bin, &["daemon", "--port", "0"], true)
+        {
+            rtscope_port = Some(port);
+            self.children
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(child);
+        }
+
+        // 2. Spawn clean disconnected rtlink daemon linked to rtscope (while publishing rtlink-daemon.json so CLI tools can attach!)
+        if let Some(ref bin) = rtlink_bin {
             let mut args = vec!["daemon".to_owned(), "--port".to_owned(), "0".to_owned()];
             if let Some(sp) = rtscope_port {
                 args.push("--scope-port".into());
@@ -398,8 +434,12 @@ impl CliOrchestrator {
                 args.push(prof.display().to_string());
             }
             let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-            if let Some((port, _child)) = spawn_daemon_for_port(bin, &arg_refs, false) {
+            if let Some((port, Some(child))) = spawn_daemon_for_port(bin, &arg_refs, true) {
                 rtlink_port = Some(port);
+                self.children
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(child);
             }
         }
 
@@ -483,7 +523,7 @@ impl CliOrchestrator {
 
 pub type SharedOrchestrator = Arc<CliOrchestrator>;
 
-const EXPECTED_PROTOCOL_VERSION: u64 = 4;
+const EXPECTED_PROTOCOL_VERSION: u64 = 5;
 
 fn expand_tilde(raw: &str) -> PathBuf {
     if let Some(rest) = raw.strip_prefix("~/")
@@ -509,12 +549,19 @@ fn resolve_binary(tool: &str, configured: Option<&str>) -> Option<PathBuf> {
 
     let mut candidates: Vec<PathBuf> = Vec::new();
 
-    // 1. Sibling directory of current executable & nearby workspace target dirs
+    // 1. Direct sibling of current executable when running inside `<workspace>/target/<profile>/`
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
         let sibling = dir.join(&bin_name);
         if sibling.is_file() {
+            if dir
+                .file_name()
+                .and_then(|s| s.to_str())
+                .is_some_and(|p| matches!(p, "debug" | "release"))
+            {
+                return Some(sibling);
+            }
             candidates.push(sibling);
         }
         for anc in dir.ancestors().take(4) {
@@ -581,6 +628,149 @@ fn read_discovery_port_raw(path: &Path) -> Option<u16> {
     u16::try_from(doc["port"].as_u64()?).ok()
 }
 
+fn latest_mtime_recursive(dir: &Path) -> Option<std::time::SystemTime> {
+    let mut newest: Option<std::time::SystemTime> = None;
+    let entries = fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let m = if p.is_dir() {
+            latest_mtime_recursive(&p)
+        } else {
+            entry.metadata().ok().and_then(|md| md.modified().ok())
+        };
+        if let Some(ts) = m
+            && newest.is_none_or(|cur| ts > cur)
+        {
+            newest = Some(ts);
+        }
+    }
+    newest
+}
+
+fn shutdown_discovery_daemon(path: &Path) {
+    let mut old_pid: Option<u32> = None;
+    if let Ok(bytes) = fs::read(path)
+        && let Ok(doc) = serde_json::from_slice::<Value>(&bytes)
+    {
+        old_pid = doc["pid"].as_u64().and_then(|p| u32::try_from(p).ok());
+        if let Some(port) = doc["port"].as_u64().and_then(|p| u16::try_from(p).ok()) {
+            let _ = rpc_call_port(port, "conn.disconnect", json!({}));
+            let _ = rpc_call_port(port, "server.shutdown", json!({}));
+        }
+    }
+    let _ = fs::remove_file(path);
+    #[cfg(windows)]
+    if let Some(pid) = old_pid
+        && pid != std::process::id()
+    {
+        use std::os::windows::process::CommandExt;
+        std::thread::sleep(Duration::from_millis(80));
+        let _ = Command::new("taskkill")
+            .args(["/F", "/PID", &pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000)
+            .status();
+    }
+    #[cfg(not(windows))]
+    let _ = old_pid;
+}
+
+/// When `rtstudio` is launched via `cargo run` (`target/{debug,release}/rtstudio`), root `default-members`
+/// only compiles `rtstudio` by default. Automatically detect missing or stale sibling CLI binaries in the
+/// same target profile directory, shut down any old daemons holding file locks, and rebuild stale siblings.
+fn ensure_workspace_siblings_fresh(discovery_files: &[&Path]) -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let Some(profile_dir) = exe.parent() else {
+        return false;
+    };
+    let Some(profile) = profile_dir.file_name().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    if !matches!(profile, "debug" | "release") {
+        return false;
+    }
+    let Some(target_dir) = profile_dir.parent() else {
+        return false;
+    };
+    if target_dir.file_name().and_then(|s| s.to_str()) != Some("target") {
+        return false;
+    }
+    let Some(ws_root) = target_dir.parent() else {
+        return false;
+    };
+    let manifest = ws_root.join("Cargo.toml");
+    if !manifest.is_file() || !ws_root.join("tools").is_dir() {
+        return false;
+    }
+
+    let schema_mtime = fs::metadata(ws_root.join("configuration/schema.json"))
+        .and_then(|m| m.modified())
+        .ok();
+    let mut stale_pkgs: Vec<&str> = Vec::new();
+
+    for tool in ["rtcode", "rtlink", "rtscope"] {
+        let bin_name = if cfg!(windows) {
+            format!("{tool}.exe")
+        } else {
+            tool.to_owned()
+        };
+        let bin_path = profile_dir.join(bin_name);
+        let bin_mtime = fs::metadata(&bin_path).and_then(|m| m.modified()).ok();
+        let src_mtime = latest_mtime_recursive(&ws_root.join("tools").join(tool).join("src"));
+        let cargo_mtime = fs::metadata(ws_root.join("tools").join(tool).join("Cargo.toml"))
+            .and_then(|m| m.modified())
+            .ok();
+
+        let is_stale = match bin_mtime {
+            None => true,
+            Some(bm) => {
+                src_mtime.is_some_and(|sm| sm > bm)
+                    || cargo_mtime.is_some_and(|cm| cm > bm)
+                    || (tool == "rtcode" && schema_mtime.is_some_and(|scm| scm > bm))
+            }
+        };
+        if is_stale {
+            stale_pkgs.push(tool);
+        }
+    }
+
+    if stale_pkgs.is_empty() {
+        return false;
+    }
+
+    for disc in discovery_files {
+        shutdown_discovery_daemon(disc);
+    }
+    std::thread::sleep(Duration::from_millis(90));
+
+    let cargo_bin = std::env::var_os("CARGO")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("cargo"));
+    let mut cmd = Command::new(cargo_bin);
+    cmd.arg("build")
+        .arg("--manifest-path")
+        .arg(&manifest);
+    if profile == "release" {
+        cmd.arg("--release");
+    }
+    for pkg in &stale_pkgs {
+        cmd.arg("-p").arg(pkg);
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd.status().is_ok_and(|s| s.success())
+}
+
 fn probe_discovery_port(path: &Path) -> Option<u16> {
     let port = read_discovery_port_raw(path)?;
     match rpc_call_port(port, "daemon.info", json!({})) {
@@ -597,7 +787,14 @@ fn probe_discovery_port(path: &Path) -> Option<u16> {
                 None
             }
         }
-        Err(_) => None,
+        Err(_) => {
+            // Either the daemon exited leaving a stale discovery file, or it is an older daemon
+            // that predates `daemon.info`: attempt graceful shutdown and clean up the discovery file!
+            let _ = rpc_call_port(port, "server.shutdown", json!({}));
+            let _ = fs::remove_file(path);
+            std::thread::sleep(Duration::from_millis(80));
+            None
+        }
     }
 }
 

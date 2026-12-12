@@ -4,7 +4,7 @@
     .current.flux_wb = 0.006063f,
     .pole_pairs = 14.0f,
     .ratio = 22.1538f,
-    .actuator_peak_current_a = 80.0f,
+    .actuator_peak_current_a = 8.0f,
     .torque_calibration = {
         .count = 0,
         .current_a = {0.0f},

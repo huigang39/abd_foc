@@ -210,7 +210,14 @@ mod tests {
             "state.fast",
             "conn.set",
             "conn.toggle",
+            "conn.toggle_enable",
             "conn.refresh_probes",
+            "conn.refresh_adapters",
+            "conn.refresh_canfd",
+            "conn.scan_slaves",
+            "conn.scan_canfd_nodes",
+            "conn.clear_fault",
+            "conn.reboot",
             "conn.reset",
             "conn.flash",
             "control.write",
@@ -235,6 +242,8 @@ mod tests {
             "scope.load_profile",
             "scope.apply_profile",
             "scope.ingest",
+            "scope.ingest_batch",
+            "scope.poll_samples",
             "scope.open_tab",
             "scope.open_live_tab",
             "scope.open_model",
@@ -356,25 +365,37 @@ mod tests {
         let batch_open = core
             .commit()
             .expect("pressing dropdown trigger must mount popup overlay");
-        let popup_buttons: Vec<NodeId> = batch_open
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                MountItem::Create {
-                    id,
-                    kind: ViewKind::View,
-                    ..
-                } if core.listens(*id, EventKind::Press) && *id != trigger_id => Some(*id),
-                _ => None,
-            })
-            .collect();
+        let mut option_rows: Vec<(NodeId, String)> = Vec::new();
+        for i in &batch_open.items {
+            if let MountItem::ViewProps { id, props } = i
+                && props.accessibility.role == AccessibilityRole::Option
+                && core.listens(*id, EventKind::Press)
+            {
+                let lbl = props
+                    .accessibility
+                    .label
+                    .as_deref()
+                    .unwrap_or_default()
+                    .to_owned();
+                option_rows.push((*id, lbl));
+            } else if let MountItem::AccessibilityLabel { id, label } = i
+                && let Some(entry) = option_rows.iter_mut().find(|(oid, _)| oid == id)
+            {
+                entry.1 = label.as_deref().unwrap_or_default().to_owned();
+            }
+        }
         assert!(
-            popup_buttons.len() >= 2,
-            "opened dropdown overlay must lazily mount clickable option rows on press, got {}",
-            popup_buttons.len()
+            option_rows.len() >= 2,
+            "opened dropdown overlay must mount clickable AccessibilityRole::Option rows on press, got {:?}",
+            option_rows
         );
+        let csp_id = option_rows
+            .iter()
+            .find(|(_, lbl)| lbl.contains("CSP"))
+            .map(|(id, _)| *id)
+            .unwrap_or_else(|| option_rows.last().unwrap().0);
         core.component_event(
-            *popup_buttons.last().unwrap(),
+            csp_id,
             EventKind::Press,
             &EventPayload::Press(PressEvent::default()),
         );

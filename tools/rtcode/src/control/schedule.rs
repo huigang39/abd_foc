@@ -10,7 +10,7 @@ pub const BACKGROUND_MAX_HZ: f64 = 1_000_000.0;
 pub fn background_frequency_hz(project: &Value, id: &str) -> Result<f64, String> {
     let title = match id {
         "communication" => "通信",
-        "diagnostics" => "故障",
+        "diagnostics" => "故障检测",
         "calibration" => "校准",
         "control" => "控制环",
         "sound" => "MIDI",
@@ -89,7 +89,7 @@ pub fn initialize(project: &mut Value) {
             let name = match (task["id"].as_str(), task["name"].as_str()) {
                 (Some("communication"), Some("通信任务")) => "通信",
                 (Some("calibration"), Some("校准任务")) => "校准",
-                (Some("diagnostics"), Some("故障诊断任务")) => "故障",
+                (Some("diagnostics"), Some("故障诊断任务" | "故障")) => "故障检测",
                 (Some("sound"), Some("发声" | "发声任务")) => "MIDI",
                 _ => continue,
             };

@@ -56,9 +56,433 @@ impl ServeState {
     }
 
     fn normalize_current(&mut self) {
+        if let Some(obj) = self.configuration.as_object_mut() {
+            obj.remove("assembly");
+        }
+        if self.configuration["updatedAt"]
+            .as_str()
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            self.configuration["updatedAt"] = json!("2026-12-12T00:00:00.000Z");
+        }
+        if self.configuration["id"]
+            .as_str()
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            self.configuration["id"] = json!("new-project");
+        }
+        if self.configuration["catalog"]["actuators"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+        {
+            self.configuration["catalog"]["actuators"] = json!([{
+                "id": "actuator-0",
+                "name": "",
+                "motor": {
+                    "polePairs": 7,
+                    "resistanceOhm": Value::Null,
+                    "inductanceDH": Value::Null,
+                    "inductanceQH": Value::Null,
+                    "fluxWb": Value::Null,
+                    "torqueConstantNmA": Value::Null,
+                    "ratedCurrentA": Value::Null,
+                    "maxCurrentA": Value::Null,
+                    "maxSpeedRpm": Value::Null
+                },
+                "reducer": {
+                    "ratio": 1.0,
+                    "efficiency": Value::Null,
+                    "backlashArcmin": Value::Null,
+                    "maxOutputTorqueNm": Value::Null
+                },
+                "torqueCalibration": [],
+                "torqueCalibrationEnabled": false
+            }]);
+            self.configuration["catalog"]["activeActuatorId"] = json!("actuator-0");
+        }
+        if self.configuration["catalog"]["drivers"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+        {
+            self.configuration["catalog"]["drivers"] = json!([{
+                "id": "driver-0",
+                "name": "",
+                "vendor": "unselected",
+                "mcu": "",
+                "board": "",
+                "busVoltageV": Value::Null,
+                "busVoltageMinV": Value::Null,
+                "busVoltageMaxV": Value::Null,
+                "ratedCurrentA": Value::Null,
+                "maxCurrentA": Value::Null,
+                "pwmHz": Value::Null,
+                "adcBits": Value::Null,
+                "adcClockHz": Value::Null,
+                "deadtimeNs": Value::Null,
+                "flashKiB": Value::Null,
+                "eraseKiB": Value::Null,
+                "firmwareReserveKiB": Value::Null,
+                "phaseCurrentScale": Value::Null,
+                "terminalVoltageScale": Value::Null,
+                "busVoltageScale": Value::Null,
+                "shuntResistanceOhm": Value::Null,
+                "currentAmplifierGain": Value::Null,
+                "bindings": [],
+                "memoryLayout": self.configuration["memory"]["layout"].clone(),
+                "hardware": {
+                    "hw-platform": self.configuration["instances"]["hw-platform"]["parameters"].clone(),
+                    "hw-peripherals": self.configuration["instances"]["hw-peripherals"]["parameters"].clone(),
+                    "hw-drivers": self.configuration["instances"]["hw-drivers"]["parameters"].clone()
+                }
+            }]);
+            self.configuration["catalog"]["activeDriverId"] = json!("driver-0");
+        }
         configuration::migrate_module_ids(&mut self.configuration);
         firmware_policy::initialize(&mut self.configuration);
         crate::speed_feedback::migrate(&mut self.configuration);
+        crate::temperature_filters::migrate_unified(&mut self.configuration);
+
+        // Mandatory `angle_delay` inside `电流环`
+        {
+            let mut children = self.configuration["instances"]["algo-compensator"]["parameters"]
+                ["children"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            if let Some(ad) = children
+                .iter_mut()
+                .find(|c| c["type"].as_str() == Some("angle_delay"))
+            {
+                ad["compiled"] = json!(true);
+                ad["enabled"] = json!(true);
+                ad["routing"]["source"] = json!("feedback.angle");
+                if ad["parameters"]["delayCycles"].is_null() {
+                    ad["parameters"]["delayCycles"] = json!(1.5);
+                }
+            } else {
+                children.insert(
+                    0,
+                    json!({
+                        "id": "angle_delay",
+                        "type": "angle_delay",
+                        "name": "角度延迟补偿",
+                        "compiled": true,
+                        "enabled": true,
+                        "routing": { "source": "feedback.angle" },
+                        "parameters": { "delayCycles": 1.5, "delayUs": Value::Null }
+                    }),
+                );
+            }
+            self.configuration["instances"]["algo-compensator"]["parameters"]["children"] =
+                Value::Array(children);
+        }
+
+        // Gate driver is mandatory on every driver board
+        if self.configuration["instances"]["hw-drivers"]["parameters"].is_object() {
+            self.configuration["instances"]["hw-drivers"]["parameters"]["gateDriverCapability"] =
+                json!("present");
+            let cur_gate_model = self.configuration["instances"]["hw-drivers"]["parameters"]
+                ["gateDriverModel"]
+                .as_str()
+                .unwrap_or("")
+                .trim();
+            if cur_gate_model.is_empty() || cur_gate_model == "unselected" {
+                self.configuration["instances"]["hw-drivers"]["parameters"]["gateDriverModel"] =
+                    json!("discrete");
+            }
+        }
+        sync_encoder_uart_bitrate(&mut self.configuration, None);
+
+        // Sync active actuator motor NTC model onto board `motor-temperature` ADC resource when unset,
+        // and migrate legacy `逆变器温度` / `逆变器过温` naming to `驱动板温度` / `驱动板过温`.
+        let act_idx = self.active_equipment_index("actuators");
+        let motor_ntc = self.configuration["catalog"]["actuators"]
+            .as_array()
+            .and_then(|a| a.get(act_idx))
+            .and_then(|act| act["motor"]["ntcModel"].as_str())
+            .filter(|s| !s.is_empty() && *s != "unselected")
+            .map(str::to_owned);
+        if let Some(res_arr) =
+            self.configuration["instances"]["hw-peripherals"]["parameters"]["resources"]
+                .as_array_mut()
+        {
+            for r in res_arr {
+                if r["name"].as_str() == Some("逆变器温度") {
+                    r["name"] = json!("驱动板温度");
+                }
+                if let Some(ref ntc) = motor_ntc
+                    && (r["id"].as_str() == Some("motor-temperature")
+                        || (r["preset"].as_str() == Some("temperature")
+                            && r["name"].as_str().is_some_and(|n| n.contains("电机"))))
+                {
+                    let cur_ntc = r["settings"]["ntcModel"].as_str().unwrap_or("");
+                    if cur_ntc.is_empty() || cur_ntc == "unselected" || cur_ntc != ntc {
+                        r["settings"]["ntcModel"] = json!(ntc);
+                    }
+                }
+            }
+        }
+        if let Some(drivers) = self.configuration["catalog"]["drivers"].as_array_mut() {
+            for drv in drivers {
+                if let Some(res_arr) = drv["hardware"]["hw-peripherals"]["resources"].as_array_mut()
+                {
+                    for r in res_arr {
+                        if r["name"].as_str() == Some("逆变器温度") {
+                            r["name"] = json!("驱动板温度");
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(faults) = self.configuration["design"]["faults"].as_array_mut() {
+            for f in faults {
+                if f["detection"]["kind"].as_str() == Some("inverter_overtemperature") {
+                    if f["name"].as_str() == Some("逆变器过温") {
+                        f["name"] = json!("驱动板过温");
+                    }
+                    if let Some(desc) = f["description"].as_str()
+                        && desc.contains("逆变器")
+                    {
+                        f["description"] = json!(desc.replace("逆变器", "驱动板"));
+                    }
+                }
+            }
+        }
+
+        // Prune orphaned auto-instantiated sensor bus resources not bound to any enabled sensor/gate driver
+        {
+            let hw_drv = &self.configuration["instances"]["hw-drivers"]["parameters"];
+            let mut active_res_ids = std::collections::BTreeSet::new();
+            if hw_drv["encoderCapability"].as_str() == Some("present") {
+                for k in ["motorEncoderResource", "outputEncoderResource"] {
+                    if let Some(s) = hw_drv[k].as_str().filter(|s| !s.is_empty()) {
+                        active_res_ids.insert(s.to_owned());
+                    }
+                }
+            }
+            if hw_drv["torqueCapability"].as_str() == Some("present")
+                && let Some(s) = hw_drv["torqueSensorResource"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+            {
+                active_res_ids.insert(s.to_owned());
+            }
+            if hw_drv["gateDriverCapability"].as_str() == Some("present")
+                && hw_drv["gateDriverModel"].as_str().unwrap_or("discrete") != "discrete"
+                && let Some(s) = hw_drv["gateDriverResource"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+            {
+                active_res_ids.insert(s.to_owned());
+            }
+            if let Some(res_arr) =
+                self.configuration["instances"]["hw-peripherals"]["parameters"]["resources"]
+                    .as_array_mut()
+            {
+                res_arr.retain(|r| {
+                    let rid = r["id"].as_str().unwrap_or("");
+                    let is_auto_bus = rid.starts_with("encoder-bus-")
+                        || rid.starts_with("torque-bus-")
+                        || rid.starts_with("gate-spi-")
+                        || matches!(
+                            rid,
+                            "gw-uart" | "jg-uart" | "kw-uart" | "xh-uart" | "ld-uart" | "smh-uart" | "drv8353-spi"
+                        );
+                    !is_auto_bus || active_res_ids.contains(rid)
+                });
+            }
+        }
+
+        // Sync active board equipment power/PWM settings into `hw-peripherals` and mirror `hardware` back onto `catalog.drivers[drv_idx]`
+        let drv_idx = self.active_equipment_index("drivers");
+        if let Some(drv_mut) = self.configuration["catalog"]["drivers"]
+            .as_array_mut()
+            .and_then(|a| a.get_mut(drv_idx))
+        {
+            if let Some(bus_v) = drv_mut["busVoltageV"].as_f64().filter(|v| *v > 0.0) {
+                let needs_range = drv_mut["busVoltageRangeV"]
+                    .as_str()
+                    .and_then(|s| s.split_once('-'))
+                    .and_then(|(lo, hi)| Some((lo.trim().parse::<f64>().ok()?, hi.trim().parse::<f64>().ok()?)))
+                    .is_none_or(|(lo, hi)| hi <= lo);
+                if needs_range {
+                    let hi = ((bus_v * 1.25).round()).max(60.0);
+                    drv_mut["busVoltageRangeV"] = json!(format!("0-{hi}"));
+                }
+            }
+        }
+        if let Some(drv) = self.configuration["catalog"]["drivers"]
+            .as_array()
+            .and_then(|a| a.get(drv_idx))
+            .cloned()
+        {
+            for (drv_k, periph_k) in [
+                ("pwmHz", "pwmHz"),
+                ("deadtimeNs", "deadtimeNs"),
+                ("busVoltageV", "busVoltageV"),
+                ("adcBits", "adcBits"),
+                ("adcReferenceV", "adcReferenceV"),
+                ("currentAmplifierGain", "currentGain"),
+            ] {
+                if let Some(v) = drv.get(drv_k).filter(|v| !v.is_null()) {
+                    self.configuration["instances"]["hw-peripherals"]["parameters"][periph_k] =
+                        v.clone();
+                }
+            }
+        }
+
+        self.reconcile_feature_prerequisites();
+
+        // Keep `catalog.drivers[drv_idx].hardware` synchronized with live `hw-*` instance parameters
+        let hw_snap = json!({
+            "hw-platform": self.configuration["instances"]["hw-platform"]["parameters"],
+            "hw-peripherals": self.configuration["instances"]["hw-peripherals"]["parameters"],
+            "hw-drivers": self.configuration["instances"]["hw-drivers"]["parameters"],
+        });
+        if let Some(drv_mut) = self.configuration["catalog"]["drivers"]
+            .as_array_mut()
+            .and_then(|a| a.get_mut(drv_idx))
+            && drv_mut["hardware"].is_object()
+        {
+            drv_mut["hardware"] = hw_snap;
+            if let Some(obj) = drv_mut["hardware"]["hw-drivers"].as_object_mut() {
+                obj.remove("motorEncoderCapability");
+            }
+        }
+    }
+
+    fn reconcile_feature_prerequisites(&mut self) {
+        let hw_drv = &self.configuration["instances"]["hw-drivers"]["parameters"];
+        let has_encoder = hw_drv["encoderCapability"].as_str() == Some("present");
+        let has_torque = hw_drv["torqueCapability"].as_str() == Some("present");
+
+        // 1. Observer prerequisites (`torque_dob` requires torque sensor)
+        if let Some(arr) = self.configuration["instances"]["algo-observer"]["parameters"]["children"]
+            .as_array_mut()
+        {
+            if !has_torque {
+                arr.retain(|c| c["type"].as_str() != Some("torque_dob"));
+            }
+            let any_compiled = arr.iter().any(|c| c["compiled"].as_bool() != Some(false));
+            self.configuration["instances"]["algo-observer"]["enabled"] = json!(any_compiled);
+        }
+
+        // 2. Filter prerequisites (`load_torque_*` requires torque sensor; dynamic notch also requires encoder)
+        if let Some(arr) = self.configuration["instances"]["algo-filter"]["parameters"]["children"]
+            .as_array_mut()
+        {
+            if !has_torque {
+                arr.retain(|c| {
+                    !matches!(
+                        c["type"].as_str(),
+                        Some("load_torque_low_pass" | "load_torque_motor_speed_notch")
+                    )
+                });
+            } else if !has_encoder {
+                arr.retain(|c| c["type"].as_str() != Some("load_torque_motor_speed_notch"));
+            }
+            let any_compiled = arr.iter().any(|c| c["compiled"].as_bool() != Some(false));
+            self.configuration["instances"]["algo-filter"]["enabled"] = json!(any_compiled);
+        }
+
+        // 3. Compensator prerequisites (`friction` requires encoder; `torque_harmonic` & `torque_inertia` require torque sensor)
+        let mut has_friction_comp = false;
+        let mut has_harmonic_comp = false;
+        if let Some(arr) =
+            self.configuration["instances"]["algo-compensator"]["parameters"]["children"]
+                .as_array_mut()
+        {
+            if !has_encoder {
+                arr.retain(|c| c["type"].as_str() != Some("friction"));
+            }
+            if !has_torque {
+                arr.retain(|c| {
+                    !matches!(
+                        c["type"].as_str(),
+                        Some("torque_harmonic" | "torque_inertia")
+                    )
+                });
+            }
+            for c in arr.iter() {
+                if c["compiled"].as_bool() != Some(false) && c["enabled"].as_bool() != Some(false) {
+                    match c["type"].as_str() {
+                        Some("friction") => has_friction_comp = true,
+                        Some("torque_harmonic") => has_harmonic_comp = true,
+                        _ => {}
+                    }
+                }
+            }
+            let any_compiled = arr.iter().any(|c| c["compiled"].as_bool() != Some(false));
+            self.configuration["instances"]["algo-compensator"]["enabled"] = json!(any_compiled);
+            if any_compiled
+                && self.configuration["instances"]["algo-compensator"]["runtimeEnabled"].is_null()
+            {
+                self.configuration["instances"]["algo-compensator"]["runtimeEnabled"] =
+                    json!(true);
+            }
+        }
+
+        // 4. Control loop prerequisites (`torque` requires torque sensor; `position` requires `speed`)
+        if let Some(loops) = self.configuration["instances"]["app-control"]["parameters"]
+            ["controlLoops"]
+            .as_array_mut()
+        {
+            if !has_torque {
+                loops.retain(|v| v.as_str() != Some("torque"));
+            }
+            let has_speed = loops.iter().any(|v| v.as_str() == Some("speed"));
+            if !has_speed {
+                loops.retain(|v| v.as_str() != Some("position"));
+            }
+        }
+        crate::control_loops::reconcile_modes(&mut self.configuration);
+
+        // 5. Calibration prerequisites
+        for proc_key in ["procedures", "enabledProcedures"] {
+            if let Some(procs) = self.configuration["instances"]["app-calibration"]["parameters"]
+                [proc_key]
+                .as_array_mut()
+            {
+                procs.retain(|v| match v.as_str() {
+                    Some(
+                        "electrical_zero"
+                        | "nonlinear"
+                        | "motor_encoder_nonlinear"
+                        | "output_encoder_nonlinear",
+                    ) => has_encoder,
+                    Some("friction") => has_encoder && has_friction_comp,
+                    Some("torque_ripple") => has_torque && has_encoder && has_harmonic_comp,
+                    _ => true,
+                });
+            }
+        }
+        let has_any_cal = self.configuration["instances"]["app-calibration"]["parameters"]
+            ["procedures"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty());
+        self.configuration["instances"]["app-calibration"]["enabled"] = json!(has_any_cal);
+
+        // 6. Fault prerequisites & default detection thresholds
+        let bad_fault_kinds: std::collections::HashSet<String> = self.configuration["design"]
+            ["faults"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|f| f["detection"]["kind"].as_str())
+            .filter(|k| fault_prerequisite_reason(&self.configuration, k).is_some())
+            .map(str::to_owned)
+            .collect();
+        if !bad_fault_kinds.is_empty()
+            && let Some(faults) = self.configuration["design"]["faults"].as_array_mut()
+        {
+            faults.retain(|f| {
+                f["detection"]["kind"]
+                    .as_str()
+                    .is_none_or(|k| !bad_fault_kinds.contains(k))
+            });
+        }
+        firmware_policy::migrate_configuration(&mut self.configuration);
+        populate_default_fault_thresholds(&mut self.configuration);
     }
 
     pub fn current_fingerprint(&self) -> String {
@@ -97,6 +521,13 @@ impl ServeState {
         self.wrapped = false;
         self.raw_outer = None;
         self.configuration = crate::Project::reference_new().configuration_document();
+        if let Some(tasks) = self
+            .configuration
+            .pointer_mut("/design/schedule/tasks")
+            .and_then(Value::as_array_mut)
+        {
+            tasks.retain(|t| t["id"].as_str() != Some("sound"));
+        }
         self.normalize_current();
         self.saved_fingerprint = self.current_fingerprint();
         self.revision += 1;
@@ -104,34 +535,13 @@ impl ServeState {
     }
 
     fn sync_local_daemons(&self) {
+        let name = self.configuration["name"].as_str().unwrap_or("project");
+        let out_dir = paths::project_output(name, self.project_path.as_deref());
         let view = crate::build_view(&self.configuration);
-        let safe_name =
-            crate::rtscope_profile::safe_stem_name(view["name"].as_str().unwrap_or("project"));
-        if let Some(proj_path) = &self.project_path
-            && let Some(dir) = proj_path.parent()
-        {
-            let link_file = dir.join(format!("{safe_name}.rtlink.json"));
-            let scope_file = dir.join(format!("{safe_name}.rtscope.json"));
-            let inline_link = (!link_file.is_file())
-                .then(|| rtlink_profile::build_rtlink_profile(&view, None));
-            let inline_scope = (!scope_file.is_file())
-                .then(|| crate::rtscope_profile::build_rtscope_profile(&view));
-            rtlink_profile::notify_local_daemons(
-                link_file.is_file().then_some(link_file.as_path()),
-                inline_link.as_ref(),
-                scope_file.is_file().then_some(scope_file.as_path()),
-                inline_scope.as_ref(),
-            );
-        } else {
-            let inline_link = rtlink_profile::build_rtlink_profile(&view, None);
-            let inline_scope = crate::rtscope_profile::build_rtscope_profile(&view);
-            rtlink_profile::notify_local_daemons(
-                None,
-                Some(&inline_link),
-                None,
-                Some(&inline_scope),
-            );
-        }
+        let mut inline_link = rtlink_profile::build_rtlink_profile(&view, None);
+        inline_link["baseDir"] = json!(out_dir.display().to_string());
+        let inline_scope = crate::rtscope_profile::build_rtscope_profile(&view);
+        rtlink_profile::notify_local_daemons(None, Some(&inline_link), None, Some(&inline_scope));
     }
 
     pub fn save_project(&mut self, path_override: Option<&Path>) -> Result<PathBuf, String> {
@@ -287,19 +697,26 @@ impl ServeState {
                     .and_then(|p| Path::new(p).file_name())
                     .and_then(|n| n.to_str())
                     .unwrap_or("");
-                let fallback_lbl = if !compiler_bin.is_empty() && !ver.is_empty() {
-                    format!("{compiler_bin} ({ver})")
-                } else if !compiler_bin.is_empty() {
-                    compiler_bin.to_owned()
+                let fallback_lbl = if !compiler_bin.is_empty() {
+                    compiler_bin.trim_end_matches(".exe").to_owned()
                 } else {
                     id.to_owned()
                 };
-                let label = tc["displayName"]
+                let raw_label = tc["displayName"]
                     .as_str()
                     .or_else(|| tc["name"].as_str())
                     .filter(|s| !s.is_empty() && !s.starts_with("toolchain-"))
                     .map(str::to_owned)
                     .unwrap_or(fallback_lbl);
+                let label = if !ver.is_empty() {
+                    raw_label
+                        .trim_end_matches(&format!("({ver})"))
+                        .trim_end_matches(&format!(" ({ver})"))
+                        .trim()
+                        .to_owned()
+                } else {
+                    raw_label
+                };
                 json!({
                     "id": id,
                     "value": id,
@@ -336,7 +753,16 @@ impl ServeState {
 
         let core_fields = localize_core_fields(&mcu_def);
         let sector_range_mode =
-            mcu_def["memory"]["flashRules"]["firmwareSelection"].as_str() == Some("sector_range");
+            mcu_def["memory"]["flashRules"]["firmwareSelection"].as_str() == Some("sector_range")
+                || mcu_def["memory"]["layout"]["banks"]
+                    .as_array()
+                    .is_some_and(|banks| {
+                        banks.iter().any(|bk| {
+                            bk["sectors"]
+                                .as_array()
+                                .is_some_and(|secs| secs.len() >= 16)
+                        })
+                    });
         let flash_sectors = build_flash_sector_options(&mcu_def);
 
         let m_bits = compact_v3["actuator"]["sensors"]["motorEncoder"]["encoderBits"]
@@ -362,16 +788,46 @@ impl ServeState {
             "torqueSensor": if tq_cap == "present" { "已启用" } else { "未使用" }
         });
 
-        let peripheral_rows = build_peripheral_rows(&compact_v3["board"]);
+        let mut peripheral_rows = build_peripheral_rows(&compact_v3["board"]);
+        if platform_id == "hpm5e" && crate::communication::enabled(&self.configuration, "canfd") {
+            peripheral_rows.push(json!({
+                "id": "canfd-mcan0",
+                "name": "CAN-FD",
+                "instance": "MCAN0",
+                "pinsText": "TX: PB00 · RX: PB01 · STBY: PB02"
+            }));
+        }
         let clock_fields = build_clock_field_list(&self.configuration, &core_fields);
+        let out_dir_path = paths::project_output(name, self.project_path.as_deref());
         let flash_plan = build_flash_plan_view(
-            &compact_v3,
+            &out_dir_path,
             &self.configuration,
             sector_range_mode,
             &flash_sectors,
         );
-        let schedule_rows = build_schedule_rows(&compact_v3);
-        let fault_rows = build_fault_rows(&compact_v3);
+        let (schedule_rows, schedule_task_fields, optional_schedule_tasks) =
+            build_schedule_view(&self.configuration);
+        let (selected_fault_kinds, fault_rows, fault_threshold_cards) =
+            build_fault_views(&self.configuration);
+        let observer_selections = {
+            let mut sels = Vec::new();
+            if crate::sensorless::selection(&self.configuration) != "none" {
+                sels.push(json!("sensorless"));
+            }
+            if self.configuration["instances"]["algo-observer"]["parameters"]["children"]
+                .as_array()
+                .is_some_and(|arr| {
+                    arr.iter().any(|c| {
+                        c["type"].as_str() == Some("torque_dob")
+                            && c["compiled"].as_bool() != Some(false)
+                    })
+                })
+            {
+                sels.push(json!("torque_dob"));
+            }
+            Value::Array(sels)
+        };
+        let sensorless_fields = build_sensorless_fields(&self.configuration);
 
         let dep = deployment::inspect(&self.configuration);
         let boot_mode = dep.boot.as_str();
@@ -408,9 +864,11 @@ impl ServeState {
             .first()
             .and_then(|t| t["label"].as_str())
             .unwrap_or("未检测到匹配编译器");
-        let out_dir = paths::project_output(name, self.project_path.as_deref())
+        let out_dir = out_dir_path
             .display()
-            .to_string();
+            .to_string()
+            .trim_start_matches(r"\\?\")
+            .to_owned();
         let env_checks = vec![
             json!({"name": "源码库", "status": if codebase_ready { "就绪" } else { "缺少" }, "ready": codebase_ready, "detail": codebase_path}),
             json!({"name": "平台 SDK", "status": if sdk_ready { "就绪" } else { "缺少" }, "ready": sdk_ready, "detail": sdk_display}),
@@ -466,12 +924,64 @@ impl ServeState {
                     .into_iter()
                     .flatten()
                     .filter(|c| c["compiled"].as_bool() != Some(false))
-                    .filter_map(|c| c["type"].as_str().map(|s| json!(s)))
+                    .filter_map(|c| c["type"].as_str())
+                    .filter(|ty| {
+                        !(mid == "algo-compensator"
+                            && matches!(*ty, "angle_delay" | "current_calibration"))
+                    })
+                    .map(|s| json!(s))
                     .collect();
                 map.insert(mid.to_owned(), Value::Array(types));
             }
             Value::Object(map)
         };
+        let current_loop_extras = {
+            let child = self.configuration["instances"]["algo-compensator"]["parameters"]
+                ["children"]
+                .as_array()
+                .and_then(|arr| arr.iter().find(|c| c["type"].as_str() == Some("angle_delay")));
+            let enabled = child.is_some_and(|c| {
+                c["compiled"].as_bool() != Some(false) && c["enabled"].as_bool() == Some(true)
+            });
+            let cycles = child
+                .and_then(|c| c["parameters"]["delayCycles"].as_f64())
+                .unwrap_or(1.5);
+            json!({
+                "angleDelayEnabled": enabled,
+                "angleDelayCycles": cycles
+            })
+        };
+        let current_sampling_extras = {
+            let child = self.configuration["instances"]["algo-compensator"]["parameters"]
+                ["children"]
+                .as_array()
+                .and_then(|arr| {
+                    arr.iter()
+                        .find(|c| c["type"].as_str() == Some("current_calibration"))
+                });
+            let capture = child.is_some_and(|c| {
+                c["compiled"].as_bool() != Some(false)
+                    && c["enabled"].as_bool() == Some(true)
+                    && c["parameters"]["captureOnEnable"].as_bool() == Some(true)
+            });
+            let dur_ms = self.configuration["instances"]["hw-peripherals"]["parameters"]
+                ["adcOffsetDurationMs"]
+                .as_f64()
+                .unwrap_or(51.2);
+            let pwm_en = child
+                .and_then(|c| c["parameters"]["pwmEnabled"].as_bool())
+                .unwrap_or(false);
+            let pwm_duty = child
+                .and_then(|c| c["parameters"]["pwmDutyPercent"].as_f64())
+                .unwrap_or(50.0);
+            json!({
+                "captureOnEnable": capture,
+                "offsetDurationMs": dur_ms,
+                "pwmEnabled": pwm_en,
+                "pwmDutyPercent": pwm_duty
+            })
+        };
+        let available_options = build_available_feature_options(&self.configuration);
         let calibration_features = {
             let procs: Vec<&str> = self.configuration["instances"]["app-calibration"]
                 ["parameters"]["procedures"]
@@ -511,12 +1021,45 @@ impl ServeState {
         };
 
         let driver_devices = build_driver_device_state(&self.configuration);
+        let board_ntc_model = self.configuration["instances"]["hw-peripherals"]["parameters"]
+            ["resources"]
+            .as_array()
+            .and_then(|arr| {
+                arr.iter().find(|r| {
+                    r["id"].as_str() == Some("inverter-temperature")
+                        || (r["preset"].as_str() == Some("temperature")
+                            && matches!(r["name"].as_str(), Some("驱动板温度" | "逆变器温度")))
+                })
+            })
+            .and_then(|r| r["settings"]["ntcModel"].as_str())
+            .unwrap_or("NCP15XV103J03RC")
+            .to_owned();
+        let communication_selection = {
+            let comm = &self.configuration["instances"]["app-communication"];
+            if comm["enabled"].as_bool() == Some(true) {
+                let b = comm["parameters"]["bus"]
+                    .as_str()
+                    .filter(|s| !s.is_empty() && *s != "unselected")
+                    .unwrap_or("canfd");
+                json!([b])
+            } else {
+                json!([])
+            }
+        };
+        let canfd_config = {
+            let dp = &self.configuration["design"]["protocol"];
+            json!({
+                "nodeId": dp["nodeId"].as_u64().filter(|n| (1..=31).contains(n)).unwrap_or(1),
+                "nominalBitrate": dp["bitrate"].as_u64().filter(|b| matches!(*b, 500_000 | 1_000_000)).unwrap_or(1_000_000),
+                "dataBitrate": dp["dataBitrate"].as_u64().filter(|b| matches!(*b, 1_000_000 | 2_000_000 | 4_000_000 | 5_000_000)).unwrap_or(4_000_000)
+            })
+        };
 
         json!({
             "tool": "rtcode",
             "revision": self.revision,
             "projectName": name,
-            "projectPath": self.project_path.as_ref().map(|p| p.display().to_string()),
+            "projectPath": self.project_path.as_ref().map(|p| p.display().to_string().trim_start_matches(r"\\?\").to_owned()),
             "outputDir": out_dir,
             "dirty": self.is_dirty(),
             "lastBuildStatus": self.last_build_status,
@@ -525,8 +1068,20 @@ impl ServeState {
             "encoderSummaryBits": enc_summary,
             "sensorSummary": sensor_summary,
             "compiledChildren": compiled_children,
+            "observerSelections": observer_selections,
+            "sensorlessFields": sensorless_fields,
+            "communicationSelection": communication_selection,
+            "canfdConfig": canfd_config,
+            "currentLoopExtras": current_loop_extras,
+            "currentSamplingExtras": current_sampling_extras,
+            "availableOptions": available_options,
+            "optionalScheduleTasks": optional_schedule_tasks,
+            "scheduleTaskFields": schedule_task_fields,
+            "selectedFaultKinds": selected_fault_kinds,
+            "faultThresholdCards": fault_threshold_cards,
             "calibrationFeatures": calibration_features,
             "actuatorSensors": actuator_sensors,
+            "boardNtcModel": board_ntc_model,
             "driverDevices": driver_devices,
             "peripheralRows": peripheral_rows,
             "clockFields": clock_fields,
@@ -624,7 +1179,9 @@ impl ServeState {
             };
 
             let mut visible_params = Vec::new();
-            if let Some(params) = module["params"].as_array() {
+            if mod_id != "algo-observer"
+                && let Some(params) = module["params"].as_array()
+            {
                 for param in params {
                     let key = param["key"].as_str().unwrap_or("");
                     if key.is_empty() {
@@ -632,7 +1189,17 @@ impl ServeState {
                     }
                     let force_show =
                         mod_id == "app-communication" && matches!(key, "bus" | "protocol");
-                    if !force_show && !configuration::field_visible(param, vis_ctx) {
+                    let vis_ok = if matches!(mod_id, "app-state" | "algo-current" | "algo-observer")
+                    {
+                        crate::project::runtime_configuration::parameter_visible(
+                            &self.configuration,
+                            mod_id,
+                            param,
+                        )
+                    } else {
+                        configuration::field_visible(param, vis_ctx)
+                    };
+                    if !force_show && !vis_ok {
                         continue;
                     }
                     let p_ty = param["type"].as_str().unwrap_or("number");
@@ -650,8 +1217,152 @@ impl ServeState {
                     {
                         continue;
                     }
-                    visible_params.push(localize_param_schema(mod_id, key, param, inst_params));
+                    let mut localized = localize_param_schema(mod_id, key, param, inst_params);
+                    if mod_id == "algo-current" && key == "angleSource" {
+                        let hw_drv_p = &self.configuration["instances"]["hw-drivers"]["parameters"];
+                        let has_motor_enc =
+                            hw_drv_p["encoderCapability"].as_str() == Some("present");
+                        let obs_inst = &self.configuration["instances"]["algo-observer"];
+                        let has_sensorless = obs_inst["enabled"].as_bool() == Some(true)
+                            && obs_inst["parameters"]["children"]
+                                .as_array()
+                                .is_some_and(|arr| {
+                                    arr.iter().any(|c| {
+                                        matches!(c["type"].as_str(), Some("flux" | "smo"))
+                                    })
+                                });
+                        let active_sensorless = obs_inst["parameters"]["sensorlessObserver"]
+                            .as_str()
+                            .filter(|s| matches!(*s, "flux" | "smo"))
+                            .unwrap_or("flux");
+                        if matches!(
+                            localized["value"].as_str(),
+                            Some("flux" | "smo" | "observer")
+                        ) {
+                            localized["value"] = json!(active_sensorless);
+                        }
+                        localized["options"] = json!([
+                            { "value": "forced", "label": "强拖", "note": "" },
+                            {
+                                "value": "encoder",
+                                "label": "编码器",
+                                "note": "",
+                                "disabled": !has_motor_enc,
+                                "disabledReason": if has_motor_enc { "" } else { "需先在执行器中配置电机编码器" }
+                            },
+                            {
+                                "value": active_sensorless,
+                                "label": "无感",
+                                "note": "",
+                                "disabled": !has_sensorless,
+                                "disabledReason": if has_sensorless { "" } else { "需先在观测器中添加无感控制" }
+                            }
+                        ]);
+                    }
+                    visible_params.push(localized);
                 }
+            }
+            if mod_id == "app-calibration" {
+                let pol = &self.configuration["firmwarePolicy"];
+                for (ui_key, pol_key, lbl, def_val) in [
+                    ("electricalZeroStartS", "calibrationStartS", "启动时间", 1.2),
+                    ("electricalZeroRampS", "calibrationRampS", "电流斜坡", 1.0),
+                    ("electricalZeroSweepS", "calibrationSweepS", "扫角时间", 1.0),
+                    ("electricalZeroHoldS", "calibrationHoldS", "保持时间", 1.0),
+                ] {
+                    let v = pol[pol_key].as_f64().unwrap_or(def_val);
+                    visible_params.push(json!({
+                        "key": ui_key,
+                        "pointer": format!("/firmwarePolicy/{pol_key}"),
+                        "label": lbl,
+                        "description": "电角度零位强拖扫角阶段时间",
+                        "type": "number",
+                        "unit": "s",
+                        "min": 0.01,
+                        "exclusiveMin": false,
+                        "max": 30.0,
+                        "value": v,
+                        "options": []
+                    }));
+                }
+            }
+            if mod_id == "app-control" {
+                let pos_fb = inst_params["positionFeedback"].as_str().unwrap_or("");
+                if matches!(pos_fb, "motor_reduction" | "output_encoder") {
+                    let sf = crate::speed_feedback::settings(&self.configuration, pos_fb);
+                    let sf_method = sf["method"]
+                        .as_str()
+                        .filter(|m| matches!(*m, "pll" | "difference"))
+                        .map(|m| json!(m))
+                        .unwrap_or(Value::Null);
+                    visible_params.push(json!({
+                        "key": "speedFeedbackMethod",
+                        "pointer": format!("/instances/app-control/parameters/speedFeedback/{pos_fb}/method"),
+                        "label": "速度计算方式",
+                        "description": "从编码器位置解算速度反馈的滤波器或观测器方式",
+                        "type": "select",
+                        "unit": "",
+                        "min": Value::Null,
+                        "exclusiveMin": false,
+                        "max": Value::Null,
+                        "value": sf_method,
+                        "options": [
+                            { "value": "pll", "label": "锁相环", "note": "" },
+                            { "value": "difference", "label": "角度差分+滤波", "note": "" }
+                        ]
+                    }));
+                    if sf["method"].as_str() == Some("pll") {
+                        visible_params.push(json!({
+                            "key": "speedFeedbackBandwidthHz",
+                            "pointer": format!("/instances/app-control/parameters/speedFeedback/{pos_fb}/bandwidthHz"),
+                            "label": "锁相环带宽",
+                            "description": "速度解算锁相环带宽频率",
+                            "type": "number",
+                            "unit": "Hz",
+                            "min": 0.0,
+                            "exclusiveMin": true,
+                            "max": Value::Null,
+                            "value": sf["bandwidthHz"],
+                            "options": []
+                        }));
+                    } else if sf["method"].as_str() == Some("difference") {
+                        visible_params.push(json!({
+                            "key": "speedFeedbackFilterHz",
+                            "pointer": format!("/instances/app-control/parameters/speedFeedback/{pos_fb}/filterHz"),
+                            "label": "速度滤波截止频率",
+                            "description": "角度差分速度低通滤波截止频率",
+                            "type": "number",
+                            "unit": "Hz",
+                            "min": 0.0,
+                            "exclusiveMin": true,
+                            "max": Value::Null,
+                            "value": sf["filterHz"],
+                            "options": []
+                        }));
+                    }
+                }
+            }
+            if mod_id == "algo-current" {
+                let ad_cycles = self.configuration["instances"]["algo-compensator"]["parameters"]
+                    ["children"]
+                    .as_array()
+                    .and_then(|arr| arr.iter().find(|c| c["type"].as_str() == Some("angle_delay")))
+                    .and_then(|c| c["parameters"]["delayCycles"].as_f64())
+                    .unwrap_or(1.5);
+                visible_params.push(json!({
+                    "key": "angleDelayCycles",
+                    "op": "set_angle_delay",
+                    "pointer": "",
+                    "label": "角度延迟补偿",
+                    "description": "按控制周期补偿采样与调制之间的电角度延迟",
+                    "type": "number",
+                    "unit": "周期",
+                    "min": 0.0,
+                    "exclusiveMin": false,
+                    "max": Value::Null,
+                    "value": ad_cycles,
+                    "options": []
+                }));
             }
 
             // Collect localized child blocks (for algo-filter, algo-compensator, algo-observer, algo-current, etc.)
@@ -662,12 +1373,23 @@ impl ServeState {
                         continue;
                     }
                     let kind = child["type"].as_str().unwrap_or("");
+                    if mod_id == "algo-compensator"
+                        && matches!(kind, "angle_delay" | "current_calibration")
+                    {
+                        continue;
+                    }
+                    if mod_id == "algo-observer" && matches!(kind, "flux" | "smo") {
+                        continue;
+                    }
                     let c_def = configuration::child_definition(mod_id, kind);
-                    let c_title = child["name"]
-                        .as_str()
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| configuration::label(&c_def["title"]).to_owned());
+                    let c_title = {
+                        let schema_t = configuration::label(&c_def["title"]).to_owned();
+                        if !schema_t.is_empty() {
+                            schema_t
+                        } else {
+                            child["name"].as_str().unwrap_or(kind).to_owned()
+                        }
+                    };
                     let mut c_fields = Vec::new();
                     if let Some(f_arr) = c_def["fields"].as_array() {
                         for f in f_arr {
@@ -692,8 +1414,8 @@ impl ServeState {
                         "id": child["id"].as_str().unwrap_or(kind),
                         "type": kind,
                         "title": c_title,
-                        "compiled": child["compiled"].as_bool().unwrap_or(true),
-                        "enabled": child["enabled"].as_bool().unwrap_or(true),
+                        "compiled": true,
+                        "enabled": true,
                         "fields": c_fields
                     }));
                 }
@@ -721,12 +1443,106 @@ impl ServeState {
                     .as_str()
                     .ok_or_else(|| "缺少 pointer".to_owned())?;
                 let val = params.get("value").cloned().unwrap_or(Value::Null);
-                set_json_pointer(&mut self.configuration, ptr, val.clone());
-                if let Some(mirror_key) = dual_encoder_mirror_target(ptr) {
-                    let mirror_ptr = format!("/instances/hw-drivers/parameters/{mirror_key}");
-                    set_json_pointer(&mut self.configuration, &mirror_ptr, val);
+                if ptr == "/instances/algo-observer/parameters/sensorlessObserver"
+                    && let Some(kind) = val.as_str()
+                {
+                    crate::sensorless::select(&mut self.configuration, kind)?;
+                } else {
+                    set_json_pointer(&mut self.configuration, ptr, val.clone());
+                    if let Some(mirror_key) = dual_encoder_mirror_target(ptr) {
+                        let mirror_ptr = format!("/instances/hw-drivers/parameters/{mirror_key}");
+                        set_json_pointer(&mut self.configuration, &mirror_ptr, val);
+                    }
                 }
                 self.normalize_current();
+            }
+            "set_observer_selections" => {
+                if let Some(arr) = params["selections"].as_array() {
+                    let want_sl = arr.iter().any(|v| v.as_str() == Some("sensorless"));
+                    let want_dob = arr.iter().any(|v| v.as_str() == Some("torque_dob"));
+                    let cur_sl = crate::sensorless::selection(&mut self.configuration).to_owned();
+                    if want_sl && cur_sl == "none" {
+                        let pref = self.configuration["instances"]["algo-observer"]["parameters"]
+                            ["sensorlessObserver"]
+                            .as_str()
+                            .filter(|s| matches!(*s, "flux" | "smo"))
+                            .unwrap_or("flux")
+                            .to_owned();
+                        crate::sensorless::select(&mut self.configuration, &pref)?;
+                    } else if !want_sl && cur_sl != "none" {
+                        crate::sensorless::select(&mut self.configuration, "none")?;
+                    }
+
+                    let mut children = self.configuration["instances"]["algo-observer"]
+                        ["parameters"]["children"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
+                    let has_dob = children.iter().any(|c| {
+                        c["type"].as_str() == Some("torque_dob")
+                            && c["compiled"].as_bool() != Some(false)
+                    });
+                    if want_dob && !has_dob {
+                        if let Some(existing) = children
+                            .iter_mut()
+                            .find(|c| c["type"].as_str() == Some("torque_dob"))
+                        {
+                            existing["compiled"] = json!(true);
+                            existing["enabled"] = json!(true);
+                        } else {
+                            let def = configuration::child_definition("algo-observer", "torque_dob");
+                            let mut tpl = def["template"].clone();
+                            tpl["compiled"] = json!(true);
+                            tpl["enabled"] = json!(true);
+                            children.push(tpl);
+                        }
+                    } else if !want_dob {
+                        children.retain(|c| c["type"].as_str() != Some("torque_dob"));
+                    }
+                    let any_compiled =
+                        children.iter().any(|c| c["compiled"].as_bool() != Some(false));
+                    self.configuration["instances"]["algo-observer"]["parameters"]["children"] =
+                        Value::Array(children);
+                    self.configuration["instances"]["algo-observer"]["enabled"] =
+                        json!(any_compiled);
+                    self.configuration["instances"]["algo-observer"]["runtimeEnabled"] =
+                        json!(any_compiled);
+                    self.normalize_current();
+                }
+            }
+            "set_sensorless_param" => {
+                if let Some(kind) = params["value"].as_str() {
+                    crate::sensorless::select(&mut self.configuration, kind)?;
+                    self.normalize_current();
+                }
+            }
+            "set_sensorless_child_param" => {
+                if let (Some(key), Some(val)) = (params["key"].as_str(), params["value"].as_f64()) {
+                    let sl_kind =
+                        crate::sensorless::selection(&self.configuration).to_owned();
+                    let target_kind = if matches!(sl_kind.as_str(), "flux" | "smo") {
+                        sl_kind
+                    } else {
+                        "flux".to_owned()
+                    };
+                    if let Some(children) = self.configuration["instances"]["algo-observer"]
+                        ["parameters"]["children"]
+                        .as_array_mut()
+                        && let Some(ch) = children
+                            .iter_mut()
+                            .find(|c| c["type"].as_str() == Some(target_kind.as_str()))
+                    {
+                        ch["parameters"][key] = json!(val.max(1e-6));
+                    }
+                    self.normalize_current();
+                }
+            }
+            "set_encoder_bitrate" => {
+                if let Some(bps_f) = params["bitrate"].as_f64() {
+                    let bps = (bps_f.round() as u64).clamp(300, 50_000_000);
+                    sync_encoder_uart_bitrate(&mut self.configuration, Some(bps));
+                    self.normalize_current();
+                }
             }
             "set_mcu" => {
                 if let Some(mcu) = params["mcu"].as_str() {
@@ -753,17 +1569,63 @@ impl ServeState {
             }
             "apply_board_preset" => {
                 if let Some(target_id) = params["presetId"].as_str() {
-                    let presets = configuration::load_presets("boards");
+                    let prev_drv_params =
+                        self.configuration["instances"]["hw-drivers"]["parameters"].clone();
+                    let had_enc = prev_drv_params["encoderCapability"].as_str() == Some("present");
+                    let presets = configuration::catalog()["boardPresets"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_else(|| configuration::load_presets("boards"));
                     if let Some(found) = presets
                         .into_iter()
                         .find(|b| b["id"].as_str() == Some(target_id))
                     {
-                        let mut drv = found["driver"].clone();
+                        let mut drv = configuration::localized(found["driver"].clone());
                         drv["id"] = json!(target_id);
                         drv["name"] = found["name"].clone();
-                        if let Some(mcu) = drv["mcu"].as_str().map(str::to_owned) {
-                            self.configuration["target"]["mcu"] = json!(mcu);
+                        let mcu = drv["mcu"].as_str().unwrap_or("HPM5E3Y").to_owned();
+                        let mcu_def = configuration::mcu_definition(&mcu);
+                        self.configuration["target"] = json!({
+                            "vendor": drv["vendor"],
+                            "mcu": mcu,
+                            "board": drv["board"]
+                        });
+                        if drv["hardware"].is_object() {
+                            for m in ["hw-platform", "hw-peripherals", "hw-drivers"] {
+                                if drv["hardware"][m].is_object() {
+                                    self.configuration["instances"][m]["parameters"] =
+                                        drv["hardware"][m].clone();
+                                }
+                            }
                         }
+                        if mcu_def["memory"].is_object() {
+                            self.configuration["memory"] =
+                                configuration::localized(mcu_def["memory"].clone());
+                            self.configuration["memory"]["layout"]["board"] = drv["board"].clone();
+                            self.configuration["memory"]["layout"]["mcu"] = json!(mcu);
+                            self.configuration["memory"]["placementMode"] = json!("layers");
+                            ensure_layered_flash_placements(&mut self.configuration);
+                        }
+                        let boot_core = mcu_def["cores"]
+                            .as_array()
+                            .and_then(|a| a.first())
+                            .and_then(|c| c["id"].as_str())
+                            .unwrap_or("rv32");
+                        let mut exec = configuration::Configuration::empty().0["execution"].clone();
+                        exec["mcu"] = json!(mcu);
+                        exec["bootCore"] = json!(boot_core);
+                        if let Some(assigns) = exec["assignments"].as_object_mut() {
+                            for v in assigns.values_mut() {
+                                *v = json!(boot_core);
+                            }
+                        }
+                        self.configuration["execution"] = exec;
+                        self.configuration["build"]["compiler"] = json!("gcc");
+                        self.configuration["build"]["toolchainId"] = json!("");
+                        self.configuration["build"]["version"] = json!("");
+                        self.configuration["operation"]["transport"] = json!("jlink");
+                        crate::cache_policy::initialize(&mut self.configuration);
+
                         let idx = self.active_equipment_index("drivers");
                         if let Some(arr) = self.configuration["catalog"]["drivers"].as_array_mut() {
                             if idx < arr.len() {
@@ -772,7 +1634,31 @@ impl ServeState {
                                 arr.push(drv);
                             }
                         }
-                        self.configuration["assembly"]["driverId"] = json!(target_id);
+                        self.configuration["catalog"]["activeDriverId"] = json!(target_id);
+                        if let Some(asms) =
+                            self.configuration["catalog"]["assemblies"].as_array_mut()
+                        {
+                            for a in asms {
+                                a["driverId"] = json!(target_id);
+                            }
+                        }
+
+                        if had_enc
+                            && let (Some(prev_obj), Some(cur_obj)) = (
+                                prev_drv_params.as_object(),
+                                self.configuration["instances"]["hw-drivers"]["parameters"]
+                                    .as_object_mut(),
+                            )
+                        {
+                            for (k, v) in prev_obj {
+                                if !k.starts_with("gateDriver") && !k.starts_with("torque") {
+                                    cur_obj.insert(k.clone(), v.clone());
+                                }
+                            }
+                            cur_obj.insert("motorEncoderResource".into(), json!(""));
+                            cur_obj.insert("outputEncoderResource".into(), json!(""));
+                            ensure_compatible_sensor_interface(&mut self.configuration, "encoder");
+                        }
                         self.normalize_current();
                     }
                 }
@@ -784,11 +1670,12 @@ impl ServeState {
                         let a = if p["asset"].is_object() { &p["asset"] } else { p };
                         a["id"].as_str() == Some(target_id)
                     }) {
-                        let asset = if found["asset"].is_object() {
+                        let mut asset = if found["asset"].is_object() {
                             found["asset"].clone()
                         } else {
                             found
                         };
+                        asset["id"] = json!(target_id);
                         let idx = self.active_equipment_index("actuators");
                         if let Some(arr) =
                             self.configuration["catalog"]["actuators"].as_array_mut()
@@ -799,7 +1686,14 @@ impl ServeState {
                                 arr.push(asset);
                             }
                         }
-                        self.configuration["assembly"]["actuatorId"] = json!(target_id);
+                        self.configuration["catalog"]["activeActuatorId"] = json!(target_id);
+                        if let Some(asms) =
+                            self.configuration["catalog"]["assemblies"].as_array_mut()
+                        {
+                            for a in asms {
+                                a["actuatorId"] = json!(target_id);
+                            }
+                        }
                         self.normalize_current();
                     }
                 }
@@ -865,12 +1759,15 @@ impl ServeState {
                     // Keep already-existing children in stable order, updating `compiled`
                     for mut ch in existing {
                         let kind = ch["type"].as_str().unwrap_or("").to_owned();
+                        if mod_id == "algo-compensator"
+                            && matches!(kind.as_str(), "angle_delay" | "current_calibration")
+                        {
+                            next_children.push(ch);
+                            continue;
+                        }
                         if wanted.contains(&kind) {
-                            let was_compiled = ch["compiled"].as_bool() != Some(false);
                             ch["compiled"] = json!(true);
-                            if !was_compiled {
-                                ch["enabled"] = json!(true);
-                            }
+                            ch["enabled"] = json!(true);
                             next_children.push(ch);
                         }
                     }
@@ -897,10 +1794,432 @@ impl ServeState {
                             next_children.push(tpl);
                         }
                     }
+                    let has_any_compiled = next_children
+                        .iter()
+                        .any(|c| c["compiled"].as_bool() != Some(false));
                     self.configuration["instances"][mod_id]["parameters"]["children"] =
                         Value::Array(next_children);
-                    self.configuration["instances"][mod_id]["enabled"] =
-                        json!(!wanted.is_empty());
+                    self.configuration["instances"][mod_id]["enabled"] = json!(has_any_compiled);
+                    self.configuration["instances"][mod_id]["runtimeEnabled"] =
+                        json!(has_any_compiled);
+                    self.normalize_current();
+                }
+            }
+            "set_communication_selection" => {
+                if let Some(arr) = params["buses"].as_array() {
+                    let cur_bus = self.configuration["instances"]["app-communication"]
+                        ["parameters"]["bus"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_owned();
+                    let chosen = arr
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .find(|s| *s != cur_bus)
+                        .or_else(|| arr.last().and_then(Value::as_str));
+                    if let Some(bus) = chosen {
+                        self.configuration["instances"]["app-communication"]["enabled"] =
+                            json!(true);
+                        self.configuration["instances"]["app-communication"]["runtimeEnabled"] =
+                            json!(true);
+                        let (proto, title) = match bus {
+                            "ethercat" => ("ethercat", "EtherCAT"),
+                            "shared_memory" => ("neo_shared_memory", "共享内存"),
+                            _ => ("raw", "CAN-FD"),
+                        };
+                        let t_ms = self.configuration["design"]["protocol"]["timeoutMs"]
+                            .as_i64()
+                            .or_else(|| {
+                                self.configuration["instances"]["app-communication"]["parameters"]
+                                    ["timeoutMs"]
+                                    .as_i64()
+                            })
+                            .unwrap_or(50);
+                        let comm_params =
+                            &mut self.configuration["instances"]["app-communication"]["parameters"];
+                        comm_params["bus"] = json!(bus);
+                        comm_params["protocol"] = json!(proto);
+                        comm_params["timeoutMs"] = json!(t_ms);
+                        comm_params["protocolBusId"] = json!("comms-1");
+                        comm_params["buses"] = json!([{
+                            "id": "comms-1",
+                            "name": title,
+                            "transport": bus,
+                            "protocol": proto,
+                            "timeoutMs": t_ms
+                        }]);
+                        let dp = &mut self.configuration["design"]["protocol"];
+                        dp["transport"] = json!(bus);
+                        if dp["nodeId"].is_null() {
+                            dp["nodeId"] = json!(1);
+                        }
+                        if dp["bitrate"].is_null() {
+                            dp["bitrate"] = json!(1_000_000);
+                        }
+                        if dp["dataBitrate"].is_null() {
+                            dp["dataBitrate"] = json!(4_000_000);
+                        }
+                        dp["timeoutMs"] = json!(t_ms);
+                    } else {
+                        self.configuration["instances"]["app-communication"]["enabled"] =
+                            json!(false);
+                        self.configuration["instances"]["app-communication"]["runtimeEnabled"] =
+                            json!(false);
+                        self.configuration["instances"]["app-communication"]["parameters"]["buses"] =
+                            json!([]);
+                        self.configuration["instances"]["app-communication"]["parameters"]
+                            ["protocolBusId"] = json!("");
+                        self.configuration["design"]["protocol"]["transport"] =
+                            json!("unselected");
+                    }
+                    self.normalize_current();
+                }
+            }
+            "set_canfd_config" => {
+                let dp = &mut self.configuration["design"]["protocol"];
+                if let Some(node_id) = params["nodeId"]
+                    .as_u64()
+                    .or_else(|| params["nodeId"].as_str().and_then(|s| s.parse().ok()))
+                {
+                    dp["nodeId"] = json!(node_id.clamp(1, 31));
+                }
+                if let Some(nom) = params["nominalBitrate"]
+                    .as_u64()
+                    .or_else(|| params["nominalBitrate"].as_str().and_then(|s| s.parse().ok()))
+                {
+                    dp["bitrate"] = json!(nom);
+                }
+                if let Some(dat) = params["dataBitrate"]
+                    .as_u64()
+                    .or_else(|| params["dataBitrate"].as_str().and_then(|s| s.parse().ok()))
+                {
+                    dp["dataBitrate"] = json!(dat);
+                }
+                self.normalize_current();
+            }
+            "set_angle_delay" => {
+                let mut children = self.configuration["instances"]["algo-compensator"]
+                    ["parameters"]["children"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let pos = children
+                    .iter()
+                    .position(|c| c["type"].as_str() == Some("angle_delay"));
+                let mut entry = pos
+                    .map(|i| children[i].clone())
+                    .unwrap_or_else(|| {
+                        json!({
+                            "id": "angle_delay",
+                            "type": "angle_delay",
+                            "name": "角度延迟补偿",
+                            "compiled": true,
+                            "enabled": true,
+                            "routing": { "source": "feedback.angle" },
+                            "parameters": { "delayCycles": 1.5, "delayUs": Value::Null }
+                        })
+                    });
+                if let Some(en) = params["enabled"].as_bool() {
+                    entry["compiled"] = json!(en);
+                    entry["enabled"] = json!(en);
+                }
+                if let Some(cyc) = params["delayCycles"].as_f64() {
+                    entry["parameters"]["delayCycles"] = json!(cyc.max(0.0));
+                    entry["compiled"] = json!(true);
+                }
+                entry["routing"]["source"] = json!("feedback.angle");
+                if let Some(i) = pos {
+                    children[i] = entry;
+                } else {
+                    children.insert(0, entry);
+                }
+                self.configuration["instances"]["algo-compensator"]["parameters"]["children"] =
+                    Value::Array(children);
+                self.normalize_current();
+            }
+            "set_board_ntc" => {
+                if let Some(ntc) = params["ntcModel"].as_str() {
+                    if let Some(res_arr) = self.configuration["instances"]["hw-peripherals"]
+                        ["parameters"]["resources"]
+                        .as_array_mut()
+                    {
+                        for r in res_arr {
+                            if r["id"].as_str() == Some("inverter-temperature")
+                                || (r["preset"].as_str() == Some("temperature")
+                                    && matches!(
+                                        r["name"].as_str(),
+                                        Some("驱动板温度" | "逆变器温度")
+                                    ))
+                            {
+                                r["settings"]["ntcModel"] = json!(ntc);
+                            }
+                        }
+                    }
+                    let drv_idx = self.active_equipment_index("drivers");
+                    if let Some(res_arr) = self.configuration["catalog"]["drivers"]
+                        .as_array_mut()
+                        .and_then(|a| a.get_mut(drv_idx))
+                        .and_then(|d| d["hardware"]["hw-peripherals"]["resources"].as_array_mut())
+                    {
+                        for r in res_arr {
+                            if r["id"].as_str() == Some("inverter-temperature")
+                                || (r["preset"].as_str() == Some("temperature")
+                                    && matches!(
+                                        r["name"].as_str(),
+                                        Some("驱动板温度" | "逆变器温度")
+                                    ))
+                            {
+                                r["settings"]["ntcModel"] = json!(ntc);
+                            }
+                        }
+                    }
+                    self.normalize_current();
+                }
+            }
+            "set_current_offset_cal" => {
+                if let Some(dur) = params["offsetDurationMs"].as_f64() {
+                    self.configuration["instances"]["hw-peripherals"]["parameters"]
+                        ["adcOffsetDurationMs"] = json!(dur.max(0.1));
+                }
+                let mut children = self.configuration["instances"]["algo-compensator"]
+                    ["parameters"]["children"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let pos = children
+                    .iter()
+                    .position(|c| c["type"].as_str() == Some("current_calibration"));
+                let mut entry = pos
+                    .map(|i| children[i].clone())
+                    .unwrap_or_else(|| {
+                        json!({
+                            "id": "current_calibration",
+                            "type": "current_calibration",
+                            "name": "电流零偏",
+                            "compiled": true,
+                            "enabled": false,
+                            "routing": { "source": "sampling.current" },
+                            "parameters": {
+                                "captureOnEnable": false,
+                                "pwmEnabled": false,
+                                "pwmDutyPercent": 50.0
+                            }
+                        })
+                    });
+                if let Some(cap) = params["captureOnEnable"].as_bool() {
+                    entry["compiled"] = json!(cap);
+                    entry["enabled"] = json!(cap);
+                    entry["parameters"]["captureOnEnable"] = json!(cap);
+                }
+                if let Some(pwm_en) = params["pwmEnabled"].as_bool() {
+                    entry["parameters"]["pwmEnabled"] = json!(pwm_en);
+                    if pwm_en && entry["parameters"]["pwmDutyPercent"].is_null() {
+                        entry["parameters"]["pwmDutyPercent"] = json!(50.0);
+                    }
+                }
+                if let Some(duty) = params["pwmDutyPercent"].as_f64() {
+                    entry["parameters"]["pwmDutyPercent"] = json!(duty.clamp(0.0, 100.0));
+                }
+                entry["routing"]["source"] = json!("sampling.current");
+                if let Some(i) = pos {
+                    children[i] = entry;
+                } else {
+                    children.push(entry);
+                }
+                self.configuration["instances"]["algo-compensator"]["parameters"]["children"] =
+                    Value::Array(children);
+                self.normalize_current();
+            }
+            "set_optional_schedule_tasks" => {
+                if let Some(arr) = params["tasks"].as_array() {
+                    let want_sound = arr.iter().any(|v| v.as_str() == Some("sound"));
+                    if let Some(tasks) = self
+                        .configuration
+                        .pointer_mut("/design/schedule/tasks")
+                        .and_then(Value::as_array_mut)
+                    {
+                        let has_sound = tasks
+                            .iter()
+                            .any(|t| t["id"].as_str() == Some(crate::schedule::SOUND_TASK));
+                        if want_sound && !has_sound {
+                            tasks.push(crate::schedule::sound_task());
+                        } else if !want_sound && has_sound {
+                            tasks.retain(|t| {
+                                t["id"].as_str() != Some(crate::schedule::SOUND_TASK)
+                            });
+                        }
+                        crate::schedule::sort_tasks(tasks);
+                    }
+                    self.normalize_current();
+                }
+            }
+            "set_schedule_task_freq" => {
+                if let (Some(tid), Some(hz)) =
+                    (params["taskId"].as_str(), params["frequencyHz"].as_f64())
+                    && let Some(tasks) = self
+                        .configuration
+                        .pointer_mut("/design/schedule/tasks")
+                        .and_then(Value::as_array_mut)
+                    && let Some(task) = tasks.iter_mut().find(|t| t["id"].as_str() == Some(tid))
+                {
+                    task["frequencyHz"] = json!(hz.max(1.0));
+                    self.normalize_current();
+                }
+            }
+            "set_schedule_task_priority" => {
+                let prio_opt = params["priority"]
+                    .as_i64()
+                    .or_else(|| params["priority"].as_str().and_then(|s| s.parse::<i64>().ok()));
+                if let (Some(tid), Some(raw_prio)) = (params["taskId"].as_str(), prio_opt)
+                    && tid != "current"
+                {
+                    let new_prio = raw_prio.clamp(1, 15);
+                    if let Some(tasks) = self
+                        .configuration
+                        .pointer_mut("/design/schedule/tasks")
+                        .and_then(Value::as_array_mut)
+                    {
+                        let old_prio = tasks
+                            .iter()
+                            .find(|t| t["id"].as_str() == Some(tid))
+                            .and_then(|t| t["priority"].as_i64())
+                            .unwrap_or(new_prio);
+                        if old_prio != new_prio {
+                            for other in tasks.iter_mut() {
+                                if other["id"].as_str() != Some(tid)
+                                    && other["id"].as_str() != Some("current")
+                                    && other["priority"].as_i64() == Some(new_prio)
+                                {
+                                    other["priority"] = json!(old_prio);
+                                    break;
+                                }
+                            }
+                            if let Some(target) =
+                                tasks.iter_mut().find(|t| t["id"].as_str() == Some(tid))
+                            {
+                                target["priority"] = json!(new_prio);
+                            }
+                            crate::schedule::sort_tasks(tasks);
+                        }
+                    }
+                    self.normalize_current();
+                }
+            }
+            "set_selected_faults" => {
+                if let Some(arr) = params["kinds"].as_array() {
+                    let wanted: Vec<String> = arr
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect();
+                    let mut existing = self.configuration["design"]["faults"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
+                    existing.retain(|f| {
+                        f["detection"]["kind"]
+                            .as_str()
+                            .is_some_and(|k| wanted.iter().any(|w| w == k))
+                    });
+                    for kind in &wanted {
+                        if existing
+                            .iter()
+                            .any(|f| f["detection"]["kind"].as_str() == Some(kind.as_str()))
+                        {
+                            continue;
+                        }
+                        if fault_prerequisite_reason(&self.configuration, kind).is_some() {
+                            continue;
+                        }
+                        if let Some(tpl) = crate::project_v3::instantiate_catalog_fault(
+                            &self.configuration,
+                            &existing,
+                            &[],
+                            kind,
+                        ) {
+                            existing.push(tpl);
+                        }
+                    }
+                    self.configuration["design"]["faults"] = Value::Array(existing);
+                    self.normalize_current();
+                }
+            }
+            "set_fault_rule" => {
+                if let Some(fid) = params["faultId"].as_str() {
+                    let used_codes: std::collections::HashSet<u64> = self.configuration["design"]
+                        ["faults"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|f| f["id"].as_str() != Some(fid))
+                        .filter_map(|f| f["code"].as_u64())
+                        .collect();
+                    if let Some(faults) = self.configuration["design"]["faults"].as_array_mut()
+                        && let Some(fault) =
+                            faults.iter_mut().find(|f| f["id"].as_str() == Some(fid))
+                    {
+                        let kind = fault["detection"]["kind"]
+                            .as_str()
+                            .unwrap_or("")
+                            .to_owned();
+                        if let Some(code_v) = params.get("code") {
+                            let parsed_code = if let Some(u) = code_v.as_u64() {
+                                Some(u)
+                            } else if let Some(f) = code_v.as_f64() {
+                                (f.is_finite() && f >= 0.0).then_some(f.round() as u64)
+                            } else if let Some(s) = code_v.as_str() {
+                                let t = s.trim();
+                                if let Some(hex) =
+                                    t.strip_prefix("0x").or_else(|| t.strip_prefix("0X"))
+                                {
+                                    u64::from_str_radix(hex.trim(), 16).ok()
+                                } else {
+                                    t.parse::<u64>().ok()
+                                }
+                            } else {
+                                None
+                            };
+                            if let Some(c) = parsed_code
+                                && c <= 0xFFFF
+                                && !used_codes.contains(&c)
+                            {
+                                fault["code"] = json!(c);
+                            }
+                        }
+                        if let Some(sev) = params["severity"].as_str()
+                            && matches!(sev, "error" | "warning")
+                        {
+                            fault["severity"] = json!(sev);
+                        }
+                        if let Some(act) = params["action"].as_str()
+                            && matches!(act, "none" | "stop" | "brake")
+                        {
+                            fault["action"] = json!(act);
+                            if act == "none" && fault["severity"].as_str() == Some("critical") {
+                                fault["severity"] = json!("error");
+                            }
+                        }
+                        if let Some(rec) = params["recovery"].as_str()
+                            && matches!(rec, "command" | "automatic" | "power_cycle")
+                        {
+                            let manual_only = firmware_policy::manual_recovery_required(&kind);
+                            if !(manual_only && rec == "automatic") {
+                                fault["recovery"] = json!(rec);
+                                fault["latched"] = json!(rec != "automatic");
+                            }
+                        }
+                    }
+                    self.normalize_current();
+                }
+            }
+            "set_fault_detection" => {
+                if let (Some(fid), Some(dkey)) =
+                    (params["faultId"].as_str(), params["key"].as_str())
+                    && let Some(val) = params.get("value").cloned()
+                    && let Some(faults) = self.configuration["design"]["faults"].as_array_mut()
+                    && let Some(fault) = faults.iter_mut().find(|f| f["id"].as_str() == Some(fid))
+                {
+                    fault["detection"][dkey] = val;
                     self.normalize_current();
                 }
             }
@@ -923,11 +2242,45 @@ impl ServeState {
                         }
                     }
                     let has_any = !procs.is_empty();
+                    let has_elec_zero = procs.iter().any(|p| p.as_str() == Some("electrical_zero"));
+                    let has_nonlinear = procs.iter().any(|p| {
+                        matches!(
+                            p.as_str(),
+                            Some("motor_encoder_nonlinear" | "output_encoder_nonlinear" | "nonlinear")
+                        )
+                    });
+                    if has_elec_zero
+                        && self.configuration["instances"]["app-calibration"]["parameters"]
+                            ["electricalZeroCurrentA"]
+                            .as_f64()
+                            .filter(|v| *v > 0.0)
+                            .is_none()
+                    {
+                        self.configuration["instances"]["app-calibration"]["parameters"]
+                            ["electricalZeroCurrentA"] = json!(2.0);
+                    }
+                    if has_nonlinear
+                        && self.configuration["instances"]["app-calibration"]["parameters"]
+                            ["nonlinearCurrentA"]
+                            .as_f64()
+                            .filter(|v| *v > 0.0)
+                            .is_none()
+                    {
+                        let fallback_cur = self.configuration["instances"]["app-calibration"]
+                            ["parameters"]["electricalZeroCurrentA"]
+                            .as_f64()
+                            .filter(|v| *v > 0.0)
+                            .unwrap_or(2.0);
+                        self.configuration["instances"]["app-calibration"]["parameters"]
+                            ["nonlinearCurrentA"] = json!(fallback_cur);
+                    }
                     self.configuration["instances"]["app-calibration"]["parameters"]["procedures"] =
                         Value::Array(procs.clone());
                     self.configuration["instances"]["app-calibration"]["parameters"]
                         ["enabledProcedures"] = Value::Array(procs);
                     self.configuration["instances"]["app-calibration"]["enabled"] = json!(has_any);
+                    self.configuration["instances"]["app-calibration"]["runtimeEnabled"] =
+                        json!(has_any);
                     self.normalize_current();
                 }
             }
@@ -982,6 +2335,9 @@ impl ServeState {
             "set_flash_mode" => {
                 if let Some(mode) = params["mode"].as_str() {
                     self.configuration["memory"]["placementMode"] = json!(mode);
+                    if mode == "layers" {
+                        ensure_layered_flash_placements(&mut self.configuration);
+                    }
                     let _ = deployment::inspect(&self.configuration);
                 }
             }
@@ -999,7 +2355,29 @@ impl ServeState {
                     (params["region"].as_str(), params["sector"].as_str())
                     && let Some((bank, sec)) = val.split_once(':')
                 {
-                    self.update_sector_range(region, bank, Some(sec), None);
+                    let mcu = self.configuration["target"]["mcu"].as_str().unwrap_or("");
+                    let mcu_def = configuration::mcu_definition(mcu);
+                    let mcu_sr = mcu_def["memory"]["flashRules"]["firmwareSelection"].as_str()
+                        == Some("sector_range")
+                        || mcu_def["memory"]["layout"]["banks"]
+                            .as_array()
+                            .is_some_and(|banks| {
+                                banks.iter().any(|bk| {
+                                    bk["sectors"]
+                                        .as_array()
+                                        .is_some_and(|secs| secs.len() >= 16)
+                                })
+                            });
+                    let sr_mode = mcu_sr;
+                    let is_storage =
+                        matches!(region, "parameters" | "motion-calibration" | "fault-records");
+                    if is_storage || !sr_mode {
+                        self.configuration["memory"]["placements"][region]["bankId"] = json!(bank);
+                        self.configuration["memory"]["placements"][region]["sectorIds"] =
+                            json!([sec]);
+                    } else {
+                        self.update_sector_range(region, bank, Some(sec), None);
+                    }
                 }
             }
             "set_flash_end" => {
@@ -1071,6 +2449,7 @@ impl ServeState {
         }
 
         self.revision += 1;
+        self.sync_local_daemons();
         Ok(self.build_project_state())
     }
 
@@ -1097,12 +2476,17 @@ impl ServeState {
                     "固件源码已生成"
                 };
                 let _ = rtlink_profile::write_companion_profiles_and_notify(&out_dir, &view, None);
-                self.last_build_status = Some(format!("{label}: {}", out_dir.display()));
+                let clean_out = out_dir
+                    .display()
+                    .to_string()
+                    .trim_start_matches(r"\\?\")
+                    .to_owned();
+                self.last_build_status = Some(format!("{label}: {clean_out}"));
                 self.revision += 1;
                 Ok(json!({
                     "ok": true,
                     "title": label,
-                    "outputDir": out_dir.display().to_string(),
+                    "outputDir": clean_out,
                     "state": self.build_project_state()
                 }))
             }
@@ -1125,10 +2509,22 @@ impl ServeState {
         } else {
             "driverId"
         };
+        let active_asm_id = self.configuration["catalog"]["activeAssemblyId"]
+            .as_str()
+            .unwrap_or("");
         let active_id = self.configuration["catalog"][catalog_key]
             .as_str()
             .filter(|s| !s.is_empty())
-            .or_else(|| self.configuration["assembly"][active_key].as_str())
+            .or_else(|| {
+                self.configuration["catalog"]["assemblies"]
+                    .as_array()
+                    .and_then(|asms| {
+                        asms.iter()
+                            .find(|a| a["id"].as_str() == Some(active_asm_id))
+                            .or_else(|| asms.first())
+                    })
+                    .and_then(|a| a[active_key].as_str())
+            })
             .unwrap_or("");
         self.configuration["catalog"][kind]
             .as_array()
@@ -1421,11 +2817,69 @@ fn build_driver_device_state(config: &Value) -> Value {
         hw_drv["gateDriverResource"].as_str().unwrap_or(""),
     );
 
+    let enc_iface = hw_drv["motorEncoderInterface"].as_str().unwrap_or("uart");
+    let has_enc_bitrate = has_enc && matches!(enc_iface, "uart" | "rs485");
+    let enc_res_id = hw_drv["motorEncoderResource"].as_str().unwrap_or("");
+    let res_bitrate = config["instances"]["hw-peripherals"]["parameters"]["resources"]
+        .as_array()
+        .and_then(|arr| {
+            arr.iter()
+                .find(|r| r["id"].as_str() == Some(enc_res_id))
+                .and_then(|r| r["settings"]["bitrate"].as_u64())
+        });
+    let enc_bitrate = hw_drv["motorEncoderBitrate"]
+        .as_u64()
+        .or(res_bitrate)
+        .unwrap_or(6_250_000);
+
+    let cur_gate_pin = hw_drv["gateDriverEnablePin"].as_str().unwrap_or("");
+    let mut used_pins = std::collections::BTreeSet::new();
+    if let Some(res_arr) = config["instances"]["hw-peripherals"]["parameters"]["resources"].as_array()
+    {
+        for r in res_arr {
+            if let Some(pins_obj) = r["pins"].as_object() {
+                for pv in pins_obj.values() {
+                    if let Some(ps) = pv.as_str().filter(|s| !s.is_empty() && *s != cur_gate_pin) {
+                        used_pins.insert(ps.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    let mut all_gpio_pins = std::collections::BTreeSet::new();
+    if let Some(routes) = mcu_def["routes"].as_array() {
+        for rt in routes {
+            if rt["kind"].as_str() == Some("gpio")
+                && let Some(pins_obj) = rt["pins"].as_object()
+            {
+                for arr_v in pins_obj.values() {
+                    if let Some(arr) = arr_v.as_array() {
+                        for p in arr.iter().filter_map(Value::as_str) {
+                            if !p.is_empty() && !used_pins.contains(p) {
+                                all_gpio_pins.insert(p.to_owned());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !cur_gate_pin.is_empty() {
+        all_gpio_pins.insert(cur_gate_pin.to_owned());
+    }
+    let gpio_pin_options: Vec<Value> = all_gpio_pins
+        .into_iter()
+        .map(|p| json!({ "value": p, "label": p }))
+        .collect();
+
     json!({
         "hasEncoder": has_enc,
+        "hasEncoderBitrate": has_enc_bitrate,
+        "encoderBitrate": enc_bitrate,
         "hasTorque": has_tq,
         "hasAnyActuatorSensor": has_enc || has_tq,
         "hasGateBus": has_gate_bus,
+        "gpioPinOptions": gpio_pin_options,
         "encoderDeviceId": enc_id,
         "encoderDeviceTitle": enc_title,
         "encoderOptions": enc_opts,
@@ -1441,6 +2895,128 @@ fn build_driver_device_state(config: &Value) -> Value {
         "gateInterfaceValue": gate_iface_val,
         "gateInterfaceOptions": gate_iface_opts
     })
+}
+
+fn sync_encoder_uart_bitrate(config: &mut Value, explicit_bps: Option<u64>) {
+    let has_enc = config["instances"]["hw-drivers"]["parameters"]["encoderCapability"]
+        .as_str()
+        == Some("present");
+    let enc_iface = config["instances"]["hw-drivers"]["parameters"]["motorEncoderInterface"]
+        .as_str()
+        .unwrap_or("");
+    if !has_enc || !matches!(enc_iface, "uart" | "rs485") {
+        return;
+    }
+    let res_id = config["instances"]["hw-drivers"]["parameters"]["motorEncoderResource"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
+    let res_bps = config["instances"]["hw-peripherals"]["parameters"]["resources"]
+        .as_array()
+        .and_then(|arr| {
+            arr.iter()
+                .find(|r| r["id"].as_str() == Some(res_id.as_str()))
+                .and_then(|r| r["settings"]["bitrate"].as_u64())
+        });
+    let drv_bps = config["instances"]["hw-drivers"]["parameters"]["motorEncoderBitrate"].as_u64();
+    let bps = explicit_bps
+        .or(res_bps)
+        .or(drv_bps)
+        .unwrap_or(6_250_000);
+
+    config["instances"]["hw-drivers"]["parameters"]["motorEncoderBitrate"] = json!(bps);
+    if config["instances"]["hw-drivers"]["parameters"]["outputEncoderCapability"].as_str()
+        == Some("present")
+    {
+        config["instances"]["hw-drivers"]["parameters"]["outputEncoderBitrate"] = json!(bps);
+    }
+
+    // Adapt Gongwang dual-ring RS485 frame protocol & poll rate to 2.5 Mbps (`0x1A` 11-byte) vs 6.25 Mbps (`0x3B` 9-byte)
+    if config["instances"]["hw-drivers"]["parameters"]["motorEncoderVendor"].as_str()
+        == Some("gongwang")
+    {
+        let m_bits = config["instances"]["hw-drivers"]["parameters"]["encoderBits"]
+            .as_u64()
+            .unwrap_or(17)
+            .clamp(1, 24);
+        let o_bits = config["instances"]["hw-drivers"]["parameters"]["outputEncoderBits"]
+            .as_u64()
+            .unwrap_or(19)
+            .clamp(1, 24);
+        let m_scale = std::f64::consts::TAU / ((1u64 << m_bits) as f64);
+        let o_scale = std::f64::consts::TAU / ((1u64 << o_bits) as f64);
+        let p = &mut config["instances"]["hw-drivers"]["parameters"];
+        if bps <= 3_000_000 {
+            p["motorEncoderModel"] = json!("MC_ENCODER_GW_INNER");
+            p["outputEncoderModel"] = json!("MC_ENCODER_GW_OUTER");
+            p["motorEncoderRateHz"] = json!(15625);
+            p["outputEncoderRateHz"] = json!(15625);
+            p["motorEncoderTimeoutUs"] = json!(500);
+            p["outputEncoderTimeoutUs"] = json!(500);
+            p["motorEncoderCommands"] = json!([{
+                "id": "motor-data", "name": "主数据", "purpose": "data", "mode": "request_response",
+                "requestHex": "1A", "periodUs": Value::Null, "startupDelayUs": 200000,
+                "headerHex": "1A", "footerHex": "", "frameBytes": 11, "dataOffset": 2,
+                "dataType": "unsigned", "dataBits": 24, "byteOrder": "little",
+                "valueScale": m_scale, "valueOffset": 0.0,
+                "checksum": "xor8", "checksumStart": 0, "statusOffset": 9, "statusMask": 0, "statusExpected": 0
+            }]);
+            p["outputEncoderCommands"] = json!([{
+                "id": "output-data", "name": "主数据", "purpose": "data", "mode": "request_response",
+                "requestHex": "1A", "periodUs": Value::Null, "startupDelayUs": 200000,
+                "headerHex": "1A", "footerHex": "", "frameBytes": 11, "dataOffset": 6,
+                "dataType": "unsigned", "dataBits": 24, "byteOrder": "little",
+                "valueScale": o_scale, "valueOffset": 0.0,
+                "checksum": "xor8", "checksumStart": 0, "statusOffset": 9, "statusMask": 0, "statusExpected": 0
+            }]);
+        } else {
+            p["motorEncoderModel"] = json!("MC_ENCODER_GW_OUTER");
+            p["outputEncoderModel"] = json!("MC_ENCODER_GW_INNER");
+            p["motorEncoderRateHz"] = json!(20000);
+            p["outputEncoderRateHz"] = json!(20000);
+            p["motorEncoderTimeoutUs"] = json!(250);
+            p["outputEncoderTimeoutUs"] = json!(250);
+            p["motorEncoderCommands"] = json!([{
+                "id": "motor-data", "name": "主数据", "purpose": "data", "mode": "request_response",
+                "requestHex": "3B", "periodUs": Value::Null, "startupDelayUs": 200000,
+                "headerHex": "3B", "footerHex": "", "frameBytes": 9, "dataOffset": 1,
+                "dataType": "unsigned", "dataBits": 24, "byteOrder": "little",
+                "valueScale": m_scale, "valueOffset": 0.0,
+                "checksum": "xor8", "checksumStart": 0, "statusOffset": 7, "statusMask": 0, "statusExpected": 0
+            }]);
+            p["outputEncoderCommands"] = json!([{
+                "id": "output-data", "name": "主数据", "purpose": "data", "mode": "request_response",
+                "requestHex": "3B", "periodUs": Value::Null, "startupDelayUs": 200000,
+                "headerHex": "3B", "footerHex": "", "frameBytes": 9, "dataOffset": 4,
+                "dataType": "unsigned", "dataBits": 24, "byteOrder": "little",
+                "valueScale": o_scale, "valueOffset": 0.0,
+                "checksum": "xor8", "checksumStart": 0, "statusOffset": 7, "statusMask": 0, "statusExpected": 0
+            }]);
+        }
+    }
+
+    if !res_id.is_empty()
+        && let Some(arr) =
+            config["instances"]["hw-peripherals"]["parameters"]["resources"].as_array_mut()
+    {
+        for r in arr {
+            if r["id"].as_str() == Some(res_id.as_str()) && r["kind"].as_str() == Some("uart") {
+                if !r["settings"].is_object() {
+                    r["settings"] = json!({});
+                }
+                if r["settings"]["physical"].as_str().unwrap_or("").is_empty() {
+                    r["settings"]["physical"] = json!("rs485");
+                }
+                if r["settings"]["parity"].as_str().unwrap_or("").is_empty() {
+                    r["settings"]["parity"] = json!("none");
+                }
+                if r["settings"]["stopBits"].as_str().unwrap_or("").is_empty() {
+                    r["settings"]["stopBits"] = json!("1");
+                }
+                r["settings"]["bitrate"] = json!(bps);
+            }
+        }
+    }
 }
 
 fn bind_board_sensor_interface(config: &mut Value, role: &str, target_inst_or_id: &str) {
@@ -1533,6 +3109,11 @@ fn bind_board_sensor_interface(config: &mut Value, role: &str, target_inst_or_id
     for rk in res_keys {
         config["instances"]["hw-drivers"]["parameters"][*rk] = json!(bound_res_id);
     }
+    if role == "encoder" {
+        let cur_bps = config["instances"]["hw-drivers"]["parameters"]["motorEncoderBitrate"]
+            .as_u64();
+        sync_encoder_uart_bitrate(config, cur_bps);
+    }
 }
 
 fn ensure_compatible_sensor_interface(config: &mut Value, role: &str) {
@@ -1606,6 +3187,17 @@ fn apply_adapted_device_preset(config: &mut Value, role: &str, dev_id: &str) {
         } else if role == "torque" && !prev_tq_res.is_empty() {
             target_obj.insert("torqueSensorResource".into(), json!(prev_tq_res));
         }
+    }
+    if role == "encoder" {
+        let preset_bps = found["parameters"]["motorEncoderBitrate"]
+            .as_u64()
+            .or_else(|| {
+                found["resources"]
+                    .as_array()
+                    .and_then(|a| a.first())
+                    .and_then(|r| r["settings"]["bitrate"].as_u64())
+            });
+        sync_encoder_uart_bitrate(config, preset_bps);
     }
 }
 
@@ -1710,11 +3302,15 @@ fn localize_param_schema(mod_id: &str, key: &str, param: &Value, inst_params: &V
                 continue;
             }
             let (short_lbl, note) = split_label_and_note(&raw_lbl);
-            options.push(json!({
+            let mut opt_json = json!({
                 "value": raw_val,
                 "label": short_lbl,
                 "note": note
-            }));
+            });
+            if let Some(grp) = opt["group"].as_str().filter(|g| !g.is_empty()) {
+                opt_json["group"] = json!(grp);
+            }
+            options.push(opt_json);
         }
     }
     let base_lbl = configuration::label(&param["label"]);
@@ -1811,31 +3407,33 @@ fn localize_core_fields(mcu_def: &Value) -> Value {
 }
 
 fn build_board_preset_list() -> Vec<Value> {
-    configuration::load_presets("boards")
-        .iter()
-        .filter_map(|b| {
-            let id = b["id"].as_str()?;
-            let name = b["name"].as_str().unwrap_or(id);
-            let mcu = b["driver"]["mcu"].as_str().unwrap_or("");
-            Some(json!({"value": id, "label": name, "note": mcu}))
-        })
-        .collect()
+    let mut out = vec![json!({"value": "driver-0", "label": "自定义", "note": ""})];
+    out.extend(configuration::load_presets("boards").iter().filter_map(|b| {
+        let id = b["id"].as_str()?;
+        let name = b["name"].as_str().unwrap_or(id);
+        let mcu = b["driver"]["mcu"].as_str().unwrap_or("");
+        Some(json!({"value": id, "label": name, "note": mcu}))
+    }));
+    out
 }
 
 fn build_actuator_preset_list() -> Vec<Value> {
-    configuration::load_presets("actuators")
-        .iter()
-        .filter_map(|item| {
-            let asset = if item["asset"].is_object() {
-                &item["asset"]
-            } else {
-                item
-            };
-            let id = asset["id"].as_str()?;
-            let name = asset["name"].as_str().unwrap_or(id);
-            Some(json!({"value": id, "label": name}))
-        })
-        .collect()
+    let mut out = vec![json!({"value": "actuator-0", "label": "自定义"})];
+    out.extend(
+        configuration::load_presets("actuators")
+            .iter()
+            .filter_map(|item| {
+                let asset = if item["asset"].is_object() {
+                    &item["asset"]
+                } else {
+                    item
+                };
+                let id = asset["id"].as_str()?;
+                let name = asset["name"].as_str().unwrap_or(id);
+                Some(json!({"value": id, "label": name}))
+            }),
+    );
+    out
 }
 
 fn available_mcu_options() -> Vec<Value> {
@@ -1855,25 +3453,42 @@ fn available_mcu_options() -> Vec<Value> {
 fn build_flash_sector_options(mcu_def: &Value) -> Vec<Value> {
     let mut opts = Vec::new();
     if let Some(banks) = mcu_def["memory"]["layout"]["banks"].as_array() {
+        let multi_bank = banks.len() > 1;
         for bank in banks {
             let bank_id = bank["id"].as_str().unwrap_or("flash");
             let bank_name = configuration::label(&bank["name"]);
+            let base_addr = bank["baseAddress"].as_u64().unwrap_or(0);
             if let Some(sectors) = bank["sectors"].as_array() {
                 for (idx, sec) in sectors.iter().enumerate() {
                     let sid = sec["id"].as_str().unwrap_or("");
-                    let sec_title = sec["name"]
-                        .as_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| format!("扇区 {idx}"));
-                    let addr = sec["address"]
+                    let sz_kib = sec["sizeKiB"]
+                        .as_f64()
+                        .or_else(|| sec["sizeBytes"].as_f64().map(|b| b / 1024.0))
+                        .unwrap_or(4.0);
+                    let addr_str = sec["address"]
                         .as_u64()
+                        .or_else(|| {
+                            sec["offsetKiB"]
+                                .as_u64()
+                                .map(|off| base_addr.saturating_add(off * 1024))
+                        })
+                        .filter(|a| *a > 0)
                         .map(|a| format!("0x{a:08X}"))
-                        .or_else(|| sec["address"].as_str().map(str::to_owned))
                         .unwrap_or_default();
+                    let label = if multi_bank {
+                        format!("{bank_name} · 扇区 {idx}")
+                    } else {
+                        format!("扇区 {idx}")
+                    };
+                    let note = if addr_str.is_empty() {
+                        format!("{sz_kib:.0} KB")
+                    } else {
+                        format!("{addr_str} · {sz_kib:.0} KB")
+                    };
                     opts.push(json!({
                         "value": format!("{bank_id}:{sid}"),
-                        "label": format!("{bank_name} · {sec_title}"),
-                        "note": addr
+                        "label": label,
+                        "note": note
                     }));
                 }
             }
@@ -1964,149 +3579,309 @@ fn build_clock_field_list(config: &Value, core_fields: &Value) -> Vec<Value> {
     out
 }
 
+fn ensure_layered_flash_placements(config: &mut Value) {
+    let Some(banks) = config["memory"]["layout"]["banks"].as_array().cloned() else {
+        return;
+    };
+    let Some(first_bank) = banks.first() else {
+        return;
+    };
+    let bid = first_bank["id"].as_str().unwrap_or("xpi0");
+    let sids: Vec<String> = first_bank["sectors"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["id"].as_str().map(str::to_owned))
+        .collect();
+    if sids.len() < 6 {
+        return;
+    }
+    if !config["memory"]["placements"].is_object() {
+        config["memory"]["placements"] = json!({});
+    }
+    let n = sids.len();
+    if !config["memory"]["placements"]["hw"].is_object() {
+        if n >= 32 {
+            let s_hw_end = (n * 3 / 8).clamp(4, n - 6);
+            let s_algo_end = (n * 5 / 8).clamp(s_hw_end + 1, n - 5);
+            let s_app_end = (n * 7 / 8).clamp(s_algo_end + 1, n - 4);
+            config["memory"]["placements"]["hw"] = json!({
+                "bankId": bid,
+                "sectorIds": sids[0..s_hw_end].iter().map(|s| json!(s)).collect::<Vec<_>>()
+            });
+            config["memory"]["placements"]["algo"] = json!({
+                "bankId": bid,
+                "sectorIds": sids[s_hw_end..s_algo_end].iter().map(|s| json!(s)).collect::<Vec<_>>()
+            });
+            config["memory"]["placements"]["app"] = json!({
+                "bankId": bid,
+                "sectorIds": sids[s_algo_end..s_app_end].iter().map(|s| json!(s)).collect::<Vec<_>>()
+            });
+        } else {
+            config["memory"]["placements"]["hw"] = json!({ "bankId": bid, "sectorIds": [sids[0]] });
+            config["memory"]["placements"]["algo"] = json!({ "bankId": bid, "sectorIds": [sids[1]] });
+            config["memory"]["placements"]["app"] = json!({ "bankId": bid, "sectorIds": [sids[2]] });
+        }
+    }
+    let last_bank = banks.last().unwrap_or(first_bank);
+    let l_bid = last_bank["id"].as_str().unwrap_or(bid);
+    let l_sids: Vec<String> = last_bank["sectors"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["id"].as_str().map(str::to_owned))
+        .collect();
+    if l_sids.len() >= 3 {
+        let ln = l_sids.len();
+        for (rk, off) in [
+            ("parameters", ln - 3),
+            ("motion-calibration", ln - 2),
+            ("fault-records", ln - 1),
+        ] {
+            if !config["memory"]["placements"][rk].is_object() {
+                config["memory"]["placements"][rk] =
+                    json!({ "bankId": l_bid, "sectorIds": [l_sids[off]] });
+            }
+        }
+    }
+}
+
+fn measure_compiled_layer_bytes(out_dir: &Path) -> Option<(u64, u64, u64)> {
+    use object::{Object, ObjectSection};
+    let build_dir = out_dir.join("build");
+    let elf_path = ["rv32.elf", "cm7.elf", "firmware.elf"]
+        .into_iter()
+        .map(|f| build_dir.join(f))
+        .find(|p| p.is_file())?;
+    let bytes = std::fs::read(&elf_path).ok()?;
+    let obj = object::File::parse(bytes.as_slice()).ok()?;
+
+    let mut hw_bytes = 0u64;
+    let mut algo_bytes = 0u64;
+    let mut app_bytes = 0u64;
+
+    for sec in obj.sections() {
+        let is_alloc =
+            matches!(sec.flags(), object::SectionFlags::Elf { sh_flags } if sh_flags & 2 != 0);
+        let has_file_data = sec.file_range().is_some_and(|(_, sz)| sz > 0);
+        if !is_alloc || !has_file_data {
+            continue;
+        }
+        let name = sec.name().unwrap_or("");
+        let sz = sec.size();
+        if name == ".text_algo" || name.starts_with(".layer_algo") {
+            algo_bytes += sz;
+        } else if name == ".text_app" || name.starts_with(".layer_app") {
+            app_bytes += sz;
+        } else {
+            hw_bytes += sz;
+        }
+    }
+
+    if algo_bytes == 0 && app_bytes == 0 {
+        for (layer, dst) in [
+            ("hardware", &mut hw_bytes),
+            ("algorithm", &mut algo_bytes),
+            ("application", &mut app_bytes),
+        ] {
+            let l_dir = build_dir.join("layers").join(layer);
+            if let Ok(rd) = std::fs::read_dir(&l_dir) {
+                for ent in rd.flatten() {
+                    let p = ent.path();
+                    if p.extension().is_some_and(|e| e == "bin" || e == "a")
+                        && let Ok(md) = ent.metadata()
+                    {
+                        *dst = md.len();
+                    }
+                }
+            }
+        }
+    }
+
+    (hw_bytes + algo_bytes + app_bytes > 0).then_some((hw_bytes, algo_bytes, app_bytes))
+}
+
 fn build_flash_plan_view(
-    v3: &Value,
+    out_dir: &Path,
     config: &Value,
     sector_range_mode: bool,
     sector_opts: &[Value],
 ) -> Value {
-    let mem = &v3["firmware"]["memory"];
+    let mem = &config["memory"];
     let banks = mem["layout"]["banks"].as_array();
     let placements = &mem["placements"];
 
     let mut total_kib = 0.0_f64;
-    let mut sector_kib_map = std::collections::HashMap::new();
+    let mut sector_info_map: std::collections::HashMap<String, (f64, u64, String)> =
+        std::collections::HashMap::new();
     if let Some(b_arr) = banks {
+        let multi_bank = b_arr.len() > 1;
         for b in b_arr {
             let bid = b["id"].as_str().unwrap_or("flash");
+            let bname = configuration::label(&b["name"]);
+            let base_addr = b["baseAddress"].as_u64().unwrap_or(0);
             if let Some(secs) = b["sectors"].as_array() {
-                for s in secs {
+                for (idx, s) in secs.iter().enumerate() {
                     let sid = s["id"].as_str().unwrap_or("");
-                    let sz_kb = s["sizeBytes"].as_f64().unwrap_or(4096.0) / 1024.0;
+                    let sz_kb = s["sizeKiB"]
+                        .as_f64()
+                        .or_else(|| s["sizeBytes"].as_f64().map(|by| by / 1024.0))
+                        .unwrap_or(4.0);
+                    let addr = s["address"]
+                        .as_u64()
+                        .or_else(|| {
+                            s["offsetKiB"]
+                                .as_u64()
+                                .map(|off| base_addr.saturating_add(off * 1024))
+                        })
+                        .unwrap_or(0);
+                    let disp = if multi_bank {
+                        format!("{bname} · 扇区 {idx}")
+                    } else {
+                        format!("扇区 {idx}")
+                    };
                     total_kib += sz_kb;
-                    sector_kib_map.insert(format!("{bid}:{sid}"), sz_kb);
+                    sector_info_map.insert(format!("{bid}:{sid}"), (sz_kb, addr, disp));
                 }
             }
         }
     }
     if total_kib <= 0.0 {
-        total_kib = 1024.0;
+        total_kib = config["instances"]["hw-platform"]["parameters"]["flashKiB"]
+            .as_f64()
+            .unwrap_or(1024.0);
     }
 
-    let palette = [
-        ("firmware", "固件镜像", "#3B82F6"),
-        ("hardware", "硬件层", "#3B82F6"),
-        ("algorithm", "算法层", "#10B981"),
-        ("application", "应用层", "#8B5CF6"),
-        ("parameters", "参数区", "#F59E0B"),
-        ("motion-calibration", "校准表", "#EC4899"),
-        ("fault-records", "故障区", "#EF4444"),
+    let compiled_sizes = measure_compiled_layer_bytes(out_dir);
+
+    let region_defs = [
+        ("hw", "硬件层", "固件", "#3B82F6", true),
+        ("algo", "算法层", "固件", "#10B981", true),
+        ("app", "应用层", "固件", "#8B5CF6", true),
+        ("parameters", "参数区", "存储", "#F59E0B", false),
+        ("motion-calibration", "校准区", "存储", "#EC4899", false),
+        ("fault-records", "日志区", "存储", "#EF4444", false),
     ];
 
     let mut segments = Vec::new();
-    let mut used_kib = 0.0_f64;
-    for (rk, title, color) in palette {
-        let p = &placements[rk];
-        if p.is_null() {
-            continue;
-        }
-        let bank_id = p["bankId"].as_str().unwrap_or("xpi0");
-        if let Some(sids) = p["sectorIds"].as_array()
-            && !sids.is_empty()
-        {
-            let mut kib = 0.0;
-            for sid in sids {
-                if let Some(s) = sid.as_str() {
-                    kib += sector_kib_map
-                        .get(&format!("{bank_id}:{s}"))
-                        .copied()
-                        .unwrap_or(4.0);
-                }
-            }
-            used_kib += kib;
-            let first = sids.first().and_then(Value::as_str).unwrap_or("");
-            let last = sids.last().and_then(Value::as_str).unwrap_or("");
-            let detail = if first == last {
-                format!("{first} ({kib:.0} KB)")
-            } else {
-                format!("{first}..{last} ({kib:.0} KB)")
-            };
-            segments.push(json!({
-                "title": title,
-                "kib": kib,
-                "color": color,
-                "detail": detail
-            }));
-        }
-    }
+    let mut rows = Vec::new();
+    let mut allocated_kib_sum = 0.0_f64;
 
-    let placement_mode = config["memory"]["placementMode"]
-        .as_str()
-        .unwrap_or("unified");
-    let regions: Vec<(&str, &str)> = if sector_range_mode && placement_mode == "layers" {
-        vec![
-            ("hardware", "硬件层"),
-            ("algorithm", "算法层"),
-            ("application", "应用层"),
-            ("parameters", "参数存储区"),
-        ]
-    } else {
-        vec![("firmware", "固件主镜像"), ("parameters", "参数存储区")]
-    };
+    for (rk, title, kind_lbl, color, is_firmware) in region_defs {
+        let p = if placements[rk].is_object() {
+            &placements[rk]
+        } else if rk == "hw" && placements["rv32"].is_object() {
+            &placements["rv32"]
+        } else if rk == "hw" && placements["cm7"].is_object() {
+            &placements["cm7"]
+        } else {
+            &placements[rk]
+        };
 
-    let mut fields = Vec::new();
-    for (rk, rtitle) in regions {
-        let p = &config["memory"]["placements"][rk];
-        let bank = p["bankId"].as_str().unwrap_or("xpi0");
-        let sids = p["sectorIds"].as_array().cloned().unwrap_or_default();
+        let bank_id = p["bankId"]
+            .as_str()
+            .or_else(|| {
+                banks
+                    .and_then(|a| a.first())
+                    .and_then(|b| b["id"].as_str())
+            })
+            .unwrap_or("xpi0");
+        let sids: Vec<&str> = p["sectorIds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+
+        let mut alloc_kib = 0.0_f64;
+        for sid in &sids {
+            alloc_kib += sector_info_map
+                .get(&format!("{bank_id}:{sid}"))
+                .map(|x| x.0)
+                .unwrap_or(4.0);
+        }
+        allocated_kib_sum += alloc_kib;
+
         let first_val = sids
             .first()
-            .and_then(Value::as_str)
-            .map(|s| format!("{bank}:{s}"))
+            .map(|s| format!("{bank_id}:{s}"))
             .unwrap_or_default();
         let last_val = sids
             .last()
-            .and_then(Value::as_str)
-            .map(|s| format!("{bank}:{s}"))
+            .map(|s| format!("{bank_id}:{s}"))
             .unwrap_or_else(|| first_val.clone());
+        let first_disp = sector_info_map
+            .get(&first_val)
+            .map(|x| x.2.clone())
+            .unwrap_or_else(|| "-".into());
+        let last_disp = sector_info_map
+            .get(&last_val)
+            .map(|x| x.2.clone())
+            .unwrap_or_else(|| first_disp.clone());
 
-        if sector_range_mode && rk != "parameters" {
-            fields.push(json!({
-                "key": format!("{rk}_start"),
-                "label": format!("{rtitle} · 起始扇区"),
-                "type": "select",
-                "value": first_val,
-                "options": sector_opts,
-                "op": "set_flash_start",
-                "region": rk
-            }));
-            fields.push(json!({
-                "key": format!("{rk}_end"),
-                "label": format!("{rtitle} · 结束扇区"),
-                "type": "select",
-                "value": last_val,
-                "options": sector_opts,
-                "op": "set_flash_end",
-                "region": rk
-            }));
+        let used_kib_opt: Option<f64> = if is_firmware {
+            compiled_sizes.map(|(hw_b, algo_b, app_b)| {
+                let b = match rk {
+                    "hw" => hw_b,
+                    "algo" => algo_b,
+                    "app" => app_b,
+                    _ => 0,
+                };
+                b as f64 / 1024.0
+            })
+        } else if alloc_kib > 0.0 {
+            Some(alloc_kib)
         } else {
-            fields.push(json!({
-                "key": format!("{rk}_single"),
-                "label": format!("{rtitle} · 扇区"),
-                "type": "select",
-                "value": first_val,
-                "options": sector_opts,
-                "op": "set_flash_single",
-                "region": rk
+            None
+        };
+
+        let usage_text = match (is_firmware, used_kib_opt) {
+            (true, Some(u_kb)) if alloc_kib > 0.0 => {
+                let pct = (u_kb / alloc_kib * 100.0).min(999.9);
+                format!("{u_kb:.1} KB / {alloc_kib:.0} KB ({pct:.1}%)")
+            }
+            (true, Some(u_kb)) => format!("{u_kb:.1} KB"),
+            (true, None) => "待编译".to_owned(),
+            (false, _) if alloc_kib > 0.0 => format!("{alloc_kib:.0} KB 独占扇区"),
+            (false, _) => "未分配".to_owned(),
+        };
+
+        if alloc_kib > 0.0 {
+            let seg_detail = match (is_firmware, used_kib_opt) {
+                (true, Some(u_kb)) => {
+                    format!("{first_disp}..{last_disp} · 已用 {u_kb:.1} / {alloc_kib:.0} KB")
+                }
+                _ if first_disp == last_disp => format!("{first_disp} ({alloc_kib:.0} KB)"),
+                _ => format!("{first_disp}..{last_disp} ({alloc_kib:.0} KB)"),
+            };
+            segments.push(json!({
+                "title": title,
+                "kib": alloc_kib,
+                "color": color,
+                "detail": seg_detail
             }));
         }
+
+        let end_readonly = !is_firmware || !sector_range_mode;
+        rows.push(json!({
+            "region": rk,
+            "title": title,
+            "kindLabel": kind_lbl,
+            "startSector": first_val,
+            "endSector": last_val,
+            "endReadonly": end_readonly,
+            "endReadonlyText": if end_readonly { "单扇区".to_owned() } else { last_disp },
+            "allocatedText": format!("{alloc_kib:.0} KB"),
+            "usageText": usage_text
+        }));
     }
 
     json!({
         "totalKib": total_kib,
-        "freeKib": (total_kib - used_kib).max(0.0),
+        "freeKib": (total_kib - allocated_kib_sum).max(0.0),
         "segments": segments,
-        "fields": fields
+        "sectorOptions": sector_opts,
+        "rows": rows
     })
 }
 
@@ -2137,55 +3912,664 @@ fn format_freq_rate_label(hz: f64) -> String {
     }
 }
 
-fn build_schedule_rows(v3: &Value) -> Vec<Value> {
-    let pwm_hz = v3["board"]["power"]["pwmHz"].as_f64().unwrap_or(20_000.0);
-    let mut rows = vec![json!({
-        "name": "高频电流环中断",
-        "entries": "ADC 采样 → 电流环 → SVPWM",
-        "rateText": format_freq_rate_label(pwm_hz)
-    })];
-    if let Some(tasks) = v3["firmware"]["schedule"]["tasks"].as_array() {
-        for t in tasks {
-            let entries = t["entries"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(" → ")
-                })
-                .unwrap_or_default();
-            let hz = t["frequencyHz"].as_f64().unwrap_or(1000.0);
-            rows.push(json!({
-                "name": t["name"].as_str().unwrap_or("任务"),
-                "entries": entries,
-                "rateText": format_freq_rate_label(hz)
-            }));
-        }
+fn make_prereq_opt(value: &str, label: &str, missing_reason: Option<&str>) -> Value {
+    match missing_reason {
+        Some(reason) => json!({
+            "value": value,
+            "label": label,
+            "disabled": true,
+            "disabledReason": reason
+        }),
+        None => json!({
+            "value": value,
+            "label": label
+        }),
     }
-    rows
 }
 
-fn build_fault_rows(v3: &Value) -> Vec<Value> {
-    v3["firmware"]["faultRules"]
+fn build_available_feature_options(config: &Value) -> Value {
+    let hw_drv = &config["instances"]["hw-drivers"]["parameters"];
+    let has_encoder = hw_drv["encoderCapability"].as_str() == Some("present");
+    let has_torque = hw_drv["torqueCapability"].as_str() == Some("present");
+
+    let comp_children = config["instances"]["algo-compensator"]["parameters"]["children"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let has_friction_comp = config["instances"]["algo-compensator"]["enabled"].as_bool()
+        == Some(true)
+        && comp_children.iter().any(|c| {
+            c["type"].as_str() == Some("friction")
+                && c["compiled"].as_bool() != Some(false)
+                && c["enabled"].as_bool() != Some(false)
+        });
+    let has_harmonic_comp = config["instances"]["algo-compensator"]["enabled"].as_bool()
+        == Some(true)
+        && comp_children.iter().any(|c| {
+            c["type"].as_str() == Some("torque_harmonic")
+                && c["compiled"].as_bool() != Some(false)
+                && c["enabled"].as_bool() != Some(false)
+        });
+
+    let has_speed_loop = config["instances"]["app-control"]["parameters"]["controlLoops"]
+        .as_array()
+        .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("speed")));
+
+    let need_tq = (!has_torque).then_some("需先在「执行器」中添加力矩传感器");
+    let need_enc = (!has_encoder).then_some("需先在「执行器」中添加编码器");
+
+    fn fault_category_group(kind: &str) -> (usize, &'static str) {
+        match kind {
+            "phase_current"
+            | "phase_current_offset"
+            | "adc"
+            | "bus_undervoltage"
+            | "bus_overvoltage"
+            | "phase_loss"
+            | "gate_driver" => (0, "电流与功率"),
+            "motor_overtemperature" | "inverter_overtemperature" => (1, "温度保护"),
+            "encoder_electrical_offset"
+            | "encoder_timeout"
+            | "encoder_checksum"
+            | "gw_overspeed"
+            | "gw_airgap"
+            | "gw_overtemperature"
+            | "torque_zero"
+            | "torque_timeout"
+            | "torque_checksum" => (2, "传感器反馈"),
+            "overspeed" | "control_oscillation" | "sensorless" => (3, "运动与观测"),
+            "foc_interrupt_timeout" | "timing" | "numeric" | "command" => (4, "实时与通信"),
+            _ => (5, "校准诊断"),
+        }
+    }
+
+    let mut fault_ranked: Vec<(usize, usize, Value)> = configuration::catalog()["faults"]
         .as_array()
         .into_iter()
         .flatten()
-        .map(|r| {
-            let code = r["code"].as_u64().unwrap_or(0);
-            let act = match r["action"].as_str().unwrap_or("") {
-                "disable" => "安全关断",
-                "asc" => "主动短路制动",
-                "warn" => "仅告警",
-                other => other,
-            };
-            json!({
-                "codeHex": format!("0x{code:04X}"),
-                "name": r["name"].as_str().unwrap_or("保护规则"),
-                "actionLabel": act
-            })
+        .enumerate()
+        .filter(|(_, p)| p["template"].is_object())
+        .filter_map(|(idx, p)| {
+            let kind = p["id"].as_str()?;
+            if firmware_policy::fault_unavailable_reason(kind).is_some() {
+                return None;
+            }
+            let title = configuration::label(&p["title"]).to_owned();
+            let reason = fault_prerequisite_reason(config, kind);
+            let (grp_rank, grp_name) = fault_category_group(kind);
+            let mut opt = make_prereq_opt(kind, &title, reason);
+            opt["group"] = json!(grp_name);
+            Some((grp_rank, idx, opt))
         })
-        .collect()
+        .collect();
+    fault_ranked.sort_by_key(|(gr, idx, _)| (*gr, *idx));
+    let fault_options: Vec<Value> = fault_ranked.into_iter().map(|(_, _, o)| o).collect();
+
+    json!({
+        "observer": [
+            make_prereq_opt("sensorless", "无感控制", None),
+            make_prereq_opt("torque_dob", "负载力矩扰动观测器", need_tq)
+        ],
+        "filter": [
+            make_prereq_opt("temperature_low_pass", "温度低通滤波器", None),
+            make_prereq_opt("load_torque_low_pass", "负载力矩低通滤波器", need_tq),
+            make_prereq_opt(
+                "load_torque_motor_speed_notch",
+                "负载力矩动态陷波器",
+                need_tq.or(need_enc)
+            )
+        ],
+        "compensator": [
+            make_prereq_opt("friction", "摩擦补偿", need_enc),
+            make_prereq_opt("torque_harmonic", "负载力矩倍频", need_tq),
+            make_prereq_opt("torque_inertia", "负载力矩动态惯量", need_tq)
+        ],
+        "controlLoops": [
+            make_prereq_opt("speed", "速度环", None),
+            make_prereq_opt(
+                "position",
+                "位置环",
+                (!has_speed_loop).then_some("需先启用「速度环」")
+            ),
+            make_prereq_opt("pd", "PD环", None),
+            make_prereq_opt("torque", "力矩环", need_tq)
+        ],
+        "calibration": [
+            make_prereq_opt("electrical_zero", "电角度零位校准", need_enc),
+            make_prereq_opt("nonlinear", "编码器标定", need_enc),
+            make_prereq_opt(
+                "friction",
+                "摩擦辨识",
+                need_enc.or((!has_friction_comp).then_some("需先在「补偿器」中启用摩擦补偿"))
+            ),
+            make_prereq_opt(
+                "torque_ripple",
+                "负载力矩倍频辨识",
+                need_tq
+                    .or(need_enc)
+                    .or((!has_harmonic_comp).then_some("需先在「补偿器」中启用负载力矩倍频"))
+            )
+        ],
+        "scheduleTasks": [
+            make_prereq_opt("sound", "MIDI 发声任务", None)
+        ],
+        "communication": [
+            make_prereq_opt("canfd", "CAN-FD", None),
+            make_prereq_opt("ethercat", "EtherCAT", None),
+            make_prereq_opt(
+                "shared_memory",
+                "共享内存",
+                (!crate::communication::supports_shared_memory(config))
+                    .then_some("共享内存通信仅适用于多核 MCU")
+            )
+        ],
+        "faults": fault_options
+    })
+}
+
+fn build_sensorless_fields(config: &Value) -> Vec<Value> {
+    let obs_params = &config["instances"]["algo-observer"]["parameters"];
+    let cur_sel = crate::sensorless::selection(config);
+    let obs_kind = if matches!(cur_sel, "flux" | "smo") {
+        cur_sel
+    } else {
+        obs_params["sensorlessObserver"]
+            .as_str()
+            .filter(|s| matches!(*s, "flux" | "smo"))
+            .unwrap_or("flux")
+    };
+    let startup = obs_params["sensorlessStartup"]
+        .as_str()
+        .filter(|s| matches!(*s, "forced" | "hfi"))
+        .unwrap_or("forced");
+    let is_forced = startup == "forced";
+    let is_hfi = startup == "hfi";
+
+    let active_child = obs_params["children"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|c| c["type"].as_str() == Some(obs_kind)));
+    let pll_bw = active_child
+        .and_then(|c| c["parameters"]["pllBandwidthHz"].as_f64())
+        .unwrap_or(50.0);
+    let smo_gain = active_child
+        .and_then(|c| c["parameters"]["gain"].as_f64())
+        .unwrap_or(5.0);
+
+    let mut fields = vec![
+        json!({
+            "key": "sensorlessObserver",
+            "label": "观测器",
+            "type": "select",
+            "value": obs_kind,
+            "options": [
+                { "value": "flux", "label": "磁链" },
+                { "value": "smo", "label": "滑模" }
+            ],
+            "op": "set_sensorless_param"
+        }),
+        json!({
+            "key": "sensorlessStartup",
+            "label": "低速启动",
+            "type": "select",
+            "value": startup,
+            "options": [
+                { "value": "forced", "label": "强拖" },
+                { "value": "hfi", "label": "高频注入" }
+            ],
+            "op": "set_pointer",
+            "pointer": "/instances/algo-observer/parameters/sensorlessStartup"
+        }),
+    ];
+    if obs_kind == "smo" {
+        fields.push(json!({
+            "key": "gain",
+            "label": "滑模注入幅值",
+            "type": "number",
+            "unit": "V",
+            "min": 0.0,
+            "exclusiveMin": true,
+            "max": Value::Null,
+            "value": smo_gain,
+            "op": "set_sensorless_child_param"
+        }));
+    }
+    fields.extend([
+        json!({
+            "key": "pllBandwidthHz",
+            "label": "锁相环带宽",
+            "type": "number",
+            "unit": "Hz",
+            "min": 0.0,
+            "exclusiveMin": true,
+            "max": Value::Null,
+            "value": pll_bw,
+            "op": "set_sensorless_child_param"
+        }),
+        json!({
+            "key": "startupCurrentA",
+            "label": "强拖电流",
+            "type": "number",
+            "unit": "A",
+            "min": 0.0,
+            "exclusiveMin": true,
+            "max": Value::Null,
+            "disabled": !is_forced,
+            "value": obs_params["startupCurrentA"].as_f64().unwrap_or(1.2),
+            "op": "set_pointer",
+            "pointer": "/instances/algo-observer/parameters/startupCurrentA"
+        }),
+        json!({
+            "key": "handoffElectricalHz",
+            "label": "切换电频率",
+            "type": "number",
+            "unit": "Hz",
+            "min": 0.0,
+            "exclusiveMin": true,
+            "max": Value::Null,
+            "value": obs_params["handoffElectricalHz"].as_f64().unwrap_or(20.0),
+            "op": "set_pointer",
+            "pointer": "/instances/algo-observer/parameters/handoffElectricalHz"
+        }),
+        json!({
+            "key": "startupAccelerationHzS",
+            "label": "启动加速度",
+            "type": "number",
+            "unit": "Hz/s",
+            "min": 0.0,
+            "exclusiveMin": true,
+            "max": Value::Null,
+            "value": obs_params["startupAccelerationHzS"].as_f64().unwrap_or(10.0),
+            "op": "set_pointer",
+            "pointer": "/instances/algo-observer/parameters/startupAccelerationHzS"
+        }),
+        json!({
+            "key": "handoffTimeMs",
+            "label": "切换时长",
+            "type": "number",
+            "unit": "ms",
+            "min": 0.0,
+            "exclusiveMin": true,
+            "max": Value::Null,
+            "value": obs_params["handoffTimeMs"].as_f64().unwrap_or(500.0),
+            "op": "set_pointer",
+            "pointer": "/instances/algo-observer/parameters/handoffTimeMs"
+        }),
+        json!({
+            "key": "hfiFrequencyHz",
+            "label": "注入频率",
+            "type": "number",
+            "unit": "Hz",
+            "min": 0.0,
+            "exclusiveMin": true,
+            "max": Value::Null,
+            "disabled": !is_hfi,
+            "value": obs_params["hfiFrequencyHz"].as_f64().unwrap_or(2000.0),
+            "op": "set_pointer",
+            "pointer": "/instances/algo-observer/parameters/hfiFrequencyHz"
+        }),
+        json!({
+            "key": "hfiVoltageV",
+            "label": "注入电压",
+            "type": "number",
+            "unit": "V",
+            "min": 0.0,
+            "exclusiveMin": true,
+            "max": Value::Null,
+            "disabled": !is_hfi,
+            "value": obs_params["hfiVoltageV"].as_f64().unwrap_or(1.0),
+            "op": "set_pointer",
+            "pointer": "/instances/algo-observer/parameters/hfiVoltageV"
+        }),
+        json!({
+            "key": "hfiPolarityCurrentA",
+            "label": "极性检测电流",
+            "type": "number",
+            "unit": "A",
+            "min": 0.0,
+            "exclusiveMin": true,
+            "max": Value::Null,
+            "disabled": !is_hfi,
+            "value": obs_params["hfiPolarityCurrentA"].as_f64().unwrap_or(0.5),
+            "op": "set_pointer",
+            "pointer": "/instances/algo-observer/parameters/hfiPolarityCurrentA"
+        }),
+    ]);
+    fields
+}
+
+fn fault_prerequisite_reason(config: &Value, kind: &str) -> Option<&'static str> {
+    if let Some(r) = firmware_policy::fault_unavailable_reason(kind) {
+        return Some(r);
+    }
+    let hw_drv = &config["instances"]["hw-drivers"]["parameters"];
+    let has_encoder = hw_drv["encoderCapability"].as_str() == Some("present");
+    let has_torque = hw_drv["torqueCapability"].as_str() == Some("present");
+
+    match kind {
+        "sensorless" => {
+            if crate::sensorless::selection(config) == "none" {
+                return Some("需先在「观测器」中启用无感控制");
+            }
+        }
+        "torque_zero" | "torque_timeout" | "torque_checksum" => {
+            if !has_torque {
+                return Some("需先在「执行器」中添加力矩传感器");
+            }
+        }
+        "encoder_timeout"
+        | "encoder_checksum"
+        | "encoder_electrical_offset"
+        | "calibration_travel"
+        | "calibration_direction"
+        | "calibration_angle"
+        | "calibration_output"
+        | "calibration_coherence" => {
+            if !has_encoder {
+                return Some("需先在「执行器」中添加编码器");
+            }
+        }
+        "gw_overspeed" | "gw_airgap" | "gw_overtemperature" => {
+            if !has_encoder || hw_drv["motorEncoderVendor"].as_str() != Some("gongwang") {
+                return Some("需在「执行器」中选择弓望编码器");
+            }
+        }
+        "gate_driver" => {
+            if !hw_drv["gateDriverModel"]
+                .as_str()
+                .is_some_and(|m| m.starts_with("DRV8353"))
+            {
+                return Some("需在「驱动板 -> 栅极驱动器」中选择智能栅极驱动芯片 (DRV8353)");
+            }
+        }
+        _ => {}
+    }
+    firmware_policy::fault_availability(config, kind)
+}
+
+fn populate_default_fault_thresholds(config: &mut Value) {
+    let act = crate::model::active_equipment(config, "actuators").clone();
+    let drv = crate::model::active_equipment(config, "drivers").clone();
+    let motor_warn_c = act["motor"]["warningTemperatureC"].as_f64().unwrap_or(85.0);
+    let motor_max_c = act["motor"]["maxTemperatureC"]
+        .as_f64()
+        .unwrap_or(105.0)
+        .max(motor_warn_c + 5.0);
+    let motor_rec_c = (motor_warn_c - 10.0).max(0.0);
+    let bus_v = drv["busVoltageV"].as_f64().unwrap_or(48.0);
+    let bus_min_v = drv["busVoltageMinV"]
+        .as_f64()
+        .filter(|v| *v > 0.0)
+        .unwrap_or((bus_v * 0.5).max(12.0));
+    let bus_max_v = drv["busVoltageMaxV"]
+        .as_f64()
+        .filter(|v| *v > bus_min_v)
+        .unwrap_or((bus_v * 1.25).max(60.0));
+
+    let Some(faults) = config["design"]["faults"].as_array_mut() else {
+        return;
+    };
+    for f in faults {
+        let kind = f["detection"]["kind"].as_str().unwrap_or("");
+        match kind {
+            "bus_undervoltage" => {
+                if f["detection"]["thresholdV"].is_null() {
+                    f["detection"]["thresholdV"] = json!(bus_min_v);
+                }
+            }
+            "bus_overvoltage" => {
+                if f["detection"]["thresholdV"].is_null() {
+                    f["detection"]["thresholdV"] = json!(bus_max_v);
+                }
+            }
+            "phase_loss" => {
+                if f["detection"]["durationMs"].is_null() {
+                    f["detection"]["durationMs"] = json!(50.0);
+                }
+            }
+            "motor_overtemperature" => {
+                if f["detection"]["warningC"].is_null() {
+                    f["detection"]["warningC"] = json!(motor_warn_c);
+                }
+                if f["detection"]["tripC"].is_null() {
+                    f["detection"]["tripC"] = json!(motor_max_c);
+                }
+                if f["detection"]["recoveryC"].is_null() {
+                    f["detection"]["recoveryC"] = json!(motor_rec_c);
+                }
+            }
+            "inverter_overtemperature" => {
+                if f["detection"]["warningC"].is_null() {
+                    f["detection"]["warningC"] = json!(85.0);
+                }
+                if f["detection"]["tripC"].is_null() {
+                    f["detection"]["tripC"] = json!(100.0);
+                }
+                if f["detection"]["recoveryC"].is_null() {
+                    f["detection"]["recoveryC"] = json!(75.0);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn build_schedule_view(config: &Value) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+    let hw_periph = &config["instances"]["hw-peripherals"]["parameters"];
+    let pwm_hz = hw_periph["pwmHz"].as_f64().unwrap_or(20_000.0);
+    let div = hw_periph["currentLoopDivider"].as_f64().unwrap_or(1.0).max(1.0);
+    let current_hz = pwm_hz / div;
+
+    let prio_options: Vec<Value> = (1..=15)
+        .map(|p| json!({ "value": p, "label": format!("P{p}") }))
+        .collect();
+
+    let mut rows = vec![json!({
+        "id": "current",
+        "name": "FOC 中断",
+        "priority": 0,
+        "priorityText": "P0",
+        "priorityOptions": prio_options,
+        "entries": "ADC 采样 → 电流环 → SVPWM",
+        "frequencyHz": current_hz,
+        "rateText": format_freq_rate_label(current_hz),
+        "minHz": 1000.0,
+        "maxHz": 100_000.0,
+        "readonly": true
+    })];
+    let mut fields = Vec::new();
+    let mut optional_ids = Vec::new();
+
+    if let Some(tasks) = config["design"]["schedule"]["tasks"].as_array() {
+        let mut sorted = tasks.clone();
+        crate::schedule::sort_tasks(&mut sorted);
+        for t in &sorted {
+            let tid = t["id"].as_str().unwrap_or("");
+            if tid == "current" || t["trigger"].as_str() == Some("current") {
+                continue;
+            }
+            if tid == crate::schedule::SOUND_TASK {
+                optional_ids.push(json!("sound"));
+            }
+            let raw_tname = t["name"].as_str().unwrap_or(tid);
+            let tname = if tid == "diagnostics" {
+                "故障检测"
+            } else {
+                raw_tname
+            };
+            let prio = t["priority"].as_i64().unwrap_or(1).clamp(1, 15);
+            let hz = t["frequencyHz"]
+                .as_f64()
+                .or_else(|| {
+                    if tid == "control" {
+                        config["instances"]["app-control"]["parameters"]["outerHz"].as_f64()
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(1000.0);
+            let chain = match tid {
+                "diagnostics" => "过流 / 过欠压 / 过温 / 超速保护检测".to_owned(),
+                "control" => "CiA 402 状态机 → 运动控制外环".to_owned(),
+                "communication" => "J-Link / 总线报文收发与指令处理".to_owned(),
+                "calibration" => "零位与辨识校准状态推进".to_owned(),
+                "temperature" => "电机与驱动板 NTC 温度采样及低通滤波".to_owned(),
+                "sound" => "电机高频谐波 MIDI 提示音合成".to_owned(),
+                _ => t["entries"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(" → ")
+                    })
+                    .unwrap_or_default(),
+            };
+            let (min_hz, max_hz) = match tid {
+                "temperature" => (1.0, 1000.0),
+                "sound" => (100.0, 2000.0),
+                _ => (1.0, 50_000.0),
+            };
+            rows.push(json!({
+                "id": tid,
+                "name": tname,
+                "priority": prio,
+                "priorityText": format!("P{prio}"),
+                "priorityOptions": prio_options,
+                "entries": chain,
+                "frequencyHz": hz,
+                "rateText": format_freq_rate_label(hz),
+                "minHz": min_hz,
+                "maxHz": max_hz,
+                "readonly": false
+            }));
+
+            fields.push(json!({
+                "key": format!("task_freq_{tid}"),
+                "taskId": tid,
+                "label": format!("{tname}频率"),
+                "type": "number",
+                "unit": "Hz",
+                "min": min_hz,
+                "max": max_hz,
+                "value": hz,
+                "op": "set_schedule_task_freq"
+            }));
+        }
+    }
+
+    (rows, fields, optional_ids)
+}
+
+fn build_fault_views(config: &Value) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+    let catalog_faults = configuration::catalog()["faults"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let mut selected_kinds = Vec::new();
+    let mut rows = Vec::new();
+    let mut threshold_cards = Vec::new();
+
+    if let Some(faults) = config["design"]["faults"].as_array() {
+        for r in faults {
+            let fid = r["id"].as_str().unwrap_or("");
+            let kind = r["detection"]["kind"].as_str().unwrap_or("");
+            if !kind.is_empty() {
+                selected_kinds.push(json!(kind));
+            }
+            let preset_opt = catalog_faults
+                .iter()
+                .find(|p| p["id"].as_str() == Some(kind));
+            let display_name = preset_opt
+                .map(|p| configuration::label(&p["title"]).to_owned())
+                .or_else(|| {
+                    firmware_policy::FAULTS
+                        .iter()
+                        .find(|(_, k, _)| *k == kind)
+                        .map(|(_, _, t)| (*t).to_owned())
+                })
+                .unwrap_or_else(|| r["name"].as_str().unwrap_or("保护规则").to_owned());
+
+            let code = r["code"].as_u64().unwrap_or(0x4001);
+            let sev_ui = match r["severity"].as_str().unwrap_or("error") {
+                "warning" | "info" => "warning",
+                _ => "error",
+            };
+            let act_ui = match r["action"].as_str().unwrap_or("stop") {
+                "none" | "report" => "none",
+                "brake" => "brake",
+                _ => "stop",
+            };
+            let rec_ui = match r["recovery"].as_str().unwrap_or("command") {
+                "automatic" => "automatic",
+                "power_cycle" => "power_cycle",
+                _ => "command",
+            };
+            let manual_only = firmware_policy::manual_recovery_required(kind);
+            let rec_opts = vec![
+                json!({ "value": "command", "label": "手动恢复" }),
+                make_prereq_opt(
+                    "automatic",
+                    "自动恢复",
+                    manual_only.then_some("此故障仅支持手动恢复或复位恢复"),
+                ),
+                json!({ "value": "power_cycle", "label": "复位恢复" }),
+            ];
+
+            rows.push(json!({
+                "id": fid,
+                "kind": kind,
+                "code": code,
+                "codeHex": format!("0x{code:04X}"),
+                "displayName": display_name,
+                "severityUi": sev_ui,
+                "actionUi": act_ui,
+                "recovery": rec_ui,
+                "recoveryOptions": rec_opts
+            }));
+
+            if let Some(preset) = preset_opt
+                && let Some(p_fields) = preset["fields"].as_array()
+                && !p_fields.is_empty()
+            {
+                let mut f_list = Vec::new();
+                for pf in p_fields {
+                    let fkey = pf["key"].as_str().unwrap_or("");
+                    if fkey.is_empty() {
+                        continue;
+                    }
+                    let (clean_min, excl) = sanitize_bound(pf["min"].as_f64());
+                    let (clean_max, _) = sanitize_bound(pf["max"].as_f64());
+                    let cur_v = r["detection"]
+                        .get(fkey)
+                        .filter(|v| !v.is_null())
+                        .cloned()
+                        .or_else(|| pf.get("defaultValue").cloned())
+                        .unwrap_or(Value::Null);
+                    f_list.push(json!({
+                        "key": fkey,
+                        "faultId": fid,
+                        "label": configuration::label(&pf["label"]),
+                        "type": pf["type"].as_str().unwrap_or("number"),
+                        "unit": pf["unit"].as_str().unwrap_or(""),
+                        "min": clean_min,
+                        "exclusiveMin": excl || pf["exclusiveMin"].as_bool() == Some(true),
+                        "max": clean_max,
+                        "value": cur_v,
+                        "op": "set_fault_detection"
+                    }));
+                }
+                if !f_list.is_empty() {
+                    threshold_cards.push(json!({
+                        "id": fid,
+                        "title": display_name,
+                        "fields": f_list
+                    }));
+                }
+            }
+        }
+    }
+
+    (selected_kinds, rows, threshold_cards)
 }
 
 fn split_label_and_note(raw: &str) -> (String, String) {
@@ -2227,7 +4611,7 @@ fn set_json_pointer(root: &mut Value, pointer: &str, new_val: Value) {
             if is_last {
                 let next = match obj.get(*seg) {
                     Some(existing) => coerce_like(existing, new_val),
-                    None => new_val,
+                    None => coerce_like(&Value::Null, new_val),
                 };
                 obj.insert((*seg).to_owned(), next);
                 return;
@@ -2247,8 +4631,19 @@ fn coerce_like(existing: &Value, incoming: Value) -> Value {
             return json!(i);
         }
         if let Ok(f) = s.trim().parse::<f64>() {
+            if f.is_finite() && f.fract() == 0.0 && f.abs() <= 9_007_199_254_740_991.0 {
+                return json!(f as i64);
+            }
             return json!(f);
         }
+    }
+    if incoming.is_f64()
+        && let Some(f) = incoming.as_f64()
+        && f.is_finite()
+        && f.fract() == 0.0
+        && f.abs() <= 9_007_199_254_740_991.0
+    {
+        return json!(f as i64);
     }
     incoming
 }
@@ -2259,10 +4654,10 @@ pub fn handle_rpc_request(state: &mut ServeState, req: &Value) -> Value {
     let params = req.get("params").unwrap_or(&Value::Null);
 
     let result: Result<Value, String> = match method {
-        "ping" | "server.info" => Ok(json!({
+        "ping" | "server.info" | "daemon.info" => Ok(json!({
             "tool": "rtcode",
             "version": env!("CARGO_PKG_VERSION"),
-            "protocolVersion": 4
+            "protocolVersion": 5
         })),
         "project.state" => Ok(state.build_project_state()),
         "project.mutate" => state.apply_mutation(params),
@@ -2288,8 +4683,12 @@ pub fn handle_rpc_request(state: &mut ServeState, req: &Value) -> Value {
         "project.generate" => state.execute_codegen_or_build(false),
         "project.build" => state.execute_codegen_or_build(true),
         "project.profile" => {
+            let name = state.configuration["name"].as_str().unwrap_or("project");
+            let out_dir = paths::project_output(name, state.project_path.as_deref());
             let view = crate::build_view(&state.configuration);
-            Ok(rtlink_profile::build_rtlink_profile(&view, None))
+            let mut prof = rtlink_profile::build_rtlink_profile(&view, None);
+            prof["baseDir"] = json!(out_dir.display().to_string());
+            Ok(prof)
         }
         "project.scope_profile" => {
             let view = crate::build_view(&state.configuration);
@@ -2382,6 +4781,14 @@ fn handle_tcp_client(stream: TcpStream, state: Arc<Mutex<ServeState>>) {
         }
         let resp = match serde_json::from_str::<Value>(trimmed) {
             Ok(req) => {
+                if req["method"].as_str() == Some("server.shutdown") {
+                    let ack = json!({"jsonrpc": "2.0", "id": req["id"], "result": {"ok": true}});
+                    if let Ok(s) = serde_json::to_string(&ack) {
+                        let _ = writeln!(writer, "{s}");
+                        let _ = writer.flush();
+                    }
+                    std::process::exit(0);
+                }
                 if let Ok(mut guard) = state.lock() {
                     handle_rpc_request(&mut guard, &req)
                 } else {
@@ -2452,5 +4859,370 @@ mod tests {
         );
         assert_eq!(mutated["result"]["dirty"], true);
         assert_eq!(mutated["result"]["projectName"], "YITA_100P_V2");
+    }
+
+    #[test]
+    fn sdo_entries_strictly_mirror_configuration_cards_and_prerequisites() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let proj = root.join("projects/YITA_100P/YITA_100P.rtcode.json");
+        let mut state = ServeState::new(root.clone(), Some(&proj)).expect("init serve state");
+        let st = state.build_project_state();
+
+        // 1. Unified `温度低通` filter migrated from legacy motor/inverter temperature filters
+        let filter_children = st["compiledChildren"]["algo-filter"].as_array().unwrap();
+        assert!(filter_children.contains(&json!("temperature_low_pass")));
+        assert!(!filter_children.contains(&json!("motor_temperature_low_pass")));
+        assert!(!filter_children.contains(&json!("inverter_temperature_low_pass")));
+
+        // 2. Without torque sensor on YITA_100P, torque-dependent features are disabled with tooltips
+        let obs_opts = st["availableOptions"]["observer"].as_array().unwrap();
+        assert_eq!(obs_opts.len(), 2);
+        assert_eq!(obs_opts[0]["value"], "sensorless");
+        assert_eq!(obs_opts[0]["label"], "无感控制");
+        let dob = obs_opts.iter().find(|o| o["value"] == "torque_dob").unwrap();
+        assert_eq!(dob["disabled"], true);
+        assert!(dob["disabledReason"].as_str().unwrap().contains("力矩传感器"));
+
+        let loop_opts = st["availableOptions"]["controlLoops"].as_array().unwrap();
+        let tq_loop = loop_opts.iter().find(|o| o["value"] == "torque").unwrap();
+        assert_eq!(tq_loop["disabled"], true);
+        let pd_loop = loop_opts.iter().find(|o| o["value"] == "pd").unwrap();
+        assert_eq!(pd_loop["label"], "PD环");
+
+        let cal_opts = st["availableOptions"]["calibration"].as_array().unwrap();
+        let enc_cal = cal_opts.iter().find(|o| o["value"] == "nonlinear").unwrap();
+        assert_eq!(enc_cal["label"], "编码器标定");
+        let rip_cal = cal_opts.iter().find(|o| o["value"] == "torque_ripple").unwrap();
+        assert_eq!(rip_cal["label"], "负载力矩倍频辨识");
+        assert_eq!(rip_cal["disabled"], true);
+
+        // 3. SDO dictionary strictly matches active Configuration Page Cards (zero phantom `cal.*`, `hw-platform.*`, `adc_reference_v`, or `null` params)
+        let prof = handle_rpc_request(
+            &mut state,
+            &json!({"jsonrpc": "2.0", "id": 10, "method": "project.profile"}),
+        )["result"]
+            .clone();
+        let sdos = prof["sdo"].as_array().unwrap();
+        assert!(!sdos.is_empty());
+        for e in sdos {
+            let id = e["id"].as_str().unwrap_or("");
+            assert!(
+                !id.starts_with("cal.")
+                    && !id.starts_with("hw-platform.")
+                    && !id.starts_with("hw-peripherals.")
+                    && id != "board.adc_reference_v",
+                "unexpected non-card SDO entry: {id}"
+            );
+            assert!(
+                !e["defaultValue"].is_null(),
+                "SDO entry `{id}` must not have null defaultValue"
+            );
+            assert!(
+                !id.contains("torqueDivider"),
+                "unselected torque loop parameter leaked into SDO: {id}"
+            );
+        }
+        let sections: Vec<&str> = sdos
+            .iter()
+            .filter_map(|e| e["section"].as_str())
+            .collect();
+        assert!(sections.contains(&"电流采样"));
+        assert!(sections.contains(&"电压采样"));
+        assert!(sections.contains(&"PWM"));
+        assert!(sections.contains(&"温度低通滤波器"));
+        assert!(sections.contains(&"PD环"));
+
+        // 4. Test new mutations (`set_angle_delay`, `set_current_offset_cal`, `set_optional_schedule_tasks`,
+        // `set_schedule_task_freq`, `set_schedule_task_priority`, `set_observer_selections`, `set_encoder_bitrate`, `set_fault_rule`)
+        let first_fault_id = st["faultRows"][0]["id"].as_str().unwrap().to_owned();
+        assert!(st["faultRows"].as_array().unwrap().len() >= 10);
+        for (idx, m_params) in [
+            json!({"op": "set_angle_delay", "delayCycles": 1.8}),
+            json!({"op": "set_current_offset_cal", "captureOnEnable": true, "offsetDurationMs": 64.0}),
+            json!({"op": "set_optional_schedule_tasks", "tasks": ["sound"]}),
+            json!({"op": "set_schedule_task_freq", "taskId": "sound", "frequencyHz": 1200.0}),
+            json!({"op": "set_schedule_task_priority", "taskId": "diagnostics", "priority": 2}),
+            json!({"op": "set_observer_selections", "selections": ["sensorless"]}),
+            json!({"op": "set_sensorless_param", "value": "smo"}),
+            json!({"op": "set_sensorless_child_param", "key": "gain", "value": 6.5}),
+            json!({"op": "set_encoder_bitrate", "bitrate": 2_500_000.0}),
+            json!({"op": "set_fault_rule", "faultId": first_fault_id, "code": "0x4123", "severity": "warning", "action": "brake", "recovery": "power_cycle"}),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let resp = handle_rpc_request(
+                &mut state,
+                &json!({"jsonrpc": "2.0", "id": 20 + idx, "method": "project.mutate", "params": m_params}),
+            );
+            assert!(
+                resp.get("error").is_none(),
+                "project.mutate failed for {m_params}: {resp}"
+            );
+        }
+        let updated = state.build_project_state();
+        assert_eq!(updated["currentLoopExtras"]["angleDelayEnabled"], true);
+        assert_eq!(updated["currentLoopExtras"]["angleDelayCycles"], 1.8);
+        assert_eq!(updated["currentSamplingExtras"]["captureOnEnable"], true);
+        assert_eq!(updated["driverDevices"]["encoderBitrate"], 2_500_000);
+        assert!(
+            updated["observerSelections"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("sensorless"))
+        );
+        // With `sensorlessStartup == "forced"`, HFI fields are disabled (`disabled == true`) while `startupCurrentA` is enabled (`disabled == false`)
+        let sl_fields = updated["sensorlessFields"].as_array().unwrap();
+        let forced_f = sl_fields
+            .iter()
+            .find(|f| f["key"] == "startupCurrentA")
+            .unwrap();
+        let hfi_f = sl_fields
+            .iter()
+            .find(|f| f["key"] == "hfiFrequencyHz")
+            .unwrap();
+        assert_eq!(forced_f["disabled"], false);
+        assert_eq!(hfi_f["disabled"], true);
+        assert!(
+            updated["optionalScheduleTasks"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("sound"))
+        );
+
+        // 5. Audit all `"service": "rtcode"` RPC methods in `joint-module.rtstudio.json`
+        let tpl_bytes = std::fs::read(root.join("configuration/templates/joint-module.rtstudio.json"))
+            .expect("read template");
+        let tpl: Value = serde_json::from_slice(&tpl_bytes).expect("parse template");
+        fn collect_rtcode_rpcs(v: &Value, out: &mut Vec<(String, Option<String>)>) {
+            match v {
+                Value::Object(m) => {
+                    if m.get("action").and_then(Value::as_str) == Some("rpc")
+                        && m.get("service").and_then(Value::as_str) == Some("rtcode")
+                        && let Some(method) = m.get("method").and_then(Value::as_str)
+                    {
+                        let op = m
+                            .get("params")
+                            .and_then(|p| p.get("op"))
+                            .and_then(Value::as_str)
+                            .map(str::to_owned);
+                        out.push((method.to_owned(), op));
+                    }
+                    for val in m.values() {
+                        collect_rtcode_rpcs(val, out);
+                    }
+                }
+                Value::Array(arr) => {
+                    for item in arr {
+                        collect_rtcode_rpcs(item, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut rpcs = Vec::new();
+        collect_rtcode_rpcs(&tpl, &mut rpcs);
+        assert!(!rpcs.is_empty());
+        let known_methods = [
+            "daemon.info",
+            "project.state",
+            "project.mutate",
+            "project.open",
+            "project.new",
+            "project.save",
+            "project.generate",
+            "project.build",
+            "project.profile",
+            "project.scope_profile",
+        ];
+        let known_ops = [
+            "set_pointer",
+            "set_mcu",
+            "apply_board_preset",
+            "apply_actuator_preset",
+            "open_workspace_project",
+            "toggle_module",
+            "toggle_child",
+            "set_compiled_children",
+            "set_communication_selection",
+            "set_canfd_config",
+            "set_board_ntc",
+            "set_observer_selections",
+            "set_sensorless_param",
+            "set_sensorless_child_param",
+            "set_encoder_bitrate",
+            "set_angle_delay",
+            "set_current_offset_cal",
+            "set_optional_schedule_tasks",
+            "set_schedule_task_freq",
+            "set_schedule_task_priority",
+            "set_selected_faults",
+            "set_fault_rule",
+            "set_fault_detection",
+            "set_calibration_features",
+            "set_actuator_sensors",
+            "apply_driver_device",
+            "bind_sensor_interface",
+            "set_flash_mode",
+            "set_flash_single",
+            "set_flash_start",
+            "set_flash_end",
+            "rescan_toolchains",
+            "set_codebase",
+            "set_sdk",
+            "reload_schemas",
+            "recheck",
+            "set_boot_mode",
+            "export_bundle",
+        ];
+        for (m, op_opt) in rpcs {
+            assert!(
+                known_methods.contains(&m.as_str()),
+                "template references unknown rtcode RPC method: {m}"
+            );
+            if let Some(op) = op_opt {
+                assert!(
+                    known_ops.contains(&op.as_str()),
+                    "template references unknown project.mutate op: {op}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn blank_project_configures_yita_100p_field_by_field_with_zero_errors() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let mut state = ServeState::new(root, None).expect("init serve state");
+        let _ = handle_rpc_request(
+            &mut state,
+            &json!({"jsonrpc": "2.0", "id": 1, "method": "project.new"}),
+        );
+
+        let steps = vec![
+            // 1. 概览: 工程名称
+            json!({"op": "set_pointer", "pointer": "/name", "value": "YITA_100P_LIVE"}),
+            // 2. 驱动板: 预设板型 + 电源/电流限流/采样/PWM/栅极驱动
+            json!({"op": "apply_board_preset", "presetId": "ytd-hpm5e3y"}),
+            json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/name", "value": "YITA_100P"}),
+            json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/ratedCurrentA", "value": 8.0}),
+            json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/maxCurrentA", "value": 10.0}),
+            json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/shuntResistanceOhm", "value": 0.002}),
+            json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/currentAmplifierGain", "value": 10.0}),
+            json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/phaseCurrentScale", "value": 50.0}),
+            json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/adcBits", "value": 16}),
+            json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/busVoltageV", "value": 48.0}),
+            json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/busVoltageScale", "value": 25.0}),
+            json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/pwmHz", "value": 20000}),
+            json!({"op": "set_pointer", "pointer": "/instances/hw-peripherals/parameters/currentLoopDivider", "value": 1}),
+            json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/deadtimeNs", "value": 500}),
+            json!({"op": "apply_driver_device", "role": "gate", "deviceId": "discrete"}),
+            json!({"op": "set_pointer", "pointer": "/instances/hw-drivers/parameters/gateDriverEnablePin", "value": "PF06"}),
+            json!({"op": "set_pointer", "pointer": "/instances/hw-drivers/parameters/gateDriverEnableLevel", "value": "low"}),
+            // 3. 执行器: 电机参数(带限流!) + 减速器 + 弓望双编码器 2.5Mbps
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/name", "value": "YITA_100P"}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/polePairs", "value": 14}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/resistanceOhm", "value": 0.095833333}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/inductanceDH", "value": 0.000089633333333}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/inductanceQH", "value": 0.0000932}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/fluxWb", "value": 0.006063}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/inertiaKgM2", "value": 0.00001}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/ratedCurrentA", "value": 6.0}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/maxCurrentA", "value": 8.0}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/ratedSpeedRpm", "value": 1000.0}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/maxSpeedRpm", "value": 3000.0}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/ntcModel", "value": "B3900_100K"}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/warningTemperatureC", "value": 85.0}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/maxTemperatureC", "value": 105.0}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/reducer/ratio", "value": 22.1538}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/ratedTorqueNm", "value": 45.0}),
+            json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/reducer/maxOutputTorqueNm", "value": 90.0}),
+            json!({"op": "set_actuator_sensors", "sensors": ["encoder"]}),
+            json!({"op": "apply_driver_device", "role": "encoder", "deviceId": "gw"}),
+            json!({"op": "bind_sensor_interface", "role": "encoder", "target": "UART0"}),
+            json!({"op": "set_encoder_bitrate", "bitrate": 2_500_000.0}),
+            // 4. 电流环 + 调制器 + 滤波器
+            json!({"op": "set_pointer", "pointer": "/instances/algo-current/parameters/bandwidthHz", "value": 1000.0}),
+            json!({"op": "set_pointer", "pointer": "/instances/algo-current/parameters/angleSource", "value": "encoder"}),
+            json!({"op": "set_angle_delay", "delayCycles": 1.5}),
+            json!({"op": "set_pointer", "pointer": "/instances/algo-modulation/parameters/method", "value": "svpwm"}),
+            json!({"op": "set_pointer", "pointer": "/instances/algo-modulation/parameters/dutyMin", "value": 0.05}),
+            json!({"op": "set_pointer", "pointer": "/instances/algo-modulation/parameters/dutyMax", "value": 0.99}),
+            json!({"op": "set_compiled_children", "moduleId": "algo-filter", "types": ["temperature_low_pass"]}),
+            json!({"op": "set_pointer", "pointer": "/instances/algo-filter/parameters/children/0/parameters/cutoffHz", "value": 0.8}),
+            // 5. 调度器 + 控制环 + 状态机 + 校准
+            json!({"op": "set_schedule_task_freq", "taskId": "diagnostics", "frequencyHz": 1000.0}),
+            json!({"op": "set_schedule_task_freq", "taskId": "control", "frequencyHz": 4000.0}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/controlLoops", "value": ["speed", "position", "pd"]}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/positionFeedback", "value": "motor_reduction"}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/speedFeedback/motor_reduction/method", "value": "pll"}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/speedFeedback/motor_reduction/bandwidthHz", "value": 159.0}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/speedKp", "value": 7.0}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/speedKi", "value": 10.0}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/speedKd", "value": 0.0}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/positionKp", "value": 15.0}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/positionKi", "value": 0.0}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/positionKd", "value": 0.0}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/pdKp", "value": 0.5}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/pdKd", "value": 0.05}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-state/parameters/stateMachine", "value": "cia402"}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-state/parameters/cia402Modes", "value": ["pp", "pv", "pt", "csp", "csv", "cst", "pd", "asc"]}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-state/parameters/profileVelocityRadS", "value": 0.3}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-state/parameters/profileAccelerationRadS2", "value": 0.5}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-state/parameters/profileDecelerationRadS2", "value": 1.0}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-state/parameters/profileTorqueSlopeNmS", "value": 0.5}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-state/parameters/profilePositionWindowRad", "value": 0.02}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-state/parameters/profileVelocityWindowRadS", "value": 0.03}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-state/parameters/profileTorqueWindowNm", "value": 0.03}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-state/parameters/profileTargetTimeMs", "value": 100}),
+            json!({"op": "set_calibration_features", "features": ["electrical_zero"]}),
+            json!({"op": "set_pointer", "pointer": "/instances/app-calibration/parameters/electricalZeroCurrentA", "value": 5.0}),
+            // 6. 故障 + 构建
+            json!({"op": "set_selected_faults", "kinds": [
+                "phase_current", "bus_undervoltage", "bus_overvoltage",
+                "encoder_electrical_offset", "phase_current_offset", "adc",
+                "motor_overtemperature", "inverter_overtemperature", "foc_interrupt_timeout",
+                "encoder_timeout", "encoder_checksum", "overspeed", "control_oscillation"
+            ]}),
+            json!({"op": "set_pointer", "pointer": "/build/optimization", "value": "O3"}),
+            json!({"op": "set_pointer", "pointer": "/build/lto", "value": true}),
+            json!({"op": "set_boot_mode", "mode": "none"}),
+        ];
+
+        for (i, step) in steps.into_iter().enumerate() {
+            let resp = handle_rpc_request(
+                &mut state,
+                &json!({"jsonrpc": "2.0", "id": 100 + i, "method": "project.mutate", "params": step}),
+            );
+            assert!(
+                resp.get("error").is_none(),
+                "step #{i} ({step}) failed: {resp}"
+            );
+        }
+
+        let st = state.build_project_state();
+        assert_eq!(
+            st["validation"]["totalErrors"],
+            0,
+            "expected 0 validation errors, got: {}",
+            serde_json::to_string_pretty(&st["validation"]).unwrap()
+        );
+        let view = crate::build_view(&state.configuration);
+        let hpm_check = crate::generator::boards::hpm::inspect(&view);
+        assert_eq!(
+            hpm_check["ready"],
+            true,
+            "expected HPM5E3Y board adapter ready, got issues: {}",
+            serde_json::to_string_pretty(&hpm_check["issues"]).unwrap()
+        );
     }
 }

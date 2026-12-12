@@ -102,9 +102,11 @@ fn main() {
         }
         return;
     }
-    rtlink::jlink::gate::set_enabled(true);
     let args = strip_format_flags(&raw_args);
     let first_cmd = args.first().map(String::as_str).unwrap_or("");
+    if first_cmd != "daemon" {
+        rtlink::jlink::gate::set_enabled(true);
+    }
     if first_cmd == "connect" && raw_args.iter().any(|arg| arg == "--confirm-core-halt") {
         rtlink::jlink::gate::acknowledge();
     }

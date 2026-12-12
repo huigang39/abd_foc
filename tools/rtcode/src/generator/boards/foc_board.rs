@@ -67,6 +67,13 @@ pub fn inspect(project: &Value) -> Value {
             "app-communication",
         ));
     }
+    if crate::generator::foc_policy::canfd_enabled(project) && !platform.supports("canfd") {
+        issues.push(issue(
+            "platform-capability",
+            "此平台适配包尚未提供 CAN-FD 支持",
+            "app-communication",
+        ));
+    }
     for constraint in &platform.constraints {
         if !constraint.accepts(project) {
             issues.push(issue(

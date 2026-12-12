@@ -48,6 +48,188 @@ const REDUCER_REQUIRED_NULLABLE: &[&str] = &[
     "maxOutputTorqueNm",
 ];
 
+pub(crate) const V3_BASELINE_FAULT_KINDS: &[&str] = &[
+    "phase_current",
+    "bus_undervoltage",
+    "bus_overvoltage",
+    "encoder_electrical_offset",
+    "phase_current_offset",
+    "adc",
+    "motor_overtemperature",
+    "inverter_overtemperature",
+    "foc_interrupt_timeout",
+    "encoder_timeout",
+    "encoder_checksum",
+    "gate_driver",
+    "overspeed",
+    "control_oscillation",
+];
+
+pub(crate) fn instantiate_catalog_fault(
+    project: &Value,
+    existing: &[Value],
+    reserved_codes: &[u64],
+    kind: &str,
+) -> Option<Value> {
+    if crate::firmware_policy::fault_availability(project, kind).is_some() {
+        return None;
+    }
+    let hw_drv = &project["instances"]["hw-drivers"]["parameters"];
+    if kind.starts_with("encoder_") && hw_drv["encoderCapability"].as_str() != Some("present") {
+        return None;
+    }
+    if kind == "sensorless" && crate::sensorless::selection(project) == "none" {
+        return None;
+    }
+    let catalog = crate::configuration::catalog();
+    let preset = catalog["faults"]
+        .as_array()?
+        .iter()
+        .find(|p| p["id"].as_str() == Some(kind))?;
+    if !preset["template"].is_object() {
+        return None;
+    }
+
+    let mut tpl = preset["template"].clone();
+    let base_id = tpl["id"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("fault-{kind}"));
+    let mut uniq_id = base_id.clone();
+    let mut n = 2u32;
+    while existing.iter().any(|f| f["id"].as_str() == Some(&uniq_id)) {
+        uniq_id = format!("{base_id}-{n}");
+        n += 1;
+    }
+    let next_code = (0x4001u64..)
+        .find(|c| {
+            !reserved_codes.contains(c)
+                && !existing.iter().any(|f| f["code"].as_u64() == Some(*c))
+        })
+        .unwrap_or(0x4001);
+    let title = crate::configuration::label(&preset["title"]).to_owned();
+    let mut uniq_name = title.clone();
+    let mut nm_idx = 2u32;
+    while existing
+        .iter()
+        .any(|f| f["name"].as_str() == Some(&uniq_name))
+    {
+        uniq_name = format!("{title} {nm_idx}");
+        nm_idx += 1;
+    }
+    tpl["id"] = json!(uniq_id);
+    tpl["code"] = json!(next_code);
+    tpl["name"] = json!(uniq_name);
+    tpl["description"] = json!(crate::firmware_policy::fault_description(kind));
+
+    // Populate valid non-null detection thresholds from active driver & actuator equipment
+    let drv = crate::model::active_equipment(project, "drivers");
+    let act = crate::model::active_equipment(project, "actuators");
+    match kind {
+        "bus_undervoltage" => {
+            if tpl["detection"]["thresholdV"].is_null() {
+                let min_v = drv["busVoltageMinV"]
+                    .as_f64()
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .unwrap_or(18.0);
+                tpl["detection"]["thresholdV"] = json!(min_v);
+            }
+        }
+        "bus_overvoltage" => {
+            if tpl["detection"]["thresholdV"].is_null() {
+                let max_v = drv["busVoltageMaxV"]
+                    .as_f64()
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .unwrap_or(60.0);
+                tpl["detection"]["thresholdV"] = json!(max_v);
+            }
+        }
+        "motor_overtemperature" => {
+            let warn = act["motor"]["warningTemperatureC"]
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .unwrap_or(85.0);
+            let trip = act["motor"]["maxTemperatureC"]
+                .as_f64()
+                .filter(|v| v.is_finite() && *v > warn + 1.0)
+                .unwrap_or((warn + 20.0).max(105.0));
+            let rec = (warn - 10.0).min(warn - 2.0);
+            if tpl["detection"]["warningC"].is_null() {
+                tpl["detection"]["warningC"] = json!(warn);
+            }
+            if tpl["detection"]["tripC"].is_null() {
+                tpl["detection"]["tripC"] = json!(trip);
+            }
+            if tpl["detection"]["recoveryC"].is_null() {
+                tpl["detection"]["recoveryC"] = json!(rec);
+            }
+        }
+        "inverter_overtemperature" => {
+            if tpl["detection"]["warningC"].is_null() {
+                tpl["detection"]["warningC"] = json!(80.0);
+            }
+            if tpl["detection"]["tripC"].is_null() {
+                tpl["detection"]["tripC"] = json!(105.0);
+            }
+            if tpl["detection"]["recoveryC"].is_null() {
+                tpl["detection"]["recoveryC"] = json!(70.0);
+            }
+        }
+        "phase_loss" => {
+            if tpl["detection"]["durationMs"].is_null() {
+                tpl["detection"]["durationMs"] = json!(50.0);
+            }
+        }
+        "overspeed" => {
+            if tpl["detection"]["maxSpeedRadS"].is_null() {
+                let default_rad_s = act["motor"]["maxSpeedRpm"]
+                    .as_f64()
+                    .zip(act["reducer"]["ratio"].as_f64().filter(|r| *r > 0.0))
+                    .map(|(rpm, ratio)| {
+                        let out_rad_s = (rpm * std::f64::consts::TAU / 60.0) / ratio;
+                        ((out_rad_s * 1.15 * 2.0).round() / 2.0).max(1.0)
+                    })
+                    .unwrap_or(25.0);
+                tpl["detection"]["maxSpeedRadS"] = json!(default_rad_s);
+            }
+            if tpl["detection"]["durationMs"].is_null() {
+                tpl["detection"]["durationMs"] = json!(15.0);
+            }
+        }
+        "control_oscillation" => {
+            if tpl["detection"]["amplitudeA"].is_null() {
+                let default_amp = act["motor"]["maxCurrentA"]
+                    .as_f64()
+                    .or_else(|| drv["maxCurrentA"].as_f64())
+                    .filter(|i| i.is_finite() && *i > 0.0)
+                    .map(|i| ((i * 0.15 * 10.0).round() / 10.0).max(1.5))
+                    .unwrap_or(3.0);
+                tpl["detection"]["amplitudeA"] = json!(default_amp);
+            }
+            if tpl["detection"]["minCycles"].is_null() {
+                tpl["detection"]["minCycles"] = json!(4);
+            }
+            if tpl["detection"]["windowMs"].is_null() {
+                tpl["detection"]["windowMs"] = json!(250.0);
+            }
+        }
+        _ => {}
+    }
+
+    Some(tpl)
+}
+
+fn build_default_v3_faults(project: &Value, reserved_codes: &[u64]) -> Vec<Value> {
+    let mut faults = Vec::new();
+    for &kind in V3_BASELINE_FAULT_KINDS {
+        if let Some(f) = instantiate_catalog_fault(project, &faults, reserved_codes, kind) {
+            faults.push(f);
+        }
+    }
+    faults
+}
+
 pub fn is_v3(doc: &Value) -> bool {
     doc["schemaVersion"].as_u64() == Some(3)
         || doc["schema"].as_str() == Some(SCHEMA_V3)
@@ -324,10 +506,18 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
         &["clockSource", "oscillatorHz", "coreConfigs"],
     );
 
+    let drv_max_cur = drv.get("maxCurrentA").and_then(Value::as_f64);
+    let drv_rated_cur = drv
+        .get("ratedCurrentA")
+        .filter(|v| !v.is_null())
+        .cloned()
+        .or_else(|| drv_max_cur.map(|m| json!((m * 0.5 * 10.0).round() / 10.0)))
+        .unwrap_or(Value::Null);
     let raw_power = json!({
         "busVoltageV": bus_v,
         "busVoltageMinV": drv.get("busVoltageMinV").cloned().unwrap_or(Value::Null),
         "busVoltageMaxV": drv.get("busVoltageMaxV").cloned().unwrap_or(Value::Null),
+        "ratedCurrentA": drv_rated_cur,
         "maxCurrentA": drv.get("maxCurrentA").cloned().unwrap_or(Value::Null),
         "pwmHz": drv.get("pwmHz").or_else(|| hw_periph.get("pwmHz")).cloned().unwrap_or(Value::Null),
         "deadtimeNs": drv.get("deadtimeNs").or_else(|| hw_periph.get("deadtimeNs")).cloned().unwrap_or(Value::Null),
@@ -338,6 +528,7 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
         "phaseCurrentScaleA": drv.get("phaseCurrentScale").or_else(|| drv.get("adcFullScaleCurrentA")).cloned().unwrap_or(Value::Null),
         "busVoltageScaleV": drv.get("busVoltageScale").cloned().unwrap_or(Value::Null),
         "terminalVoltageScaleV": drv.get("terminalVoltageScale").cloned().unwrap_or(Value::Null),
+        "adcReferenceV": drv.get("adcReferenceV").or_else(|| hw_periph.get("adcReferenceV")).cloned().unwrap_or(Value::Null),
         "flashKiB": drv.get("flashKiB").or_else(|| hw_plat.get("flashKiB")).cloned().unwrap_or(Value::Null),
         "eraseKiB": drv.get("eraseKiB").or_else(|| hw_plat.get("eraseKiB")).cloned().unwrap_or(Value::Null),
         "firmwareReserveKiB": drv.get("firmwareReserveKiB").or_else(|| hw_plat.get("firmwareReserveKiB")).cloned().unwrap_or(Value::Null)
@@ -505,23 +696,33 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
         json!({ "tasks": custom_tasks })
     };
 
-    let default_faults = default_tpl["design"]["faults"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+    let default_faults = build_default_v3_faults(&internal, &[]);
+    let default_fault_kinds: Vec<&str> = default_faults
+        .iter()
+        .filter_map(|df| df["detection"]["kind"].as_str())
+        .collect();
     let mut custom_faults = Vec::new();
+    let mut cur_fault_kinds = Vec::new();
     if let Some(cur_faults) = internal["design"]["faults"].as_array() {
         for f in cur_faults {
+            if let Some(k) = f["detection"]["kind"].as_str() {
+                cur_fault_kinds.push(k);
+            }
             let fid = f["id"].as_str().unwrap_or("");
+            let fkind = f["detection"]["kind"].as_str().unwrap_or("");
             let same_as_default = default_faults
                 .iter()
-                .find(|df| df["id"].as_str() == Some(fid))
+                .find(|df| {
+                    df["id"].as_str() == Some(fid)
+                        || (!fkind.is_empty() && df["detection"]["kind"].as_str() == Some(fkind))
+                })
                 .is_some_and(|df| df == f);
             if !same_as_default {
                 custom_faults.push(f.clone());
             }
         }
     }
+    let fault_kinds_changed = cur_fault_kinds != default_fault_kinds;
 
     let boot_core = internal["execution"]["bootCore"]
         .as_str()
@@ -545,14 +746,15 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
         exec_compact.insert("ipc".into(), internal["execution"]["ipc"].clone());
     }
 
-    let build_raw = internal["build"].as_object().cloned().unwrap_or_default();
+    let mut build_raw = internal["build"].as_object().cloned().unwrap_or_default();
+    build_raw.remove("profiles");
     let build_compact = prune_same_as_default(
         &build_raw,
         default_tpl["build"].as_object(),
         &["compiler", "optimization", "lto", "firmwareTarget"],
     );
 
-    let firmware = json!({
+    let mut firmware = json!({
         "modules": Value::Object(fw_modules),
         "memory": {
             "placementMode": internal["memory"]["placementMode"].as_str().unwrap_or("unified"),
@@ -564,6 +766,22 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
         "build": Value::Object(build_compact),
         "policy": internal.get("firmwarePolicy").cloned().unwrap_or_else(|| json!({}))
     });
+    if fault_kinds_changed {
+        firmware["activeFaultKinds"] = json!(cur_fault_kinds);
+    }
+    let cur_proto = &internal["design"]["protocol"];
+    if cur_proto["transport"]
+        .as_str()
+        .is_some_and(|t| !t.is_empty() && t != "unselected")
+    {
+        firmware["protocol"] = json!({
+            "transport": cur_proto["transport"],
+            "nodeId": cur_proto.get("nodeId").cloned().unwrap_or(json!(1)),
+            "bitrate": cur_proto.get("bitrate").cloned().unwrap_or(json!(1_000_000)),
+            "dataBitrate": cur_proto.get("dataBitrate").cloned().unwrap_or(json!(4_000_000)),
+            "timeoutMs": cur_proto.get("timeoutMs").cloned().unwrap_or(json!(50))
+        });
+    }
 
     json!({
         "schema": SCHEMA_V3,
@@ -855,7 +1073,9 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         && let Some(dst) = out["build"].as_object_mut()
     {
         for (k, v) in src {
-            if dst.contains_key(k) || k == "firmwareTarget" {
+            if dst.contains_key(k)
+                || matches!(k.as_str(), "firmwareTarget" | "deployment" | "bootloader")
+            {
                 dst.insert(k.clone(), v.clone());
             }
         }
@@ -879,21 +1099,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
                 *existing = ct.clone();
             } else {
                 dst_tasks.push(ct.clone());
-            }
-        }
-    }
-    if let Some(custom_faults) = firmware["faultRules"].as_array()
-        && let Some(faults_arr) = out["design"]["faults"].as_array_mut()
-    {
-        for cf in custom_faults {
-            let cf_id = cf["id"].as_str().unwrap_or("");
-            if let Some(existing) = faults_arr
-                .iter_mut()
-                .find(|ef| ef["id"].as_str() == Some(cf_id))
-            {
-                *existing = cf.clone();
-            } else {
-                faults_arr.push(cf.clone());
             }
         }
     }
@@ -984,6 +1189,17 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         "busVoltageV": power.get("busVoltageV").cloned().unwrap_or(Value::Null),
         "busVoltageMinV": power.get("busVoltageMinV").cloned().unwrap_or(Value::Null),
         "busVoltageMaxV": power.get("busVoltageMaxV").cloned().unwrap_or(Value::Null),
+        "ratedCurrentA": power
+            .get("ratedCurrentA")
+            .filter(|v| !v.is_null())
+            .cloned()
+            .or_else(|| {
+                power
+                    .get("maxCurrentA")
+                    .and_then(Value::as_f64)
+                    .map(|m| json!((m * 0.5 * 10.0).round() / 10.0))
+            })
+            .unwrap_or(Value::Null),
         "maxCurrentA": power.get("maxCurrentA").cloned().unwrap_or(Value::Null),
         "pwmHz": power.get("pwmHz").cloned().unwrap_or(Value::Null),
         "adcBits": power.get("adcBits").cloned().unwrap_or(Value::Null),
@@ -1011,6 +1227,113 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
     out["catalog"]["activeActuatorId"] = json!(act_id);
     out["catalog"]["activeDriverId"] = json!(drv_id);
     out["operation"]["transport"] = json!("jlink");
+
+    if let Some(proto_obj) = firmware["protocol"].as_object() {
+        for (k, v) in proto_obj {
+            if matches!(
+                k.as_str(),
+                "transport" | "nodeId" | "bitrate" | "dataBitrate" | "timeoutMs"
+            ) {
+                out["design"]["protocol"][k] = v.clone();
+            }
+        }
+    }
+    if out["instances"]["app-communication"]["enabled"].as_bool() == Some(true) {
+        let bus = out["instances"]["app-communication"]["parameters"]["bus"]
+            .as_str()
+            .filter(|s| !s.is_empty() && *s != "unselected")
+            .or_else(|| {
+                out["design"]["protocol"]["transport"]
+                    .as_str()
+                    .filter(|s| !s.is_empty() && *s != "unselected")
+            })
+            .unwrap_or("canfd")
+            .to_owned();
+        let (proto_kind, title) = match bus.as_str() {
+            "ethercat" => ("ethercat", "EtherCAT"),
+            "shared_memory" => ("neo_shared_memory", "共享内存"),
+            _ => ("raw", "CAN-FD"),
+        };
+        let timeout_ms = if out["design"]["protocol"]["timeoutMs"].is_number() {
+            out["design"]["protocol"]["timeoutMs"].clone()
+        } else if out["instances"]["app-communication"]["parameters"]["timeoutMs"].is_number() {
+            out["instances"]["app-communication"]["parameters"]["timeoutMs"].clone()
+        } else {
+            json!(50)
+        };
+        let comm_params = &mut out["instances"]["app-communication"]["parameters"];
+        comm_params["bus"] = json!(bus);
+        comm_params["protocol"] = json!(proto_kind);
+        comm_params["timeoutMs"] = timeout_ms.clone();
+        if comm_params["buses"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+        {
+            comm_params["protocolBusId"] = json!("comms-1");
+            comm_params["buses"] = json!([{
+                "id": "comms-1",
+                "name": title,
+                "transport": bus,
+                "protocol": proto_kind,
+                "timeoutMs": timeout_ms.clone()
+            }]);
+        }
+        out["design"]["protocol"]["transport"] = json!(bus);
+        if out["design"]["protocol"]["nodeId"].is_null() {
+            out["design"]["protocol"]["nodeId"] = json!(1);
+        }
+        if out["design"]["protocol"]["bitrate"].is_null() {
+            out["design"]["protocol"]["bitrate"] = json!(1_000_000);
+        }
+        if out["design"]["protocol"].get("dataBitrate").is_none_or(Value::is_null) {
+            out["design"]["protocol"]["dataBitrate"] = json!(4_000_000);
+        }
+        out["design"]["protocol"]["timeoutMs"] = timeout_ms;
+    }
+
+    // 8. Reconstruct baseline & custom `design.faults` now that `catalog` & `instances` are ready
+    {
+        let reserved_codes: Vec<u64> = firmware["faultRules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|cf| cf["code"].as_u64())
+            .collect();
+        let mut faults_arr = build_default_v3_faults(&out, &reserved_codes);
+        if let Some(custom_faults) = firmware["faultRules"].as_array() {
+            for cf in custom_faults {
+                let cf_id = cf["id"].as_str().unwrap_or("");
+                let cf_kind = cf["detection"]["kind"].as_str().unwrap_or("");
+                if let Some(existing) = faults_arr.iter_mut().find(|ef| {
+                    ef["id"].as_str() == Some(cf_id)
+                        || (!cf_kind.is_empty()
+                            && ef["detection"]["kind"].as_str() == Some(cf_kind))
+                }) {
+                    *existing = cf.clone();
+                } else {
+                    faults_arr.push(cf.clone());
+                }
+            }
+        }
+        if let Some(active_kinds) = firmware["activeFaultKinds"].as_array() {
+            let wanted: Vec<&str> = active_kinds.iter().filter_map(Value::as_str).collect();
+            faults_arr.retain(|ef| {
+                ef["detection"]["kind"]
+                    .as_str()
+                    .is_some_and(|k| wanted.contains(&k))
+            });
+            for kind in wanted {
+                if !faults_arr
+                    .iter()
+                    .any(|ef| ef["detection"]["kind"].as_str() == Some(kind))
+                    && let Some(inst) = instantiate_catalog_fault(&out, &faults_arr, &[], kind)
+                {
+                    faults_arr.push(inst);
+                }
+            }
+        }
+        out["design"]["faults"] = Value::Array(faults_arr);
+    }
 
     out
 }

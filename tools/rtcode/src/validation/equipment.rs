@@ -31,6 +31,7 @@ const DRIVER: &[&str] = &[
     "busVoltageV",
     "busVoltageMinV",
     "busVoltageMaxV",
+    "ratedCurrentA",
     "maxCurrentA",
     "pwmHz",
     "adcBits",

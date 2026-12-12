@@ -416,6 +416,7 @@
               "value": "pp",
               "code": 1,
               "label": "PP · 轮廓位置",
+              "group": "轮廓模式",
               "custom": false,
               "standard": true,
               "controlMode": "position",
@@ -428,6 +429,7 @@
               "value": "pv",
               "code": 3,
               "label": "PV · 轮廓速度",
+              "group": "轮廓模式",
               "custom": false,
               "standard": true,
               "controlMode": "speed",
@@ -440,6 +442,7 @@
               "value": "pt",
               "code": 4,
               "label": "PT · 轮廓力矩",
+              "group": "轮廓模式",
               "custom": false,
               "standard": true,
               "controlMode": "current",
@@ -452,6 +455,7 @@
               "value": "hm",
               "code": 6,
               "label": "HM · 回零",
+              "group": "轮廓模式",
               "custom": false,
               "standard": true,
               "controlMode": null,
@@ -462,6 +466,7 @@
               "value": "csp",
               "code": 8,
               "label": "CSP · 周期同步位置",
+              "group": "周期同步",
               "custom": false,
               "standard": true,
               "controlMode": "position",
@@ -474,6 +479,7 @@
               "value": "csv",
               "code": 9,
               "label": "CSV · 周期同步速度",
+              "group": "周期同步",
               "custom": false,
               "standard": true,
               "controlMode": "speed",
@@ -486,6 +492,7 @@
               "value": "cst",
               "code": 10,
               "label": "CST · 周期同步力矩",
+              "group": "周期同步",
               "custom": false,
               "standard": true,
               "controlMode": "current",
@@ -498,6 +505,7 @@
               "value": "pd",
               "code": -128,
               "label": "PD · 力位混合",
+              "group": "扩展模式",
               "custom": true,
               "standard": false,
               "controlMode": "impedance",
@@ -510,6 +518,7 @@
               "value": "asc",
               "code": -124,
               "label": "ASC · 主动短路制动",
+              "group": "扩展模式",
               "custom": true,
               "standard": false,
               "controlMode": null,
@@ -2350,7 +2359,7 @@
           "required": false,
           "defaultValue": null,
           "min": 0,
-          "hidden": true
+          "exclusiveMin": true
         },
         {
           "key": "nonlinearSource",
@@ -2372,7 +2381,7 @@
           "required": false,
           "defaultValue": null,
           "min": 0,
-          "hidden": true
+          "exclusiveMin": true
         },
         {
           "key": "maxCurrentA",
@@ -2388,7 +2397,7 @@
         },
         {
           "key": "nonlinearSpeedRadS",
-          "label": "标定转速",
+          "label": "标定速度",
           "unit": "rad/s",
           "type": "number",
           "min": 0,
@@ -3256,16 +3265,8 @@
               "label": "编码器"
             },
             {
-              "value": "smo",
-              "label": "滑模观测器"
-            },
-            {
               "value": "flux",
-              "label": "磁链观测器"
-            },
-            {
-              "value": "observer",
-              "label": "旧观测器结果"
+              "label": "无感"
             }
           ],
           "phase": "init",
@@ -4264,6 +4265,7 @@
         "functions": [
           "load_torque_low_pass",
           "load_torque_motor_speed_notch",
+          "temperature_low_pass",
           "motor_temperature_low_pass",
           "inverter_temperature_low_pass"
         ]
@@ -8493,7 +8495,7 @@
       "title": "温度采样",
       "template": {
         "id": "temperature",
-        "name": "逆变器温度",
+        "name": "驱动板温度",
         "kind": "adc",
         "instance": "",
         "pins": {},
@@ -9318,7 +9320,7 @@
       {
         "id": "load_torque_motor_speed_notch",
         "moduleId": "algo-filter",
-        "title": "负载力矩电机速度动态陷波器",
+        "title": "负载力矩动态陷波器",
         "source": "sensor.torque",
         "inputs": [
           {
@@ -9458,7 +9460,7 @@
         "template": {
           "id": "load_torque_motor_speed_notch",
           "type": "load_torque_motor_speed_notch",
-          "name": "负载力矩电机速度动态陷波器",
+          "name": "负载力矩动态陷波器",
           "compiled": true,
           "enabled": false,
           "routing": {},
@@ -9472,6 +9474,37 @@
             "multiplier7": null,
             "multiplier8": null,
             "q": 2
+          }
+        }
+      },
+      {
+        "id": "temperature_low_pass",
+        "moduleId": "algo-filter",
+        "title": "温度低通滤波器",
+        "source": "sensor.temperature",
+        "inputs": [],
+        "fields": [
+          {
+            "key": "cutoffHz",
+            "label": "截止频率",
+            "unit": "Hz",
+            "type": "number",
+            "min": 0,
+            "exclusiveMin": true,
+            "defaultValue": 0.8
+          }
+        ],
+        "outputs": [],
+        "fixedFunction": true,
+        "template": {
+          "id": "temperature_low_pass",
+          "type": "temperature_low_pass",
+          "name": "温度低通滤波器",
+          "compiled": true,
+          "enabled": true,
+          "routing": {},
+          "parameters": {
+            "cutoffHz": 0.8
           }
         }
       },
@@ -9509,7 +9542,7 @@
       {
         "id": "inverter_temperature_low_pass",
         "moduleId": "algo-filter",
-        "title": "逆变器温度低通",
+        "title": "驱动板温度低通",
         "source": "sensor.inverter_temperature",
         "inputs": [],
         "fields": [
@@ -9528,7 +9561,7 @@
         "template": {
           "id": "inverter_temperature_low_pass",
           "type": "inverter_temperature_low_pass",
-          "name": "逆变器温度低通",
+          "name": "驱动板温度低通",
           "compiled": true,
           "enabled": true,
           "routing": {},
@@ -9930,7 +9963,7 @@
         },
         {
           "id": "inverter_temperature_low_pass",
-          "title": "逆变器温度"
+          "title": "驱动板温度"
         }
       ],
       "retained": []
@@ -11451,7 +11484,7 @@
     },
     {
       "id": "inverter_overtemperature",
-      "title": "逆变器过温",
+      "title": "驱动板过温",
       "source": "hw-peripherals",
       "icon": "shield",
       "fields": [
@@ -11878,7 +11911,7 @@
     }
   ],
   "temperatureLocations": [
-    "逆变器温度",
+    "驱动板温度",
     "电机温度 UV 相",
     "电机温度 VW 相",
     "电机温度"

@@ -255,7 +255,7 @@
         },
         {
           "id": "inverter-temperature",
-          "name": "逆变器温度",
+          "name": "驱动板温度",
           "kind": "adc",
           "instance": "ADC0",
           "preset": "temperature",
@@ -389,7 +389,7 @@
       "label": "PWM 频率",
       "hidden": false,
       "path": "/instances/hw-peripherals/parameters/pwmHz",
-      "value": 15625
+      "value": 20000
     },
     {
       "moduleId": "hw-peripherals",
@@ -803,7 +803,7 @@
           "dataType": "unsigned",
           "dataBits": 24,
           "byteOrder": "little",
-          "valueScale": 0.000011984224905356658,
+          "valueScale": 0.000011984224905356572,
           "valueOffset": 0.0,
           "checksum": "xor8",
           "checksumStart": 0,
@@ -1108,7 +1108,7 @@
       "label": "使能有效电平",
       "hidden": true,
       "path": "/instances/hw-drivers/parameters/gateDriverEnableLevel",
-      "value": "high"
+      "value": "low"
     },
     {
       "moduleId": "hw-drivers",
@@ -1272,6 +1272,7 @@
     "firmware/hardware/board/drivers/driver_statistics.h",
     "firmware/hardware/board/peripherals/board_binding.h",
     "firmware/hardware/board/platform/hpm5e/uart_binding.h",
+    "firmware/hardware/board/platform/hpm5e/canfd_port.c",
     "firmware/hardware/board/platform/core_exchange.c",
     "firmware/hardware/board/platform/core_exchange.h",
     "firmware/hardware/board/platform/core_session.c",
@@ -1306,7 +1307,8 @@
     "busVoltageV": 48.0,
     "busVoltageMinV": 0.0,
     "busVoltageMaxV": 60.0,
-    "maxCurrentA": 80.0,
+    "ratedCurrentA": 8,
+    "maxCurrentA": 10,
     "pwmHz": 20000,
     "adcBits": 16,
     "adcClockHz": 50000000,
@@ -3223,7 +3225,7 @@
           },
           {
             "id": "inverter-temperature",
-            "name": "逆变器温度",
+            "name": "驱动板温度",
             "kind": "adc",
             "instance": "ADC0",
             "preset": "temperature",
@@ -3297,7 +3299,7 @@
         "currentGain": 10,
         "adcOffsetDurationMs": 51.2,
         "adcReferenceV": 3.3,
-        "pwmHz": 15625,
+        "pwmHz": 20000,
         "currentLoopDivider": 1,
         "adcBits": 16,
         "adcClockHz": 50000000,
@@ -3374,7 +3376,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000011984224905356658,
+            "valueScale": 0.000011984224905356572,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -3409,7 +3411,7 @@
         "gateDriverCapability": "present",
         "gateDriverModel": "discrete",
         "gateDriverEnablePin": "PF06",
-        "gateDriverEnableLevel": "high",
+        "gateDriverEnableLevel": "low",
         "gateDriverSourceHighMa": "unselected",
         "gateDriverSinkHighMa": "unselected",
         "gateDriverSourceLowMa": "unselected",

@@ -23,8 +23,6 @@ fn classify_sdo_entry(
                 ("硬件", "执行器".into(), Some("编码器"))
             }
         }
-        "hw-platform" => ("硬件", "驱动板".into(), Some("时钟与内核")),
-        "hw-peripherals" => ("硬件", "驱动板".into(), Some("采样与外设")),
         "algo-current" => ("算法", "电流环".into(), None),
         "algo-modulation" => ("算法", "调制器".into(), None),
         "algo-observer" => ("算法", "观测器".into(), None),
@@ -33,36 +31,40 @@ fn classify_sdo_entry(
         "app-scheduler" => ("应用", "调度器".into(), None),
         "app-state" => ("应用", "状态机".into(), None),
         "app-control" => {
-            let sec = if key.starts_with("position") {
+            let sec = if key.starts_with("position") && key != "positionFeedback" {
                 Some("位置环")
-            } else if key.starts_with("speed") {
+            } else if key.starts_with("speed") && key != "speedFeedback" {
                 Some("速度环")
-            } else if key.starts_with("torque") {
+            } else if key.starts_with("torque") || key.starts_with("vibrationDamping") {
                 Some("力矩环")
             } else if key.starts_with("pd") {
-                Some("PD 阻抗")
+                Some("PD环")
+            } else if matches!(
+                key,
+                "ifCurrentA" | "vfVoltsPerHz" | "vfBoostV" | "openLoopAccelerationRadS2"
+            ) {
+                Some("开环调试")
             } else {
-                Some("反馈与开环")
+                Some("反馈来源")
             };
             ("应用", "控制环".into(), sec)
         }
         "app-communication" => ("应用", "通信".into(), None),
         "app-calibration" => {
             let sec = if key.starts_with("electricalZero") {
-                Some("电角度零位")
+                Some("电角度零位校准")
             } else if key.starts_with("nonlinear") {
-                Some("非线性标定")
+                Some("编码器标定")
             } else if key.starts_with("friction") {
                 Some("摩擦辨识")
             } else if key.starts_with("ripple") {
-                Some("纹波辨识")
+                Some("负载力矩倍频辨识")
             } else {
                 None
             };
             ("应用", "校准".into(), sec)
         }
         "app-fault" => ("应用", "故障".into(), None),
-        "app-params" => ("应用", "参数存储".into(), None),
         _ => ("应用", fallback_group.to_owned(), None),
     }
 }
@@ -87,7 +89,6 @@ fn sdo_sort_rank(layer: &str, group: &str, section: &str) -> (usize, usize, usiz
         "通信",
         "校准",
         "故障",
-        "参数存储",
     ]
     .iter()
     .position(|g| *g == group)
@@ -97,23 +98,34 @@ fn sdo_sort_rank(layer: &str, group: &str, section: &str) -> (usize, usize, usiz
         "减速器参数",
         "编码器",
         "力矩传感器",
-        "功率与采样",
+        "电流采样",
+        "电压采样",
+        "PWM",
         "栅极驱动器",
-        "时钟与内核",
-        "采样与外设",
-        "反馈与开环",
-        "位置环",
-        "速度环",
+        "磁链观测器",
+        "滑模观测器",
+        "负载力矩扰动观测器",
+        "温度低通滤波器",
+        "负载力矩低通滤波器",
+        "负载力矩动态陷波器",
+        "摩擦补偿",
+        "负载力矩倍频",
+        "负载力矩动态惯量",
+        "任务频率",
+        "反馈来源",
         "力矩环",
-        "PD 阻抗",
-        "电角度零位",
-        "非线性标定",
+        "速度环",
+        "位置环",
+        "PD环",
+        "开环调试",
+        "电角度零位校准",
+        "编码器标定",
         "摩擦辨识",
-        "纹波辨识",
+        "负载力矩倍频辨识",
     ]
     .iter()
     .position(|s| *s == section)
-    .unwrap_or(20);
+    .unwrap_or(30);
     (l_rank, g_rank, s_rank)
 }
 
@@ -150,6 +162,195 @@ fn disambiguate_sdo_label(mod_id: &str, key: &str, raw_lbl: &str) -> String {
     raw_lbl.to_owned()
 }
 
+fn build_diagnostics_descriptor(project: &Value, parameters_addr: &str) -> Value {
+    let hw_periph = &project["instances"]["hw-peripherals"]["parameters"];
+    let board_periph = &project["board"]["peripheralSettings"];
+    let pwm_hz = board_periph["pwmHz"]
+        .as_f64()
+        .or_else(|| hw_periph["pwmHz"].as_f64())
+        .or_else(|| project["board"]["power"]["pwmHz"].as_f64())
+        .unwrap_or(20000.0)
+        .max(100.0);
+    let divider = board_periph["currentLoopDivider"]
+        .as_f64()
+        .or_else(|| hw_periph["currentLoopDivider"].as_f64())
+        .unwrap_or(1.0)
+        .max(1.0);
+    let foc_hz = (pwm_hz / divider).round().max(100.0) as u32;
+    let period_us = 1_000_000.0 / f64::from(foc_hz);
+    let budget_us = (period_us * 0.80 * 100.0).round() / 100.0;
+
+    let hw_drv = &project["instances"]["hw-drivers"]["parameters"];
+    let enc_v3 = &project["actuator"]["sensors"]["motorEncoder"];
+    let out_enc_v3 = &project["actuator"]["sensors"]["outputEncoder"];
+    let motor_enc_present = enc_v3["encoderCapability"]
+        .as_str()
+        .or_else(|| hw_drv["encoderCapability"].as_str())
+        == Some("present");
+    let output_enc_present = out_enc_v3["outputEncoderCapability"]
+        .as_str()
+        .or_else(|| hw_drv["outputEncoderCapability"].as_str())
+        == Some("present");
+    let enc_present = motor_enc_present || output_enc_present;
+    let enc_vendor = if motor_enc_present {
+        enc_v3["motorEncoderVendor"]
+            .as_str()
+            .or_else(|| hw_drv["motorEncoderVendor"].as_str())
+            .unwrap_or("")
+    } else {
+        out_enc_v3["outputEncoderVendor"]
+            .as_str()
+            .or_else(|| hw_drv["outputEncoderVendor"].as_str())
+            .unwrap_or("")
+    };
+    let enc_model_str = if motor_enc_present {
+        enc_v3["motorEncoderModel"]
+            .as_str()
+            .or_else(|| hw_drv["motorEncoderModel"].as_str())
+            .unwrap_or("")
+    } else {
+        out_enc_v3["outputEncoderModel"]
+            .as_str()
+            .or_else(|| hw_drv["outputEncoderModel"].as_str())
+            .unwrap_or("")
+    };
+    let (enc_name, enc_model_id) =
+        if enc_vendor.eq_ignore_ascii_case("gongwang") || enc_model_str.contains("GW") {
+            ("弓望编码器", 1u8)
+        } else if enc_vendor.eq_ignore_ascii_case("jingang") || enc_model_str.contains("JG") {
+            ("金刚编码器", 2u8)
+        } else {
+            ("编码器", 0u8)
+        };
+    let enc_hz = enc_v3["motorEncoderRateHz"]
+        .as_u64()
+        .or_else(|| hw_drv["motorEncoderRateHz"].as_u64())
+        .or_else(|| out_enc_v3["outputEncoderRateHz"].as_u64())
+        .or_else(|| hw_drv["outputEncoderRateHz"].as_u64())
+        .unwrap_or(u64::from(foc_hz));
+
+    let trq_v3 = &project["actuator"]["sensors"]["torqueSensor"];
+    let trq_present = trq_v3["torqueCapability"]
+        .as_str()
+        .or_else(|| hw_drv["torqueCapability"].as_str())
+        == Some("present");
+    let trq_vendor = trq_v3["torqueVendor"]
+        .as_str()
+        .or_else(|| hw_drv["torqueVendor"].as_str())
+        .unwrap_or("");
+    let trq_model_str = trq_v3["torqueSensorModel"]
+        .as_str()
+        .or_else(|| hw_drv["torqueSensorModel"].as_str())
+        .unwrap_or("");
+    let (trq_name, trq_model_id) = if trq_vendor.eq_ignore_ascii_case("kunwei")
+        || trq_model_str.to_ascii_uppercase().contains("KW")
+    {
+        ("昆维力矩传感器", 2u8)
+    } else if trq_vendor.eq_ignore_ascii_case("xinjingcheng")
+        || trq_model_str.to_ascii_uppercase().contains("XJC")
+    {
+        ("鑫精诚力矩传感器", 3u8)
+    } else if trq_vendor.eq_ignore_ascii_case("songminghe")
+        || trq_model_str.to_ascii_uppercase().contains("SMH")
+    {
+        ("松铭禾力矩传感器", 4u8)
+    } else {
+        ("蓝点力矩传感器", 1u8)
+    };
+    let trq_hz = trq_v3["torqueRateHz"]
+        .as_u64()
+        .or_else(|| hw_drv["torqueRateHz"].as_u64())
+        .unwrap_or(1000);
+
+    let faults: Vec<Value> = crate::firmware::policy::firmware_policy::FAULTS
+        .iter()
+        .map(|(bit, id, title)| {
+            json!({
+                "bit": *bit,
+                "id": *id,
+                "title": *title,
+                "category": crate::firmware::policy::firmware_policy::fault_category(id)
+            })
+        })
+        .collect();
+
+    let alert_codes = json!({
+        "1": "无感启动超时: 观测器未达到切换条件",
+        "3": "无感观测器失锁: 角度或速度反馈无效",
+        "4": "无感参数或采样周期无效",
+        "11": "高频注入定位超时: 未取得稳定的转子位置信号",
+        "12": "高频注入极性检测失败: 正反向响应差异不足",
+        "13": "高频注入失锁: 定位信号过弱或相位波动过大"
+    });
+
+    let mut drivers = Vec::new();
+    if enc_present {
+        drivers.push(json!({
+            "slot": 0,
+            "id": "encoder",
+            "name": enc_name,
+            "model": enc_model_id,
+            "present": true,
+            "reportHz": enc_hz,
+            "models": {
+                "1": "弓望编码器",
+                "2": "金刚编码器"
+            },
+            "statusBits": {
+                "1": [
+                    { "mask": 1, "text": "电机超速", "faultMask": 1u32 << 21 },
+                    { "mask": 4, "text": "电机端气隙异常(过近或过远)", "faultMask": 1u32 << 22 },
+                    { "mask": 16, "text": "编码器过温(超过 125 °C)", "faultMask": 1u32 << 23 }
+                ]
+            }
+        }));
+    }
+    if trq_present {
+        drivers.push(json!({
+            "slot": 1,
+            "id": "torque_sensor",
+            "name": trq_name,
+            "model": trq_model_id,
+            "present": true,
+            "reportHz": trq_hz,
+            "defaultFaultMask": (1u32 << 26) | (1u32 << 27),
+            "models": {
+                "1": "蓝点力矩传感器",
+                "2": "昆维力矩传感器",
+                "3": "鑫精诚力矩传感器",
+                "4": "松铭禾力矩传感器"
+            },
+            "statusBits": {
+                "2": [
+                    { "mask": 2, "text": "传感器过热" },
+                    { "mask": 4, "text": "传感器内部 CRC 校验错误" },
+                    { "mask": 8, "text": "VIN 与 GND 短路" },
+                    { "mask": 16, "text": "VIN 开路或与 VREF 短路" },
+                    { "mask": 32, "text": "VIP 与 GND 短路" },
+                    { "mask": 64, "text": "VIP 开路或与 VREF 短路" },
+                    { "mask": 128, "text": "传感器内部通信中断" }
+                ]
+            }
+        }));
+    }
+
+    json!({
+        "modalTitle": "设备状态诊断",
+        "note": "",
+        "parametersAddress": parameters_addr,
+        "ethercatPdoStart": "0x2080",
+        "timing": {
+            "title": "FOC 状态",
+            "frequencyHz": foc_hz,
+            "periodUs": (period_us * 100.0).round() / 100.0,
+            "budgetUs": budget_us
+        },
+        "alertCodes": alert_codes,
+        "drivers": drivers,
+        "faults": faults
+    })
+}
+
 /// Emit a declarative `rtlink-profile/v3` (`<NAME>.rtlink.json`) runtime descriptor
 /// with 3-mode variable bindings (`symbol` + `mailboxOffset` + `index`) and real state-machine workflows.
 pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Value {
@@ -184,6 +385,19 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         };
 
     let ethercat_enabled = crate::communication::enabled(project, "ethercat");
+    let canfd_enabled = crate::communication::enabled(project, "canfd");
+    let canfd_node_id = project["design"]["protocol"]["nodeId"]
+        .as_u64()
+        .filter(|n| (1..=31).contains(n))
+        .unwrap_or(1);
+    let canfd_nominal_bps = project["design"]["protocol"]["bitrate"]
+        .as_u64()
+        .filter(|b| matches!(*b, 500_000 | 1_000_000))
+        .unwrap_or(1_000_000);
+    let canfd_data_bps = project["design"]["protocol"]["dataBitrate"]
+        .as_u64()
+        .filter(|b| matches!(*b, 1_000_000 | 2_000_000 | 4_000_000 | 5_000_000))
+        .unwrap_or(4_000_000);
     let default_elf = match platform.map(|p| p.backend) {
         Some(crate::platforms::Backend::Hpm5e) => "build/rv32.elf",
         Some(crate::platforms::Backend::Stm32h7) => "build/cm7.elf",
@@ -191,13 +405,31 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
     };
     let elf_path = elf_relative.unwrap_or(default_elf);
 
-    // Extract SDO parameter dictionary from schema modules & project instances
+    // Extract SDO parameter dictionary strictly aligned with Configuration Page Cards!
     let mut sdo_entries = Vec::new();
     let mut sdo_offset: u32 = 0;
     let catalog = crate::configuration::catalog();
+    let control_loops: Vec<&str> = project["instances"]["app-control"]["parameters"]["controlLoops"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let cal_procs: Vec<&str> = project["instances"]["app-calibration"]["parameters"]["procedures"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+
     if let Some(modules) = catalog["modules"].as_array() {
         for (mod_idx, module) in modules.iter().enumerate() {
             let mod_id = module["id"].as_str().unwrap_or("");
+            // `hw-platform` (clock/flash/core exceptions), `hw-peripherals` (handled under `驱动板` cards),
+            // and `app-params` have no standalone SDO tuning card.
+            if matches!(mod_id, "hw-platform" | "hw-peripherals" | "app-params") {
+                continue;
+            }
             let required = module["required"].as_bool().unwrap_or(false);
             let mod_enabled = project["instances"][mod_id]["enabled"]
                 .as_bool()
@@ -207,9 +439,232 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             }
             let group_title = crate::configuration::label(&module["title"]);
             let inst_params = &project["instances"][mod_id]["parameters"];
+
+            // `algo-observer`, `algo-filter`, and `algo-compensator` render ONLY their active compiled child cards!
+            if matches!(mod_id, "algo-observer" | "algo-filter" | "algo-compensator") {
+                if mod_id == "algo-observer" {
+                    let sl_kind = crate::sensorless::selection(project);
+                    if sl_kind != "none" {
+                        let startup = inst_params["sensorlessStartup"]
+                            .as_str()
+                            .unwrap_or("forced");
+                        let active_child = inst_params["children"]
+                            .as_array()
+                            .and_then(|arr| arr.iter().find(|c| c["type"].as_str() == Some(sl_kind)));
+                        let pll_bw = active_child
+                            .and_then(|c| c["parameters"]["pllBandwidthHz"].as_f64())
+                            .unwrap_or(50.0);
+                        let smo_gain = active_child
+                            .and_then(|c| c["parameters"]["gain"].as_f64())
+                            .unwrap_or(5.0);
+
+                        let mut sl_specs: Vec<(&str, &str, &str, f64, bool)> = Vec::new();
+                        if sl_kind == "smo" {
+                            sl_specs.push(("smo_gain", "滑模注入幅值", "V", smo_gain, true));
+                        }
+                        sl_specs.push(("pll_bandwidth_hz", "锁相环带宽", "Hz", pll_bw, true));
+                        if startup == "forced" {
+                            sl_specs.push((
+                                "startup_current_a",
+                                "强拖电流",
+                                "A",
+                                inst_params["startupCurrentA"].as_f64().unwrap_or(1.2),
+                                true,
+                            ));
+                        }
+                        sl_specs.push((
+                            "handoff_electrical_hz",
+                            "切换电频率",
+                            "Hz",
+                            inst_params["handoffElectricalHz"].as_f64().unwrap_or(20.0),
+                            true,
+                        ));
+                        sl_specs.push((
+                            "startup_acceleration_hz_s",
+                            "启动加速度",
+                            "Hz/s",
+                            inst_params["startupAccelerationHzS"].as_f64().unwrap_or(10.0),
+                            true,
+                        ));
+                        sl_specs.push((
+                            "handoff_time_ms",
+                            "切换时长",
+                            "ms",
+                            inst_params["handoffTimeMs"].as_f64().unwrap_or(500.0),
+                            true,
+                        ));
+                        if startup == "hfi" {
+                            sl_specs.push((
+                                "hfi_frequency_hz",
+                                "注入频率",
+                                "Hz",
+                                inst_params["hfiFrequencyHz"].as_f64().unwrap_or(2000.0),
+                                true,
+                            ));
+                            sl_specs.push((
+                                "hfi_voltage_v",
+                                "注入电压",
+                                "V",
+                                inst_params["hfiVoltageV"].as_f64().unwrap_or(1.0),
+                                true,
+                            ));
+                            sl_specs.push((
+                                "hfi_polarity_current_a",
+                                "极性检测电流",
+                                "A",
+                                inst_params["hfiPolarityCurrentA"].as_f64().unwrap_or(0.5),
+                                true,
+                            ));
+                        }
+                        for (s_idx, (s_key, s_lbl, s_unit, s_val, s_excl)) in
+                            sl_specs.into_iter().enumerate()
+                        {
+                            let cur_offset = sdo_offset;
+                            sdo_offset += 4;
+                            let index_code = 0x2200u16.saturating_add(s_idx as u16);
+                            let mut entry_obj = json!({
+                                "id": format!("algo-observer.sensorless.{s_key}"),
+                                "name": s_key,
+                                "label": s_lbl,
+                                "layer": "算法",
+                                "group": "观测器",
+                                "section": "无感控制",
+                                "type": "f32",
+                                "unit": s_unit,
+                                "min": 0.0,
+                                "max": Value::Null,
+                                "writable": true,
+                                "defaultValue": s_val,
+                                "options": {},
+                                "binding": {
+                                    "symbol": format!("g_sdo.algo_observer.sensorless.{s_key}"),
+                                    "mailboxOffset": 512 + cur_offset,
+                                    "index": format!("0x{index_code:04X}:0x00")
+                                }
+                            });
+                            if s_excl {
+                                entry_obj["exclusiveMin"] = json!(true);
+                            }
+                            sdo_entries.push(entry_obj);
+                        }
+                    }
+                }
+                if let Some(children) = inst_params["children"].as_array() {
+                    for (c_idx, child) in children.iter().enumerate() {
+                        if child["compiled"].as_bool() == Some(false)
+                            || child["enabled"].as_bool() == Some(false)
+                        {
+                            continue;
+                        }
+                        let kind = child["type"].as_str().unwrap_or("");
+                        // `flux` and `smo` are folded into `无感控制` above
+                        if mod_id == "algo-observer" && matches!(kind, "flux" | "smo") {
+                            continue;
+                        }
+                        // `angle_delay` belongs to `电流环` and `current_calibration` belongs to `驱动板 -> 电流采样`
+                        if mod_id == "algo-compensator"
+                            && matches!(kind, "angle_delay" | "current_calibration")
+                        {
+                            continue;
+                        }
+                        let c_def = crate::configuration::child_definition(mod_id, kind);
+                        let card_title = {
+                            let schema_t = crate::configuration::label(&c_def["title"]).to_owned();
+                            if !schema_t.is_empty() {
+                                schema_t
+                            } else {
+                                child["name"].as_str().unwrap_or(kind).to_owned()
+                            }
+                        };
+                        let (_, canon_group, _) = classify_sdo_entry(mod_id, "", &group_title);
+                        if let Some(fields) = c_def["fields"].as_array() {
+                            for (f_idx, field) in fields.iter().enumerate() {
+                                if field["hidden"] == true {
+                                    continue;
+                                }
+                                let f_key = field["key"].as_str().unwrap_or("");
+                                if f_key.is_empty() {
+                                    continue;
+                                }
+                                let raw_val = child["parameters"]
+                                    .get(f_key)
+                                    .cloned()
+                                    .or_else(|| field.get("defaultValue").cloned())
+                                    .unwrap_or(Value::Null);
+                                if raw_val.is_null() {
+                                    continue;
+                                }
+                                let f_ty = field["type"].as_str().unwrap_or("number");
+                                let data_type = match f_ty {
+                                    "integer" => "i32",
+                                    "boolean" => "u8",
+                                    "select" => "i32",
+                                    _ => "f32",
+                                };
+                                let mut enum_labels = serde_json::Map::new();
+                                let def_val = if f_ty == "boolean" {
+                                    enum_labels.insert("1".into(), Value::String("启用".into()));
+                                    enum_labels.insert("0".into(), Value::String("禁用".into()));
+                                    json!(if raw_val.as_bool().unwrap_or(false) { 1 } else { 0 })
+                                } else {
+                                    raw_val
+                                };
+                                let (clean_min, exclusive_min) =
+                                    match field.get("min").and_then(Value::as_f64) {
+                                        Some(m) if m > 0.0 && m < 1e-9 => (json!(0.0), true),
+                                        Some(m) => {
+                                            (json!(m), field["exclusiveMin"].as_bool() == Some(true))
+                                        }
+                                        None => (Value::Null, false),
+                                    };
+                                let clean_max = field
+                                    .get("max")
+                                    .and_then(Value::as_f64)
+                                    .map(|m| if m.abs() < 1e-9 { json!(0.0) } else { json!(m) })
+                                    .unwrap_or(Value::Null);
+                                let index_code = 0x2200u16.saturating_add(
+                                    (mod_idx as u16) * 0x40
+                                        + (c_idx as u16) * 0x10
+                                        + (f_idx as u16),
+                                );
+                                let cur_offset = sdo_offset;
+                                sdo_offset += 4;
+                                let mut entry_obj = json!({
+                                    "id": format!("{mod_id}.{kind}.{f_key}"),
+                                    "name": f_key,
+                                    "label": crate::configuration::label(&field["label"]),
+                                    "layer": "算法",
+                                    "group": canon_group,
+                                    "section": card_title,
+                                    "type": data_type,
+                                    "unit": field["unit"].as_str().unwrap_or(""),
+                                    "min": clean_min,
+                                    "max": clean_max,
+                                    "writable": true,
+                                    "defaultValue": def_val,
+                                    "options": enum_labels,
+                                    "binding": {
+                                        "symbol": format!("g_sdo.{}.{}.{}", mod_id.replace('-', "_"), kind, f_key),
+                                        "mailboxOffset": 512 + cur_offset,
+                                        "index": format!("0x{index_code:04X}:0x00")
+                                    }
+                                });
+                                if exclusive_min {
+                                    entry_obj["exclusiveMin"] = json!(true);
+                                }
+                                sdo_entries.push(entry_obj);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+
             if let Some(params) = module["params"].as_array() {
                 for (param_idx, param) in params.iter().enumerate() {
-                    if !crate::configuration::field_visible(param, inst_params) {
+                    if !crate::project::runtime_configuration::parameter_visible(
+                        project, mod_id, param,
+                    ) {
                         continue;
                     }
                     let key = param["key"].as_str().unwrap_or("");
@@ -236,10 +691,67 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
                             continue;
                         }
                     }
+                    if mod_id == "app-control" {
+                        // Only include parameters belonging to cards actually shown on the `控制环` page!
+                        if key == "outerHz" {
+                            continue;
+                        }
+                        if (key.starts_with("torque") || key.starts_with("vibrationDamping"))
+                            && !control_loops.contains(&"torque")
+                        {
+                            continue;
+                        }
+                        if key.starts_with("speed")
+                            && key != "speedFeedback"
+                            && !control_loops.contains(&"speed")
+                        {
+                            continue;
+                        }
+                        if key.starts_with("position")
+                            && key != "positionFeedback"
+                            && !control_loops.contains(&"position")
+                        {
+                            continue;
+                        }
+                        if key.starts_with("pd") && !control_loops.contains(&"pd") {
+                            continue;
+                        }
+                    }
+                    if mod_id == "app-calibration" {
+                        // Only include parameters belonging to calibration cards actually selected!
+                        let keep_cal = if key.starts_with("electricalZero") {
+                            cal_procs.contains(&"electrical_zero")
+                        } else if key.starts_with("nonlinear") {
+                            cal_procs.contains(&"nonlinear")
+                                || cal_procs.contains(&"motor_encoder_nonlinear")
+                                || cal_procs.contains(&"output_encoder_nonlinear")
+                        } else if key.starts_with("friction") {
+                            cal_procs.contains(&"friction")
+                        } else if key.starts_with("ripple") {
+                            cal_procs.contains(&"torque_ripple")
+                        } else {
+                            false
+                        };
+                        if !keep_cal {
+                            continue;
+                        }
+                    }
+
                     let param_type = param["type"].as_str().unwrap_or("number");
                     if !matches!(param_type, "number" | "integer" | "boolean" | "select") {
                         continue;
                     }
+                    let mut raw_default = inst_params
+                        .get(key)
+                        .cloned()
+                        .or_else(|| param.get("defaultValue").cloned())
+                        .unwrap_or(Value::Null);
+                    if raw_default.is_null()
+                        || matches!(raw_default.as_str(), Some("unselected" | "unconfirmed"))
+                    {
+                        continue;
+                    }
+
                     let index_code =
                         0x2000u16.saturating_add((mod_idx as u16) * 0x20 + param_idx as u16);
                     let sdo_index = format!("0x{index_code:04X}:0x00");
@@ -273,14 +785,6 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
                     } else if param_type == "boolean" {
                         enum_labels.insert("1".into(), Value::String("启用".into()));
                         enum_labels.insert("0".into(), Value::String("禁用".into()));
-                    }
-                    let mut raw_default = inst_params
-                        .get(key)
-                        .cloned()
-                        .or_else(|| param.get("defaultValue").cloned())
-                        .unwrap_or(Value::Null);
-                    if matches!(raw_default.as_str(), Some("unselected" | "unconfirmed")) {
-                        continue;
                     }
                     if param_type == "boolean"
                         && let Some(b) = raw_default.as_bool()
@@ -334,10 +838,40 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
                     sdo_entries.push(entry_obj);
                 }
             }
+
+            // Mandatory `角度延迟补偿` inside `电流环` card
+            if mod_id == "algo-current" {
+                let cyc = project["instances"]["algo-compensator"]["parameters"]["children"]
+                    .as_array()
+                    .and_then(|arr| arr.iter().find(|c| c["type"].as_str() == Some("angle_delay")))
+                    .and_then(|ad| ad["parameters"]["delayCycles"].as_f64())
+                    .unwrap_or(1.5);
+                let cur_offset = sdo_offset;
+                sdo_offset += 4;
+                sdo_entries.push(json!({
+                    "id": "algo-current.angleDelayCycles",
+                    "name": "angleDelayCycles",
+                    "label": "角度延迟补偿",
+                    "layer": "算法",
+                    "group": "电流环",
+                    "type": "f32",
+                    "unit": "周期",
+                    "min": 0.0,
+                    "max": Value::Null,
+                    "writable": true,
+                    "defaultValue": cyc,
+                    "options": {},
+                    "binding": {
+                        "symbol": "g_sdo.algo_current.angleDelayCycles",
+                        "mailboxOffset": 512 + cur_offset,
+                        "index": "0x20EF:0x00"
+                    }
+                }));
+            }
         }
     }
 
-    // Add active actuator motor & reducer SDOs and driver board power SDOs for online parameter tuning
+    // Active actuator `电机参数` & `减速器参数` cards
     let act = crate::model::active_equipment(project, "actuators");
     for (idx, id, ptr, label, section, ty, unit, min_v, excl) in [
         ("0x2500:0x01", "actuator.pole_pairs", "/motor/polePairs", "极对数", "电机参数", "i32", "对", Some(1.0), false),
@@ -348,10 +882,8 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         ("0x2500:0x06", "actuator.inertia_kg_m2", "/motor/inertiaKgM2", "转子转动惯量", "电机参数", "f32", "kg·m²", Some(0.0), false),
         ("0x2500:0x07", "actuator.rated_current_a", "/motor/ratedCurrentA", "额定电流", "电机参数", "f32", "A", Some(0.0), true),
         ("0x2500:0x08", "actuator.max_current_a", "/motor/maxCurrentA", "峰值电流", "电机参数", "f32", "A", Some(0.0), true),
-        ("0x2500:0x09", "actuator.rated_speed_rpm", "/motor/ratedSpeedRpm", "额定转速", "电机参数", "f32", "rpm", Some(0.0), true),
-        ("0x2500:0x0A", "actuator.max_speed_rpm", "/motor/maxSpeedRpm", "最高转速", "电机参数", "f32", "rpm", Some(0.0), true),
-        ("0x2500:0x0B", "actuator.warning_temp_c", "/motor/warningTemperatureC", "告警温度", "电机参数", "f32", "°C", Some(0.0), false),
-        ("0x2500:0x0C", "actuator.max_temp_c", "/motor/maxTemperatureC", "极限温度", "电机参数", "f32", "°C", Some(0.0), false),
+        ("0x2500:0x09", "actuator.rated_speed_rpm", "/motor/ratedSpeedRpm", "额定速度", "电机参数", "f32", "rpm", Some(0.0), true),
+        ("0x2500:0x0A", "actuator.max_speed_rpm", "/motor/maxSpeedRpm", "峰值速度", "电机参数", "f32", "rpm", Some(0.0), true),
         ("0x2501:0x01", "actuator.reducer_ratio", "/reducer/ratio", "减速比", "减速器参数", "f32", ":1", Some(1.0), false),
         ("0x2501:0x02", "actuator.rated_torque_nm", "/motor/ratedTorqueNm", "额定输出力矩", "减速器参数", "f32", "N·m", Some(0.0), false),
         ("0x2501:0x03", "actuator.max_output_torque_nm", "/reducer/maxOutputTorqueNm", "最大输出力矩", "减速器参数", "f32", "N·m", Some(0.0), false),
@@ -387,16 +919,30 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         sdo_entries.push(obj);
     }
 
+    // Active driver board `电流采样`, `电压采样`, and `PWM` cards (no duplicate `hw-peripherals` entries!)
     let drv = crate::model::active_equipment(project, "drivers");
-    for (idx, id, ptr, label, ty, unit, min_v, excl) in [
-        ("0x2510:0x01", "board.bus_voltage_v", "/busVoltageV", "母线标称电压", "f32", "V", Some(0.0), true),
-        ("0x2510:0x02", "board.max_current_a", "/maxCurrentA", "最大采样电流", "f32", "A", Some(0.0), true),
-        ("0x2510:0x03", "board.shunt_resistance_ohm", "/shuntResistanceOhm", "采样电阻", "f32", "Ω", Some(0.0), true),
-        ("0x2510:0x04", "board.current_amp_gain", "/currentAmplifierGain", "电流运放增益", "f32", "倍", Some(0.0), true),
-        ("0x2510:0x05", "board.pwm_hz", "/pwmHz", "PWM 载波频率", "f32", "Hz", Some(1000.0), false),
-        ("0x2510:0x06", "board.deadtime_ns", "/deadtimeNs", "死区时间", "f32", "ns", Some(0.0), false),
+    let hw_periph = &project["instances"]["hw-peripherals"]["parameters"];
+    for (idx, id, drv_ptr, periph_key, label, section, ty, unit, min_v, excl) in [
+        ("0x2510:0x01", "board.max_current_a", "/maxCurrentA", None, "最大采样电流", "电流采样", "f32", "A", Some(0.0), true),
+        ("0x2510:0x02", "board.shunt_resistance_ohm", "/shuntResistanceOhm", None, "采样电阻", "电流采样", "f32", "Ω", Some(0.0), true),
+        ("0x2510:0x03", "board.current_amp_gain", "/currentAmplifierGain", Some("currentGain"), "电流运放增益", "电流采样", "f32", "倍", Some(0.0), true),
+        ("0x2510:0x04", "board.phase_current_scale_a", "/phaseCurrentScale", None, "相电流满量程", "电流采样", "f32", "A", Some(0.0), true),
+        ("0x2510:0x05", "board.adc_bits", "/adcBits", Some("adcBits"), "ADC 有效位数", "电流采样", "i32", "bit", Some(1.0), false),
+        ("0x2511:0x01", "board.bus_voltage_v", "/busVoltageV", Some("busVoltageV"), "母线标称电压", "电压采样", "f32", "V", Some(0.0), true),
+        ("0x2511:0x02", "board.bus_voltage_scale", "/busVoltageScale", None, "母线电压转换系数", "电压采样", "f32", "V/V", Some(0.0), true),
+        ("0x2511:0x03", "board.terminal_voltage_scale", "/terminalVoltageScale", None, "端电压转换系数", "电压采样", "f32", "V/V", Some(0.0), true),
+        ("0x2512:0x01", "board.pwm_hz", "/pwmHz", Some("pwmHz"), "PWM 载波频率", "PWM", "f32", "Hz", Some(1000.0), false),
+        ("0x2512:0x02", "board.current_loop_divider", "/currentLoopDivider", Some("currentLoopDivider"), "电流环分频", "PWM", "i32", "", Some(1.0), false),
+        ("0x2512:0x03", "board.deadtime_ns", "/deadtimeNs", Some("deadtimeNs"), "死区时间", "PWM", "f32", "ns", Some(0.0), false),
     ] {
-        let Some(def_val) = drv.pointer(ptr).filter(|v| !v.is_null()).cloned() else {
+        let def_opt = drv
+            .pointer(drv_ptr)
+            .filter(|v| !v.is_null())
+            .cloned()
+            .or_else(|| {
+                periph_key.and_then(|pk| hw_periph.get(pk).filter(|v| !v.is_null()).cloned())
+            });
+        let Some(def_val) = def_opt else {
             continue;
         };
         let cur_offset = sdo_offset;
@@ -407,7 +953,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "label": label,
             "layer": "硬件",
             "group": "驱动板",
-            "section": "功率与采样",
+            "section": section,
             "type": ty,
             "unit": unit,
             "min": min_v,
@@ -427,41 +973,88 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         sdo_entries.push(obj);
     }
 
-    // Add standard identification & calibration model SDOs
-    for (idx, id, label, section, unit, def) in [
-        ("0x5020:0x00", "cal.friction_coulomb_pos_a", "正向库仑摩擦电流", "摩擦辨识", "A", 0.18),
-        ("0x5021:0x00", "cal.friction_coulomb_neg_a", "反向库仑摩擦电流", "摩擦辨识", "A", -0.18),
-        ("0x5022:0x00", "cal.friction_viscous_a_per_rad_s", "粘滞摩擦系数", "摩擦辨识", "A/(rad/s)", 0.025),
-        ("0x5023:0x00", "cal.friction_stribeck_a", "Stribeck 静摩擦增量", "摩擦辨识", "A", 0.06),
-        ("0x5024:0x00", "cal.friction_stribeck_vel_rad_s", "Stribeck 特征角速度", "摩擦辨识", "rad/s", 0.35),
-        ("0x5010:0x00", "cal.electrical_zero_rad", "电角度零位偏置", "电角度零位", "rad", 0.0),
-        ("0x5011:0x00", "cal.output_zero_rad", "输出轴零位偏置", "电角度零位", "rad", 0.0),
-        ("0x5012:0x00", "cal.load_torque_zero_nm", "力矩传感器零偏", "电角度零位", "N·m", 0.0),
-        ("0x5013:0x00", "cal.encoder_ecc_mrad", "编码器一阶偏心幅值", "非线性标定", "mrad", 1.85),
-        ("0x5014:0x00", "cal.encoder_harm2_mrad", "编码器二阶谐波幅值", "非线性标定", "mrad", 0.42),
-        ("0x5015:0x00", "cal.ripple_h6_a", "6 倍频纹波补偿幅值", "纹波辨识", "A", 0.14),
-        ("0x5016:0x00", "cal.ripple_h12_a", "12 倍频纹波补偿幅值", "纹波辨识", "A", 0.05),
-    ] {
+    // If `每次使能前采集零偏` is enabled on `电流采样`, include its parameters under `电流采样`
+    if let Some(cc) = project["instances"]["algo-compensator"]["parameters"]["children"]
+        .as_array()
+        .and_then(|arr| {
+            arr.iter()
+                .find(|c| c["type"].as_str() == Some("current_calibration"))
+        })
+        && cc["compiled"].as_bool() != Some(false)
+        && cc["enabled"].as_bool() == Some(true)
+        && cc["parameters"]["captureOnEnable"].as_bool() == Some(true)
+        && let Some(dur) = hw_periph["adcOffsetDurationMs"].as_f64()
+    {
         let cur_offset = sdo_offset;
         sdo_offset += 4;
         sdo_entries.push(json!({
-            "id": id,
-            "name": id,
-            "label": label,
-            "layer": "应用",
-            "group": "校准",
-            "section": section,
+            "id": "board.adc_offset_duration_ms",
+            "name": "adcOffsetDurationMs",
+            "label": "零偏采样时长",
+            "layer": "硬件",
+            "group": "驱动板",
+            "section": "电流采样",
             "type": "f32",
-            "unit": unit,
-            "writable": true,
-            "defaultValue": def,
+            "unit": "ms",
+            "min": 0.1,
+            "max": Value::Null,
+            "writable": false,
+            "defaultValue": dur,
+            "options": {},
             "binding": {
-                "symbol": format!("g_sdo.{}", id),
+                "symbol": "g_sdo.board.adc_offset_duration_ms",
                 "mailboxOffset": 512 + cur_offset,
-                "index": idx
+                "index": "0x2510:0x06"
             }
         }));
     }
+
+    // Active periodic scheduler task frequencies from `实时调度任务` card on `调度器` page
+    if let Some(tasks) = project["design"]["schedule"]["tasks"].as_array() {
+        for (t_idx, t) in tasks.iter().enumerate() {
+            let tid = t["id"].as_str().unwrap_or("");
+            if tid == "current" || t["trigger"].as_str() == Some("current") {
+                continue;
+            }
+            let Some(hz) = t["frequencyHz"].as_f64().filter(|v| *v > 0.0) else {
+                continue;
+            };
+            let raw_tname = t["name"].as_str().unwrap_or(tid);
+            let tname = if tid == "diagnostics" {
+                "故障检测"
+            } else {
+                raw_tname
+            };
+            let (min_hz, max_hz) = match tid {
+                "temperature" => (1.0, 1000.0),
+                "sound" => (100.0, 2000.0),
+                _ => (1.0, 50_000.0),
+            };
+            let cur_offset = sdo_offset;
+            sdo_offset += 4;
+            sdo_entries.push(json!({
+                "id": format!("app-scheduler.task_{tid}_hz"),
+                "name": format!("task_{tid}_hz"),
+                "label": format!("{tname}频率"),
+                "layer": "应用",
+                "group": "调度器",
+                "section": "调度任务",
+                "type": "f32",
+                "unit": "Hz",
+                "min": min_hz,
+                "max": max_hz,
+                "writable": false,
+                "defaultValue": hz,
+                "options": {},
+                "binding": {
+                    "symbol": format!("g_sdo.app_scheduler.task_{tid}_hz"),
+                    "mailboxOffset": 512 + cur_offset,
+                    "index": format!("0x{:04X}:0x00", 0x2010u16.saturating_add(t_idx as u16))
+                }
+            }));
+        }
+    }
+    let _ = sdo_offset;
 
     sdo_entries.sort_by(|a, b| {
         let ra = sdo_sort_rank(
@@ -477,75 +1070,66 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         ra.cmp(&rb)
     });
 
-    // Build TxPDO & RxPDO process data channels with 3-mode binding
-    let txpdo_specs = [
-        ("output_position_rad", "输出轴位置", "运动状态", "0x6064:0x00", "f32", "rad", 0u32),
-        ("output_speed_rad_s", "出轴角速度", "运动状态", "0x606C:0x00", "f32", "rad/s", 4),
-        ("motor_position_rad", "电机轴位置", "运动状态", "0x2600:0x01", "f32", "rad", 8),
-        ("motor_speed_rpm", "电机转速", "运动状态", "0x2600:0x02", "f32", "rpm", 12),
-        ("electrical_angle_rad", "电角度", "电流与磁场", "0x2601:0x01", "f32", "rad", 16),
-        ("id_a", "d 轴电流", "电流与磁场", "0x2601:0x02", "f32", "A", 20),
-        ("iq_a", "q 轴电流", "电流与磁场", "0x2601:0x03", "f32", "A", 24),
-        ("iq_target_a", "q 轴电流指令", "电流与磁场", "0x2601:0x04", "f32", "A", 28),
-        ("load_torque_nm", "负载力矩", "力矩与功率", "0x6077:0x00", "f32", "N·m", 32),
-        ("em_torque_nm", "电磁力矩", "力矩与功率", "0x2602:0x01", "f32", "N·m", 36),
-        ("bus_voltage_v", "母线电压", "电源与温度", "0x6079:0x00", "f32", "V", 40),
-        ("motor_temp_c", "电机温度", "电源与温度", "0x2603:0x01", "f32", "°C", 44),
-        ("inverter_temp_c", "驱动板温度", "电源与温度", "0x2603:0x02", "f32", "°C", 48),
-        ("statusword", "状态字", "状态机与故障", "0x6041:0x00", "u16", "", 52),
-        ("fault_bits", "故障位图", "状态机与故障", "0x603F:0x00", "u32", "", 56),
-        ("calibration_progress", "校准进度", "状态机与故障", "0x2604:0x01", "f32", "%", 60),
-        ("pending_calibration_confirm", "待确认校准结果", "状态机与故障", "0x2604:0x02", "u8", "", 64),
-    ];
-    let txpdo: Vec<Value> = txpdo_specs
-        .into_iter()
-        .map(|(id, label, grp, idx, ty, unit, off)| {
-            json!({
-                "id": id,
-                "name": id,
-                "label": label,
-                "group": grp,
-                "type": ty,
-                "unit": unit,
-                "writable": false,
-                "binding": {
-                    "symbol": format!("g_pdo_tx.{id}"),
-                    "mailboxOffset": 64 + off,
-                    "index": idx
-                }
-            })
+    // Rated slider default bounds per control mode (`额定速度 / 额定电流 / 额定力矩`)
+    let rad_s_to_rpm = 60.0 / std::f64::consts::TAU;
+    let reducer_ratio = act
+        .pointer("/reducer/ratio")
+        .and_then(Value::as_f64)
+        .filter(|r| *r > 0.0)
+        .unwrap_or(1.0);
+    let rated_motor_rpm = act
+        .pointer("/motor/ratedSpeedRpm")
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .or_else(|| {
+            act.pointer("/motor/maxSpeedRpm")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map(|v| v * 0.5)
         })
-        .collect();
-
-    let rxpdo_specs = [
-        ("controlword", "控制字", "运行指令", "0x6040:0x00", "u16", "", json!(6), 0u32),
-        ("mode", "控制模式", "运行指令", "0x6060:0x00", "i8", "", json!(9), 2),
-        ("target", "目标给定", "运行指令", "0x2700:0x01", "f32", "", json!(0.0), 4),
-        ("velocity_ff", "速度前馈", "运行指令", "0x60B1:0x00", "f32", "rad/s", json!(0.0), 8),
-        ("torque_ff", "前馈电流", "运行指令", "0x60B2:0x00", "f32", "A", json!(0.0), 12),
-        ("cal_command", "校准控制字", "辨识与校准", "0x2701:0x01", "u16", "", json!(0), 16),
-        ("cal_confirm", "校准确认字", "辨识与校准", "0x2701:0x02", "u8", "", json!(0), 18),
-    ];
-    let rxpdo: Vec<Value> = rxpdo_specs
-        .into_iter()
-        .map(|(id, label, grp, idx, ty, unit, def, off)| {
-            json!({
-                "id": id,
-                "name": id,
-                "label": label,
-                "group": grp,
-                "type": ty,
-                "unit": unit,
-                "defaultValue": def,
-                "writable": true,
-                "binding": {
-                    "symbol": format!("g_pdo_rx.{id}"),
-                    "mailboxOffset": off,
-                    "index": idx
-                }
-            })
+        .unwrap_or(1000.0);
+    let rated_output_vel_rad_s =
+        ((rated_motor_rpm / reducer_ratio) * (std::f64::consts::TAU / 60.0)).clamp(0.5, 500.0);
+    let drv_eq = crate::model::active_equipment(project, "drivers");
+    let rated_current_a = act
+        .pointer("/motor/ratedCurrentA")
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .or_else(|| {
+            drv_eq["ratedCurrentA"]
+                .as_f64()
+                .filter(|v| v.is_finite() && *v > 0.0)
         })
-        .collect();
+        .or_else(|| {
+            act.pointer("/motor/maxCurrentA")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map(|v| v * 0.5)
+        })
+        .unwrap_or(10.0)
+        .clamp(0.5, 500.0);
+    let rated_torque_nm = act
+        .pointer("/motor/ratedTorqueNm")
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .or_else(|| {
+            act.pointer("/reducer/maxOutputTorqueNm")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map(|v| v * 0.5)
+        })
+        .unwrap_or(15.0)
+        .clamp(0.5, 5000.0);
+    let mode_span_for_unit = |u: &str| -> f64 {
+        let raw = match u {
+            "rad/s" => rated_output_vel_rad_s,
+            "A" => rated_current_a,
+            "N·m" | "Nm" => rated_torque_nm,
+            "rad" => std::f64::consts::TAU,
+            _ => 10.0,
+        };
+        (raw * 1000.0).round() / 1000.0
+    };
 
     // Control mode options configured on this project
     let configured_modes = project
@@ -554,33 +1138,232 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         .cloned()
         .unwrap_or_default();
     let mode_catalog = [
-        ("pp", 1, "轮廓位置 (PP)", "点到点平滑定位"),
-        ("pv", 3, "轮廓速度 (PV)", "平滑加减速定速旋转"),
-        ("pt", 4, "轮廓力矩 (PT)", "斜坡平滑力矩输出"),
-        ("hm", 6, "自动回零 (HM)", "寻找机械零点"),
-        ("csp", 8, "同步位置 (CSP)", "高频实时位置跟随"),
-        ("csv", 9, "同步速度 (CSV)", "高频实时调速试转"),
-        ("cst", 10, "力矩/电流 (CST)", "直接控制转矩电流"),
-        ("pd", -128, "柔顺力位混合 (PD)", "关节阻抗控制"),
-        ("asc", -124, "主动短路制动 (ASC)", "电磁阻尼刹车"),
+        ("pp", 1, "PP", "轮廓位置", "rad"),
+        ("pv", 3, "PV", "轮廓速度", "rad/s"),
+        ("pt", 4, "PT", "轮廓力矩", "A"),
+        ("hm", 6, "HM", "自动回零", ""),
+        ("csp", 8, "CSP", "周期同步位置", "rad"),
+        ("csv", 9, "CSV", "周期同步速度", "rad/s"),
+        ("cst", 10, "CST", "周期同步力矩", "A"),
+        ("pd", -128, "PD", "力位混合", "rad"),
+        ("asc", -124, "ASC", "主动短路制动", ""),
     ];
     let mut mode_options = Vec::new();
-    for (slug, code, short, zh) in mode_catalog {
+    let mut mode_enum_map = serde_json::Map::new();
+    for (slug, code, short, zh, unit) in mode_catalog {
+        mode_enum_map.insert(code.to_string(), Value::String(short.to_owned()));
         if configured_modes.is_empty()
             || configured_modes.iter().any(|m| m.as_str() == Some(slug))
         {
             mode_options.push(json!({
                 "value": code,
                 "label": short,
-                "note": zh
+                "note": zh,
+                "unit": unit,
+                "defaultSpan": mode_span_for_unit(unit)
             }));
         }
     }
     if mode_options.is_empty() {
-        mode_options.push(json!({"value": 10, "label": "力矩/电流 (CST)", "note": "直接控制转矩电流"}));
-        mode_options.push(json!({"value": 9, "label": "同步速度 (CSV)", "note": "高频实时调速试转"}));
-        mode_options.push(json!({"value": 8, "label": "同步位置 (CSP)", "note": "高频实时位置跟随"}));
+        mode_options.push(json!({"value": 10, "label": "CST", "note": "周期同步力矩", "unit": "A", "defaultSpan": mode_span_for_unit("A")}));
+        mode_options.push(json!({"value": 9, "label": "CSV", "note": "周期同步速度", "unit": "rad/s", "defaultSpan": mode_span_for_unit("rad/s")}));
+        mode_options.push(json!({"value": 8, "label": "CSP", "note": "周期同步位置", "unit": "rad", "defaultSpan": mode_span_for_unit("rad")}));
     }
+
+    // Build TxPDO (MCU 实际反馈), RxPDO (MCU 实际收到指令), and HostCommands (上位机 / rtlink 下发指令)
+    let has_torque_sensor =
+        project["instances"]["hw-drivers"]["parameters"]["torqueCapability"].as_str()
+            == Some("present");
+
+    let mut txpdo = vec![
+        // 1. 输出轴
+        json!({
+            "id": "output_position_rad", "name": "output_position_rad", "label": "输出轴位置",
+            "group": "输出轴", "type": "f32", "unit": "rad", "writable": false,
+            "binding": { "mailboxOffset": 148, "index": "0x6064:0x00" }
+        }),
+        json!({
+            "id": "output_speed_rad_s", "name": "output_velocity_rad_s", "label": "输出轴速度",
+            "group": "输出轴", "type": "f32", "unit": "rad/s", "writable": false,
+            "binding": { "mailboxOffset": 152, "index": "0x606C:0x00" }
+        }),
+    ];
+    if has_torque_sensor {
+        txpdo.push(json!({
+            "id": "load_torque_nm", "name": "load_torque_nm", "label": "负载力矩",
+            "group": "输出轴", "type": "f32", "unit": "N·m", "writable": false,
+            "binding": { "mailboxOffset": 164, "index": "0x6077:0x00" }
+        }));
+    }
+    txpdo.extend([
+        // 2. 电机轴
+        json!({
+            "id": "motor_position_rad", "name": "motor_position_rad", "label": "电机轴位置",
+            "group": "电机轴", "type": "f32", "unit": "rad", "writable": false,
+            "binding": { "mailboxOffset": 140, "index": "0x2600:0x01" }
+        }),
+        json!({
+            "id": "motor_speed_rpm", "name": "motor_velocity_rpm", "label": "电机轴速度",
+            "group": "电机轴", "type": "f32", "unit": "rpm", "scale": rad_s_to_rpm, "writable": false,
+            "binding": { "mailboxOffset": 144, "index": "0x2600:0x02" }
+        }),
+        json!({
+            "id": "electrical_angle_rad", "name": "electrical_angle_rad", "label": "电角度",
+            "group": "电机轴", "type": "f32", "unit": "rad", "writable": false,
+            "binding": { "index": "0x2601:0x01" }
+        }),
+        json!({
+            "id": "em_torque_nm", "name": "em_torque_nm", "label": "电磁力矩",
+            "group": "电机轴", "type": "f32", "unit": "N·m", "writable": false,
+            "binding": { "mailboxOffset": 160, "index": "0x2602:0x01" }
+        }),
+        // 3. 电流电压
+        json!({
+            "id": "iq_a", "name": "iq_a", "label": "q 轴电流",
+            "group": "电流电压", "type": "f32", "unit": "A", "writable": false,
+            "binding": { "mailboxOffset": 156, "index": "0x2601:0x03" }
+        }),
+        json!({
+            "id": "bus_voltage_v", "name": "bus_voltage_v", "label": "母线电压",
+            "group": "电流电压", "type": "f32", "unit": "V", "writable": false,
+            "binding": { "mailboxOffset": 168, "index": "0x6079:0x00" }
+        }),
+        // 4. 温度
+        json!({
+            "id": "inverter_temp_c", "name": "inverter_temp_c", "label": "驱动板温度",
+            "group": "温度", "type": "f32", "unit": "°C", "writable": false,
+            "binding": { "mailboxOffset": 172, "index": "0x2603:0x02" }
+        }),
+        json!({
+            "id": "motor_temp_c", "name": "motor_temp_c", "label": "电机温度",
+            "group": "温度", "type": "f32", "unit": "°C", "writable": false,
+            "binding": { "mailboxOffset": 176, "index": "0x2603:0x01" }
+        }),
+        // 5. 状态
+        json!({
+            "id": "feedback_mode", "name": "feedback_mode", "label": "控制模式",
+            "group": "状态", "type": "i8", "unit": "", "writable": false,
+            "options": mode_enum_map,
+            "binding": { "mailboxOffset": 126, "index": "0x6061:0x00" }
+        }),
+        json!({
+            "id": "statusword", "name": "statusword", "label": "状态字",
+            "group": "状态", "type": "u16", "unit": "", "format": "hex", "writable": false,
+            "binding": { "mailboxOffset": 124, "index": "0x6041:0x00" }
+        }),
+        json!({
+            "id": "fault_bits", "name": "fault_bits", "label": "故障码",
+            "group": "状态", "type": "u32", "unit": "", "format": "hex", "writable": false,
+            "binding": { "mailboxOffset": 128, "index": "0x603F:0x00" }
+        }),
+        // Internal workflow polling channels (hidden from PDO UI)
+        json!({
+            "id": "calibration_progress", "name": "calibration_progress", "label": "校准进度",
+            "group": "状态", "type": "u32", "unit": "%", "scale": 0.1, "writable": false, "hidden": true,
+            "binding": { "mailboxOffset": 180, "bitMask": 65535, "index": "0x2604:0x01" }
+        }),
+        json!({
+            "id": "pending_calibration_confirm", "name": "pending_calibration_confirm", "label": "校准阶段",
+            "group": "状态", "type": "u32", "unit": "", "writable": false, "hidden": true,
+            "binding": { "mailboxOffset": 180, "bitShift": 16, "bitMask": 255, "index": "0x2604:0x02" }
+        }),
+    ]);
+
+    // RxPDO: MCU 实际接收并生效的指令 (输出轴 | 电机轴 | 电流 | 状态)
+    let rxpdo = vec![
+        // 1. 输出轴
+        json!({
+            "id": "rx_output_position_rad", "name": "rx_output_position_rad", "label": "输出轴目标位置",
+            "group": "输出轴", "type": "f32", "unit": "rad", "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 40, "index": "0x607A:0x00" }
+        }),
+        json!({
+            "id": "rx_output_speed_rad_s", "name": "rx_output_velocity_rad_s", "label": "输出轴目标速度",
+            "group": "输出轴", "type": "f32", "unit": "rad/s", "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 240, "index": "0x60FF:0x00" }
+        }),
+        // 2. 电机轴
+        json!({
+            "id": "rx_motor_position_rad", "name": "rx_motor_position_rad", "label": "电机轴目标位置",
+            "group": "电机轴", "type": "f32", "unit": "rad", "scale": reducer_ratio, "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 40, "index": "0x2710:0x01" }
+        }),
+        json!({
+            "id": "rx_motor_speed_rpm", "name": "rx_motor_velocity_rpm", "label": "电机轴目标速度",
+            "group": "电机轴", "type": "f32", "unit": "rpm", "scale": reducer_ratio * rad_s_to_rpm, "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 240, "index": "0x2710:0x02" }
+        }),
+        // 3. 电流
+        json!({
+            "id": "rx_iq_a", "name": "rx_iq_a", "label": "q 轴目标电流",
+            "group": "电流", "type": "f32", "unit": "A", "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 244, "index": "0x6071:0x00" }
+        }),
+        // 4. 状态
+        json!({
+            "id": "rx_mode", "name": "rx_mode", "label": "控制模式",
+            "group": "状态", "type": "i8", "unit": "", "defaultValue": 9, "writable": false,
+            "options": mode_enum_map,
+            "binding": { "mailboxOffset": 250, "index": "0x6060:0x00" }
+        }),
+        json!({
+            "id": "rx_controlword", "name": "rx_controlword", "label": "控制字",
+            "group": "状态", "type": "u16", "unit": "", "format": "hex", "defaultValue": 6, "writable": false,
+            "binding": { "mailboxOffset": 248, "index": "0x6040:0x00" }
+        }),
+        // Hidden internal RPC control bindings (`control.write` keys)
+        json!({ "id": "controlword", "name": "controlword", "label": "控制字", "group": "状态", "type": "u16", "defaultValue": 6, "writable": true, "hidden": true, "binding": { "mailboxOffset": 32, "index": "0x6040:0x00" } }),
+        json!({ "id": "mode", "name": "mode", "label": "控制模式", "group": "状态", "type": "i8", "defaultValue": 9, "writable": true, "hidden": true, "binding": { "mailboxOffset": 34, "index": "0x6060:0x00" } }),
+        json!({ "id": "target", "name": "target", "label": "目标给定", "group": "输出轴", "type": "f32", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 44, "index": "0x2700:0x01" } }),
+        json!({ "id": "velocity_ff", "name": "velocity_ff", "label": "速度前馈", "group": "输出轴", "type": "f32", "unit": "rad/s", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 44, "index": "0x60B1:0x00" } }),
+        json!({ "id": "torque_ff", "name": "torque_ff", "label": "前馈电流", "group": "电流", "type": "f32", "unit": "A", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 48, "index": "0x60B2:0x00" } }),
+        json!({ "id": "cal_command", "name": "cal_command", "label": "校准控制字", "group": "状态", "type": "u8", "defaultValue": 0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 35, "index": "0x2701:0x01" } }),
+        json!({ "id": "cal_confirm", "name": "cal_confirm", "label": "校准确认字", "group": "状态", "type": "u8", "defaultValue": 0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 35, "index": "0x2701:0x02" } }),
+    ];
+
+    // HostCommands: 上位机 / rtlink 当前下发的指令 (输出轴 | 电机轴 | 电流 | 状态)
+    let host_commands = vec![
+        // 1. 输出轴
+        json!({
+            "id": "cmd_output_position_rad", "name": "cmd_output_position_rad", "label": "输出轴目标位置",
+            "group": "输出轴", "type": "f32", "unit": "rad", "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 40, "index": "0x607A:0x00" }
+        }),
+        json!({
+            "id": "cmd_output_speed_rad_s", "name": "cmd_output_velocity_rad_s", "label": "输出轴目标速度",
+            "group": "输出轴", "type": "f32", "unit": "rad/s", "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 44, "index": "0x60FF:0x00" }
+        }),
+        // 2. 电机轴
+        json!({
+            "id": "cmd_motor_position_rad", "name": "cmd_motor_position_rad", "label": "电机轴目标位置",
+            "group": "电机轴", "type": "f32", "unit": "rad", "scale": reducer_ratio, "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 40, "index": "0x2720:0x01" }
+        }),
+        json!({
+            "id": "cmd_motor_speed_rpm", "name": "cmd_motor_velocity_rpm", "label": "电机轴目标速度",
+            "group": "电机轴", "type": "f32", "unit": "rpm", "scale": reducer_ratio * rad_s_to_rpm, "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 44, "index": "0x2720:0x02" }
+        }),
+        // 3. 电流
+        json!({
+            "id": "cmd_iq_a", "name": "cmd_iq_a", "label": "q 轴目标电流",
+            "group": "电流", "type": "f32", "unit": "A", "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 48, "index": "0x6071:0x00" }
+        }),
+        // 4. 状态
+        json!({
+            "id": "cmd_mode", "name": "cmd_mode", "label": "控制模式",
+            "group": "状态", "type": "i8", "unit": "", "defaultValue": 9, "writable": false,
+            "options": mode_enum_map,
+            "binding": { "mailboxOffset": 34, "index": "0x6060:0x00" }
+        }),
+        json!({
+            "id": "cmd_controlword", "name": "cmd_controlword", "label": "控制字",
+            "group": "状态", "type": "u16", "unit": "", "format": "hex", "defaultValue": 6, "writable": false,
+            "binding": { "mailboxOffset": 32, "index": "0x6040:0x00" }
+        }),
+    ];
 
     let max_current = crate::model::active_equipment(project, "drivers")["maxCurrentA"]
         .as_f64()
@@ -682,165 +1465,186 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         }),
     ];
 
-    // Declarative state-machine calibration & identification workflows (zero motor hardcoding in rtlink!)
-    let workflows = vec![
-        json!({
+    // Declarative state-machine calibration & identification workflows aligned with active configuration!
+    let hw_drv_wf = &project["instances"]["hw-drivers"]["parameters"];
+    let wf_has_enc = hw_drv_wf["encoderCapability"].as_str() == Some("present");
+    let wf_has_out_enc = hw_drv_wf["outputEncoderCapability"].as_str() == Some("present");
+    let wf_has_tq = hw_drv_wf["torqueCapability"].as_str() == Some("present");
+    let mut workflows = Vec::new();
+    if wf_has_enc && cal_procs.contains(&"electrical_zero") {
+        workflows.push(json!({
             "id": "electrical_zero",
             "title": "电角度零位校准",
             "subtitle": "注入微弱定位电流自动对齐编码器电角度零点（电机会轻微摆动，请保持空载）",
             "onStart": {
-                "writes": { "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 1 },
+                "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 1 },
                 "openScopeTab": "live-electrical_zero"
             },
             "poll": {
                 "progressChannel": "txpdo.calibration_progress",
                 "stateChannel": "txpdo.pending_calibration_confirm",
-                "readyValue": 1,
-                "timeoutSeconds": 30.0,
+                "readyValue": 5,
+                "timeoutSeconds": 120.0,
                 "captureScatter": { "xChannel": "electrical_angle_rad", "yChannel": "motor_position_rad" },
                 "previewScopeModel": "model-electrical_zero"
             },
             "onConfirm": {
-                "label": "写入 Flash",
-                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 0 },
+                "label": "写入",
+                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 130 },
                 "commitScopeModel": "model-electrical_zero"
             },
             "onDiscard": {
-                "label": "放弃回滚",
-                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 0 }
+                "label": "放弃",
+                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 131 }
             }
-        }),
-        json!({
+        }));
+    }
+    if wf_has_enc
+        && (cal_procs.contains(&"nonlinear")
+            || cal_procs.contains(&"motor_encoder_nonlinear")
+            || cal_procs.contains(&"output_encoder_nonlinear"))
+    {
+        workflows.push(json!({
             "id": "encoder_joint",
-            "title": "编码器偏心与非线性标定",
+            "title": "编码器标定",
             "subtitle": "匀速旋转一整圈自动拟合编码器安装偏心误差表（请确保轴端可自由旋转）",
             "onStart": {
-                "writes": { "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 2 },
+                "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 8 },
                 "openScopeTab": "live-encoder_joint"
             },
             "poll": {
                 "progressChannel": "txpdo.calibration_progress",
                 "stateChannel": "txpdo.pending_calibration_confirm",
-                "readyValue": 1,
-                "timeoutSeconds": 45.0,
+                "readyValue": 5,
+                "timeoutSeconds": 120.0,
                 "captureScatter": { "xChannel": "motor_position_rad", "yChannel": "electrical_angle_rad" },
                 "previewScopeModel": "model-encoder_joint"
             },
             "onConfirm": {
-                "label": "写入 Flash",
-                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 0 },
+                "label": "写入",
+                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 130 },
                 "commitScopeModel": "model-encoder_joint"
             },
             "onDiscard": {
-                "label": "放弃回滚",
-                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 0 }
+                "label": "放弃",
+                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 131 }
             }
-        }),
-        json!({
+        }));
+    }
+    if wf_has_enc && cal_procs.contains(&"friction") {
+        workflows.push(json!({
             "id": "friction_id",
-            "title": "库仑与粘滞摩擦辨识",
-            "subtitle": "电机将在多组转速下空载运行，请确保输出轴悬空无遮挡",
+            "title": "摩擦辨识",
+            "subtitle": "电机将在多组速度下空载运行，请确保输出轴悬空无遮挡",
             "onStart": {
-                "writes": { "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 4 },
+                "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 128 },
                 "openScopeTab": "live-friction_id"
             },
             "poll": {
                 "progressChannel": "txpdo.calibration_progress",
                 "stateChannel": "txpdo.pending_calibration_confirm",
-                "readyValue": 1,
-                "timeoutSeconds": 45.0,
+                "readyValue": 5,
+                "timeoutSeconds": 120.0,
                 "captureScatter": { "xChannel": "output_speed_rad_s", "yChannel": "iq_a" },
                 "previewScopeModel": "model-friction_id"
             },
             "onConfirm": {
-                "label": "写入 Flash",
-                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 0 },
+                "label": "写入",
+                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 130 },
                 "commitScopeModel": "model-friction_id"
             },
             "onDiscard": {
-                "label": "放弃回滚",
-                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 0 }
+                "label": "放弃",
+                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 131 }
             }
-        }),
-        json!({
+        }));
+    }
+    if wf_has_tq && wf_has_enc && cal_procs.contains(&"torque_ripple") {
+        workflows.push(json!({
             "id": "torque_ripple",
             "title": "负载力矩倍频辨识",
             "subtitle": "辨识齿槽与减速器周期性力矩脉动谐波，提升低速平顺度",
             "onStart": {
-                "writes": { "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 8 },
+                "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 129 },
                 "openScopeTab": "live-torque_ripple"
             },
             "poll": {
                 "progressChannel": "txpdo.calibration_progress",
                 "stateChannel": "txpdo.pending_calibration_confirm",
-                "readyValue": 1,
-                "timeoutSeconds": 45.0,
+                "readyValue": 5,
+                "timeoutSeconds": 120.0,
                 "captureScatter": { "xChannel": "output_position_rad", "yChannel": "iq_a" },
                 "previewScopeModel": "model-torque_ripple"
             },
             "onConfirm": {
-                "label": "写入 Flash",
-                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 0 },
+                "label": "写入",
+                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 130 },
                 "commitScopeModel": "model-torque_ripple"
             },
             "onDiscard": {
-                "label": "放弃回滚",
-                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 0 }
+                "label": "放弃",
+                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 131 }
             }
-        }),
-        json!({
+        }));
+    }
+    if wf_has_out_enc {
+        workflows.push(json!({
             "id": "output_zero",
             "title": "输出轴编码器标零",
             "subtitle": "将当前机械姿态记为输出轴零度参考位置（电机不会转动）",
             "onStart": {
-                "writes": { "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 16 },
+                "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 16 },
                 "openScopeTab": "live-output_zero"
             },
             "poll": {
                 "progressChannel": "txpdo.calibration_progress",
                 "stateChannel": "txpdo.pending_calibration_confirm",
-                "readyValue": 1,
+                "readyValue": 5,
                 "timeoutSeconds": 15.0,
                 "captureScatter": null,
                 "previewScopeModel": "model-output_zero"
             },
             "onConfirm": {
-                "label": "写入 Flash",
-                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 0 },
+                "label": "写入",
+                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 130 },
                 "commitScopeModel": "model-output_zero"
             },
             "onDiscard": {
-                "label": "放弃回滚",
-                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 0 }
+                "label": "放弃",
+                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 131 }
             }
-        }),
-        json!({
+        }));
+    }
+    if wf_has_tq {
+        workflows.push(json!({
             "id": "load_torque_zero",
             "title": "力矩传感器标零",
             "subtitle": "在无外力状态下自动消除力矩传感器零点漂移（请勿触碰输出轴）",
             "onStart": {
-                "writes": { "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 32 },
+                "writes": { "rxpdo.controlword": 6, "rxpdo.target": 0.0, "rxpdo.cal_hold": 132, "rxpdo.cal_confirm": 0, "rxpdo.cal_command": 32 },
                 "openScopeTab": "live-load_torque_zero"
             },
             "poll": {
                 "progressChannel": "txpdo.calibration_progress",
                 "stateChannel": "txpdo.pending_calibration_confirm",
-                "readyValue": 1,
+                "readyValue": 5,
                 "timeoutSeconds": 15.0,
                 "captureScatter": null,
                 "previewScopeModel": "model-load_torque_zero"
             },
             "onConfirm": {
-                "label": "写入 Flash",
-                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 0 },
+                "label": "写入",
+                "writes": { "rxpdo.cal_confirm": 1, "rxpdo.cal_command": 130 },
                 "commitScopeModel": "model-load_torque_zero"
             },
             "onDiscard": {
-                "label": "放弃回滚",
-                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 0 }
+                "label": "放弃",
+                "writes": { "rxpdo.cal_confirm": 2, "rxpdo.cal_command": 131 }
             }
-        }),
-    ];
+        }));
+    }
+
+    let diagnostics = build_diagnostics_descriptor(project, &parameters);
 
     json!({
         "schema": SCHEMA_RTLINK_V3,
@@ -850,6 +1654,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         "connection": {
             "transport": "jlink",
             "supportsEthercat": ethercat_enabled,
+            "supportsCanfd": canfd_enabled,
             "device": device,
             "interface": interface,
             "speedKhz": 4000,
@@ -859,14 +1664,87 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "parametersAddress": parameters,
             "identityAddress": identity_addr,
             "uidAddress": uid_addr,
-            "uidBytes": uid_bytes
+            "uidBytes": uid_bytes,
+            "mailbox": {
+                "protocol": "seqlock-v4",
+                "size": 256,
+                "magic": "0x4A4C4E4B",
+                "session": "0x52544C4B",
+                "leaseUs": 500000,
+                "enableSequence": [6, 7, 15],
+                "targetRouting": [
+                    { "modes": [1, 8, -128], "offset": 40 },
+                    { "modes": [3, 9, -126, -125], "offset": 44 },
+                    { "modes": [4, 10], "offset": 48 }
+                ]
+            },
+            "canfd": {
+                "protocol": "generic-canfd-pdo-v1",
+                "nodeId": canfd_node_id,
+                "nominalBitrate": canfd_nominal_bps,
+                "dataBitrate": canfd_data_bps,
+                "termination": false,
+                "txPdoCobBase": 0x180,
+                "rxPdoCobBase": 0x200,
+                "streamCfgCobBase": 0x2A0,
+                "sdoReqCobBase": 0x600,
+                "sdoRespCobBase": 0x580,
+                "enableSequence": [6, 7, 15],
+                "targetRouting": [
+                    { "modes": [1, 8, -128], "offset": 8 },
+                    { "modes": [3, 9, -126, -125], "offset": 12 },
+                    { "modes": [4, 10], "offset": 16 }
+                ],
+                "rxPdo": {
+                    "size": 64,
+                    "sequenceOffset": 0,
+                    "entries": [
+                        { "id": "rxpdo.controlword", "offset": 4, "type": "u16" },
+                        { "id": "rxpdo.mode", "offset": 6, "type": "i8" },
+                        { "id": "rxpdo.cal_command", "offset": 7, "type": "u8" },
+                        { "id": "rxpdo.target", "offset": 12, "type": "f32" },
+                        { "id": "rxpdo.torque_ff", "offset": 20, "type": "f32" },
+                        { "id": "rxpdo.pd_kp", "offset": 24, "type": "f32" },
+                        { "id": "rxpdo.pd_kd", "offset": 28, "type": "f32" }
+                    ]
+                },
+                "txPdo": {
+                    "size": 64,
+                    "timestampOffset": 8,
+                    "timestampScaleSec": 0.000001,
+                    "entries": [
+                        { "id": "statusword", "offset": 0, "type": "u16" },
+                        { "id": "effective_mode", "offset": 2, "type": "i8" },
+                        { "id": "valid_flags", "offset": 3, "type": "u8" },
+                        { "id": "fault_bits", "offset": 4, "type": "u32" },
+                        { "id": "sample_us", "offset": 8, "type": "u32" },
+                        { "id": "motor_pos", "offset": 12, "type": "f32" },
+                        { "id": "motor_vel", "offset": 16, "type": "f32", "scale": 9.549296585513721 },
+                        { "id": "output_pos", "offset": 20, "type": "f32" },
+                        { "id": "output_vel", "offset": 24, "type": "f32" },
+                        { "id": "iq", "offset": 28, "type": "f32" },
+                        { "id": "em_torque", "offset": 32, "type": "f32" },
+                        { "id": "load_torque", "offset": 36, "type": "f32" },
+                        { "id": "bus_voltage", "offset": 40, "type": "f32" },
+                        { "id": "inverter_temp_c", "offset": 44, "type": "f32" },
+                        { "id": "motor_temp_c", "offset": 48, "type": "f32" },
+                        { "id": "calibration_progress", "offset": 52, "type": "u32" },
+                        { "id": "rx_speed_rad_s", "offset": 56, "type": "f32" },
+                        { "id": "rx_iq_a", "offset": 56, "type": "f32" },
+                        { "id": "rx_controlword", "offset": 60, "type": "u16" },
+                        { "id": "rx_mode", "offset": 62, "type": "i8" }
+                    ]
+                }
+            }
         },
+        "diagnostics": diagnostics,
         "sdo": sdo_entries,
         "pdo": {
             "defaultHz": 1000.0,
             "mode": "hss",
             "txpdo": txpdo,
-            "rxpdo": rxpdo
+            "rxpdo": rxpdo,
+            "hostCommands": host_commands
         },
         "panels": panels,
         "workflows": workflows,

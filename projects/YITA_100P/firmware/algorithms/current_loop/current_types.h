@@ -109,6 +109,8 @@ typedef struct CurrentLoopState {
     bool have_time, offset_fault;
     bool capture_requested;
     float forced_angle_rad;
+    float last_ref_angle_rad;
+    bool have_ref_angle;
     float voltage_amplitude_v;
     float voltage_current_limit_v;
     FluxObserverState flux_observer;

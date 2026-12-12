@@ -53,8 +53,13 @@ pub mod project {
             Some("foc-v1" | "minimum-foc-v1")
         ) {
             let timeout = crate::firmware_policy::command_timeout_us(&view)
+                .ok()
+                .filter(|&us| us > 0)
                 .map(|us| json!(us / 1000))
                 .unwrap_or(Value::Null);
+            if timeout.is_number() && view["design"]["protocol"].is_object() {
+                view["design"]["protocol"]["timeoutMs"] = timeout.clone();
+            }
             if let Some(parameters) =
                 view["instances"]["app-communication"]["parameters"].as_object_mut()
             {

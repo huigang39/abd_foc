@@ -116,7 +116,7 @@
     },
     {
       "id": "diagnostics",
-      "name": "故障",
+      "name": "故障检测",
       "trigger": "diagnostics",
       "frequencyHz": 1000,
       "priority": 1,

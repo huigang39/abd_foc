@@ -171,7 +171,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
         )?;
     }
     let p = &design["protocol"];
-    required(
+    super::shape::exact(
         p,
         &[
             "transport",
@@ -179,12 +179,32 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
             "byteOrder",
             "nodeId",
             "bitrate",
+            "dataBitrate",
             "timeoutMs",
             "integrity",
             "messages",
         ],
         "应用协议",
     )?;
+    for req_key in [
+        "transport",
+        "version",
+        "byteOrder",
+        "nodeId",
+        "bitrate",
+        "timeoutMs",
+        "integrity",
+        "messages",
+    ] {
+        if p.get(req_key).is_none() {
+            return Err("应用协议 缺少字段".into());
+        }
+    }
+    if let Some(db) = p.get("dataBitrate")
+        && !integer(db, true)
+    {
+        return Err("协议数值参数无效".into());
+    }
     choice(
         &p["transport"],
         &["unselected", "can", "canfd", "uart", "ethercat", "ethernet", "shared_memory"],
@@ -695,9 +715,8 @@ fn design(project: &Value) -> Vec<Value> {
                 "普通 UART 不提供整条应用消息 CRC".into(),
             );
         }
-        if comms["timeoutMs"].is_number()
-            && !protocol["timeoutMs"].is_null()
-            && protocol["timeoutMs"] != comms["timeoutMs"]
+        if let (Some(c_ms), Some(p_ms)) = (comms["timeoutMs"].as_f64(), protocol["timeoutMs"].as_f64())
+            && (c_ms - p_ms).abs() > 1e-6
         {
             report(
                 "protocol-timeout-mismatch",

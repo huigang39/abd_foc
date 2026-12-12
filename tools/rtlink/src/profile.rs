@@ -44,6 +44,8 @@ pub struct ProfileConnection {
     #[serde(default)]
     pub supports_ethercat: bool,
     #[serde(default)]
+    pub supports_canfd: bool,
+    #[serde(default)]
     pub mailbox_address: Option<String>,
     #[serde(default)]
     pub parameters_address: Option<String>,
@@ -53,18 +55,53 @@ pub struct ProfileConnection {
     pub uid_address: Option<String>,
     #[serde(default)]
     pub uid_bytes: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mailbox: Option<MailboxProtocolSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canfd: Option<crate::canfd::CanFdProfileSpec>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MailboxTargetRoute {
+    #[serde(default)]
+    pub modes: Vec<i64>,
+    pub offset: usize,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MailboxProtocolSpec {
+    #[serde(default)]
+    pub protocol: String,
+    #[serde(default)]
+    pub size: usize,
+    #[serde(default)]
+    pub magic: Option<String>,
+    #[serde(default)]
+    pub session: Option<String>,
+    #[serde(default)]
+    pub lease_us: Option<u32>,
+    #[serde(default)]
+    pub enable_sequence: Vec<u16>,
+    #[serde(default)]
+    pub target_routing: Vec<MailboxTargetRoute>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjectBinding {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbol: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mailbox_offset: Option<u32>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bit_shift: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bit_mask: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<String>,
 }
 
@@ -120,6 +157,8 @@ pub struct ObjectEntry {
     pub mode: Option<String>,
     #[serde(default)]
     pub signal: Option<String>,
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 fn default_scalar_name() -> String {
@@ -149,6 +188,8 @@ pub struct PdoProfile {
     pub txpdo: Vec<ObjectEntry>,
     #[serde(default)]
     pub rxpdo: Vec<ObjectEntry>,
+    #[serde(default)]
+    pub host_commands: Vec<ObjectEntry>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -160,6 +201,8 @@ pub struct ProfileCustomExtensions {
     pub txpdo: Vec<ObjectEntry>,
     #[serde(default)]
     pub rxpdo: Vec<ObjectEntry>,
+    #[serde(default)]
+    pub host_commands: Vec<ObjectEntry>,
     #[serde(default)]
     pub panels: Vec<Value>,
     #[serde(default)]
@@ -180,6 +223,8 @@ pub struct DeviceProfile {
     #[serde(default)]
     pub connection: ProfileConnection,
     #[serde(default)]
+    pub diagnostics: Value,
+    #[serde(default)]
     pub sdo: Vec<ObjectEntry>,
     #[serde(default)]
     pub pdo: PdoProfile,
@@ -189,7 +234,7 @@ pub struct DeviceProfile {
     pub workflows: Vec<Value>,
     #[serde(default)]
     pub custom: ProfileCustomExtensions,
-    #[serde(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_dir: Option<PathBuf>,
 }
 
@@ -313,8 +358,37 @@ impl ObjectEntry {
     }
 
     pub fn raw_to_physical(&self, raw_val: f64) -> f64 {
+        let extracted = if self
+            .binding
+            .as_ref()
+            .is_some_and(|b| b.bit_shift.is_some() || b.bit_mask.is_some())
+            && raw_val.is_finite()
+        {
+            let b = self.binding.as_ref().unwrap();
+            let mut u = raw_val.round().max(0.0) as u64;
+            if let Some(sh) = b.bit_shift {
+                u >>= sh.min(63);
+            }
+            if let Some(mask) = b.bit_mask {
+                u &= mask;
+            }
+            u as f64
+        } else {
+            raw_val
+        };
         let sc = if self.scale == 0.0 { 1.0 } else { self.scale };
-        raw_val * sc + self.offset
+        extracted * sc + self.offset
+    }
+
+    pub fn decode_from_slice(&self, slice: &[u8]) -> Option<f64> {
+        let scalar = self.scalar_type().ok()?;
+        let sz = scalar.size();
+        if slice.len() < sz {
+            return None;
+        }
+        let raw = scalar.decode(&slice[..sz], self.little_endian)?;
+        let phys = self.raw_to_physical(raw);
+        phys.is_finite().then_some(phys)
     }
 
     pub fn physical_to_raw(&self, physical: f64) -> f64 {
@@ -561,6 +635,7 @@ impl ObjectEntry {
             hz: None,
             mode: None,
             signal: None,
+            hidden: false,
         }
     }
 
@@ -620,6 +695,7 @@ impl ObjectEntry {
                     hz: None,
                     mode: None,
                     signal: None,
+                    hidden: false,
                 });
             }
             if parse_hex_or_u32(parts[1], "SubIndex").is_ok() {
@@ -660,6 +736,7 @@ impl ObjectEntry {
                     hz: None,
                     mode: None,
                     signal: None,
+                    hidden: false,
                 });
             }
         }
@@ -695,6 +772,7 @@ impl ObjectEntry {
                     hz: None,
                     mode: None,
                     signal: None,
+                    hidden: false,
                 });
             }
             let _ = parse_hex_or_u32(clean, "内存地址")?;
@@ -725,6 +803,7 @@ impl ObjectEntry {
                 hz: None,
                 mode: None,
                 signal: None,
+                hidden: false,
             });
         }
 
@@ -777,6 +856,7 @@ impl ObjectEntry {
             hz: None,
             mode: None,
             signal: None,
+            hidden: false,
         })
     }
 }
@@ -1091,6 +1171,37 @@ impl ObjectIo {
         })
     }
 
+    pub fn read_raw_memory(&self, address: u32, buf: &mut [u8]) -> Result<(), String> {
+        if let Some(active) = &self.shared_jlink {
+            let bytes =
+                crate::session_share::read_memory_shared(active, address, buf.len() as u32, None)?;
+            if bytes.len() < buf.len() {
+                return Err("J-Link 读取字节数不足".into());
+            }
+            buf.copy_from_slice(&bytes[..buf.len()]);
+            Ok(())
+        } else if let Some(jl) = &self.jlink {
+            jl.read(address, buf)
+        } else {
+            Err("J-Link 会话未打开".into())
+        }
+    }
+
+    pub fn write_raw_memory(
+        &self,
+        address: u32,
+        bytes: &[u8],
+        caller_label: &str,
+    ) -> Result<(), String> {
+        if let Some(active) = &self.shared_jlink {
+            crate::session_share::write_memory_shared(active, caller_label, address, bytes)
+        } else if let Some(jl) = &self.jlink {
+            jl.write(address, bytes)
+        } else {
+            Err("J-Link 会话未打开".into())
+        }
+    }
+
     pub fn read_entry(&mut self, entry: &ObjectEntry) -> Result<f64, String> {
         let binding = entry.resolve_for_transport_with_mailbox(
             self.transport,
@@ -1293,12 +1404,14 @@ mod tests {
             iq.resolve_for_transport_with_mailbox(Some(TransportKind::Jlink), None, Some(mbox))
                 .unwrap(),
             ResolvedBinding::Memory {
-                address: 0xF020_0000 + 64 + 24,
+                address: 0xF020_0000 + iq.effective_mailbox_offset().unwrap_or(0),
                 scalar: ScalarType::F32,
                 little_endian: true,
             }
         );
-        // With ELF symbol loaded, DWARF symbol address takes priority!
+        // With ELF symbol loaded, DWARF symbol address takes priority when symbol is bound!
+        let mut iq_with_sym = iq.clone();
+        iq_with_sym.symbol = Some("g_pdo_tx.iq_a".into());
         let fake_syms = vec![Arc::new(MemoryVariable {
             id: 1,
             name: "g_pdo_tx.iq_a".into(),
@@ -1307,12 +1420,13 @@ mod tests {
             little_endian: true,
         })];
         assert_eq!(
-            iq.resolve_for_transport_with_mailbox(
-                Some(TransportKind::Jlink),
-                Some(&fake_syms),
-                Some(mbox),
-            )
-            .unwrap(),
+            iq_with_sym
+                .resolve_for_transport_with_mailbox(
+                    Some(TransportKind::Jlink),
+                    Some(&fake_syms),
+                    Some(mbox),
+                )
+                .unwrap(),
             ResolvedBinding::Memory {
                 address: 0x0008_1234,
                 scalar: ScalarType::F32,
