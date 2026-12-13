@@ -20,7 +20,7 @@ pub fn effective_memory_policy(project: &Value) -> Value {
 }
 pub fn inspect(project: &Value) -> Value {
     let Some(platform) = platforms::for_project(project) else {
-        return json!({"ready":false,"issues":[issue("platform-missing", "当前 MCU 暂未支持, 请选择已支持的型号; 自定义支持可在\"帮助 → 开发者设置\"中导入", "hw-platform")]});
+        return json!({"ready":false,"issues":[issue("platform-missing", crate::terminal::tr("Select a supported MCU or import a device definition under Help → Developer settings.", "当前 MCU 暂未支持, 请选择已支持的型号; 自定义支持可在\"帮助 → 开发者设置\"中导入"), "hw-platform")]});
     };
     let mut report = match platform.backend {
         Backend::Stm32h7 => crate::generator::stm32_board::inspect(project),

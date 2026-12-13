@@ -447,6 +447,37 @@ static void reject_busy(HostState *host_state, volatile HostMailbox *mailbox) {
     host_state->feedback_source = 0;
 }
 
+DriveCommand host_group_command(const HostPort *ports, uint32_t count, uint32_t now,
+                                const DriveConfig *config, const DriveOutput *previous) {
+    uint32_t owner = count;
+    for (uint32_t i = 0; i < count; ++i) {
+        expire_owner(ports[i].state, now, config);
+        if (owner == count && ports[i].state->owner)
+            owner = i;
+    }
+    if (owner != count || (previous->gate_enabled && !(previous->short_circuit && previous->faults)) ||
+        previous->calibrating) {
+        for (uint32_t i = 0; i < count; ++i) {
+            if (i != owner)
+                reject_busy(ports[i].state, ports[i].mailbox);
+        }
+        if (owner == count)
+            return (DriveCommand){0};
+        return host_command(ports[owner].state, ports[owner].mailbox, now, config, previous);
+    }
+    DriveCommand command = {0};
+    for (uint32_t i = 0; i < count; ++i) {
+        if (owner != count) {
+            reject_busy(ports[i].state, ports[i].mailbox);
+            continue;
+        }
+        command = host_command(ports[i].state, ports[i].mailbox, now, config, previous);
+        if (ports[i].state->owner)
+            owner = i;
+    }
+    return command;
+}
+
 DriveCommand host_dual_command(HostState *primary_host,
                                volatile HostMailbox *primary_mailbox,
                                HostState *secondary_host,
@@ -454,26 +485,6 @@ DriveCommand host_dual_command(HostState *primary_host,
                                uint32_t now,
                                const DriveConfig *config,
                                const DriveOutput *previous) {
-    expire_owner(primary_host, now, config);
-    expire_owner(secondary_host, now, config);
-    if (primary_host->owner) {
-        reject_busy(secondary_host, secondary_mailbox);
-        return host_command(primary_host, primary_mailbox, now, config, previous);
-    }
-    if (secondary_host->owner) {
-        reject_busy(primary_host, primary_mailbox);
-        return host_command(secondary_host, secondary_mailbox, now, config, previous);
-    }
-    if ((previous->gate_enabled && !(previous->short_circuit && previous->faults)) ||
-        previous->calibrating) {
-        reject_busy(primary_host, primary_mailbox);
-        reject_busy(secondary_host, secondary_mailbox);
-        return (DriveCommand){0};
-    }
-    DriveCommand command = host_command(primary_host, primary_mailbox, now, config, previous);
-    if (primary_host->owner) {
-        reject_busy(secondary_host, secondary_mailbox);
-        return command;
-    }
-    return host_command(secondary_host, secondary_mailbox, now, config, previous);
+    const HostPort ports[] = {{primary_host, primary_mailbox}, {secondary_host, secondary_mailbox}};
+    return host_group_command(ports, sizeof ports / sizeof ports[0], now, config, previous);
 }

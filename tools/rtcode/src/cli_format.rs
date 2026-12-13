@@ -1,3 +1,4 @@
+use crate::terminal::{tr, tr_format};
 use std::io::IsTerminal;
 
 #[derive(Clone, Copy)]
@@ -19,18 +20,34 @@ impl Palette {
             text.to_owned()
         }
     }
-    pub fn bold(self, text: &str) -> String { self.paint("1", text) }
-    pub fn dim(self, text: &str) -> String { self.paint("2", text) }
-    pub fn cyan(self, text: &str) -> String { self.paint("1;36", text) }
-    pub fn green(self, text: &str) -> String { self.paint("1;32", text) }
-    pub fn yellow(self, text: &str) -> String { self.paint("1;33", text) }
-    pub fn red(self, text: &str) -> String { self.paint("1;31", text) }
-    pub fn blue(self, text: &str) -> String { self.paint("36", text) }
+    pub fn bold(self, text: &str) -> String {
+        self.paint("1", text)
+    }
+    pub fn dim(self, text: &str) -> String {
+        self.paint("2", text)
+    }
+    pub fn cyan(self, text: &str) -> String {
+        self.paint("1;36", text)
+    }
+    pub fn green(self, text: &str) -> String {
+        self.paint("1;32", text)
+    }
+    pub fn yellow(self, text: &str) -> String {
+        self.paint("1;33", text)
+    }
+    pub fn red(self, text: &str) -> String {
+        self.paint("1;31", text)
+    }
+    pub fn blue(self, text: &str) -> String {
+        self.paint("36", text)
+    }
 }
 
 fn char_width(ch: char) -> usize {
     let u = ch as u32;
-    if u < 0x20 || (0x7F..0xA0).contains(&u) { return 0; }
+    if u < 0x20 || (0x7F..0xA0).contains(&u) {
+        return 0;
+    }
     if (0x1100..=0x115F).contains(&u)
         || (0x2E80..=0x303E).contains(&u)
         || (0x3040..=0x33BF).contains(&u)
@@ -43,7 +60,11 @@ fn char_width(ch: char) -> usize {
         || (0xFFE0..=0xFFE6).contains(&u)
         || (0x1F300..=0x1FAFF).contains(&u)
         || (0x20000..=0x3FFFD).contains(&u)
-    { 2 } else { 1 }
+    {
+        2
+    } else {
+        1
+    }
 }
 
 fn strip_ansi(text: &str) -> String {
@@ -53,7 +74,9 @@ fn strip_ansi(text: &str) -> String {
         if ch == '\x1b' && chars.peek() == Some(&'[') {
             let _ = chars.next();
             for next in chars.by_ref() {
-                if next.is_ascii_alphabetic() { break; }
+                if next.is_ascii_alphabetic() {
+                    break;
+                }
             }
         } else {
             out.push(ch);
@@ -68,12 +91,20 @@ pub fn display_width(text: &str) -> usize {
 
 fn pad_right(text: &str, width: usize) -> String {
     let w = display_width(text);
-    if w >= width { text.to_owned() } else { format!("{text}{}", " ".repeat(width - w)) }
+    if w >= width {
+        text.to_owned()
+    } else {
+        format!("{text}{}", " ".repeat(width - w))
+    }
 }
 
 fn pad_left(text: &str, width: usize) -> String {
     let w = display_width(text);
-    if w >= width { text.to_owned() } else { format!("{}{text}", " ".repeat(width - w)) }
+    if w >= width {
+        text.to_owned()
+    } else {
+        format!("{}{text}", " ".repeat(width - w))
+    }
 }
 
 pub fn render_table(
@@ -83,7 +114,9 @@ pub fn render_table(
     right_align: &[bool],
 ) -> String {
     let cols = headers.len();
-    if cols == 0 { return String::new(); }
+    if cols == 0 {
+        return String::new();
+    }
     let mut widths: Vec<usize> = headers.iter().map(|h| display_width(h)).collect();
     for row in rows {
         for (idx, cell) in row.iter().take(cols).enumerate() {
@@ -99,12 +132,14 @@ pub fn render_table(
         } else {
             pad_right(header, widths[idx])
         };
-        if idx > 0 { out.push_str("   "); }
+        if idx > 0 {
+            out.push_str("   ");
+        }
         out.push_str(&p.dim(&aligned));
     }
     if rows.is_empty() {
         out.push_str("\n  ");
-        out.push_str(&p.dim("(无记录)"));
+        out.push_str(&p.dim(tr("(no entries)", "(无记录)")));
         return out;
     }
     for row in rows {
@@ -118,7 +153,9 @@ pub fn render_table(
             } else {
                 pad_right(raw, width)
             };
-            if idx > 0 { out.push_str("   "); }
+            if idx > 0 {
+                out.push_str("   ");
+            }
             out.push_str(&aligned);
         }
     }
@@ -181,60 +218,57 @@ fn render_rtcode_inspect(p: Palette, value: &Value) -> String {
     let supported = value["supported"].as_bool().unwrap_or(false);
     let source_ready = value["sourceReady"].as_bool().unwrap_or(false);
     let firmware_ready = value["firmwareReady"].as_bool().unwrap_or(false);
-    let mut all_issues: Vec<&Value> = Vec::new();
-    for path in [
-        value.get("issues"),
-        value.pointer("/parameters/issues"),
-        value.pointer("/policy/issues"),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if let Some(arr) = path.as_array() {
-            for item in arr {
-                all_issues.push(item);
-            }
-        }
-    }
-    let err_count = all_issues
-        .iter()
-        .filter(|i| i["level"].as_str() == Some("error"))
-        .count();
+    let all_issues = crate::terminal::build_diagnostics::issues(value);
+    let err_count = all_issues.iter().filter(|i| i.level == "error").count();
     let pending_count = all_issues
         .iter()
-        .filter(|i| {
-            i["level"].as_str() == Some("pending") || i["level"].as_str() == Some("warning")
-        })
+        .filter(|i| matches!(i.level, "pending" | "warning"))
         .count();
 
     let status_text = if supported && firmware_ready && err_count == 0 {
-        p.green("校验通过 - 可生成并编译固件")
+        p.green(tr(
+            "Ready to generate and build firmware",
+            "校验通过 - 可生成并编译固件",
+        ))
     } else if source_ready && err_count == 0 {
-        p.yellow("源码就绪 - 部分项待完善")
+        p.yellow(tr(
+            "Sources ready, review pending items",
+            "源码就绪 - 部分项待完善",
+        ))
     } else {
-        p.red("存在阻塞配置项")
+        p.red(tr("Blocked by configuration errors", "存在阻塞配置项"))
     };
 
-    let mut out = format!("{}\n", section_title(p, "工程配置校验报告 (rtcode inspect)"));
-    let mut pairs = vec![("校验状态", status_text)];
+    let mut out = format!(
+        "{}\n",
+        section_title(
+            p,
+            tr(
+                "Project validation (rtcode inspect)",
+                "工程配置校验报告 (rtcode inspect)"
+            )
+        )
+    );
+    let mut pairs = vec![(tr("Status", "校验状态"), status_text)];
     if let Some(name) = value["projectName"]
         .as_str()
         .or_else(|| value["name"].as_str())
     {
-        pairs.push(("工程名称", name.to_owned()));
+        pairs.push((tr("Project", "工程名称"), name.to_owned()));
     }
     if let Some(mcu) = value["mcu"]
         .as_str()
         .or_else(|| value.pointer("/target/mcu").and_then(Value::as_str))
     {
-        pairs.push(("目标芯片", mcu.to_owned()));
+        pairs.push((tr("Target MCU", "目标芯片"), mcu.to_owned()));
     }
     if let Some(fp) = value["fingerprint"].as_str() {
-        pairs.push(("配置指纹", truncate_cell(fp, 24)));
+        pairs.push((tr("Fingerprint", "配置指纹"), truncate_cell(fp, 24)));
     }
     pairs.push((
-        "诊断统计",
-        format!(
+        tr("Diagnostics", "诊断统计"),
+        tr_format!(
+            "Errors {} | Pending/warnings {} | Total {}",
             "错误 {} 项 | 待完善/警告 {} 项 | 总计 {} 项",
             err_count,
             pending_count,
@@ -243,41 +277,14 @@ fn render_rtcode_inspect(p: Palette, value: &Value) -> String {
     ));
     out.push_str(&render_kv(p, &pairs));
 
-    if !all_issues.is_empty() {
-        out.push_str("\n\n");
-        let rows: Vec<Vec<String>> = all_issues
-            .iter()
-            .map(|item| {
-                let lvl = match item["level"].as_str().unwrap_or("info") {
-                    "error" => p.red("错误"),
-                    "pending" | "warning" => p.yellow("待完善"),
-                    other => p.dim(other),
-                };
-                let module = item["moduleId"]
-                    .as_str()
-                    .or_else(|| item["path"].as_str())
-                    .unwrap_or("-")
-                    .to_owned();
-                let title = item["title"]
-                    .as_str()
-                    .or_else(|| item["code"].as_str())
-                    .unwrap_or("配置检查")
-                    .to_owned();
-                let msg = item["message"].as_str().unwrap_or("").to_owned();
-                vec![
-                    lvl,
-                    module,
-                    truncate_cell(&title, 26),
-                    truncate_cell(&msg, 68),
-                ]
-            })
-            .collect();
-        out.push_str(&render_table(
-            p,
-            &["级别", "模块", "项目", "说明"],
-            &rows,
-            &[false, false, false, false],
-        ));
+    for item in all_issues {
+        let level = match item.level {
+            "error" => p.red(tr("Error", "错误")),
+            "warning" => p.yellow(tr("Warning", "警告")),
+            "pending" => p.yellow(tr("Pending", "待完善")),
+            other => p.dim(other),
+        };
+        out.push_str(&format!("\n  {level}  {}", item.describe(crate::terminal::lang())));
     }
     out
 }
@@ -285,26 +292,35 @@ fn render_rtcode_inspect(p: Palette, value: &Value) -> String {
 fn render_rtcode_build(p: Palette, value: &Value) -> String {
     let status = value["status"].as_str().unwrap_or("built");
     let title = if status == "generated" {
-        "固件源码生成完成 (rtcode generate)"
+        tr(
+            "Firmware sources generated (rtcode generate)",
+            "固件源码生成完成 (rtcode generate)",
+        )
     } else {
-        "固件编译构建完成 (rtcode build)"
+        tr(
+            "Firmware built (rtcode build)",
+            "固件编译构建完成 (rtcode build)",
+        )
     };
     let mut out = format!("{}\n", section_title(p, title));
-    let mut pairs = vec![("构建状态", p.green(status))];
+    let mut pairs = vec![(tr("Status", "构建状态"), p.green(status))];
     if let Some(mcu) = value["mcu"]
         .as_str()
         .or_else(|| value.pointer("/manifest/mcu").and_then(Value::as_str))
     {
-        pairs.push(("目标芯片", mcu.to_owned()));
+        pairs.push((tr("Target MCU", "目标芯片"), mcu.to_owned()));
     }
     if let Some(build_id) = value.pointer("/identity/buildId").and_then(Value::as_str) {
-        pairs.push(("固件 Build ID", build_id.to_owned()));
+        pairs.push((tr("Build ID", "固件 Build ID"), build_id.to_owned()));
     }
     if let Some(root) = value["outputDirectory"]
         .as_str()
         .or_else(|| value["root"].as_str())
     {
-        pairs.push(("输出目录", root.trim_start_matches(r"\\?\").to_owned()));
+        pairs.push((
+            tr("Output directory", "输出目录"),
+            root.trim_start_matches(r"\\?\").to_owned(),
+        ));
     }
     if let Some(flash) = value["flashUsage"].as_object() {
         let used = flash.get("usedBytes").and_then(Value::as_u64).unwrap_or(0);
@@ -318,7 +334,7 @@ fn render_rtcode_build(p: Palette, value: &Value) -> String {
             0.0
         };
         pairs.push((
-            "Flash 占用",
+            tr("Flash usage", "Flash 占用"),
             format!("{} / {} ({pct:.1}%)", fmt_bytes(used), fmt_bytes(cap)),
         ));
     }
@@ -349,7 +365,11 @@ fn render_rtcode_build(p: Palette, value: &Value) -> String {
             .collect();
         out.push_str(&render_table(
             p,
-            &["产物类型", "大小", "文件路径"],
+            &[
+                tr("Artifact", "产物类型"),
+                tr("Size", "大小"),
+                tr("Path", "文件路径"),
+            ],
             &rows,
             &[false, true, false],
         ));
@@ -361,9 +381,17 @@ fn fmt_val(v: &Value, decimals: usize) -> String {
     if v.is_null() {
         "-".into()
     } else if let Some(s) = v.as_str() {
-        if s.is_empty() { "-".into() } else { s.to_owned() }
+        if s.is_empty() {
+            "-".into()
+        } else {
+            s.to_owned()
+        }
     } else if let Some(b) = v.as_bool() {
-        if b { "是".into() } else { "否".into() }
+        if b {
+            tr("Yes", "是").into()
+        } else {
+            tr("No", "否").into()
+        }
     } else if let Some(i) = v.as_i64() {
         i.to_string()
     } else if let Some(u) = v.as_u64() {
@@ -387,87 +415,68 @@ fn fmt_val(v: &Value, decimals: usize) -> String {
     }
 }
 
-fn render_schema_help(p: Palette, value: &Value) -> String {
-    let tool = value["tool"].as_str().unwrap_or("rtcode");
-    let ver = value["version"].as_str().unwrap_or("");
-    let desc = value["description"].as_str().unwrap_or("");
-
-    let mut out = format!("{}\n", section_title(p, &format!("{tool} v{ver}")));
-    if !desc.is_empty() {
-        out.push_str(&format!("  {desc}\n"));
+fn render_modules(p: Palette, modules: &[Value]) -> String {
+    let mut headers = vec![
+        tr("Layer", "分层"),
+        tr("Module ID", "模块 ID"),
+        tr("Name", "名称"),
+    ];
+    let detailed = modules.first().is_some_and(|m| m["summary"].is_string());
+    if detailed {
+        headers.push(tr("Description", "功能摘要"));
     }
-
-    if let Some(flags) = value["globalFlags"].as_array()
-        && !flags.is_empty()
-    {
-        out.push('\n');
-        out.push_str(&section_title(p, "全局选项"));
-        out.push('\n');
-        let pairs: Vec<(&str, String)> = flags
-            .iter()
-            .filter_map(|f| {
-                Some((
-                    f["flag"].as_str()?,
-                    f["description"].as_str().unwrap_or("").to_owned(),
-                ))
-            })
-            .collect();
-        out.push_str(&render_kv(p, &pairs));
-        out.push('\n');
-    }
-
-    if let Some(commands) = value["commands"].as_array()
-        && !commands.is_empty()
-    {
-        out.push('\n');
-        out.push_str(&section_title(p, "可用命令"));
-        out.push('\n');
-        let mut rows = Vec::with_capacity(commands.len());
-        for cmd in commands {
-            let name = cmd["name"].as_str().unwrap_or("");
-            let args = cmd["args"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
-                .unwrap_or_default();
-            let title = if args.is_empty() {
-                p.bold(name)
+    let mut previous = None;
+    let rows: Vec<_> = modules
+        .iter()
+        .map(|m| {
+            let layer = m["layer"].as_str().unwrap_or("");
+            let section = if previous == Some(layer) {
+                ""
             } else {
-                format!("{} {}", p.bold(name), p.dim(&truncate_cell(&args, 44)))
+                previous = Some(layer);
+                match layer {
+                    "hw" => tr("Hardware", "硬件"),
+                    "algo" => tr("Algorithm", "算法"),
+                    "app" => tr("Application", "应用"),
+                    _ => layer,
+                }
             };
-            rows.push(vec![
-                title,
-                truncate_cell(cmd["description"].as_str().unwrap_or(""), 72),
-            ]);
-        }
-        out.push_str(&render_table(
+            let mut row = vec![
+                p.cyan(section),
+                p.bold(&fmt_val(&m["id"], 0)),
+                fmt_val(&m["title"], 0),
+            ];
+            if detailed {
+                row.push(fmt_val(&m["summary"], 0));
+            }
+            row
+        })
+        .collect();
+    format!(
+        "{}\n{}",
+        section_title(
             p,
-            &["命令", "说明"],
-            &rows,
-            &[false, false],
-        ));
-        out.push('\n');
-    }
-
-    if let Some(examples) = value["examples"].as_array()
-        && !examples.is_empty()
-    {
-        out.push('\n');
-        out.push_str(&section_title(p, "常用示例"));
-        out.push('\n');
-        for ex in examples.iter().filter_map(Value::as_str) {
-            out.push_str(&format!("  $ {}\n", p.blue(ex)));
-        }
-    }
-    out.trim_end().to_owned()
+            &format!(
+                "{} ({})",
+                tr("Configuration modules", "配置模块"),
+                modules.len()
+            )
+        ),
+        render_table(p, &headers, &rows, &[])
+    )
 }
 
 fn render_catalog_summary(p: Palette, value: &Value) -> String {
-    let mut out = format!("{}\n", section_title(p, "rtcode 硬件与模块目录总览 (catalog summary)"));
+    let mut out = format!(
+        "{}\n",
+        section_title(
+            p,
+            tr(
+                "Hardware and configuration catalog",
+                "rtcode 硬件与模块目录总览 (catalog summary)"
+            )
+        )
+    );
     let plat_cnt = value["platforms"].as_array().map_or(0, Vec::len);
     let mcu_cnt = value["mcus"].as_array().map_or(0, Vec::len);
     let brd_cnt = value["boards"].as_array().map_or(0, Vec::len);
@@ -476,9 +485,8 @@ fn render_catalog_summary(p: Palette, value: &Value) -> String {
     out.push_str(&render_kv(
         p,
         &[(
-            "内置统计",
-            format!(
-                "平台 {plat_cnt} 个 | 芯片 {mcu_cnt} 款 | 驱动板 {brd_cnt} 款 | 执行器 {act_cnt} 款 | 固件模块 {mod_cnt} 个"
+            tr("Available", "内置统计"),
+            tr_format!("{plat_cnt} platforms | {mcu_cnt} MCUs | {brd_cnt} boards | {act_cnt} actuators | {mod_cnt} modules", "平台 {plat_cnt} 个 | 芯片 {mcu_cnt} 款 | 驱动板 {brd_cnt} 款 | 执行器 {act_cnt} 款 | 配置模块 {mod_cnt} 个"
             ),
         )],
     ));
@@ -487,7 +495,10 @@ fn render_catalog_summary(p: Palette, value: &Value) -> String {
         && !boards.is_empty()
     {
         out.push_str("\n\n");
-        out.push_str(&section_title(p, "驱动板预设 (boards)"));
+        out.push_str(&section_title(
+            p,
+            tr("Driver board presets (boards)", "驱动板预设 (boards)"),
+        ));
         out.push('\n');
         let rows: Vec<Vec<String>> = boards
             .iter()
@@ -502,7 +513,7 @@ fn render_catalog_summary(p: Palette, value: &Value) -> String {
             .collect();
         out.push_str(&render_table(
             p,
-            &["ID", "名称", "MCU", "厂商"],
+            &["ID", tr("Name", "名称"), "MCU", tr("Vendor", "厂商")],
             &rows,
             &[false, false, false, false],
         ));
@@ -512,7 +523,10 @@ fn render_catalog_summary(p: Palette, value: &Value) -> String {
         && !acts.is_empty()
     {
         out.push_str("\n\n");
-        out.push_str(&section_title(p, "执行器预设 (actuators)"));
+        out.push_str(&section_title(
+            p,
+            tr("Actuator presets (actuators)", "执行器预设 (actuators)"),
+        ));
         out.push('\n');
         let rows: Vec<Vec<String>> = acts
             .iter()
@@ -524,16 +538,39 @@ fn render_catalog_summary(p: Palette, value: &Value) -> String {
                 vec![
                     p.bold(&fmt_val(&a["id"], 0)),
                     fmt_val(&a["name"], 0),
-                    if ratio == "-" { "-".into() } else { format!("{ratio}:1") },
-                    if rated_i == "-" { "-".into() } else { format!("{rated_i} A") },
-                    if peak_i == "-" { "-".into() } else { format!("{peak_i} A") },
-                    if max_t == "-" { "-".into() } else { format!("{max_t} N·m") },
+                    if ratio == "-" {
+                        "-".into()
+                    } else {
+                        format!("{ratio}:1")
+                    },
+                    if rated_i == "-" {
+                        "-".into()
+                    } else {
+                        format!("{rated_i} A")
+                    },
+                    if peak_i == "-" {
+                        "-".into()
+                    } else {
+                        format!("{peak_i} A")
+                    },
+                    if max_t == "-" {
+                        "-".into()
+                    } else {
+                        format!("{max_t} N·m")
+                    },
                 ]
             })
             .collect();
         out.push_str(&render_table(
             p,
-            &["ID", "名称", "减速比", "额定电流", "峰值电流", "峰值力矩"],
+            &[
+                "ID",
+                tr("Name", "名称"),
+                tr("Gear ratio", "减速比"),
+                tr("Rated current", "额定电流"),
+                tr("Peak current", "峰值电流"),
+                tr("Peak torque", "峰值力矩"),
+            ],
             &rows,
             &[false, false, true, true, true, true],
         ));
@@ -543,42 +580,46 @@ fn render_catalog_summary(p: Palette, value: &Value) -> String {
         && !mods.is_empty()
     {
         out.push_str("\n\n");
-        out.push_str(&section_title(p, "固件配置模块 (modules)"));
-        out.push('\n');
-        let rows: Vec<Vec<String>> = mods
-            .iter()
-            .map(|m| {
-                vec![
-                    p.bold(&fmt_val(&m["id"], 0)),
-                    fmt_val(&m["layer"], 0),
-                    fmt_val(&m["title"], 0),
-                ]
-            })
-            .collect();
-        out.push_str(&render_table(
-            p,
-            &["模块 ID", "分层", "名称"],
-            &rows,
-            &[false, false, false],
-        ));
+        out.push_str(&render_modules(p, mods));
     }
     out
 }
 
 fn render_toolchains(p: Palette, list: &[Value], target_opt: Option<&Value>) -> String {
-    let mut out = format!("{}\n", section_title(p, "交叉编译工具链检测 (rtcode toolchains)"));
+    let mut out = format!(
+        "{}\n",
+        section_title(
+            p,
+            tr(
+                "Cross-compilers (rtcode toolchains)",
+                "交叉编译工具链检测 (rtcode toolchains)"
+            )
+        )
+    );
     if let Some(target) = target_opt.filter(|t| t.is_object()) {
         out.push_str(&render_kv(
             p,
             &[
-                ("目标芯片", fmt_val(&target["mcu"], 0)),
-                ("处理器架构", fmt_val(&target["architecture"], 0)),
-                ("检出工具链", format!("{} 套", list.len())),
+                (tr("Target MCU", "目标芯片"), fmt_val(&target["mcu"], 0)),
+                (
+                    tr("Architecture", "处理器架构"),
+                    fmt_val(&target["architecture"], 0),
+                ),
+                (
+                    tr("Toolchains found", "检出工具链"),
+                    tr_format!("{}", "{} 套", list.len()),
+                ),
             ],
         ));
         out.push('\n');
     } else {
-        out.push_str(&render_kv(p, &[("检出工具链", format!("{} 套", list.len()))]));
+        out.push_str(&render_kv(
+            p,
+            &[(
+                tr("Toolchains found", "检出工具链"),
+                tr_format!("{}", "{} 套", list.len()),
+            )],
+        ));
         out.push('\n');
     }
     let has_match_col = list.iter().any(|t| t.get("matchesTarget").is_some());
@@ -606,12 +647,12 @@ fn render_toolchains(p: Palette, list: &[Value], target_opt: Option<&Value>) -> 
             );
             let ver = fmt_val(&t["version"], 0);
             let lto = match t.get("ltoSupported").and_then(Value::as_bool) {
-                Some(true) => p.green("支持"),
-                Some(false) => p.dim("不支持"),
+                Some(true) => p.green(tr("Yes", "支持")),
+                Some(false) => p.dim(tr("No", "不支持")),
                 None => "-".into(),
             };
             let matched = match t.get("matchesTarget").and_then(Value::as_bool) {
-                Some(true) => p.green("匹配"),
+                Some(true) => p.green(tr("Yes", "匹配")),
                 Some(false) => p.dim("-"),
                 None => "-".into(),
             };
@@ -620,9 +661,9 @@ fn render_toolchains(p: Palette, list: &[Value], target_opt: Option<&Value>) -> 
                 .or_else(|| t.get("supported"))
                 .and_then(Value::as_bool)
             {
-                Some(true) => p.green("就绪"),
-                Some(false) => p.yellow("受限"),
-                None => p.green("可用"),
+                Some(true) => p.green(tr("Ready", "就绪")),
+                Some(false) => p.yellow(tr("Limited", "受限")),
+                None => p.green(tr("Available", "可用")),
             };
             let bin = t
                 .get("executable")
@@ -659,14 +700,31 @@ fn render_toolchains(p: Palette, list: &[Value], target_opt: Option<&Value>) -> 
     if has_match_col {
         out.push_str(&render_table(
             p,
-            &["工具链", "驱动", "目标架构", "版本", "LTO", "目标匹配", "状态", "可执行文件"],
+            &[
+                tr("Toolchain", "工具链"),
+                tr("Driver", "驱动"),
+                tr("Target", "目标架构"),
+                tr("Version", "版本"),
+                "LTO",
+                tr("Match", "目标匹配"),
+                tr("Status", "状态"),
+                tr("Executable", "可执行文件"),
+            ],
             &rows,
             &[false, false, false, false, false, false, false, false],
         ));
     } else {
         out.push_str(&render_table(
             p,
-            &["工具链", "驱动", "目标架构", "版本", "LTO", "状态", "可执行文件"],
+            &[
+                tr("Toolchain", "工具链"),
+                tr("Driver", "驱动"),
+                tr("Target", "目标架构"),
+                tr("Version", "版本"),
+                "LTO",
+                tr("Status", "状态"),
+                tr("Executable", "可执行文件"),
+            ],
             &rows,
             &[false, false, false, false, false, false, false],
         ));
@@ -676,7 +734,11 @@ fn render_toolchains(p: Palette, list: &[Value], target_opt: Option<&Value>) -> 
 
 fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
     let Some(first) = arr.first() else {
-        return format!("{}\n  {}", section_title(p, "目录查询结果"), p.dim("(无记录)"));
+        return format!(
+            "{}\n  {}",
+            section_title(p, tr("Catalog results", "目录查询结果")),
+            p.dim(tr("(no entries)", "(无记录)"))
+        );
     };
     if first.get("compiler").is_some()
         || first.get("executable").is_some()
@@ -693,12 +755,19 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
     if sample.get("motor").is_some() && sample.get("reducer").is_some() {
         let mut out = format!(
             "{}\n",
-            section_title(p, &format!("执行器预设列表 ({} 款)", arr.len()))
+            section_title(
+                p,
+                &tr_format!("Actuator presets ({})", "执行器预设列表 ({} 款)", arr.len())
+            )
         );
         let rows: Vec<Vec<String>> = arr
             .iter()
             .map(|it| {
-                let a = if it["asset"].is_object() { &it["asset"] } else { it };
+                let a = if it["asset"].is_object() {
+                    &it["asset"]
+                } else {
+                    it
+                };
                 let ratio = fmt_val(&a["reducer"]["ratio"], 3);
                 let rated_i = fmt_val(&a["motor"]["ratedCurrentA"], 2);
                 let max_i = fmt_val(
@@ -725,14 +794,26 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
                     fmt_val(&a["motor"]["polePairs"], 0),
                     format!("{ratio}:1"),
                     format!("{rated_i} / {max_i} A"),
-                    if rated_spd == "-" { "-".into() } else { format!("{rated_spd} rpm") },
+                    if rated_spd == "-" {
+                        "-".into()
+                    } else {
+                        format!("{rated_spd} rpm")
+                    },
                     format!("{rated_t} / {max_t} N·m"),
                 ]
             })
             .collect();
         out.push_str(&render_table(
             p,
-            &["ID", "名称", "极对数", "减速比", "额定/峰值电流", "电机额定速度", "额定/峰值输出力矩"],
+            &[
+                "ID",
+                tr("Name", "名称"),
+                tr("Pole pairs", "极对数"),
+                tr("Gear ratio", "减速比"),
+                tr("Rated/peak current", "额定/峰值电流"),
+                tr("Rated speed", "电机额定速度"),
+                tr("Rated/peak torque", "额定/峰值输出力矩"),
+            ],
             &rows,
             &[false, false, true, true, true, true, true],
         ));
@@ -741,7 +822,14 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
     if first.get("driver").is_some_and(Value::is_object) {
         let mut out = format!(
             "{}\n",
-            section_title(p, &format!("驱动板预设列表 ({} 款)", arr.len()))
+            section_title(
+                p,
+                &tr_format!(
+                    "Driver board presets ({})",
+                    "驱动板预设列表 ({} 款)",
+                    arr.len()
+                )
+            )
         );
         let rows: Vec<Vec<String>> = arr
             .iter()
@@ -763,7 +851,14 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
             .collect();
         out.push_str(&render_table(
             p,
-            &["ID", "名称", "MCU", "标称母线", "额定/峰值电流", "采样电阻"],
+            &[
+                "ID",
+                tr("Name", "名称"),
+                "MCU",
+                tr("Nominal bus", "标称母线"),
+                tr("Rated/peak current", "额定/峰值电流"),
+                tr("Shunt", "采样电阻"),
+            ],
             &rows,
             &[false, false, false, true, true, true],
         ));
@@ -772,7 +867,10 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
     if first.get("mcu").is_some() && first.get("architecture").is_some() {
         let mut out = format!(
             "{}\n",
-            section_title(p, &format!("支持芯片列表 ({} 款)", arr.len()))
+            section_title(
+                p,
+                &tr_format!("Supported MCUs ({})", "支持芯片列表 ({} 款)", arr.len())
+            )
         );
         let rows: Vec<Vec<String>> = arr
             .iter()
@@ -787,7 +885,12 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
             .collect();
         out.push_str(&render_table(
             p,
-            &["MCU 型号", "厂商", "架构", "系列前缀"],
+            &[
+                tr("MCU", "MCU 型号"),
+                tr("Vendor", "厂商"),
+                tr("Architecture", "架构"),
+                tr("Series prefix", "系列前缀"),
+            ],
             &rows,
             &[false, false, false, false],
         ));
@@ -796,7 +899,10 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
     if first.get("backend").is_some() && first.get("mcuPrefixes").is_some() {
         let mut out = format!(
             "{}\n",
-            section_title(p, &format!("硬件平台列表 ({} 个)", arr.len()))
+            section_title(
+                p,
+                &tr_format!("Hardware platforms ({})", "硬件平台列表 ({} 个)", arr.len())
+            )
         );
         let rows: Vec<Vec<String>> = arr
             .iter()
@@ -811,64 +917,34 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
             .collect();
         out.push_str(&render_table(
             p,
-            &["平台 ID", "名称", "后端", "MCU 前缀"],
+            &[
+                tr("Platform ID", "平台 ID"),
+                tr("Name", "名称"),
+                tr("Backend", "后端"),
+                tr("MCU prefixes", "MCU 前缀"),
+            ],
             &rows,
             &[false, false, false, false],
         ));
         return out;
     }
-    if first.get("layer").is_some()
-        && (first.get("parameters").is_some() || first.get("title").is_some())
-    {
-        let has_params = first.get("parameters").is_some();
-        let mut out = format!(
-            "{}\n",
-            section_title(p, &format!("固件配置模块列表 ({} 个)", arr.len()))
-        );
-        let rows: Vec<Vec<String>> = arr
-            .iter()
-            .map(|m| {
-                let title = crate::configuration::label(&m["title"]);
-                if has_params {
-                    let param_cnt = m["parameters"].as_array().map_or(0, Vec::len);
-                    vec![
-                        p.bold(&fmt_val(&m["id"], 0)),
-                        fmt_val(&m["layer"], 0),
-                        title.to_owned(),
-                        format!("{param_cnt} 项"),
-                    ]
-                } else {
-                    let summary = crate::configuration::label(&m["summary"]);
-                    vec![
-                        p.bold(&fmt_val(&m["id"], 0)),
-                        fmt_val(&m["layer"], 0),
-                        title.to_owned(),
-                        truncate_cell(&summary, 60),
-                    ]
-                }
-            })
-            .collect();
-        if has_params {
-            out.push_str(&render_table(
-                p,
-                &["模块 ID", "分层", "模块名称", "参数项"],
-                &rows,
-                &[false, false, false, true],
-            ));
-        } else {
-            out.push_str(&render_table(
-                p,
-                &["模块 ID", "分层", "模块名称", "功能摘要"],
-                &rows,
-                &[false, false, false, false],
-            ));
-        }
-        return out;
+    if first.get("layer").is_some() && first.get("title").is_some() {
+        return render_modules(p, arr);
     }
 
-    let mut out = format!("{}\n", section_title(p, &format!("列表结果 ({} 项)", arr.len())));
+    let mut out = format!(
+        "{}\n",
+        section_title(
+            p,
+            &tr_format!("Results ({})", "列表结果 ({} 项)", arr.len())
+        )
+    );
     for (idx, item) in arr.iter().enumerate() {
-        out.push_str(&format!("  {}. {}\n", idx + 1, truncate_cell(&fmt_val(item, 3), 96)));
+        out.push_str(&format!(
+            "  {}. {}\n",
+            idx + 1,
+            truncate_cell(&fmt_val(item, 3), 96)
+        ));
     }
     out.trim_end().to_owned()
 }
@@ -880,17 +956,26 @@ fn render_rtcode_profile(p: Palette, value: &Value) -> String {
         let tx_cnt = prof["pdo"]["txpdo"].as_array().map_or(0, Vec::len);
         let rx_cnt = prof["pdo"]["rxpdo"].as_array().map_or(0, Vec::len);
         let wf_cnt = prof["workflows"].as_array().map_or(0, Vec::len);
-        let mut out = format!("{}\n", section_title(p, "设备运行描述包已生成 (rtcode profile)"));
+        let mut out = format!(
+            "{}\n",
+            section_title(
+                p,
+                tr(
+                    "Device profiles generated (rtcode profile)",
+                    "设备运行描述包已生成 (rtcode profile)"
+                )
+            )
+        );
         out.push_str(&render_kv(
             p,
             &[
-                ("工程名称", fmt_val(&prof["name"], 0)),
-                ("工作台配置", fmt_val(&value["studioPath"], 0)),
-                ("通信描述包", fmt_val(&value["path"], 0)),
-                ("示波器描述包", fmt_val(&value["scopePath"], 0)),
+                (tr("Project", "工程名称"), fmt_val(&prof["name"], 0)),
+                (tr("Workspace", "工作台配置"), fmt_val(&value["studioPath"], 0)),
+                (tr("RTLink profile", "通信描述包"), fmt_val(&value["path"], 0)),
+                (tr("RTScope profile", "示波器描述包"), fmt_val(&value["scopePath"], 0)),
                 (
-                    "对象统计",
-                    format!("SDO {sdo_cnt} 项 | TxPDO {tx_cnt} 项 | RxPDO {rx_cnt} 项 | 校准流程 {wf_cnt} 项"),
+                    tr("Objects", "对象统计"),
+                    tr_format!("SDO {sdo_cnt} | TxPDO {tx_cnt} | RxPDO {rx_cnt} | Workflows {wf_cnt}", "SDO {sdo_cnt} 项 | TxPDO {tx_cnt} 项 | RxPDO {rx_cnt} 项 | 校准流程 {wf_cnt} 项"),
                 ),
             ],
         ));
@@ -901,18 +986,27 @@ fn render_rtcode_profile(p: Palette, value: &Value) -> String {
     let tx_cnt = value["pdo"]["txpdo"].as_array().map_or(0, Vec::len);
     let rx_cnt = value["pdo"]["rxpdo"].as_array().map_or(0, Vec::len);
     let wf_cnt = value["workflows"].as_array().map_or(0, Vec::len);
-    let mut out = format!("{}\n", section_title(p, "设备运行描述包摘要 (rtlink-profile/v3)"));
+    let mut out = format!(
+        "{}\n",
+        section_title(
+            p,
+            tr(
+                "Device profile (rtlink-profile/v3)",
+                "设备运行描述包摘要 (rtlink-profile/v3)"
+            )
+        )
+    );
     out.push_str(&render_kv(
         p,
         &[
-            ("名称", fmt_val(&value["name"], 0)),
-            ("目标芯片", fmt_val(&value["connection"]["device"], 0)),
-            ("默认通道", fmt_val(&value["connection"]["transport"], 0)),
-            ("邮箱地址", fmt_val(&value["connection"]["mailboxAddress"], 0)),
-            ("参数区地址", fmt_val(&value["connection"]["parametersAddress"], 0)),
+            (tr("Name","名称"), fmt_val(&value["name"], 0)),
+            (tr("Target MCU", "目标芯片"), fmt_val(&value["connection"]["device"], 0)),
+            (tr("Transport", "默认通道"), fmt_val(&value["connection"]["transport"], 0)),
+            (tr("Mailbox address", "邮箱地址"), fmt_val(&value["connection"]["mailboxAddress"], 0)),
+            (tr("Parameter address", "参数区地址"), fmt_val(&value["connection"]["parametersAddress"], 0)),
             (
-                "对象统计",
-                format!("SDO {sdo_cnt} 项 | TxPDO {tx_cnt} 项 | RxPDO {rx_cnt} 项 | 校准流程 {wf_cnt} 项"),
+                tr("Objects", "对象统计"),
+                tr_format!("SDO {sdo_cnt} | TxPDO {tx_cnt} | RxPDO {rx_cnt} | Workflows {wf_cnt}", "SDO {sdo_cnt} 项 | TxPDO {tx_cnt} 项 | RxPDO {rx_cnt} 项 | 校准流程 {wf_cnt} 项"),
             ),
         ],
     ));
@@ -933,7 +1027,12 @@ fn render_rtcode_profile(p: Palette, value: &Value) -> String {
             .collect();
         out.push_str(&render_table(
             p,
-            &["流程 ID", "名称", "动作", "说明"],
+            &[
+                tr("Workflow ID", "流程 ID"),
+                tr("Name", "名称"),
+                tr("Action", "动作"),
+                tr("Description", "说明"),
+            ],
             &rows,
             &[false, false, false, false],
         ));
@@ -943,15 +1042,30 @@ fn render_rtcode_profile(p: Palette, value: &Value) -> String {
 
 fn render_rtcode_migrate(p: Palette, value: &Value) -> String {
     let proj = &value["project"];
-    let mut out = format!("{}\n", section_title(p, "工程配置迁移完成 (rtcode migrate)"));
+    let mut out = format!(
+        "{}\n",
+        section_title(
+            p,
+            tr(
+                "Project migrated (rtcode migrate)",
+                "工程配置迁移完成 (rtcode migrate)"
+            )
+        )
+    );
     out.push_str(&render_kv(
         p,
         &[
-            ("迁移状态", p.green(value["status"].as_str().unwrap_or("migrated"))),
-            ("目标 Schema", fmt_val(&value["schema"], 0)),
-            ("工程名称", fmt_val(&proj["name"], 0)),
             (
-                "目标芯片",
+                tr("Status", "迁移状态"),
+                p.green(value["status"].as_str().unwrap_or("migrated")),
+            ),
+            (
+                tr("Target schema", "目标 Schema"),
+                fmt_val(&value["schema"], 0),
+            ),
+            (tr("Project", "工程名称"), fmt_val(&proj["name"], 0)),
+            (
+                tr("Target MCU", "目标芯片"),
                 fmt_val(
                     proj.pointer("/board/mcu")
                         .or_else(|| proj.pointer("/target/mcu"))
@@ -959,7 +1073,10 @@ fn render_rtcode_migrate(p: Palette, value: &Value) -> String {
                     0,
                 ),
             ),
-            ("配置指纹", truncate_cell(&fmt_val(&value["fingerprint"], 0), 28)),
+            (
+                tr("Fingerprint", "配置指纹"),
+                truncate_cell(&fmt_val(&value["fingerprint"], 0), 28),
+            ),
         ],
     ));
     out
@@ -969,28 +1086,46 @@ fn render_rtcode_bundle(p: Palette, value: &Value) -> String {
     let files = value["files"].as_array().cloned().unwrap_or_default();
     let mut out = format!(
         "{}\n",
-        section_title(p, &format!("便携配置包导出完成 ({} 个文件)", files.len()))
+        section_title(
+            p,
+            &tr_format!(
+                "Bundle exported ({} files)",
+                "便携配置包导出完成 ({} 个文件)",
+                files.len()
+            )
+        )
     );
     let rows: Vec<Vec<String>> = files
         .iter()
         .map(|f| {
-            let sz = f["bytes"].as_u64().map(fmt_bytes).unwrap_or_else(|| "-".into());
+            let sz = f["bytes"]
+                .as_u64()
+                .map(fmt_bytes)
+                .unwrap_or_else(|| "-".into());
             vec![p.bold(&fmt_val(&f["name"], 0)), sz]
         })
         .collect();
-    out.push_str(&render_table(p, &["文件名", "大小"], &rows, &[false, true]));
+    out.push_str(&render_table(
+        p,
+        &[tr("File", "文件名"), tr("Size", "大小")],
+        &rows,
+        &[false, true],
+    ));
     out
 }
 
 fn render_generic_object(p: Palette, obj: &serde_json::Map<String, Value>) -> String {
-    let mut out = format!("{}\n", section_title(p, "rtcode 执行结果"));
+    let mut out = format!(
+        "{}\n",
+        section_title(p, tr("rtcode result", "rtcode 执行结果"))
+    );
     let mut pairs: Vec<(&str, String)> = Vec::new();
     for (k, v) in obj {
         if v.is_null() {
             continue;
         }
         if let Some(arr) = v.as_array() {
-            pairs.push((k.as_str(), format!("{} 项", arr.len())));
+            pairs.push((k.as_str(), tr_format!("{} items", "{} 项", arr.len())));
         } else if let Some(sub) = v.as_object() {
             let summary = sub
                 .get("name")
@@ -998,7 +1133,7 @@ fn render_generic_object(p: Palette, obj: &serde_json::Map<String, Value>) -> St
                 .or_else(|| sub.get("mcu"))
                 .and_then(Value::as_str)
                 .map(str::to_owned)
-                .unwrap_or_else(|| format!("{} 个字段", sub.len()));
+                .unwrap_or_else(|| tr_format!("{} fields", "{} 个字段", sub.len()));
             pairs.push((k.as_str(), summary));
         } else {
             pairs.push((k.as_str(), truncate_cell(&fmt_val(v, 4), 84)));
@@ -1010,20 +1145,13 @@ fn render_generic_object(p: Palette, obj: &serde_json::Map<String, Value>) -> St
 
 pub fn render_cli_output(_tool: &str, value: &Value, palette: Palette) -> String {
     if value["ok"] == Value::Bool(false) && value.get("error").is_some() {
-        let err = value["error"].as_str().unwrap_or("操作失败");
-        if let Some(details) = value.get("details")
-            && (details.get("issues").is_some() || details.get("counts").is_some())
-        {
-            let mut out = format!("{} {}\n\n", palette.red("[错误]"), palette.bold(err));
-            out.push_str(&render_rtcode_inspect(palette, details));
-            return out;
-        }
-        return format!("{} {}", palette.red("[错误]"), palette.bold(err));
+        let error = crate::terminal::build_diagnostics::explain(value, crate::terminal::lang());
+        return format!("{} {}", palette.red(tr("[Error]", "[错误]")), error);
     }
     if value.get("commands").is_some_and(Value::is_array)
         && value.get("globalFlags").is_some_and(Value::is_array)
     {
-        return render_schema_help(palette, value);
+        return crate::terminal::help_text(value, !palette.color);
     }
     if value.get("tool").and_then(Value::as_str) == Some("rtcode")
         && value.get("version").is_some_and(Value::is_string)
@@ -1040,6 +1168,30 @@ pub fn render_cli_output(_tool: &str, value: &Value, palette: Palette) -> String
         && value.get("actuators").is_some_and(Value::is_array)
     {
         return render_catalog_summary(palette, value);
+    }
+    if value["kind"] == "implementation-template"
+        && let Some(files) = value["files"].as_array()
+    {
+        let title = format!(
+            "{} · {} ({})",
+            tr("Source files", "源码文件"),
+            fmt_val(&value["moduleId"], 0),
+            files.len()
+        );
+        let rows: Vec<_> = files
+            .iter()
+            .map(|file| vec![fmt_val(&file["moduleId"], 0), fmt_val(&file["path"], 0)])
+            .collect();
+        return format!(
+            "{}\n{}",
+            section_title(palette, &title),
+            render_table(
+                palette,
+                &[tr("Module ID", "模块 ID"), tr("Path", "路径")],
+                &rows,
+                &[]
+            )
+        );
     }
     if let Some(tc_arr) = value.get("toolchains").and_then(Value::as_array) {
         return render_toolchains(palette, tc_arr, value.get("target"));
@@ -1069,7 +1221,9 @@ pub fn render_cli_output(_tool: &str, value: &Value, palette: Palette) -> String
         return render_rtcode_bundle(palette, value);
     }
     if let Some(obj) = value.as_object() {
-        if obj.get("asset").is_some_and(Value::is_object) {
+        if obj.get("asset").is_some_and(Value::is_object)
+            || (obj.contains_key("layer") && obj.contains_key("title"))
+        {
             return render_catalog_array(palette, std::slice::from_ref(value));
         }
         return render_generic_object(palette, obj);

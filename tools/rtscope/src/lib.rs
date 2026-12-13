@@ -12,46 +12,7 @@ pub use analysis as fft;
 pub use analysis::*;
 pub use cli::format as cli_format;
 pub use render::{LinePattern, plot, svg};
-use std::sync::atomic::{AtomicU8, Ordering};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lang {
-    En,
-    Zh,
-}
-
-static CURRENT_LANG: AtomicU8 = AtomicU8::new(0);
-
-pub fn set_lang(lang: Lang) {
-    let code = match lang {
-        Lang::En => 0,
-        Lang::Zh => 1,
-    };
-    CURRENT_LANG.store(code, Ordering::Relaxed);
-}
-
-pub fn lang() -> Lang {
-    if CURRENT_LANG.load(Ordering::Relaxed) == 1 {
-        Lang::Zh
-    } else {
-        Lang::En
-    }
-}
-
-pub fn is_zh() -> bool {
-    lang() == Lang::Zh
-}
-
-pub fn parse_lang(raw: &str) -> Lang {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "zh" | "zh-cn" | "zh_cn" | "cn" | "chinese" => Lang::Zh,
-        _ => Lang::En,
-    }
-}
-
-pub fn tr<'a>(en: &'a str, zh: &'a str) -> &'a str {
-    if is_zh() { zh } else { en }
-}
+pub use crate::terminal::{Lang, is_zh, lang, parse_lang, set_lang, tr};
 
 pub fn ascii_punctuation(text: &str) -> String {
     text.split('\n')
@@ -119,3 +80,9 @@ pub fn ascii_punctuation(text: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+#[path = "../../rtcode/src/terminal/mod.rs"]
+pub mod terminal;
+#[path = "../../rtcode/src/terminal/tui.rs"]
+pub mod terminal_ui;
+pub mod spectrum_math;

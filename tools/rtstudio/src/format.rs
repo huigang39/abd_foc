@@ -1,14 +1,11 @@
 use serde_json::Value;
 
-/// Formats an engineering floating-point number cleanly without ever emitting
-/// 300+ subnormal zeros (e.g. `5e-324` / `f64::MIN_POSITIVE`) or trailing `.000000`.
 pub fn format_smart_num(v: f64) -> String {
     if !v.is_finite() || v == 0.0 || v.abs() < 1e-12 {
         return "0".into();
     }
     let abs = v.abs();
     if abs < 1e-4 || abs >= 1e7 {
-        // Scientific notation with trimmed mantissa zeros, e.g. 8.963e-5
         let raw = format!("{v:.4e}");
         if let Some((mantissa, exp)) = raw.split_once('e') {
             let mut m = mantissa.to_owned();
@@ -23,7 +20,6 @@ pub fn format_smart_num(v: f64) -> String {
         return raw;
     }
 
-    // Exact or near-exact integer
     if (v - v.round()).abs() < 1e-9 && abs < 1e12 {
         return format!("{}", v.round() as i64);
     }
@@ -42,16 +38,9 @@ pub fn format_smart_num(v: f64) -> String {
     if s.ends_with('.') {
         s.pop();
     }
-    if s == "-0" {
-        "0".into()
-    } else {
-        s
-    }
+    if s == "-0" { "0".into() } else { s }
 }
 
-/// Formats parameter min/max range bounds into clean human engineering notation:
-/// - Subnormal positive lower bounds (`0 < lo < 1e-9`, such as `5e-324`) or `exclusive_min == true` with `lo == 0`
-///   render as `> 0` or `(0, hi]`, NEVER `>= 0.000000000000000000...5`!
 pub fn format_range_bounds(min: Option<f64>, exclusive_min: bool, max: Option<f64>) -> String {
     let norm_min = min.map(|lo| {
         if lo > 0.0 && lo < 1e-9 {
@@ -80,8 +69,6 @@ pub fn format_range_bounds(min: Option<f64>, exclusive_min: bool, max: Option<f6
     }
 }
 
-/// Formats a standalone number with compact SI suffix (`G`, `M`, `K`, `m`, `μ`, `n`)
-/// when `|v| >= 1000` or `0 < |v| <= 0.001`.
 pub fn format_compact_si_num(v: f64) -> String {
     if !v.is_finite() || v == 0.0 || v.abs() < 1e-15 {
         return "0".into();
@@ -134,13 +121,9 @@ fn format_scaled_mantissa(v: f64) -> String {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum UnitScalingKind<'a> {
-    /// Non-SI units (`°C`, `%`, `:1`, `bit`, `KiB`, `对`, `倍`, `1/s`, `1/s²`) that stay at 1:1 scale.
     Fixed,
-    /// Moment of inertia (`kg·m²` <-> `kg·cm²` <-> `g·cm²`).
     Inertia,
-    /// Rotational speed (`rpm` -> `Krpm` for `>= 1000`, never `mrpm`).
     Rpm,
-    /// Standard SI-scalable unit with `(base_unit, canonical_factor, step_down_below_one)`.
     Si {
         base: &'a str,
         canonical_factor: f64,
@@ -203,12 +186,6 @@ fn classify_unit_scaling(unit: &str) -> UnitScalingKind<'_> {
     }
 }
 
-/// Auto-scales `val` (stored in `canonical_unit`) into engineering SI notation:
-/// Returns `(formatted_number_text, displayed_unit_label, scale_to_canonical)`.
-/// - `canonical_value = displayed_number * scale_to_canonical`.
-/// - Values `>= 1000` display with uppercase `K`, `M`, `G` prefixes (e.g. `20000 Hz` -> `("20", "KHz", 1000.0)`).
-/// - Small values (`<= 0.001`, or `< 1.0` for `Ω` / `H` / `Wb` / `s`) display with `m`, `μ`, `n` prefixes
-///   (e.g. `8.9633e-5 H` -> `("89.6333", "μH", 1e-6)`, `0.002 Ω` -> `("2", "mΩ", 1e-3)`).
 pub fn format_si_scaled(val: Option<f64>, canonical_unit: &str) -> (String, String, f64) {
     let u = canonical_unit.trim();
     let norm_u = if u == "kHz" { "KHz" } else { u };
@@ -255,9 +232,8 @@ pub fn format_si_scaled(val: Option<f64>, canonical_unit: &str) -> (String, Stri
             } else if si_abs >= 1.0 {
                 ("", 1.0)
             } else {
-                let should_step_down = canonical_factor < 1.0
-                    || step_down_below_one
-                    || si_abs <= 1e-3 + 1e-15;
+                let should_step_down =
+                    canonical_factor < 1.0 || step_down_below_one || si_abs <= 1e-3 + 1e-15;
                 if !should_step_down {
                     ("", 1.0)
                 } else if si_abs >= 1e-3 - 1e-15 {
@@ -279,10 +255,6 @@ pub fn format_si_scaled(val: Option<f64>, canonical_unit: &str) -> (String, Stri
     }
 }
 
-/// Parses user input from an SI-scaled input box back into the field's canonical storage unit:
-/// - Bare numbers (`"25"`) use `active_scale` (the currently displayed unit's multiplier).
-/// - Explicit SI suffixes or units (`"800Hz"`, `"2.5M"`, `"95.8m"`, `"89.6uH"`, `"89.6μH"`, `"500ns"`)
-///   override `active_scale` and convert directly into `canonical_unit`!
 pub fn parse_si_input(raw: &str, active_scale: f64, canonical_unit: &str) -> Option<f64> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -292,7 +264,6 @@ pub fn parse_si_input(raw: &str, active_scale: f64, canonical_unit: &str) -> Opt
         return n.is_finite().then_some(n * active_scale);
     }
 
-    // Split leading floating-point literal (including optional scientific `e-5`) from unit/prefix suffix
     let bytes = trimmed.as_bytes();
     let mut idx = 0;
     if idx < bytes.len() && (bytes[idx] == b'+' || bytes[idx] == b'-') {
@@ -384,14 +355,11 @@ fn si_prefix_multiplier(p: &str) -> Option<f64> {
     }
 }
 
-/// Formats any JSON scalar or enum value into clean human-readable text without
-/// ever emitting raw JSON quotes (e.g. `"absent"`, `"unselected"`).
 pub fn format_enum_or_value(val: &Value, options: Option<&Value>) -> String {
     if val.is_null() {
         return "-".into();
     }
 
-    // Build lookup key candidate
     let key_str = match val {
         Value::String(s) => Some(s.clone()),
         Value::Number(n) => n
@@ -469,11 +437,14 @@ mod tests {
 
     #[test]
     fn subnormal_floats_and_enum_tokens_never_produce_garbage() {
-        let tiny = f64::from_bits(1); // 5e-324!
+        let tiny = f64::from_bits(1);
         assert_eq!(format_smart_num(tiny), "0");
         assert_eq!(format_range_bounds(Some(tiny), false, None), "> 0");
         assert_eq!(format_range_bounds(Some(0.0), true, None), "> 0");
-        assert_eq!(format_range_bounds(Some(0.0), false, Some(100.0)), "[0, 100]");
+        assert_eq!(
+            format_range_bounds(Some(0.0), false, Some(100.0)),
+            "[0, 100]"
+        );
         assert_eq!(format_smart_num(0.00008963), "8.963e-5");
         assert_eq!(format_smart_num(22.1538), "22.1538");
         assert_eq!(format_smart_num(480_000_000.0), "4.8e8");
@@ -481,13 +452,15 @@ mod tests {
         assert_eq!(format_enum_or_value(&json!("absent"), None), "未使用");
         assert_eq!(format_enum_or_value(&json!("unselected"), None), "-");
         let opts = json!({"mode_a": "模式 A", "0": "自动"});
-        assert_eq!(format_enum_or_value(&json!("mode_a"), Some(&opts)), "模式 A");
+        assert_eq!(
+            format_enum_or_value(&json!("mode_a"), Some(&opts)),
+            "模式 A"
+        );
         assert_eq!(format_enum_or_value(&json!(0), Some(&opts)), "自动");
     }
 
     #[test]
     fn si_engineering_scaling_and_bidirectional_parsing_roundtrip() {
-        // Large values >= 1000 scale up to uppercase K / M / G
         assert_eq!(
             format_si_scaled(Some(20_000.0), "Hz"),
             ("20".into(), "KHz".into(), 1000.0)
@@ -522,7 +495,6 @@ mod tests {
         );
         assert_eq!(format_compact_si_num(15_000.0), "15K");
 
-        // Small circuit/passive values and <= 0.001 values scale down to m / μ / n
         assert_eq!(
             format_si_scaled(Some(0.095833333), "Ω"),
             ("95.8333".into(), "mΩ".into(), 1e-3)
@@ -548,7 +520,6 @@ mod tests {
             ("500".into(), "μ".into(), 1e-6)
         );
 
-        // Normal mid-range values and fixed units stay 1:1
         assert_eq!(
             format_si_scaled(Some(0.18), "A"),
             ("0.18".into(), "A".into(), 1.0)
@@ -562,7 +533,6 @@ mod tests {
             ("105".into(), "°C".into(), 1.0)
         );
 
-        // Bidirectional parsing: bare numbers respect active_scale; explicit suffixes override!
         assert_eq!(parse_si_input("25", 1000.0, "Hz"), Some(25_000.0));
         assert_eq!(parse_si_input("800Hz", 1000.0, "Hz"), Some(800.0));
         assert_eq!(parse_si_input("800 Hz", 1000.0, "Hz"), Some(800.0));

@@ -8,7 +8,6 @@ import numpy as np
 
 def fit_gravity_id(path: Path):
     rows = list(csv.DictReader(path.open(encoding="utf-8")))
-    # Use only the stationary 'hold' phase (discard first 0.5 s of each hold segment)
     pts_theta, pts_tau = [], []
     seg_t, seg_th, seg_tau = [], [], []
     for r in rows:

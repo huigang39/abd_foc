@@ -235,7 +235,6 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
         if (drive->calibration_kind == 1u || drive->calibration_kind == 3u)
             parameters->completed_calibrations |= 4u;
         parameters->backup_calibration_pending = true;
-        if (parameters->review_hold) parameters->review_awaiting = true;
     }
     const bool motor_calibrated = encoder_done &&
         (drive->calibration_kind == 1u || drive->calibration_kind == 2u);
@@ -250,7 +249,7 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
         drive->aligned && drive->calibration_backup.committed) {
         parameters->completed_calibrations |= 1u;
         parameters->backup_calibration_pending = true;
-        if (parameters->review_hold) parameters->review_awaiting = true;
+        if (parameters->review_hold && !encoder_done) parameters->review_awaiting = true;
     }
     parameters->calibration_seen = drive->calibrating && drive->calibration_kind < 4u;
     if (parameters->torque_zero_seen && !drive->torque.zero.active && drive->torque.zero.completed) {
@@ -283,7 +282,7 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
         calibration_values(drive, values);
         if (memcmp(values, parameters->backup_observed, sizeof(values))) {
             parameters->backup_calibration_pending = true;
-            if (parameters->review_hold) parameters->review_awaiting = true;
+            if (parameters->review_hold && !encoder_done) parameters->review_awaiting = true;
             memcpy(parameters->backup_observed, values, sizeof(values));
         }
     }

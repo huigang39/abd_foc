@@ -106,7 +106,7 @@ pub(crate) fn sdk(workspace: &Path) -> Result<PathBuf, String> {
             }
         });
     if !candidate.is_dir() {
-        return Err("未找到 HPM SDK, 请点击「导入平台 SDK」选择目录".into());
+        return Err(crate::terminal::tr("HPM SDK not found. Select the SDK directory in the build settings.","未找到 HPM SDK, 请点击「导入平台 SDK」选择目录").into());
     }
     validate_sdk_dir(&candidate)
 }
@@ -124,7 +124,7 @@ pub(crate) fn compile(
     }
     let selected = toolchains::resolve(workspace, project)?;
     if selected["driver"] != "gcc" || !text(&selected["target"]).starts_with("riscv32") {
-        return Err("HPM5E3Y 需要 riscv32-unknown-elf GCC".into());
+        return Err(crate::terminal::tr("HPM5E3Y requires riscv32-unknown-elf GCC.","HPM5E3Y 需要 riscv32-unknown-elf GCC").into());
     }
     let sdk = sdk(workspace)?;
     let compiler = PathBuf::from(text(&selected["executable"]));
@@ -215,10 +215,10 @@ pub(crate) fn compile(
     let layout = crate::generator::hpm_board::flash(project)?;
     let flash_base = layout["rv32"]["address"]
         .as_u64()
-        .ok_or("缺少固件 Flash 分区起始地址")?;
+        .ok_or(crate::terminal::tr("Missing firmware flash start address.","缺少固件 Flash 分区起始地址"))?;
     let flash_bytes = layout["rv32"]["maxBytes"]
         .as_u64()
-        .ok_or("缺少固件 Flash 分区容量")?;
+        .ok_or(crate::terminal::tr("Missing firmware flash capacity.","缺少固件 Flash 分区容量"))?;
     let layered = layout.get("layers").is_some_and(Value::is_object);
     let linker = file(root, "firmware/hardware/board/platform/hpm5e/rv32.ld")?;
     hashes.insert(
@@ -234,7 +234,7 @@ pub(crate) fn compile(
         true,
         "hw",
     ));
-    let lto = spec["lto"].as_bool().ok_or("请设置 LTO 开关")?;
+    let lto = spec["lto"].as_bool().ok_or(crate::terminal::tr("Specify whether to enable LTO.","请设置 LTO 开关"))?;
     let mut base = vec![
         "-march=rv32imafdc_zicsr_zifencei".to_owned(),
         "-mabi=ilp32d".into(),
@@ -257,12 +257,10 @@ pub(crate) fn compile(
     let file_cache = crate::incremental::FileHashCache::new();
     let compiler_key = format!("{}:{}", external(&compiler), text(&selected["version"]));
     let total_units = sources.len();
-    progress(&format!(
-        "[rv32 0/{total_units}] 开始编译源文件 (共 {total_units} 个)"
-    ));
+    progress(&super::progress::sources("rv32", 0, total_units));
     let build_unit = |(source, name, opt, strict, layer): &(PathBuf, String, String, bool, &'static str)| -> Result<(PathBuf, bool, &'static str, bool), String> {
         if !["O0", "Og", "O1", "O2", "O3", "Os", "Oz"].contains(&opt.as_str()) {
-            return Err(format!("不支持优化级别 {opt}"));
+            return Err(crate::terminal::tr_format!("Unsupported optimization level {opt}","不支持优化级别 {opt}"));
         }
         let obj = obj_dir.join(format!("{name}.o"));
         let mut args = base.clone();
@@ -350,13 +348,11 @@ pub(crate) fn compile(
             let handles: Vec<_> = batch.iter().map(|item| scope.spawn(|| build_unit(item))).collect();
             handles
                 .into_iter()
-                .map(|h| h.join().map_err(|_| "编译线程异常".to_owned()).and_then(|r| r))
+                .map(|h| h.join().map_err(|_| crate::terminal::tr("Compiler worker exited unexpectedly.","编译线程异常").to_owned()).and_then(|r| r))
                 .collect::<Vec<_>>()
         });
         built += batch.len();
-        progress(&format!(
-            "[rv32 {built}/{total_units}] 编译源文件 ({built}/{total_units})"
-        ));
+        progress(&super::progress::sources("rv32", built, total_units));
         for result in results {
             let (obj, is_fast, layer, was_cached) = result?;
             if was_cached {
@@ -374,11 +370,9 @@ pub(crate) fn compile(
     }
     if reused > 0 {
         let rebuilt = total_units.saturating_sub(reused);
-        progress(&format!(
-            "[rv32 {total_units}/{total_units}] 增量编译 {rebuilt} 个, 复用缓存 {reused} 个"
-        ));
+        progress(&super::progress::incremental("rv32", total_units, rebuilt, reused));
     }
-    progress("[rv32 链接] 链接固件镜像");
+    progress(&super::progress::linking("rv32"));
     if lto {
         let mut partial_link = |group_name: &str, group: &mut Vec<PathBuf>| -> Result<(), String> {
             if group.is_empty() {
@@ -778,10 +772,7 @@ pub(crate) fn compile(
         &build.join("reports/target-dependencies.json"),
         &json!({"sdk":sdk,"testedSdkTag":"v1.13.0","identityInputs":inputs,"adapter":"hpm5e3y-ytd"}),
     )?;
-    progress(&format!(
-        "[rv32 1/1] HPM5E3Y 固件链接完成 ({})",
-        crate::compiler::format_size(used_total)
-    ));
+    progress(&super::progress::linked("rv32", total_units, used_total));
     Ok(
         json!({"id":manifest["id"],"root":root,"status":"built","artifacts":artifacts,"manifest":manifest}),
     )

@@ -36,44 +36,6 @@ pub fn hann(samples: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-fn transform(re: &mut [f64], im: &mut [f64]) {
-    let n = re.len();
-    let mut bits = 0usize;
-    while (1usize << bits) < n {
-        bits += 1;
-    }
-    for i in 0..n {
-        let reversed = (0..bits).fold(0usize, |acc, bit| {
-            acc | (((i >> bit) & 1) << (bits - 1 - bit))
-        });
-        if reversed > i {
-            re.swap(i, reversed);
-            im.swap(i, reversed);
-        }
-    }
-    let mut width = 2usize;
-    while width <= n {
-        let step = width / 2;
-        let angle = -2.0 * PI / width as f64;
-        for start in (0..n).step_by(width) {
-            for offset in 0..step {
-                let twiddle = offset as f64 * angle;
-                let cos = twiddle.cos();
-                let sin = twiddle.sin();
-                let even = start + offset;
-                let odd = even + step;
-                let temp_re = re[odd] * cos - im[odd] * sin;
-                let temp_im = re[odd] * sin + im[odd] * cos;
-                re[odd] = re[even] - temp_re;
-                im[odd] = im[even] - temp_im;
-                re[even] += temp_re;
-                im[even] += temp_im;
-            }
-        }
-        width <<= 1;
-    }
-}
-
 pub fn spectrum(samples: &[f64], rate_hz: f64) -> Option<Spectrum> {
     if !rate_hz.is_finite()
         || rate_hz <= 0.0
@@ -95,7 +57,7 @@ pub fn spectrum(samples: &[f64], rate_hz: f64) -> Option<Spectrum> {
     for (index, sample) in samples[..length].iter().enumerate() {
         re[index] = (sample - mean) * coefficients[index];
     }
-    transform(&mut re, &mut im);
+    crate::spectrum_math::transform(&mut re, &mut im);
     let bins = size / 2;
     let mut freqs = Vec::with_capacity(bins);
     let mut mags = Vec::with_capacity(bins);

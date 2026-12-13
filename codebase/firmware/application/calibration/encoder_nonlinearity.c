@@ -80,7 +80,6 @@ void encoder_nonlinearity_step(DriveState *state, uint32_t elapsed_us) {
                 state->policy_faults &= ~(uint32_t)FAULT_ELECTRICAL_OFFSET;
             }
             state->calibrating = false;
-            state->encoder_calibration_progress = 1000u | (5u << 16);
             drive_state_disable(state, out);
             drive_state_update(state, out);
             return;

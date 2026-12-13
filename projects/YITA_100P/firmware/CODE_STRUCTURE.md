@@ -22,10 +22,12 @@
 | 配置模块 | 实现目录与职责 | 主要文件与配置 |
 | --- | --- | --- |
 | 电流环 | `algorithms/current_loop/` 电角度源, 角度延迟补偿, 电流环分频, 采样帧和 d/q 电流调节 | [current\_loop.c](<algorithms/current_loop/current_loop.c>),[编译参数](<firmware/algorithms/current_loop/config.inc>),[页面配置](<firmware/algorithms/current_loop/configuration.json>) |
+| 控制环 | `application/control_loop/` 位置, 速度, PD 与力矩环的嵌套调度, Kt/Ks/Kv 力矩闭环及 DOB, 生成电流给定 | [control.c](<application/control_loop/control.c>),[编译参数](<firmware/application/control_loop/config.inc>),[页面配置](<firmware/application/control_loop/configuration.json>) |
 | 调制器 | `algorithms/modulation/` 按所选 SVPWM / SPWM 将电压给定转换为占空比 | [svpwm.c](<algorithms/modulation/svpwm.c>),[编译参数](<firmware/algorithms/modulation/config.inc>),[页面配置](<firmware/algorithms/modulation/configuration.json>) |
 | 观测器 | `algorithms/observer/` 电气状态观测; 编码器测速配置与实现归速度环 | [torque\_dob.c](<algorithms/observer/torque_dob.c>),[编译参数](<firmware/algorithms/observer/config.inc>),[页面配置](<firmware/algorithms/observer/configuration.json>) |
 | 滤波器 | `algorithms/filter/` 力矩传感器低通滤波及随转速变化的陷波处理 | [torque\_filter.c](<algorithms/filter/torque_filter.c>),[编译参数](<firmware/algorithms/filter/config.inc>),[页面配置](<firmware/algorithms/filter/configuration.json>) |
 | 补偿器 | `algorithms/compensator/` 摩擦与负载力矩倍频补偿, 使用校准辨识结果和配置增益. 角度延迟补偿归电流环 | [friction.c](<algorithms/compensator/friction.c>),[编译参数](<firmware/algorithms/compensator/config.inc>),[页面配置](<firmware/algorithms/compensator/configuration.json>) |
+| 校准 | `application/calibration/` 编码器标定、电角度零位校准和辨识流程 | [calibration.c](<application/calibration/calibration.c>),[编译参数](<firmware/application/calibration/config.inc>),[页面配置](<firmware/application/calibration/configuration.json>) |
 
 ### 应用
 
@@ -33,9 +35,7 @@
 | --- | --- | --- |
 | 调度器 | `application/scheduler/`;`application/sound/` 启动装配, 采样中断与后台任务调度, 以及控制链配置和状态的装配类型 | [main.c](<application/scheduler/main.c>),[编译参数](<firmware/application/scheduler/config.inc>),[页面配置](<firmware/application/scheduler/configuration.json>) |
 | 状态机 | `application/state_machine/` CiA 402 状态, 使能切换, 输出许可和给定发布; 内部生命周期位于 lifecycle 子目录 | [lifecycle.c](<application/state_machine/lifecycle/lifecycle.c>),[编译参数](<firmware/application/state_machine/config.inc>),[页面配置](<firmware/application/state_machine/configuration.json>) |
-| 控制环 | `application/control_loop/` 位置, 速度, PD 与力矩环的嵌套调度, Kt/Ks/Kv 力矩闭环及 DOB, 生成电流给定 | [control.c](<application/control_loop/control.c>),[编译参数](<firmware/application/control_loop/config.inc>),[页面配置](<firmware/application/control_loop/configuration.json>) |
-| 通信 | `application/communication/` J-Link / EtherCAT 指令处理, 协议状态及反馈发布 | [host.c](<application/communication/host.c>),[页面配置](<firmware/application/communication/configuration.json>) |
-| 校准 | `application/calibration/` 电角度零位校准, 结果恢复和进度 | [calibration.c](<application/calibration/calibration.c>),[编译参数](<firmware/application/calibration/config.inc>),[页面配置](<firmware/application/calibration/configuration.json>) |
+| 通信 | `application/communication/` J-Link、EtherCAT 和 CAN-FD 指令处理与反馈发布 | [host.c](<application/communication/host.c>),[页面配置](<firmware/application/communication/configuration.json>) |
 | 故障 | `application/fault/` 故障检测, 温度保护, 锁存, 恢复与故障失能入口 | [fault.c](<application/fault/fault.c>),[编译参数](<firmware/application/fault/config.inc>),[页面配置](<firmware/application/fault/configuration.json>) |
 
 ### SDO

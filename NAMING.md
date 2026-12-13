@@ -1,22 +1,94 @@
 # 工程结构与命名规范
 
-本规范适用于仓库目录, 桌面主程序, 工具库与 CLI, 固件代码库, 工程目录, 测试, 脚本和自有资源. 第三方库, 厂商 SDK, 用户工程名及生成产物由各自的来源管理; 生成器必须输出与代码库一致的模块名称
+本规范适用于工作台、工具库、命令行程序、固件源码、测试与脚本。第三方库、厂商 SDK、用户工程名及生成产物由各自的来源管理。生成器输出与源码库使用相同的模块名称。
 
 ## 仓库目录划分
 
-| 顶层目录 | 职责说明 |
+| 目录 | 职责 |
 | --- | --- |
-| `app/` | 桌面工作台主程序(Cargo 包名 `abd_foc`), `app/src/` 按 `<module>/mod.rs` 划分为 `app/`(`build/`, `device/`, `scope/`, `simulation/`, `tasks/`, `workspace/`), `views/`, `gui/`, `toolkit/`, `widgets/`, `store/`, `simulator/`, `notifications/`, `updates/` 等模块 |
-| `core/` | 公共基础核心库(Cargo 包名 `abd_core`), `core/src/` 按功能域划分为 `config/`, `control/`, `device/`, `firmware/`, `runtime/`, `scope/`, `cli_format.rs`, `diagnostics.rs`, 供 `app/` 与 `tools/rtcode` 共同依赖 |
-| `tools/rtcode/` | 配置校验, C 固件/Bootloader 源码生成与交叉编译工具库及 CLI(可执行文件 `rtcode`), `src/` 划分为 `project/`, `validation/`, `generator/`, `compiler/`, `packaging/`, `simulation/`, `cli/` |
-| `tools/rtlink/` | 纯通用且无产品特化代码的 J-Link(保留直接 `mem-read`/`mem-write` 与 `flash-*` 裸读写擦除, 支持 DMR/HSS/RTT/RTT-Plus 四种采样模式且 HSS 不可用时自动回退 DMR), EtherCAT, CAN-FD 通信, 跨传输层统一的 SDO/PDO 数据模型(`sdo` 按需读写与 `pdo` 多频周期 `txpdo`/`rxpdo` 引擎, 零固件侵入兼容 J-Link 与 EtherCAT), TUI 终端界面及极简 CLI(可执行文件 `rtlink`), `src/` 划分为 `memory.rs`, `profile.rs`, `session/`, `jlink/`, `ethercat/`, `canfd/`, `stream/`, `tui/`, `cli/` |
-| `tools/rtscope/` | 纯通用且无产品特化代码的波形信号处理, 统计, FFT 频谱, 实时网页示波器(`live`), 终端盲文波形示波器(`tui`)与桌面共用的绘图引擎及 CLI(可执行文件 `rtscope`), `src/` 划分为 `analysis/`, `render/`, `live/`, `tui/`, `cli/` |
-| `codebase/` | 嵌入式 C 代码库模板, 包含 `firmware/`, `bootloader/` 与源码组合清单 `library.json` |
-| `projects/` | 执行器工程目录, 每个工程子目录直接平铺 `<工程名>.json`(Schema v2), 生成的 `firmware/` 源码目录与 `build/` 编译产物目录(不嵌套多层隐藏目录) |
-| `assets/` | 静态资源目录, 包含 `fonts/`, `icons/`, `locales/`(BCP 47 多语言文件), `midi/` 与应用图标资源 |
-| `scripts/` | 脚本目录: 根目录存放仓库级资源与导入脚本, `scripts/packaging/` 存放安装包构建脚本与配置, `scripts/bench/` 存放台架实验与分析脚本 |
-| `tests/` | 单元测试目录, 其中 `tests/firmware/` 存放主机侧 C 固件算法与通信单测 |
-| `vendor/` | 仍在使用的本地第三方补丁与平台 SDK 资源 |
+| `tools/rtcode/src/terminal/` | 四个工具共用的命令行参数、帮助和输出格式，以及三个终端界面的快捷键帮助和终端状态管理 |
+| `tools/rtstudio/` | 桌面工作台。窗口与启动流程在 `src/shell/`，服务管理与通信在 `src/cli_client/`，状态在 `src/state/`，面板在 `src/renderer/`，通用控件在 `src/widgets/`，绘图在 `src/canvas_plot/` |
+| `tools/rtcode/` | 工程、配置校验、代码生成与构建。`src/serve/` 负责工程状态与操作，`src/rtlink_profile/` 负责通信配置和参数描述 |
+| `tools/rtlink/` | J-Link、EtherCAT 和 CAN-FD 通信。`src/daemon/` 区分硬件轮询、参数邮箱、运动控制、工作流、状态快照及波形传输 |
+| `tools/rtscope/` | 波形采集和分析。`src/daemon/` 区分采样缓存、通道描述、视图、游标与 RPC |
+| `configuration/` | 工程结构、芯片与平台配置、工作台模板 |
+| `presets/` | 执行器、驱动板及配套预设 |
+| `codebase/` | 固件与引导程序源码、组合清单和许可声明 |
+| `projects/` | 工程及其配套配置、生成源码和构建产物 |
+| `assets/` | 字体、图标、语言资源与 MIDI 文件 |
+| `scripts/` | 资源处理、工程导入、打包和台架实验 |
+| `tests/firmware/` | 主机侧固件算法和通信测试 |
+| `vendor/` | 第三方补丁与平台 SDK |
+
+在仓库根目录执行 `cargo build --workspace --release --locked` 构建配套的四个程序。工作台启动时优先使用同目录的工具，开发目录中缺失的工具会尝试自动构建。修改工具源码或内嵌配置后需重新构建工作区。
+
+## 示波器与参数
+
+- 采样数据依次经过 `rtlink/src/daemon/scope_stream.rs`、`rtscope/src/daemon/samples.rs` 和 `rtstudio/src/state/samples.rs`。通道定义随版本更新，采样点按序号增量传输。
+- 工作台的示波器操作在 `renderer/scope/`，时域和频谱共用 `canvas_plot/scope/` 绘制。滚轮调整时间范围，拖动平移，双击切换全览与跟随。点击通道名切换显隐，点击色点或右键打开样式面板。点击频谱和眼睛图标之间的标签按钮可切换读数，也可在采样设置中切换「右侧数值标签」。默认开启，关闭时绘图区自动加宽，重启后保留选择。
+- SDO 在离线时按当前工程展示运行参数的只读参考值。连接后只显示设备确认可写的运行参数，包括已编入固件的功能所提供的在线开关。标记为需停机修改的参数要先失能。未编入固件的功能必须在配置页选择并重新编译、烧录。
+
+## 命令行与终端操作
+
+四个工具都支持 `--help`、`help <命令>`、`<命令> -h` 和 `-V`。用 `--json` 输出 JSON，`--compact` 输出单行 JSON，`--output-file <文件>` 另存结果，`--no-color` 关闭命令行颜色。脚本可用 `schema --json` 获取命令列表，用退出码判断是否成功。
+
+从仓库根目录运行下面的 PowerShell 命令可直接使用本次构建的程序。开发时运行 `cargo build --workspace --locked`，把路径中的 `release` 换成 `debug` 即可。
+
+```powershell
+.\target\release\rtstudio.exe gui
+.\target\release\rtstudio.exe inspect --compact
+.\target\release\rtlink.exe tui
+.\target\release\rtscope.exe tui --demo
+.\target\release\rtcode.exe tui --project projects/NEO_125E/NEO_125E.rtcode.json
+```
+
+`rtstudio inspect` 读取正在运行的工作台状态。四个工具都可以用 `gui` 或 `--gui` 打开工作台。`rtlink`、`rtscope` 和 `rtcode` 还支持 `tui` 或 `--tui`，在交互式终端中运行。
+
+- 按 `F1` 或 `?` 查看快捷键，`Tab` 和 `Shift+Tab` 切换视图，`Esc` 返回，主界面按 `q` 或 `Ctrl+C` 退出。
+- `rtcode tui` 省略 `--project` 时列出仓库下的工程。按 `Enter` 或 `r` 重新检查工程，`g` 生成源码，`b` 编译固件。生成和编译会写入工程输出目录，可用 `--output <目录>` 指定其他位置。
+- 工作台底栏显示编译和烧录进度。百分比按阶段和已完成文件数计算。警告黄灯慢闪，错误红灯快闪。长消息可从通知的「查看详情」打开、滚动和复制。
+
+### 从命令行操作工作台
+
+`rtstudio start` 启动并等待工作台就绪。`rtstudio open` 可以直接打开工程。已有工作台时会复用窗口，未启动时自动启动。控制命令连接当前用户临时目录中最后登记的本机工作台实例。更新程序后先保存工程并重启旧窗口。
+
+下面的 PowerShell 示例从仓库根目录打开工程，查看构建页面，切到示波器并选择通道。
+
+```powershell
+$studio = ".\target\release\rtstudio.exe"
+& $studio open YITA_100P
+& $studio page build
+& $studio panel scope
+& $studio list channels
+& $studio scope channels output_position_rad output_speed_rad_s
+& $studio scope window 0.5
+& $studio scope labels off
+& $studio inspect --compact
+```
+
+| 操作 | 命令 |
+| --- | --- |
+| 列出可用 ID | `list`、`list projects`、`list pages`、`list panels`、`list presets`、`list channels` |
+| 打开工程 | `open YITA_100P`、`open projects/NEO_125E`、`open <文件>`。对话框优先显示工程和工作台文件，选择同名 `.rtlink.json` 或 `.rtscope.json` 时会查找工程文件 |
+| 切换页面、面板或布局 | `navigate 构建`、`panel sdo`、`preset dual_tuning`、`workspace configure` |
+| 查看和修改配置 | `get /name`、`get '$code/validation'`、`set /name 新工程名`。`set` 只修改现有字段，类型必须匹配。用 `--string` 明确传入字符串 |
+| 保存、生成和编译 | `project save`、`project generate --wait`、`project build --wait`。不加 `--wait` 时，生成和编译只返回任务已启动，进度可通过 `inspect` 查询 |
+| 控制波形 | `scope pause`、`scope resume`、`scope clear`、`scope all`、`scope follow`、`scope fft on`、`scope scale normalized`、`scope trigger normal output_speed_rad_s 1 rising` |
+| 多个示波器 | `scope new` 会返回面板 ID。用 `scope window 2 --panel op::scope:2` 指定面板。右侧数值标签为全局设置 |
+| 调试和通知 | `sdo search 闭环`、`pdo group 输出轴`、`modal status on`、`modal notification <ID>`、`modal notification off` |
+| 外观与退出 | `theme light`、`theme dark`、`theme system`、`quit`。退出前需先保存修改并等待任务完成 |
+
+先用 `help scope` 或 `help project` 查看完整参数。`open`、`project new` 检测到未保存的修改时会停止，明确需要放弃修改时可加 `--discard`。`rpc rtcode project.state --compact` 读取工程服务结果。`action --file actions.json` 可发送工作台模板使用的动作，返回发送状态。`batch` 按顺序发起动作，其中的异步任务可能同时运行。有先后依赖的操作请分别调用命令并检查退出码。
+
+```json
+{
+  "action": "batch",
+  "steps": [
+    {"action": "set_appearance", "mode": "dark"},
+    {"action": "navigate", "workspace": "configure", "page": "build"}
+  ]
+}
+```
 
 ## 基本命名规则
 

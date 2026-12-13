@@ -55,7 +55,8 @@ void control_loop_step(DriveState *drive_state, uint32_t elapsed_us) {
         drive_state->feedback_direction = direction;
     }
     const SpeedObserverOutput speed =
-        speed_observer_update(&drive_state->observer, (SpeedObserverInput){angle, dt, valid});
+        speed_observer_sample(&drive_state->observer, angle, sample_frame->motor_sample_us,
+                              sample_frame->now_us, valid);
     drive_state->speed_valid = speed.valid;
     const bool position_valid = drive_config->position_output_axis
                                     ? sample_output->output_position_valid

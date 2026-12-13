@@ -15,14 +15,9 @@ const FORMAT: &str = "abd-firmware-layer/1";
 pub const LAYERS: [(&str, &str); 3] = crate::execution::LAYERS;
 
 pub(crate) fn module_layer(id: &str) -> &'static str {
-    if matches!(id, "actuator" | "common") {
-        return "hw";
-    }
-    match crate::module_layout::page_for_module(id).map(|page| page.group) {
-        Some(crate::module_layout::Group::Algorithm) => "algo",
-        Some(
-            crate::module_layout::Group::Application | crate::module_layout::Group::Parameters,
-        ) => "app",
+    match crate::configuration::module(id)["layer"].as_str() {
+        Some("algo") => "algo",
+        Some("app") => "app",
         _ => "hw",
     }
 }

@@ -43,7 +43,6 @@ def load_curve(prefix, freqs):
             "bus_v_min": float(hw["bus_v_min"]),
             "bus_v_max": float(hw["bus_v_max"]),
         })
-    # Unwrap phase lag monotonically
     raw_rad = np.deg2rad([p["phase_lag_deg"] for p in pts])
     unwrapped_deg = np.rad2deg(np.unwrap(raw_rad))
     for p, ph in zip(pts, unwrapped_deg):

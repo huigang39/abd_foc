@@ -56,7 +56,6 @@ def main():
     d['load20_nm'] = load20
     d['hf_nm'] = hf
 
-    # 1. Pick best 8s HIGH-SPEED drag window (highest mean |speed| * speed_max)
     best_hi = (0.0, -1.0)
     for t0 in np.arange(0.0, t.max() - 8.5, 0.5):
         s = d[(d['host_s'] >= t0) & (d['host_s'] < t0 + 8.0)]
@@ -66,7 +65,6 @@ def main():
         if sc > best_hi[1]:
             best_hi = (t0, sc)
 
-    # 2. Pick best 8s LOW-SPEED drag window (mean |speed| in 0.2..0.9, max |speed| < 1.3, non-overlapping with high-speed)
     best_lo = (0.0, -1.0)
     for t0 in np.arange(0.0, t.max() - 8.5, 0.5):
         if abs(t0 - best_hi[0]) < 8.0:
@@ -77,13 +75,11 @@ def main():
         wm = s['speed_rad_s'].abs().mean()
         wmx = s['speed_rad_s'].abs().max()
         if 0.15 <= wm <= 0.95 and wmx < 1.45:
-            # Prefer sustained gentle dragging (high fraction of |w| in 0.15..1.0)
             frac = ((s['speed_rad_s'].abs() >= 0.15) & (s['speed_rad_s'].abs() <= 1.0)).mean()
             sc = frac * (s['load_nm'].max() - s['load_nm'].min() + 1.0)
             if sc > best_lo[1]:
                 best_lo = (t0, sc)
     if best_lo[1] < 0:
-        # fallback: any non-overlapping moving window with max speed > 0.20, else allow partial overlap
         for min_gap in (8.0, 4.0, 2.0):
             for t0 in np.arange(0.0, t.max() - 8.5, 0.5):
                 if abs(t0 - best_hi[0]) < min_gap:
@@ -100,7 +96,6 @@ def main():
             if best_lo[1] >= 0:
                 break
 
-    # 3. Pick best 6s HOVER window (highest |load_nm| with max|w| < 0.05, preferring 1s settled after stop)
     best_hov = None
     for settle in (1.0, 0.0):
         for t0 in np.arange(settle, t.max() - 6.0, 0.5):
@@ -141,7 +136,6 @@ def main():
 
     fig, axes = plt.subplots(5, 1, figsize=(13, 15.5))
 
-    # Panel 1: 60s overview
     ref_lbl = '参考力矩(0.00 Nm)' if (args.kd == 0.0 and float(np.max(np.abs(tgt))) < 0.05) else f'参考力矩(重力前馈 - {args.kd:.2f}·ω)'
     axes[0].plot(t, ref, color='#1f77b4', lw=1.2, alpha=0.9, label=ref_lbl)
     axes[0].plot(t, load, color='#ff7f0e', lw=0.8, alpha=0.85, label='实测输出力矩 (Nm)')
@@ -154,7 +148,6 @@ def main():
     axes[0].legend(loc='upper right', ncol=2, fontsize=9)
     axes[0].grid(True, alpha=0.3)
 
-    # Panel 2: Low-speed drag (20 Hz LP torque reading fluctuation)
     fluct_name = '20 Hz 低通力矩读数' if is_zero_torque else '20 Hz 低通力矩波动(去重力)'
     raw_name = '原始力矩读数' if is_zero_torque else '原始力矩波动(去重力)'
     axes[1].plot(w_lo['host_s'], w_lo['err_nm'], color='#ffbb78', lw=0.75, alpha=0.6,
@@ -176,7 +169,6 @@ def main():
     axes[1].legend(h1 + h1r, l1 + l1r, loc='upper right', fontsize=8.4)
     axes[1].grid(True, alpha=0.3)
 
-    # Panel 3: High-speed drag (20 Hz LP torque reading fluctuation)
     axes[2].plot(w_hi['host_s'], w_hi['err_nm'], color='#ffbb78', lw=0.75, alpha=0.6,
                  label=f"{raw_name}: RMS = {np.sqrt(np.mean(w_hi['err_nm']**2)):.3f} Nm")
     axes[2].plot(w_hi['host_s'], w_hi['fluct20_nm'], color='#1f77b4', lw=1.3, alpha=0.95,
@@ -196,7 +188,6 @@ def main():
     axes[2].legend(h2 + h2r, l2 + l2r, loc='upper right', fontsize=8.4)
     axes[2].grid(True, alpha=0.3)
 
-    # Panel 4: Hover noise (raw vs 20 Hz LP)
     hz = w_hov['load_nm'].values - w_hov['load_nm'].mean()
     hz20 = w_hov['load20_nm'].values - w_hov['load20_nm'].mean()
     axes[3].plot(w_hov['host_s'], hz, color='#ffbb78', lw=0.8, alpha=0.7,
@@ -212,7 +203,6 @@ def main():
     axes[3].legend(loc='upper right', fontsize=8.8)
     axes[3].grid(True, alpha=0.3)
 
-    # Panel 5: Spectrum 1..195 Hz (Low-speed vs High-speed vs Hover)
     for sig, lbl, col, lw in [
         (w_hi['err_nm'].values, f"高速拖动段(峰值 {w_hi['speed_rad_s'].abs().max():.2f} rad/s)", '#ff7f0e', 1.7),
         (w_lo['err_nm'].values, f"低速拖动段(峰值 {w_lo['speed_rad_s'].abs().max():.2f} rad/s)", '#1f77b4', 1.7),

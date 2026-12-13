@@ -74,7 +74,6 @@ def main():
     plt.rcParams["axes.unicode_minus"] = False
     fig, axes = plt.subplots(3, 1, figsize=(11, 8.5))
 
-    # Align first 5 s of steady swing
     w0 = d_off["t"] <= 5.0
     w1 = d_on["t"] <= 5.0
     axes[0].plot(d_off["t"][w0], d_off["grav"][w0], label="理论重力力矩 τ_grav = 1.96 sinθ", lw=1.6, ls="--", color="tab:green")

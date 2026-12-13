@@ -622,7 +622,7 @@ pub mod timing {
         let hz = at(project, "hw-peripherals", "pwmHz")
             .as_f64()
             .filter(|n| n.is_finite() && *n > 0.0)
-            .ok_or("hw-peripherals.pwmHz 必须为有效的正数, 才能计算零偏采样时长")?;
+            .ok_or(crate::terminal::tr("Set a positive PWM frequency to compute the offset sampling time.", "hw-peripherals.pwmHz 必须为有效的正数, 才能计算零偏采样时长"))?;
         let exact = duration * hz / 1000.0;
         let nearest = exact.round();
         let count =

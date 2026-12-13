@@ -1,0 +1,302 @@
+use super::*;
+
+impl RtlinkDaemonState {
+    pub(super) fn tick_canfd_session(
+        &mut self,
+        live_canfd: &mut Option<crate::canfd::ZlgCanFdChannel>,
+        dt_s: f64,
+    ) {
+        let backed_off = self
+            .last_hw_error_at
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(600));
+        if backed_off {
+            return;
+        }
+        let spec = self.profile.connection.canfd.clone().unwrap_or_default();
+        if live_canfd.is_none() {
+            if self.canfd_adapter.trim().is_empty() {
+                self.refresh_canfd_adapters();
+            }
+            match crate::canfd::ZlgCanFdChannel::open(
+                &self.canfd_adapter,
+                self.canfd_nominal_bps,
+                self.canfd_data_bps,
+                self.canfd_termination,
+            ) {
+                Ok(opened) => {
+                    let _ = opened.configure_stream_rate(
+                        self.canfd_node_id,
+                        spec.stream_cfg_cob_base,
+                        true,
+                        self.configured_sample_hz,
+                    );
+                    self.canfd_last_stream_hz = self.configured_sample_hz;
+                    self.canfd_last_hw_us = None;
+                    self.canfd_time_acc_s = self.started.elapsed().as_secs_f64();
+                    *live_canfd = Some(opened);
+                    self.last_hw_error_at = None;
+                }
+                Err(e) => {
+                    if self.last_hw_error_at.is_none() {
+                        self.push_log("warn", "canfd", format!("打开 CAN-FD 失败: {e}"));
+                    }
+                    self.last_hw_error_at = Some(Instant::now());
+                    return;
+                }
+            }
+        }
+
+        let Some(ch) = live_canfd.as_mut() else {
+            return;
+        };
+
+        if self.canfd_scan_requested {
+            self.canfd_scan_requested = false;
+            let nodes = ch.scan_online_nodes(spec.sdo_req_cob_base, spec.sdo_resp_cob_base);
+            if !nodes.is_empty() {
+                self.canfd_nodes = nodes
+                    .iter()
+                    .map(crate::canfd::CanFdScannedNode::to_option_json)
+                    .collect();
+            }
+            let _ = ch.configure_stream_rate(
+                self.canfd_node_id,
+                spec.stream_cfg_cob_base,
+                true,
+                self.configured_sample_hz,
+            );
+            self.revision += 1;
+        }
+
+        if (self.configured_sample_hz - self.canfd_last_stream_hz).abs() >= 1.0 {
+            let _ = ch.configure_stream_rate(
+                self.canfd_node_id,
+                spec.stream_cfg_cob_base,
+                true,
+                self.configured_sample_hz,
+            );
+            self.canfd_last_stream_hz = self.configured_sample_hz;
+        }
+
+        let tx_cob = u32::from(spec.tx_pdo_cob_base + u16::from(self.canfd_node_id));
+        let sdo_resp_cob = u32::from(spec.sdo_resp_cob_base + u16::from(self.canfd_node_id));
+        match ch.receive_batch(0) {
+            Ok(frames) => {
+                for f in frames {
+                    if f.id == tx_cob {
+                        let decoded = spec.tx_pdo.decode_entries(&f.data);
+                        for (k, v) in decoded {
+                            if k.starts_with("rx_") {
+                                self.rxpdo_actual_values.insert(k.clone(), v);
+                            }
+                            self.txpdo_values.insert(k, v);
+                        }
+                        if let (Some(&m_pos), Some(pp)) = (
+                            self.txpdo_values.get("motor_position_rad"),
+                            self.profile.diagnostics["polePairs"]
+                                .as_f64()
+                                .filter(|p| *p >= 1.0),
+                        ) {
+                            let elec = (m_pos * pp).rem_euclid(std::f64::consts::TAU);
+                            self.txpdo_values
+                                .insert("electrical_angle_rad".into(), elec);
+                        }
+                        let sample_t = if let Some(hw_us) = spec.tx_pdo.decode_timestamp_us(&f.data)
+                        {
+                            let scale = spec.tx_pdo.timestamp_scale_sec.unwrap_or(1e-6);
+                            if let Some(prev_us) = self.canfd_last_hw_us {
+                                let delta_ticks = hw_us.wrapping_sub(prev_us);
+                                if delta_ticks > 0 && delta_ticks < 2_000_000 {
+                                    self.canfd_time_acc_s += f64::from(delta_ticks) * scale;
+                                } else if delta_ticks >= 2_000_000 {
+                                    self.canfd_time_acc_s = self.started.elapsed().as_secs_f64();
+                                }
+                            } else {
+                                self.canfd_time_acc_s = self.started.elapsed().as_secs_f64();
+                            }
+                            self.canfd_last_hw_us = Some(hw_us);
+                            self.canfd_time_acc_s
+                        } else {
+                            self.started.elapsed().as_secs_f64()
+                        };
+                        self.record_hardware_sample();
+                        self.queue_scope_sample(sample_t);
+                    } else if f.id == sdo_resp_cob && f.data.len() >= 44 && f.data[0] == 0x90 {
+                        let slice = usize::from(f.data[1]);
+                        if slice < 4 {
+                            for i in 0..10 {
+                                let w = u32::from_le_bytes(
+                                    f.data[4 + i * 4..8 + i * 4].try_into().unwrap_or([0; 4]),
+                                );
+                                self.canfd_diag_words[slice * 10 + i] = w;
+                            }
+                            if slice == 3 && self.canfd_diag_words[0] == 0x3147_4444 {
+                                self.diag_poller
+                                    .feed_diagnostics_words(1, &self.canfd_diag_words[..37]);
+                            }
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                self.push_log("warn", "canfd", format!("CAN-FD 接收中断: {e}"));
+                *live_canfd = None;
+                self.last_hw_error_at = Some(Instant::now());
+                return;
+            }
+        }
+
+        self.step_gravity_and_midi(dt_s);
+        let now_s = self.started.elapsed().as_secs_f64();
+        let cur_statusword = self.txpdo_values.get("statusword").copied().unwrap_or(0.0) as u16;
+        let desired_mode = self
+            .rxpdo_values
+            .get("mode")
+            .and_then(as_f64)
+            .map(|v| v.round() as i64)
+            .unwrap_or(9)
+            .clamp(-128, 127) as i8;
+
+        let pulse_ready = self
+            .last_pulse_step_at
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(8));
+        let (eff_ctrl, eff_flags, force_tx) = if pulse_ready
+            && let Some(pulse_cw) = self.pending_ctrl_pulses.pop_front()
+        {
+            self.last_pulse_step_at =
+                if self.pending_ctrl_pulses.is_empty() && self.pending_flag_pulses.is_empty() {
+                    None
+                } else {
+                    Some(Instant::now())
+                };
+            (pulse_cw, 0u8, true)
+        } else if pulse_ready && let Some(pulse_fl) = self.pending_flag_pulses.pop_front() {
+            self.last_pulse_step_at =
+                if self.pending_ctrl_pulses.is_empty() && self.pending_flag_pulses.is_empty() {
+                    None
+                } else {
+                    Some(Instant::now())
+                };
+            (6u16, pulse_fl, true)
+        } else {
+            let want_cw = self
+                .rxpdo_values
+                .get("controlword")
+                .and_then(as_f64)
+                .map(|v| v.round().clamp(0.0, 65535.0) as u16)
+                .unwrap_or(6);
+            let stepped_cw = if want_cw == 15 && !spec.enable_sequence.is_empty() {
+                if (cur_statusword & 0x0008) != 0 {
+                    6
+                } else if (cur_statusword & 0x006F) == 0x0040 {
+                    spec.enable_sequence.first().copied().unwrap_or(6)
+                } else if (cur_statusword & 0x006F) == 0x0021 && spec.enable_sequence.len() >= 2 {
+                    spec.enable_sequence[1]
+                } else {
+                    15
+                }
+            } else {
+                want_cw
+            };
+            (stepped_cw, 0u8, false)
+        };
+
+        let (eff_target, eff_vel_ff, eff_trq_ff) =
+            self.compute_effective_motion_commands(cur_statusword, now_s);
+
+        let mut sig_h = std::collections::hash_map::DefaultHasher::new();
+        use std::hash::{Hash, Hasher};
+        eff_ctrl.hash(&mut sig_h);
+        desired_mode.hash(&mut sig_h);
+        eff_flags.hash(&mut sig_h);
+        eff_target.to_bits().hash(&mut sig_h);
+        eff_vel_ff.to_bits().hash(&mut sig_h);
+        eff_trq_ff.to_bits().hash(&mut sig_h);
+        let cmd_sig = sig_h.finish();
+
+        let due_tx = force_tx
+            || cmd_sig != self.last_cmd_signature
+            || self
+                .last_cmd_write_at
+                .is_none_or(|t| t.elapsed() >= Duration::from_millis(8));
+        if due_tx {
+            self.mbox_sequence = self.mbox_sequence.wrapping_add(1).max(1);
+            let frame_len = crate::canfd::normalize_canfd_len(spec.rx_pdo.size.clamp(24, 64));
+            let mut payload = vec![0u8; frame_len];
+            let seq_off = spec.rx_pdo.sequence_offset.unwrap_or(0);
+            crate::canfd::encode_scalar_into(
+                &mut payload,
+                seq_off,
+                "u32",
+                f64::from(self.mbox_sequence),
+            );
+            for entry in &spec.rx_pdo.entries {
+                let key = entry.id.strip_prefix("rxpdo.").unwrap_or(&entry.id);
+                let v = match key {
+                    "controlword" => Some(f64::from(eff_ctrl)),
+                    "mode" => Some(f64::from(desired_mode)),
+                    "cal_command" | "flags" => Some(f64::from(eff_flags)),
+                    "target" | "velocity_ff" | "torque_ff" => None,
+                    other => self.rxpdo_values.get(other).and_then(as_f64),
+                };
+                if let Some(val) = v {
+                    crate::canfd::encode_scalar_into(
+                        &mut payload,
+                        entry.offset,
+                        &entry.data_type,
+                        val,
+                    );
+                }
+            }
+            let routed_off = spec
+                .target_routing
+                .iter()
+                .find(|r| r.modes.contains(&i64::from(desired_mode)))
+                .map(|r| r.offset)
+                .unwrap_or(12);
+            crate::canfd::encode_scalar_into(&mut payload, routed_off, "f32", eff_target);
+            if routed_off != 12 {
+                crate::canfd::encode_scalar_into(&mut payload, 12, "f32", eff_vel_ff);
+            }
+            if routed_off != 16 {
+                crate::canfd::encode_scalar_into(&mut payload, 16, "f32", eff_trq_ff);
+            }
+
+            let brs = self.canfd_data_bps > self.canfd_nominal_bps;
+            let rx_cob = u32::from(spec.rx_pdo_cob_base + u16::from(self.canfd_node_id));
+            if let Some(ch_ref) = live_canfd.as_ref()
+                && ch_ref.send_fd(rx_cob, false, brs, &payload).is_ok()
+            {
+                self.last_cmd_signature = cmd_sig;
+                self.last_cmd_write_at = Some(Instant::now());
+            }
+        }
+
+        if let Some(snd) = self.pending_sound_frame.take()
+            && let Some(ch_ref) = live_canfd.as_ref()
+        {
+            let mut snd_buf = [0u8; 20];
+            for (i, &val) in snd.iter().enumerate() {
+                snd_buf[i * 4..i * 4 + 4].copy_from_slice(&val.to_le_bytes());
+            }
+            let brs = self.canfd_data_bps > self.canfd_nominal_bps;
+            let snd_cob = 0x220u32 + u32::from(self.canfd_node_id);
+            let _ = ch_ref.send_fd(snd_cob, false, brs, &snd_buf);
+        }
+
+        if self
+            .last_diag_poll_at
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(120))
+        {
+            if let Some(ch_ref) = live_canfd.as_ref() {
+                let _ = ch_ref.request_diagnostics_slice(
+                    self.canfd_node_id,
+                    spec.sdo_req_cob_base,
+                    self.canfd_diag_slice,
+                );
+                self.canfd_diag_slice = (self.canfd_diag_slice + 1) & 3;
+            }
+            self.last_diag_poll_at = Some(Instant::now());
+        }
+    }
+}

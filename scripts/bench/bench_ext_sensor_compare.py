@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Compare internal torque sensor & closed-loop tracking against external bench torque transducer."""
 
 from __future__ import annotations
 
@@ -31,8 +30,8 @@ OUT_CSV_DIR = REPORT_DIR / "4_力矩闭环" / "csv_外置力传对比"
 OUT_PNG = REPORT_DIR / "4_力矩闭环" / "外置台架力矩传感器精度对比图.png"
 
 CURRENT_SENSOR_GAIN = -1.1939
-FULL_SCALE_HALF = 50.0   # ±50 Nm rated test amplitude
-FULL_SCALE_SPAN = 100.0  # 100 Nm peak-to-peak span
+FULL_SCALE_HALF = 50.0
+FULL_SCALE_SPAN = 100.0
 
 
 def parse_xlsx_sheet1(xlsx_path: Path) -> tuple[list[str], list[list[str]]]:
@@ -94,7 +93,6 @@ def calc_err_stats(err: np.ndarray) -> dict[str, float]:
 
 def main() -> None:
     hdr, raw_ext_rows = parse_xlsx_sheet1(XLSX_PATH)
-    # Keep only the initial monotonically increasing timestamp prefix (bench logger overwrites top of previous xlsx)
     ext_rows: list[list[str]] = []
     prev_dt: datetime | None = None
     for row in raw_ext_rows:
@@ -108,7 +106,6 @@ def main() -> None:
     stale_rows_dropped = len(raw_ext_rows) - len(ext_rows)
     assert len(ext_rows) > 500, f"Unexpected external rows: {len(ext_rows)}"
 
-    # Export clean external CSV
     ext_csv_path = RUN_DIR / "external_bench_sensor.csv"
     with open(ext_csv_path, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
@@ -118,14 +115,13 @@ def main() -> None:
     t0 = datetime.strptime(ext_rows[0][0], "%Y-%m-%d %H:%M:%S.%f")
     ext_wall = [r[0] for r in ext_rows]
     ext_t = np.array([(datetime.strptime(r[0], "%Y-%m-%d %H:%M:%S.%f") - t0).total_seconds() for r in ext_rows])
-    ext_raw_inst = np.array([float(r[4]) for r in ext_rows])   # 负载瞬态扭矩
-    ext_raw_filt = np.array([float(r[5]) for r in ext_rows])   # 负载扭矩 (0.5s filtered)
-    ext_tau = -ext_raw_inst                                     # Sign-aligned with internal load_nm
-    ext_ang = np.array([float(r[14]) for r in ext_rows])       # 负载高分编码器角度 (deg)
-    ext_sup_v = np.array([float(r[21]) for r in ext_rows])     # 供电电压 (V)
-    ext_sup_i = np.array([float(r[22]) for r in ext_rows])     # 供电电流 (A)
+    ext_raw_inst = np.array([float(r[4]) for r in ext_rows])
+    ext_raw_filt = np.array([float(r[5]) for r in ext_rows])
+    ext_tau = -ext_raw_inst
+    ext_ang = np.array([float(r[14]) for r in ext_rows])
+    ext_sup_v = np.array([float(r[21]) for r in ext_rows])
+    ext_sup_i = np.array([float(r[22]) for r in ext_rows])
 
-    # Load internal samples.csv
     int_t, int_phase, int_cmd, int_load, int_em, int_iq, int_vbus, int_pos = [], [], [], [], [], [], [], []
     with open(RUN_DIR / "samples.csv", "r", encoding="utf-8") as f:
         for row in csv.DictReader(f):
@@ -151,8 +147,6 @@ def main() -> None:
     t_sine_start = float(int_t[sine_mask][0])
     t_sine_end = float(int_t[sine_mask][-1])
 
-    # High-precision time alignment:
-    # Step 1 (coarse): minimize raw RMSE(yi - ye) so flat idle regions can never spoof linear-fit RMSE
     def raw_rmse_at_offset(off: float) -> float:
         t_al = ext_t - off
         m = (t_al >= t_sine_start) & (t_al <= t_sine_end)
@@ -162,7 +156,6 @@ def main() -> None:
         ye = ext_tau[m]
         return float(np.sqrt(np.mean((yi - ye) ** 2)))
 
-    # Step 2 (fine): minimize post-linear-fit RMSE around best_coarse (ensuring k > 0.5)
     def fit_at_offset(off: float) -> tuple[float, float, float]:
         t_al = ext_t - off
         m = (t_al >= t_sine_start) & (t_al <= t_sine_end)
@@ -184,7 +177,7 @@ def main() -> None:
 
     t_ext_aligned = ext_t - best_off
     m_active = (t_ext_aligned >= t_sine_start) & (t_ext_aligned <= t_sine_end)
-    t_s = t_ext_aligned[m_active] - t_sine_start  # 0..40 s relative to sine start
+    t_s = t_ext_aligned[m_active] - t_sine_start
     yc = np.interp(t_ext_aligned[m_active], int_t, int_cmd)
     yi = np.interp(t_ext_aligned[m_active], int_t, int_load)
     ye = ext_tau[m_active]
@@ -192,17 +185,14 @@ def main() -> None:
     yvbus = np.interp(t_ext_aligned[m_active], int_t, int_vbus)
     yang = ext_ang[m_active]
 
-    # Calibration model: ext ≈ k * int + b  => calibrated_int = k * int + b
     y_cal = k_all * yi + b_all
     res_all = ye - y_cal
     raw_diff_int_minus_ext = yi - ye
     raw_diff_cmd_minus_ext = yc - ye
-    # R^2
     ss_res = float(np.sum(res_all ** 2))
     ss_tot = float(np.sum((ye - np.mean(ye)) ** 2))
     r2_all = 1.0 - ss_res / ss_tot
 
-    # Fundamental harmonic fit (0.05 Hz)
     w = 2.0 * math.pi * 0.05
     X = np.column_stack([np.ones_like(t_s), np.sin(w * t_s), np.cos(w * t_s)])
     cc, *_ = np.linalg.lstsq(X, yc, rcond=None)
@@ -215,7 +205,6 @@ def main() -> None:
     ph_i = float(math.degrees(math.atan2(ci[2], ci[1])))
     ph_e = float(math.degrees(math.atan2(ce[2], ce[1])))
 
-    # Cycle 1 (0..20 s) vs Cycle 2 (20..40 s)
     m_c1 = t_s < 20.0
     m_c2 = t_s >= 20.0
     k_c1, b_c1 = np.polyfit(yi[m_c1], ye[m_c1], 1)
@@ -224,22 +213,16 @@ def main() -> None:
     res_c2 = ye[m_c2] - (k_c2 * yi[m_c2] + b_c2)
     res_c2_global = res_all[m_c2]
 
-    # Positive vs negative half-cycle sensitivity (|tau| > 5 Nm)
     m_pos = yi > 5.0
     m_neg = yi < -5.0
     k_pos, b_pos = np.polyfit(yi[m_pos], ye[m_pos], 1)
     k_neg, b_neg = np.polyfit(yi[m_neg], ye[m_neg], 1)
 
-    # Standard transducer metrology decomposition on Cycle 2 (steady-state cyclic loop):
-    # Separate ascending (t in [20, 25) U [35, 40]) and descending (t in [25, 35))
     t_c2 = t_s[m_c2] - 20.0
     yi_c2 = yi[m_c2]
     ye_c2 = ye[m_c2]
-    # Segment 1: ascending from 0 -> +50 (0..5 s), descending +50 -> -50 (5..15 s), ascending -50 -> 0 (15..20 s)
     idx_peak_pos = int(np.argmax(yi_c2))
     idx_peak_neg = int(np.argmin(yi_c2))
-    # Build monotonic ascending branch (-50 -> +50) and descending branch (+50 -> -50)
-    # Ascending: [idx_peak_neg .. end] concatenated with [0 .. idx_peak_pos]
     asc_yi = np.concatenate([yi_c2[idx_peak_neg:], yi_c2[: idx_peak_pos + 1]])
     asc_ye = np.concatenate([ye_c2[idx_peak_neg:], ye_c2[: idx_peak_pos + 1]])
     ord_asc = np.argsort(asc_yi)
@@ -250,7 +233,7 @@ def main() -> None:
     ord_dsc = np.argsort(dsc_yi)
     dsc_yi, dsc_ye = dsc_yi[ord_dsc], dsc_ye[ord_dsc]
 
-    grid = np.linspace(-48.0, 48.0, 193)  # 0.5 Nm grid
+    grid = np.linspace(-48.0, 48.0, 193)
     ye_asc_g = np.interp(grid, asc_yi, asc_ye)
     ye_dsc_g = np.interp(grid, dsc_yi, dsc_ye)
     hyst_curve = ye_asc_g - ye_dsc_g
@@ -262,8 +245,6 @@ def main() -> None:
     max_nonlin_nm = float(np.max(np.abs(nonlin_curve)))
     rms_nonlin_nm = float(np.sqrt(np.mean(nonlin_curve ** 2)))
 
-    # Repeatability between Cycle 1 and Cycle 2 (after t=2.5s initial fixture breakaway)
-    # Compare descending branch (+48 -> -48) and lower ascending branch (-48 -> 0)
     yi_c1 = yi[m_c1]
     ye_c1 = ye[m_c1]
     i1_p = int(np.argmax(yi_c1))
@@ -276,7 +257,6 @@ def main() -> None:
     max_rep_nm = float(np.max(np.abs(rep_dsc)))
     rms_rep_nm = float(np.sqrt(np.mean(rep_dsc ** 2)))
 
-    # Pre / Post zero check
     m_pre = (t_ext_aligned >= 0.0) & (t_ext_aligned < t_sine_start)
     m_post = (t_ext_aligned > t_sine_end) & (t_ext_aligned <= float(int_t[-1]))
     pre_int = float(np.mean(int_load[int_phase_arr == "sine_prepare"]))
@@ -284,11 +264,9 @@ def main() -> None:
     post_int = float(np.mean(int_load[int_phase_arr == "recovery"]))
     post_ext = float(np.mean(ext_tau[m_post])) if np.any(m_post) else float("nan")
 
-    # Recommended sensor_gain correction
-    # load_nm = (raw - zero) * sensor_gain; ext ≈ k * load_nm => true_gain = sensor_gain * k
     recommended_gain_all = CURRENT_SENSOR_GAIN * k_all
     recommended_gain_c2 = CURRENT_SENSOR_GAIN * float(k_c2)
-    scale_error_pct = (1.0 / k_all - 1.0) * 100.0  # how much internal reads high (+) vs external
+    scale_error_pct = (1.0 / k_all - 1.0) * 100.0
 
     summary = {
         "test_name": "ext_ref_sine_a50_f005_60nm_final_20261208",
@@ -389,7 +367,6 @@ def main() -> None:
     with open(summary_path, "w", encoding="utf-8") as f:
         json.dump(summary, f, ensure_ascii=False, indent=2)
 
-    # Export synchronized aligned comparison CSV (including 1s pre & 0.5s post margin)
     m_export = (t_ext_aligned >= 0.0) & (t_ext_aligned <= float(int_t[-1]))
     aligned_csv_path = RUN_DIR / "aligned_comparison.csv"
     with open(aligned_csv_path, "w", encoding="utf-8-sig", newline="") as f:
@@ -438,7 +415,6 @@ def main() -> None:
                 f"{float(ext_sup_i[idx]):.4f}",
             ])
 
-    # ---- Plot 4-panel Chinese Comparison Figure ----
     fig = plt.figure(figsize=(14.5, 11.5), dpi=160)
     gs = fig.add_gridspec(3, 2, height_ratios=[1.15, 1.15, 0.85], hspace=0.34, wspace=0.22)
 
@@ -454,7 +430,6 @@ def main() -> None:
         y=0.98,
     )
 
-    # Panel 1: Time-domain waveform
     t_int_rel = int_t[sine_mask] - t_sine_start
     ax1.plot(t_int_rel, int_cmd[sine_mask], color="#444444", ls="--", lw=1.4, label="指令力矩 (Command)")
     ax1.plot(t_int_rel, int_load[sine_mask], color="#1f77b4", lw=1.8, label="内置力矩传感器 (1000 Hz)")
@@ -476,7 +451,6 @@ def main() -> None:
     ax1.grid(True, alpha=0.3)
     ax1.legend(loc="upper center", ncol=3, fontsize=9.2, framealpha=0.95)
 
-    # Panel 2: Time-domain errors
     ax2.axhline(0.0, color="#333333", lw=0.9)
     ax2.plot(
         t_s,
@@ -502,10 +476,8 @@ def main() -> None:
     ax2.grid(True, alpha=0.3)
     ax2.legend(loc="lower right", fontsize=8.3, framealpha=0.92)
 
-    # Panel 3: Residual vs Torque (Nonlinearity + Hysteresis loop)
     ax3.axhline(0.0, color="#333333", lw=0.9)
     ax3.plot(yi[m_c1], res_all[m_c1], color="#95a5a6", lw=1.1, alpha=0.75, label="第 1 周期残差轨迹")
-    # Plot C2 strictly in chronological segments to avoid artificial jump lines
     res_c2_plot = ye_c2 - (k_all * yi_c2 + b_all)
     ax3.plot(yi_c2[: idx_peak_pos + 1], res_c2_plot[: idx_peak_pos + 1], color="#1f77b4", lw=1.8, label="第 2 周期递增加载 (-50→+50 Nm)")
     ax3.plot(yi_c2[idx_peak_neg:], res_c2_plot[idx_peak_neg:], color="#1f77b4", lw=1.8)
@@ -537,7 +509,6 @@ def main() -> None:
         bbox=dict(boxstyle="round,pad=0.4", facecolor="#f8f9fa", edgecolor="#cccccc", alpha=0.95),
     )
 
-    # Panel 4: Iq and Vbus (matching unified Chinese report style)
     ax4_r = ax4.twinx()
     l1 = ax4.plot(t_int_rel, int_iq[sine_mask], color="#1f77b4", lw=1.3, label=f"q轴电流 Iq (范围 {np.min(int_iq[sine_mask]):+.2f} ~ {np.max(int_iq[sine_mask]):+.2f} A)")
     l2 = ax4_r.plot(t_int_rel, int_vbus[sine_mask], color="#e67e22", lw=1.3, alpha=0.9, label=f"母线电压 Vbus (范围 {np.min(int_vbus[sine_mask]):.2f} ~ {np.max(int_vbus[sine_mask]):.2f} V)")
@@ -558,7 +529,6 @@ def main() -> None:
     fig.savefig(RUN_DIR / "ext_sensor_comparison_cn.png", dpi=160, bbox_inches="tight")
     plt.close(fig)
 
-    # Copy raw CSVs & summary into report folder
     OUT_CSV_DIR.mkdir(parents=True, exist_ok=True)
     import shutil
     shutil.copy2(RUN_DIR / "samples.csv", OUT_CSV_DIR / "internal_samples_a50_f005.csv")

@@ -5,6 +5,7 @@ pub(crate) mod hpm;
 pub(crate) mod incremental;
 pub mod module;
 pub mod process;
+mod progress;
 pub mod toolchains;
 
 use object::{Object, ObjectSymbol};

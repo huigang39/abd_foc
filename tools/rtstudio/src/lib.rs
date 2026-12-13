@@ -355,7 +355,6 @@ mod tests {
         );
         let trigger_id = pressable_ids[0];
 
-        // 1. Pressing the trigger opens the Popover overlay!
         let handled = core.component_event(
             trigger_id,
             EventKind::Press,
@@ -408,3 +407,8 @@ mod tests {
         );
     }
 }
+
+#[path = "../../rtcode/src/terminal/mod.rs"]
+pub mod terminal;
+#[path = "../../rtscope/src/spectrum_math.rs"]
+pub mod spectrum_math;

@@ -123,7 +123,6 @@ pub(crate) fn instantiate_catalog_fault(
     tpl["name"] = json!(uniq_name);
     tpl["description"] = json!(crate::firmware_policy::fault_description(kind));
 
-    // Populate valid non-null detection thresholds from active driver & actuator equipment
     let drv = crate::model::active_equipment(project, "drivers");
     let act = crate::model::active_equipment(project, "actuators");
     match kind {
@@ -349,14 +348,12 @@ fn prune_same_as_default(
         if !same && !v.is_null() {
             out.insert(k.clone(), v.clone());
         } else if !same && defaults.and_then(|d| d.get(k)).is_some_and(|dv| !dv.is_null()) {
-            // Explicitly overridden to null when template default was non-null!
             out.insert(k.clone(), Value::Null);
         }
     }
     out
 }
 
-/// Compacts an internal normalized `rtcode` configuration into a clean ~260-line `actuator-project/v3` JSON.
 pub fn compact_to_v3(raw_internal: &Value) -> Value {
     let mut internal = raw_internal.clone();
     if !is_v3(&internal) {
@@ -383,7 +380,6 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
     let hw_periph = &internal["instances"]["hw-peripherals"]["parameters"];
     let hw_drv = &internal["instances"]["hw-drivers"]["parameters"];
 
-    // 1. Decompose `hw-drivers` into actuator sensors vs board driver chips & bindings
     let mut motor_enc_raw = Map::new();
     let mut output_enc_raw = Map::new();
     let mut torque_sens_raw = Map::new();
@@ -452,7 +448,6 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
         "gateDriver": non_empty_str(&hw_drv["gateDriverResource"])
     });
 
-    // 2. Board section (`power`, `clocks`, `peripherals`, `peripheralSettings`, `driverChips`, `bindings`)
     let mut periph_settings_raw = Map::new();
     if let Some(obj) = hw_periph.as_object() {
         for (k, v) in obj {
@@ -557,7 +552,6 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
         "bindings": bindings
     });
 
-    // 3. Actuator section (`motor`, `reducer`, `sensors`)
     let mut motor = Map::new();
     if let Some(m_obj) = act["motor"].as_object() {
         for (k, v) in m_obj {
@@ -632,7 +626,6 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
         }
     });
 
-    // 4. Firmware section (`modules`, compact `memory.placements`, `schedule`, custom `faultRules`, `execution`, `build`, `policy`)
     let mut fw_modules = Map::new();
     if let Some(insts) = internal["instances"].as_object() {
         for (mod_id, mod_val) in insts {
@@ -698,7 +691,6 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
         }
     }
 
-    // Extract only project-customized schedule tasks & fault rules relative to empty template
     let default_tasks = default_tpl["design"]["schedule"]["tasks"]
         .as_array()
         .cloned()
@@ -826,7 +818,6 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
     })
 }
 
-/// Expands a compact `actuator-project/v3` JSON back into the full normalized internal compiler representation.
 pub fn expand_v3_to_internal(v3: &Value) -> Value {
     let mut out = crate::configuration::load_empty_template();
     let board = &v3["board"];
@@ -867,7 +858,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         "board": board_model
     });
 
-    // Modern v3 projects always use configurable-v1 temperature filter policy
     let mut compat = Map::new();
     compat.insert("temperatureFilterPolicy".into(), json!("configurable-v1"));
     if let Some(c_obj) = firmware["compatibility"].as_object() {
@@ -877,7 +867,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
     }
     out["compatibility"] = Value::Object(compat);
 
-    // 1. Reconstruct `hw-platform`
     let power = &board["power"];
     let mut hw_plat_params = out["instances"]["hw-platform"]["parameters"]
         .as_object()
@@ -904,7 +893,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         "parameters": Value::Object(hw_plat_clean.clone())
     });
 
-    // 2. Reconstruct `hw-peripherals`
     let mut hw_periph_params = out["instances"]["hw-peripherals"]["parameters"]
         .as_object()
         .cloned()
@@ -943,7 +931,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         "parameters": Value::Object(hw_periph_clean.clone())
     });
 
-    // 3. Reconstruct `hw-drivers` from `board.driverChips`, `actuator.sensors`, and `board.bindings`
     let mut hw_drv_params = out["instances"]["hw-drivers"]["parameters"]
         .as_object()
         .cloned()
@@ -993,7 +980,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         "parameters": Value::Object(hw_drv_clean.clone())
     });
 
-    // 4. Restore `algo-*` and `app-*` firmware modules
     if let Some(fw_mods) = firmware["modules"].as_object()
         && let Some(insts) = out["instances"].as_object_mut()
     {
@@ -1022,7 +1008,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         }
     }
 
-    // 5. Hydrate MCU static `memory.layout` & expand `sectorRange` -> `sectorIds`
     let mut layout = if mcu_def["memory"]["layout"].is_object() {
         crate::configuration::localized(mcu_def["memory"]["layout"].clone())
     } else {
@@ -1064,7 +1049,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         "placements": Value::Object(expanded_placements)
     });
 
-    // 6. Reconstruct `execution`, `build`, `layerVersions`, `firmwarePolicy`, `design.schedule` & `design.faultRules`
     {
         let boot_core = firmware["execution"]["bootCore"]
             .as_str()
@@ -1130,7 +1114,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         }
     }
 
-    // 7. Reconstruct strict-shape `catalog.actuators` & `catalog.drivers`
     let act_id = actuator["id"]
         .as_str()
         .or_else(|| actuator["presetId"].as_str())
@@ -1318,7 +1301,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         out["design"]["protocol"]["timeoutMs"] = timeout_ms;
     }
 
-    // 8. Reconstruct baseline & custom `design.faults` now that `catalog` & `instances` are ready
     {
         let reserved_codes: Vec<u64> = firmware["faultRules"]
             .as_array()
@@ -1396,7 +1378,6 @@ mod tests {
         assert_eq!(inspect_res["supported"], true);
         assert_eq!(inspect_res["sourceReady"], true);
 
-        // Verify custom block preservation when rewriting .rtlink.json & .rtscope.json
         let tmp = tempfile::tempdir().unwrap();
         let view = crate::build_view(&raw);
         let (link_p, scope_p) =
@@ -1404,6 +1385,7 @@ mod tests {
                 .unwrap();
 
         let mut link_doc: Value = serde_json::from_slice(&std::fs::read(&link_p).unwrap()).unwrap();
+        assert_eq!(link_doc["diagnostics"]["polePairs"], 14);
         link_doc["custom"]["sdo"] = json!([{"id": "user.gain", "name": "user_gain"}]);
         std::fs::write(&link_p, serde_json::to_vec_pretty(&link_doc).unwrap()).unwrap();
 
@@ -1412,7 +1394,6 @@ mod tests {
         scope_doc["custom"]["channels"] = json!([{"id": "user_ch", "label": "自定义通道"}]);
         std::fs::write(&scope_p, serde_json::to_vec_pretty(&scope_doc).unwrap()).unwrap();
 
-        // Re-exporting preserves user custom extensions!
         let _ = crate::rtlink_profile::write_companion_profiles_and_notify(tmp.path(), &view, None)
             .unwrap();
         let link_after: Value = serde_json::from_slice(&std::fs::read(&link_p).unwrap()).unwrap();

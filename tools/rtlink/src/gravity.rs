@@ -291,7 +291,7 @@ impl GravityRuntime {
         };
         let shown_model = self.pending_model.or_else(|| self.active_model());
         let ref_txt = match self.reference_rad {
-            Some(r) => format!("{:.1}° ({r:.3} rad)", r.to_degrees()),
+            Some(r) => format!("{:.1} deg ({r:.3} rad)", r.to_degrees()),
             None => "未采集".to_owned(),
         };
         let damping_unit = if effort_unit == "A" {
@@ -302,14 +302,14 @@ impl GravityRuntime {
         let summary_txt = if let Some(m) = shown_model {
             if m.sample_count > 0 {
                 format!(
-                    "重力幅值 {:.3} {effort_unit} · 下垂零位 {:.1}° · 拟合误差 {:.3} {effort_unit}",
+                    "重力幅值 {:.3} {effort_unit} · 下垂零位 {:.1} deg · 拟合误差 {:.3} {effort_unit}",
                     m.amplitude(),
                     m.zero_angle_rad().to_degrees(),
                     m.fit_rms
                 )
             } else {
                 format!(
-                    "重力幅值 {:.3} {effort_unit} · 下垂零位 {:.1}°",
+                    "重力幅值 {:.3} {effort_unit} · 下垂零位 {:.1} deg",
                     m.amplitude(),
                     m.zero_angle_rad().to_degrees()
                 )

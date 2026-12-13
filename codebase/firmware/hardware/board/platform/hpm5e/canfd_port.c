@@ -34,12 +34,10 @@ bool canfd_port_init(uint32_t nominal_bps, uint32_t data_bps) {
     if (data_bps == 0u)
         data_bps = 4000000u;
 
-    /* Route PB00 = MCAN0_TXD, PB01 = MCAN0_RXD, PB02 = MCAN0_STBY on YTD HPM5E3Y */
     HPM_IOC->PAD[IOC_PAD_PB01].FUNC_CTL = IOC_PB01_FUNC_CTL_MCAN0_RXD;
     HPM_IOC->PAD[IOC_PAD_PB00].FUNC_CTL = IOC_PB00_FUNC_CTL_MCAN0_TXD;
     HPM_IOC->PAD[IOC_PAD_PB02].FUNC_CTL = IOC_PB02_FUNC_CTL_MCAN0_STBY;
 
-    /* Configure clock_can0 = PLL1_CLK0 (400 MHz) / 5 = 80 MHz */
     clock_set_source_divider(clock_can0, clk_src_pll1_clk0, 5u);
     clock_add_to_group(clock_can0, 0u);
     const uint32_t clock_hz = clock_get_frequency(clock_can0);
@@ -65,7 +63,6 @@ bool canfd_port_init(uint32_t nominal_bps, uint32_t data_bps) {
     mcan_get_default_ram_config(HPM_MCAN0, &cfg.ram_config, true);
 
     cfg.use_lowlevel_timing_setting = true;
-    /* 40 MHz / nominal_prescaler -> 40 TQ @ 1 Mbps, 80 TQ @ 500 kbps */
     uint16_t nom_div = (nominal_bps == 500000u) ? 2u : 1u;
     cfg.can_timing.prescaler = base_prescaler * nom_div;
     cfg.can_timing.num_seg1 = 29u;

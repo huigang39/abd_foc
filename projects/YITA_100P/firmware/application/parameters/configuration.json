@@ -90,6 +90,7 @@
     "firmware/application/parameters/parameter_store.h",
     "firmware/application/parameters/parameter_backup.c",
     "firmware/application/parameters/parameter_log.c",
+    "firmware/application/parameters/runtime_parameters.h",
     "firmware/application/parameters/config.inc",
     "firmware/application/parameters/configuration.json"
   ],

@@ -108,6 +108,13 @@ DriveCommand host_command(HostState *state,
                           const DriveConfig *config,
                           const DriveOutput *previous);
 
+typedef struct {
+    HostState *state;
+    volatile HostMailbox *mailbox;
+} HostPort;
+
+DriveCommand host_group_command(const HostPort *ports, uint32_t count, uint32_t now_us,
+                                const DriveConfig *config, const DriveOutput *previous);
 DriveCommand host_dual_command(HostState *primary_host,
                                volatile HostMailbox *primary_mailbox,
                                HostState *secondary_host,

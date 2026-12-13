@@ -32,7 +32,6 @@ def main():
     w = d['speed_rad_s'].values
     w_tgt = float(d['target_rpm'].iloc[0]) * 2.0 * np.pi / 60.0
 
-    # Detrend smooth gravity curve sin/cos + const
     X = np.column_stack([np.sin(th), np.cos(th), np.ones_like(th)])
     grav_fit = X @ np.linalg.lstsq(X, load, rcond=None)[0]
     res = load - grav_fit
@@ -52,7 +51,6 @@ def main():
 
     fig, axes = plt.subplots(4, 1, figsize=(13, 13.5))
 
-    # Panel 1: Output torque & angle overview
     ax = axes[0]
     ax.plot(t, load, color='#ff7f0e', lw=1.0, label='实测输出力矩 (Nm)')
     ax.plot(t, grav_fit, color='#1f77b4', lw=1.1, ls='--', alpha=0.85, label='重力拟合基准 (Nm)')
@@ -65,7 +63,6 @@ def main():
     ax.legend(loc='upper left', fontsize=9)
     ax.grid(True, alpha=0.3)
 
-    # Panel 2: Speed fluctuation
     ax = axes[1]
     ax.plot(t, w, color='#1f77b4', lw=1.0,
             label=f'实测转速: 均值 {w.mean():+.5f} rad/s, 标准差 {w_std:.5f} rad/s, 峰峰值 {w_p2p:.4f} rad/s')
@@ -76,7 +73,6 @@ def main():
     ax.legend(loc='upper right', fontsize=9)
     ax.grid(True, alpha=0.3)
 
-    # Panel 3: Detrended torque ripple (raw + 20Hz LP)
     ax = axes[2]
     ax.plot(t, res, color='#ff7f0e', lw=0.75, alpha=0.5,
             label=f'原始去重力波动: 峰峰值 = {p2p_raw:.3f} Nm, RMS = {res.std():.4f} Nm')
@@ -94,7 +90,6 @@ def main():
     ax.legend(loc='upper right', fontsize=9)
     ax.grid(True, alpha=0.3)
 
-    # Panel 4: Torque & speed fluctuation spectrum (0.3..100 Hz)
     ax = axes[3]
     y_t = res - np.mean(res)
     f = np.fft.rfftfreq(len(y_t), dt)

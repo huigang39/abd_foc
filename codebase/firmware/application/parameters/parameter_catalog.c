@@ -1,6 +1,11 @@
 #include "parameter_internal.h"
 #include <math.h>
 
+__attribute__((noinline)) static void add(Parameters *, const DriveConfig *, uint32_t, uint32_t, uint32_t,
+                const char *, const char *, const char *, float, float);
+
+#include "runtime_parameters.h"
+
 static float current_capacity(const DriveConfig *config) {
     float capacity = INFINITY;
     for (unsigned i = 0; i < 3; ++i) {
@@ -168,7 +173,7 @@ float parameter_config_value(const DriveConfig *drive_config, uint32_t id) {
     case 0x6102:
         return drive_config->torque.zero_nm;
     default:
-        return NAN;
+        return runtime_parameter_value(drive_config, id);
     }
 }
 
@@ -237,6 +242,24 @@ void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
     case 0x6411:
         drive_config->torque.filter.tracking_q = v;
         break;
+    case 0x7002:
+        drive_config->torque.dob.inertia_output_kg_m2 = v * drive_config->ratio * drive_config->ratio;
+        break;
+    case 0x7003:
+    case 0x7004:
+    case 0x7005:
+    case 0x7006: {
+        CurrentControllerConfig *motor = &drive_config->current;
+        const float omega = motor->kp_d / motor->inductance_d_h;
+        runtime_parameter_assign(drive_config, id, v);
+        motor->kp_d = omega * motor->inductance_d_h;
+        motor->kp_q = omega * motor->inductance_q_h;
+        motor->ki = omega * motor->resistance_ohm;
+        observer_motor_parameters(motor,
+                                  drive_config->flux_observer_enabled ? &drive_config->flux_observer : 0,
+                                  drive_config->sliding_mode_observer_enabled ? &drive_config->sliding_mode_observer : 0);
+        break;
+    }
     case 0x7001:
         drive_config->actuator_peak_current_a = v;
         drive_config->current.current_limit_a = current_limit(drive_config);
@@ -376,16 +399,45 @@ void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         drive_config->torque.zero_nm = v;
         break;
     default:
+        runtime_parameter_assign(drive_config, id, v);
         break;
     }
 }
 
 bool parameter_value_valid(const ParameterDefinition *definition, float v) {
-    return isfinite(v) && (!(definition->id == 0x6601 || definition->id == 0x6602 || definition->id == 0x7204) || v == floorf(v)) && v >= definition->minimum && v <= definition->maximum &&
+    const bool integer = (definition->flags & PARAMETER_INTEGER) || definition->id == 0x6601 ||
+                         definition->id == 0x6602 || definition->id == 0x7204;
+    return isfinite(v) && (!integer || v == floorf(v)) &&
+           v >= definition->minimum && v <= definition->maximum &&
            (definition->type != PARAMETER_BOOLEAN || v == 0 || v == 1);
 }
 
+static bool runtime_limits_valid(const DriveConfig *config) {
+    const ControlDividers *d = &config->loop_dividers;
+    const float period = config->task_period_us[TASK_CONTROL];
+    if (!d->torque || !d->speed || !d->position || !d->pd ||
+        period * d->torque * d->speed * d->position > 1000000.0f ||
+        period * d->torque * d->pd > 1000000.0f)
+        return false;
+    if (!(config->modulation.duty_min >= 0 && config->modulation.duty_max <= 1 &&
+          config->modulation.duty_min < config->modulation.duty_max) ||
+        !(config->bus_min_v >= 0 && config->bus_min_v < config->bus_max_v))
+        return false;
+    if ((config->fault_enabled_mask & FAULT_MOTOR_TEMPERATURE) &&
+        !temperature_validate(&config->motor_temperature))
+        return false;
+    if ((config->fault_enabled_mask & FAULT_INVERTER_TEMPERATURE) &&
+        !temperature_validate(&config->inverter_temperature))
+        return false;
+    if ((config->supported_modes & CONTROL_MODE_BIT(CONTROL_MODE_PP)) &&
+        config->profile.velocity_limit > config->open_loop.speed_limit_rad_s)
+        return false;
+    return true;
+}
+
 bool parameter_config_valid(const DriveConfig *drive_config) {
+    if (!runtime_limits_valid(drive_config))
+        return false;
 #include "composition/parameter_catalog_flux_validation.inc"
 #include "composition/parameter_catalog_sliding_validation.inc"
     if (drive_config->torque.dob.gain > 0 &&
@@ -519,6 +571,8 @@ void parameter_config_apply(DriveState *drive, const DriveConfig *drive_config) 
         memset(&drive->oscillation_cmd, 0, sizeof(drive->oscillation_cmd));
         memset(&drive->oscillation_meas, 0, sizeof(drive->oscillation_meas));
     }
+    if (memcmp(&drive->config.loop_dividers, &drive_config->loop_dividers, sizeof(ControlDividers)))
+        drive->control_timing = (ControlTiming){0};
     drive->config = *drive_config;
 #include "composition/parameter_catalog_feedback_apply.inc"
 }
@@ -533,11 +587,14 @@ static void add(Parameters *parameters,
                 const char *unit,
                 float lo,
                 float hi) {
+    if (parameters->count >= PARAMETER_MAX)
+        return;
     parameters->definitions[parameters->count++] = (ParameterDefinition){
         id, type, flags, name, group, unit, lo, hi, parameter_config_value(drive_config, id)};
 }
 
 void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
+    runtime_parameter_init(parameters, limits);
     if (limits->torque.dob.inertia_output_kg_m2 > 0) {
         const float period = fmaxf(limits->torque.sensor_period_us,
             limits->task_period_us[TASK_CONTROL] * limits->loop_dividers.torque);
@@ -549,8 +606,8 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             "负载力矩扰动观测器", "补偿上限", "N*m", .000001f, 1e6f);
         add(parameters, limits, 0x6704, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "负载力矩扰动观测器", "补偿变化率(0 自动)", "N*m/s", 0, 1000);
-        add(parameters, limits, 0x7002, PARAMETER_FLOAT32, PARAMETER_READ_ONLY,
-            "执行器", "电机惯量", "kg*m2", 1e-10f, 1e6f);
+        add(parameters, limits, 0x7002, PARAMETER_FLOAT32, PARAMETER_DISABLED,
+            "执行器", "转子转动惯量", "kg·m²", 1e-10f, 1e6f);
     }
     if (limits->torque.sensor_enabled) {
         add(parameters, limits, 0x6a01, PARAMETER_FLOAT32, 0,
@@ -823,10 +880,10 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
         0x2001,
         PARAMETER_FLOAT32,
         0,
-        "调制",
+        "调制器",
         "最大占空比",
         "",
-        nextafterf(limits->modulation.duty_min, 1),
+        0,
         1.0f);
 #include "composition/parameter_catalog_feedback_definitions.inc"
     if (limits->calibration_enabled) {
@@ -835,7 +892,7 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             0x5001,
             PARAMETER_FLOAT32,
             PARAMETER_DISABLED,
-            "编码器校准",
+            "电角度零位校准",
             "强拖电流",
             "A",
             0.001f,
@@ -846,7 +903,7 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             0x5002,
             PARAMETER_FLOAT32,
             PARAMETER_DISABLED,
-            "编码器校准",
+            "电角度零位校准",
             "强拖速度(峰值)",
             "rad/s",
             coefficient / 30.0f,
@@ -858,7 +915,7 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             0x5011,
             PARAMETER_FLOAT32,
             PARAMETER_DISABLED,
-            "弓望标定",
+            "编码器标定",
             limits->encoder_calibration_observer ? "电流上限" : "强拖电流",
             "A",
             0.001f,
@@ -868,8 +925,8 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             0x5012,
             PARAMETER_FLOAT32,
             PARAMETER_DISABLED,
-            "弓望标定",
-            "标定转速",
+            "编码器标定",
+            "标定速度",
             "rad/s",
             0.001f,
             limits->open_loop.speed_limit_rad_s);

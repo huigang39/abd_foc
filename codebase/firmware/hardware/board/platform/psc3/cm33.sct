@@ -1,7 +1,3 @@
-; Derived from Infineon PSC3 secure scatter layout.
-; Copyright (c) 2024 Cypress Semiconductor Corporation (an Infineon company).
-; SPDX-License-Identifier: Apache-2.0
-; Physical load alias is 0x32000000; instruction alias is 0x12000000.
 LR_FLASH @FLASH_ORIGIN@ (@FLASH_LENGTH@ - 0x100) {
     ER_VECTORS 0x12000000 OVERLAY { * (RESET, +FIRST) }
     ER_ROOT (@FLASH_ORIGIN@ + ImageLength(ER_VECTORS)) { * (InRoot$$Sections) }

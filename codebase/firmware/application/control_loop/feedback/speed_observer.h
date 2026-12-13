@@ -38,6 +38,8 @@ typedef struct {
     float active_bandwidth_hz;
     float velocity_rad_s;
     float elapsed_since_valid_s;
+    uint32_t last_sample_us;
+    bool sample_valid;
     bool configured;
     bool initialized;
 } SpeedObserverState;
@@ -46,5 +48,8 @@ bool speed_observer_init(SpeedObserverState *state, const SpeedObserverConfig *c
 
 void speed_observer_reset(SpeedObserverState *state);
 SpeedObserverOutput speed_observer_update(SpeedObserverState *state, SpeedObserverInput input);
+
+SpeedObserverOutput speed_observer_sample(SpeedObserverState *state, float angle_rad,
+                                          uint32_t sample_us, uint32_t now_us, bool valid);
 
 #endif

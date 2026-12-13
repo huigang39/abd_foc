@@ -1,0 +1,5 @@
+firmware/hardware/board/platform/psc3/cm33.sct
+
+Derived from Infineon PSC3 secure scatter layout.
+Copyright (c) 2024 Cypress Semiconductor Corporation (an Infineon company).
+SPDX-License-Identifier: Apache-2.0

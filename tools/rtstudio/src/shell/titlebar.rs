@@ -1,0 +1,529 @@
+use super::*;
+
+pub(super) fn render_top_titlebar(ctx: &StudioCtx) -> AnyElement {
+    let c_left = ctx.clone();
+    let c_right = ctx.clone();
+
+    title_bar()
+        .w_full()
+        .min_h(px(46.0))
+        .h(px(46.0))
+        .rounded_lg()
+        .bg(pal::CARD_BG)
+        .border_1()
+        .border_color(pal::BORDER)
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .size_full()
+                .px_3()
+                .gap_3()
+                .child(render_inline_menubar_and_title(&c_left))
+                .child(render_right_toolbar_strip(&c_right)),
+        )
+        .into_element()
+}
+
+fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
+    let open_menu_id = signal(current_launch_config().initial_open_menu);
+    let c_menus = ctx.clone();
+    let c_title = ctx.clone();
+
+    view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2p5()
+        .min_w(px(0.0))
+        .window_drag(false)
+        .child(dynamic(move || {
+            let wb = c_menus.workbench.get();
+            let topbar = &wb["topbar"];
+            let menus = topbar["menus"].as_array().cloned().unwrap_or_default();
+            let ws_proj_path = topbar["workspaceProjectsPath"]
+                .as_str()
+                .unwrap_or("$code/workspaceProjects")
+                .to_owned();
+
+            let mut menubar = view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_0p5()
+                .window_drag(false);
+
+            for menu_spec in menus {
+                let mid = menu_spec["id"]
+                    .as_str()
+                    .or_else(|| menu_spec["title"].as_str())
+                    .unwrap_or("menu")
+                    .to_owned();
+                let mtitle = menu_spec["title"].as_str().unwrap_or(&mid).to_owned();
+                let mkind = menu_spec["kind"].as_str().unwrap_or("items").to_owned();
+                let mitems = menu_spec["items"].as_array().cloned().unwrap_or_default();
+                let inc_projects = menu_spec["includeWorkspaceProjects"]
+                    .as_bool()
+                    .unwrap_or(false);
+
+                let mid_open = mid.clone();
+                let mid_chg = mid.clone();
+                let c_pop = c_menus.clone();
+                let proj_path_cp = ws_proj_path.clone();
+
+                menubar = menubar.child(
+                    popover()
+                        .open(move || open_menu_id.get().as_deref() == Some(mid_open.as_str()))
+                        .placement(Placement::Bottom)
+                        .align(Align::Start)
+                        .offset(px(4.0))
+                        .on_open_change(move |ev: &PopoverEvent| {
+                            if let PopoverEvent::OpenChange(next, _) = ev {
+                                if *next {
+                                    open_menu_id.set(Some(mid_chg.clone()));
+                                } else if open_menu_id.get_untracked().as_deref()
+                                    == Some(mid_chg.as_str())
+                                {
+                                    open_menu_id.set(None);
+                                }
+                            }
+                        })
+                        .trigger(
+                            view()
+                                .focusable(true)
+                                .role(AccessibilityRole::Button)
+                                .flex()
+                                .items_center()
+                                .h(px(28.0))
+                                .px_2p5()
+                                .rounded_md()
+                                .cursor(Cursor::Pointer)
+                                .hover(|h| h.bg(pal::HOVER_SURFACE))
+                                .child(
+                                    text(mtitle)
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(pal::TEXT_PRIMARY),
+                                ),
+                        )
+                        .child(if mkind == "window_menu" {
+                            render_window_menu_popover(&c_pop, move || open_menu_id.set(None))
+                        } else {
+                            render_declarative_menu_popover_reactive(
+                                &c_pop,
+                                &mitems,
+                                if inc_projects {
+                                    Some(proj_path_cp)
+                                } else {
+                                    None
+                                },
+                                open_menu_id,
+                            )
+                        }),
+                );
+            }
+            menubar.into_element()
+        }))
+        .child(view().w(px(1.0)).h(px(18.0)).bg(pal::BORDER))
+        .child(dynamic(move || {
+            let wb = c_title.workbench.get();
+            let topbar = &wb["topbar"];
+            let st = c_title.code_state.get();
+            let lf = c_title.link_full.get_untracked();
+            let lfast = c_title.link_fast.get_untracked();
+            let sc = c_title.scope_frame.get_untracked();
+            let ui = c_title.ui_state.get_untracked();
+            let dc = DataContext {
+                code: &st,
+                link_full: &lf,
+                link_fast: &lfast,
+                scope: &sc,
+                ui: &ui,
+                aliases: &wb["aliases"],
+            };
+            let label_tpl = topbar["projectLabel"]
+                .as_str()
+                .unwrap_or("{{$code/projectName}}");
+            let disp_title = dc.interpolate(label_tpl);
+            let dirty = topbar["dirtyPath"]
+                .as_str()
+                .is_some_and(|p| dc.resolve(p).as_bool() == Some(true));
+            let c_qsave = c_title.clone();
+
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .window_drag(false)
+                .child(
+                    text(disp_title)
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(pal::TEXT_PRIMARY),
+                )
+                .when(dirty, |r| {
+                    r.child(action_btn(
+                        "保存",
+                        None,
+                        BtnTone::Primary,
+                        false,
+                        move || c_qsave.save_project(false),
+                    ))
+                })
+                .into_element()
+        }))
+        .into_element()
+}
+
+fn render_declarative_menu_popover_reactive(
+    ctx: &StudioCtx,
+    items: &[Value],
+    ws_projects_path: Option<String>,
+    open_sig: Signal<Option<String>>,
+) -> AnyElement {
+    let c = ctx.clone();
+    let items_vec = items.to_vec();
+    dynamic(move || {
+        let st = c.code_state.get();
+        let wb = c.workbench.get_untracked();
+        let lf = c.link_full.get_untracked();
+        let lfast = c.link_fast.get_untracked();
+        let sc = c.scope_frame.get_untracked();
+        let ui = c.ui_state.get_untracked();
+        let dc = DataContext {
+            code: &st,
+            link_full: &lf,
+            link_fast: &lfast,
+            scope: &sc,
+            ui: &ui,
+            aliases: &wb["aliases"],
+        };
+        let ws_projects = ws_projects_path
+            .as_deref()
+            .and_then(|p| dc.resolve(p).as_array().cloned())
+            .unwrap_or_default();
+        render_declarative_menu_popover(&c, &items_vec, &ws_projects, open_sig)
+    })
+    .into_element()
+}
+
+fn render_declarative_menu_popover(
+    ctx: &StudioCtx,
+    items: &[Value],
+    ws_projects: &[Value],
+    open_sig: Signal<Option<String>>,
+) -> AnyElement {
+    let mut col = view()
+        .flex()
+        .flex_col()
+        .w(px(228.0))
+        .p_1p5()
+        .gap_0p5()
+        .rounded_lg()
+        .bg(pal::POPOVER_BG)
+        .border_1()
+        .border_color(pal::BORDER_STRONG);
+
+    for item in items {
+        if item["separator"].as_bool() == Some(true) {
+            col = col.child(view().h(px(1.0)).my_1().bg(pal::BORDER));
+            continue;
+        }
+        if let Some(hdr) = item["heading"].as_str() {
+            col = col.child(
+                view().px_2p5().py_1().child(
+                    text(hdr.to_owned())
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(pal::TEXT_FAINT),
+                ),
+            );
+            continue;
+        }
+        let lbl = item["label"].as_str().unwrap_or("").to_owned();
+        let sc = item["shortcut"].as_str().unwrap_or("").to_owned();
+        let on_clk = item["onClick"].clone();
+        let c_act = ctx.clone();
+        col = col.child(menu_row(&lbl, &sc, false, move || {
+            open_sig.set(None);
+            c_act.execute_action(&on_clk, Value::Null, None);
+        }));
+    }
+
+    if !ws_projects.is_empty() {
+        col = col.child(view().h(px(1.0)).my_1().bg(pal::BORDER)).child(
+            view().px_2p5().py_1().child(
+                text("工作区工程")
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(pal::TEXT_FAINT),
+            ),
+        );
+        let cur_name = ctx.code_state.get_untracked()["projectName"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
+        let mut proj_list = view().flex().flex_col();
+        for p in ws_projects {
+            let stem = p["value"].as_str().unwrap_or("").to_owned();
+            let note = p["note"].as_str().unwrap_or("").to_owned();
+            let is_cur = stem == cur_name;
+            let c_sw = ctx.clone();
+            let s_cp = stem.clone();
+            proj_list = proj_list.child(menu_row(&stem, &note, is_cur, move || {
+                open_sig.set(None);
+                c_sw.call_rtcode(
+                    "project.mutate",
+                    json!({"op": "open_workspace_project", "stem": s_cp}),
+                    None,
+                );
+            }));
+        }
+        col = col.child(scroll().max_h(px(180.0)).child(proj_list));
+    }
+
+    col.into_element()
+}
+
+pub(super) fn render_window_menu_popover(
+    ctx: &StudioCtx,
+    on_close: impl Fn() + Clone + 'static,
+) -> AnyElement {
+    let c = ctx.clone();
+    dynamic(move || {
+        let wb = c.workbench.get();
+        let ws_id = c.active_workspace.get();
+        let layouts = c.dock_layouts.get();
+        let ws_spec = wb["workspaces"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(&ws_id)));
+
+        let mut col = view()
+            .app_class("shadow-lg")
+            .flex()
+            .flex_col()
+            .w(px(228.0))
+            .p_1p5()
+            .gap_0p5()
+            .rounded_lg()
+            .bg(pal::POPOVER_BG)
+            .border_1()
+            .border_color(pal::BORDER_STRONG);
+
+        let is_dock = ws_spec.is_some_and(|w| w["kind"].as_str() == Some("dock_area"));
+        if !is_dock {
+            let target_dock_ws = wb["workspaces"]
+                .as_array()
+                .and_then(|arr| arr.iter().find(|w| w["kind"].as_str() == Some("dock_area")))
+                .and_then(|w| w["id"].as_str())
+                .unwrap_or("operate")
+                .to_owned();
+            let c_go = c.clone();
+            let cls = on_close.clone();
+            col = col
+                .child(
+                    view().px_2p5().py_1p5().child(
+                        text("配置视图为固定布局")
+                            .text_xs()
+                            .text_color(pal::TEXT_FAINT),
+                    ),
+                )
+                .child(view().h(px(1.0)).my_1().bg(pal::BORDER))
+                .child(menu_row("切换到运行视图", "", false, move || {
+                    cls();
+                    c_go.active_workspace.set(target_dock_ws.clone());
+                }));
+            return col.into_element();
+        }
+
+        let ws_spec = ws_spec.unwrap();
+        let cur_layout = layouts.get(&ws_id);
+        let mut panels = ws_spec["panels"].as_array().cloned().unwrap_or_default();
+        if let Some(layout) = cur_layout {
+            for pid in collect_layout_panels(layout) {
+                if let Some(num) = pid.strip_prefix("op::scope:") {
+                    panels.push(
+                        json!({"id":pid,"icon":"scope","title":crate::state::scope_title(num)}),
+                    );
+                } else if pid == crate::state::FRICTION_RESULT {
+                    panels.push(json!({"id":pid,"icon":"scope","title":"摩擦特性"}));
+                }
+            }
+        }
+        let mut grid = view().flex().flex_col().w_full().gap_1();
+        for pair in panels.chunks(2) {
+            let mut row = view().flex().flex_row().w_full().gap_1();
+            for panel in pair {
+                let pid = panel["id"].as_str().unwrap_or("").to_owned();
+                let title = panel["title"].as_str().unwrap_or(&pid);
+                let icon = panel["icon"].as_str().unwrap_or("window-panels");
+                let shown = cur_layout.is_some_and(|l| layout_has_panel(l, &pid));
+                let closable = panel["closable"] != false;
+                let area = c.dock_ref.clone();
+                let target = c.clone();
+                let pid_click = pid.clone();
+                row = row.child(window_menu_item(icon, title, Some(shown), move || {
+                    if shown && closable {
+                        if let Some(api) = area.api::<DockAreaApi>() {
+                            api.close_panel(PanelId::new(pid_click.clone()));
+                        }
+                    } else {
+                        target.focus_or_open_dock_panel(None, &pid_click);
+                    }
+                }));
+            }
+            if pair.len() == 1 {
+                row = row.child(view().flex_1());
+            }
+            grid = grid.child(row);
+        }
+        col = col
+            .w(px(304.))
+            .p_2()
+            .gap_1()
+            .child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .px_1()
+                    .py_1()
+                    .child(
+                        text("面板")
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(pal::TEXT_PRIMARY),
+                    )
+                    .when(ws_id == "operate", |header| {
+                        let target = c.clone();
+                        let close = on_close.clone();
+                        header.child(action_btn(
+                            "新建示波器",
+                            Some("plus"),
+                            BtnTone::Outline,
+                            false,
+                            move || {
+                                close();
+                                let _ = target.spawn_new_scope_panel();
+                            },
+                        ))
+                    }),
+            )
+            .child(view().h(px(1.)).my_1().bg(pal::BORDER))
+            .child(scroll().w_full().max_h(px(274.)).child(grid));
+        let mut first = true;
+        for preset in ws_spec["presets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| p["showInMenu"] != false)
+        {
+            if first {
+                col = col.child(view().h(px(1.)).my_1().bg(pal::BORDER));
+                first = false;
+            }
+            let id = preset["id"].as_str().unwrap_or("").to_owned();
+            let title = preset["title"].as_str().unwrap_or(&id).to_owned();
+            let target = c.clone();
+            let ws = ws_id.clone();
+            let close = on_close.clone();
+            col = col.child(window_menu_item("rotate-ccw", &title, None, move || {
+                close();
+                target.apply_dock_preset(&ws, &id);
+            }));
+        }
+
+        col.into_element()
+    })
+    .into_element()
+}
+
+fn window_menu_item(
+    icon: &str,
+    label: &str,
+    shown: Option<bool>,
+    on_click: impl Fn() + 'static,
+) -> AnyElement {
+    let active = shown == Some(true);
+    button()
+        .selected(active)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .when(shown.is_some(), |b| b.flex_1().min_w(px(0.)))
+        .when(shown.is_none(), |b| b.w_full())
+        .h(px(30.))
+        .px_2()
+        .rounded(px(6.))
+        .cursor(Cursor::Pointer)
+        .bg(if active {
+            pal::RAISED_BG
+        } else {
+            AdaptiveColor::TRANSPARENT
+        })
+        .hover(|h| h.bg(pal::HOVER_SURFACE))
+        .on_press(on_click)
+        .child(icon_svg(icon, 13.).text_color(pal::TEXT_MUTED))
+        .child(
+            text(label.to_owned())
+                .flex_1()
+                .truncate()
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if shown == Some(false) {
+                    pal::TEXT_MUTED
+                } else {
+                    pal::TEXT_PRIMARY
+                }),
+        )
+        .when(active, |b| {
+            b.child(icon_svg("check", 13.).text_color(pal::BRAND_INK))
+        })
+        .into_element()
+}
+
+fn menu_row(
+    label: &str,
+    shortcut: &str,
+    selected: bool,
+    on_click: impl Fn() + 'static,
+) -> AnyElement {
+    let lbl = label.to_owned();
+    let sc = shortcut.to_owned();
+    button()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .w_full()
+        .px_2p5()
+        .py_1p5()
+        .rounded(px(5.0))
+        .cursor(Cursor::Pointer)
+        .bg(if selected {
+            pal::SIDEBAR_ACTIVE
+        } else {
+            AdaptiveColor::TRANSPARENT
+        })
+        .hover(|h| h.bg(pal::HOVER_SURFACE))
+        .on_press(on_click)
+        .child(
+            text(lbl)
+                .text_xs()
+                .font_weight(if selected {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(pal::TEXT_PRIMARY),
+        )
+        .when(!sc.is_empty(), |r| {
+            r.child(text(sc).text_xs().text_color(pal::TEXT_FAINT))
+        })
+        .into_element()
+}

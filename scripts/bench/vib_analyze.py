@@ -18,14 +18,10 @@ def load_csv(path: Path):
 
 
 def find_taps(t, load, min_peak_nm=0.4, min_gap_s=1.2):
-    # High-pass quick envelope to find tap impulses regardless of slow DC shift
     dt = float(np.median(np.diff(t)))
     fs = 1.0 / dt
     win = max(5, int(0.15 * fs))
-    # local median baseline
     taps = []
-    # Find peaks above threshold separated by min_gap_s
-    # Remove simple moving average (0.2 s)
     kernel = np.ones(win) / win
     hp = load - np.convolve(load, kernel, mode="same")
     hp[:win] = 0.0
@@ -36,7 +32,6 @@ def find_taps(t, load, min_peak_nm=0.4, min_gap_s=1.2):
         if mag[idx] < min_peak_nm:
             break
         taps.append(float(t[idx]))
-        # Mask +/- min_gap_s around this tap
         mag[np.abs(t - t[idx]) < min_gap_s] = 0.0
     taps.sort()
     return taps
@@ -52,7 +47,6 @@ def analyze_single_tap(t, load, iq, opos, t_tap, post_s=1.2):
     iqs = iq[m].copy()
     if len(ts) < 20:
         return None
-    # Steady baseline from last 0.2 s of this tap window
     tail = max(10, int(0.2 * fs))
     ys -= float(np.median(ys[-tail:]))
     os_ -= float(np.median(os_[-tail:]))
@@ -79,7 +73,6 @@ def analyze_single_tap(t, load, iq, opos, t_tap, post_s=1.2):
     ab05 = np.where(np.abs(seg_y) > 0.05 * amp)[0]
     ts05 = float(seg_t[ab05[-1]]) if len(ab05) else 0.0
 
-    # Energy (RMS over first 0.5 s normalized by peak)
     n_05 = min(len(seg_y), max(5, int(0.5 * fs)))
     rms_05 = float(np.sqrt(np.mean(seg_y[:n_05] ** 2)))
     norm_rms_05 = rms_05 / max(amp, 1e-6)

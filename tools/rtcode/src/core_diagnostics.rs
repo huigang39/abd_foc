@@ -125,6 +125,36 @@ pub fn message(
 
 
 
+pub(crate) fn number_requirement(
+    key: &str,
+    min: f64,
+    max: f64,
+    exclusive: bool,
+    integer: bool,
+) -> String {
+    let positive = min == f64::from_bits(1) || (min == 0.0 && exclusive);
+    let upper = max.is_finite() && max < f32::MAX as f64;
+    if positive && !upper {
+        return if integer {
+            crate::terminal::tr_format!("{key} must be a positive integer", "{key} 必须是正整数")
+        } else {
+            crate::terminal::tr_format!("{key} must be positive", "{key} 必须大于 0")
+        };
+    }
+    let kind = if integer { crate::terminal::tr("an integer", "整数") } else { crate::terminal::tr("a number", "数值") };
+    let lo = if positive { 0.0 } else { min };
+    let bound = if positive || exclusive {
+        crate::terminal::tr_format!("greater than {lo}", "大于 {lo}")
+    } else {
+        crate::terminal::tr_format!("at least {lo}", "大于等于 {lo}")
+    };
+    if upper {
+        crate::terminal::tr_format!("{key} must be {kind} {bound} and at most {max}", "{key} 必须是{bound} 且不超过 {max} 的{kind}")
+    } else {
+        crate::terminal::tr_format!("{key} must be {kind} {bound}", "{key} 必须是{bound} 的{kind}")
+    }
+}
+
 pub fn gongwang_calibration_reason(code: u8) -> Option<&'static str> {
     match code {
         0xe1 => Some("气隙过近"),

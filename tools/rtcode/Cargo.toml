@@ -6,6 +6,8 @@ license = "MIT OR Apache-2.0"
 description = "Schema-driven embedded firmware configuration server, real-time validator, C code generator, and cross-compiler CLI"
 
 [dependencies]
+ratatui = { version = "0.30", default-features = false, features = ["crossterm_0_28"] }
+crossterm = "0.28"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.10"

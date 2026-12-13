@@ -405,7 +405,6 @@ pub fn capability() -> crate::AdapterCapability {
 }
 
 pub fn parse_adapter_id(adapter_id: &str) -> (u32, u32, u32) {
-    // Format: `zlg:<device_type>:<device_index>:<channel_index>`
     let parts: Vec<&str> = adapter_id.split(':').collect();
     if parts.len() >= 4 && parts[0] == "zlg" {
         let dt = parts[1].parse::<u32>().unwrap_or(42);
@@ -413,7 +412,7 @@ pub fn parse_adapter_id(adapter_id: &str) -> (u32, u32, u32) {
         let ch = parts[3].parse::<u32>().unwrap_or(0);
         (dt, di, ch)
     } else {
-        (42, 0, 0) // Default: ZCAN_USBCANFD_100U, device 0, CAN0
+        (42, 0, 0)
     }
 }
 
@@ -423,7 +422,7 @@ mod win_zlg {
 
     const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 0x0000_0008;
     const CAN_EFF_FLAG: u32 = 0x8000_0000;
-    const CAN_INVALID_FLAGS: u32 = 0x6000_0000; // RTR | ERR
+    const CAN_INVALID_FLAGS: u32 = 0x6000_0000;
     const TX_ECHO_FLAG: u8 = 0x20;
     const CANFD_BRS: u8 = 0x01;
     const INIT_CFG_SIZE: usize = 32;
@@ -472,7 +471,6 @@ mod win_zlg {
         receive_fd: ReceiveFdFn,
     }
 
-    // SAFETY: Function pointers inside `ZlgApi` point to loaded DLL exports that remain pinned for process lifetime.
     unsafe impl Send for ZlgApi {}
     unsafe impl Sync for ZlgApi {}
 
@@ -489,12 +487,10 @@ mod win_zlg {
 
     unsafe fn load_proc<T: Copy>(module: *mut c_void, name: &str) -> Result<T, String> {
         let c_name = CString::new(name).map_err(|e| e.to_string())?;
-        // SAFETY: `module` is a valid HMODULE and `c_name` is NUL-terminated.
         let ptr = unsafe { GetProcAddress(module, c_name.as_ptr()) };
         if ptr.is_null() {
             return Err(format!("zlgcan.dll 缺少导出符号 {name}"));
         }
-        // SAFETY: Caller specifies matching extern function pointer signature `T`.
         Ok(unsafe { std::mem::transmute_copy(&ptr) })
     }
 
@@ -517,12 +513,10 @@ mod win_zlg {
                     .into_boxed_path();
                 let lib_dir: &'static Path = Box::leak(dir_box);
 
-                // Preload local VC2013 runtime DLLs if bundled alongside `zlgcan.dll`
                 for rt in ["msvcr120.dll", "msvcp120.dll"] {
                     let rt_path = lib_dir.join(rt);
                     if rt_path.is_file() {
                         let w = to_wide_null(&rt_path);
-                        // SAFETY: Loading signed Microsoft runtime DLL from SDK directory.
                         unsafe {
                             let _ = LoadLibraryExW(
                                 w.as_ptr(),
@@ -534,7 +528,6 @@ mod win_zlg {
                 }
 
                 let w_dll = to_wide_null(&clean_path);
-                // SAFETY: Loading official ZLG x64 `zlgcan.dll` with altered search path so `kerneldlls` resolve.
                 let module = unsafe {
                     LoadLibraryExW(
                         w_dll.as_ptr(),
@@ -546,7 +539,6 @@ mod win_zlg {
                     return Err(format!("加载 {} 失败", clean_path.display()));
                 }
 
-                // SAFETY: Resolving documented `zlgcan.h` exports from valid `module`.
                 unsafe {
                     Ok(ZlgApi {
                         lib_dir,
@@ -584,7 +576,6 @@ mod win_zlg {
         };
         let mut found = Vec::new();
         let mut seen_serials = std::collections::BTreeSet::new();
-        // Probe supported ZLG USB CAN-FD models (index 0..4)
         for &(dev_type, model_name, default_channels) in &[
             (42u32, "USBCANFD-100U", 1u32),
             (41u32, "USBCANFD-200U", 2u32),
@@ -594,7 +585,6 @@ mod win_zlg {
         ] {
             for dev_idx in 0..2u32 {
                 with_sdk_cwd(api.lib_dir, || {
-                    // SAFETY: Probing via `ZCAN_OpenDevice` and closing immediately after reading device info.
                     unsafe {
                         let dev = (api.open_device)(dev_type, dev_idx, 0);
                         if !dev.is_null() {
@@ -623,8 +613,6 @@ mod win_zlg {
                             }
                             let _ = (api.close_device)(dev);
 
-                            // ZLG's unified USB driver allows opening the same physical adapter under
-                            // sibling USBCANFD type IDs; match actual `str_hw_Type` and deduplicate by serial.
                             let hw_upper = hw_type.to_ascii_uppercase();
                             let matched_type = if hw_upper.contains("100U") {
                                 Some((42u32, "USBCANFD-100U"))
@@ -684,7 +672,6 @@ mod win_zlg {
         rx_buf: Vec<u8>,
     }
 
-    // SAFETY: `ZlgCanFdChannel` owns exclusive device/channel handles accessed serially by the hardware worker thread.
     unsafe impl Send for ZlgCanFdChannel {}
 
     impl ZlgCanFdChannel {
@@ -705,7 +692,6 @@ mod win_zlg {
             };
 
             with_sdk_cwd(api.lib_dir, || {
-                // SAFETY: Calling official `zlgcan.dll` lifecycle sequence (`OpenDevice -> GetIProperty -> InitCAN -> StartCAN`).
                 unsafe {
                     let dev = (api.open_device)(dev_type, dev_idx, 0);
                     if dev.is_null() {
@@ -746,8 +732,8 @@ mod win_zlg {
                         )?;
 
                         let mut init_cfg = [0u8; INIT_CFG_SIZE];
-                        init_cfg[0..4].copy_from_slice(&1u32.to_le_bytes()); // TYPE_CANFD
-                        init_cfg[8..12].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes()); // acc_mask
+                        init_cfg[0..4].copy_from_slice(&1u32.to_le_bytes());
+                        init_cfg[8..12].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
                         let ch = (api.init_can)(dev, ch_idx, init_cfg.as_ptr());
                         if ch.is_null() {
                             return Err(format!(
@@ -811,7 +797,6 @@ mod win_zlg {
 
         pub fn clear_buffer(&self) {
             if !self.channel.is_null() {
-                // SAFETY: `self.channel` is an active ZLG channel handle.
                 unsafe {
                     let _ = (self.api.clear_buffer)(self.channel);
                 }
@@ -833,8 +818,6 @@ mod win_zlg {
             raw[4] = padded as u8;
             raw[5] = if brs { CANFD_BRS } else { 0 };
             raw[8..8 + payload.len()].copy_from_slice(payload);
-            // transmit_type at raw[72..76] = 0 (normal bus transmission)
-            // SAFETY: `raw` matches 76-byte `ZCAN_TransmitFD_Data` layout.
             let sent = unsafe { (self.api.transmit_fd)(self.channel, raw.as_ptr(), 1) };
             if sent == 1 {
                 Ok(())
@@ -847,7 +830,6 @@ mod win_zlg {
             if self.channel.is_null() {
                 return Err("CAN-FD 通道已关闭".into());
             }
-            // SAFETY: `self.rx_buf` holds `64 * 80` bytes matching `ZCAN_ReceiveFD_Data[64]`.
             let count = unsafe {
                 (self.api.receive_fd)(self.channel, self.rx_buf.as_mut_ptr(), 64, timeout_ms)
             };
@@ -905,9 +887,8 @@ mod win_zlg {
         ) -> Vec<CanFdScannedNode> {
             let brs = self.data_bps > self.nominal_bps;
             let mut req = [0u8; 8];
-            req[0] = 0x01; // Discovery Ping without forcing continuous stream
+            req[0] = 0x01;
             req[1] = 0x00;
-            // Broadcast ping (`0x600`) + unicast sweep `1..=8` so all nodes respond reliably
             let _ = self.send_fd(u32::from(sdo_req_base), false, brs, &req);
             for nid in 1..=8u16 {
                 let _ = self.send_fd(u32::from(sdo_req_base + nid), false, brs, &req);
@@ -952,7 +933,6 @@ mod win_zlg {
                             },
                         );
                     } else if f.id > 0x180 && f.id <= 0x180 + 31 && f.data.len() >= 16 {
-                        // Also detect nodes that are already actively streaming TxPDO!
                         let nid = (f.id - 0x180) as u8;
                         by_id.entry(nid).or_insert_with(|| {
                             let sw = u16::from_le_bytes([f.data[0], f.data[1]]);
@@ -1014,7 +994,6 @@ mod win_zlg {
 
     impl Drop for ZlgCanFdChannel {
         fn drop(&mut self) {
-            // SAFETY: Resetting CAN channel and closing device handle owned exclusively by `self`.
             unsafe {
                 if !self.channel.is_null() {
                     let _ = (self.api.reset_can)(self.channel);

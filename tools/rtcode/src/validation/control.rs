@@ -728,7 +728,12 @@ fn comms(project: &Value, issues: &mut Vec<Value>) {
             None,
         );
     }
-    if buses.len() > 1 {
+    let dual = crate::generator::foc::is_target(project)
+        && buses.len() == 2 && bound.is_some()
+        && buses[0]["id"] != buses[1]["id"]
+        && buses.iter().any(|bus| bus["transport"]=="canfd" && bus["protocol"]=="raw")
+        && buses.iter().any(|bus| bus["transport"]=="ethercat" && bus["protocol"]=="ethercat");
+    if buses.len() > 1 && !dual {
         add(
             "comms-multibus-unimplemented".into(),
             "pending",
@@ -783,7 +788,7 @@ fn comms(project: &Value, issues: &mut Vec<Value>) {
                 );
             }
         }
-        if bound.is_none_or(|bound| bound["id"] != bus["id"]) {
+        if !dual && bound.is_none_or(|bound| bound["id"] != bus["id"]) {
             add(
                 format!("comms-messages-{id}"),
                 "pending",

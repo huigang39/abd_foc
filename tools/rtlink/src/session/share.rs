@@ -311,7 +311,9 @@ impl LeaseHandle {
 
     pub fn acknowledge_and_wait_release(&mut self) {
         let _ = self.stream.set_write_timeout(Some(Duration::from_secs(3)));
-        let _ = self.stream.set_read_timeout(Some(Duration::from_secs(3600)));
+        let _ = self
+            .stream
+            .set_read_timeout(Some(Duration::from_secs(3600)));
         if let Ok(mut ack) = serde_json::to_string(&ShareResponse::Ack) {
             ack.push('\n');
             if self.stream.write_all(ack.as_bytes()).is_err() || self.stream.flush().is_err() {
@@ -436,7 +438,6 @@ pub fn list_active_sessions() -> Vec<ActiveSessionInfo> {
             continue;
         };
         let Ok(saved) = serde_json::from_slice::<ActiveSessionInfo>(&bytes) else {
-            let _ = fs::remove_file(&path);
             continue;
         };
         if let Some(live) = ping_port(saved.port) {
@@ -502,7 +503,10 @@ pub fn disconnect_session(info: &ActiveSessionInfo) -> Result<(), String> {
     Err(if crate::is_zh() {
         format!("会话 {} (PID {}) 未在 5 s 内退出", info.owner, info.pid)
     } else {
-        format!("Session {} (PID {}) did not exit within 5 s", info.owner, info.pid)
+        format!(
+            "Session {} (PID {}) did not exit within 5 s",
+            info.owner, info.pid
+        )
     })
 }
 
@@ -518,7 +522,10 @@ pub fn acquire_exclusive_lease(
         if crate::is_zh() {
             format!("无法连接共享会话宿主端口 {}: {e}", info.port)
         } else {
-            format!("Failed to connect to shared session host port {}: {e}", info.port)
+            format!(
+                "Failed to connect to shared session host port {}: {e}",
+                info.port
+            )
         }
     })?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(6)));
@@ -653,7 +660,11 @@ pub fn read_memory_shared(
     while offset < total_bytes {
         let chunk = (total_bytes - offset).min(CLIENT_MEMORY_CHUNK);
         let current = address.checked_add(offset).ok_or_else(|| {
-            crate::tr("Shared memory read address overflow", "共享内存读取地址溢出").to_owned()
+            crate::tr(
+                "Shared memory read address overflow",
+                "共享内存读取地址溢出",
+            )
+            .to_owned()
         })?;
         match send_request(
             info.port,
@@ -917,10 +928,7 @@ impl SessionShareHost {
             }
         })?;
         let _ = listener.set_nonblocking(true);
-        let port = listener
-            .local_addr()
-            .map_err(|e| e.to_string())?
-            .port();
+        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let info = ActiveSessionInfo {
             identity: identity.clone(),
             owner: owner.into(),
@@ -1451,7 +1459,10 @@ mod tests {
         assert_eq!(extract_ethercat_interface(&active).as_deref(), Some(nic));
         assert_eq!(extract_ethercat_slave(&active), Some(1));
 
-        let sdo_store = Arc::new(Mutex::new(std::collections::HashMap::<(u16, u16, u8), Vec<u8>>::new()));
+        let sdo_store = Arc::new(Mutex::new(std::collections::HashMap::<
+            (u16, u16, u8),
+            Vec<u8>,
+        >::new()));
         sdo_store
             .lock()
             .unwrap()

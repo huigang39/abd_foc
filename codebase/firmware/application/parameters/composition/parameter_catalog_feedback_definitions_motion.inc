@@ -31,3 +31,5 @@
         torque_units ? "N*m/rad" : "A/rad",
         0,
         1000);
+    add(parameters, limits, base + 3u, PARAMETER_FLOAT32, 0, "速度环", "Kd",
+        torque_units ? "N*m/(rad/s²)" : "A/(rad/s²)", 0, 1000);

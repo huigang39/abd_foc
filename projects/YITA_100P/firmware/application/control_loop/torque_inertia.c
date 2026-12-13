@@ -36,7 +36,6 @@ bool torque_inertia_step(const TorqueInertiaConfig *config,
     const double x = (double)omega_in_rad_s;
 
     if (!state->ready) {
-
         memset(state->ring, 0, sizeof state->ring);
         state->head = 0u;
         state->z1 = (b1 + b2) * x;

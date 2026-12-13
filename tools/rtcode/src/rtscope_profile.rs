@@ -22,9 +22,6 @@ pub fn safe_stem_name(raw_name: &str) -> String {
     }
 }
 
-/// Builds a domain-agnostic `rtscope-profile/v1` (`<NAME>.rtscope.json`) descriptor
-/// containing dual-axis groups, channel visual metadata, preset tabs/triggers,
-/// and safe mathematical expression (`expr`) curve models.
 pub fn build_rtscope_profile(project: &Value) -> Value {
     let name = project["name"].as_str().unwrap_or("untitled");
 
@@ -40,35 +37,28 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
     });
 
     let channels = vec![
-        // TxPDO · 输出轴
         json!({ "id": "output_position_rad", "label": "输出轴位置", "group": "TxPDO · 输出轴", "unit": "rad", "axisGroup": "angle", "color": "#8B5CF6", "defaultVisible": false, "dashed": false }),
         json!({ "id": "output_speed_rad_s", "label": "输出轴速度", "group": "TxPDO · 输出轴", "unit": "rad/s", "axisGroup": "speed", "color": "#10B981", "defaultVisible": true, "dashed": false }),
         json!({ "id": "load_torque_nm", "label": "负载力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#EF4444", "defaultVisible": false, "dashed": false }),
-        // TxPDO · 电机轴
         json!({ "id": "motor_position_rad", "label": "电机轴位置", "group": "TxPDO · 电机轴", "unit": "rad", "axisGroup": "angle", "color": "#EC4899", "defaultVisible": false, "dashed": false }),
         json!({ "id": "motor_speed_rpm", "label": "电机轴速度", "group": "TxPDO · 电机轴", "unit": "rpm", "axisGroup": "rpm", "color": "#14B8A6", "defaultVisible": false, "dashed": false }),
         json!({ "id": "electrical_angle_rad", "label": "电角度", "group": "TxPDO · 电机轴", "unit": "rad", "axisGroup": "angle", "color": "#F97316", "defaultVisible": false, "dashed": false }),
         json!({ "id": "em_torque_nm", "label": "电磁力矩", "group": "TxPDO · 电机轴", "unit": "N·m", "axisGroup": "torque", "color": "#D946EF", "defaultVisible": false, "dashed": true }),
-        // TxPDO · 电流电压
         json!({ "id": "id_a", "label": "d 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#6366F1", "defaultVisible": false, "dashed": false }),
         json!({ "id": "iq_a", "label": "q 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#0EA5E9", "defaultVisible": true, "dashed": false }),
         json!({ "id": "bus_voltage_v", "label": "母线电压", "group": "TxPDO · 电流电压", "unit": "V", "axisGroup": "voltage", "color": "#EAB308", "defaultVisible": false, "dashed": false }),
-        // TxPDO · 温度
         json!({ "id": "inverter_temp_c", "label": "驱动板温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#94A3B8", "defaultVisible": false, "dashed": false }),
         json!({ "id": "motor_temp_c", "label": "电机温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#FB7185", "defaultVisible": false, "dashed": false }),
-        // RxPDO (MCU 实际接收)
         json!({ "id": "rx_output_position_rad", "label": "Rx 输出轴目标位置", "group": "RxPDO · 实际接收", "unit": "rad", "axisGroup": "angle", "color": "#A78BFA", "defaultVisible": false, "dashed": true }),
         json!({ "id": "rx_output_speed_rad_s", "label": "Rx 输出轴目标速度", "group": "RxPDO · 实际接收", "unit": "rad/s", "axisGroup": "speed", "color": "#34D399", "defaultVisible": false, "dashed": true }),
         json!({ "id": "rx_motor_position_rad", "label": "Rx 电机轴目标位置", "group": "RxPDO · 实际接收", "unit": "rad", "axisGroup": "angle", "color": "#F472B6", "defaultVisible": false, "dashed": true }),
         json!({ "id": "rx_motor_speed_rpm", "label": "Rx 电机轴目标速度", "group": "RxPDO · 实际接收", "unit": "rpm", "axisGroup": "rpm", "color": "#2DD4BF", "defaultVisible": false, "dashed": true }),
         json!({ "id": "rx_iq_a", "label": "Rx q 轴目标电流", "group": "RxPDO · 实际接收", "unit": "A", "axisGroup": "current", "color": "#F59E0B", "defaultVisible": true, "dashed": true }),
-        // 上位机下发指令
         json!({ "id": "cmd_output_position_rad", "label": "下发 输出轴目标位置", "group": "上位机 · 下发指令", "unit": "rad", "axisGroup": "angle", "color": "#C084FC", "defaultVisible": false, "dashed": true }),
         json!({ "id": "cmd_output_speed_rad_s", "label": "下发 输出轴目标速度", "group": "上位机 · 下发指令", "unit": "rad/s", "axisGroup": "speed", "color": "#6EE7B7", "defaultVisible": false, "dashed": true }),
         json!({ "id": "cmd_motor_position_rad", "label": "下发 电机轴目标位置", "group": "上位机 · 下发指令", "unit": "rad", "axisGroup": "angle", "color": "#F9A8D4", "defaultVisible": false, "dashed": true }),
         json!({ "id": "cmd_motor_speed_rpm", "label": "下发 电机轴目标速度", "group": "上位机 · 下发指令", "unit": "rpm", "axisGroup": "rpm", "color": "#5EEAD4", "defaultVisible": false, "dashed": true }),
         json!({ "id": "cmd_iq_a", "label": "下发 q 轴目标电流", "group": "上位机 · 下发指令", "unit": "A", "axisGroup": "current", "color": "#38BDF8", "defaultVisible": false, "dashed": true }),
-        // Hidden internal status/workflow channels
         json!({ "id": "feedback_mode", "label": "控制模式", "unit": "", "hidden": true }),
         json!({ "id": "statusword", "label": "状态字", "unit": "", "hidden": true }),
         json!({ "id": "fault_bits", "label": "故障码", "unit": "", "hidden": true }),
@@ -106,11 +96,11 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         }),
         json!({
             "id": "live-electrical_zero",
-            "title": "电角度校准 · 实时观测",
+            "title": "电角度零位校准 · 实时观测",
             "kind": "time",
             "openOnDemand": true,
             "removable": true,
-            "channels": ["electrical_angle_rad", "iq_a", "motor_position_rad"],
+            "channels": ["electrical_angle_rad"],
             "windowSeconds": 4.0,
             "scaleMode": "dual"
         }),
@@ -120,7 +110,7 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
             "kind": "time",
             "openOnDemand": true,
             "removable": true,
-            "channels": ["electrical_angle_rad", "motor_position_rad", "output_position_rad", "iq_a"],
+            "channels": ["motor_position_rad", "output_position_rad"],
             "windowSeconds": 5.0,
             "scaleMode": "dual"
         }),
@@ -340,7 +330,6 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
     })
 }
 
-/// Writes `<NAME>.rtscope.json` while preserving any existing user `"custom"` block on disk.
 pub fn write_rtscope_profile(output_dir: &Path, project: &Value) -> Result<PathBuf, String> {
     std::fs::create_dir_all(output_dir).map_err(|e| e.to_string())?;
     let safe_name = safe_stem_name(project["name"].as_str().unwrap_or("project"));

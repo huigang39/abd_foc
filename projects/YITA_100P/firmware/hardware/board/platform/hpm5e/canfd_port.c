@@ -63,7 +63,6 @@ bool canfd_port_init(uint32_t nominal_bps, uint32_t data_bps) {
     mcan_get_default_ram_config(HPM_MCAN0, &cfg.ram_config, true);
 
     cfg.use_lowlevel_timing_setting = true;
-
     uint16_t nom_div = (nominal_bps == 500000u) ? 2u : 1u;
     cfg.can_timing.prescaler = base_prescaler * nom_div;
     cfg.can_timing.num_seg1 = 29u;

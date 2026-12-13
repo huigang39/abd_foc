@@ -1,0 +1,321 @@
+use super::*;
+
+pub(crate) fn editable_input(draft: Signal<String>, field: ElementRef) -> nsh_core::element::Input {
+    input()
+        .element_ref(&field)
+        .value(move || draft.get())
+        .on_change(move |s: &str| draft.set(s.to_owned()))
+        .on_press(move |e: &PressEvent| {
+            if e.clicks == 2 {
+                field.set_selection(0, draft.with_untracked(|s| s.encode_utf16().count()) as u32);
+            }
+        })
+}
+
+fn clamp_num_bounds(
+    mut v: f64,
+    min: Option<f64>,
+    exclusive_min: bool,
+    max: Option<f64>,
+) -> Option<f64> {
+    if !v.is_finite() {
+        return None;
+    }
+    if let Some(lo) = min {
+        if exclusive_min && v <= lo {
+            return None;
+        }
+        if v < lo {
+            v = lo;
+        }
+    }
+    if let Some(hi) = max
+        && v > hi
+    {
+        v = hi;
+    }
+    if v.abs() < 1e-15 {
+        v = 0.0;
+    }
+    Some(v)
+}
+
+pub fn num_input_box(
+    val: Option<f64>,
+    unit: &str,
+    min: Option<f64>,
+    exclusive_min: bool,
+    max: Option<f64>,
+    readonly: bool,
+    on_commit: impl Fn(f64) + Clone + 'static,
+) -> AnyElement {
+    let canonical_unit = unit.to_owned();
+    let clamped_init = val
+        .and_then(|v| clamp_num_bounds(v, min, exclusive_min, max))
+        .or(val);
+    let (init_txt, init_unit, init_scale) = format_si_scaled(clamped_init, &canonical_unit);
+    let draft = signal(init_txt.clone());
+    let committed_draft = Rc::new(RefCell::new(init_txt.clone()));
+    let disp_unit_sig = signal(init_unit);
+    let scale_sig = signal(init_scale);
+    let range_tip = format_range_bounds(min, exclusive_min, max);
+    let cb_blur = on_commit.clone();
+    let cb_sub = on_commit;
+
+    let mut box_row = view()
+        .app_class("transition-colors duration-150 ease-out")
+        .flex()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .h(px(30.0))
+        .px_2p5()
+        .gap_1p5()
+        .rounded(px(7.0))
+        .bg(if readonly {
+            pal::MUTED_BG
+        } else {
+            pal::FIELD_BG
+        })
+        .border_1()
+        .border_color(if readonly {
+            pal::BORDER
+        } else {
+            pal::FIELD_BORDER
+        })
+        .when(!readonly, |s| {
+            s.hover(|h| h.border_color(pal::BORDER_STRONG))
+        });
+
+    if readonly {
+        box_row = box_row.child(
+            view().flex_1().child(
+                text(init_txt)
+                    .app_class("tabular-nums")
+                    .text_xs()
+                    .text_color(pal::TEXT_SECONDARY),
+            ),
+        );
+    } else {
+        let cu_sub = canonical_unit.clone();
+        let cu_blur = canonical_unit;
+        let cd_sub = Rc::clone(&committed_draft);
+        let cd_blur = committed_draft;
+
+        box_row = box_row.child(
+            crate::widgets::editable_input(draft, nsh_core::element::element_ref())
+                .app_class("tabular-nums")
+                .flex_1()
+                .min_w(px(50.0))
+                .text_xs()
+                .text_color(pal::TEXT_PRIMARY)
+                .bg(AdaptiveColor::TRANSPARENT)
+                .placeholder(if range_tip != "-" {
+                    range_tip.clone()
+                } else {
+                    "0".into()
+                })
+                .on_submit(move |s: &str| {
+                    if let Some(raw_parsed) = parse_si_input(s, scale_sig.get_untracked(), &cu_sub)
+                        && let Some(parsed) = clamp_num_bounds(raw_parsed, min, exclusive_min, max)
+                    {
+                        let (next_txt, next_u, next_sc) = format_si_scaled(Some(parsed), &cu_sub);
+                        *cd_sub.borrow_mut() = next_txt.clone();
+                        draft.set(next_txt);
+                        disp_unit_sig.set(next_u);
+                        scale_sig.set(next_sc);
+                        cb_sub(parsed);
+                    } else {
+                        draft.set(cd_sub.borrow().clone());
+                    }
+                })
+                .on_blur(move || {
+                    let cur = draft.get_untracked();
+                    if cur.trim() == cd_blur.borrow().as_str() {
+                        return;
+                    }
+                    if let Some(raw_parsed) =
+                        parse_si_input(&cur, scale_sig.get_untracked(), &cu_blur)
+                        && let Some(parsed) = clamp_num_bounds(raw_parsed, min, exclusive_min, max)
+                    {
+                        let (next_txt, next_u, next_sc) = format_si_scaled(Some(parsed), &cu_blur);
+                        *cd_blur.borrow_mut() = next_txt.clone();
+                        draft.set(next_txt);
+                        disp_unit_sig.set(next_u);
+                        scale_sig.set(next_sc);
+                        cb_blur(parsed);
+                    } else {
+                        draft.set(cd_blur.borrow().clone());
+                    }
+                }),
+        );
+    }
+
+    box_row
+        .child(
+            text(move || SharedString::from(disp_unit_sig.get()))
+                .app_class("tabular-nums")
+                .text_xs()
+                .text_color(pal::TEXT_FAINT),
+        )
+        .into_element()
+}
+
+pub fn text_input_box(
+    val: &str,
+    placeholder: &str,
+    readonly: bool,
+    on_commit: impl Fn(String) + Clone + 'static,
+) -> AnyElement {
+    let initial = val.to_owned();
+    let ph = placeholder.to_owned();
+    let draft = signal(initial.clone());
+    let committed_draft = Rc::new(RefCell::new(initial.clone()));
+    let cb_sub = on_commit.clone();
+    let cb_blur = on_commit;
+
+    let mut box_row = view()
+        .app_class("transition-colors duration-150 ease-out")
+        .flex()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .h(px(30.0))
+        .px_2p5()
+        .rounded(px(7.0))
+        .bg(if readonly {
+            pal::MUTED_BG
+        } else {
+            pal::FIELD_BG
+        })
+        .border_1()
+        .border_color(if readonly {
+            pal::BORDER
+        } else {
+            pal::FIELD_BORDER
+        })
+        .when(!readonly, |s| {
+            s.hover(|h| h.border_color(pal::BORDER_STRONG))
+        });
+
+    if readonly {
+        box_row = box_row.child(
+            text(if initial.is_empty() {
+                "-".into()
+            } else {
+                initial
+            })
+            .text_xs()
+            .text_color(pal::TEXT_SECONDARY),
+        );
+    } else {
+        box_row = box_row.child(
+            crate::widgets::editable_input(draft, nsh_core::element::element_ref())
+                .w_full()
+                .text_xs()
+                .text_color(pal::TEXT_PRIMARY)
+                .bg(AdaptiveColor::TRANSPARENT)
+                .placeholder(ph)
+                .on_submit({
+                    let cd_sub = Rc::clone(&committed_draft);
+                    move |s: &str| {
+                        let next = s.to_owned();
+                        if *cd_sub.borrow() != next {
+                            *cd_sub.borrow_mut() = next.clone();
+                            cb_sub(next);
+                        }
+                    }
+                })
+                .on_blur(move || {
+                    let next = draft.get_untracked();
+                    if *committed_draft.borrow() != next {
+                        *committed_draft.borrow_mut() = next.clone();
+                        cb_blur(next);
+                    }
+                }),
+        );
+    }
+    box_row.into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::{
+        ApproxTextEngine, Command, Core, EventKind, EventPayload, MountItem, PressEvent, ViewKind,
+        element::Root,
+    };
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct FieldsProps {}
+
+    #[component]
+    fn Fields(_props: FieldsProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        view()
+            .child(text_input_box("初始值", "", false, |_| {}))
+            .child(num_input_box(
+                Some(-12.345),
+                "rad/s",
+                None,
+                false,
+                None,
+                false,
+                |_| {},
+            ))
+    }
+
+    #[test]
+    fn double_click_selects_the_current_draft_in_utf16_units() {
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(600.), px(300.)));
+        core.mount_root(&Root::new::<Fields>(FieldsProps::default));
+        let mounted = core.commit().unwrap();
+        let inputs = mounted
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::Input,
+                    ..
+                } => Some(*id),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(inputs.len(), 2);
+        for (id, txt) in inputs
+            .into_iter()
+            .zip(["D:/中文 工程/🧭.json", "-123.456e-07"])
+        {
+            core.component_event(
+                id,
+                EventKind::ChangeText,
+                &EventPayload::Text {
+                    text: txt.to_owned(),
+                    count: 1,
+                },
+            );
+            core.commit();
+            for clicks in [1, 2] {
+                let event = PressEvent {
+                    clicks,
+                    ..Default::default()
+                };
+                assert!(core.component_event(id, EventKind::Press, &EventPayload::Press(event)));
+                let range = core.commit().and_then(|batch| {
+                    batch.items.iter().find_map(|item| match item {
+                        MountItem::Command {
+                            id: target,
+                            command: Command::SetSelection { start, end },
+                            ..
+                        } if *target == id => Some((*start, *end)),
+                        _ => None,
+                    })
+                });
+                assert_eq!(
+                    range,
+                    (clicks == 2).then_some((0, txt.encode_utf16().count() as u32))
+                );
+            }
+        }
+    }
+}

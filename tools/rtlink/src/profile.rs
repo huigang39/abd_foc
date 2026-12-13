@@ -1399,7 +1399,6 @@ mod tests {
         assert_eq!(mbox, 0xF020_0000);
 
         let iq = prof.find_any("iq_a").expect("find iq_a txpdo");
-        // Without ELF loaded, J-Link falls back seamlessly to mailboxAddress + mailboxOffset!
         assert_eq!(
             iq.resolve_for_transport_with_mailbox(Some(TransportKind::Jlink), None, Some(mbox))
                 .unwrap(),
@@ -1409,7 +1408,6 @@ mod tests {
                 little_endian: true,
             }
         );
-        // With ELF symbol loaded, DWARF symbol address takes priority when symbol is bound!
         let mut iq_with_sym = iq.clone();
         iq_with_sym.symbol = Some("g_pdo_tx.iq_a".into());
         let fake_syms = vec![Arc::new(MemoryVariable {
@@ -1433,7 +1431,6 @@ mod tests {
                 little_endian: true,
             }
         );
-        // EtherCAT CoE index resolves simultaneously!
         assert_eq!(
             iq.resolve_for_transport_with_mailbox(Some(TransportKind::Ethercat), None, Some(mbox))
                 .unwrap(),

@@ -286,7 +286,6 @@ void canfd_transport_poll(CanFdTransport *state,
 
     if (state->param_reply_pending && state->param_mailbox.response[0] == state->param_req_seq) {
         const uint32_t status = state->param_mailbox.response[1];
-
         if (status != HOST_STATUS_STORAGE_BUSY) {
             uint8_t resp[64] = {0};
             resp[0] = 0xA0u;

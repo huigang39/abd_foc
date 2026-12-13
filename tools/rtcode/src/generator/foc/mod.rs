@@ -1,6 +1,7 @@
 pub(crate) mod flux;
 pub(crate) mod library;
 pub mod policy;
+pub(crate) mod runtime_parameters;
 pub(crate) mod sliding;
 pub mod torque;
 pub mod torque_control;
@@ -42,13 +43,17 @@ pub fn library_identity(root: &Path) -> Result<Value, String> {
 pub fn module_source(root: &Path, id: &str) -> Result<Value, String> {
     let id = crate::configuration::canonical_module_id(id);
     let library = Library::open(root)?;
+    let page = crate::module_layout::page_for_module(id).filter(|p| p.id == id);
     let files: Vec<_> = array(&library.manifest["files"])
         .iter()
-        .filter(|file| file["moduleId"] == id)
+        .filter(|file| {
+            let owner = text(&file["moduleId"]);
+            owner == id || page.is_some_and(|p| p.owns(owner))
+        })
         .cloned()
         .collect();
     if files.is_empty() {
-        return Err(format!("当前最小 FOC 新代码库没有 {id} 源码单元"));
+        return Err(crate::terminal::tr_format!("No firmware sources found for module {id}", "代码库中没有 {id} 的源码文件"));
     }
     let has_c = files.iter().any(|file| text(&file["path"]).ends_with(".c"));
     let selected: Vec<_> = files
@@ -69,7 +74,12 @@ pub fn module_source(root: &Path, id: &str) -> Result<Value, String> {
 }
 fn problem(path: &str, message: impl Into<String>) -> Value {
     let module = path.split('.').next().unwrap_or("project");
-    json!({"id":format!("foc-{path}"),"code":"foc-configuration","level":"error","title":"最小 FOC 配置待完成","message":message.into(),"path":path,"moduleId":module,"paramKey":path.split('.').nth(1).unwrap_or("")})
+    let title=if path=="library" {
+        crate::terminal::tr("Firmware library error","固件源码库检查失败")
+    } else {
+        crate::terminal::tr("Invalid FOC configuration","FOC 配置检查失败")
+    };
+    json!({"id":format!("foc-{path}"),"code":"foc-configuration","level":"error","title":title,"message":message.into(),"path":path,"moduleId":module,"paramKey":path.split('.').nth(1).unwrap_or("")})
 }
 fn number(
     value: &Value,
@@ -89,12 +99,7 @@ fn number(
     {
         errors.push(problem(
             path,
-            format!(
-                "{path} 必须填写可表示的有限{}, 范围 {}{} 至 {max}",
-                if exclusive { "正数" } else { "数值" },
-                if exclusive { "大于 " } else { "" },
-                min
-            ),
+            crate::core_diagnostics::number_requirement(path,min,max,exclusive,false),
         ));
         0.0
     } else {
@@ -105,7 +110,7 @@ fn integer(value: f64, path: &str, max: f64, errors: &mut Vec<Value>) -> u32 {
     if !value.is_finite() || value < 1.0 || value > max || value.fract() != 0.0 {
         errors.push(problem(
             path,
-            format!("{path} 必须能表示为 1–{max} 的整数"),
+            crate::terminal::tr_format!("{path} must be an integer from 1 to {max}", "{path} 必须能表示为 1–{max} 的整数"),
         ));
         0
     } else {
@@ -116,7 +121,7 @@ fn boolean(value: &Value, path: &str, errors: &mut Vec<Value>) -> bool {
     match value.as_bool() {
         Some(value) => value,
         None => {
-            errors.push(problem(path, format!("{path} 必须明确设置开关")));
+            errors.push(problem(path, crate::terminal::tr_format!("Set {path} to true or false", "{path} 必须明确设置开关")));
             false
         }
     }
@@ -133,7 +138,7 @@ pub fn direct_fault_supported(project: &Value, fault: &Value) -> bool {
         && ((fault["latched"] == true && matches!(text(&fault["recovery"]), "command" | "power_cycle"))
             || (fault["latched"] == false && fault["recovery"] == "automatic"))
 }
-fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
+pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     let mut errors = Vec::new();
     let params = |id: &str| &project["instances"][id]["parameters"];
 
@@ -146,9 +151,9 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 } else if crate::firmware_policy::manual_recovery_required(kind)
                     && (fault["recovery"] == "automatic" || fault["latched"] != true)
                 {
-                    "此故障仅支持手动恢复或重启恢复"
+                    crate::terminal::tr("This fault requires manual recovery or a restart.", "此故障仅支持手动恢复或重启恢复")
                 } else {
-                    "故障设置无效, 请检查类型, 失能动作和恢复方式"
+                    crate::terminal::tr("Check the fault type, disable action and recovery mode.", "故障设置无效, 请检查类型, 失能动作和恢复方式")
                 };
             errors.push(problem(&format!("design.faults.{index}"), message));
         }
@@ -194,13 +199,13 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             if !owner.is_empty() && owner != *core {
                 errors.push(problem(
                     &format!("execution.assignments.{module}"),
-                    "此模块被控制链直接调用, 必须与控制链位于同一内核",
+                    crate::terminal::tr("Assign this module to the same core as the control loop.", "此模块被控制链直接调用, 必须与控制链位于同一内核"),
                 ));
             }
         }
     }
     if !distributed && assigned.len() > 1 {
-        errors.push(problem("execution.assignments","新最小 FOC 运行, 调制, 电流环及已启用的 PLL/速度环必须位于同一个控制核; 尚未实现跨核控制链"));
+        errors.push(problem("execution.assignments",crate::terminal::tr("Assign FOC, modulation, current control and active PLL or speed loops to the same core.", "新最小 FOC 运行, 调制, 电流环及已启用的 PLL/速度环必须位于同一个控制核; 尚未实现跨核控制链")));
     }
     if !assigned.is_empty()
         && control_modules
@@ -209,7 +214,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     {
         errors.push(problem(
             "execution.assignments",
-            "请明确新最小 FOC 整个控制链的同一内核归属, 不能混用未分配与已分配模块",
+            crate::terminal::tr("Assign every control module to the same core.", "请明确新最小 FOC 整个控制链的同一内核归属, 不能混用未分配与已分配模块"),
         ));
     }
     for module in [
@@ -224,7 +229,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         {
             errors.push(problem(
                 &format!("{module}.enabled"),
-                "最小 FOC 需要该模块编译并运行",
+                crate::terminal::tr("Enable this module for both compilation and execution.", "最小 FOC 需要该模块编译并运行"),
             ));
         }
     }
@@ -278,7 +283,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if bandwidth >= current_hz / 2.0 {
         errors.push(problem(
             "algo-current.bandwidthHz",
-            "电流环带宽必须低于实际电流环采样频率的一半",
+            crate::terminal::tr("Current loop bandwidth must be below half the actual current loop sample rate.", "电流环带宽必须低于实际电流环采样频率的一半"),
         ));
     }
     let feedforward = current["decoupling"] == true;
@@ -385,7 +390,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if currents.len() != 3 {
         errors.push(problem(
             "hw-peripherals.resources",
-            "最小 FOC 当前需要明确配置三个同时采集的相电流通道; 其他重构拓扑尚未接入",
+            crate::terminal::tr("Configure three synchronous phase current channels.", "最小 FOC 当前需要明确配置三个同时采集的相电流通道; 其他重构拓扑尚未接入"),
         ));
     }
     let mut scales = Vec::new();
@@ -440,7 +445,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if tolerance >= 0.5 - rail {
         errors.push(problem(
             "firmwarePolicy.adcRailPercent",
-            "ADC 量程边界与零偏容差没有留下有效测量范围",
+            crate::terminal::tr("ADC limits and offset tolerance leave no usable measurement range.", "ADC 量程边界与零偏容差没有留下有效测量范围"),
         ));
     }
     let measured_limit = scales
@@ -461,7 +466,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             if !torque.is_finite() || torque == 0.0 {
                 errors.push(problem(
                     "actuator.torqueCalibration",
-                    "标定比例超出固件数值范围",
+                    crate::terminal::tr("Calibration scale exceeds the firmware numeric range.", "标定比例超出固件数值范围"),
                 ));
                 break;
             }
@@ -491,7 +496,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if bus_max as f32 <= bus_min as f32 {
         errors.push(problem(
             "driver.busVoltageMaxV",
-            "驱动器最高母线电压必须在固件数值精度下大于最低母线电压",
+            crate::terminal::tr("Maximum DC bus voltage must exceed the minimum at firmware precision.", "驱动器最高母线电压必须在固件数值精度下大于最低母线电压"),
         ));
     }
     let pole_pairs = number(
@@ -505,7 +510,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if pole_pairs.fract() != 0.0 {
         errors.push(problem(
             "actuator.motor.polePairs",
-            "电机极对数必须为整数",
+            crate::terminal::tr("Motor pole pairs must be an integer.", "电机极对数必须为整数"),
         ));
     }
     let ratio = number(
@@ -527,14 +532,14 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if calibration_current > limit {
         errors.push(problem(
             "app-calibration.electricalZeroCurrentA",
-            "校准电流不能超过当前电机, 驱动器与 ADC 测量范围的共同边界",
+            crate::terminal::tr("Calibration current exceeds the motor, driver or ADC limit.", "校准电流不能超过当前电机, 驱动器与 ADC 测量范围的共同边界"),
         ));
     }
     let source = text(&params("algo-current")["angleSource"]);
     if !matches!(source, "forced" | "encoder") {
         errors.push(problem(
             "algo-current.angleSource",
-            "请选择明确的强拖或编码器换相角度; 滑模, 磁链与其他角度观测器尚未接入最小 FOC",
+            crate::terminal::tr("Select forced or encoder commutation.", "请选择明确的强拖或编码器换相角度; 滑模, 磁链与其他角度观测器尚未接入最小 FOC"),
         ));
     }
     if source == "encoder"
@@ -542,7 +547,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     {
         errors.push(problem(
             "algo-current.angleSource",
-            "编码器换相需要已配置并运行的电机机械角编码器输入",
+            crate::terminal::tr("Configure and enable the motor encoder for encoder commutation.", "编码器换相需要已配置并运行的电机机械角编码器输入"),
         ));
     }
     let duty_min = number(
@@ -564,13 +569,13 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if duty_min as f32 >= max_duty as f32 {
         errors.push(problem(
             "algo-modulation.dutyMax",
-            "最大占空比必须在固件数值精度下大于最小占空比",
+            crate::terminal::tr("Maximum duty cycle must exceed minimum duty cycle at firmware precision.", "最大占空比必须在固件数值精度下大于最小占空比"),
         ));
     }
     if !matches!(text(&modulation["method"]), "svpwm" | "spwm") {
         errors.push(problem(
             "algo-modulation.method",
-            "请选择已实现的 SVPWM 或 SPWM 调制",
+            crate::terminal::tr("Select SVPWM or SPWM modulation.", "请选择已实现的 SVPWM 或 SPWM 调制"),
         ));
     }
     let offset_samples = match crate::generator::timing::adc_offset_samples(project) {
@@ -619,7 +624,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     for fault in faults {
         if let Some(mask) = crate::firmware_policy::fault_mask(text(&fault["detection"]["kind"])) {
             if fault_mask & mask != 0 {
-                errors.push(problem("design.faults", "同一种故障不能重复添加"));
+                errors.push(problem("design.faults", crate::terminal::tr("Each fault type can occur only once.", "同一种故障不能重复添加")));
             }
             fault_mask |= mask;
         }
@@ -684,7 +689,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             .filter(|f| f["detection"]["kind"] == kind)
             .collect();
         if entries.len() > 1 {
-            errors.push(problem("design.faults", format!("{kind} 不允许重复配置")));
+            errors.push(problem("design.faults", crate::terminal::tr_format!("Duplicate fault type {kind}", "{kind} 不允许重复配置")));
         }
         config[latch] = json!(entries.first().is_some_and(|f| f["latched"] == true));
         if selected {
@@ -780,7 +785,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if !selected && faults.iter().any(|f| !f["detection"].is_null()) {
         errors.push(problem(
             "design.faults",
-            "请移除旧错误码条目, 不能将旧全局保护与逐项故障策略混用",
+            crate::terminal::tr("Remove legacy error codes before configuring per-fault policies.", "请移除旧错误码条目, 不能将旧全局保护与逐项故障策略混用"),
         ));
     }
     let current_period = f64::from(sample_period) * f64::from(divider);
@@ -800,7 +805,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         {
             errors.push(problem(
                 "app-scheduler",
-                "控制环频率应大于速度观测带宽的两倍",
+                crate::terminal::tr("The control rate must exceed twice the speed observer bandwidth.", "控制环频率应大于速度观测带宽的两倍"),
             ));
         }
         let output_axis = capabilities["speed"]["axis"] == "output";
@@ -820,7 +825,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         if sensor_timeout < current_period {
             errors.push(problem(
                 &format!("hw-drivers.{timeout_key}"),
-                "编码器有效期必须覆盖至少一次电流环采样间隔",
+                crate::terminal::tr("Encoder validity must cover at least one current loop sample period.", "编码器有效期必须覆盖至少一次电流环采样间隔"),
             ));
         }
         let speed_limit = match crate::model::max_output_speed_rad_s(project) {
@@ -850,7 +855,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         let counts_key = if output_axis { "outputEncoderCountsPerRev" } else { "motorEncoderCountsPerRev" };
         let counts = params("hw-drivers")[counts_key].as_f64().unwrap_or(0.0);
         if !counts.is_finite() || counts < 1.0 {
-            errors.push(problem(&format!("hw-drivers.{counts_key}"), "速度反馈需要有效的编码器每圈计数"));
+            errors.push(problem(&format!("hw-drivers.{counts_key}"), crate::terminal::tr("Specify valid encoder counts per revolution for speed feedback.", "速度反馈需要有效的编码器每圈计数")));
         }
         let resolution = if counts >= 1.0 { std::f64::consts::TAU / counts } else { 0.0 };
         config["speed_observer"] = json!({"bandwidth_hz":capabilities["speed"]["bandwidthHz"],"max_sample_interval_s":max_sample_interval,"direction":1,"resolution_rad":resolution});
@@ -873,9 +878,12 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 0.0
             });
         }
+        let kd = if speed_loop && !motion["speedKd"].is_null() {
+            number(&motion["speedKd"], "app-control.speedKd", 0., 1000., false, &mut errors)
+        } else { 0. };
         let torque = |current| crate::actuator::torque_at_current(&torque_curve, current);
         let output_limit = torque(limit).min(-torque(-limit));
-        config["speed"] = json!({"kp":gains[0],"ki":gains[1],"kd":0.0,"output_limit":output_limit,"speed_limit_rad_s":speed_limit});
+        config["speed"] = json!({"kp":gains[0],"ki":gains[1],"kd":kd,"output_limit":output_limit,"speed_limit_rad_s":speed_limit});
         config["speed_output_axis"] = json!(output_axis);
     }
     let flux_observer = match crate::generator::foc_flux::configure(project, &mut config) {
@@ -935,7 +943,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 if delay_count > 1 || child["routing"]["source"] != "feedback.angle" {
                     errors.push(problem(
                         &path,
-                        "角度延迟补偿只允许一个实例, 且必须连接电角度反馈",
+                        crate::terminal::tr("Connect one angle delay compensator to electrical angle feedback.", "角度延迟补偿只允许一个实例, 且必须连接电角度反馈"),
                     ));
                 }
                 if child["enabled"] == true
@@ -946,7 +954,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             } else {
                 errors.push(problem(
                     &format!("{module}.{key}"),
-                    "当前新代码库尚未实现已选择的滤波或补偿功能, 不能静默忽略",
+                    crate::terminal::tr("The firmware library does not implement the selected filter or compensator.", "当前新代码库尚未实现已选择的滤波或补偿功能, 不能静默忽略"),
                 ));
             }
         }
@@ -963,7 +971,7 @@ fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             {
                 errors.push(problem(
                     &format!("algo-observer.children.{}", text(&child["id"])),
-                    "该观测器尚未接入当前控制链路",
+                    crate::terminal::tr("This observer is unavailable in the selected control path.", "该观测器尚未接入当前控制链路"),
                 ));
             }
         }
@@ -1003,11 +1011,11 @@ pub fn inspect(root: &Path, project: &Value) -> Value {
     let adapter = crate::generator::foc_board::inspect(project);
     let mut integration = array(&adapter["issues"]).to_vec();
     if !project["build"]["lto"].is_boolean() {
-        integration.push(problem("build.lto", "请明确设置 LTO 开关"));
+        integration.push(problem("build.lto", crate::terminal::tr("Specify whether to enable link-time optimization.", "请明确设置 LTO 开关")));
     }
     let issues: Vec<Value> = source.iter().chain(integration.iter()).cloned().collect();
     let supported = source.is_empty() && integration.is_empty();
-    json!({"template":TARGET,"sourceReady":source.is_empty(),"supported":supported,"firmwareReady":supported,"sourceIssues":source,"integrationIssues":integration,"issues":issues,"unsupported":issues.iter().map(|issue|issue["message"].clone()).collect::<Vec<_>>(),"parameters":values,"adapter":adapter,"codeLibrary":identity,"applied":[],"notes":["源码仅由当前工程配置与最小 FOC 新实现生成. 只有当前接线通过新板级适配校验时才允许构建可烧录镜像"]})
+    json!({"template":TARGET,"sourceReady":source.is_empty(),"supported":supported,"firmwareReady":supported,"sourceIssues":source,"integrationIssues":integration,"issues":issues,"unsupported":issues.iter().map(|issue|issue["message"].clone()).collect::<Vec<_>>(),"parameters":values,"adapter":adapter,"codeLibrary":identity,"applied":[],"notes":[crate::terminal::tr("The board wiring must pass validation before a flashable image can be built.","接线通过驱动板校验后才能生成可烧录镜像。")]})
 }
 pub(crate) fn c_value(value: &Value, key: &str) -> Result<String, String> {
     c_value_at(value, key, 0)
@@ -1412,6 +1420,9 @@ pub fn write_project(
         ),
     )?;
     files.push(json!({"moduleId":"hw-platform","title":"固件策略","layer":"hardware","kind":"h","path":root.join("firmware/hardware/board/config/board_policy.h"),"primary":false}));
+    let parameters_path = root.join("firmware/application/parameters/runtime_parameters.h");
+    write(&parameters_path, runtime_parameters::header(&values)?)?;
+    files.push(json!({"moduleId":"app-params","title":"运行参数","layer":"application","kind":"h","path":parameters_path,"primary":false}));
     let config_relative = "firmware/application/scheduler/project_config.c";
     let config_path = root.join(config_relative);
     let (source, configuration_files) =

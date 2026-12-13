@@ -1,0 +1,367 @@
+mod automation;
+mod dialogs;
+mod navigation;
+mod notifications;
+mod status;
+mod titlebar;
+mod toolbar;
+
+use automation::*;
+use dialogs::*;
+use navigation::*;
+use notifications::*;
+use status::*;
+use titlebar::*;
+use toolbar::*;
+
+mod startup;
+mod telemetry;
+use crate::{
+    cli_client::{CliOrchestrator, SharedOrchestrator, ToolPathsConfig},
+    data_bind::DataContext,
+    renderer::render_workspace,
+    state::{
+        ScopeSampleBuffer, StudioCtx, ToastItem, collect_layout_panels, initial_workspace_states,
+        layout_has_panel,
+    },
+    theme::{animated_tab_icon, icon_svg, pal, toast_kind_icon_and_color},
+    widgets::{BtnTone, CommandSearchEntry, action_btn, choice_bar_reactive, command_search_box},
+    workbench::load_workbench,
+};
+use nsh_base::{
+    Anchor, PopoverEvent, SwipeDirection, ToastManager, ToastMotion, ToastStackState, button,
+    dock::{DockArea, DockAreaApi, PanelId},
+    popover, tab, tabs, title_bar, toast, toast_stack,
+};
+use nsh_core::{
+    desktop::{QuitRequestOptions, WindowAttributes, WindowPosition},
+    element::{blocking, desktop, overlay, scroll},
+    geometry::Axis,
+    prelude::*,
+};
+use serde_json::{Value, json};
+use startup::{Startup, start_services};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    path::PathBuf,
+    rc::Rc,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use telemetry::start_telemetry;
+
+#[derive(Clone, Default)]
+pub struct LaunchConfig {
+    pub initial_mode: Option<String>,
+    pub initial_preset: Option<String>,
+    pub initial_panel: Option<String>,
+    pub initial_open_menu: Option<String>,
+    pub workbench_path: Option<PathBuf>,
+    pub project_path: Option<PathBuf>,
+    pub profile_path: Option<PathBuf>,
+    pub smoke_seconds: Option<f64>,
+    pub orchestrator: Option<SharedOrchestrator>,
+}
+
+static LAUNCH_CONFIG: Mutex<Option<LaunchConfig>> = Mutex::new(None);
+
+pub fn set_launch_config(config: LaunchConfig) {
+    if let Ok(mut guard) = LAUNCH_CONFIG.lock() {
+        *guard = Some(config);
+    }
+}
+
+fn current_launch_config() -> LaunchConfig {
+    LAUNCH_CONFIG
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+pub struct StudioAppProps {}
+
+#[component]
+pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    let cfg = current_launch_config();
+    let loaded_wb = load_workbench(
+        cfg.workbench_path.as_deref(),
+        cfg.project_path.as_deref(),
+        cfg.profile_path.as_deref(),
+    );
+
+    let (init_ws, init_pages, init_dock_layouts) = initial_workspace_states(
+        &loaded_wb.doc,
+        cfg.initial_mode.as_deref(),
+        cfg.initial_preset.as_deref(),
+        cfg.initial_panel.as_deref(),
+    );
+
+    let init_ui_state = if loaded_wb.doc["uiState"].is_object() {
+        loaded_wb.doc["uiState"].clone()
+    } else {
+        json!({})
+    };
+
+    let provided = cfg.orchestrator.is_some();
+    let orch = cfg
+        .orchestrator
+        .unwrap_or_else(|| Arc::new(CliOrchestrator::empty()));
+    let startup = Startup {
+        provided,
+        project: loaded_wb.project_path,
+        profile: loaded_wb.rtlink_profile_path,
+        scope_profile: loaded_wb.rtscope_profile_path,
+        panel: cfg.initial_panel,
+    };
+
+    let win_title = loaded_wb.doc["window"]["title"]
+        .as_str()
+        .or_else(|| loaded_wb.doc["title"].as_str())
+        .unwrap_or("rtstudio")
+        .to_owned();
+    let win_w = loaded_wb.doc["window"]["width"].as_f64().unwrap_or(1380.0) as f32;
+    let win_h = loaded_wb.doc["window"]["height"].as_f64().unwrap_or(860.0) as f32;
+    let min_w = loaded_wb.doc["window"]["minWidth"]
+        .as_f64()
+        .unwrap_or(1020.0) as f32;
+    let min_h = loaded_wb.doc["window"]["minHeight"]
+        .as_f64()
+        .unwrap_or(660.0) as f32;
+
+    let ctx = StudioCtx {
+        orch: Arc::clone(&orch),
+        app_owner: nsh_core::element::Owner::current(),
+        booting: signal(true),
+        workbench: signal(Rc::new(loaded_wb.doc)),
+        workbench_path: signal(loaded_wb.workbench_path),
+        active_workspace: signal(init_ws),
+        active_pages: signal(init_pages),
+        ui_state: signal(init_ui_state),
+        appearance_pref: signal(Appearance::System),
+        code_state: signal(Rc::new(Value::Null)),
+        link_full: signal(Rc::new(Value::Null)),
+        link_fast: signal(Rc::new(Value::Null)),
+        scope_frame: signal(Rc::new(Value::Null)),
+        scope_buf: Rc::new(RefCell::new(ScopeSampleBuffer::default())),
+        scope_paints: Rc::new(std::cell::Cell::new(0)),
+        scope_gen: signal(0),
+        scope_metadata: signal(0),
+        pdo_gen: signal(0),
+        scope_value_labels: signal(StudioCtx::load_scope_value_labels()),
+        scope_controls: Default::default(),
+        scope_selections: Default::default(),
+        active_scope_channels: signal(Vec::new()),
+        media_panel: signal(String::new()),
+        active_job: signal(None),
+        connection_pending: signal(false),
+        job_reply: Default::default(),
+        job_progress: signal(None),
+        pdo_group: signal("全部".into()),
+        pdo_collapsed: signal(std::collections::BTreeSet::new()),
+        sdo_layer: signal("全部".into()),
+        sdo_group: signal("全部".into()),
+        sdo_collapsed: signal(std::collections::BTreeSet::new()),
+        sdo_search: signal(String::new()),
+        table_search: signal(String::new()),
+        show_exit_modal: signal(false),
+        show_tools_modal: signal(false),
+        dock_layouts: signal(init_dock_layouts),
+        dock_ref: component_ref::<DockArea>(),
+        notification_detail: signal(None),
+        notifications: signal(Vec::<ToastItem>::new()),
+        toast_manager: Rc::new(RefCell::new(ToastManager::new(ToastMotion::sonner()))),
+        toast_contents: signal(BTreeMap::new()),
+        keyed_toast_ids: Rc::new(RefCell::new(BTreeMap::new())),
+        lingering_timeouts: Rc::new(RefCell::new(BTreeMap::new())),
+        visible_toasts: signal(Vec::new()),
+        toast_stack_state: ToastStackState::new(),
+        next_toast_id: Rc::new(RefCell::new(0)),
+        unread_count: signal(0),
+    };
+
+    ctx.bind_calibration_scopes();
+    {
+        let toast_tick_ctx = ctx.clone();
+        let _ = set_interval(Duration::from_millis(50), move || {
+            let paused = toast_tick_ctx.toast_stack_state.is_expanded();
+            toast_tick_ctx.advance_toasts(paused);
+        });
+    }
+
+    if matches!(
+        cfg.initial_open_menu.as_deref(),
+        Some("demo-toasts" | "demo-notifications")
+    ) {
+        let demo_ctx = ctx.clone();
+        let open_pop = cfg.initial_open_menu.as_deref() == Some("demo-notifications");
+        let _ = set_timeout(Duration::from_millis(700), move || {
+            demo_ctx.push_toast("info", "rtlink 通信服务已就绪", "J-Link · JTAG · 4 MHz");
+            demo_ctx.push_toast(
+                "warning",
+                "母线电压接近上限阈值",
+                "当前 53.6 V · 告警门限 54.0 V",
+            );
+            demo_ctx.push_toast("success", "工程与配套 JSON 已保存", "YITA_100P.rtcode.json");
+            if open_pop {
+                demo_ctx.unread_count.set(0);
+            }
+        });
+    }
+
+    {
+        let save_ctx = ctx.clone();
+        on_key("mod+s", move |_| {
+            save_ctx.save_project(false);
+        });
+    }
+    {
+        let open_ctx = ctx.clone();
+        on_key("mod+o", move |_| {
+            open_ctx.open_project_dialog();
+        });
+    }
+
+    if let Some(smoke_s) = cfg.smoke_seconds {
+        let smoke_ctx = ctx.clone();
+        let _ = set_timeout(Duration::from_secs_f64(smoke_s.max(0.2)), move || {
+            smoke_ctx.shutdown_and_quit();
+        });
+    }
+
+    ctx.bind_playback_key();
+    start_automation(&ctx);
+    start_services(ctx.clone(), startup);
+    start_telemetry(&ctx);
+
+    let root_ctx = ctx.clone();
+    let close_ctx = ctx.clone();
+    let mut q_opts = QuitRequestOptions::default();
+    q_opts.main_window_close = true;
+    desktop::set_quit_request_options(q_opts);
+    desktop::on_quit_request(move || {
+        let dirty = close_ctx.code_state.get_untracked()["dirty"].as_bool() == Some(true);
+        if dirty {
+            desktop::cancel_quit_request();
+            close_ctx.show_exit_modal.set(true);
+        } else {
+            close_ctx.shutdown_and_quit();
+        }
+    });
+
+    let make_shell = move || render_workbench(&root_ctx);
+
+    if is_desktop() && idiom() != nsh_core::platform::Idiom::Terminal {
+        let mut tb = nsh_core::desktop::TitleBarOptions::default();
+        tb.style = nsh_core::desktop::TitleBarStyle::Hidden;
+        if cfg!(windows) {
+            tb.height = Some(px(62.0));
+            tb.controls_offset = Some(Point::new(px(9.0), px(9.0)));
+        } else if cfg!(target_os = "macos") {
+            tb.height = Some(px(54.0));
+            tb.controls_offset = Some(Point::new(px(20.0), px(23.0)));
+        } else {
+            tb.height = Some(px(48.0));
+        }
+
+        let mut attrs = WindowAttributes::default();
+        attrs.title_bar = Some(tb);
+        attrs.min_size = Some(Some(Size::new(px(min_w), px(min_h))));
+        attrs.close_on_press = Some(false);
+        let close_w = ctx;
+        desktop::window()
+            .id("main")
+            .title(&win_title)
+            .default_size(Size::new(px(win_w), px(win_h)))
+            .default_position(WindowPosition::Center)
+            .attributes(attrs)
+            .on_close_press(move |_| {
+                let dirty = close_w.code_state.get_untracked()["dirty"].as_bool() == Some(true);
+                if dirty {
+                    close_w.show_exit_modal.set(true);
+                } else {
+                    close_w.shutdown_and_quit();
+                }
+            })
+            .content(make_shell)
+            .into_element()
+    } else {
+        make_shell().into_element()
+    }
+}
+
+fn render_workbench(ctx: &StudioCtx) -> AnyElement {
+    let c_top = ctx.clone();
+    let c_rail = ctx.clone();
+    let c_body = ctx.clone();
+    let c_bar = ctx.clone();
+    let c_toast = ctx.clone();
+    let c_exit = ctx.clone();
+    let c_tools = ctx.clone();
+
+    view()
+        .relative()
+        .flex()
+        .flex_col()
+        .size_full()
+        .font_family(pal::FONT_UI)
+        .bg(pal::DOCK_CHROME_BG)
+        .text_color(pal::TEXT_PRIMARY)
+        .child(
+            view()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .w_full()
+                .min_h(px(0.0))
+                .pt_2()
+                .px_2()
+                .pb_1p5()
+                .gap_2()
+                .overflow_hidden()
+                .child(render_top_titlebar(&c_top))
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .flex_1()
+                        .w_full()
+                        .min_h(px(0.0))
+                        .gap_2()
+                        .overflow_hidden()
+                        .child(render_activity_rail(&c_rail))
+                        .child(
+                            view()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .h_full()
+                                .min_w(px(0.0))
+                                .min_h(px(0.0))
+                                .overflow_hidden()
+                                .child(dynamic(move || {
+                                    let wb = c_body.workbench.get();
+                                    let cur_id = c_body.active_workspace.get();
+                                    let Some(ws_spec) =
+                                        wb["workspaces"].as_array().and_then(|arr| {
+                                            arr.iter()
+                                                .find(|w| w["id"].as_str() == Some(&cur_id))
+                                                .or_else(|| arr.first())
+                                        })
+                                    else {
+                                        return view().into_element();
+                                    };
+                                    render_workspace(&c_body, ws_spec)
+                                })),
+                        ),
+                )
+                .child(render_status_bar(&c_bar)),
+        )
+        .child(render_toast_overlay(&c_toast))
+        .child(render_unsaved_exit_modal(&c_exit))
+        .child(render_tools_settings_modal(&c_tools))
+        .child(render_notification_detail(&c_toast))
+        .into_element()
+}

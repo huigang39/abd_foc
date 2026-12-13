@@ -99,7 +99,19 @@ void current_loop_step(CurrentLoopState *realtime,
         drive_config->fault_enabled_mask & ~drive_config->fault_ignore_mask;
     const DriveOutput previous = realtime->sample.output;
     realtime->sample.frame = *sample_frame;
-    realtime->sample.parameter_revision = ref->parameter_revision;
+    if (realtime->sample.parameter_revision != ref->parameter_revision) {
+        CurrentLoopConfig *runtime = &realtime->config;
+        if (runtime->flux_observer_enabled)
+            runtime->flux_observer.pll_bandwidth_hz = ref->flux_pll_hz;
+        if (runtime->sliding_mode_observer_enabled) {
+            runtime->sliding_mode_observer.pll_bandwidth_hz = ref->sliding_pll_hz;
+            runtime->sliding_mode_observer.gain_v = ref->sliding_gain_v;
+        }
+        observer_motor_parameters(&ref->current,
+                                  runtime->flux_observer_enabled ? &runtime->flux_observer : 0,
+                                  runtime->sliding_mode_observer_enabled ? &runtime->sliding_mode_observer : 0);
+        realtime->sample.parameter_revision = ref->parameter_revision;
+    }
     realtime->sample.output = ref->status;
     position_tracker_update(&realtime->motor_position,
                             sample_frame->motor_angle_rad,

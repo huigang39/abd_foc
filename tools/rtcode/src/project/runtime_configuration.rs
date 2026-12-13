@@ -91,7 +91,6 @@ pub(crate) fn metadata() -> &'static Value {
     if let Some(cached) = *METADATA_CACHE.read().unwrap() {
         return cached;
     }
-    // Build catalog before locking METADATA_CACHE so locks never nest
     let _ = catalog();
     let built = Box::leak(Box::new(build_metadata()));
     let mut guard = METADATA_CACHE.write().unwrap();

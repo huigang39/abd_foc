@@ -1,0 +1,191 @@
+use super::*;
+use crate::state::ScopeControl;
+
+impl ScopeToolbar {
+    pub(super) fn pause(self, buf: &ScopeSampleBuffer, paused: bool) {
+        self.resume_after_measurement.set(false);
+        if self.paused_sig.get_untracked() != paused {
+            self.frozen_t_sig.set(if paused {
+                buf.rows.back().and_then(|r| r.first().copied())
+            } else {
+                None
+            });
+            self.paused_sig.set(paused);
+        }
+        if !paused {
+            self.show_cursors_sig.set(false);
+            self.cursor_a_sig.set(None);
+            self.cursor_b_sig.set(None);
+        }
+    }
+
+    pub(super) fn clear(self, buf: &ScopeSampleBuffer) {
+        if let Some(t) = buf.rows.back().and_then(|r| r.first()) {
+            self.local_min_t_sig.set(Some(t + 1e-6));
+        }
+        self.pause(buf, false);
+        self.view_mode_sig.set(ScopeViewMode::Follow);
+    }
+
+    pub(super) fn bind_controls(self, ctx: &StudioCtx, panel: &str) {
+        let buf = Rc::clone(&ctx.scope_buf);
+        let handle: ScopeControl = Rc::new(move |cmd| self.control(&buf.borrow(), cmd));
+        let views = Rc::clone(&ctx.scope_controls);
+        let id = panel.to_owned();
+        views.borrow_mut().insert(id.clone(), handle.clone());
+        cleanup(move || {
+            let mut views = views.borrow_mut();
+            if views.get(&id).is_some_and(|v| Rc::ptr_eq(v, &handle)) {
+                views.remove(&id);
+            }
+        });
+    }
+
+    fn control(self, buf: &ScopeSampleBuffer, cmd: &Value) -> Result<Value, String> {
+        let controls = self.controls;
+        let channel_exists = |id: &str| {
+            buf.channels.iter().any(|c| c == id)
+                || controls
+                    .channel_defs_memo
+                    .get_untracked()
+                    .iter()
+                    .any(|c| c["id"] == id)
+        };
+        match cmd["op"].as_str().unwrap_or("status") {
+            "status" => {}
+            "toggle_pause" => self.pause(buf, !self.paused_sig.get_untracked()),
+            "pause" => self.pause(buf, true),
+            "resume" => self.pause(buf, false),
+            "clear" => self.clear(buf),
+            "calibration" => {
+                let channels = serde_json::from_value::<Vec<String>>(cmd["channels"].clone())
+                    .map_err(|_| "校准通道无效")?;
+                batch(|| {
+                    self.pause(buf, false);
+                    self.view_mode_sig.set(ScopeViewMode::Follow);
+                    self.local_min_t_sig.set(cmd["start"].as_f64());
+                    self.win_s_sig.set(cmd["seconds"].as_f64().unwrap_or(4.0));
+                    controls.trig_mode_sig.set("auto".into());
+                    controls.scale_mode_sig.set("dual".into());
+                    controls.user_customized.set(true);
+                    controls.hidden_channels.set(Default::default());
+                    controls.visible_channels.set(channels);
+                });
+            }
+            "fft" => self
+                .show_fft_sig
+                .set(cmd["value"].as_bool().ok_or("频谱需要 on 或 off")?),
+            "points" => {
+                let size = cmd["value"]
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .filter(|n| spectrum::FFT_SIZES.contains(n))
+                    .ok_or("FFT 点数需要是 64 到 16384 之间的 2 的幂")?;
+                self.fft_points.set(size);
+            }
+            "follow" => self.view_mode_sig.set(ScopeViewMode::Follow),
+            "all" => self.view_mode_sig.set(ScopeViewMode::All),
+            "window" => {
+                let t = cmd["value"]
+                    .as_f64()
+                    .filter(|t| t.is_finite() && *t >= 0.05)
+                    .ok_or("时间窗口不能小于 0.05 秒")?;
+                self.win_s_sig.set(t);
+                self.view_mode_sig.set(ScopeViewMode::Follow);
+            }
+            "scale" => {
+                let m = cmd["value"]
+                    .as_str()
+                    .filter(|m| matches!(*m, "dual" | "single" | "normalized"))
+                    .ok_or("请选择 dual、single 或 normalized")?;
+                controls.scale_mode_sig.set(m.into());
+            }
+            "toggle_channel" => {
+                let id = cmd["channel"].as_str().ok_or("缺少通道标识")?.to_owned();
+                let mut next = controls.visible_channels.get_untracked();
+                let mut hidden = controls.hidden_channels.get_untracked();
+                if let Some(index) = next.iter().position(|value| value == &id) {
+                    if !hidden.remove(&id) {
+                        next.remove(index);
+                    }
+                } else {
+                    hidden.remove(&id);
+                    next.push(id);
+                }
+                controls.user_customized.set(true);
+                controls.visible_channels.set(next);
+                controls.hidden_channels.set(hidden);
+            }
+            "channels" => {
+                let mut channels = Vec::new();
+                for entry in cmd["value"].as_array().ok_or("缺少通道列表")? {
+                    let id = entry.as_str().ok_or("通道标识无效")?.to_owned();
+                    if !channel_exists(&id) {
+                        return Err(format!(
+                            "找不到通道 {id}，可用 rtstudio list channels 查看通道"
+                        ));
+                    }
+                    if !channels.contains(&id) {
+                        channels.push(id);
+                    }
+                }
+                controls.user_customized.set(true);
+                controls.hidden_channels.set(Default::default());
+                controls.visible_channels.set(channels);
+            }
+            "trigger" => {
+                let mode = cmd["value"]
+                    .as_str()
+                    .filter(|m| matches!(*m, "auto" | "normal" | "single"))
+                    .ok_or("请选择 auto、normal 或 single")?;
+                let ch = cmd["channel"].as_str();
+                if let Some(ch) = ch
+                    && !channel_exists(ch)
+                {
+                    return Err(format!("找不到触发通道 {ch}"));
+                }
+                let edge = cmd["edge"].as_str();
+                if let Some(edge) = edge
+                    && !matches!(edge, "rising" | "falling")
+                {
+                    return Err("请选择 rising 或 falling".into());
+                }
+                if mode == "auto" {
+                    controls.trig_ch_sig.set(String::new());
+                } else if let Some(ch) = ch {
+                    controls.trig_ch_sig.set(ch.into());
+                }
+                if let Some(edge) = edge {
+                    self.trig_edge_sig.set(edge.into());
+                }
+                if let Some(level) = cmd["level"].as_f64() {
+                    self.trig_lvl_sig.set(level);
+                }
+                if mode == "single" || controls.trig_mode_sig.get_untracked() == "single" {
+                    self.pause(buf, false);
+                }
+                if mode == "single" {
+                    self.view_mode_sig.set(ScopeViewMode::Follow);
+                }
+                controls.trig_mode_sig.set(mode.into());
+            }
+            _ => return Err("未知示波器操作".into()),
+        }
+        let hidden = controls.hidden_channels.get_untracked();
+        let channels = controls
+            .visible_channels
+            .get_untracked()
+            .into_iter()
+            .filter(|c| !hidden.contains(c))
+            .collect::<Vec<_>>();
+        let view = match self.view_mode_sig.get_untracked() {
+            ScopeViewMode::Follow => "follow",
+            ScopeViewMode::All => "all",
+            ScopeViewMode::Manual { .. } => "manual",
+        };
+        Ok(
+            json!({"paused":self.paused_sig.get_untracked(),"fft":self.show_fft_sig.get_untracked(),"points":self.fft_points.get_untracked(),"window":self.win_s_sig.get_untracked(),"view":view,"scale":controls.scale_mode_sig.get_untracked(),"channels":channels,
+        "trigger":{"mode":controls.trig_mode_sig.get_untracked(),"channel":controls.trig_ch_sig.get_untracked(),"level":self.trig_lvl_sig.get_untracked(),"edge":self.trig_edge_sig.get_untracked()}}),
+        )
+    }
+}

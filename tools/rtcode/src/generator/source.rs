@@ -55,7 +55,9 @@ pub mod source_composition {
                     }
                 }
                 "host_transport" => {
-                    if self.ethercat {
+                    if self.ethercat && self.canfd {
+                        "ethercat_canfd"
+                    } else if self.ethercat {
                         "ethercat"
                     } else if self.shared_memory {
                         "shared_memory"
@@ -100,7 +102,7 @@ pub mod source_composition {
                         "volatile"
                     }
                 }
-                _ => return Err(format!("未知源码组合项: {key}")),
+                _ => return Err(crate::terminal::tr_format!("Unknown source selector {key} in codebase/library.json", "未知源码组合项: {key}")),
             })
         }
 
@@ -127,15 +129,34 @@ pub mod source_composition {
         }
     }
 
-    struct Slot {
-        select: String,
-        variants: BTreeMap<String, Option<String>>,
+    pub(crate) fn fragments<'a>(
+        name: &str,
+        choice: &str,
+        value: &'a Value,
+    ) -> Result<Vec<&'a str>, String> {
+        let entries = match value {
+            Value::Null => return Ok(Vec::new()),
+            Value::Array(values) if !values.is_empty() => values.as_slice(),
+            Value::Array(_) => return Err(crate::terminal::tr_format!(
+                "The source list for {choice} is empty.\nIn codebase/library.json, provide source paths or use null to omit this variant.\n{name}",
+                "{choice} 的源码列表为空。\n请在 codebase/library.json 中填写源码路径，无需源码时使用 null。\n{name}"
+            )),
+            _ => std::slice::from_ref(value),
+        };
+        entries.iter().enumerate().map(|(index, item)| {
+            item.as_str().filter(|path| !path.trim().is_empty()).ok_or_else(|| {
+                let n = index + 1;
+                crate::terminal::tr_format!(
+                    "Source path {n} for {choice} is invalid.\nIn codebase/library.json, specify a nonempty path relative to codebase/.\n{name}",
+                    "{choice} 的第 {n} 项源码路径无效。\n请在 codebase/library.json 中填写相对于 codebase/ 的文件路径。\n{name}"
+                )
+            })
+        }).collect()
     }
 
     pub struct Composition {
         root: PathBuf,
-        slots: BTreeMap<String, Slot>,
-        components: Components,
+        slots: BTreeMap<String, Vec<String>>,
     }
 
     impl Composition {
@@ -144,36 +165,25 @@ pub mod source_composition {
             let mut result = Self {
                 root,
                 slots: BTreeMap::new(),
-                components,
             };
-            for (name, entry) in manifest.as_object().ok_or("源码组合清单必须是对象")? {
+            for (name, entry) in manifest.as_object().ok_or(crate::terminal::tr("The composition section of codebase/library.json must be an object.", "源码组合清单必须是对象"))? {
                 Self::relative(name)?;
-                let select = entry["select"].as_str().ok_or("源码组合缺少选择项")?;
-                components.selection(select)?;
-                let mut variants = BTreeMap::new();
+                let select = entry["select"].as_str().ok_or(crate::terminal::tr("Missing selector for a source variant.", "源码组合缺少选择项"))?;
+                let selected = components.selection(select)?;
+                let mut selected_paths = None;
                 for (choice, fragment) in entry["variants"]
                     .as_object()
-                    .ok_or("源码组合缺少实现选项")?
+                    .ok_or(crate::terminal::tr("Missing source variants.", "源码组合缺少实现选项"))?
                 {
-                    let path = if fragment.is_null() {
-                        None
-                    } else {
-                        let path = fragment.as_str().ok_or("实现片段必须为相对路径")?;
+                    let paths = fragments(name,choice,fragment)?;
+                    for path in &paths {
                         result.path(path)?;
-                        Some(path.into())
-                    };
-                    variants.insert(choice.clone(), path);
+                    }
+                    if choice == selected {
+                        selected_paths = Some(paths.into_iter().map(str::to_owned).collect());
+                    }
                 }
-                if !variants.contains_key(components.selection(select)?) {
-                    return Err(format!("源码组合 {name} 缺少选定实现"));
-                }
-                result.slots.insert(
-                    name.clone(),
-                    Slot {
-                        select: select.into(),
-                        variants,
-                    },
-                );
+                result.slots.insert(name.clone(), selected_paths.ok_or_else(|| crate::terminal::tr_format!("Missing selected source variant for {name}", "源码组合 {name} 缺少选定实现"))?);
             }
             Ok(result)
         }
@@ -184,7 +194,7 @@ pub mod source_composition {
                     .components()
                     .any(|p| !matches!(p, Component::Normal(_)))
             {
-                return Err(format!("源码组合必须使用库内相对路径: {path}"));
+                return Err(crate::terminal::tr_format!("Specify a source path relative to codebase/: {path}", "源码组合必须使用库内相对路径: {path}"));
             }
             Ok(())
         }
@@ -195,9 +205,9 @@ pub mod source_composition {
                 .root
                 .join(relative)
                 .canonicalize()
-                .map_err(|e| format!("源码片段 {relative}: {e}"))?;
+                .map_err(|e| crate::terminal::tr_format!("Cannot open source fragment {relative}: {e}", "无法打开源码片段 {relative}: {e}"))?;
             if !path.starts_with(&self.root) || !path.is_file() {
-                return Err(format!("源码片段越出库目录: {relative}"));
+                return Err(crate::terminal::tr_format!("Path must name a file under codebase/: {relative}", "源码片段越出库目录: {relative}"));
             }
             Ok(path)
         }
@@ -208,11 +218,11 @@ pub mod source_composition {
 
         fn expand(&self, relative: &str, active: &mut BTreeSet<String>) -> Result<String, String> {
             if active.len() >= 64 || !active.insert(relative.into()) {
-                return Err(format!("源码组合循环引用: {relative}"));
+                return Err(crate::terminal::tr_format!("Circular source include at {relative}", "源码组合循环引用: {relative}"));
             }
             let source = std::fs::read_to_string(self.path(relative)?).map_err(|e| e.to_string())?;
             if source.contains("ABD_ENABLE_") || source.contains("ABD_ETHERCAT_REMOTE") {
-                return Err(format!("模块实现必须通过源码组合选择: {relative}"));
+                return Err(crate::terminal::tr_format!("Select module implementations through the manifest for {relative}", "模块实现必须通过源码组合选择: {relative}"));
             }
             let parent = Path::new(relative).parent().unwrap();
             let mut output = String::new();
@@ -225,11 +235,8 @@ pub mod source_composition {
                     .and_then(|s| s.strip_suffix('"'))
                 {
                     let key = parent.join(include).to_string_lossy().replace('\\', "/");
-                    if let Some(slot) = self.slots.get(&key) {
-                        let selected = self.components.selection(&slot.select)?;
-                        if let Some(fragment) =
-                            slot.variants.get(selected).ok_or("源码组合缺少选定实现")?
-                        {
+                    if let Some(paths) = self.slots.get(&key) {
+                        for fragment in paths {
                             output.push_str(&self.expand(fragment, active)?);
                         }
                         continue;
@@ -237,7 +244,7 @@ pub mod source_composition {
                     if include.starts_with("composition/")
                         || parent.ends_with("composition") && include.ends_with(".inc")
                     {
-                        return Err(format!("未登记的源码组合接口: {key}"));
+                        return Err(crate::terminal::tr_format!("Missing source composition entry for {key}", "未登记的源码组合接口: {key}"));
                     }
                 }
                 output.push_str(line);

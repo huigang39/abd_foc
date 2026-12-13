@@ -2665,8 +2665,10 @@ name = "rtcode"
 version = "0.2.0"
 dependencies = [
  "chrono",
+ "crossterm 0.28.1",
  "object",
  "percent-encoding",
+ "ratatui",
  "regex",
  "ryu-js",
  "serde",
@@ -2719,6 +2721,7 @@ dependencies = [
  "nsh-platform-windows",
  "serde",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

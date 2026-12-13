@@ -101,7 +101,6 @@ impl MidiSong {
             Timing::Timecode(fps, sub) => f64::from(fps.as_f32()) * f64::from(sub.max(1)),
         };
 
-        // Collect global tempo map across all tracks
         let mut tempo_events: Vec<(u64, f64)> = Vec::new();
         for track in &smf.tracks {
             let mut abs_tick = 0u64;
@@ -369,7 +368,6 @@ impl MidiRuntime {
         (hz as f32).clamp(20.0, 7900.0)
     }
 
-    /// Advances playback clock and emits `HostMailbox.values[10..14]` when active or stopping.
     pub fn step_mailbox_sound(&mut self, dt_s: f64, current_limit_a: f64) -> Option<[f32; 5]> {
         let max_a = current_limit_a.clamp(0.05, 50.0) as f32;
         if self.stop_pulse_pending {
@@ -462,7 +460,6 @@ impl MidiRuntime {
             ]);
         }
 
-        // Round-robin refresh active polyphonic voices (each voice leased up to 100 ms)
         let slot = self.voice_robin % active_notes.len();
         self.voice_robin = self.voice_robin.wrapping_add(1);
         let (note_id, pitch, vel, rem_s) = active_notes[slot];
@@ -564,12 +561,10 @@ mod tests {
         assert!(rt.duration_s() > 1.0);
         rt.playing = true;
 
-        // First step emits polyphonic ADSR envelope settings (`14070000`)
         let env = rt.step_mailbox_sound(0.01, 5.0).expect("envelope frame");
         assert_eq!(env[1], SOUND_SETTINGS_MAGIC);
         assert!(env[4] <= 5.0);
 
-        // Next step emits an active polyphonic voice frame (`14000000..=14016383`)
         let voice = rt.step_mailbox_sound(0.02, 5.0).expect("voice frame");
         assert!((14_000_000.0..=14_016_383.0).contains(&voice[1]));
         assert!(voice[2] >= 20.0 && voice[2] <= 8000.0);

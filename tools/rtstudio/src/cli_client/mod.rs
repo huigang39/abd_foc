@@ -1,0 +1,339 @@
+mod config;
+mod discovery;
+mod rpc;
+pub use config::{DiscoveredTools, ToolPathsConfig};
+use discovery::*;
+pub(crate) use rpc::JobUpdate;
+use rpc::ProviderEndpoint;
+pub use rpc::rpc_call_port;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Write},
+    net::{SocketAddr, TcpStream},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+
+pub struct CliOrchestrator {
+    config: RwLock<ToolPathsConfig>,
+    discovered: RwLock<DiscoveredTools>,
+    rtcode_ep: Mutex<ProviderEndpoint>,
+    rtlink_ep: Mutex<ProviderEndpoint>,
+    rtscope_ep: Mutex<ProviderEndpoint>,
+    children: Mutex<Vec<Child>>,
+    lifecycle_lock: Mutex<()>,
+}
+
+impl Drop for CliOrchestrator {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+impl CliOrchestrator {
+    pub fn empty() -> Self {
+        Self {
+            config: RwLock::new(ToolPathsConfig::load()),
+            discovered: RwLock::new(DiscoveredTools::default()),
+            rtcode_ep: Mutex::new(ProviderEndpoint::new(None)),
+            rtlink_ep: Mutex::new(ProviderEndpoint::new(Some(
+                std::env::temp_dir().join("rtlink/sessions/rtlink-daemon.json"),
+            ))),
+            rtscope_ep: Mutex::new(ProviderEndpoint::new(Some(
+                std::env::temp_dir().join("rtscope/rtscope-daemon.json"),
+            ))),
+            children: Mutex::new(Vec::new()),
+            lifecycle_lock: Mutex::new(()),
+        }
+    }
+
+    pub fn start(initial_project: Option<&Path>, initial_profile: Option<&Path>) -> Self {
+        let orch = Self::empty();
+        orch.connect_or_spawn_all(initial_project, initial_profile);
+        orch
+    }
+
+    pub fn config(&self) -> ToolPathsConfig {
+        self.config
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn discovered(&self) -> DiscoveredTools {
+        self.discovered
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn set_tool_path(
+        &self,
+        tool_name: &str,
+        custom_path: Option<String>,
+    ) -> Result<(), String> {
+        let mut cfg = self.config.write().unwrap_or_else(|e| e.into_inner());
+        match tool_name {
+            "rtcode" => cfg.rtcode = custom_path,
+            "rtlink" => cfg.rtlink = custom_path,
+            "rtscope" => cfg.rtscope = custom_path,
+            _ => {}
+        }
+        cfg.save()
+    }
+
+    pub fn shutdown(&self) {
+        let _guard = self
+            .lifecycle_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        self.shutdown_inner();
+    }
+
+    fn shutdown_inner(&self) {
+        let mut owned_any = false;
+        if let Ok(mut ep) = self.rtlink_ep.lock() {
+            if let Some(port) = ep.port {
+                owned_any = true;
+                let _ = rpc_call_port(port, "conn.disconnect", json!({}));
+                std::thread::sleep(Duration::from_millis(45));
+                let _ = rpc_call_port(port, "server.shutdown", json!({}));
+            }
+            ep.reset();
+        }
+        if let Ok(mut ep) = self.rtscope_ep.lock() {
+            if let Some(port) = ep.port {
+                owned_any = true;
+                let _ = rpc_call_port(port, "server.shutdown", json!({}));
+            }
+            ep.reset();
+        }
+        if let Ok(mut ep) = self.rtcode_ep.lock() {
+            if ep.port.is_some() {
+                owned_any = true;
+            }
+            ep.reset();
+        }
+        if let Ok(mut kids) = self.children.lock() {
+            if !kids.is_empty() {
+                owned_any = true;
+            }
+            for child in kids.iter_mut() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            kids.clear();
+        }
+        if owned_any {
+            let _ =
+                fs::remove_file(std::env::temp_dir().join("rtlink/sessions/rtlink-daemon.json"));
+            let _ = fs::remove_file(std::env::temp_dir().join("rtscope/rtscope-daemon.json"));
+        }
+    }
+
+    pub fn reconnect(&self) {
+        let _guard = self
+            .lifecycle_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        self.shutdown_inner();
+        if let Ok(mut ep) = self.rtlink_ep.lock() {
+            ep.reset();
+        }
+        if let Ok(mut ep) = self.rtscope_ep.lock() {
+            ep.reset();
+        }
+        self.connect_or_spawn_all_inner(None, None);
+    }
+
+    pub fn connect_from(&self, mut other: Self) {
+        let _guard = self
+            .lifecycle_lock
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
+        *self.config.write().unwrap_or_else(|err| err.into_inner()) = other.config();
+        *self
+            .discovered
+            .write()
+            .unwrap_or_else(|err| err.into_inner()) = other.discovered();
+        for (target, source) in [
+            (&self.rtcode_ep, &mut other.rtcode_ep),
+            (&self.rtlink_ep, &mut other.rtlink_ep),
+            (&self.rtscope_ep, &mut other.rtscope_ep),
+        ] {
+            let incoming = source.get_mut().unwrap_or_else(|err| err.into_inner());
+            *target.lock().unwrap_or_else(|err| err.into_inner()) = std::mem::take(incoming);
+        }
+        let mut children = self.children.lock().unwrap_or_else(|err| err.into_inner());
+        for mut child in children.drain(..) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        children.append(
+            other
+                .children
+                .get_mut()
+                .unwrap_or_else(|err| err.into_inner()),
+        );
+    }
+
+    fn spawn_tool(&self, binary: Option<&Path>, args: &[String]) -> Option<u16> {
+        let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+        let (port, child) = spawn_daemon_for_port(binary?, &args)?;
+        self.children
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(child);
+        Some(port)
+    }
+
+    pub(crate) fn connect_or_spawn_all(
+        &self,
+        initial_project: Option<&Path>,
+        initial_profile: Option<&Path>,
+    ) {
+        let _guard = self
+            .lifecycle_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        self.connect_or_spawn_all_inner(initial_project, initial_profile);
+    }
+
+    fn connect_or_spawn_all_inner(
+        &self,
+        initial_project: Option<&Path>,
+        initial_profile: Option<&Path>,
+    ) {
+        let scope_disc = std::env::temp_dir().join("rtscope/rtscope-daemon.json");
+        let link_disc = std::env::temp_dir().join("rtlink/sessions/rtlink-daemon.json");
+
+        let cfg = self.config();
+        build_missing_tools(&cfg);
+        let rtcode_bin = resolve_binary("rtcode", cfg.rtcode.as_deref());
+        let rtlink_bin = resolve_binary("rtlink", cfg.rtlink.as_deref());
+        let rtscope_bin = resolve_binary("rtscope", cfg.rtscope.as_deref());
+
+        let (rtcode_port, rtscope_port, rtlink_port) = std::thread::scope(|scope| {
+            let code = scope.spawn(|| {
+                let mut args = vec!["serve".to_owned(), "--port".to_owned(), "0".to_owned()];
+                if let Some(path) = initial_project {
+                    args.extend(["--project".to_owned(), path.display().to_string()]);
+                }
+                self.spawn_tool(rtcode_bin.as_deref(), &args)
+            });
+            shutdown_discovery_daemon(&link_disc);
+            shutdown_discovery_daemon(&scope_disc);
+            let scope_port = self.spawn_tool(
+                rtscope_bin.as_deref(),
+                &["daemon".into(), "--port".into(), "0".into()],
+            );
+            let mut args = vec!["daemon".to_owned(), "--port".to_owned(), "0".to_owned()];
+            if let Some(port) = scope_port {
+                args.extend(["--scope-port".to_owned(), port.to_string()]);
+            }
+            if let Some(path) = initial_profile {
+                args.extend(["--profile".to_owned(), path.display().to_string()]);
+            }
+            let link_port = self.spawn_tool(rtlink_bin.as_deref(), &args);
+            (code.join().unwrap_or_default(), scope_port, link_port)
+        });
+
+        self.rtscope_ep
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .set_port(rtscope_port);
+        self.rtlink_ep
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .set_port(rtlink_port);
+        self.rtcode_ep
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .set_port(rtcode_port);
+
+        let new_disc = DiscoveredTools {
+            rtcode_bin,
+            rtlink_bin,
+            rtscope_bin,
+            rtcode_port,
+            rtlink_port,
+            rtscope_port,
+        };
+        *self.discovered.write().unwrap_or_else(|e| e.into_inner()) = new_disc;
+    }
+
+    pub fn call(&self, provider: &str, method: &str, params: Value) -> Result<Value, String> {
+        let ep_mutex = match provider {
+            "rtcode" => &self.rtcode_ep,
+            "rtlink" => &self.rtlink_ep,
+            "rtscope" => &self.rtscope_ep,
+            _ => return Err(format!("未知服务提供者: {provider}")),
+        };
+        let mut ep = ep_mutex.lock().unwrap_or_else(|e| e.into_inner());
+        if provider == "rtlink"
+            && method.starts_with("sdo.")
+            && let Some(port) = ep.port
+        {
+            drop(ep);
+            return rpc_call_port(port, method, params);
+        }
+        let res = ep.call(provider, method, params);
+        let cur_port = ep.port;
+        drop(ep);
+        if let Ok(mut d) = self.discovered.try_write() {
+            match provider {
+                "rtcode" => d.rtcode_port = cur_port,
+                "rtlink" => d.rtlink_port = cur_port,
+                "rtscope" => d.rtscope_port = cur_port,
+                _ => {}
+            }
+        }
+        res
+    }
+
+    pub(crate) fn poll_samples(
+        &self,
+        since: u64,
+        revision: Option<u64>,
+    ) -> Option<crate::state::SampleDelta> {
+        #[derive(Deserialize)]
+        struct Response {
+            result: crate::state::SampleDelta,
+        }
+        let params = json!({"sinceSeq": since, "knownRevision": revision});
+        let line = self
+            .rtscope_ep
+            .try_lock()
+            .ok()?
+            .request("rtscope", "scope.poll_samples", params)
+            .ok()?;
+        let response: Response = serde_json::from_str(&line).ok()?;
+        Some(response.result)
+    }
+
+    pub fn try_call_nonblocking(
+        &self,
+        provider: &str,
+        method: &str,
+        params: Value,
+    ) -> Option<Value> {
+        let ep_mutex = match provider {
+            "rtcode" => &self.rtcode_ep,
+            "rtlink" => &self.rtlink_ep,
+            "rtscope" => &self.rtscope_ep,
+            _ => return None,
+        };
+        let mut ep = ep_mutex.try_lock().ok()?;
+        ep.call(provider, method, params).ok()
+    }
+}
+
+pub type SharedOrchestrator = Arc<CliOrchestrator>;

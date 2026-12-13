@@ -48,7 +48,7 @@ void canfd_transport_init(CanFdTransport *state,
     memset(state, 0, sizeof(*state));
     state->node_id = (node_id >= 1u && node_id <= 31u) ? node_id : 1u;
     state->use_brs = data_bps > nominal_bps;
-    state->tx_period_us = 1000u; /* Default 1000 Hz telemetry stream */
+    state->tx_period_us = 1000u;
     host_init_checked(&state->host, &state->mailbox);
     if (parameters)
         parameters_mailbox_init(parameters, &state->param_mailbox);
@@ -66,7 +66,6 @@ static void handle_rxpdo_frame(CanFdTransport *state, const uint8_t *data, uint8
     const int8_t mode = (int8_t)data[6];
     const uint8_t flags = data[7];
 
-    /* Special release request (`seq == 0 && controlword == 0 && flags == 0xFF`) */
     if (seq == 0u && controlword == 0u && flags == 0xFFu) {
         uint32_t next_c = (state->mailbox.commit + 2u) & ~1u;
         if (next_c == 0u)
@@ -194,7 +193,6 @@ static void handle_sdo_frame(CanFdTransport *state,
     state->last_master_rx_us = now_us;
     const uint8_t op = data[0];
 
-    /* 0x01: Discovery / Ping (unicast `0x600 + node_id` or broadcast `0x600`) */
     if (op == 0x01u) {
         if (data[1] != 0u)
             state->streaming_active = true;
@@ -213,7 +211,6 @@ static void handle_sdo_frame(CanFdTransport *state,
         return;
     }
 
-    /* 0x10: Read `parameters->diagnostics` slice (slice 0..=3, 10 words = 40 bytes per slice) */
     if (op == 0x10u && parameters) {
         const unsigned slice = data[1];
         uint8_t resp[48] = {0};
@@ -229,7 +226,6 @@ static void handle_sdo_frame(CanFdTransport *state,
         return;
     }
 
-    /* 0x20: ParameterMailbox RPC (forwards up to 14 request words, replies on completion) */
     if (op == 0x20u && len >= 20u) {
         const uint32_t req_seq = get_u32_le(data + 4);
         const unsigned words = ((unsigned)(len - 4u) / 4u) < 15u ? ((unsigned)(len - 4u) / 4u) : 15u;
@@ -245,7 +241,6 @@ static void handle_sdo_frame(CanFdTransport *state,
         return;
     }
 
-    /* 0x7F: Software Reboot (`magic == 0x52535431`) */
     if (op == 0x7Fu && len >= 8u && get_u32_le(data + 4) == 0x52535431u) {
         const uint16_t sw = state->mailbox.feedback.statusword & 0x6Fu;
         const bool safe_idle = (sw == 0x40u || sw == 0x21u || sw == 0x23u || sw == 0x08u);
@@ -289,10 +284,8 @@ void canfd_transport_poll(CanFdTransport *state,
         }
     }
 
-    /* Check if pending ParameterMailbox request finished (`response[0] == param_req_seq` & status != busy) */
     if (state->param_reply_pending && state->param_mailbox.response[0] == state->param_req_seq) {
         const uint32_t status = state->param_mailbox.response[1];
-        /* Status 5 == HOST_STATUS_STORAGE_BUSY while Flash erase/write is in flight */
         if (status != HOST_STATUS_STORAGE_BUSY) {
             uint8_t resp[64] = {0};
             resp[0] = 0xA0u;
@@ -306,7 +299,6 @@ void canfd_transport_poll(CanFdTransport *state,
         }
     }
 
-    /* Auto-pause cyclic TxPDO stream if master disconnects for > 2.5 seconds */
     if (state->streaming_active && (uint32_t)(now_us - state->last_master_rx_us) > 2500000u) {
         state->streaming_active = false;
     }

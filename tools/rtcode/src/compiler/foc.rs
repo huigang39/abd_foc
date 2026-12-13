@@ -1,3 +1,4 @@
+use crate::terminal::{tr,tr_format};
 use crate::{
     compiler::{encode_hex, sha256},
     generator::{array, text},
@@ -511,10 +512,13 @@ pub fn compile(
     };
     let mut images = Vec::new();
     let mut symbols = json!({});
-    for core in ["cm7", "cm4"] {
-        if (shared_memory || cm4_external) && core == "cm4" {
-            continue;
-        }
+    let cores: &[&str] = if shared_memory || cm4_external {
+        &["cm7"]
+    } else {
+        &["cm7", "cm4"]
+    };
+    for (index, &core) in cores.iter().enumerate() {
+        progress(&tr_format!("[Target {}/{}] {core}", "[目标 {}/{}] {core}", index + 1, cores.len()));
         let extension = if arm { "sct" } else { "ld" };
         let linker_script = contained(
             &root,
@@ -701,8 +705,7 @@ pub fn compile(
         for (layer, package) in &packages {
             let objects = package.extract(&root, layer, core)?;
             if !objects.is_empty() {
-                progress(&format!(
-                    "[{core}] 复用 {layer} 预编译库 ({} 个目标文件)",
+                progress(&tr_format!("[{core}] Reuse prebuilt {layer} library ({} object files)", "[{core}] 复用 {layer} 预编译库 ({} 个目标文件)",
                     objects.len()
                 ));
                 groups.insert(layer.clone(), objects);
@@ -796,9 +799,7 @@ pub fn compile(
             Ok((object, false))
         };
         let total_units = units.len();
-        progress(&format!(
-            "[{core} 0/{total_units}] 开始编译源文件 (共 {total_units} 个)"
-        ));
+        progress(&super::progress::sources(core, 0, total_units));
         let mut objects = Vec::new();
         let mut built = 0usize;
         let mut reused = 0usize;
@@ -813,15 +814,13 @@ pub fn compile(
                     .into_iter()
                     .map(|h| {
                         h.join()
-                            .map_err(|_| "编译线程异常".to_owned())
+                            .map_err(|_| crate::terminal::tr("Compiler worker exited unexpectedly.","编译线程异常").to_owned())
                             .and_then(|r| r)
                     })
                     .collect::<Vec<_>>()
             });
             built += batch.len();
-            progress(&format!(
-                "[{core} {built}/{total_units}] 编译源文件 ({built}/{total_units})"
-            ));
+            progress(&super::progress::sources(core, built, total_units));
             for (unit, result) in batch.iter().zip(results) {
                 let (object, was_cached) = result?;
                 if was_cached {
@@ -836,9 +835,7 @@ pub fn compile(
         }
         if reused > 0 {
             let rebuilt = total_units.saturating_sub(reused);
-            progress(&format!(
-                "[{core} {total_units}/{total_units}] 增量编译 {rebuilt} 个, 复用缓存 {reused} 个"
-            ));
+            progress(&super::progress::incremental(core, total_units, rebuilt, reused));
         }
         if arm && !packages.contains_key("hw") {
             let object = output.join(format!("{core}_startup.o"));
@@ -949,7 +946,7 @@ pub fn compile(
         let elf = output.join(format!("{core}.elf"));
         let binary = output.join(format!("{core}.bin"));
         let link_sig = cache_dir.join(format!("{core}.link.sig"));
-        progress(&format!("[{core} 链接] 链接固件镜像"));
+        progress(&super::progress::linking(core));
         if arm {
             let mut args = vec![
                 "--entry=Reset_Handler".into(),
@@ -1207,10 +1204,7 @@ pub fn compile(
             }
         }
         images.push(json!({"core":core,"address":address,"bin":binary,"elf":elf,"bytes":data.len(),"flashRanges":flash_ranges,"stackPointer":stack,"resetVector":reset,"entry":object.entry()}));
-        progress(&format!(
-            "[{core} {total_units}/{total_units}] 固件链接完成 ({})",
-            crate::compiler::format_size(data.len())
-        ));
+        progress(&super::progress::linked(core, total_units, data.len()));
     }
     for (core, name, address, size) in [
         ("cm7", "identity", 0x2001ffc0u64, 64u64),
@@ -1285,7 +1279,7 @@ pub fn compile(
     }
     let mut hex_images = Vec::new();
     if let Some(boot_cfg) = &boot_config {
-        progress("[bootloader] 生成并编译自研引导程序");
+        progress(tr("[bootloader] Generate and build bootloader", "[bootloader] 生成并编译自研引导程序"));
         let firmware_root = crate::generator::foc::locate(workspace, assets);
         let boot_dir = output.join("bootloader");
         fs::create_dir_all(&boot_dir).map_err(|e| e.to_string())?;

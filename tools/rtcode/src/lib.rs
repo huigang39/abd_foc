@@ -14,6 +14,7 @@ pub mod project_v3;
 pub mod rtlink_profile;
 pub mod rtscope_profile;
 pub mod serve;
+pub mod tui;
 pub mod validation;
 
 pub mod bootloader {
@@ -52,3 +53,7 @@ pub use pipeline::{
 };
 pub use project_io::{build_view, project_document};
 pub use runtime_configuration::reload_schemas;
+
+pub mod terminal;
+#[path = "terminal/tui.rs"]
+pub mod terminal_ui;

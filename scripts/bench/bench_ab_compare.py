@@ -44,14 +44,12 @@ def analyze_zeroing():
     raw = d["w"]["drive.sample.frame.raw_load_torque_nm"]
     gain = -1.22
 
-    # Take settled second half of unpowered rests after + and - spin
     pos_rest = np.where(d["phase"] == "pos_rest")[0]
     neg_rest = np.where(d["phase"] == "neg_rest")[0]
     raw_pos = float(np.mean(raw[pos_rest[len(pos_rest)//2:]]))
     raw_neg = float(np.mean(raw[neg_rest[len(neg_rest)//2:]]))
     raw_mid = 0.5 * (raw_pos + raw_neg)
 
-    # Torque readings under the 3 zeroing methods
     t_bidir = d["load"]
     t_dpos = (raw - raw_pos) * gain
     t_dneg = (raw - raw_neg) * gain
@@ -60,7 +58,6 @@ def analyze_zeroing():
     err_dneg_nm = (zero_bidir - raw_neg) * gain
     spread_nm = abs(raw_pos - raw_neg) * abs(gain)
 
-    # Symmetry during constant + and - spins
     pos_spin = np.where(d["phase"] == "pos_const")[0]
     neg_spin = np.where(d["phase"] == "neg_const")[0]
     pos_s = pos_spin[len(pos_spin)//3:]
@@ -70,7 +67,6 @@ def analyze_zeroing():
 
     fig, axes = plt.subplots(3, 1, figsize=(12, 10))
 
-    # Panel 1: Time domain comparison across +spin / +rest / -spin / -rest
     mask = d["t"] <= 12.6
     axes[0].plot(d["t"][mask], t_bidir[mask], label=f"Bidirectional Zero (zero={zero_bidir:.4f}, rest mid={(np.mean(t_bidir[pos_rest[len(pos_rest)//2:]])+np.mean(t_bidir[neg_rest[len(neg_rest)//2:]]))/2:+.3f} Nm)", linewidth=1.4, color="tab:green")
     axes[0].plot(d["t"][mask], t_dpos[mask], "--", label=f"Direct Zero after +stop (zero={raw_pos:.4f}, offset={err_dpos_nm:+.3f} Nm)", linewidth=1.1, color="tab:red")
@@ -83,7 +79,6 @@ def analyze_zeroing():
     axes[0].legend(loc="upper right", fontsize=8)
     axes[0].grid(alpha=0.3)
 
-    # Panel 2: Quantitative bias bar chart (rest midpoint + spin midpoint asymmetry)
     labels = ["Bidirectional\n(+ / - Avg)", "Direct Static\n(after +stop)", "Direct Static\n(after -stop)"]
     zero_bias = [
         float(0.5 * (np.mean(t_bidir[pos_rest[len(pos_rest)//2:]]) + np.mean(t_bidir[neg_rest[len(neg_rest)//2:]]))),
@@ -107,7 +102,6 @@ def analyze_zeroing():
     axes[1].legend(fontsize=8)
     axes[1].grid(axis="y", alpha=0.3)
 
-    # Panel 3: Bus voltage & 3-phase currents
     ax3 = axes[2]
     ax3.plot(d["t"][mask], d["w"]["drive.sample.phase_a[0]"][mask], label="Ia (A)", alpha=0.8, linewidth=0.8)
     ax3.plot(d["t"][mask], d["w"]["drive.sample.phase_a[1]"][mask], label="Ib (A)", alpha=0.8, linewidth=0.8)
@@ -163,7 +157,6 @@ def analyze_friction():
 
     fig, axes = plt.subplots(4, 1, figsize=(12, 12), sharex=True)
 
-    # Panel 1: Velocity tracking (full 20s)
     axes[0].plot(off["t"], off["target_rad_s"], "k--", label="Target Speed (rad/s)", linewidth=1.2)
     axes[0].plot(off["t"], off["speed"], label="Friction Comp OFF", alpha=0.85, linewidth=1.0, color="tab:red")
     axes[0].plot(on["t"], on["speed"], label="Friction Comp ON", alpha=0.85, linewidth=1.0, color="tab:blue")
@@ -172,14 +165,12 @@ def analyze_friction():
     axes[0].legend(loc="upper right", fontsize=8)
     axes[0].grid(alpha=0.3)
 
-    # Panel 2: Speed tracking error
     axes[1].plot(off["t"], off["speed"] - off["target_rad_s"], label=f"OFF (sine RMSE={m_off['sine_speed_rmse_rad_s']:.4f}, max={m_off['sine_speed_max_err_rad_s']:.4f} rad/s)", color="tab:red", alpha=0.85, linewidth=0.9)
     axes[1].plot(on["t"], on["speed"] - on["target_rad_s"], label=f"ON  (sine RMSE={m_on['sine_speed_rmse_rad_s']:.4f}, max={m_on['sine_speed_max_err_rad_s']:.4f} rad/s)", color="tab:blue", alpha=0.85, linewidth=0.9)
     axes[1].set_ylabel("Speed Error (rad/s)")
     axes[1].legend(loc="upper right", fontsize=8)
     axes[1].grid(alpha=0.3)
 
-    # Panel 3: Speed-loop PID feedback effort vs Friction feedforward
     axes[2].plot(off["t"], off["w"]["drive.control_timing.effort"], label=f"PID Feedback Effort OFF (sine RMS={m_off['sine_pid_effort_rms_nm']:.3f} Nm)", color="tab:red", alpha=0.85, linewidth=1.0)
     axes[2].plot(on["t"], on["w"]["drive.control_timing.effort"], label=f"PID Feedback Effort ON  (sine RMS={m_on['sine_pid_effort_rms_nm']:.3f} Nm)", color="tab:blue", alpha=0.85, linewidth=1.0)
     axes[2].plot(on["t"], on["w"]["drive.torque.friction.output_nm"], "--", label=f"Friction Feedforward ON (RMS={m_on['fric_ff_rms_nm']:.3f} Nm)", color="tab:green", linewidth=1.1)
@@ -187,7 +178,6 @@ def analyze_friction():
     axes[2].legend(loc="upper right", fontsize=8)
     axes[2].grid(alpha=0.3)
 
-    # Panel 4: Phase currents & bus voltage (ON run)
     axes[3].plot(on["t"], on["w"]["drive.sample.phase_a[0]"], label="Ia (ON)", alpha=0.8, linewidth=0.8)
     axes[3].plot(on["t"], on["w"]["drive.sample.phase_a[1]"], label="Ib (ON)", alpha=0.8, linewidth=0.8)
     axes[3].plot(on["t"], on["w"]["drive.sample.phase_a[2]"], label="Ic (ON)", alpha=0.8, linewidth=0.8)
@@ -212,14 +202,12 @@ def analyze_harmonic():
     on = load_run("ab_harm_on_v2_20261208")
 
     def prep(d):
-        # Steady constant spin segment (skip first 1.5s ramp)
         m = (d["phase"] == "const_spin") & (d["t"] >= 2.0) & (d["t"] <= 12.0)
         t = d["t"][m] - d["t"][m][0]
         load = d["load"][m]
         load_ac = load - np.mean(load)
         ang = np.unwrap(d["w"]["drive.sample.frame.motor_angle_rad"][m])
         ang = np.abs(ang - ang[0])
-        # Ensure monotonically increasing for interpolation
         order_idx = np.argsort(ang)
         ang_s, load_s = ang[order_idx], load_ac[order_idx]
         n_pts = 4096
@@ -227,9 +215,8 @@ def analyze_harmonic():
         load_u = np.interp(ang_u, ang_s, load_s)
         d_rev = (ang_u[1] - ang_u[0]) / (2 * np.pi)
         orders = np.fft.rfftfreq(n_pts, d=d_rev)
-        spec = np.abs(np.fft.rfft(load_u * np.hanning(n_pts))) * 4.0 / n_pts  # amplitude in Nm
+        spec = np.abs(np.fft.rfft(load_u * np.hanning(n_pts))) * 4.0 / n_pts
 
-        # Phase-fold into 0..360 deg (72 bins)
         deg = np.rad2deg(ang % (2 * np.pi))
         bins = np.linspace(0, 360, 73)
         centers = 0.5 * (bins[:-1] + bins[1:])
@@ -259,7 +246,6 @@ def analyze_harmonic():
 
     fig, axes = plt.subplots(4, 1, figsize=(12, 12))
 
-    # Panel 1: Time-domain AC torque ripple
     axes[0].plot(p_off["t"], p_off["load_ac"], label=f"Harmonic Comp OFF (RMS={p_off['rms_nm']:.4f} Nm, P2P={p_off['p2p_nm']:.4f} Nm)", color="tab:red", alpha=0.8, linewidth=0.9)
     axes[0].plot(p_on["t"], p_on["load_ac"], label=f"Harmonic Comp ON  (RMS={p_on['rms_nm']:.4f} Nm, P2P={p_on['p2p_nm']:.4f} Nm)", color="tab:blue", alpha=0.85, linewidth=0.9)
     axes[0].set_ylabel("Torque Ripple AC (Nm)")
@@ -268,7 +254,6 @@ def analyze_harmonic():
     axes[0].legend(loc="upper right", fontsize=8)
     axes[0].grid(alpha=0.3)
 
-    # Panel 2: Phase-folded vs motor angle (0..360 deg)
     axes[1].plot(p_off["centers"], p_off["folded"], "o-", markersize=3, label=f"OFF (Folded P2P={p_off['folded_p2p_nm']:.4f} Nm)", color="tab:red")
     axes[1].plot(p_on["centers"], p_on["folded"], "s-", markersize=3, label=f"ON  (Folded P2P={p_on['folded_p2p_nm']:.4f} Nm)", color="tab:blue")
     axes[1].set_ylabel("Mean Ripple (Nm)")
@@ -277,7 +262,6 @@ def analyze_harmonic():
     axes[1].legend(loc="upper right", fontsize=8)
     axes[1].grid(alpha=0.3)
 
-    # Panel 3: Motor-revolution order spectrum (0..10x)
     om = p_off["orders"] <= 10.0
     axes[2].plot(p_off["orders"][om], p_off["spec"][om], label=f"OFF (2x={p_off['order_2x_nm']:.4f} Nm, 1x={p_off['order_1x_nm']:.4f} Nm)", color="tab:red", linewidth=1.2)
     axes[2].plot(p_on["orders"][om], p_on["spec"][om], label=f"ON  (2x={p_on['order_2x_nm']:.4f} Nm, 1x={p_on['order_1x_nm']:.4f} Nm)", color="tab:blue", linewidth=1.2)
@@ -287,7 +271,6 @@ def analyze_harmonic():
     axes[2].legend(loc="upper right", fontsize=8)
     axes[2].grid(alpha=0.3)
 
-    # Panel 4: Phase currents & bus voltage
     axes[3].plot(p_on["t"], p_on["ia"], label="Ia (ON)", alpha=0.8, linewidth=0.8)
     axes[3].plot(p_on["t"], p_on["ib"], label="Ib (ON)", alpha=0.8, linewidth=0.8)
     axes[3].plot(p_on["t"], p_on["ic"], label="Ic (ON)", alpha=0.8, linewidth=0.8)

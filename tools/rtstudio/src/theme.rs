@@ -3,7 +3,6 @@ use nsh_core::{
     prelude::*,
 };
 
-/// Official `NSH Gallery UI` theme JSON (`longbridge/nsh/examples/nsh-gallery-ui/theme.json`).
 pub const GALLERY_THEME_JSON: &str = r##"{
   "name": "NSH Gallery UI",
   "cssVars": {
@@ -129,19 +128,14 @@ pub const GALLERY_THEME_JSON: &str = r##"{
   }
 }"##;
 
-/// NSH Gallery UI Design System (`https://nsh.dev/zh-CN/gallery/` · `nsh-gallery-ui/theme.json` + `finishes.json`):
-/// Graphite/paper neutral surfaces, crisp system sans-serif tabular figures (`Digital-7` preserved strictly for LCD),
-/// and signature citrus primary accent (`#b4e04a` / `#c4ec6a`) with olive brand ink (`#4a840a` / `#c8f26d`).
 pub mod pal {
     use nsh_core::prelude::AdaptiveColor;
     pub type AdaptiveColorAlias = AdaptiveColor;
 
-    pub const FONT_UI: &str =
-        "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif";
+    pub const FONT_UI: &str = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif";
     pub const FONT_MONO: &str = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
     pub const FONT_LCD: &str = "Digital-7 Mono";
 
-    // Surfaces (`background`, `inset`, `sidebar`, `card`, `raised`, `field`, `muted`, `popover`)
     pub const APP_BG: AdaptiveColor = AdaptiveColor::rgb(0xF6F6F9, 0x16191F);
     pub const DOCK_CHROME_BG: AdaptiveColor = AdaptiveColor::rgb(0xF1F2F5, 0x1A1D23);
     pub const SIDEBAR_BG: AdaptiveColor = AdaptiveColor::rgb(0xECEDF0, 0x101319);
@@ -155,7 +149,7 @@ pub mod pal {
     pub const FIELD_BG: AdaptiveColor = AdaptiveColor::rgb(0xFFFFFF, 0x16191F);
     pub const FIELD_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xC1C2C4, 0x393C42);
     pub const THUMB_BG: AdaptiveColor = AdaptiveColor::rgb(0xFFFFFF, 0x3A3E47);
-    pub const THUMB_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xE2E4E8, 0x4A4F5A);
+    pub const TAB_TRACK: AdaptiveColor = AdaptiveColor::rgb(0xE9EAED, 0x252830);
     pub const TRACK_BG: AdaptiveColor = AdaptiveColor::rgb(0xECEEF1, 0x252830);
     pub const TOOL_ON_BG: AdaptiveColor = AdaptiveColor::rgb(0xDFE1E6, 0x4B4F57);
     pub const TOOL_ON_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xC3C6CC, 0x5B606A);
@@ -163,8 +157,6 @@ pub mod pal {
     pub const POPOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0xF8F8FB, 0x1F2228);
     pub const HOVER_SURFACE: AdaptiveColor = AdaptiveColor::rgb(0xEAECEF, 0x383A40);
     pub const ACTIVE_SURFACE: AdaptiveColor = AdaptiveColor::rgb(0xDFE1E6, 0x4B4F57);
-    /// NSH Gallery `hovered()` (`alpha(colors.text, 0.055)`): whisper of foreground ink + matching RGB zero-alpha clear
-    /// (avoids `AdaptiveColor::TRANSPARENT` = `transparent_black` dark grey flash during color interpolation!).
     pub const HOVER_WHISPER: AdaptiveColor = AdaptiveColor {
         light: nsh_core::color::rgba(0x1013_190E).to_hsla(),
         dark: nsh_core::color::rgba(0xEEEF_F110).to_hsla(),
@@ -174,34 +166,28 @@ pub mod pal {
         dark: nsh_core::color::rgba(0xEEEF_F100).to_hsla(),
     };
 
-    // Hairlines (`line`, `border`, `input`)
     pub const BORDER: AdaptiveColor = AdaptiveColor::rgb(0xE4E4E7, 0x2D3036);
     pub const CONTROL_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xCACBCD, 0x31343A);
     pub const BORDER_STRONG: AdaptiveColor = AdaptiveColor::rgb(0xB8BAC0, 0x454952);
 
-    // Foregrounds (`foreground`, `muted-foreground`, `faint`)
     pub const TEXT_PRIMARY: AdaptiveColor = AdaptiveColor::rgb(0x101319, 0xEEEFF1);
     pub const TEXT_SECONDARY: AdaptiveColor = AdaptiveColor::rgb(0x4E525A, 0xB4B8C0);
     pub const TEXT_MUTED: AdaptiveColor = AdaptiveColor::rgb(0x5F636A, 0x9A9EA5);
     pub const TEXT_FAINT: AdaptiveColor = AdaptiveColor::rgb(0x9A9DA3, 0x6B6F76);
 
-    // NSH Gallery signature Citrus Primary fill (`#b4e04a` / `#c4ec6a`) + dark ink (`#13160c`)
     pub const PRIMARY: AdaptiveColor = AdaptiveColor::rgb(0xB4E04A, 0xC4EC6A);
     pub const PRIMARY_HOVER: AdaptiveColor = AdaptiveColor::rgb(0xA7D53B, 0xD0F280);
     pub const PRIMARY_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x8CBA22, 0x9EC944);
     pub const PRIMARY_FG: AdaptiveColor = AdaptiveColor::rgb(0x13160C, 0x13160C);
 
-    // Brand foreground ink (`brand`: `#4a840a` / `#c8f26d`) & tint (`brand-tint`) for text/icons on cards
     pub const BRAND_INK: AdaptiveColor = AdaptiveColor::rgb(0x4A840A, 0xC8F26D);
     pub const BRAND_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xEAF4D3, 0x252E1D);
     pub const BRAND_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xB5D86E, 0x4D6624);
 
-    // Info / Blue (`info`: `#3d63d1` / `#7ea8ff`)
     pub const ACCENT_BLUE: AdaptiveColor = AdaptiveColor::rgb(0x3D63D1, 0x7EA8FF);
     pub const ACCENT_BLUE_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xECF0FC, 0x1E263B);
     pub const ACCENT_BLUE_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xC3D1F7, 0x354878);
 
-    // Status tones (`up`, `warn`, `destructive`)
     pub const SUCCESS: AdaptiveColor = AdaptiveColor::rgb(0x4F8F1A, 0x9FD94C);
     pub const SUCCESS_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xECF5E4, 0x1F2A1A);
     pub const SUCCESS_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xB7DB98, 0x3F5C27);
@@ -217,7 +203,6 @@ pub mod pal {
     pub const DROP_ZONE_BG: AdaptiveColor = AdaptiveColor::rgb(0xEAF4D3, 0x252E1D);
     pub const DROP_ZONE_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x6FA819, 0xC4EC6A);
 
-    // Scope multi-channel series palette (NSH Gallery citrus/emerald/cobalt/amber/violet/coral)
     pub const SCOPE_LIGHT_PALETTE: [[u8; 3]; 9] = [
         [98, 158, 18],
         [52, 102, 204],
@@ -265,9 +250,6 @@ pub fn toast_kind_icon_and_color(tone: &str) -> (&'static str, pal::AdaptiveColo
     }
 }
 
-/// NSH Gallery `TabTitle` dual-layer icon tint cross-fade (`look/tabs.tsx` lines 229-236):
-/// Smoothly cross-fades `TEXT_MUTED` and `TEXT_PRIMARY` glyphs over 200ms as the tab indicator arrives,
-/// avoiding abrupt 0ms SVG `currentColor` re-rasterization snaps!
 pub fn animated_tab_icon(
     name: &str,
     size_px: f32,
@@ -307,6 +289,12 @@ pub fn animated_tab_icon(
 
 pub fn icon_svg(name: &str, size_px: f32) -> Svg {
     let body = match name {
+        "grid" => {
+            r#"<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>"#
+        }
+        "thermometer" => {
+            r#"<path d="M9 13.6V5a3 3 0 0 1 6 0v8.6a5 5 0 1 1-6 0Z"/><path d="M12 9v9"/><circle cx="12" cy="17.5" r="1"/>"#
+        }
         "circle-check" => {
             r#"<circle cx="12" cy="12" r="9.5"/><path d="m8.5 12.2 2.4 2.4 4.8-5.1"/>"#
         }
@@ -327,18 +315,21 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
         "cpu" | "board" => {
             r#"<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 9h6v6H9zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>"#
         }
-        "actuator" | "gear" | "motor" => {
+        "actuator" | "gear" | "motor" | "configure" => {
             r#"<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>"#
         }
         "zap" | "algo-current" => r#"<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>"#,
-        "power-off" | "power" => {
-            r#"<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>"#
+        "power-off" | "power" => r#"<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>"#,
+        "gauge" | "status" => r#"<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>"#,
+        "wave" | "algo-modulation" => r#"<path d="M2 12c2.5-6 5-6 7.5 0s5 6 7.5 0 3.5-4 5-2"/>"#,
+        "copy" => {
+            r#"<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>"#
         }
-        "gauge" | "status" => {
-            r#"<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>"#
+        "value-tag" => {
+            r#"<path d="M3 5a2 2 0 0 1 2-2h7l9 9a2 2 0 0 1 0 2.8L14.8 21a2 2 0 0 1-2.8 0L3 12Z"/><circle cx="8" cy="8" r="1.5"/>"#
         }
-        "wave" | "algo-modulation" => {
-            r#"<path d="M2 12c2.5-6 5-6 7.5 0s5 6 7.5 0 3.5-4 5-2"/>"#
+        "eye-off" => {
+            r#"<path d="M3 3l18 18M9 5.4a11 11 0 0 1 3-.4c7 0 10 7 10 7a16 16 0 0 1-2.4 3.6M6 6.5A15 15 0 0 0 2 12s3 7 10 7a10 10 0 0 0 5.5-1.6M10 10a2.8 2.8 0 0 0 4 4"/>"#
         }
         "eye" | "algo-observer" => {
             r#"<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.8"/>"#
@@ -347,13 +338,11 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
         "refresh" | "algo-compensator" | "rotate-ccw" => {
             r#"<path d="M20 11a8 8 0 0 0-14.5-4.5M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5M20 20v-4h-4"/>"#
         }
-        "clock" | "app-scheduler" => {
-            r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>"#
-        }
+        "clock" | "app-scheduler" => r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>"#,
         "diagram" | "app-state" | "topology" | "control_chain" => {
             r#"<rect x="3" y="4" width="6" height="5" rx="1"/><rect x="15" y="4" width="6" height="5" rx="1"/><rect x="9" y="15" width="6" height="5" rx="1"/><path d="M9 6.5h6M12 9v6"/>"#
         }
-        "sliders" | "app-control" | "control" | "settings" | "configure" => {
+        "sliders" | "app-control" | "control" | "settings" => {
             r#"<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/>"#
         }
         "monitor" | "operate" => {
@@ -381,6 +370,12 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
             r#"<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>"#
         }
         "activity" | "scope" => r#"<path d="M22 12h-4l-3 8-6-16-3 8H2"/>"#,
+        "spectrum" | "fft" => {
+            r#"<path d="M3 20h18"/><path d="M6 20v-7M10 20V5M14 20v-11M18 20v-5"/>"#
+        }
+        "cursors" | "ab-cursors" => {
+            r#"<path d="M6 3v18M18 3v18"/><path d="M9.5 12h5m-5 0 2-2m-2 2 2 2m3-2-2-2m2 2-2 2"/>"#
+        }
         "database" | "sdo" => {
             r#"<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/>"#
         }
@@ -402,7 +397,9 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
             r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M15 12h3M16.5 10.5v3"/>"#
         }
         "play" => r#"<polygon points="6 4 20 12 6 20 6 4"/>"#,
-        "pause" => r#"<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>"#,
+        "pause" => {
+            r#"<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>"#
+        }
         "stop" | "square" => r#"<rect x="6" y="6" width="12" height="12" rx="1.8"/>"#,
         "music" | "midi" => {
             r#"<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>"#

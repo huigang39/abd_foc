@@ -290,6 +290,7 @@
   },
   "diagnostics": {
     "modalTitle": "状态",
+    "polePairs": 14,
     "note": "",
     "parametersAddress": "0xF0200200",
     "ethercatPdoStart": "0x2080",
@@ -1094,6 +1095,66 @@
       }
     },
     {
+      "id": "app-control.pdKp",
+      "name": "pdKp",
+      "label": "Kp",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "N·m/rad",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.5,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.pdKp",
+        "mailboxOffset": 572,
+        "index": "0x204A:0x00"
+      },
+      "section": "PD环"
+    },
+    {
+      "id": "app-control.pdKd",
+      "name": "pdKd",
+      "label": "Kd",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "N·m/(rad/s)",
+      "min": 0.0,
+      "max": null,
+      "writable": true,
+      "defaultValue": 0.05,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.pdKd",
+        "mailboxOffset": 576,
+        "index": "0x204B:0x00"
+      },
+      "section": "PD环"
+    },
+    {
+      "id": "app-control.pdDivider",
+      "name": "pdDivider",
+      "label": "分频系数",
+      "layer": "算法",
+      "group": "控制环",
+      "type": "f32",
+      "unit": "",
+      "min": 1.0,
+      "max": 65535.0,
+      "writable": true,
+      "defaultValue": 1,
+      "options": {},
+      "binding": {
+        "symbol": "g_sdo.app_control.pdDivider",
+        "mailboxOffset": 588,
+        "index": "0x2072:0x00"
+      },
+      "section": "PD环"
+    },
+    {
       "id": "app-control.speedKp",
       "name": "speedKp",
       "label": "Kp",
@@ -1192,66 +1253,6 @@
         "index": "0x2071:0x00"
       },
       "section": "位置环"
-    },
-    {
-      "id": "app-control.pdKp",
-      "name": "pdKp",
-      "label": "Kp",
-      "layer": "算法",
-      "group": "控制环",
-      "type": "f32",
-      "unit": "N·m/rad",
-      "min": 0.0,
-      "max": null,
-      "writable": true,
-      "defaultValue": 0.5,
-      "options": {},
-      "binding": {
-        "symbol": "g_sdo.app_control.pdKp",
-        "mailboxOffset": 572,
-        "index": "0x204A:0x00"
-      },
-      "section": "PD环"
-    },
-    {
-      "id": "app-control.pdKd",
-      "name": "pdKd",
-      "label": "Kd",
-      "layer": "算法",
-      "group": "控制环",
-      "type": "f32",
-      "unit": "N·m/(rad/s)",
-      "min": 0.0,
-      "max": null,
-      "writable": true,
-      "defaultValue": 0.05,
-      "options": {},
-      "binding": {
-        "symbol": "g_sdo.app_control.pdKd",
-        "mailboxOffset": 576,
-        "index": "0x204B:0x00"
-      },
-      "section": "PD环"
-    },
-    {
-      "id": "app-control.pdDivider",
-      "name": "pdDivider",
-      "label": "分频系数",
-      "layer": "算法",
-      "group": "控制环",
-      "type": "f32",
-      "unit": "",
-      "min": 1.0,
-      "max": 65535.0,
-      "writable": true,
-      "defaultValue": 1,
-      "options": {},
-      "binding": {
-        "symbol": "g_sdo.app_control.pdDivider",
-        "mailboxOffset": 588,
-        "index": "0x2072:0x00"
-      },
-      "section": "PD环"
     },
     {
       "id": "algo-modulation.method",
@@ -2146,7 +2147,7 @@
       {
         "id": "target",
         "name": "target",
-        "label": "目标给定",
+        "label": "目标值",
         "group": "输出轴",
         "type": "f32",
         "defaultValue": 0.0,
@@ -2160,7 +2161,7 @@
       {
         "id": "velocity_ff",
         "name": "velocity_ff",
-        "label": "速度前馈",
+        "label": "前馈速度",
         "group": "输出轴",
         "type": "f32",
         "unit": "rad/s",
@@ -2405,7 +2406,7 @@
         {
           "id": "ctrl.target",
           "kind": "slider",
-          "label": "目标给定",
+          "label": "目标值",
           "bind": "rxpdo.target",
           "min": -10.0,
           "max": 10.0,
@@ -2415,6 +2416,7 @@
           "id": "ctrl.torque_ff",
           "kind": "slider",
           "label": "前馈电流 (A)",
+          "unit": "A",
           "bind": "rxpdo.torque_ff",
           "min": -5.0,
           "max": 5.0,
@@ -2528,8 +2530,6 @@
           "writes": {
             "rxpdo.controlword": 6,
             "rxpdo.target": 0.0,
-            "rxpdo.cal_hold": 132,
-            "rxpdo.cal_confirm": 0,
             "rxpdo.cal_command": 8
           }
         },
@@ -2541,8 +2541,6 @@
           "writes": {
             "rxpdo.controlword": 6,
             "rxpdo.target": 0.0,
-            "rxpdo.cal_hold": 132,
-            "rxpdo.cal_confirm": 0,
             "rxpdo.cal_command": 136
           }
         },
@@ -2554,8 +2552,6 @@
           "writes": {
             "rxpdo.controlword": 6,
             "rxpdo.target": 0.0,
-            "rxpdo.cal_hold": 132,
-            "rxpdo.cal_confirm": 0,
             "rxpdo.cal_command": 24
           }
         }
@@ -2564,8 +2560,6 @@
         "writes": {
           "rxpdo.controlword": 6,
           "rxpdo.target": 0.0,
-          "rxpdo.cal_hold": 132,
-          "rxpdo.cal_confirm": 0,
           "rxpdo.cal_command": 8
         },
         "openScopeTab": "live-encoder_joint"
@@ -2573,27 +2567,13 @@
       "poll": {
         "progressChannel": "txpdo.calibration_progress",
         "stateChannel": "txpdo.pending_calibration_confirm",
-        "readyValue": 5,
-        "timeoutSeconds": 375.0,
-        "captureScatter": {
-          "xChannel": "motor_position_rad",
-          "yChannel": "electrical_angle_rad"
-        },
-        "previewScopeModel": "model-encoder_joint"
-      },
-      "onConfirm": {
-        "label": "写入",
-        "writes": {
-          "rxpdo.cal_confirm": 1,
-          "rxpdo.cal_command": 130
-        },
-        "commitScopeModel": "model-encoder_joint"
+        "readyValue": 17,
+        "timeoutSeconds": 375.0
       },
       "onDiscard": {
-        "label": "放弃",
+        "label": "中止",
         "writes": {
-          "rxpdo.cal_confirm": 2,
-          "rxpdo.cal_command": 131
+          "rxpdo.cal_command": 2
         }
       }
     },

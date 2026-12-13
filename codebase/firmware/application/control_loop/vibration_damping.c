@@ -34,17 +34,14 @@ bool vibration_damping_step(const VibrationDampingConfig *config,
     const float k_lp = TAU * config->lowpass_hz * dt;
     const float a_lp = k_lp / (1.0f + k_lp);
 
-    /* 1st-order HPF removes static gravity torque and zero offset (exact 0 DC gain) */
     state->torque_lp_hp += a_hp * (load_torque_nm - state->torque_lp_hp);
     const float tau_ac = load_torque_nm - state->torque_lp_hp;
 
-    /* 2-pole critically damped LPF passes 5..50 Hz load band and rolls off 73..85 Hz HF mode */
     state->lp1 += a_lp * (tau_ac - state->lp1);
     state->lp2 += a_lp * (state->lp1 - state->lp2);
     const float tau_rate = (state->lp2 - state->prev_lp2) / dt;
     state->prev_lp2 = state->lp2;
 
-    /* Collocated motor-side AC velocity damping (zero slow-motion drag, passive HF stabilization) */
     state->velocity_lp_hp += a_hp * (motor_speed_output_rad_s - state->velocity_lp_hp);
     const float vel_ac = motor_speed_output_rad_s - state->velocity_lp_hp;
 

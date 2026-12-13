@@ -9,7 +9,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-# Configure Chinese font on Windows cleanly
 plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
@@ -48,7 +47,6 @@ def copy_csv(src_run: str, dst_path: Path, filename="samples.csv"):
     if not src.exists():
         src = BENCH / src_run / "commission.csv"
     shutil.copy2(src, dst_path)
-    # Also copy watches.json if present for column reference
     w_src = BENCH / src_run / "watches.json"
     if w_src.exists():
         shutil.copy2(w_src, dst_path.with_suffix(".watches.json"))
@@ -92,7 +90,6 @@ def build_1_zeroing():
     fig, axes = plt.subplots(3, 1, figsize=(12, 10.5))
     mask = d["t"] <= 12.6
 
-    # 1. 时域力矩对比
     axes[0].plot(d["t"][mask], t_bidir[mask], color="tab:green", linewidth=1.4,
                  label=f"正反转标零(零点={zero_bidir:.4f}, 静态中点偏差={zero_bias[0]:+.3f} Nm)")
     axes[0].plot(d["t"][mask], t_dpos[mask], "--", color="tab:red", linewidth=1.1,
@@ -108,7 +105,6 @@ def build_1_zeroing():
     axes[0].legend(loc="upper right", fontsize=8.5)
     axes[0].grid(alpha=0.3)
 
-    # 2. 量化偏差柱状图
     labels = ["新正反转标零\n(正/反平均)", "直接静态标零\n(正向停机后)", "直接静态标零\n(反向停机后)"]
     x = np.arange(len(labels))
     w = 0.34
@@ -127,7 +123,6 @@ def build_1_zeroing():
     axes[1].legend(fontsize=8.5)
     axes[1].grid(axis="y", alpha=0.3)
 
-    # 3. q轴电流与母线电压
     ax3 = axes[2]
     l1, = ax3.plot(d["t"][mask], d["iq"][mask], color="tab:blue", linewidth=1.1,
                    label=f"q轴电流 Iq(峰值 {np.max(np.abs(d['iq'][mask])):.2f} A)")
@@ -311,7 +306,6 @@ def build_3_harmonic():
 
 
 def build_4_torque_loop():
-    # 4A: 密集 Bode 图(中文化 + Iq 峰值 + 最低母线电压)
     freqs_17 = [1, 2, 3, 5, 7, 10, 12, 15, 18, 20, 25, 30, 35, 40, 45, 50, 60]
     curves = [
         ("dense_b0_a1", freqs_17, "0 ± 1 Nm(零偏置, Kt=3.2, Kv=48)", "tab:gray", "--", "o"),
@@ -369,7 +363,6 @@ def build_4_torque_loop():
     fig.savefig(DIR_4 / "力矩闭环密集Bode对比图.png", dpi=170)
     plt.close(fig)
 
-    # 4B: ±10 / ±25 / ±50 Nm 阶跃响应中文图(含 Iq 与母线电压)
     steps = [
         ("t50_step_p10_20261208", "+10 Nm"), ("t50_step_n10_20261208", "−10 Nm"),
         ("t50_step_p25_20261208", "+25 Nm"), ("t50_step_n25_20261208", "−25 Nm"),
@@ -414,7 +407,6 @@ def build_4_torque_loop():
     fig.savefig(DIR_4 / "力矩闭环阶跃响应_10_25_50Nm.png", dpi=170)
     plt.close(fig)
 
-    # 4C: ±50 Nm @ 0.05 Hz 正弦跟踪中文图(含 Iq 与母线电压)+ 拷贝低频正弦原始 CSV
     low_sines = [
         ("unified_p32_kv48_dob12_slew400_sine_20261208_a1_f05", "正弦_1Nm_0.5Hz.csv"),
         ("unified_p32_kv48_dob12_slew400_sine_20261208_a5_f01", "正弦_5Nm_0.1Hz.csv"),
@@ -465,7 +457,6 @@ def build_4_torque_loop():
     fig.savefig(DIR_4 / "力矩闭环正弦跟踪_50Nm.png", dpi=170)
     plt.close(fig)
 
-    # Copy summary JSONs too
     shutil.copy2(BENCH / "report_ab_20261208/ab_summary.json", ROOT / "ab_summary.json")
     shutil.copy2(BENCH / "report_dense_bode_20261208/dense_bode_summary.json", DIR_4 / "dense_bode_summary.json")
 

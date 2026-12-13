@@ -37,7 +37,6 @@ def main():
 
     fig, axes = plt.subplots(4, 1, figsize=(13, 14.0))
 
-    # Panel 1: Speed fluctuation comparison (Soft vs Stiff)
     ax = axes[0]
     ax.plot(r_soft['t'], np.abs(r_soft['w']), color='#ff7f0e', lw=1.0, alpha=0.85,
             label=f"默认软速度环 (Kp=5, Ki=10): 均值 {abs(r_soft['w'].mean()):.5f}, 标准差 {r_soft['w'].std():.5f}, 峰峰值 {r_soft['w'].max()-r_soft['w'].min():.4f} rad/s")
@@ -52,7 +51,6 @@ def main():
     ax.legend(loc='upper right', fontsize=8.8)
     ax.grid(True, alpha=0.3)
 
-    # Panel 2: Stiff speed v13 (0x6401=8Hz, 0x6B=0) torque ripple + speed
     ax = axes[1]
     p2p8 = r_stiff8['res20'].max() - r_stiff8['res20'].min()
     p2p8_raw = r_stiff8['res'].max() - r_stiff8['res'].min()
@@ -70,7 +68,6 @@ def main():
     ax.legend(loc='upper right', fontsize=9)
     ax.grid(True, alpha=0.3)
 
-    # Panel 3: Stiff speed wideband 200Hz (0x6401=200Hz, 0x6B=0) torque ripple
     ax = axes[2]
     p2p200 = r_stiff200['res20'].max() - r_stiff200['res20'].min()
     p2p200_raw = r_stiff200['res'].max() - r_stiff200['res'].min()
@@ -88,7 +85,6 @@ def main():
     ax.legend(loc='upper right', fontsize=9)
     ax.grid(True, alpha=0.3)
 
-    # Panel 4: Spectrum 0.3..60 Hz
     ax = axes[3]
     for sig, fs_s, lbl, col in [
         (r_soft['res'], r_soft['fs'], '软速度环 v13 8Hz(Kp=5, Ki=10)', '#ff7f0e'),

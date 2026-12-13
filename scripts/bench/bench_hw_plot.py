@@ -24,7 +24,6 @@ def plot_run(directory: Path, output: Path | None = None):
     if (directory / "watches.json").exists():
         watches = [w["name"] for w in json.loads((directory / "watches.json").read_text(encoding="utf-8"))]
 
-    # Use device_us if monotonic, else host_s
     t = np.array([float(r["host_s"]) for r in rows])
     t = t - t[0]
 
@@ -34,7 +33,6 @@ def plot_run(directory: Path, output: Path | None = None):
     bus_v = np.array([float(r.get("bus_v", "nan")) for r in rows])
     speed = np.array([float(r.get("speed_rad_s", "nan")) for r in rows])
 
-    # Parse watch_values for 3-phase currents (drive.sample.phase_a[0..2]) and id_a
     watch_cols = {}
     if watches and "watch_values" in rows[0]:
         parsed = []
@@ -52,7 +50,6 @@ def plot_run(directory: Path, output: Path | None = None):
 
     fig, axes = plt.subplots(4, 1, figsize=(12, 11), sharex=True)
 
-    # 1. Torque tracking
     if not np.all(np.isnan(cmd)):
         axes[0].plot(t, cmd, "--", label="Command (Nm)", linewidth=1.2)
     axes[0].plot(t, load, label="Load Torque (Nm)", linewidth=1.0)
@@ -61,7 +58,6 @@ def plot_run(directory: Path, output: Path | None = None):
     axes[0].legend(loc="upper right", fontsize=8)
     axes[0].grid(alpha=0.3)
 
-    # 2. Tracking error or speed
     if not np.all(np.isnan(cmd)):
         err = load - cmd
         axes[1].plot(t, err, label="Error (load - cmd, Nm)", color="tab:red", linewidth=0.9)
@@ -73,7 +69,6 @@ def plot_run(directory: Path, output: Path | None = None):
     axes[1].legend(loc="upper right", fontsize=8)
     axes[1].grid(alpha=0.3)
 
-    # 3. 3-phase currents & iq/id
     has_phase = all(f"drive.sample.phase_a[{i}]" in watch_cols for i in range(3))
     if has_phase:
         axes[2].plot(t, watch_cols["drive.sample.phase_a[0]"], label="Ia (A)", alpha=0.85, linewidth=0.8)
@@ -86,7 +81,6 @@ def plot_run(directory: Path, output: Path | None = None):
     axes[2].legend(loc="upper right", fontsize=8, ncol=3)
     axes[2].grid(alpha=0.3)
 
-    # 4. Bus voltage
     axes[3].plot(t, bus_v, label=f"Bus V (min={np.nanmin(bus_v):.2f}V, max={np.nanmax(bus_v):.2f}V)", color="tab:orange", linewidth=1.0)
     axes[3].set_ylabel("Bus Voltage (V)")
     axes[3].set_xlabel("Time (s)")

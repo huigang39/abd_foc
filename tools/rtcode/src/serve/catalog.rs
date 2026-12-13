@@ -1,0 +1,298 @@
+use super::*;
+
+impl ServeState {
+    pub(super) fn build_localized_module_catalog(&self) -> Vec<Value> {
+        let catalog = configuration::catalog();
+        let mut modules: Vec<&Value> = catalog["modules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .collect();
+        modules.sort_by_key(|m| m["order"].as_i64().unwrap_or(99));
+
+        let mut out = Vec::new();
+        for module in modules {
+            let mod_id = module["id"].as_str().unwrap_or("");
+            if mod_id.is_empty() {
+                continue;
+            }
+            let title = module_layout::page_for_module(mod_id)
+                .map(|p| p.title().to_owned())
+                .unwrap_or_else(|| configuration::label(&module["title"]).to_owned());
+            let purpose = module_layout::page_for_module(mod_id)
+                .map(|p| p.purpose)
+                .unwrap_or_else(|| module["summary"].as_str().unwrap_or(""));
+            let required = module["required"].as_bool().unwrap_or(false);
+            let enabled = self.configuration["instances"][mod_id]["enabled"]
+                .as_bool()
+                .unwrap_or(required);
+            let inst_params = &self.configuration["instances"][mod_id]["parameters"];
+            let mut preview_params = inst_params.clone();
+            if mod_id == "hw-drivers"
+                && let Some(obj) = preview_params.as_object_mut()
+            {
+                for cap in [
+                    "encoderCapability",
+                    "torqueCapability",
+                    "gateDriverCapability",
+                ] {
+                    obj.insert(cap.to_owned(), json!("present"));
+                }
+            } else if mod_id == "app-calibration"
+                && let Some(obj) = preview_params.as_object_mut()
+            {
+                obj.insert(
+                    "procedures".to_owned(),
+                    json!([
+                        "electrical_zero",
+                        "motor_encoder_nonlinear",
+                        "output_encoder_nonlinear",
+                        "friction",
+                        "torque_ripple"
+                    ]),
+                );
+            }
+            let vis_ctx = if matches!(mod_id, "hw-drivers" | "app-calibration") {
+                &preview_params
+            } else {
+                inst_params
+            };
+
+            let mut visible_params = Vec::new();
+            if mod_id != "algo-observer"
+                && let Some(params) = module["params"].as_array()
+            {
+                for param in params {
+                    let key = param["key"].as_str().unwrap_or("");
+                    if key.is_empty() {
+                        continue;
+                    }
+                    let force_show =
+                        mod_id == "app-communication" && matches!(key, "bus" | "protocol");
+                    let vis_ok = if matches!(mod_id, "app-state" | "algo-current" | "algo-observer")
+                    {
+                        crate::project::runtime_configuration::parameter_visible(
+                            &self.configuration,
+                            mod_id,
+                            param,
+                        )
+                    } else {
+                        configuration::field_visible(param, vis_ctx)
+                    };
+                    if !force_show && !vis_ok {
+                        continue;
+                    }
+                    let p_ty = param["type"].as_str().unwrap_or("number");
+                    if matches!(p_ty, "command-list" | "custom-driver-list" | "core-config") {
+                        continue;
+                    }
+                    if mod_id == "hw-drivers" && is_mirrored_dual_encoder_output_key(key) {
+                        continue;
+                    }
+                    if mod_id == "hw-drivers"
+                        && key == "motorEncoderHallMode"
+                        && inst_params["motorEncoderType"].as_str() != Some("hall")
+                    {
+                        continue;
+                    }
+                    if mod_id == "app-calibration"
+                        && key.starts_with("electricalZero")
+                        && key != "electricalZeroCurrentA"
+                    {
+                        continue;
+                    }
+                    let mut localized = localize_param_schema(mod_id, key, param, inst_params);
+                    if mod_id == "algo-current" && key == "angleSource" {
+                        let hw_drv_p = &self.configuration["instances"]["hw-drivers"]["parameters"];
+                        let has_motor_enc =
+                            hw_drv_p["encoderCapability"].as_str() == Some("present");
+                        let obs_inst = &self.configuration["instances"]["algo-observer"];
+                        let has_sensorless = obs_inst["enabled"].as_bool() == Some(true)
+                            && obs_inst["parameters"]["children"]
+                                .as_array()
+                                .is_some_and(|arr| {
+                                    arr.iter()
+                                        .any(|c| matches!(c["type"].as_str(), Some("flux" | "smo")))
+                                });
+                        let active_sensorless = obs_inst["parameters"]["sensorlessObserver"]
+                            .as_str()
+                            .filter(|s| matches!(*s, "flux" | "smo"))
+                            .unwrap_or("flux");
+                        if matches!(
+                            localized["value"].as_str(),
+                            Some("flux" | "smo" | "observer")
+                        ) {
+                            localized["value"] = json!(active_sensorless);
+                        }
+                        localized["options"] = json!([
+                            { "value": "forced", "label": "强拖", "note": "" },
+                            {
+                                "value": "encoder",
+                                "label": "编码器",
+                                "note": "",
+                                "disabled": !has_motor_enc,
+                                "disabledReason": if has_motor_enc { "" } else { "需先在执行器中配置电机编码器" }
+                            },
+                            {
+                                "value": active_sensorless,
+                                "label": "无感",
+                                "note": "",
+                                "disabled": !has_sensorless,
+                                "disabledReason": if has_sensorless { "" } else { "需先在观测器中添加无感控制" }
+                            }
+                        ]);
+                    }
+                    visible_params.push(localized);
+                }
+            }
+            if mod_id == "app-control" {
+                let pos_fb = inst_params["positionFeedback"].as_str().unwrap_or("");
+                if matches!(pos_fb, "motor_reduction" | "output_encoder") {
+                    let sf = crate::speed_feedback::settings(&self.configuration, pos_fb);
+                    let sf_method = sf["method"]
+                        .as_str()
+                        .filter(|m| matches!(*m, "pll" | "difference"))
+                        .map(|m| json!(m))
+                        .unwrap_or(Value::Null);
+                    visible_params.push(json!({
+                        "key": "speedFeedbackMethod",
+                        "pointer": format!("/instances/app-control/parameters/speedFeedback/{pos_fb}/method"),
+                        "label": "速度计算方式",
+                        "description": "从编码器位置解算速度反馈的滤波器或观测器方式",
+                        "type": "select",
+                        "unit": "",
+                        "min": Value::Null,
+                        "exclusiveMin": false,
+                        "max": Value::Null,
+                        "value": sf_method,
+                        "options": [
+                            { "value": "pll", "label": "锁相环", "note": "" },
+                            { "value": "difference", "label": "角度差分+滤波", "note": "" }
+                        ]
+                    }));
+                    if sf["method"].as_str() == Some("pll") {
+                        visible_params.push(json!({
+                            "key": "speedFeedbackBandwidthHz",
+                            "pointer": format!("/instances/app-control/parameters/speedFeedback/{pos_fb}/bandwidthHz"),
+                            "label": "锁相环带宽",
+                            "description": "速度解算锁相环带宽频率",
+                            "type": "number",
+                            "unit": "Hz",
+                            "min": 0.0,
+                            "exclusiveMin": true,
+                            "max": Value::Null,
+                            "value": sf["bandwidthHz"],
+                            "options": []
+                        }));
+                    } else if sf["method"].as_str() == Some("difference") {
+                        visible_params.push(json!({
+                            "key": "speedFeedbackFilterHz",
+                            "pointer": format!("/instances/app-control/parameters/speedFeedback/{pos_fb}/filterHz"),
+                            "label": "速度滤波截止频率",
+                            "description": "角度差分速度低通滤波截止频率",
+                            "type": "number",
+                            "unit": "Hz",
+                            "min": 0.0,
+                            "exclusiveMin": true,
+                            "max": Value::Null,
+                            "value": sf["filterHz"],
+                            "options": []
+                        }));
+                    }
+                }
+            }
+            if mod_id == "algo-current" {
+                let ad_cycles =
+                    self.configuration["instances"]["algo-compensator"]["parameters"]["children"]
+                        .as_array()
+                        .and_then(|arr| {
+                            arr.iter()
+                                .find(|c| c["type"].as_str() == Some("angle_delay"))
+                        })
+                        .and_then(|c| c["parameters"]["delayCycles"].as_f64())
+                        .unwrap_or(1.5);
+                visible_params.push(json!({
+                    "key": "angleDelayCycles",
+                    "op": "set_angle_delay",
+                    "pointer": "",
+                    "label": "角度延迟补偿",
+                    "description": "按控制周期补偿采样与调制之间的电角度延迟",
+                    "type": "number",
+                    "unit": "周期",
+                    "min": 0.0,
+                    "exclusiveMin": false,
+                    "max": Value::Null,
+                    "value": ad_cycles,
+                    "options": []
+                }));
+            }
+
+            let mut child_items = Vec::new();
+            if let Some(children) = inst_params["children"].as_array() {
+                for (c_idx, child) in children.iter().enumerate() {
+                    if child["compiled"].as_bool() == Some(false) {
+                        continue;
+                    }
+                    let kind = child["type"].as_str().unwrap_or("");
+                    if mod_id == "algo-compensator"
+                        && matches!(kind, "angle_delay" | "current_calibration")
+                    {
+                        continue;
+                    }
+                    if mod_id == "algo-observer" && matches!(kind, "flux" | "smo") {
+                        continue;
+                    }
+                    let c_def = configuration::child_definition(mod_id, kind);
+                    let c_title = {
+                        let schema_t = configuration::label(&c_def["title"]).to_owned();
+                        if !schema_t.is_empty() {
+                            schema_t
+                        } else {
+                            child["name"].as_str().unwrap_or(kind).to_owned()
+                        }
+                    };
+                    let mut c_fields = Vec::new();
+                    if let Some(f_arr) = c_def["fields"].as_array() {
+                        for f in f_arr {
+                            if f["hidden"] == true {
+                                continue;
+                            }
+                            let f_key = f["key"].as_str().unwrap_or("");
+                            if f_key.is_empty() {
+                                continue;
+                            }
+                            c_fields.push(localize_child_field(
+                                mod_id,
+                                c_idx,
+                                f_key,
+                                f,
+                                &child["parameters"],
+                            ));
+                        }
+                    }
+                    child_items.push(json!({
+                        "index": c_idx,
+                        "id": child["id"].as_str().unwrap_or(kind),
+                        "type": kind,
+                        "title": c_title,
+                        "compiled": true,
+                        "enabled": true,
+                        "fields": c_fields
+                    }));
+                }
+            }
+
+            out.push(json!({
+                "id": mod_id,
+                "layer": module["layer"].as_str().unwrap_or(""),
+                "title": title,
+                "purpose": purpose,
+                "required": required,
+                "enabled": enabled,
+                "params": visible_params,
+                "children": child_items
+            }));
+        }
+        out
+    }
+}

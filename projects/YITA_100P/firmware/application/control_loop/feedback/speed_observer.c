@@ -40,6 +40,8 @@ void speed_observer_reset(SpeedObserverState *state) {
     state->rate_velocity_rad_s = 0;
     state->active_bandwidth_hz = state->config.bandwidth_hz;
     state->initialized = false;
+    state->last_sample_us = 0;
+    state->sample_valid = false;
 }
 
 bool speed_observer_init(SpeedObserverState *state, const SpeedObserverConfig *config) {
@@ -142,4 +144,29 @@ SpeedObserverOutput speed_observer_update(SpeedObserverState *state, SpeedObserv
     state->velocity_rad_s = velocity;
     state->elapsed_since_valid_s = 0.0f;
     return output(state, true);
+}
+
+SpeedObserverOutput speed_observer_sample(SpeedObserverState *state, float angle_rad,
+                                          uint32_t sample_us, uint32_t now_us, bool valid) {
+    if (!state || !state->configured)
+        return (SpeedObserverOutput){0};
+    const uint32_t age_us = now_us - sample_us;
+    if (!valid || !isfinite(angle_rad) || age_us >= UINT32_C(0x80000000) ||
+        (float)age_us * 1e-6f > state->config.max_sample_interval_s) {
+        speed_observer_reset(state);
+        return output(state, false);
+    }
+    const uint32_t delta_us = sample_us - state->last_sample_us;
+    if (state->initialized && !delta_us)
+        return output(state, state->sample_valid);
+    if (state->initialized && delta_us >= UINT32_C(0x80000000)) {
+        speed_observer_reset(state);
+        return output(state, false);
+    }
+    const float dt_s = state->initialized ? (float)delta_us * 1e-6f : state->config.max_sample_interval_s;
+    const SpeedObserverOutput result =
+        speed_observer_update(state, (SpeedObserverInput){angle_rad, dt_s, true});
+    state->last_sample_us = sample_us;
+    state->sample_valid = result.valid;
+    return result;
 }

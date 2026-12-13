@@ -25,17 +25,14 @@ def main():
     d['err_nm'] = err
     d['hf_nm'] = hf
 
-    # Old CST baseline for spectrum comparison
     df_old = pd.read_csv('project/NEO_75H_LD/bench/load2kg_base_v2_damp115_90s/samples.csv')
     d_old = df_old[df_old['phase'] == 'active'].copy()
     fs_old = 1.0 / np.median(np.diff(d_old['host_s'].values))
     err_old = d_old['load_nm'].values - d_old['target_nm'].values
 
-    # Quantify moving vs horizontal hover (44..56s)
     mov = d[d['speed_rad_s'].abs() > 0.2]
     hov = d[(d['host_s'] >= 44.0) & (d['host_s'] <= 56.0)]
 
-    # Band RMS on moving (20..40s active drag) and hover (44..56s)
     drag = d[(d['host_s'] >= 20.0) & (d['host_s'] <= 40.0)]
 
     def band_stats(sig, fs_s):
@@ -58,7 +55,6 @@ def main():
 
     fig, axes = plt.subplots(4, 1, figsize=(13, 12.5))
 
-    # Panel 1: 60s full overview
     axes[0].plot(t, ref, color='#1f77b4', lw=1.2, alpha=0.9, label='参考力矩(11.00·sinθ - 1.20·ω)')
     axes[0].plot(t, load, color='#ff7f0e', lw=0.8, alpha=0.85, label='实测输出力矩 (Nm)')
     axes[0].axvspan(20, 40, color='#ffebcc', alpha=0.35, label='大幅拖动分析段 (20–40 s)')
@@ -69,7 +65,6 @@ def main():
     axes[0].legend(loc='upper right', ncol=2)
     axes[0].grid(True, alpha=0.3)
 
-    # Panel 2: 20..40s active drag zoom (error + HF >25Hz)
     axes[1].plot(drag['host_s'], drag['err_nm'], color='#2ca02c', lw=1.0, alpha=0.9,
                  label=f"总力矩误差(实测 - 参考): RMS = {np.sqrt(np.mean(drag['err_nm']**2)):.3f} Nm, 95%上界 = {np.percentile(np.abs(drag['err_nm']),95):.2f} Nm")
     axes[1].plot(drag['host_s'], drag['hf_nm'], color='#1f77b4', lw=0.8, alpha=0.85,
@@ -81,7 +76,6 @@ def main():
     axes[1].legend(loc='upper right')
     axes[1].grid(True, alpha=0.3)
 
-    # Panel 3: 44..56s horizontal +90deg hover noise zoom
     h_zero = hov['load_nm'].values - hov['load_nm'].mean()
     axes[2].plot(hov['host_s'], h_zero, color='#ff7f0e', lw=0.9, alpha=0.9,
                  label=f"悬停力矩波动(均值 {hov['load_nm'].mean():.2f} Nm): 标准差 = {hov['load_nm'].std():.4f} Nm, 峰峰值 = {hov['load_nm'].max()-hov['load_nm'].min():.3f} Nm")
@@ -95,7 +89,6 @@ def main():
     axes[2].legend(loc='upper right')
     axes[2].grid(True, alpha=0.3)
 
-    # Panel 4: Spectrum 1..200 Hz (v4b Drag vs v4b Hover only)
     for sig, fs_s, lbl, col, lw in [
         (drag['err_nm'].values, fs, '大幅拖动段力矩误差(20–40 s, 957 Hz)', '#1f77b4', 1.8),
         (hov['load_nm'].values, fs, '水平 +90° 悬停段力矩噪声(44–56 s, 957 Hz)', '#2ca02c', 1.6),

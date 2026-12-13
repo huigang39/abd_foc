@@ -13,8 +13,9 @@ pub struct DataContext<'a> {
 impl<'a> DataContext<'a> {
     pub fn expand_path(&self, raw: &str) -> String {
         let mut s = raw.trim().to_owned();
-        if let Some(alias_map) = self.aliases.as_object() {
-            // Sort longer alias keys first so `$actPtr` expands before `$act`
+        if let Some(alias_map) = self.aliases.as_object()
+            && alias_map.keys().any(|key| s.contains(key))
+        {
             let mut pairs: Vec<(&str, &str)> = alias_map
                 .iter()
                 .filter_map(|(k, v)| v.as_str().map(|vs| (k.as_str(), vs)))
@@ -26,7 +27,6 @@ impl<'a> DataContext<'a> {
                 }
             }
         }
-        // Resolve inline `{path}` index placeholders (e.g. `{$code/activeActuatorIndex}`)
         for _ in 0..4 {
             let Some(open) = s.find('{') else {
                 break;
@@ -73,7 +73,6 @@ impl<'a> DataContext<'a> {
         }
     }
 
-    /// Interpolates `{{path}}` and `{{path:fmt}}` (`:smart`, `:.0`, `:.1`, `:.2`, `:.3`, `:.4`, `:hex4`).
     pub fn interpolate(&self, template: &str) -> String {
         if !template.contains("{{") {
             return template.to_owned();
@@ -100,8 +99,6 @@ impl<'a> DataContext<'a> {
         out
     }
 
-    /// Evaluates arithmetic formulas with `{{path}}` numeric variables, `+`, `-`, `*`, `/`,
-    /// parentheses, `min(a, b)`, `max(a, b)`, and `abs(x)`.
     pub fn eval_formula(&self, expr: &str) -> Option<f64> {
         let mut substituted = String::with_capacity(expr.len() + 16);
         let mut rest = expr;
@@ -125,7 +122,6 @@ impl<'a> DataContext<'a> {
             .filter(|v| v.is_finite())
     }
 
-    /// Evaluates declarative `when` visibility conditions in `.rtstudio.json`.
     pub fn eval_when(&self, cond: &Value) -> bool {
         if cond.is_null() {
             return true;
@@ -192,7 +188,6 @@ impl<'a> DataContext<'a> {
         true
     }
 
-    /// Recursively substitutes `"$value"`, `"$picked"`, and `"{{...}}"` inside action JSON payloads.
     pub fn materialize_params(
         &self,
         template: &Value,
@@ -293,7 +288,10 @@ fn format_interpolated_value(val: &Value, fmt_opt: Option<&str>) -> String {
     match val {
         Value::String(s) if s.is_empty() => "-".into(),
         Value::String(s) => s.clone(),
-        Value::Number(n) => n.as_f64().map(format_smart_num).unwrap_or_else(|| "-".into()),
+        Value::Number(n) => n
+            .as_f64()
+            .map(format_smart_num)
+            .unwrap_or_else(|| "-".into()),
         Value::Bool(b) => b.to_string(),
         _ => json!(val).to_string(),
     }

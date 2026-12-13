@@ -375,14 +375,12 @@
     },
     {
       "id": "live-electrical_zero",
-      "title": "电角度校准 · 实时观测",
+      "title": "电角度零位校准 · 实时观测",
       "kind": "time",
       "openOnDemand": true,
       "removable": true,
       "channels": [
-        "electrical_angle_rad",
-        "iq_a",
-        "motor_position_rad"
+        "electrical_angle_rad"
       ],
       "windowSeconds": 4.0,
       "scaleMode": "dual"
@@ -394,10 +392,8 @@
       "openOnDemand": true,
       "removable": true,
       "channels": [
-        "electrical_angle_rad",
         "motor_position_rad",
-        "output_position_rad",
-        "iq_a"
+        "output_position_rad"
       ],
       "windowSeconds": 5.0,
       "scaleMode": "dual"

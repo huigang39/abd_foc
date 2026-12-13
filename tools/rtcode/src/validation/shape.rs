@@ -325,25 +325,25 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
         .as_str()
         .is_some_and(|id| !id.trim().is_empty())
     {
-        return Err("项目 id 必须是非空文本".into());
+        return Err(crate::terminal::tr("Project ID must not be empty.", "项目 id 必须是非空文本").into());
     }
     if !project["name"]
         .as_str()
         .is_some_and(|s| s.chars().count() <= 300)
     {
-        return Err("项目名称必须是 300 字以内的文本".into());
+        return Err(crate::terminal::tr("Project name must contain at most 300 characters.", "项目名称必须是 300 字以内的文本").into());
     }
     if !project["revision"]
         .as_u64()
         .is_some_and(|v| v <= 9007199254740991)
     {
-        return Err("项目 revision 必须是非负安全整数".into());
+        return Err(crate::terminal::tr("Project revision must be a nonnegative integer.", "项目 revision 必须是非负安全整数").into());
     }
     if !project["updatedAt"]
         .as_str()
         .is_some_and(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok())
     {
-        return Err("项目 updatedAt 必须是有效日期文本".into());
+        return Err(crate::terminal::tr("Project updatedAt must be a valid RFC 3339 timestamp.", "项目 updatedAt 必须是有效日期文本").into());
     }
     exact(&project["target"], &["vendor", "mcu", "board"], "target")?;
     for field in array(&metadata()["targetFields"]) {

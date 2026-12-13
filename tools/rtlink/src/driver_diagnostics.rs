@@ -344,7 +344,7 @@ impl JlinkDiagnosticsPoller {
             return;
         }
         let boot = word_at(&header, 8);
-        let session_id = 0x5254_4C4Bu32; // "RTLK"
+        let session_id = 0x5254_4C4Bu32;
 
         if self.pending_packet.is_none() {
             self.sequence = self.sequence.wrapping_add(1).max(1);
@@ -357,9 +357,7 @@ impl JlinkDiagnosticsPoller {
             }
             let crc = crc32_ieee(&pkt[..60]);
             pkt[60..64].copy_from_slice(&crc.to_le_bytes());
-            if write_raw(base + 20, &pkt[4..]).is_ok()
-                && write_raw(base + 16, &pkt[..4]).is_ok()
-            {
+            if write_raw(base + 20, &pkt[4..]).is_ok() && write_raw(base + 16, &pkt[..4]).is_ok() {
                 self.pending_packet = Some((pkt, boot, Instant::now()));
             } else {
                 self.next_due = Some(Instant::now() + Duration::from_secs(1));
@@ -431,18 +429,13 @@ impl JlinkDiagnosticsPoller {
 pub fn build_diagnostics_payload(
     connected: bool,
     status_summary: &Value,
-    txpdo_fault_bits: u32,
     profile: &DeviceProfile,
     live: &RuntimeDiagnostics,
 ) -> Value {
     let diag_cfg = &profile.diagnostics;
     let has_live = connected && live.updated.is_some();
-    let eff_faults = if has_live {
-        live.faults | txpdo_fault_bits
-    } else {
-        txpdo_fault_bits
-    };
-    let eff_warnings = if has_live { live.warnings } else { 0 };
+    let eff_faults = status_summary["faultBits"].as_u64().unwrap_or_default() as u32;
+    let eff_warnings = status_summary["warningBits"].as_u64().unwrap_or_default() as u32;
 
     let state_short = status_summary["shortLabel"].as_str().unwrap_or("未连接");
     let state_tone = status_summary["tone"].as_str().unwrap_or("neutral");
@@ -475,7 +468,6 @@ pub fn build_diagnostics_payload(
 
     let mut cards = Vec::new();
 
-    // 1. Interrupt / Real-Time Loop Timing Card (configured via `diagnostics.timing` in `.rtlink.json`)
     let timing_cfg = if diag_cfg["timing"].is_object() {
         &diag_cfg["timing"]
     } else {
@@ -487,7 +479,8 @@ pub fn build_diagnostics_payload(
         let cfg_budget_us = timing_cfg["budgetUs"]
             .as_f64()
             .unwrap_or_else(|| (1_000_000.0 / cfg_hz as f64) * 0.80);
-        let (timing_meta, timing_metrics) = if let Some(t) = live.timing.as_ref().filter(|_| has_live)
+        let (timing_meta, timing_metrics) = if let Some(t) =
+            live.timing.as_ref().filter(|_| has_live)
         {
             let hz_txt = 1_000_000u32
                 .checked_div(t.period_us)
@@ -533,7 +526,6 @@ pub fn build_diagnostics_payload(
         }));
     }
 
-    // 2. Current Faults & Warnings Cards (resolved strictly from `diagnostics.faults` in `.rtlink.json`)
     let fault_defs: Vec<(u32, String)> = diag_cfg["faults"]
         .as_array()
         .into_iter()
@@ -579,8 +571,6 @@ pub fn build_diagnostics_payload(
         }));
     }
 
-    // 3. Peripheral / Bus Channel Diagnostics Cards (resolved strictly from `diagnostics.drivers` in `.rtlink.json`)
-    // Only configured peripherals are shown — unconfigured / absent channels are never rendered!
     if let Some(arr) = diag_cfg["drivers"].as_array() {
         for (idx, cfg) in arr.iter().enumerate() {
             let slot = cfg["slot"].as_u64().unwrap_or(idx as u64) as usize;
@@ -633,8 +623,10 @@ pub fn build_diagnostics_payload(
                             "warning"
                         };
                         ("器件状态", msg, ft)
+                    } else if d.valid {
+                        ("器件状态", "正常".into(), "success")
                     } else {
-                        ("器件状态", if d.valid { "正常".into() } else { "-".into() }, "neutral")
+                        ("器件状态", "-".into(), "neutral")
                     };
 
                 cards.push(json!({
@@ -710,7 +702,7 @@ mod tests {
         let mut put = |idx: usize, val: u32| {
             raw[idx * 4..idx * 4 + 4].copy_from_slice(&val.to_le_bytes());
         };
-        put(0, 0x3147_4444); // DIAG_MAGIC
+        put(0, 0x3147_4444);
         put(2, 1 << 22);
         put(4, 125_400);
         put(9, 45);
@@ -753,8 +745,7 @@ mod tests {
         });
         let payload = build_diagnostics_payload(
             true,
-            &json!({"shortLabel": "故障", "tone": "danger"}),
-            0,
+            &json!({"shortLabel": "故障", "tone": "danger", "faultBits": decoded.faults}),
             &profile,
             &decoded,
         );

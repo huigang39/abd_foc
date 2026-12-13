@@ -1742,6 +1742,12 @@
       "fragment": true
     },
     {
+      "path": "firmware/application/scheduler/composition/main_command_ethercat_canfd.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
       "path": "firmware/application/scheduler/composition/main_command_canfd.inc",
       "moduleId": "app-scheduler",
       "layer": "application",
@@ -2645,7 +2651,11 @@
         "ethercat": "firmware/application/scheduler/composition/main_transport_state_ethercat.inc",
         "debug": null,
         "shared_memory": "firmware/application/scheduler/composition/main_transport_state_shared_memory.inc",
-        "canfd": "firmware/application/scheduler/composition/main_transport_state_canfd.inc"
+        "canfd": "firmware/application/scheduler/composition/main_transport_state_canfd.inc",
+        "ethercat_canfd": [
+          "firmware/application/scheduler/composition/main_transport_state_ethercat.inc",
+          "firmware/application/scheduler/composition/main_transport_state_canfd.inc"
+        ]
       }
     },
     "firmware/application/scheduler/composition/main_control_revision.inc": {
@@ -2668,7 +2678,8 @@
         "ethercat": "firmware/application/scheduler/composition/main_command_ethercat.inc",
         "debug": "firmware/application/scheduler/composition/main_command_debug.inc",
         "shared_memory": "firmware/application/scheduler/composition/main_command_shared_memory.inc",
-        "canfd": "firmware/application/scheduler/composition/main_command_canfd.inc"
+        "canfd": "firmware/application/scheduler/composition/main_command_canfd.inc",
+        "ethercat_canfd": "firmware/application/scheduler/composition/main_command_ethercat_canfd.inc"
       }
     },
     "firmware/application/scheduler/composition/main_command_reset.inc": {
@@ -2677,7 +2688,11 @@
         "ethercat": "firmware/application/scheduler/composition/main_command_reset_ethercat.inc",
         "debug": null,
         "shared_memory": "firmware/application/scheduler/composition/main_command_reset_shared_memory.inc",
-        "canfd": "firmware/application/scheduler/composition/main_command_reset_canfd.inc"
+        "canfd": "firmware/application/scheduler/composition/main_command_reset_canfd.inc",
+        "ethercat_canfd": [
+          "firmware/application/scheduler/composition/main_command_reset_ethercat.inc",
+          "firmware/application/scheduler/composition/main_command_reset_canfd.inc"
+        ]
       }
     },
     "firmware/application/scheduler/composition/main_parameters.inc": {
@@ -2686,7 +2701,11 @@
         "ethercat": "firmware/application/scheduler/composition/main_parameters_ethercat.inc",
         "debug": null,
         "shared_memory": null,
-        "canfd": "firmware/application/scheduler/composition/main_parameters_canfd.inc"
+        "canfd": "firmware/application/scheduler/composition/main_parameters_canfd.inc",
+        "ethercat_canfd": [
+          "firmware/application/scheduler/composition/main_parameters_ethercat.inc",
+          "firmware/application/scheduler/composition/main_parameters_canfd.inc"
+        ]
       }
     },
     "firmware/application/scheduler/composition/main_revision_confirmation.inc": {
@@ -2702,7 +2721,8 @@
         "ethercat": "firmware/application/scheduler/composition/main_alias_service_ethercat.inc",
         "debug": null,
         "shared_memory": null,
-        "canfd": null
+        "canfd": null,
+        "ethercat_canfd": "firmware/application/scheduler/composition/main_alias_service_ethercat.inc"
       }
     },
     "firmware/application/scheduler/composition/main_diagnostics.inc": {
@@ -2711,7 +2731,11 @@
         "ethercat": "firmware/application/scheduler/composition/main_diagnostics_ethercat.inc",
         "debug": null,
         "shared_memory": null,
-        "canfd": "firmware/application/scheduler/composition/main_diagnostics_canfd.inc"
+        "canfd": "firmware/application/scheduler/composition/main_diagnostics_canfd.inc",
+        "ethercat_canfd": [
+          "firmware/application/scheduler/composition/main_diagnostics_ethercat.inc",
+          "firmware/application/scheduler/composition/main_diagnostics_canfd.inc"
+        ]
       }
     },
     "firmware/application/scheduler/composition/main_feedback.inc": {
@@ -2720,7 +2744,11 @@
         "ethercat": "firmware/application/scheduler/composition/main_feedback_ethercat.inc",
         "debug": null,
         "shared_memory": "firmware/application/scheduler/composition/main_feedback_shared_memory.inc",
-        "canfd": "firmware/application/scheduler/composition/main_feedback_canfd.inc"
+        "canfd": "firmware/application/scheduler/composition/main_feedback_canfd.inc",
+        "ethercat_canfd": [
+          "firmware/application/scheduler/composition/main_feedback_ethercat.inc",
+          "firmware/application/scheduler/composition/main_feedback_canfd.inc"
+        ]
       }
     },
     "firmware/application/scheduler/composition/main_transport_reset.inc": {
@@ -2729,7 +2757,8 @@
         "ethercat": "firmware/application/scheduler/composition/main_transport_reset_ethercat.inc",
         "debug": null,
         "shared_memory": null,
-        "canfd": null
+        "canfd": null,
+        "ethercat_canfd": "firmware/application/scheduler/composition/main_transport_reset_ethercat.inc"
       }
     },
     "firmware/application/scheduler/composition/main_transport_init.inc": {
@@ -2738,7 +2767,11 @@
         "ethercat": "firmware/application/scheduler/composition/main_transport_init_ethercat.inc",
         "debug": null,
         "shared_memory": "firmware/application/scheduler/composition/main_transport_init_shared_memory.inc",
-        "canfd": "firmware/application/scheduler/composition/main_transport_init_canfd.inc"
+        "canfd": "firmware/application/scheduler/composition/main_transport_init_canfd.inc",
+        "ethercat_canfd": [
+          "firmware/application/scheduler/composition/main_transport_init_ethercat.inc",
+          "firmware/application/scheduler/composition/main_transport_init_canfd.inc"
+        ]
       }
     },
     "firmware/application/scheduler/composition/main_revision_init.inc": {
@@ -2754,7 +2787,8 @@
         "ethercat": "firmware/application/scheduler/composition/main_alias_init_ethercat.inc",
         "debug": null,
         "shared_memory": null,
-        "canfd": null
+        "canfd": null,
+        "ethercat_canfd": "firmware/application/scheduler/composition/main_alias_init_ethercat.inc"
       }
     },
     "firmware/application/scheduler/composition/main_local_task_init.inc": {
@@ -2770,7 +2804,8 @@
         "ethercat": "firmware/application/scheduler/composition/main_transport_task_init_ethercat.inc",
         "debug": null,
         "shared_memory": null,
-        "canfd": null
+        "canfd": null,
+        "ethercat_canfd": "firmware/application/scheduler/composition/main_transport_task_init_ethercat.inc"
       }
     },
     "firmware/application/scheduler/composition/main_local_task_poll.inc": {
@@ -2786,7 +2821,11 @@
         "ethercat": "firmware/application/scheduler/composition/main_transport_task_poll_ethercat.inc",
         "debug": null,
         "shared_memory": null,
-        "canfd": "firmware/application/scheduler/composition/main_transport_task_poll_canfd.inc"
+        "canfd": "firmware/application/scheduler/composition/main_transport_task_poll_canfd.inc",
+        "ethercat_canfd": [
+          "firmware/application/scheduler/composition/main_transport_task_poll_ethercat.inc",
+          "firmware/application/scheduler/composition/main_transport_task_poll_canfd.inc"
+        ]
       }
     },
     "firmware/application/state_machine/composition/drive_state_speed_reset.inc": {
@@ -2984,7 +3023,8 @@
         "ethercat": "firmware/application/scheduler/composition/main_monitor_header_ethercat.inc",
         "debug": null,
         "shared_memory": null,
-        "canfd": null
+        "canfd": null,
+        "ethercat_canfd": "firmware/application/scheduler/composition/main_monitor_header_ethercat.inc"
       }
     },
     "firmware/application/scheduler/composition/main_monitor_poll.inc": {
@@ -2993,7 +3033,8 @@
         "ethercat": "firmware/application/scheduler/composition/main_monitor_poll_ethercat.inc",
         "debug": null,
         "shared_memory": null,
-        "canfd": null
+        "canfd": null,
+        "ethercat_canfd": "firmware/application/scheduler/composition/main_monitor_poll_ethercat.inc"
       }
     },
     "firmware/application/scheduler/composition/main_sound_step.inc": {

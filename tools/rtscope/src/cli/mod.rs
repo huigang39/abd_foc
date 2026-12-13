@@ -1205,29 +1205,8 @@ fn build_gui_config(args: &[String], default_title: &str) -> Result<crate::hub::
 }
 
 fn run_gui_command(args: &[String]) -> Result<Value, String> {
-    let has_stream_source = find_option(args, "--tail").is_some()
-        || find_option(args, "--udp").is_some()
-        || has_flag(args, "--stdin")
-        || has_flag(args, "--demo");
-    if !has_stream_source {
-        if let Some(exe) = crate::gui_bridge::find_rtstudio_executable() {
-            let mut cmd = std::process::Command::new(&exe);
-            cmd.arg("--operate");
-            if let Some(prof) = find_option(args, "--profile") {
-                cmd.arg("--profile").arg(&prof);
-            }
-            let child = cmd
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .map_err(|e| format!("启动 rtstudio ({}) 失败: {e}", exe.display()))?;
-            return Ok(json!({
-                "status": "launched",
-                "gui": "rtstudio",
-                "pid": child.id()
-            }));
-        }
+    if crate::terminal::studio_arguments(args) {
+        return crate::terminal::launch_studio(crate::gui_bridge::find_rtstudio_executable(),"operate",args);
     }
     let explicit_gui_port = match find_option(args, "--gui-port") {
         Some(raw) => {

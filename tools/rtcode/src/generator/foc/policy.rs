@@ -307,8 +307,8 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
             .any(|l| l == "position");
     config["position"] = json!({
         "kp":number("app-control",control,"positionKp",position,false)?,
-        "ki":0.0,
-        "kd":0.0
+        "ki":number("app-control",control,"positionKi",position && !control["positionKi"].is_null(),false)?,
+        "kd":number("app-control",control,"positionKd",position && !control["positionKd"].is_null(),false)?
     });
     let current = number("app-control", control, "ifCurrentA", has(&["if"]), true)?;
     if current > config["current"]["current_limit_a"].as_f64().unwrap_or(0.0) {

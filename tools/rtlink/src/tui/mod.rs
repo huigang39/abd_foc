@@ -13,15 +13,12 @@ use crate::{
 };
 use crossterm::{
     event::{
-        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
+        self, Event, KeyCode, KeyEventKind, KeyModifiers,
         MouseButton, MouseEvent, MouseEventKind,
     },
-    execute,
-    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
 use ratatui::{
-    Frame, Terminal,
-    backend::CrosstermBackend,
+    Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     symbols::Marker,
@@ -34,40 +31,12 @@ use ratatui::{
 use serde_json::{Value, json};
 use std::{
     collections::VecDeque,
-    io::{self, Stdout},
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-struct TerminalGuard;
-
-impl TerminalGuard {
-    fn enter() -> Result<(Self, Terminal<CrosstermBackend<Stdout>>), String> {
-        enable_raw_mode().map_err(|e| format!("无法启用终端 Raw 模式: {e}"))?;
-        let mut stdout = io::stdout();
-        if let Err(e) = execute!(stdout, EnterAlternateScreen, EnableMouseCapture) {
-            let _ = disable_raw_mode();
-            return Err(format!("无法切换终端缓冲区: {e}"));
-        }
-        let backend = CrosstermBackend::new(stdout);
-        match Terminal::new(backend) {
-            Ok(term) => Ok((Self, term)),
-            Err(e) => {
-                let _ = execute!(io::stdout(), DisableMouseCapture, LeaveAlternateScreen);
-                let _ = disable_raw_mode();
-                Err(format!("初始化终端界面失败: {e}"))
-            }
-        }
-    }
-}
-
-impl Drop for TerminalGuard {
-    fn drop(&mut self) {
-        let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), DisableMouseCapture, LeaveAlternateScreen);
-    }
-}
+use crate::terminal_ui::{TerminalGuard,Help,footer};
 
 #[derive(Clone)]
 struct WatchItem {
@@ -797,19 +766,16 @@ fn draw_ui(f: &mut Frame, app: &mut AppState) {
         }
     };
     let help_text = match app.tab {
-        TabKind::Monitor => " 鼠标: 点击切页/选行, 双击改值, 滚轮滚动 | 键盘: Enter/e 改值 | a 添加 | d 删除 | Space 暂停 | +/- 调频 | q 退出",
-        TabKind::Symbols => " 鼠标: 点击/双击勾选监控, 滚轮滚动 | 键盘: / 搜索符号 | Space/Enter 加入或移出监控 | q 退出",
-        TabKind::Discover => " 鼠标: 点击切换区域, 双击接入会话/探针/网卡 | 键盘: [/] 切区域 | Enter 选择 | b 启动EtherCAT驻留 | x 断开驻留 | r 刷新 | q 退出",
+        TabKind::Monitor => "Enter 编辑  ·  a 添加  ·  d 删除  ·  Space 暂停  ·  +/- 调频",
+        TabKind::Symbols => "/ 搜索  ·  Space 或 Enter 切换监控",
+        TabKind::Discover => "← → 切换区域  ·  Enter 选择  ·  r 刷新  ·  x 断开",
     };
     let bot_chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Length(1)])
         .split(chunks[2]);
     f.render_widget(Paragraph::new(prompt_line), bot_chunks[0]);
-    f.render_widget(
-        Paragraph::new(help_text).style(Style::default().fg(Color::DarkGray)),
-        bot_chunks[1],
-    );
+    footer(f,bot_chunks[1],help_text);
 }
 
 fn draw_monitor_tab(f: &mut Frame, app: &mut AppState, area: Rect) {
@@ -1188,6 +1154,7 @@ fn draw_discover_tab(f: &mut Frame, app: &mut AppState, area: Rect) {
 }
 
 pub fn run(args: &[String]) -> Result<Value, String> {
+    TerminalGuard::check()?;
     let explicit_ecat_nic = find_option(args, "--interface")
         .filter(|s| !s.eq_ignore_ascii_case("swd") && !s.eq_ignore_ascii_case("jtag"));
     let active_jlink =
@@ -1386,9 +1353,11 @@ pub fn run(args: &[String]) -> Result<Value, String> {
     app.refresh_discovery();
 
     let (_guard, mut terminal) = TerminalGuard::enter()?;
+    let mut help=Help::default();
     let mut next_poll = Instant::now();
     let mut rate_window_start = Instant::now();
     let mut rate_window_polls = 0u64;
+    let mut next_draw=Instant::now();
 
     loop {
         let now = Instant::now();
@@ -1408,18 +1377,30 @@ pub fn run(args: &[String]) -> Result<Value, String> {
             next_poll = Instant::now() + period;
         }
 
-        terminal
-            .draw(|f| draw_ui(f, &mut app))
-            .map_err(|e| format!("绘制终端界面失败: {e}"))?;
-
-        let timeout = next_poll
-            .saturating_duration_since(Instant::now())
-            .min(Duration::from_millis(40));
+        if Instant::now()>=next_draw {
+            terminal.draw(|f| {
+                draw_ui(f,&mut app);
+                help.draw(f,"rtlink",&[
+                    ("1 / 2 / 3","监控、符号、发现"),
+                    ("Enter / e","编辑选中项或选择设备"),
+                    ("a / d","添加或删除监控项"),
+                    ("Space","暂停监控或切换符号监控"),
+                    ("+ / -","调节采样频率"),
+                    ("/","搜索符号"),
+                    ("← → / r","切换设备分组或刷新"),
+                    ("b / x","启动或断开 EtherCAT 驻留"),
+                ]);
+            }).map_err(|e|format!("绘制终端界面失败: {e}"))?;
+            next_draw=Instant::now()+Duration::from_millis(33);
+        }
+        let timeout=next_poll.min(next_draw).saturating_duration_since(Instant::now());
         if !event::poll(timeout).map_err(|e| e.to_string())? {
             continue;
         }
         let ev = event::read().map_err(|e| e.to_string())?;
+        next_draw=Instant::now();
         if let Event::Mouse(mouse) = ev {
+            if help.open {continue;}
             handle_rtlink_mouse(&mut app, mouse);
             if app.should_quit {
                 break;
@@ -1436,6 +1417,7 @@ pub fn run(args: &[String]) -> Result<Value, String> {
             break;
         }
 
+        if help.handle(key.code,!matches!(app.input_mode,InputMode::Normal)){continue;}
         match app.input_mode {
             InputMode::EditValue => match key.code {
                 KeyCode::Esc => {

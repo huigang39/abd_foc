@@ -88,8 +88,8 @@ pub fn schema() -> Value {
                     {"name": "run", "args": ["[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--plan <plan.json>]", "[--duration-ms <ms>]", "[--hz <default_hz>]", "[--csv <out.csv>]", "[--hold]", "[--udp <host:port>]", "[--listen-udp <port>]", "[--gui]"], "description": tr("Run cyclic TxPDO/RxPDO exchange (pass --dmr to stream directly over an existing `rtlink connect` J-Link session without re-handshaking SWD/JTAG; pass --gui to stream to abd_foc GUI)", "运行周期多频 TxPDO 采样与 RxPDO 信号发送 (传 --dmr 可直接复用现有 `rtlink connect` 会话不断开重握手 SWD/JTAG; 传 --gui 直接推流到 abd_foc GUI)")}
                 ]
             },
-            {"name": "gui", "args": ["[--profile <profile.json>]", "[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--widget <key:switch|slider|select|number:...>...]", "[--controls <controls.json>]", "[--panel <c1,c2...>...]", "[--duration-ms <0>]", "[--no-open]"], "description": tr("Launch or attach to rtstudio Desktop GUI and stream live PDO telemetry, waveforms, and custom controls", "启动或附着到 rtstudio 上位机 GUI 并推流实时数据, 波形与自定义控件")},
-            {"name": "daemon", "args": ["[--port <port>]", "[--profile <profile.json>]", "[--scope-port <port>]"], "description": tr("Run shared background rtlink JSON-RPC daemon for concurrent rtstudio GUI and CLI access", "运行共享后台 rtlink JSON-RPC 守护进程, 支持 rtstudio GUI 与终端 CLI 并发无冲突访问")},
+            {"name": "gui", "args": ["[--profile <profile.json>]", "[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--widget <key:switch|slider|select|number:...>...]", "[--controls <controls.json>]", "[--panel <c1,c2...>...]", "[--duration-ms <0>]", "[--no-open]"], "description": tr("Launch or attach to rtstudio Desktop GUI and stream live PDO telemetry, waveforms, and custom controls", "打开或连接到 rtstudio 工作台，显示实时 PDO 数据、波形和自定义控件")},
+            {"name": "daemon", "args": ["[--port <port>]", "[--profile <profile.json>]", "[--scope-port <port>]"], "description": tr("Run shared background rtlink JSON-RPC daemon for concurrent rtstudio GUI and CLI access", "启动 rtlink 后台通信服务，工作台和命令行可同时使用该服务")},
             {"name": "midi", "args": ["--file <song.mid>"], "description": tr("Inspect MIDI excitation notes and piano-roll vector canvas preview", "解析 MIDI 激励乐曲音符与钢琴卷帘矢量预览帧")},
             {"name": "tui", "args": ["[--profile <profile.json>]", "[--device <chip>]", "[--elf <fw.elf>]", "[--watch <target>...]"], "description": tr("Launch interactive terminal UI for device discovery, unified SDO/PDO monitoring, and online editing", "启动交互式终端界面: 设备发现, SDO/PDO 实时监控趋势与在线改值")}
         ],
@@ -560,25 +560,8 @@ pub fn run(
         "sdo" => model_cli::run_sdo(&args[1..], progress),
         "pdo" => model_cli::run_pdo(&args[1..], progress),
         "gui" => {
-            if args.len() <= 2 && find_option(args, "--txpdo").is_none() {
-                if let Some(exe) = crate::gui_bridge::find_rtstudio_executable() {
-                    let mut cmd = std::process::Command::new(&exe);
-                    cmd.arg("--operate");
-                    if let Some(prof) = find_option(args, "--profile") {
-                        cmd.arg("--profile").arg(&prof);
-                    }
-                    let child = cmd
-                        .stdin(std::process::Stdio::null())
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .spawn()
-                        .map_err(|e| format!("启动 rtstudio ({}) 失败: {e}", exe.display()))?;
-                    return Ok(json!({
-                        "status": "launched",
-                        "gui": "rtstudio",
-                        "pid": child.id()
-                    }));
-                }
+            if crate::terminal::studio_arguments(&args[1..]) {
+                return crate::terminal::launch_studio(crate::gui_bridge::find_rtstudio_executable(),"operate",&args[1..]);
             }
             model_cli::run_gui(&args[1..], progress)
         }

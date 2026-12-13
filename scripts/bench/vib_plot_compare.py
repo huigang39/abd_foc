@@ -14,7 +14,6 @@ def extract_best_tap(path: Path, pre_s=0.05, post_s=0.8):
     taps = find_taps(t, load)
     if not taps:
         raise RuntimeError(f"No taps found in {path}")
-    # Pick the tap with largest peak
     best = None
     for tt in taps:
         m = (t >= tt - pre_s) & (t <= tt + post_s)
@@ -47,7 +46,6 @@ def main():
     plt.rcParams["axes.unicode_minus"] = False
 
     fig, axes = plt.subplots(3, 1, figsize=(10, 8), sharex=False)
-    # 1. Load torque time-domain
     axes[0].plot(t0 * 1000, y0, label=f"{args.label_off} (ts10%={res_off['summary'].get('median_ts10_s','?')}s)", alpha=0.85, lw=1.4)
     axes[0].plot(t1 * 1000, y1, label=f"{args.label_on} (ts10%={res_on['summary'].get('median_ts10_s','?')}s)", alpha=0.9, lw=1.6)
     axes[0].set_xlim(-30, 650)
@@ -56,7 +54,6 @@ def main():
     axes[0].grid(True, alpha=0.3)
     axes[0].legend()
 
-    # 2. Motor current Iq
     axes[1].plot(t0 * 1000, iq0, label=args.label_off, alpha=0.8, lw=1.2)
     axes[1].plot(t1 * 1000, iq1, label=args.label_on, alpha=0.9, lw=1.4)
     axes[1].set_xlim(-30, 650)
@@ -65,7 +62,6 @@ def main():
     axes[1].grid(True, alpha=0.3)
     axes[1].legend()
 
-    # 3. FFT Spectrum (post-tap 0..0.7s)
     for tt, yy, fs, lbl in [(t0, y0, fs0, args.label_off), (t1, y1, fs1, args.label_on)]:
         m = (tt >= 0.0) & (tt <= 0.7)
         tu = np.linspace(0, 0.7, int(0.7 * fs))

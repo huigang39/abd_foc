@@ -17,10 +17,6 @@ bool torque_inertia_step(const TorqueInertiaConfig *config,
         return true;
     }
 
-    /* Bilinear (Tustin) discretization in double precision:
-     * H(s) = J*s*(C_int*s + K) / (J*s^2 + (C_int + C_ext)*s + K)
-     * Exact zero DC gain: b0 + b1 + b2 == 0
-     */
     const double j = (double)config->inertia_kg_m2;
     const double k = (double)config->stiffness_nm_rad;
     const double c_int = (double)config->internal_damping_nm_s;
@@ -40,9 +36,6 @@ bool torque_inertia_step(const TorqueInertiaConfig *config,
     const double x = (double)omega_in_rad_s;
 
     if (!state->ready) {
-        /* Bumpless warm-start for constant initial speed x0 (y == 0):
-         * z2 = b2 * x0, z1 = (b1 + b2) * x0 = -b0 * x0
-         */
         memset(state->ring, 0, sizeof state->ring);
         state->head = 0u;
         state->z1 = (b1 + b2) * x;
@@ -53,7 +46,6 @@ bool torque_inertia_step(const TorqueInertiaConfig *config,
         return true;
     }
 
-    /* Direct Form II Transposed in double precision */
     const double y = b0 * x + state->z1;
     state->z1 = b1 * x - a1 * y + state->z2;
     state->z2 = b2 * x - a2 * y;
@@ -63,7 +55,6 @@ bool torque_inertia_step(const TorqueInertiaConfig *config,
     const float raw = (float)(y * (double)config->gain);
     const float clamped = fmaxf(-config->limit_nm, fminf(config->limit_nm, raw));
 
-    /* Push into circular buffer and read aligned delay with linear fractional interpolation */
     state->ring[state->head & TORQUE_INERTIA_RING_MASK] = clamped;
     const uint32_t newest = state->head;
     state->head = (state->head + 1u) & TORQUE_INERTIA_RING_MASK;

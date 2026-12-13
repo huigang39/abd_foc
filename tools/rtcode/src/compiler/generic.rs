@@ -247,7 +247,7 @@ pub(crate) fn compile(
         "O2".into(),
         true,
     ));
-    let lto = spec["lto"].as_bool().ok_or("请设置 LTO 开关")?;
+    let lto = spec["lto"].as_bool().ok_or(crate::terminal::tr("Specify whether to enable LTO.","请设置 LTO 开关"))?;
     let mut base = arm.map_or_else(|| recipe.flags.clone(), |a| a.flags.clone());
     base.extend(
         [
@@ -273,12 +273,10 @@ pub(crate) fn compile(
     let file_cache = crate::incremental::FileHashCache::new();
     let compiler_key = format!("{}:{}", external(&compiler), text(&selected["version"]));
     let total_units = sources.len();
-    progress(&format!(
-        "[{core} 0/{total_units}] 开始编译源文件 (共 {total_units} 个)"
-    ));
+    progress(&super::progress::sources(core, 0, total_units));
     let build_unit = |(source, name, opt, strict): &(PathBuf, String, String, bool)| -> Result<(PathBuf, bool), String> {
         if !["O0", "Og", "O1", "O2", "O3", "Os", "Oz"].contains(&opt.as_str()) {
-            return Err(format!("不支持优化级别 {opt}"));
+            return Err(crate::terminal::tr_format!("Unsupported optimization level {opt}","不支持优化级别 {opt}"));
         }
         let obj = obj_dir.join(format!("{name}.o"));
         let mut args = base.clone();
@@ -339,13 +337,11 @@ pub(crate) fn compile(
             let handles: Vec<_> = batch.iter().map(|item| scope.spawn(|| build_unit(item))).collect();
             handles
                 .into_iter()
-                .map(|h| h.join().map_err(|_| "编译线程异常".to_owned()).and_then(|r| r))
+                .map(|h| h.join().map_err(|_| crate::terminal::tr("Compiler worker exited unexpectedly.","编译线程异常").to_owned()).and_then(|r| r))
                 .collect::<Vec<_>>()
         });
         built += batch.len();
-        progress(&format!(
-            "[{core} {built}/{total_units}] 编译源文件 ({built}/{total_units})"
-        ));
+        progress(&super::progress::sources(core, built, total_units));
         for result in results {
             let (obj, was_cached) = result?;
             if was_cached {
@@ -356,16 +352,14 @@ pub(crate) fn compile(
     }
     if reused > 0 {
         let rebuilt = total_units.saturating_sub(reused);
-        progress(&format!(
-            "[{core} {total_units}/{total_units}] 增量编译 {rebuilt} 个, 复用缓存 {reused} 个"
-        ));
+        progress(&super::progress::incremental(core, total_units, rebuilt, reused));
     }
-    progress(&format!("[{core} 链接] 链接固件镜像"));
+    progress(&super::progress::linking(core));
     let elf = build.join(format!("{core}.elf"));
     let bin = build.join(format!("{core}.bin"));
     let map = build.join(format!("{core}.map"));
     if arm.is_some() {
-        let armlink = toolchains::sibling(&compiler, "armlink").ok_or("AC6 缺少 armlink")?;
+        let armlink = toolchains::sibling(&compiler, "armlink").ok_or(crate::terminal::tr("The AC6 installation is missing armlink.","AC6 缺少 armlink"))?;
         let mut args = vec![
             format!(
                 "--entry={}",
@@ -509,12 +503,7 @@ pub(crate) fn compile(
         &build.join("reports/target-dependencies.json"),
         &json!({"sdk":sdk,"identityInputs":inputs,"adapter":platform.id}),
     )?;
-    progress(&format!(
-        "[{core} 1/1] {}: {} 固件链接完成 ({})",
-        platform.name,
-        core.to_uppercase(),
-        crate::compiler::format_size(binary.len())
-    ));
+    progress(&super::progress::linked(core, total_units, binary.len()));
     Ok(
         json!({"id":manifest["id"],"root":root,"status":"built","artifacts":artifacts,"manifest":manifest}),
     )

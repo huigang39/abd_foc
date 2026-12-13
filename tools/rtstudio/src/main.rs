@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cli;
 use nsh_core::{
     desktop::{MainWindowOptions, TitleBarOptions, TitleBarStyle},
     element::Root,
@@ -25,28 +26,37 @@ fn find_option(args: &[String], name: &str) -> Option<String> {
     None
 }
 
-fn parse_launch_config() -> LaunchConfig {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let initial_mode = if args.iter().any(|a| a == "--preview-scope" || a == "--scope") {
+fn parse_launch_config(args: &[String]) -> LaunchConfig {
+    let initial_mode = if args
+        .iter()
+        .any(|a| a == "--preview-scope" || a == "--scope")
+    {
         Some("scope".into())
     } else if args.iter().any(|a| a == "--operate") {
         Some("operate".into())
     } else {
-        find_option(&args, "--mode")
+        find_option(args, "--mode")
     };
-    let workbench_path = find_option(&args, "--workbench")
+    let workbench_path = find_option(args, "--workbench")
         .map(PathBuf::from)
         .or_else(|| {
             args.iter()
                 .find(|a| !a.starts_with('-') && a.ends_with(".rtstudio.json"))
                 .map(PathBuf::from)
         });
-    let project_path = find_option(&args, "--project").map(PathBuf::from);
-    let profile_path = find_option(&args, "--profile").map(PathBuf::from);
-    let initial_preset = find_option(&args, "--preset");
-    let initial_panel = find_option(&args, "--panel");
-    let initial_open_menu = find_option(&args, "--open-menu");
-    let smoke_seconds = find_option(&args, "--smoke-seconds").and_then(|s| s.parse::<f64>().ok());
+    let project_path = find_option(args, "--project")
+        .filter(|s| !s.ends_with(".rtstudio.json"))
+        .or_else(|| {
+            args.first()
+                .filter(|s| s.ends_with(".rtcode.json"))
+                .cloned()
+        })
+        .map(PathBuf::from);
+    let profile_path = find_option(args, "--profile").map(PathBuf::from);
+    let initial_preset = find_option(args, "--preset");
+    let initial_panel = find_option(args, "--panel");
+    let initial_open_menu = find_option(args, "--open-menu");
+    let smoke_seconds = find_option(args, "--smoke-seconds").and_then(|s| s.parse::<f64>().ok());
 
     LaunchConfig {
         initial_mode,
@@ -75,8 +85,6 @@ fn build_root(config: LaunchConfig) -> Root {
     let mut root = Root::new::<StudioApp>(StudioAppProps::default)
         .app_id("dev.rtstudio.app")
         .appearance(Appearance::System)
-        // Load ONLY the 7-segment LCD font (`Digital-7 Mono`) for PDO digital readouts;
-        // all other UI text & tabular numbers use NSH Gallery's native system typography.
         .font(include_bytes!("../../../assets/fonts/Digital-7-Mono.ttf").as_slice())
         .main_window(mw);
     if let Ok(toks) = nsh_base::tokens_of(Some(rtstudio::theme::GALLERY_THEME_JSON)) {
@@ -86,12 +94,11 @@ fn build_root(config: LaunchConfig) -> Root {
 }
 
 #[cfg(windows)]
-fn main() -> std::process::ExitCode {
+fn launch(config: LaunchConfig) -> std::process::ExitCode {
     use nsh_platform_windows::{
         AppOptions, AppSource, Appearance as WinAppearance, Limits, run_app,
     };
 
-    let config = parse_launch_config();
     let root = build_root(config);
     let options = AppOptions {
         app_id: "dev.rtstudio.app".into(),
@@ -106,12 +113,9 @@ fn main() -> std::process::ExitCode {
 }
 
 #[cfg(target_os = "macos")]
-fn main() -> std::process::ExitCode {
-    use nsh_platform_macos::{
-        AppOptions, AppSource, Appearance as MacAppearance, Limits, run_app,
-    };
+fn launch(config: LaunchConfig) -> std::process::ExitCode {
+    use nsh_platform_macos::{AppOptions, AppSource, Appearance as MacAppearance, Limits, run_app};
 
-    let config = parse_launch_config();
     let root = build_root(config);
     let options = AppOptions {
         app_id: "dev.rtstudio.app".into(),
@@ -126,12 +130,11 @@ fn main() -> std::process::ExitCode {
 }
 
 #[cfg(target_os = "linux")]
-fn main() -> std::process::ExitCode {
+fn launch(config: LaunchConfig) -> std::process::ExitCode {
     use nsh_platform_linux::{
         AppOptions, AppSource, Appearance as LinuxAppearance, Limits, run_app,
     };
 
-    let config = parse_launch_config();
     let root = build_root(config);
     let options = AppOptions {
         app_id: "dev.rtstudio.app".into(),
@@ -143,4 +146,13 @@ fn main() -> std::process::ExitCode {
         ..AppOptions::default()
     };
     run_app(AppSource::Rust(root), options)
+}
+
+fn main() -> std::process::ExitCode {
+    let raw: Vec<_> = std::env::args().skip(1).collect();
+    let opts = rtstudio::terminal::parse("rtstudio", &raw);
+    if cli::is_gui(&opts) {
+        return launch(parse_launch_config(&opts.args));
+    }
+    cli::run(&opts)
 }

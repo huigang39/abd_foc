@@ -32,7 +32,6 @@ def main():
     d_v2, fs_v2 = load_run('project/NEO_75H_LD/bench/load2kg_pd_v2_90s', is_pd=True, kd=1.2)
     d_v3, fs_v3 = load_run('project/NEO_75H_LD/bench/load2kg_pd_v3_60s', is_pd=True, kd=1.2)
 
-    # Pick the richest 12s active dragging window in d_v3
     best_t0 = 10.0
     best_score = -1.0
     for t0 in np.arange(0.0, d_v3['host_s'].max() - 12.5, 1.0):
@@ -44,7 +43,6 @@ def main():
             best_score = score
             best_t0 = t0
 
-    # Pick representative 3s low-speed dragging window (mean|w| in 0.25..0.9)
     def find_low_speed_win(d, lo=0.25, hi=0.9):
         cand = []
         for t0 in np.arange(2.0, d['host_s'].max() - 3.5, 1.0):
@@ -63,7 +61,6 @@ def main():
 
     fig, axes = plt.subplots(4, 1, figsize=(13, 12.5))
 
-    # Panel 1: Full 60s PD v3 Ultra-Flat overview
     axes[0].plot(d_v3['host_s'], d_v3['ref_nm'], color='#1f77b4', lw=1.3, alpha=0.9, label='参考力矩(11.30·sinθ - 1.20·ω)')
     axes[0].plot(d_v3['host_s'], d_v3['load_nm'], color='#ff7f0e', lw=0.9, alpha=0.85, label='实测输出力矩 (Nm)')
     axes[0].set_title(f'2 kg 负载 — PD 极致平滑版 v3(Kt=0.15, Kv=15, DOB=8 Hz, Kd=1.20, 前馈 {fs_v3:.0f} Hz): 60 秒全程力矩跟踪')
@@ -72,7 +69,6 @@ def main():
     axes[0].legend(loc='upper right')
     axes[0].grid(True, alpha=0.3)
 
-    # Panel 2: 12s Zoom of PD v3 Ultra-Flat
     z = d_v3[(d_v3['host_s'] >= best_t0) & (d_v3['host_s'] <= best_t0 + 12.0)]
     axes[1].plot(z['host_s'], z['ref_nm'], color='#1f77b4', lw=1.5, label='参考力矩 (Nm)')
     axes[1].plot(z['host_s'], z['load_nm'], color='#ff7f0e', lw=1.2, label='实测输出力矩 (Nm)')
@@ -84,7 +80,6 @@ def main():
     axes[1].legend(loc='upper right')
     axes[1].grid(True, alpha=0.3)
 
-    # Panel 3: 3s Low-speed dragging torque error comparison (3 versions!)
     zo = d_old[(d_old['host_s'] >= t_low_old) & (d_old['host_s'] <= t_low_old + 3.0)]
     z2 = d_v2[(d_v2['host_s'] >= t_low_v2) & (d_v2['host_s'] <= t_low_v2 + 3.0)]
     z3 = d_v3[(d_v3['host_s'] >= t_low_v3) & (d_v3['host_s'] <= t_low_v3 + 3.0)]
@@ -100,7 +95,6 @@ def main():
     axes[2].legend(loc='upper right')
     axes[2].grid(True, alpha=0.3)
 
-    # Panel 4: Error Amplitude Spectral Density (1..115 Hz)
     for d, fs, lbl, col, lw in [
         (d_old, fs_old, '旧版 CST 阻尼 1.15(Kt=0.8, Kv=50, 264 Hz)', '#d62728', 1.4),
         (d_v2, fs_v2, 'PD 平滑版 v2(Kt=0.3, Kv=25, 269 Hz)', '#ff7f0e', 1.6),

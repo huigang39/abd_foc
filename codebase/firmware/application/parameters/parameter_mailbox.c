@@ -18,7 +18,7 @@ static bool dirty(const Parameters *parameters) {
     return false;
 }
 
-void parameters_respond(Parameters *parameters,
+void parameters_respond(Parameters *parameters, const DriveState *drive,
                         volatile ParameterMailbox *mailbox,
                         unsigned client,
                         uint32_t status) {
@@ -71,6 +71,25 @@ void parameters_respond(Parameters *parameters,
         memcpy((uint8_t *)response_words + 64, definition->group, strlen(definition->group));
         memcpy((uint8_t *)response_words + 96, definition->name, strlen(definition->name));
         memcpy((uint8_t *)response_words + 160, definition->unit, strlen(definition->unit));
+    }
+    if (request[2] == PARAMETER_FRICTION && status == PARAMETER_OK) {
+        const FrictionIdentificationState *state = &drive->friction_identification;
+        const FrictionIdentificationResult *fit = &state->result;
+        const unsigned first = request[3] * 12u;
+        _Static_assert(FRICTION_SPEED_SAMPLES == 24, "friction samples");
+        response_words[7] = state->started_us;
+        response_words[8] = parameter_float_bits(fit->coulomb_a);
+        response_words[9] = parameter_float_bits(fit->viscous_a_s);
+        response_words[10] = parameter_float_bits(fit->bias_a);
+        response_words[11] = parameter_float_bits(fit->static_positive_a);
+        response_words[12] = parameter_float_bits(fit->static_negative_a);
+        response_words[13] = parameter_float_bits(fit->stribeck_rad_s);
+        response_words[14] = parameter_float_bits(fit->residual_a);
+        response_words[15] = first;
+        for (unsigned i = 0; i < 12; ++i) {
+            response_words[16 + i * 2] = parameter_float_bits(state->speed[first + i]);
+            response_words[17 + i * 2] = parameter_float_bits(state->current[first + i]);
+        }
     }
     if (request[2] == PARAMETER_DIAGNOSTICS && status == PARAMETER_OK)
         memcpy(response_words + 7, parameters->diagnostics, sizeof(parameters->diagnostics));

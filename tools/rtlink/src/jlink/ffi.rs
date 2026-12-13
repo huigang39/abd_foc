@@ -188,11 +188,21 @@ pub struct Jlink {
     rtt: Option<RttApi>,
     rtt_running: bool,
     serial: Option<u32>,
-    #[allow(dead_code)]
+    set_speed: SetSpeedFn,
     is_connected: IsConnectedFn,
 }
 
 impl Jlink {
+    pub(crate) fn set_speed_khz(&mut self, speed_khz: u32) -> Result<(), String> {
+        unsafe {
+            if (self.is_connected)() == 0 {
+                return Err("J-Link 已断开，未修改调试速度".into());
+            }
+            (self.set_speed)(speed_khz);
+        }
+        Ok(())
+    }
+
     pub fn serial(&self) -> Option<u32> {
         self.serial
     }
@@ -322,6 +332,7 @@ impl Jlink {
             read_mem,
             write_mem,
             clear_error,
+            set_speed,
             is_connected,
             serial: resolved_serial,
             hss: unsafe {

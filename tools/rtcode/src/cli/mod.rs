@@ -1,5 +1,8 @@
 #![allow(clippy::too_many_arguments)]
 
+mod catalog;
+use catalog::run_catalog;
+use crate::terminal::{tr, tr_format};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -8,114 +11,10 @@ use crate::{
     generator, model, seal, toolchains,
 };
 
-pub fn schema() -> Value {
-    json!({
-        "tool": "rtcode",
-        "version": env!("CARGO_PKG_VERSION"),
-        "description": "FOC 工程配置校验、C 固件代码生成、交叉编译与设备描述包生成 CLI",
-        "globalFlags": [
-            {"flag": "--root <dir>", "description": "指定包含 codebase/ 的工作区根目录（默认自动探测）"},
-            {"flag": "--json", "description": "输出格式化的原始 JSON（不渲染终端表格）"},
-            {"flag": "--compact", "description": "输出单行紧凑 JSON"},
-            {"flag": "--no-color", "description": "禁用终端 ANSI 颜色"},
-            {"flag": "--output-file <path>", "description": "将输出结果写入 UTF-8 文件（.json 后缀自动输出 JSON）"},
-            {"flag": "--quiet", "description": "静默模式，抑制 stderr 阶段进度日志"}
-        ],
-        "commands": [
-            {
-                "name": "schema",
-                "aliases": ["help", "--help", "-h"],
-                "description": "查看 CLI 命令说明、全局参数与常用示例"
-            },
-            {
-                "name": "catalog",
-                "args": ["[summary|platforms|mcus|boards|actuators|modules]", "[--kind <kind>]", "[--id <id>]"],
-                "description": "查看内置硬件平台、芯片、驱动板、执行器预设与固件配置模块"
-            },
-            {
-                "name": "toolchains",
-                "args": ["[--cached]", "[--project <file>]"],
-                "description": "扫描或列出 ARM / RISC-V 交叉编译工具链并检查目标芯片匹配性"
-            },
-            {
-                "name": "inspect",
-                "args": ["--project <file>", "[--profile <id|name>]", "[--deployment <tpl>]", "[--set <path=json>...]", "[--strict]"],
-                "description": "校验工程配置、控制环参数、Flash 分区策略与硬件外设能力"
-            },
-            {
-                "name": "init",
-                "args": ["--name <name>", "[--board <preset>]", "[--actuator <preset>]", "[--project <base_file>]", "--output <dir>"],
-                "description": "基于驱动板与执行器预设初始化或升级 v3 工程及配套运行描述包"
-            },
-            {
-                "name": "migrate",
-                "args": ["--project <file>", "[--set <path=json>...]", "[--write <file>]"],
-                "description": "规范化并迁移工程配置文件至当前 v3 Schema"
-            },
-            {
-                "name": "generate",
-                "args": ["--project <file>", "[--output <dir>]", "[--drivers <file>]", "[--set <path=json>...]"],
-                "description": "生成独立 C 固件源码树与配套运行描述包"
-            },
-            {
-                "name": "build",
-                "args": ["--project <file>", "[--output <dir>]", "[--compiler <gcc|armclang>]", "[--toolchain-id <id>]", "[--set <path=json>...]"],
-                "description": "生成 C 固件源码并交叉编译目标芯片固件 (.hex / .bin / .elf)"
-            },
-            {
-                "name": "profile",
-                "args": ["--project <file>", "[--output <dir>]"],
-                "description": "生成配套 <project>.rtstudio.json、<project>.rtlink.json 与 <project>.rtscope.json"
-            },
-            {
-                "name": "bootloader",
-                "aliases": ["bootloader-generate"],
-                "args": ["--project <file>", "--output <dir>"],
-                "description": "生成目标芯片 Bootloader 固件源码树"
-            },
-            {
-                "name": "serve",
-                "args": ["[--project <file>]", "[--port <port>]", "[--stdio]"],
-                "description": "启动供 rtstudio 调用的 JSON-RPC 2.0 工程配置守护服务"
-            },
-            {
-                "name": "bundle",
-                "args": ["--project <file>", "[--output <dir>]", "[--set <path=json>...]"],
-                "description": "导出便携配置摘要包与引脚分配清单"
-            },
-            {
-                "name": "module-source",
-                "args": ["--module <module-id>"],
-                "description": "查看指定固件模块的源码文件组成"
-            },
-            {
-                "name": "driver-source",
-                "args": ["--descriptor <file>"],
-                "description": "根据自定义驱动描述符生成 C 解析源码"
-            },
-            {
-                "name": "driver-register",
-                "args": ["--input <file>", "--document <file>"],
-                "description": "校验自定义外设驱动注册包"
-            },
-            {
-                "name": "review-candidates",
-                "args": ["--input <file>"],
-                "description": "校验构建分析与优化候选项"
-            }
-        ],
-        "examples": [
-            "rtcode catalog summary",
-            "rtcode catalog actuators",
-            "rtcode toolchains --project projects/NEO_75H_LD/NEO_75H_LD.rtcode.json",
-            "rtcode inspect --project projects/NEO_75H_LD/NEO_75H_LD.rtcode.json",
-            "rtcode build --project projects/NEO_75H_LD/NEO_75H_LD.rtcode.json",
-            "rtcode profile --project projects/YITA_100P/YITA_100P.rtcode.json --output projects/YITA_100P"
-        ]
-    })
-}
+mod schema;
+pub use schema::schema;
 
-fn find_option(args: &[String], name: &str) -> Option<String> {
+pub(crate) fn find_option(args: &[String], name: &str) -> Option<String> {
     let mut index = 0;
     while index < args.len() {
         if args[index] == name {
@@ -132,7 +31,12 @@ fn find_option(args: &[String], name: &str) -> Option<String> {
 }
 
 fn required_option(args: &[String], name: &str) -> Result<String, String> {
-    find_option(args, name).ok_or_else(|| format!("缺少参数 {name}, 请补充后重试"))
+    find_option(args, name).ok_or_else(|| {
+        tr_format!(
+            "Missing required option {name}",
+            "缺少参数 {name}, 请补充后重试"
+        )
+    })
 }
 
 fn has_flag(args: &[String], name: &str) -> bool {
@@ -159,7 +63,7 @@ fn collect_options(args: &[String], name: &str) -> Vec<String> {
     values
 }
 
-fn resolve_root(args: &[String]) -> Result<PathBuf, String> {
+pub(crate) fn resolve_root(args: &[String]) -> Result<PathBuf, String> {
     let candidate = match find_option(args, "--root") {
         Some(path) => PathBuf::from(path),
         None => {
@@ -179,12 +83,15 @@ fn parse_override_value(raw: &str) -> Value {
 }
 
 fn apply_override(document: &mut Value, assignment: &str) -> Result<(), String> {
-    let (raw_path, raw_value) = assignment
-        .split_once('=')
-        .ok_or_else(|| format!("无效的 --set 表达式\"{assignment}\", 格式应为 path=value"))?;
+    let (raw_path, raw_value) = assignment.split_once('=').ok_or_else(|| {
+        tr_format!(
+            "Invalid --set expression \"{assignment}\". Expected path=value.",
+            "无效的 --set 表达式\"{assignment}\", 格式应为 path=value"
+        )
+    })?;
     let path = raw_path.trim();
     if path.is_empty() {
-        return Err("--set 路径不能为空".into());
+        return Err(tr("--set requires a nonempty path", "--set 路径不能为空").into());
     }
     let segments: Vec<String> = if let Some(stripped) = path.strip_prefix('/') {
         stripped
@@ -199,12 +106,18 @@ fn apply_override(document: &mut Value, assignment: &str) -> Result<(), String> 
     for (index, segment) in segments.iter().enumerate() {
         let last = index + 1 == segments.len();
         if cursor.is_array() {
-            let position: usize = segment
-                .parse()
-                .map_err(|_| format!("数组下标\"{segment}\"无效(路径 {path})"))?;
+            let position: usize = segment.parse().map_err(|_| {
+                tr_format!(
+                    "Invalid array index \"{segment}\" in {path}",
+                    "数组下标\"{segment}\"无效(路径 {path})"
+                )
+            })?;
             let array = cursor.as_array_mut().unwrap();
             if position >= array.len() {
-                return Err(format!("数组下标 {position} 越界(路径 {path})"));
+                return Err(tr_format!(
+                    "Array index {position} is out of range in {path}",
+                    "数组下标 {position} 越界(路径 {path})"
+                ));
             }
             if last {
                 array[position] = parsed;
@@ -227,7 +140,10 @@ fn apply_override(document: &mut Value, assignment: &str) -> Result<(), String> 
 }
 
 fn is_v3_override_path(assignment: &str) -> bool {
-    let raw_path = assignment.split_once('=').map(|(p, _)| p.trim()).unwrap_or("");
+    let raw_path = assignment
+        .split_once('=')
+        .map(|(p, _)| p.trim())
+        .unwrap_or("");
     for prefix in [
         "board.",
         "actuator.",
@@ -248,7 +164,21 @@ fn load_project_configuration(
     overrides: &[String],
 ) -> Result<(Vec<u8>, Value, bool), String> {
     let resolved = crate::paths::resolve_project_file(path);
-    let bytes = std::fs::read(&resolved).map_err(|error| format!("read-project: {error}"))?;
+    let bytes = std::fs::read(&resolved).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            tr_format!(
+                "Project file not found: {}",
+                "找不到工程文件：{}",
+                resolved.display()
+            )
+        } else {
+            tr_format!(
+                "Could not read project {} ({error})",
+                "无法读取工程文件 {}（{error}）",
+                resolved.display()
+            )
+        }
+    })?;
     let parsed: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     let wrapped = parsed.get("configuration").is_some_and(Value::is_object);
     let mut configuration = if wrapped {
@@ -277,115 +207,6 @@ fn load_project_configuration(
     Ok((bytes, configuration, wrapped))
 }
 
-fn parse_bundled(items: &[&str]) -> Vec<Value> {
-    items
-        .iter()
-        .filter_map(|raw| serde_json::from_str::<Value>(raw).ok())
-        .collect()
-}
-
-fn run_catalog(args: &[String]) -> Result<Value, String> {
-    let positional = args
-        .get(1)
-        .filter(|item| !item.starts_with('-'))
-        .map(String::as_str);
-    let kind_opt = find_option(args, "--kind");
-    let kind = kind_opt.as_deref().or(positional).unwrap_or("summary");
-    let filter_id = find_option(args, "--id");
-    let platforms = parse_bundled(crate::platforms::bundled::PLATFORMS);
-    let mcus = parse_bundled(crate::platforms::bundled::MCUS);
-    let boards = crate::configuration::load_presets("boards");
-    let actuators = crate::configuration::load_presets("actuators");
-    let catalog = crate::configuration::catalog();
-    let modules = catalog["modules"].as_array().cloned().unwrap_or_default();
-
-    let select_by_id = |items: Vec<Value>, key: &str| -> Result<Value, String> {
-        if let Some(target) = &filter_id {
-            items
-                .into_iter()
-                .find(|item| {
-                    item[key].as_str() == Some(target.as_str())
-                        || item["name"].as_str() == Some(target.as_str())
-                        || item["model"].as_str() == Some(target.as_str())
-                })
-                .ok_or_else(|| format!("未找到标识为\"{target}\"的 {kind} 定义"))
-        } else {
-            Ok(Value::Array(items))
-        }
-    };
-
-    match kind {
-        "summary" => Ok(json!({
-            "platforms": platforms.iter().map(|item| json!({
-                "id": item["id"],
-                "name": item["name"],
-                "backend": item["backend"],
-                "mcuPrefixes": item["mcuPrefixes"]
-            })).collect::<Vec<_>>(),
-            "mcus": mcus.iter().map(|item| json!({
-                "mcu": item["mcu"],
-                "prefix": item["prefix"],
-                "architecture": item["architecture"],
-                "vendor": item["vendor"]
-            })).collect::<Vec<_>>(),
-            "boards": boards.iter().map(|item| json!({
-                "id": item["id"],
-                "name": item["name"],
-                "mcu": item["driver"]["mcu"],
-                "vendor": item["driver"]["vendor"]
-            })).collect::<Vec<_>>(),
-            "actuators": actuators.iter().map(|item| {
-                let asset = if item["asset"].is_object() { &item["asset"] } else { item };
-                let peak_i = asset["motor"]
-                    .get("maxCurrentA")
-                    .filter(|v| !v.is_null())
-                    .or_else(|| asset["motor"].get("peakCurrentA"))
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                let rated_i = asset["motor"].get("ratedCurrentA").cloned().unwrap_or(Value::Null);
-                let max_t = asset["reducer"]
-                    .get("maxOutputTorqueNm")
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                json!({
-                    "id": asset["id"],
-                    "name": asset["name"],
-                    "gearRatio": asset["reducer"]["ratio"],
-                    "ratedCurrentA": rated_i,
-                    "peakCurrentA": peak_i,
-                    "maxOutputTorqueNm": max_t
-                })
-            }).collect::<Vec<_>>(),
-            "modules": modules.iter().map(|item| json!({
-                "id": item["id"],
-                "title": crate::configuration::label(&item["title"]),
-                "layer": item["layer"]
-            })).collect::<Vec<_>>()
-        })),
-        "platforms" => select_by_id(platforms, "id"),
-        "mcus" => select_by_id(mcus, "mcu"),
-        "boards" => select_by_id(boards, "id"),
-        "actuators" => {
-            if let Some(target) = &filter_id {
-                actuators
-                    .into_iter()
-                    .find(|item| {
-                        let asset = if item["asset"].is_object() { &item["asset"] } else { item };
-                        asset["id"].as_str() == Some(target.as_str())
-                            || asset["name"].as_str() == Some(target.as_str())
-                    })
-                    .ok_or_else(|| format!("未找到标识为\"{target}\"的 actuators 定义"))
-            } else {
-                Ok(Value::Array(actuators))
-            }
-        }
-        "modules" => select_by_id(modules, "id"),
-        _ => Err(format!(
-            "未知 catalog 类型\"{kind}\". 可选: summary, platforms, mcus, boards, actuators, modules"
-        )),
-    }
-}
-
 pub fn run(
     args: &[String],
     progress: Option<&(dyn Fn(&str) + Send + Sync)>,
@@ -399,6 +220,18 @@ pub fn run(
             "tool": "rtcode",
             "version": env!("CARGO_PKG_VERSION")
         }));
+    }
+    if action == "tui" {
+        return crate::tui::run(&args[1..]);
+    }
+    if action == "gui" {
+        let mut options = Vec::new();
+        for key in ["--project", "--workbench", "--panel", "--smoke-seconds"] {
+            if let Some(v) = find_option(args, key) {
+                options.extend([key.to_owned(), v]);
+            }
+        }
+        return crate::terminal::launch_studio(None, "configure", &options);
     }
     if !matches!(
         action,
@@ -419,7 +252,8 @@ pub fn run(
             | "driver-register"
             | "module-source"
     ) {
-        return Err(format!(
+        return Err(tr_format!(
+            "Unknown command \"{action}\". Run rtcode --help to list commands.",
             "无法识别命令\"{action}\". 运行 `rtcode schema` 查看所有可用命令与参数"
         ));
     }
@@ -433,9 +267,9 @@ pub fn run(
     if action == "serve" {
         let proj = find_option(args, "--project").map(PathBuf::from);
         if let Some(port_raw) = find_option(args, "--port") {
-            let port: u16 = port_raw
-                .parse()
-                .map_err(|_| format!("无效端口号: {port_raw}"))?;
+            let port: u16 = port_raw.parse().map_err(|_| {
+                tr_format!("Invalid port number {port_raw}", "无效端口号: {port_raw}")
+            })?;
             return crate::serve::run_tcp(root, proj.as_deref(), port);
         }
         crate::serve::run_stdio(root, proj.as_deref())?;
@@ -446,7 +280,11 @@ pub fn run(
         let bytes =
             std::fs::read(required_option(args, "--input")?).map_err(|error| error.to_string())?;
         if bytes.len() > 2 * 1024 * 1024 {
-            return Err("构建分析候选超过上限".into());
+            return Err(tr(
+                "Build analysis input exceeds the size limit",
+                "构建分析候选超过上限",
+            )
+            .into());
         }
         return build_review::validate(
             &serde_json::from_slice(&bytes).map_err(|error| error.to_string())?,
@@ -485,7 +323,11 @@ pub fn run(
         let bytes = std::fs::read(required_option(args, "--descriptor")?)
             .map_err(|error| error.to_string())?;
         if bytes.len() > 65536 {
-            return Err("驱动描述符超过上限".into());
+            return Err(tr(
+                "Driver descriptor exceeds the size limit",
+                "驱动描述符超过上限",
+            )
+            .into());
         }
         let descriptor: Value =
             serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
@@ -496,7 +338,11 @@ pub fn run(
         let bytes =
             std::fs::read(required_option(args, "--input")?).map_err(|error| error.to_string())?;
         if bytes.len() > 2 * 1024 * 1024 {
-            return Err("驱动注册输入超过上限".into());
+            return Err(tr(
+                "Driver registration exceeds the size limit",
+                "驱动注册输入超过上限",
+            )
+            .into());
         }
         let input: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
         let document = std::fs::read(required_option(args, "--document")?)
@@ -504,9 +350,13 @@ pub fn run(
         let provenance = seal::rule_provenance(&root)?;
         let rules = provenance["rulesVersion"]
             .as_str()
-            .ok_or("规则版本缺失")?;
+            .ok_or(tr("Missing rules version", "规则版本缺失"))?;
         if input["rulesVersion"] != rules {
-            return Err("驱动注册请求规则版本不匹配".into());
+            return Err(tr(
+                "Driver registration rules version mismatch",
+                "驱动注册请求规则版本不匹配",
+            )
+            .into());
         }
         let generator = generator::Generator::with_assets(&root, &root);
         let inspection = generator.inspect(&input["project"]);
@@ -574,7 +424,12 @@ pub fn run(
             .iter()
             .find(|p| p.id == profile_query || p.name == profile_query)
             .map(|p| p.id.clone())
-            .ok_or_else(|| format!("未找到部署方案\"{profile_query}\""))?;
+            .ok_or_else(|| {
+                tr_format!(
+                    "Deployment profile \"{profile_query}\" was not found",
+                    "未找到部署方案\"{profile_query}\""
+                )
+            })?;
         crate::deployment::activate_profile(&mut configuration, &matched)?;
     }
     if let Some(tpl) = find_option(args, "--deployment") {
@@ -584,7 +439,13 @@ pub fn run(
     if action == "bootloader" || action == "bootloader-generate" {
         let out_dir = find_option(args, "--output")
             .or_else(|| find_option(args, "--out"))
-            .ok_or_else(|| "缺少参数 --output, 请补充后重试".to_owned())?;
+            .ok_or_else(|| {
+                tr(
+                    "Missing required option --output",
+                    "缺少参数 --output, 请补充后重试",
+                )
+                .to_owned()
+            })?;
         return crate::bootloader::generate(
             &configuration,
             &crate::paths::resolve_codebase(&root),
@@ -699,7 +560,11 @@ pub fn run(
         None => b"null".to_vec(),
     };
     if driver_bytes.len() > 8 * 1024 * 1024 {
-        return Err("冻结驱动输入超过上限".into());
+        return Err(tr(
+            "Frozen driver input exceeds the size limit",
+            "冻结驱动输入超过上限",
+        )
+        .into());
     }
     let driver_input: Value =
         serde_json::from_slice(&driver_bytes).map_err(|error| error.to_string())?;
@@ -758,9 +623,7 @@ pub fn run(
                     .as_array()
                     .map_or(0, Vec::len);
             if issue_count > 0 || inspection["supported"] != true {
-                return Err(
-                    serde_json::to_string(&inspection).map_err(|error| error.to_string())?
-                );
+                return Err(serde_json::to_string(&inspection).map_err(|error| error.to_string())?);
             }
         }
         return Ok(inspection);
@@ -776,13 +639,11 @@ pub fn run(
         return Err(serde_json::to_string(&inspection).map_err(|error| error.to_string())?);
     }
 
-    let quiet = has_flag(args, "--quiet");
-    if !quiet {
-        eprintln!("配置校验通过, 开始生成固件源码");
-    }
-    fn silent(_: &str) {}
-    let report: &(dyn Fn(&str) + Send + Sync) = progress.unwrap_or(&silent);
-    report("[源码 1/3] 校验工程配置");
+    let report = progress.unwrap_or(&|_| {});
+    report(tr(
+        "[Source 1/3] Validate project configuration",
+        "[源码 1/3] 校验工程配置",
+    ));
     let output = match find_option(args, "--output") {
         Some(path) => PathBuf::from(path),
         None => {
@@ -792,7 +653,10 @@ pub fn run(
     };
     std::fs::create_dir_all(&output).map_err(|error| error.to_string())?;
     let generated = generator.generate(&output, &project)?;
-    report("[源码 2/3] 生成固件源码");
+    report(tr(
+        "[Source 2/3] Generate firmware sources",
+        "[源码 2/3] 生成固件源码",
+    ));
     let build_root = Path::new(generated["root"].as_str().ok_or("Missing generated root")?);
     let mut manifest = generated["manifest"].clone();
     driver_integration::register(
@@ -801,7 +665,10 @@ pub fn run(
         &mut modules,
         &compiler::sha256(&driver_bytes),
     )?;
-    report("[源码 3/3] 生成外设驱动配置");
+    report(tr(
+        "[Source 3/3] Generate peripheral driver settings",
+        "[源码 3/3] 生成外设驱动配置",
+    ));
     std::fs::write(
         build_root.join("build/reports/manifest.json"),
         serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?,
@@ -821,7 +688,10 @@ pub fn run(
     };
     if generate_only {
         let _ = crate::rtlink_profile::write_companion_profiles_and_notify(&output, &project, None);
-        report("[封存] 打包固件与构建报告");
+        report(tr(
+            "[Package] Package firmware and build reports",
+            "[封存] 打包固件与构建报告",
+        ));
         return seal::seal(
             &root,
             &output,
@@ -835,16 +705,8 @@ pub fn run(
             }),
         );
     }
-    if !quiet {
-        eprintln!("固件源码生成完成, 开始编译固件");
-    }
     let mut compiled =
-        compiler_foc::compile(&root, &root, build_root, &mut manifest, &project, &|line| {
-            if !quiet && progress.is_none() {
-                eprintln!("{line}");
-            }
-            report(line);
-        })?;
+        compiler_foc::compile(&root, &root, build_root, &mut manifest, &project, report)?;
     if let Some(artifact) = driver_artifact {
         compiled["artifacts"].as_array_mut().unwrap().push(artifact);
     }
@@ -868,7 +730,10 @@ pub fn run(
             }));
         }
     }
-    report("[封存] 打包固件与构建报告");
+    report(tr(
+        "[Package] Package firmware and build reports",
+        "[封存] 打包固件与构建报告",
+    ));
     let mut sealed = seal::seal(
         &root,
         &output,

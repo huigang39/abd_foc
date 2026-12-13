@@ -771,7 +771,7 @@
       "layer": "app",
       "order": 3,
       "title": "控制环",
-      "summary": "力矩环 · 速度环 · 位置环 · PD 环",
+      "summary": "力矩环 · PD 环 · 速度环 · 位置环",
       "role": "在正常控制与校准来源之间选择唯一给定源; 按模式执行位置, 速度, 力矩或 PD 控制, 动态限值及模式切换",
       "inputs": "有效命令, 校准给定请求, 电机侧与出轴侧反馈, 状态许可",
       "outputs": "正常模式的 Id/Iq 给定, 或校准模式的受限激励请求; 同时带动态限值与有效期",
@@ -1151,16 +1151,16 @@
               "label": "力矩环"
             },
             {
+              "value": "pd",
+              "label": "PD 环"
+            },
+            {
               "value": "speed",
               "label": "速度环"
             },
             {
               "value": "position",
               "label": "位置环"
-            },
-            {
-              "value": "pd",
-              "label": "PD 环"
             }
           ],
           "phase": "compile",
@@ -9972,7 +9972,7 @@
   "devices": [
     {
       "id": "gw",
-      "title": "弓望编码器",
+      "title": "弓望",
       "model": "MC_ENCODER_GW_OUTER",
       "category": "encoder",
       "prefix": "motorEncoder",
@@ -10098,7 +10098,7 @@
     },
     {
       "id": "jg",
-      "title": "金刚编码器",
+      "title": "金刚",
       "model": "MC_ENCODER_JG",
       "category": "encoder",
       "prefix": "motorEncoder",
@@ -10171,7 +10171,7 @@
     },
     {
       "id": "kw",
-      "title": "坤维力矩传感器",
+      "title": "坤维",
       "model": "MC_TOR_SENSOR_KW",
       "category": "torque",
       "prefix": "torqueSensor",
@@ -10215,7 +10215,7 @@
     },
     {
       "id": "xh",
-      "title": "星汇力矩传感器",
+      "title": "星汇",
       "model": "MC_TOR_SENSOR_XH",
       "category": "torque",
       "prefix": "torqueSensor",
@@ -10234,7 +10234,7 @@
         "torqueSensorScale": null,
         "torqueSensorDirection": "calibration",
         "torqueSensorTiming": "event",
-        "torqueSensorBitrate": null
+        "torqueSensorBitrate": 256000
       },
       "resources": [
         {
@@ -10248,7 +10248,7 @@
             "DE": ""
           },
           "settings": {
-            "bitrate": null,
+            "bitrate": 256000,
             "physical": "rs485",
             "parity": "none",
             "stopBits": "1"
@@ -10258,7 +10258,7 @@
     },
     {
       "id": "ld",
-      "title": "蓝点力矩传感器",
+      "title": "蓝点",
       "model": "MC_TOR_SENSOR_LD",
       "category": "torque",
       "prefix": "torqueSensor",
@@ -10277,7 +10277,7 @@
         "torqueSensorScale": null,
         "torqueSensorDirection": "calibration",
         "torqueSensorTiming": "event",
-        "torqueSensorBitrate": null
+        "torqueSensorBitrate": 256000
       },
       "resources": [
         {
@@ -10291,7 +10291,7 @@
             "DE": ""
           },
           "settings": {
-            "bitrate": null,
+            "bitrate": 256000,
             "physical": "rs485",
             "parity": "none",
             "stopBits": "1"
@@ -10301,7 +10301,7 @@
     },
     {
       "id": "smh",
-      "title": "三木禾力矩传感器",
+      "title": "三木禾",
       "model": "MC_TOR_SENSOR_SMH",
       "category": "torque",
       "prefix": "torqueSensor",
@@ -10320,7 +10320,7 @@
         "torqueSensorScale": null,
         "torqueSensorDirection": "calibration",
         "torqueSensorTiming": "event",
-        "torqueSensorBitrate": null
+        "torqueSensorBitrate": 2500000
       },
       "resources": [
         {
@@ -10334,7 +10334,7 @@
             "DE": ""
           },
           "settings": {
-            "bitrate": null,
+            "bitrate": 2500000,
             "physical": "rs485",
             "parity": "none",
             "stopBits": "1"
@@ -10777,9 +10777,7 @@
       "icon": "target",
       "description": "开环强拖对齐电机磁轴与编码器零位，自动辨识电角度零偏与编码器计数方向",
       "fields": [
-        "electricalZeroSource",
-        "electricalZeroCurrentA",
-        "electricalZeroSpeedRadS"
+        "electricalZeroCurrentA"
       ]
     },
     {

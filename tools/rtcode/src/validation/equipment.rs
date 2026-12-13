@@ -317,11 +317,8 @@ fn range(
             issues,
             &format!("range-{owner}-{key}"),
             "error",
-            "组件参数超出范围",
-            &format!(
-                "{key} 必须在 {min} 至 {max} 范围内{}",
-                if integral { "且为安全整数" } else { "" }
-            ),
+            crate::terminal::tr("Parameter out of range","组件参数超出范围"),
+            &crate::core_diagnostics::number_requirement(key,min,max,false,integral),
             owner,
         );
     }

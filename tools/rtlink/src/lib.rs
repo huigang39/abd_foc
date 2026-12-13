@@ -21,46 +21,7 @@ pub use jlink::{DebugInterface, LiveAttach, flash};
 pub use memory::{MemoryVariable, ScalarType, VariableReading};
 pub use profile::{DeviceProfile, ObjectEntry, PdoProfile, ProfileConnection};
 pub use session::{diagnostics, share as session_share};
-use std::sync::atomic::{AtomicU8, Ordering};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lang {
-    En,
-    Zh,
-}
-
-static CURRENT_LANG: AtomicU8 = AtomicU8::new(0);
-
-pub fn set_lang(lang: Lang) {
-    let code = match lang {
-        Lang::En => 0,
-        Lang::Zh => 1,
-    };
-    CURRENT_LANG.store(code, Ordering::Relaxed);
-}
-
-pub fn lang() -> Lang {
-    if CURRENT_LANG.load(Ordering::Relaxed) == 1 {
-        Lang::Zh
-    } else {
-        Lang::En
-    }
-}
-
-pub fn is_zh() -> bool {
-    lang() == Lang::Zh
-}
-
-pub fn parse_lang(raw: &str) -> Lang {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "zh" | "zh-cn" | "zh_cn" | "cn" | "chinese" => Lang::Zh,
-        _ => Lang::En,
-    }
-}
-
-pub fn tr<'a>(en: &'a str, zh: &'a str) -> &'a str {
-    if is_zh() { zh } else { en }
-}
+pub use crate::terminal::{Lang, is_zh, lang, parse_lang, set_lang, tr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TransportKind {
@@ -94,3 +55,8 @@ pub fn capabilities() -> [AdapterCapability; 3] {
     ]
     .map(TransportKind::capability)
 }
+
+#[path = "../../rtcode/src/terminal/mod.rs"]
+pub mod terminal;
+#[path = "../../rtcode/src/terminal/tui.rs"]
+pub mod terminal_ui;

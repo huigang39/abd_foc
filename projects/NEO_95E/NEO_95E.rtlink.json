@@ -290,6 +290,7 @@
   },
   "diagnostics": {
     "modalTitle": "状态",
+    "polePairs": 16,
     "note": "",
     "parametersAddress": "0x38000800",
     "ethercatPdoStart": "0x2080",
@@ -2781,8 +2782,6 @@
           "writes": {
             "rxpdo.controlword": 6,
             "rxpdo.target": 0.0,
-            "rxpdo.cal_hold": 132,
-            "rxpdo.cal_confirm": 0,
             "rxpdo.cal_command": 8
           }
         },
@@ -2794,8 +2793,6 @@
           "writes": {
             "rxpdo.controlword": 6,
             "rxpdo.target": 0.0,
-            "rxpdo.cal_hold": 132,
-            "rxpdo.cal_confirm": 0,
             "rxpdo.cal_command": 136
           }
         },
@@ -2807,8 +2804,6 @@
           "writes": {
             "rxpdo.controlword": 6,
             "rxpdo.target": 0.0,
-            "rxpdo.cal_hold": 132,
-            "rxpdo.cal_confirm": 0,
             "rxpdo.cal_command": 24
           }
         }
@@ -2817,8 +2812,6 @@
         "writes": {
           "rxpdo.controlword": 6,
           "rxpdo.target": 0.0,
-          "rxpdo.cal_hold": 132,
-          "rxpdo.cal_confirm": 0,
           "rxpdo.cal_command": 8
         },
         "openScopeTab": "live-encoder_joint"
@@ -2826,27 +2819,13 @@
       "poll": {
         "progressChannel": "txpdo.calibration_progress",
         "stateChannel": "txpdo.pending_calibration_confirm",
-        "readyValue": 5,
-        "timeoutSeconds": 375.0,
-        "captureScatter": {
-          "xChannel": "motor_position_rad",
-          "yChannel": "electrical_angle_rad"
-        },
-        "previewScopeModel": "model-encoder_joint"
-      },
-      "onConfirm": {
-        "label": "写入",
-        "writes": {
-          "rxpdo.cal_confirm": 1,
-          "rxpdo.cal_command": 130
-        },
-        "commitScopeModel": "model-encoder_joint"
+        "readyValue": 17,
+        "timeoutSeconds": 375.0
       },
       "onDiscard": {
-        "label": "放弃",
+        "label": "中止",
         "writes": {
-          "rxpdo.cal_confirm": 2,
-          "rxpdo.cal_command": 131
+          "rxpdo.cal_command": 2
         }
       }
     },
@@ -2918,7 +2897,7 @@
       "poll": {
         "progressChannel": "txpdo.calibration_progress",
         "stateChannel": "txpdo.pending_calibration_confirm",
-        "readyValue": 5,
+        "readyValue": 94,
         "timeoutSeconds": 120.0,
         "captureScatter": {
           "xChannel": "output_speed_rad_s",

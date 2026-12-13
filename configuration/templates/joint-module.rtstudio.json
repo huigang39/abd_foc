@@ -549,7 +549,7 @@
                     {
                       "kind": "field",
                       "control": "select",
-                      "label": "编码器型号",
+                      "label": "型号",
                       "valuePath": "$code/driverDevices/encoderDeviceId",
                       "optionsPath": "$code/driverDevices/encoderOptions",
                       "maxWidth": 260,
@@ -590,7 +590,7 @@
                     {
                       "kind": "field",
                       "control": "select",
-                      "label": "传感器型号",
+                      "label": "型号",
                       "valuePath": "$code/driverDevices/torqueDeviceId",
                       "optionsPath": "$code/driverDevices/torqueOptions",
                       "maxWidth": 260,
@@ -599,6 +599,21 @@
                         "service": "rtcode",
                         "method": "project.mutate",
                         "params": { "op": "apply_driver_device", "role": "torque", "deviceId": "$value" }
+                      }
+                    },
+                    {
+                      "kind": "field",
+                      "when": { "path": "$code/driverDevices/hasTorqueBitrate", "eq": true },
+                      "control": "number",
+                      "label": "波特率",
+                      "valuePath": "$code/driverDevices/torqueBitrate",
+                      "unit": "bps",
+                      "min": 9600,
+                      "onChange": {
+                        "action": "rpc",
+                        "service": "rtcode",
+                        "method": "project.mutate",
+                        "params": { "op": "set_torque_bitrate", "bitrate": "$value" }
                       }
                     }
                   ]
@@ -1161,6 +1176,12 @@
                   "prefixes": ["torque", "vibrationDamping"]
                 },
                 {
+                  "title": "PD环",
+                  "rightText": "{{$code/loopRates/pdHz:.0}} Hz",
+                  "when": { "path": "$code/configuration/instances/app-control/parameters/controlLoops", "contains": "pd" },
+                  "keys": ["pdDivider", "pdKp", "pdKd"]
+                },
+                {
                   "title": "速度环",
                   "rightText": "{{$code/loopRates/speedHz:.0}} Hz",
                   "when": { "path": "$code/configuration/instances/app-control/parameters/controlLoops", "contains": "speed" },
@@ -1171,12 +1192,6 @@
                   "rightText": "{{$code/loopRates/positionHz:.0}} Hz",
                   "when": { "path": "$code/configuration/instances/app-control/parameters/controlLoops", "contains": "position" },
                   "keys": ["positionDivider", "positionKp", "positionKi", "positionKd"]
-                },
-                {
-                  "title": "PD环",
-                  "rightText": "{{$code/loopRates/pdHz:.0}} Hz",
-                  "when": { "path": "$code/configuration/instances/app-control/parameters/controlLoops", "contains": "pd" },
-                  "keys": ["pdDivider", "pdKp", "pdKd"]
                 },
                 {
                   "title": "开环调试",
@@ -1314,7 +1329,7 @@
                 {
                   "title": "电角度零位校准",
                   "when": { "path": "$code/calibrationFeatures", "contains": "electrical_zero" },
-                  "prefixes": ["electricalZero"]
+                  "keys": ["electricalZeroCurrentA"]
                 },
                 {
                   "title": "摩擦辨识",
@@ -1485,6 +1500,7 @@
               "children": [
                 {
                   "kind": "segmented_tabs",
+                  "variant": "choice",
                   "valuePath": "$code/buildEnv/bootMode",
                   "options": [
                     { "value": "none", "label": "禁用" },
@@ -1719,7 +1735,7 @@
             },
             "center": {
               "kind": "tabs",
-              "panels": ["op::scope", "op::sdo", "op::midi", "op::variables", "op::connection"]
+              "panels": ["op::scope", "op::sdo", "op::gravity", "op::midi", "op::variables", "op::connection"]
             },
             "bottom": {
               "size": 156,
@@ -1733,6 +1749,7 @@
         {
           "id": "dual_tuning",
           "title": "示波器 + SDO 同屏",
+          "showInMenu": false,
           "layout": {
             "left": {
               "size": 292,
@@ -1745,7 +1762,7 @@
               "kind": "h_split",
               "children": [
                 { "size": 540, "node": { "kind": "tabs", "panels": ["op::scope"] } },
-                { "size": 540, "node": { "kind": "tabs", "panels": ["op::sdo", "op::midi", "op::variables", "op::connection"] } }
+                { "size": 540, "node": { "kind": "tabs", "panels": ["op::sdo", "op::gravity", "op::midi", "op::variables", "op::connection"] } }
               ]
             },
             "bottom": {
@@ -1787,25 +1804,16 @@
                   "tone": "outline",
                   "disabledWhen": { "path": "$link/connected", "ne": true },
                   "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已重启目标设备" }
-                },
-                {
-                  "label": "状态",
-                  "icon": "gauge",
-                  "tone": "outline",
-                  "disabledWhen": { "path": "$link/connected", "ne": true },
-                  "tonePath": "$link/diagnostics/buttonTone",
-                  "onClick": { "action": "open_status_modal" }
                 }
               ]
             },
             {
               "kind": "segmented_tabs",
-              "variant": "underline",
               "valuePath": "$ui/control_tab",
               "options": [
                 { "value": "motion", "label": "运动" },
                 { "value": "calibration", "label": "校准" },
-                { "value": "gravity", "label": "重力补偿" }
+                { "value": "status", "label": "状态" }
               ],
               "onChange": { "action": "set_ui", "key": "control_tab", "value": "$value" }
             },
@@ -1816,12 +1824,11 @@
             {
               "kind": "workflow_list",
               "when": { "path": "$ui/control_tab", "eq": "calibration" },
-              "workflowsPath": "$link/workflows",
-              "focusPanelOnStart": "op::scope"
+              "workflowsPath": "$link/workflows"
             },
             {
-              "kind": "gravity_panel",
-              "when": { "path": "$ui/control_tab", "eq": "gravity" }
+              "kind": "device_status",
+              "when": { "path": "$ui/control_tab", "eq": "status" }
             }
           ]
         },
@@ -1850,13 +1857,6 @@
           "icon": "scope",
           "closable": false,
           "layout": "fill",
-          "toolbarActions": [
-            {
-              "icon": "plus",
-              "label": "新建示波器",
-              "onClick": { "action": "new_scope_panel" }
-            }
-          ],
           "blocks": [
             { "kind": "oscilloscope" }
           ]
@@ -1873,11 +1873,19 @@
               "entriesPath": "$link/sdoEntries",
               "allGroupsLabel": "全部模块",
               "searchPlaceholder": "搜索参数名、模块或索引…",
-              "writableLabel": "仅可调参数",
-              "allObjectsLabel": "全部对象",
               "refreshLabel": "读取设备",
               "saveLabel": "保存到 Flash"
             }
+          ]
+        },
+        {
+          "id": "op::gravity",
+          "title": "重力补偿",
+          "icon": "gravity",
+          "closable": true,
+          "layout": "scroll",
+          "blocks": [
+            { "kind": "gravity_panel" }
           ]
         },
         {
@@ -2133,13 +2141,6 @@
           "icon": "logs",
           "closable": true,
           "layout": "fill",
-          "toolbarActions": [
-            {
-              "icon": "trash",
-              "label": "清空",
-              "onClick": { "action": "rpc", "service": "rtlink", "method": "logs.clear", "params": {} }
-            }
-          ],
           "blocks": [
             { "kind": "log_table", "rowsPath": "$link/logs" }
           ]

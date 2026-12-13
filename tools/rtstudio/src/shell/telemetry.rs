@@ -1,0 +1,118 @@
+use super::*;
+use nsh_core::element::timer;
+use std::time::Instant;
+
+pub(super) fn start_telemetry(ctx: &StudioCtx) {
+    let workspace = ctx.active_workspace;
+    let workbench = ctx.workbench;
+    let dock = computed(move || {
+        let active = workspace.get();
+        workbench.get()["workspaces"]
+            .as_array()
+            .and_then(|items| items.iter().find(|item| item["id"] == active))
+            .is_some_and(|item| item["kind"] == "dock_area")
+    });
+    spawn(stream_samples(ctx.clone(), dock));
+    spawn(poll_status(ctx.clone(), dock));
+}
+
+async fn stream_samples(ctx: StudioCtx, dock: Memo<bool>) {
+    let mut last_pdo = Instant::now();
+    let mut idle = 0u32;
+    loop {
+        if ctx.booting.get_untracked() || !dock.get_untracked() {
+            timer(Duration::from_millis(80)).await;
+            continue;
+        }
+        let start = Instant::now();
+        let (since, meta, epoch) = {
+            let buf = ctx.scope_buf.borrow();
+            (buf.seq, buf.revision, buf.epoch)
+        };
+        let orch = Arc::clone(&ctx.orch);
+        let delta = blocking(move || orch.poll_samples(since, meta)).await;
+        idle = idle.saturating_add(1);
+        if let Ok(Some(delta)) = delta {
+            let changes = {
+                let mut buf = ctx.scope_buf.borrow_mut();
+                if buf.epoch != epoch {
+                    continue;
+                }
+                buf.apply_delta(delta)
+            };
+            if changes.metadata {
+                ctx.scope_metadata.update(|n| *n = n.wrapping_add(1));
+            }
+            if changes.rows || changes.metadata {
+                idle = 0;
+                ctx.scope_gen.update(|n| *n = n.wrapping_add(1));
+            }
+        }
+        if last_pdo.elapsed() >= Duration::from_millis(32)
+            && ctx.pdo_gen.get_untracked() != ctx.scope_gen.get_untracked()
+        {
+            ctx.pdo_gen.set(ctx.scope_gen.get_untracked());
+            last_pdo = Instant::now();
+        }
+        let period = if idle > 12 { 48 } else { 8 };
+        timer(Duration::from_millis(period).saturating_sub(start.elapsed())).await;
+    }
+}
+
+async fn poll_status(ctx: StudioCtx, dock: Memo<bool>) {
+    let mut last_summary = Instant::now();
+    let mut summary_gen = None;
+    loop {
+        let active = dock.get_untracked();
+        let connected = ctx.link_fast.get_untracked()["connected"] == true;
+        let delay = if connected && active {
+            32
+        } else if connected {
+            80
+        } else {
+            180
+        };
+        timer(Duration::from_millis(delay)).await;
+        if ctx.booting.get_untracked() {
+            continue;
+        }
+        let prev_rev = ctx.link_full.get_untracked()["fullRevision"].as_u64();
+        let generation = ctx.scope_gen.get_untracked();
+        let summary = active
+            && summary_gen != Some(generation)
+            && last_summary.elapsed() >= Duration::from_millis(180);
+        let orch = Arc::clone(&ctx.orch);
+        let result = blocking(move || {
+            let fast = orch.try_call_nonblocking("rtlink", "state.fast", json!({}));
+            let need_full = fast
+                .as_ref()
+                .is_some_and(|value| value["fullRevision"].as_u64() != prev_rev);
+            let full = need_full
+                .then(|| orch.try_call_nonblocking("rtlink", "state.get", json!({})))
+                .flatten();
+            let scope = summary
+                .then(|| {
+                    orch.try_call_nonblocking("rtscope", "scope.frame", json!({"summaryOnly":true}))
+                })
+                .flatten();
+            (fast, full, scope)
+        })
+        .await;
+        if let Ok((fast, full, scope)) = result {
+            if let Some(full) = full {
+                ctx.apply_rtlink_payload(full, None);
+            } else if let Some(fast) = fast
+                && *ctx.link_fast.get_untracked() != fast
+            {
+                ctx.link_fast.set(Rc::new(fast));
+            }
+            if let Some(frame) = scope {
+                summary_gen = Some(generation);
+                last_summary = Instant::now();
+                if *ctx.scope_frame.get_untracked() != frame {
+                    ctx.scope_frame.set(Rc::new(frame));
+                }
+            }
+        }
+    }
+}

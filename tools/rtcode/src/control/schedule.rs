@@ -9,23 +9,23 @@ pub const BACKGROUND_MAX_HZ: f64 = 1_000_000.0;
 
 pub fn background_frequency_hz(project: &Value, id: &str) -> Result<f64, String> {
     let title = match id {
-        "communication" => "通信",
-        "diagnostics" => "故障检测",
-        "calibration" => "校准",
-        "control" => "控制环",
+        "communication" => crate::terminal::tr("Communication", "通信"),
+        "diagnostics" => crate::terminal::tr("Fault detection", "故障检测"),
+        "calibration" => crate::terminal::tr("Calibration", "校准"),
+        "control" => crate::terminal::tr("Control loop", "控制环"),
         "sound" => "MIDI",
-        _ => return Err("不支持此任务".into()),
+        _ => return Err(crate::terminal::tr("Unsupported task", "不支持此任务").into()),
     };
     let tasks = project["design"]["schedule"]["tasks"]
         .as_array()
-        .ok_or("请配置调度器任务")?;
+        .ok_or(crate::terminal::tr("Configure scheduler tasks", "请配置调度器任务"))?;
     let mut selected = tasks.iter().filter(|task| task["id"] == id);
     if id == SOUND_TASK && !tasks.iter().any(|task| task["id"] == SOUND_TASK) { return Ok(1000.0); }
     let task = selected
         .next()
-        .ok_or_else(|| format!("请配置{title}任务"))?;
+        .ok_or_else(|| crate::terminal::tr_format!("Configure the {title} task", "请配置{title}任务"))?;
     if selected.next().is_some() {
-        return Err(format!("{title}任务不能重复"));
+        return Err(crate::terminal::tr_format!("Duplicate {title} task", "{title}任务不能重复"));
     }
 
     let value = if id == "control" && task["frequencyHz"].is_null() {
@@ -38,12 +38,12 @@ pub fn background_frequency_hz(project: &Value, id: &str) -> Result<f64, String>
     };
     if id == SOUND_TASK {
         return value.as_f64().filter(|hz| hz.is_finite() && (100.0..=2000.0).contains(hz))
-            .ok_or_else(|| "MIDI 任务频率应为 100~2000 Hz".into());
+            .ok_or_else(|| crate::terminal::tr("MIDI task rate must be between 100 and 2000 Hz", "MIDI 任务频率应为 100~2000 Hz").into());
     }
     value
         .as_f64()
         .filter(|hz| hz.is_finite() && (1.0..=BACKGROUND_MAX_HZ).contains(hz))
-        .ok_or_else(|| format!("{title}频率应为 1~{BACKGROUND_MAX_HZ} Hz"))
+        .ok_or_else(|| crate::terminal::tr_format!("{title} rate must be between 1 and {BACKGROUND_MAX_HZ} Hz", "{title}频率应为 1~{BACKGROUND_MAX_HZ} Hz"))
 }
 
 pub fn background_periods_us(project: &Value) -> Result<Vec<u32>, String> {
@@ -261,6 +261,13 @@ pub mod module_layout {
             purpose: "电角度源, 角度延迟补偿, 电流环分频, 采样帧和 d/q 电流调节",
         },
         Page {
+            id: "app-control",
+            group: Group::Algorithm,
+            title_key: "application.control_loops",
+            modules: &["app-control"],
+            purpose: "位置, 速度, PD 与力矩环的嵌套调度, Kt/Ks/Kv 力矩闭环及 DOB, 生成电流给定",
+        },
+        Page {
             id: "algo-modulation",
             group: Group::Algorithm,
             title_key: "algorithm.modulation",
@@ -289,6 +296,13 @@ pub mod module_layout {
             purpose: "摩擦与负载力矩倍频补偿, 使用校准辨识结果和配置增益. 角度延迟补偿归电流环",
         },
         Page {
+            id: "app-calibration",
+            group: Group::Algorithm,
+            title_key: "operation.calibration",
+            modules: &["app-calibration"],
+            purpose: "编码器标定、电角度零位校准和辨识流程",
+        },
+        Page {
             id: "app-scheduler",
             group: Group::Application,
             title_key: "application.scheduler",
@@ -303,25 +317,11 @@ pub mod module_layout {
             purpose: "CiA 402 状态, 使能切换, 输出许可和给定发布; 内部生命周期位于 lifecycle 子目录",
         },
         Page {
-            id: "app-control",
-            group: Group::Application,
-            title_key: "application.control_loops",
-            modules: &["app-control"],
-            purpose: "位置, 速度, PD 与力矩环的嵌套调度, Kt/Ks/Kv 力矩闭环及 DOB, 生成电流给定",
-        },
-        Page {
             id: "app-communication",
             group: Group::Application,
             title_key: "application.protocol",
             modules: &["app-communication"],
-            purpose: "J-Link / EtherCAT 指令处理, 协议状态及反馈发布",
-        },
-        Page {
-            id: "app-calibration",
-            group: Group::Application,
-            title_key: "operation.calibration",
-            modules: &["app-calibration"],
-            purpose: "电角度零位校准, 结果恢复和进度",
+            purpose: "J-Link、EtherCAT 和 CAN-FD 指令处理与反馈发布",
         },
         Page {
             id: "app-fault",

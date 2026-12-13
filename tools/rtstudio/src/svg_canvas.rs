@@ -107,8 +107,6 @@ pub fn format_eng_num(v: f64, span: f64) -> String {
     }
 }
 
-/// Convert generic `rtui/v1` `vector_canvas` 2D primitives (`rect`, `circle`, `arc`, `line`, `polygon`, `path`, `text`)
-/// into crisp inline SVG markup rendered directly on CoreGraphics / Direct2D / Cairo device pixels.
 pub fn render_vector_canvas_svg(node: &Value) -> String {
     render_vector_canvas_svg_themed(node, false)
 }
@@ -170,9 +168,7 @@ pub fn render_vector_canvas_svg_themed(node: &Value, is_dark: bool) -> String {
                         (d0.to_radians(), d1.to_radians())
                     } else {
                         let s = p["startAngle"].as_f64().unwrap_or(0.0);
-                        let e = p["endAngle"]
-                            .as_f64()
-                            .unwrap_or(std::f64::consts::PI);
+                        let e = p["endAngle"].as_f64().unwrap_or(std::f64::consts::PI);
                         (s, e)
                     };
                     let span = (a1 - a0).abs();
@@ -269,13 +265,15 @@ fn pad_y_domain(lo: f64, hi: f64) -> (f64, f64) {
     }
 }
 
-/// Computes horizontal plot geometry `(pad_l, plot_w, x_min, x_max)` so pointer clicks map
-/// directly to exact oscilloscope timestamps / X coordinates.
 pub fn chart_plot_x_bounds(tab: &Value, width: f64) -> (f64, f64, f64, f64) {
     let width = width.max(220.0);
     let series_list = tab["series"].as_array().cloned().unwrap_or_default();
-    let has_right_axis = tab.get("y2Label").is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()))
-        || series_list.iter().any(|s| s["yAxis"].as_str() == Some("right"));
+    let has_right_axis = tab
+        .get("y2Label")
+        .is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()))
+        || series_list
+            .iter()
+            .any(|s| s["yAxis"].as_str() == Some("right"));
     let pad_l = 62.0;
     let pad_r = if has_right_axis { 62.0 } else { 20.0 };
     let plot_w = (width - pad_l - pad_r).max(80.0);
@@ -310,7 +308,6 @@ pub fn chart_plot_x_bounds(tab: &Value, width: f64) -> (f64, f64, f64, f64) {
     (pad_l, plot_w, x_min, x_max)
 }
 
-/// Convert oscilloscope plot state into pure vector `<svg>` markup plus native text overlay coordinates.
 pub fn render_chart_tab_svg(tab: &Value, width: f64, height: f64) -> String {
     render_chart_tab_svg_interactive(tab, width, height, false, None).0
 }
@@ -327,8 +324,10 @@ pub fn render_chart_tab_svg_interactive(
 
     let series_list = tab["series"].as_array().cloned().unwrap_or_default();
     let y2_label_opt = tab["y2Label"].as_str().filter(|s| !s.is_empty());
-    let has_right_axis =
-        y2_label_opt.is_some() || series_list.iter().any(|s| s["yAxis"].as_str() == Some("right"));
+    let has_right_axis = y2_label_opt.is_some()
+        || series_list
+            .iter()
+            .any(|s| s["yAxis"].as_str() == Some("right"));
 
     let pad_l = 62.0;
     let pad_r = if has_right_axis { 62.0 } else { 20.0 };
@@ -337,36 +336,16 @@ pub fn render_chart_tab_svg_interactive(
     let plot_w = (width - pad_l - pad_r).max(80.0);
     let plot_h = (height - pad_t - pad_b).max(60.0);
 
-    // Official NSH neutral instrument color tokens
-    let (
-        bg_outer,
-        border_outer,
-        bg_plot,
-        border_plot,
-        grid_major,
-        grid_minor,
-        zero_col,
-    ) = if is_dark {
-        (
-            "#141414",
-            "#262626",
-            "#0A0A0A",
-            "#262626",
-            "#1E1E1E",
-            "#141414",
-            "#404040",
-        )
-    } else {
-        (
-            "#FFFFFF",
-            "#E5E5E5",
-            "#FAFAFA",
-            "#D4D4D4",
-            "#EAEAEA",
-            "#F3F3F3",
-            "#A3A3A3",
-        )
-    };
+    let (bg_outer, border_outer, bg_plot, border_plot, grid_major, grid_minor, zero_col) =
+        if is_dark {
+            (
+                "#141414", "#262626", "#0A0A0A", "#262626", "#1E1E1E", "#141414", "#404040",
+            )
+        } else {
+            (
+                "#FFFFFF", "#E5E5E5", "#FAFAFA", "#D4D4D4", "#EAEAEA", "#F3F3F3", "#A3A3A3",
+            )
+        };
 
     let x_label_raw = tab["xLabel"].as_str().unwrap_or("时间 (s)");
     let y1_label_raw = tab["yLabel"].as_str().unwrap_or("Y1");
@@ -447,7 +426,6 @@ pub fn render_chart_tab_svg_interactive(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width:.0}\" height=\"{height:.0}\" viewBox=\"0 0 {width:.1} {height:.1}\">"
     );
 
-    // Clip path & subtle single-axis area gradient
     svg.push_str("<defs>");
     let _ = write!(
         svg,
@@ -465,7 +443,6 @@ pub fn render_chart_tab_svg_interactive(
     }
     svg.push_str("</defs>");
 
-    // Outer frame & oscilloscope graticule surface
     let _ = write!(
         svg,
         "<rect x=\"0.5\" y=\"0.5\" width=\"{:.1}\" height=\"{:.1}\" rx=\"8\" fill=\"{bg_outer}\" stroke=\"{border_outer}\" stroke-width=\"1\"/>",
@@ -477,7 +454,6 @@ pub fn render_chart_tab_svg_interactive(
         "<rect x=\"{pad_l:.1}\" y=\"{pad_t:.1}\" width=\"{plot_w:.1}\" height=\"{plot_h:.1}\" rx=\"4\" fill=\"{bg_plot}\" stroke=\"{border_plot}\" stroke-width=\"1\"/>"
     );
 
-    // Oscilloscope Graticule (8x4 or 6x4 divisions with subtle mid-subdivisions)
     let x_ticks = if plot_w >= 680.0 {
         8
     } else if plot_w >= 460.0 {
@@ -487,7 +463,6 @@ pub fn render_chart_tab_svg_interactive(
     };
     let y_ticks = 4;
 
-    // Minor horizontal subdivisions
     for i in 0..(y_ticks * 2) {
         if i % 2 == 1 {
             let frac = (i as f64) / ((y_ticks * 2) as f64);
@@ -504,7 +479,6 @@ pub fn render_chart_tab_svg_interactive(
     let mut y2_tick_items = Vec::with_capacity(y_ticks + 1);
     let mut x_tick_items = Vec::with_capacity(x_ticks + 1);
 
-    // Major horizontal grid + Left Y1 (& optional Right Y2) tick coordinates
     for i in 0..=y_ticks {
         let frac = (i as f64) / (y_ticks as f64);
         let gy = pad_t + (1.0 - frac) * plot_h;
@@ -524,7 +498,6 @@ pub fn render_chart_tab_svg_interactive(
         }
     }
 
-    // Major vertical grid + X timebase tick coordinates
     for i in 0..=x_ticks {
         let frac = (i as f64) / (x_ticks as f64);
         let gx = pad_l + frac * plot_w;
@@ -539,7 +512,6 @@ pub fn render_chart_tab_svg_interactive(
         x_tick_items.push((gx, format_eng_num(x_val, x_span)));
     }
 
-    // Zero reference lines
     if y1_min < 0.0 && y1_max > 0.0 {
         let zy = map_y1(0.0);
         let _ = write!(
@@ -577,10 +549,8 @@ pub fn render_chart_tab_svg_interactive(
     let mut trigger_badge_y: Option<f64> = None;
     let mut cursor_badges = Vec::new();
 
-    // Clipped plot interior: traces, trigger lines, dual cursors, and hover crosshair
     svg.push_str("<g clip-path=\"url(#plot-clip)\">");
 
-    // 1. Trigger Level & Trigger Instant markers
     if let Some(trig) = tab.get("triggerMarker").filter(|v| v.is_object()) {
         let trig_ch = trig["channel"].as_str().unwrap_or("");
         let trig_on_right = has_right_axis
@@ -625,7 +595,6 @@ pub fn render_chart_tab_svg_interactive(
         }
     }
 
-    // 2. Shaded span between Cursor A and Cursor B
     let ca_opt = tab["cursorA"].as_f64().filter(|v| v.is_finite());
     let cb_opt = tab["cursorB"].as_f64().filter(|v| v.is_finite());
     if let (Some(ca), Some(cb)) = (ca_opt, cb_opt) {
@@ -642,7 +611,6 @@ pub fn render_chart_tab_svg_interactive(
         }
     }
 
-    // 3. Series curves & scatter points
     let baseline_y1 = if y1_min < 0.0 && y1_max > 0.0 {
         map_y1(0.0)
     } else {
@@ -723,7 +691,6 @@ pub fn render_chart_tab_svg_interactive(
         }
     }
 
-    // 4. Cursor A & Cursor B vertical lines + header flag badges
     for (tag, cval_opt, ccol) in [("A", ca_opt, "#F59E0B"), ("B", cb_opt, "#EC4899")] {
         if let Some(cx_val) = cval_opt {
             let sx = map_x(cx_val);
@@ -733,12 +700,15 @@ pub fn render_chart_tab_svg_interactive(
                 pad_t + plot_h
             );
             let badge_x = (sx - 9.0).clamp(pad_l + 1.0, pad_l + plot_w - 19.0);
-            let badge_y = if tag == "A" { pad_t + 3.0 } else { pad_t + 19.0 };
+            let badge_y = if tag == "A" {
+                pad_t + 3.0
+            } else {
+                pad_t + 19.0
+            };
             cursor_badges.push((badge_x, badge_y, tag.to_owned(), ccol.to_owned()));
         }
     }
 
-    // 5. Interactive hover crosshair & snapped trace markers
     let mut readout: Option<ChartHoverReadout> = None;
     let is_normalized = tab["scaleMode"].as_str() == Some("normalized");
     if has_points
@@ -789,10 +759,8 @@ pub fn render_chart_tab_svg_interactive(
                     svg,
                     "<circle cx=\"{sx:.2}\" cy=\"{sy:.2}\" r=\"4.5\" fill=\"{ring_fill}\" stroke=\"{col}\" stroke-width=\"2\"/>"
                 );
-                // Reconstruct physical value when in normalized mode if rawMin/rawMax are present
                 let (disp_y, disp_span) = if is_normalized
-                    && let (Some(rmin), Some(rmax)) =
-                        (s["rawMin"].as_f64(), s["rawMax"].as_f64())
+                    && let (Some(rmin), Some(rmax)) = (s["rawMin"].as_f64(), s["rawMax"].as_f64())
                 {
                     let mid = (rmin + rmax) * 0.5;
                     let half = ((rmax - rmin) * 0.5).max(1e-6);

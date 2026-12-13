@@ -4,15 +4,12 @@ use crate::hub::{
 };
 use crossterm::{
     event::{
-        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
+        self, Event, KeyCode, KeyEventKind, KeyModifiers,
         MouseButton, MouseEvent, MouseEventKind,
     },
-    execute,
-    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
 use ratatui::{
-    Frame, Terminal,
-    backend::CrosstermBackend,
+    Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     symbols::Marker,
@@ -25,7 +22,7 @@ use ratatui::{
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
-    io::{self, IsTerminal, Stdout},
+    io::{self, IsTerminal},
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -127,34 +124,9 @@ fn format_time_label(t: f64, step: f64) -> String {
     }
 }
 
-struct TerminalGuard;
-
-impl TerminalGuard {
-    fn enter() -> Result<(Self, Terminal<CrosstermBackend<Stdout>>), String> {
-        enable_raw_mode().map_err(|e| format!("无法启用终端 Raw 模式: {e}"))?;
-        let mut stdout = io::stdout();
-        if let Err(e) = execute!(stdout, EnterAlternateScreen, EnableMouseCapture) {
-            let _ = disable_raw_mode();
-            return Err(format!("无法切换终端缓冲区: {e}"));
-        }
-        let backend = CrosstermBackend::new(stdout);
-        match Terminal::new(backend) {
-            Ok(term) => Ok((Self, term)),
-            Err(e) => {
-                let _ = execute!(io::stdout(), DisableMouseCapture, LeaveAlternateScreen);
-                let _ = disable_raw_mode();
-                Err(format!("初始化终端界面失败: {e}"))
-            }
-        }
-    }
-}
-
-impl Drop for TerminalGuard {
-    fn drop(&mut self) {
-        let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), DisableMouseCapture, LeaveAlternateScreen);
-    }
-}
+use crate::terminal_ui::{TerminalGuard,Help,footer};
+#[cfg(test)]
+use ratatui::Terminal;
 
 pub struct TuiConfig {
     pub input: Option<PathBuf>,
@@ -1087,16 +1059,13 @@ fn draw_scope_ui(f: &mut Frame, app: &mut ScopeTuiApp) {
             Style::default().fg(color),
         )])
     };
-    let help = " 鼠标: 点击 [+示波器]/[+子示波器]/[×] 增删页面与子窗 | 滚轮缩放 | 拖拽漫游 | 键盘: t/w 增删页面 | ,/. 切页 | n/x 增删子窗 | Space 暂停 | q 退出";
+    let help = "Space 暂停  ·  +/- 缩放  ·  f 跟随  ·  s 侧栏  ·  t 新建页面  ·  n 新增子窗";
     let bot = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Length(1)])
         .split(root[3]);
     f.render_widget(Paragraph::new(status_line), bot[0]);
-    f.render_widget(
-        Paragraph::new(help).style(Style::default().fg(Color::DarkGray)),
-        bot[1],
-    );
+    footer(f,bot[1],help);
 }
 
 fn build_time_axis_line(width: u16, t0: f64, x_hi: f64, step: f64, ticks: &[f64]) -> Line<'static> {
@@ -2019,6 +1988,7 @@ pub fn run_tui(config: TuiConfig) -> Result<Value, String> {
     }
 
     let (_guard, mut terminal) = TerminalGuard::enter()?;
+    let mut help=Help::default();
     let mut rate_check_at = Instant::now();
     let mut rate_base_idx = static_ingested;
 
@@ -2041,7 +2011,20 @@ pub fn run_tui(config: TuiConfig) -> Result<Value, String> {
         }
 
         terminal
-            .draw(|f| draw_scope_ui(f, &mut app))
+            .draw(|f| {
+                draw_scope_ui(f,&mut app);
+                help.draw(f,"rtscope",&[
+                    ("Space","暂停波形或切换选中的控制开关"),
+                    ("+ / - / f","缩放时间窗或恢复跟随"),
+                    ("s / Tab","显示侧栏或切换统计与控制"),
+                    ("t / w","新建或关闭示波器页"),
+                    (", / .","切换示波器页"),
+                    ("n / x","新增或关闭子窗"),
+                    ("[ / ]","选中前后子窗"),
+                    ("Enter","编辑选中的控制值"),
+                    ("c","清空数据"),
+                ]);
+            })
             .map_err(|e| format!("绘制终端波形失败: {e}"))?;
 
         if !event::poll(Duration::from_millis(33)).map_err(|e| e.to_string())? {
@@ -2049,6 +2032,7 @@ pub fn run_tui(config: TuiConfig) -> Result<Value, String> {
         }
         match event::read().map_err(|e| e.to_string())? {
             Event::Mouse(mouse) => {
+                if help.open{continue;}
                 handle_scope_mouse(&mut app, mouse);
                 continue;
             }
@@ -2060,6 +2044,7 @@ pub fn run_tui(config: TuiConfig) -> Result<Value, String> {
                     break;
                 }
 
+                if help.handle(key.code,app.editing_control){continue;}
                 if app.editing_control {
                     match key.code {
                         KeyCode::Esc => {
@@ -2139,7 +2124,7 @@ pub fn run_tui(config: TuiConfig) -> Result<Value, String> {
                     KeyCode::Char('s') => {
                         app.sidebar_open = !app.sidebar_open;
                     }
-                    KeyCode::Tab => {
+                    KeyCode::Tab | KeyCode::BackTab => {
                         app.sidebar_open = true;
                         app.side_tab = match app.side_tab {
                             SideTab::Stats => SideTab::Control,

@@ -41,7 +41,7 @@ void parameters_service(Parameters *parameters,
         }
         parameters->save_client = -1;
         parameters_respond(
-            parameters, mailbox, client, result > 0 ? PARAMETER_OK : PARAMETER_STORAGE_ERROR);
+            parameters, drive, mailbox, client, result > 0 ? PARAMETER_OK : PARAMETER_STORAGE_ERROR);
         return;
     }
 
@@ -49,7 +49,7 @@ void parameters_service(Parameters *parameters,
         parameters->requests[client][0] != parameters->sequence[client]) {
         if (applied_revision != parameters->revision)
             return;
-        parameters_respond(parameters, mailbox, client, PARAMETER_OK);
+        parameters_respond(parameters, drive, mailbox, client, PARAMETER_OK);
         return;
     }
     uint32_t request_words[16];
@@ -70,6 +70,13 @@ void parameters_service(Parameters *parameters,
         if (request_words[3] >= parameters->count)
             status = PARAMETER_INVALID;
     } else if (request_words[2] == PARAMETER_INFO) {
+    } else if (request_words[2] == PARAMETER_FRICTION) {
+        const FrictionIdentificationState *result = &drive->friction_identification;
+        if (!limits->friction_identification_enabled || request_words[3] > 1u)
+            status = PARAMETER_UNSUPPORTED;
+        else if (!result->completed || result->error || result->active ||
+                 result->plateau != FRICTION_SPEED_SAMPLES)
+            status = PARAMETER_BUSY;
     } else if (request_words[2] == PARAMETER_DIAGNOSTICS) {
         if (parameters->diagnostics[0] != 0x31474444u) status = PARAMETER_UNSUPPORTED;
     } else if (request_words[2] == PARAMETER_HISTORY || request_words[2] == PARAMETER_HISTORY_READ) {
@@ -239,5 +246,5 @@ void parameters_service(Parameters *parameters,
         }
     } else
         status = PARAMETER_UNSUPPORTED;
-    parameters_respond(parameters, mailbox, client, status);
+    parameters_respond(parameters, drive, mailbox, client, status);
 }

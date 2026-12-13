@@ -6,6 +6,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod open;
+pub use open::resolve_selection;
+
 pub const SCHEMA_RTSTUDIO_V1: &str = "rtstudio-workbench/v1";
 
 const EMBEDDED_DEFAULT_TEMPLATE: &str =
@@ -20,8 +23,6 @@ pub struct LoadedWorkbench {
     pub rtscope_profile_path: Option<PathBuf>,
 }
 
-/// Discovers and loads `<NAME>.rtstudio.json` (with recursive `extends` template inheritance
-/// and per-project `overrides` deep-merging).
 pub fn load_workbench(
     explicit_workbench: Option<&Path>,
     explicit_project: Option<&Path>,
@@ -30,9 +31,14 @@ pub fn load_workbench(
     let candidate_wb = explicit_workbench
         .map(PathBuf::from)
         .or_else(|| explicit_project.and_then(sibling_rtstudio_for_project))
-        .or_else(discover_workspace_rtstudio);
+        .or_else(|| {
+            explicit_project
+                .is_none()
+                .then(discover_workspace_rtstudio)
+                .flatten()
+        });
 
-    let (mut doc, wb_dir, wb_path) = if let Some(ref p) = candidate_wb
+    let (doc, wb_dir, wb_path) = if let Some(ref p) = candidate_wb
         && let Ok(loaded) = load_and_resolve_extends(p, 0)
     {
         let dir = p.parent().map(PathBuf::from);
@@ -43,13 +49,26 @@ pub fn load_workbench(
         (fallback, std::env::current_dir().ok(), None)
     };
 
+    assemble_workbench(doc, wb_dir, wb_path, explicit_project, explicit_profile)
+}
+
+fn assemble_workbench(
+    mut doc: Value,
+    wb_dir: Option<PathBuf>,
+    wb_path: Option<PathBuf>,
+    explicit_project: Option<&Path>,
+    explicit_profile: Option<&Path>,
+) -> LoadedWorkbench {
     if doc.get("overrides").is_some_and(Value::is_object) {
         let ov = doc["overrides"].clone();
         deep_merge_json(&mut doc, &ov);
     }
 
     let resolve_rel = |key: &str| -> Option<PathBuf> {
-        let rel = doc.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())?;
+        let rel = doc
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())?;
         let p = Path::new(rel);
         if p.is_absolute() {
             p.exists().then(|| p.to_path_buf())
@@ -138,7 +157,6 @@ pub fn sibling_rtstudio_for_project(project_file: &Path) -> Option<PathBuf> {
 
 fn discover_workspace_rtstudio() -> Option<PathBuf> {
     let cwd = std::env::current_dir().ok()?;
-    // 1. Direct *.rtstudio.json in current directory
     if let Ok(entries) = fs::read_dir(&cwd) {
         for entry in entries.flatten() {
             let p = entry.path();
@@ -150,7 +168,6 @@ fn discover_workspace_rtstudio() -> Option<PathBuf> {
             }
         }
     }
-    // 2. Active workspace project inside projects/*/*.rtstudio.json
     let projects_dir = cwd.join("projects");
     if let Ok(entries) = fs::read_dir(&projects_dir) {
         let mut found: Vec<PathBuf> = Vec::new();
@@ -170,7 +187,6 @@ fn discover_workspace_rtstudio() -> Option<PathBuf> {
             return Some(first);
         }
     }
-    // 3. Direct repository template
     let tpl = cwd.join("configuration/templates/joint-module.rtstudio.json");
     tpl.exists().then_some(tpl)
 }
@@ -203,11 +219,6 @@ fn load_and_resolve_extends(path: &Path, depth: usize) -> Result<Value, String> 
     Ok(base)
 }
 
-/// Deep-merges `patch` onto `base`:
-/// - Objects merge recursively key-by-key (skipping `"extends"` and empty `"overrides"`).
-/// - Arrays of objects that all carry string `"id"` keys merge item-by-item by `"id"` (and append new ids),
-///   so a project `.rtstudio.json` can override a single workspace, page, panel, or preset cleanly!
-/// - Other arrays/scalars replace `base`.
 pub fn deep_merge_json(base: &mut Value, patch: &Value) {
     match (base, patch) {
         (Value::Object(b_map), Value::Object(p_map)) => {
@@ -224,15 +235,16 @@ pub fn deep_merge_json(base: &mut Value, patch: &Value) {
         }
         (Value::Array(b_arr), Value::Array(p_arr))
             if !p_arr.is_empty()
-                && b_arr.iter().all(|x| x.get("id").and_then(Value::as_str).is_some())
-                && p_arr.iter().all(|x| x.get("id").and_then(Value::as_str).is_some()) =>
+                && b_arr
+                    .iter()
+                    .all(|x| x.get("id").and_then(Value::as_str).is_some())
+                && p_arr
+                    .iter()
+                    .all(|x| x.get("id").and_then(Value::as_str).is_some()) =>
         {
             for p_item in p_arr {
                 let pid = p_item["id"].as_str().unwrap_or("");
-                if let Some(existing) = b_arr
-                    .iter_mut()
-                    .find(|x| x["id"].as_str() == Some(pid))
-                {
+                if let Some(existing) = b_arr.iter_mut().find(|x| x["id"].as_str() == Some(pid)) {
                     deep_merge_json(existing, p_item);
                 } else {
                     b_arr.push(p_item.clone());
@@ -245,7 +257,6 @@ pub fn deep_merge_json(base: &mut Value, patch: &Value) {
     }
 }
 
-/// Parses a declarative JSON Dock layout spec from `.rtstudio.json` into a `DockAreaLayout`.
 pub fn build_dock_layout_from_json(spec: &Value) -> DockAreaLayout {
     let center = parse_dock_node(&spec["center"]);
     let mut area = DockAreaLayout::new(center);

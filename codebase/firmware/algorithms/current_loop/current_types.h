@@ -82,6 +82,7 @@ typedef struct DriveSetpoint {
     float sensorless_speed_rad_s;
     SoundFrame sound;
     CurrentControllerConfig current;
+    float flux_pll_hz, sliding_pll_hz, sliding_gain_v;
     ModulationConfig modulation;
     DriveOutput status;
     float id_a, iq_a, angle_rad, electrical_offset_rad, encoder_direction;
@@ -121,6 +122,23 @@ typedef struct CurrentLoopState {
     bool observer_blending;
     CurrentAngleFeedback encoder_feedback;
 } CurrentLoopState;
+
+static inline void observer_motor_parameters(const CurrentControllerConfig *motor,
+                                             FluxObserverConfig *flux,
+                                             SlidingModeObserverConfig *sliding) {
+    if (flux) {
+        flux->resistance_ohm = motor->resistance_ohm;
+        flux->inductance_d_h = motor->inductance_d_h;
+        flux->inductance_q_h = motor->inductance_q_h;
+        flux->magnet_flux_wb = motor->flux_wb;
+        flux->signal_floor_wb = motor->flux_wb < 0.004f ? 0.25f * motor->flux_wb : 0.001f;
+    }
+    if (sliding) {
+        sliding->resistance_ohm = motor->resistance_ohm;
+        sliding->inductance_d_h = motor->inductance_d_h;
+        sliding->inductance_q_h = motor->inductance_q_h;
+    }
+}
 
 static inline RotorObserverFeedback current_loop_observer_feedback(const DriveSample *sample,
                                                                    RotorObserverSource source) {
