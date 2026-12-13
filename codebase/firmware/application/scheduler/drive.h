@@ -115,7 +115,7 @@ typedef struct DriveState {
     FrictionIdentificationState friction_identification;
     TorqueRippleIdentificationState torque_ripple_identification;
     float calibration_time_s, calibration_angle_rad, calibration_id_a;
-    float calibration_start_motor, calibration_previous_motor, calibration_motion;
+    float calibration_start_angle_rad, calibration_previous_motor, calibration_motion;
     float calibration_previous_output, calibration_output_motion, output_encoder_direction;
     double calibration_sin_sum, calibration_cos_sum;
     float calibration_reference, calibration_reverse_reference;

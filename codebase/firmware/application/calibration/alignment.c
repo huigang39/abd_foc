@@ -22,6 +22,17 @@ bool calibration_set_alignment(DriveState *drive_state, float offset, int direct
     return true;
 }
 
+float calibration_encoder_angle(const DriveState *state) {
+    const DriveFrame *frame = &state->sample.frame;
+    if (!frame->motor_valid || !isfinite(frame->motor_angle_rad))
+        return NAN;
+    const CalibrationAlignmentBackup *prior = &state->calibration_backup;
+    const float direction = prior->staged ? prior->encoder_direction : state->encoder_direction;
+    const float offset = prior->staged ? prior->electrical_offset_rad : state->electrical_offset_rad;
+    return actuator_electrical_angle(frame->motor_angle_rad, direction, state->config.pole_pairs,
+                                     offset);
+}
+
 void calibration_stage_alignment(DriveState *drive_state) {
     CalibrationAlignmentBackup *backup = &drive_state->calibration_backup;
     if (backup->staged)

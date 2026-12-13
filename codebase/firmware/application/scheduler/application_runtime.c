@@ -189,7 +189,7 @@ static void background_tasks(uint32_t now) {
         feedback.gate_enabled = sample.output.gate_enabled;
         host.completed_calibrations = parameters.completed_calibrations;
         if (!host.parameter_sequence)
-            host.parameter_values[5] = sample.angle_rad;
+            host.parameter_values[5] = calibration_encoder_angle(&drive);
         host_feedback(
             &host, &host_mailbox, &drive.sample.frame, &drive.config, &feedback);
 #include "composition/main_feedback.inc"

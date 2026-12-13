@@ -28,6 +28,7 @@ bool calibration_restore_alignment(struct DriveState *state,
                                    float motor_direction,
                                    float output_direction,
                                    float output_ready);
+float calibration_encoder_angle(const struct DriveState *state);
 void calibration_stage_alignment(struct DriveState *state);
 void calibration_commit_alignment(struct DriveState *state);
 void calibration_settle_alignment(struct DriveState *state);

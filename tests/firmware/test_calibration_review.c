@@ -2,6 +2,7 @@
 #include "calibration.h"
 #include "parameters.h"
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 
 static DriveCommand issue(HostState *host, HostMailbox *box, const DriveConfig *cfg,
@@ -15,6 +16,28 @@ static DriveCommand issue(HostState *host, HostMailbox *box, const DriveConfig *
     box->flags = flags;
     box->reserved = host_request_checksum(box);
     return host_command(host, box, box->commit * 1000u, cfg, out);
+}
+
+static void encoder_feedback_during_alignment(void) {
+    DriveState drive = {.aligned = true, .encoder_direction = -1.0f,
+                        .config.pole_pairs = 14.0f, .electrical_offset_rad = -3.0f};
+    assert(isnan(calibration_encoder_angle(&drive)));
+    drive.sample.frame.motor_valid = true;
+    drive.sample.frame.motor_angle_rad = 0.3f;
+    const float initial = calibration_encoder_angle(&drive);
+    assert(fabsf(initial + 1.2f) < 1e-5f);
+    calibration_stage_alignment(&drive);
+    drive.aligned = false;
+    drive.calibrating = true;
+    drive.calibration_angle_rad = 2.5f;
+    drive.sample.angle_rad = 2.5f;
+    drive.electrical_offset_rad = 0.1f;
+    drive.encoder_direction = 1.0f;
+    assert(calibration_encoder_angle(&drive) == initial);
+    drive.sample.frame.motor_angle_rad += 0.01f;
+    assert(fabsf(calibration_encoder_angle(&drive) - initial + 0.14f) < 1e-5f);
+    calibration_commit_alignment(&drive);
+    assert(fabsf(calibration_encoder_angle(&drive) - remainderf(4.24f, 6.2831853f)) < 1e-5f);
 }
 
 static void review_electrical_zero(bool accept) {
@@ -66,6 +89,7 @@ static void review_electrical_zero(bool accept) {
 }
 
 int main(void) {
+    encoder_feedback_during_alignment();
     review_electrical_zero(false);
     review_electrical_zero(true);
     DriveConfig cfg = {.supported_modes = CONTROL_MODE_ALL, .pd_enabled = true,

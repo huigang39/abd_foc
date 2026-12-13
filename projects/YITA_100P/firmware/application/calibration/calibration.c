@@ -112,10 +112,12 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
         drive_state->calibration_cycles = 0;
         drive_state->calibration_sin_sum = 0;
         drive_state->calibration_cos_sum = 0;
-        drive_state->calibration_angle_rad = 0;
+        const CalibrationAlignmentBackup *prior = &drive_state->calibration_backup;
+        const bool known = prior->aligned && isfinite(prior->electrical_offset_rad) &&
+                           fabsf(prior->encoder_direction) == 1.0f;
+        drive_state->calibration_start_angle_rad = known ? calibration_encoder_angle(drive_state) : 0.0f;
         drive_state->calibration_previous_motor = sample_frame->motor_angle_rad;
         drive_state->calibration_motion = 0.0f;
-        drive_state->calibration_start_motor = sample_frame->motor_angle_rad;
         drive_state->calibration_previous_output = sample_frame->output_angle_rad;
         drive_state->calibration_output_motion = 0.0f;
         drive_state->calibration_output_valid =
@@ -149,10 +151,13 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
     }
     id_ref = drive_config->calibration_current_a;
     if (drive_state->calibration_time_s < 0) {
-
         const float u = fminf(1.0f, (drive_state->calibration_time_s + cal->start_s) / cal->ramp_s);
         id_ref *= u * u * (3.0f - 2.0f * u);
-        angle = 0;
+        const float phase = fmaxf(0.0f, (u - 0.25f) / 0.75f);
+        float speed;
+        const float progress = sweep_profile(phase, &speed);
+        angle = drive_state->calibration_start_angle_rad * (1.0f - progress);
+        omega = -drive_state->calibration_start_angle_rad * speed / (0.75f * cal->ramp_s);
     } else if (drive_state->calibration_cycles == total) {
         const float u = fminf(1.0f, drive_state->calibration_time_s / cal->ramp_s);
         id_ref *= 1.0f - u * u * (3.0f - 2.0f * u);
