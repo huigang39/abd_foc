@@ -279,6 +279,13 @@ fn encoder_uses_device_progress_without_review_or_flash_commands() {
     assert_eq!(encoder(&state)["progressPct"], 0.);
     assert_eq!(encoder(&state)["requiresConfirm"], false);
     assert!(encoder(&state)["confirmLabel"].is_null());
+    let Some(WorkflowPhase::Running { started, .. }) =
+        state.workflow_states.get_mut("encoder_joint")
+    else {
+        panic!("expected a running calibration")
+    };
+    *started -= std::time::Duration::from_secs(7);
+    assert!(encoder(&state)["elapsedSeconds"].as_u64().unwrap() >= 7);
     state.txpdo_values.insert("valid_flags".into(), 16.);
     for (stage, p) in [(5., 27.5), (9., 10.), (13., 50.), (16., 80.)] {
         state
@@ -289,6 +296,7 @@ fn encoder_uses_device_progress_without_review_or_flash_commands() {
         assert_eq!(encoder(&state)["phase"], "running");
         assert_eq!(encoder(&state)["progressPct"], p);
         assert_eq!(encoder(&state)["stage"].as_f64(), Some(stage));
+        assert!(encoder(&state)["elapsedSeconds"].as_u64().unwrap() >= 7);
     }
     state
         .txpdo_values
@@ -307,6 +315,7 @@ fn encoder_uses_device_progress_without_review_or_flash_commands() {
     );
     let result = encoder(&state);
     assert_eq!(result["phase"], "idle");
+    assert!(result["elapsedSeconds"].is_null());
     assert_eq!(result["variants"][2]["calibrated"], true);
     assert!(state.confirm_workflow("encoder_joint").is_err());
     assert_eq!(state.pending_flag_pulses, VecDeque::from([0, 24, 0]));

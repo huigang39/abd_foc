@@ -3,6 +3,41 @@ mod bars;
 mod labels;
 use labels::{EndpointTag, paint_tags};
 
+fn fitted_bounds(lo: f64, hi: f64) -> (f64, f64) {
+    if !lo.is_finite() || !hi.is_finite() || lo > hi {
+        return (-1., 1.);
+    }
+    let span = hi - lo;
+    let magnitude = lo.abs().max(hi.abs());
+    if span <= (magnitude * f64::EPSILON * 64.).max(f64::MIN_POSITIVE) {
+        let margin = (magnitude * 0.01).max(1e-6);
+        return (lo - margin, hi + margin);
+    }
+    let margin = span * 0.07;
+    let step = 10_f64.powf(span.log10().floor()) * 0.05;
+    let lower = ((lo - margin) / step).floor() * step;
+    let upper = ((hi + margin) / step).ceil() * step;
+    if lower.is_finite() && upper.is_finite() && lower < upper {
+        (lower, upper)
+    } else {
+        (lo, hi)
+    }
+}
+
+fn time_axis_bounds(curves: &[ScopeCurve], right: bool, start: f64, end: f64) -> (f64, f64) {
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    for curve in curves.iter().filter(|c| c.right_axis == right) {
+        for &[x, y] in &curve.points {
+            if x >= start && x <= end && y.is_finite() {
+                lo = lo.min(y);
+                hi = hi.max(y);
+            }
+        }
+    }
+    fitted_bounds(lo, hi)
+}
+
 fn format_tick_label(value: f64, step: f64) -> String {
     if !value.is_finite() {
         return "-".into();
@@ -412,46 +447,7 @@ fn paint_chart(
         if let Some(columns) = bars {
             return columns.peak_range(curves, right);
         }
-        let mut lo = f64::INFINITY;
-        let mut hi = f64::NEG_INFINITY;
-        let mut min_flr = 0.02_f64;
-        for c in curves.iter().filter(|c| c.right_axis == right) {
-            min_flr = min_flr.max(minimum_sparkline_span(&c.unit) * 0.25);
-            for &[_, y] in &c.points {
-                lo = lo.min(y);
-                hi = hi.max(y);
-            }
-        }
-        if !lo.is_finite() || !hi.is_finite() {
-            (-1.0, 1.0)
-        } else {
-            let raw_span = ((hi - lo) * 1.13).max(min_flr).max(0.02);
-            let exp10 = 10.0_f64.powf(raw_span.log10().floor());
-            let norm = raw_span / exp10;
-            let mult = if norm <= 1.0 {
-                1.0
-            } else if norm <= 1.5 {
-                1.5
-            } else if norm <= 2.0 {
-                2.0
-            } else if norm <= 2.5 {
-                2.5
-            } else if norm <= 3.0 {
-                3.0
-            } else if norm <= 4.0 {
-                4.0
-            } else if norm <= 5.0 {
-                5.0
-            } else if norm <= 7.5 {
-                7.5
-            } else {
-                10.0
-            };
-            let span = mult * exp10;
-            let c_step = (span * 0.05).max(1e-6);
-            let center = (((hi + lo) * 0.5) / c_step).round() * c_step;
-            (center - span * 0.5, center + span * 0.5)
-        }
+        time_axis_bounds(curves, right, x_min, x_max)
     };
 
     let (y1_min, y1_max) = if tab["scaleMode"].as_str() == Some("normalized") {
@@ -460,8 +456,8 @@ fn paint_chart(
         compute_y_range(false)
     };
     let (y2_min, y2_max) = compute_y_range(true);
-    let y1_span = (y1_max - y1_min).max(1e-9);
-    let y2_span = (y2_max - y2_min).max(1e-9);
+    let y1_span = (y1_max - y1_min).max(f64::MIN_POSITIVE);
+    let y2_span = (y2_max - y2_min).max(f64::MIN_POSITIVE);
 
     let map_x = |x: f64| -> f32 { min_x + (((x - x_min) / x_span) as f32) * pw };
     let map_y1 = |y: f64| -> f32 { max_y - (((y - y1_min) / y1_span) as f32) * ph };
@@ -971,32 +967,9 @@ fn paint_chart(
                 }
             }
         }
-        let quantize_ov_y = |(lo, hi): (f64, f64), fallback: (f64, f64)| -> (f64, f64) {
-            if !lo.is_finite() || !hi.is_finite() {
-                return fallback;
-            }
-            let raw_sp = ((hi - lo) * 1.20)
-                .max((fallback.1 - fallback.0).abs())
-                .max(0.05);
-            let e10 = 10.0_f64.powf(raw_sp.log10().floor());
-            let nm = raw_sp / e10;
-            let mult = if nm <= 1.0 {
-                1.0
-            } else if nm <= 2.0 {
-                2.0
-            } else if nm <= 5.0 {
-                5.0
-            } else {
-                10.0
-            };
-            let sp = mult * e10;
-            let c_st = (sp * 0.10).max(1e-6);
-            let ctr = (((hi + lo) * 0.5) / c_st).round() * c_st;
-            (ctr - sp * 0.5, ctr + sp * 0.5)
-        };
         if ox.1 > ox.0 + 1e-6 {
-            let qy1 = quantize_ov_y(oy1, (y1_min, y1_max));
-            let qy2 = quantize_ov_y(oy2, (y2_min, y2_max));
+            let qy1 = fitted_bounds(oy1.0, oy1.1);
+            let qy2 = fitted_bounds(oy2.0, oy2.1);
             let mw = 144.0_f32;
             let mh = 50.0_f32;
             let mx = max_x - mw - 10.0;
@@ -1014,8 +987,8 @@ fn paint_chart(
                 .stroke();
 
             let ox_span = (ox.1 - ox.0).max(1e-9);
-            let qy1_span = (qy1.1 - qy1.0).max(1e-9);
-            let qy2_span = (qy2.1 - qy2.0).max(1e-9);
+            let qy1_span = (qy1.1 - qy1.0).max(f64::MIN_POSITIVE);
+            let qy2_span = (qy2.1 - qy2.0).max(f64::MIN_POSITIVE);
 
             for c in curves {
                 if c.overview.len() < 2 {
@@ -1103,4 +1076,53 @@ fn paint_chart(
         p = labels::paint_readout(p, &readout.items, x, min_y + 6., width, ph, is_dark);
     }
     (p, hover_readout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn curve(right_axis: bool, points: Vec<[f64; 2]>) -> ScopeCurve {
+        ScopeCurve {
+            right_axis,
+            points,
+            unit: "rad".into(),
+            label: String::new(),
+            rgb: [0; 3],
+            source_col: 0,
+            pattern: CurvePattern::Solid,
+            line_width: 1.,
+            point_size: 0.,
+            overview: vec![[0., -100.], [1., 100.]],
+            normalization: None,
+            latest: None,
+        }
+    }
+
+    #[test]
+    fn axis_fits_the_visible_encoder_signal_without_the_other_axis_or_history() {
+        let curves = [
+            curve(false, vec![[0., -3.], [1., 0.2188], [2., 0.2201], [3., 3.]]),
+            curve(true, vec![[1., 48.], [2., 48.002]]),
+            curve(false, vec![[1., f64::NAN], [2., f64::INFINITY]]),
+        ];
+        let (lo, hi) = time_axis_bounds(&curves, false, 1., 2.);
+        assert!(lo < 0.2188 && hi > 0.2201);
+        assert!((0.8..0.9).contains(&(0.0013 / (hi - lo))));
+        let (low, high) = time_axis_bounds(&curves, true, 1., 2.);
+        assert!(low < 48. && high > 48.002 && high - low < 0.0025);
+        let (low, high) = time_axis_bounds(&curves, false, 0., 3.);
+        assert!(low < -3. && high > 3.);
+    }
+
+    #[test]
+    fn auto_range_handles_empty_flat_and_small_signals() {
+        assert_eq!(time_axis_bounds(&[], false, 0., 1.), (-1., 1.));
+        for value in [0., -3., 1e6] {
+            let (lo, hi) = fitted_bounds(value, value);
+            assert!(lo.is_finite() && lo < value && value < hi && hi.is_finite());
+        }
+        let (lo, hi) = fitted_bounds(-1e-8, 1e-8);
+        assert!(lo < -1e-8 && hi > 1e-8 && hi - lo < 2.5e-8);
+    }
 }

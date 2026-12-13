@@ -1,6 +1,10 @@
 use super::*;
 
-fn calibration_progress(fast: &Value) -> Option<(String, String, f64)> {
+fn calibration_percent(pct: f64) -> String {
+    format!("{pct:.1}%")
+}
+
+fn calibration_progress(fast: &Value) -> Option<(String, String, f64, u64)> {
     if fast["connected"] != true {
         return None;
     }
@@ -29,6 +33,7 @@ fn calibration_progress(fast: &Value) -> Option<(String, String, f64)> {
         title,
         detail,
         wf["progressPct"].as_f64().unwrap_or(0.).clamp(0., 100.),
+        wf["elapsedSeconds"].as_u64().unwrap_or_default(),
     ))
 }
 
@@ -109,13 +114,15 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
 
         let mut jump_page: Option<String> = None;
         let mut right_badge = String::new();
+        let mut elapsed_seconds = None;
 
         let progress = c.job_progress.get();
         let mut fraction = progress.as_ref().map(|p| p.percent as f32 / 100.);
         let busy = job.is_some() || running_wf.is_some();
         let (mut tone, mut head, mut summary) = if let Some(job_title) = job {
             if let Some(p) = &progress {
-                right_badge = format!("{}%  ·  {} s", p.percent, p.seconds);
+                right_badge = format!("{}%", p.percent);
+                elapsed_seconds = Some(p.seconds);
                 ("accent", job_title, p.detail.clone())
             } else {
                 let proj = dc
@@ -129,9 +136,10 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                     .to_owned();
                 ("accent", job_title, proj)
             }
-        } else if let Some((title, detail, pct)) = running_wf {
+        } else if let Some((title, detail, pct, seconds)) = running_wf {
             fraction = Some(pct as f32 / 100.);
-            right_badge = format!("{pct}%");
+            right_badge = calibration_percent(pct);
+            elapsed_seconds = Some(seconds);
             ("success", title, detail)
         } else if !is_dock_ws {
             let errs = dc
@@ -460,6 +468,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                     view()
                         .w(relative(0.24))
                         .max_w(px(300.))
+                        .flex_shrink_0()
                         .h(px(7.))
                         .rounded_full()
                         .overflow_hidden()
@@ -475,11 +484,40 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             })
             .when(!right_badge.is_empty(), |r| {
                 r.child(
-                    text(right_badge)
-                        .text_xs()
-                        .font_family(pal::FONT_MONO)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(head_c),
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_end()
+                        .flex_shrink_0()
+                        .when(fraction.is_some(), |slot| slot.w(px(48.)))
+                        .child(
+                            text(right_badge)
+                                .app_class("tabular-nums")
+                                .text_xs()
+                                .font_family(pal::FONT_MONO)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(head_c),
+                        ),
+                )
+            })
+            .when_some(elapsed_seconds, |r, seconds| {
+                r.child(text("·").text_xs().text_color(head_c)).child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_end()
+                        .flex_shrink_0()
+                        .w(px(48.))
+                        .child(
+                            text(format!("{seconds} s"))
+                                .app_class("tabular-nums")
+                                .text_xs()
+                                .font_family(pal::FONT_MONO)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(head_c),
+                        ),
                 )
             })
             .into_element()
@@ -503,22 +541,42 @@ fn breathing_rgb(peak: u32, amount: f32) -> u32 {
 mod tests {
     use super::*;
     #[test]
+    fn calibration_percentage_keeps_the_decimal_place_at_whole_values() {
+        for (pct, label) in [
+            (0., "0.0%"),
+            (9.9, "9.9%"),
+            (10., "10.0%"),
+            (52.9, "52.9%"),
+            (53., "53.0%"),
+            (99.9, "99.9%"),
+            (100., "100.0%"),
+        ] {
+            assert_eq!(calibration_percent(pct), label);
+        }
+    }
+
+    #[test]
     fn calibration_progress_tracks_the_running_operation_and_disconnect() {
-        let mut fast = json!({"connected":true,"workflows":[{"title":"电角度零位校准","phase":"running","progressPct":74,"scatterCount":256}]});
+        let mut fast = json!({"connected":true,"workflows":[{"title":"电角度零位校准","phase":"running","progressPct":74,"elapsedSeconds":43,"scatterCount":256}]});
         assert_eq!(
             calibration_progress(&fast),
-            Some(("电角度零位校准".into(), "进行中 · 256 个采样点".into(), 74.))
+            Some((
+                "电角度零位校准".into(),
+                "进行中 · 256 个采样点".into(),
+                74.,
+                43
+            ))
         );
         fast["workflows"][0] = json!({"id":"encoder_joint","title":"编码器标定","stage":5,"phase":"running","progressPct":27.5});
         assert_eq!(
             calibration_progress(&fast),
-            Some(("编码器标定".into(), "电机轴标定中".into(), 27.5))
+            Some(("编码器标定".into(), "电机轴标定中".into(), 27.5, 0))
         );
         fast["workflows"][0] =
             json!({"id":"encoder_joint","title":"编码器标定","phase":"running","progressPct":66});
         assert_eq!(
             calibration_progress(&fast),
-            Some(("编码器标定".into(), "输出轴标定中".into(), 66.))
+            Some(("编码器标定".into(), "输出轴标定中".into(), 66., 0))
         );
         for phase in [
             "idle",

@@ -72,18 +72,24 @@ impl RtlinkDaemonState {
                         .iter()
                         .all(|variant| variant["calibrated"] == true)
                 };
-            let (phase_str, progress_tenths) = match phase {
+            let (phase_str, progress_tenths, elapsed_seconds) = match phase {
                 WorkflowPhase::Idle | WorkflowPhase::Committed => {
                     if calibrated {
-                        ("committed", 1000)
+                        ("committed", 1000, None)
                     } else {
-                        ("idle", 0)
+                        ("idle", 0, None)
                     }
                 }
                 WorkflowPhase::Running {
-                    progress_tenths, ..
-                } => ("running", progress_tenths),
-                WorkflowPhase::PendingConfirm => ("pending_confirm", 1000),
+                    started,
+                    progress_tenths,
+                    ..
+                } => (
+                    "running",
+                    progress_tenths,
+                    Some(started.elapsed().as_secs()),
+                ),
+                WorkflowPhase::PendingConfirm => ("pending_confirm", 1000, None),
             };
             let feedback_seen = matches!(
                 phase,
@@ -140,6 +146,7 @@ impl RtlinkDaemonState {
                 "activeVariant": active_var,
                 "activeVariantLabel": active_var_label,
                 "progressPct": f64::from(progress_tenths) / 10.,
+                "elapsedSeconds": elapsed_seconds,
                 "feedbackSeen": feedback_seen,
                 "stage": stage,
                 "scatterCount": scatter_len,
