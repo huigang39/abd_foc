@@ -224,10 +224,9 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                             )
                             .child(actions),
                     )
-                    .when(
-                        wf["requiresConfirm"] == true || phase == "running",
-                        |card| card.child(progress::calibration_steps(&c, wf, phase)),
-                    )
+                    .when(is_connected && phase == "running", |card| {
+                        card.child(progress::calibration_steps(&c, wf))
+                    })
                     .when(
                         has_variants && phase != "running" && phase != "pending_confirm",
                         |card| {

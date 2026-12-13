@@ -194,6 +194,38 @@ fn disconnected_device_preserves_fast_state_and_rejects_sdo_writes() {
 }
 
 #[test]
+fn midi_drag_changes_the_next_sound_frame_without_starting_a_paused_drive() {
+    let mut state = RtlinkDaemonState::new(Some(&yita_rtlink_path()), None);
+    state.midi.polyphony = 1;
+    state.midi.playing = true;
+    let seek = |state: &mut RtlinkDaemonState, position: f64| {
+        let reply = handle_rpc_request(
+            state,
+            &json!({"id":1,"method":"midi.seek","params":{"positionS":position}}),
+        );
+        assert_eq!(reply["result"]["midi"]["positionS"], position);
+        state.midi.step_mailbox_sound(0.004, 1.0)
+    };
+    let notes = state.midi.current_track().unwrap().notes.clone();
+    let first = notes.first().unwrap();
+    let next = notes
+        .iter()
+        .find(|n| n.pitch != first.pitch && n.start_s >= first.start_s + first.duration_s)
+        .unwrap();
+    let a = seek(&mut state, first.start_s).unwrap();
+    let b = seek(&mut state, next.start_s).unwrap();
+    assert!(a[2] > 0. && b[2] > 0. && a[2] != b[2]);
+    assert_eq!(seek(&mut state, first.start_s).unwrap()[2], a[2]);
+    state.midi.paused = true;
+    assert!(seek(&mut state, next.start_s).is_none());
+    assert!(state.midi.paused);
+    state.midi.stop();
+    state.midi.step_mailbox_sound(0.004, 1.0);
+    assert!(seek(&mut state, first.start_s).is_none());
+    assert!(!state.midi.playing);
+}
+
+#[test]
 fn encoder_commit_requires_both_axis_flags_for_global_completion() {
     let mut state = RtlinkDaemonState::new(Some(&yita_rtlink_path()), None);
     state.connected = true;

@@ -16,6 +16,7 @@ pub(super) fn render_midi_panel_block(ctx: &StudioCtx) -> AnyElement {
     let roll_size = signal((640.0_f32, 260.0_f32));
     let view_window = signal((0.0_f64, 12.0_f64));
     let scrubbing = signal(None::<(f64, f64, f64)>);
+    let seek_position = live_parameter(ctx.clone(), "midi.seek", "positionS");
     let fast_sig = ctx.link_fast;
 
     let connected = computed(move || fast_sig.get()["connected"] == true);
@@ -190,7 +191,10 @@ pub(super) fn render_midi_panel_block(ctx: &StudioCtx) -> AnyElement {
                     .gap_2()
                     .child(dynamic(move || {
                         let mf = &fast_tbar.get()["midi"];
-                        let pos = mf["positionS"].as_f64().unwrap_or(0.0);
+                        let pos = scrubbing
+                            .get()
+                            .map(|(_, _, pos)| pos)
+                            .unwrap_or_else(|| mf["positionS"].as_f64().unwrap_or(0.0));
                         let dur = mf["durationS"].as_f64().unwrap_or(dur_s);
                         let hz = mf["activeHz"].as_f64().unwrap_or(0.0);
                         let txt = if hz >= 20.0 {
@@ -254,7 +258,8 @@ pub(super) fn render_midi_panel_block(ctx: &StudioCtx) -> AnyElement {
             );
 
         let notes_paint = Rc::clone(&notes_rc);
-        let seek = c.clone();
+        let seek = seek_position.clone();
+        let drag = seek.clone();
         let displayed = computed(move || {
             let (pos, playing) = playback.get();
             if let Some((start, span, preview)) = scrubbing.get() {
@@ -272,8 +277,12 @@ pub(super) fn render_midi_panel_block(ctx: &StudioCtx) -> AnyElement {
         let preview_at = move |x: f32| {
             let (start, span, _, _) = displayed.get_untracked();
             let pos = position_at(x, roll_size.get_untracked().0, start, span, dur_s);
-            scrubbing.set(Some((start, span, pos)));
+            if scrubbing.get_untracked() != Some((start, span, pos)) {
+                scrubbing.set(Some((start, span, pos)));
+                drag(pos);
+            }
         };
+        let begin = preview_at.clone();
         let roll_canvas = view()
             .flex_1()
             .w_full()
@@ -307,7 +316,7 @@ pub(super) fn render_midi_panel_block(ctx: &StudioCtx) -> AnyElement {
             .keep_touches(true)
             .on_responder_grant(move |e: &ResponderEvent| {
                 if e.location.x.0 >= MIDI_PIANO_KEY_W {
-                    preview_at(e.location.x.0);
+                    begin(e.location.x.0);
                 }
             })
             .on_responder_move(move |e: &ResponderEvent| {
@@ -326,7 +335,7 @@ pub(super) fn render_midi_panel_block(ctx: &StudioCtx) -> AnyElement {
                     );
                     view_window.set((start, span));
                     scrubbing.set(None);
-                    seek.call_rtlink("midi.seek", json!({"positionS":pos}), None);
+                    seek(pos);
                 }
             })
             .on_responder_terminate(move |_: &ResponderEvent| scrubbing.set(None))

@@ -5,10 +5,7 @@ fn calibration_progress(fast: &Value) -> Option<(String, String, f64)> {
         return None;
     }
     let workflows = fast["workflows"].as_array()?;
-    let wf = workflows
-        .iter()
-        .find(|w| w["phase"] == "running")
-        .or_else(|| workflows.iter().find(|w| w["phase"] == "pending_confirm"))?;
+    let wf = workflows.iter().find(|w| w["phase"] == "running")?;
     let mut title = wf["title"].as_str().unwrap_or("校准").to_owned();
     if let Some(label) = wf["activeVariantLabel"].as_str().filter(|v| !v.is_empty()) {
         title.push_str(" · ");
@@ -21,8 +18,6 @@ fn calibration_progress(fast: &Value) -> Option<(String, String, f64)> {
             9..=16 => "输出轴标定中",
             _ => "正在读取标定结果",
         }
-    } else if wf["phase"] == "pending_confirm" {
-        "待写入"
     } else {
         "进行中"
     };
@@ -519,11 +514,23 @@ mod tests {
             calibration_progress(&fast),
             Some(("编码器标定".into(), "电机轴标定中".into(), 27.5))
         );
-        fast["workflows"][0] = json!({"id":"encoder_joint","title":"编码器标定","phase":"running","progressPct":66});
+        fast["workflows"][0] =
+            json!({"id":"encoder_joint","title":"编码器标定","phase":"running","progressPct":66});
         assert_eq!(
             calibration_progress(&fast),
             Some(("编码器标定".into(), "输出轴标定中".into(), 66.))
         );
+        for phase in [
+            "idle",
+            "pending_confirm",
+            "committed",
+            "failed",
+            "discarded",
+        ] {
+            fast["workflows"][0]["phase"] = json!(phase);
+            assert!(calibration_progress(&fast).is_none());
+        }
+        fast["workflows"][0]["phase"] = json!("running");
         fast["connected"] = json!(false);
         assert!(calibration_progress(&fast).is_none());
     }

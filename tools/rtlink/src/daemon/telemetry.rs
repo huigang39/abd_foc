@@ -5,6 +5,9 @@ impl RtlinkDaemonState {
         if let Some(p) = self.scope_port {
             return Some(p);
         }
+        if cfg!(test) {
+            return None;
+        }
         let disc = std::env::temp_dir()
             .join("rtscope")
             .join("rtscope-daemon.json");

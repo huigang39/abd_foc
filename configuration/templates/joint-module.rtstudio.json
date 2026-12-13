@@ -1809,6 +1809,7 @@
             },
             {
               "kind": "segmented_tabs",
+              "variant": "underline",
               "valuePath": "$ui/control_tab",
               "options": [
                 { "value": "motion", "label": "运动" },

@@ -109,6 +109,9 @@ pub fn notify_local_daemons(
     rtscope_path: Option<&Path>,
     rtscope_inline: Option<&Value>,
 ) {
+    if cfg!(test) {
+        return;
+    }
     let scope_disc = std::env::temp_dir()
         .join("rtscope")
         .join("rtscope-daemon.json");

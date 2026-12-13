@@ -17,6 +17,30 @@ fn destinations(doc: &Value) -> Vec<Value> {
     items
 }
 
+fn include_open_panels(items: &mut Vec<Value>, ws: &str, panels: Vec<String>) {
+    for id in panels {
+        if items.iter().any(|v| v["workspace"] == ws && v["id"] == id) {
+            continue;
+        }
+        let title = if let Some(suffix) = id.strip_prefix("op::scope:") {
+            crate::state::scope_title(suffix)
+        } else if id == crate::state::FRICTION_RESULT {
+            "摩擦特性".to_owned()
+        } else {
+            continue;
+        };
+        items.push(json!({"workspace":ws,"group":"panels","id":id,"title":title}));
+    }
+}
+
+fn live_destinations(ctx: &StudioCtx) -> Vec<Value> {
+    let mut items = destinations(&ctx.workbench.get_untracked());
+    for (ws, layout) in ctx.dock_layouts.get_untracked().iter() {
+        include_open_panels(&mut items, ws, collect_layout_panels(layout));
+    }
+    items
+}
+
 pub(super) fn list(ctx: &StudioCtx, group: &str) -> Result<Value, String> {
     let items = match group {
         "projects" => ctx.code_state.get_untracked()["presets"]["workspaceProjects"]
@@ -47,12 +71,10 @@ pub(super) fn list(ctx: &StudioCtx, group: &str) -> Result<Value, String> {
             }
             items
         }
-        "views" | "workspaces" | "pages" | "panels" | "presets" => {
-            destinations(&ctx.workbench.get_untracked())
-                .into_iter()
-                .filter(|v| group == "views" || v["group"] == group)
-                .collect()
-        }
+        "views" | "workspaces" | "pages" | "panels" | "presets" => live_destinations(ctx)
+            .into_iter()
+            .filter(|v| group == "views" || v["group"] == group)
+            .collect(),
         _ => {
             return Err(format!(
                 "未知列表 {group}，运行 rtstudio help list 查看选项"
@@ -63,7 +85,7 @@ pub(super) fn list(ctx: &StudioCtx, group: &str) -> Result<Value, String> {
 }
 
 fn resolve(
-    doc: &Value,
+    items: &[Value],
     group: &str,
     query: &str,
     workspace: Option<&str>,
@@ -72,12 +94,13 @@ fn resolve(
         return Err("缺少页面或面板名称".into());
     }
     let query = query.strip_prefix("cfg::").unwrap_or(query);
-    let mut options = destinations(doc)
-        .into_iter()
+    let mut options = items
+        .iter()
         .filter(|it| {
             (group == "views" || it["group"] == group)
                 && workspace.is_none_or(|ws| it["workspace"] == ws)
         })
+        .cloned()
         .collect::<Vec<_>>();
     if let Some(index) = query
         .strip_prefix("op::scope:")
@@ -123,7 +146,7 @@ pub(super) fn navigate(ctx: &StudioCtx, cmd: &Value) -> Result<Value, String> {
     } else {
         ("workspaces", ws.ok_or("请指定工作区、页面或面板")?)
     };
-    let dest = resolve(&ctx.workbench.get_untracked(), group, target, ws)?;
+    let dest = resolve(&live_destinations(ctx), group, target, ws)?;
     let workspace = dest["workspace"].as_str().ok_or("工作区未设置 ID")?;
     let id = dest["id"].as_str().ok_or("目标未设置 ID")?;
     match dest["group"].as_str() {
@@ -143,7 +166,17 @@ mod tests {
     use super::*;
     #[test]
     fn match_workspace_views_without_guessing_an_unknown_id() {
-        let doc = json!({"workspaces":[{"id":"configure","pages":[{"id":"build","title":"构建"}]},{"id":"operate","panels":[{"id":"op::scope","title":"示波器"}]}]});
+        let mut doc = destinations(
+            &json!({"workspaces":[{"id":"configure","pages":[{"id":"build","title":"构建"}]},{"id":"operate","panels":[{"id":"op::scope","title":"示波器"}]}]}),
+        );
+        let zero = "op::scope:electrical_zero";
+        include_open_panels(&mut doc, "operate", vec!["op::scope".into(), zero.into()]);
+        for name in [zero, "电角度零位校准", "scope:electrical_zero"] {
+            assert_eq!(
+                resolve(&doc, "panels", name, Some("operate")).unwrap()["id"],
+                zero
+            );
+        }
         for name in ["scope", "示波器", "op::scope"] {
             assert_eq!(
                 resolve(&doc, "views", name, None).unwrap()["id"],

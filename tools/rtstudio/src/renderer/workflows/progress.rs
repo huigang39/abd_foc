@@ -143,43 +143,24 @@ fn step_labels(id: &str, stage: u32) -> (&'static [&'static str], usize) {
     }
 }
 
-pub(super) fn calibration_steps(ctx: &StudioCtx, wf: &Value, phase: &str) -> AnyElement {
+pub(super) fn calibration_steps(ctx: &StudioCtx, wf: &Value) -> AnyElement {
     let id = wf["id"].as_str().unwrap_or_default().to_owned();
-    let active = matches!(phase, "running" | "pending_confirm");
-    let pending = phase == "pending_confirm";
-    let finished = phase == "committed";
-    let variant = if active {
-        wf["activeVariant"].as_str().unwrap_or_default().to_owned()
-    } else {
-        String::new()
-    };
-    if id == "encoder_joint" && !active {
-        return view().into_element();
-    }
+    let variant = wf["activeVariant"].as_str().unwrap_or_default().to_owned();
     let fast = ctx.link_fast;
     let code = ctx.code_state;
     let steps = computed(move || {
-        let (stage, percent) = if finished || pending {
-            (5, 100.)
-        } else if active {
-            let snapshot = fast.get();
-            let item = snapshot["workflows"]
-                .as_array()
-                .and_then(|list| list.iter().find(|w| w["id"] == id))
-                .unwrap_or(&Value::Null);
-            let stage = if id == "encoder_joint" {
-                crate::state::calibration::encoder_stage(item, &snapshot)
-            } else {
-                item["stage"].as_u64().unwrap_or_default() as u32
-            };
-            (stage, item["progressPct"].as_f64().unwrap_or_default())
-        } else {
-            (0, 0.)
-        };
+        let snapshot = fast.get();
+        let item = snapshot["workflows"]
+            .as_array()
+            .and_then(|list| list.iter().find(|w| w["id"] == id))
+            .unwrap_or(&Value::Null);
         if id == "encoder_joint" {
+            let stage = crate::state::calibration::encoder_stage(item, &snapshot);
             let (stages, labels) = encoder_stages(stage, &variant);
             return (Some(stages), labels, 0);
         }
+        let stage = item["stage"].as_u64().unwrap_or_default() as u32;
+        let percent = item["progressPct"].as_f64().unwrap_or_default();
         let cycles = if id == "electrical_zero" {
             electrical_cycles(&code.get()["v3"], stage, percent)
         } else {
@@ -189,13 +170,6 @@ pub(super) fn calibration_steps(ctx: &StudioCtx, wf: &Value, phase: &str) -> Any
             return (Some(cycles), &["正向", "反向"][..], 0);
         }
         let (labels, step) = step_labels(&id, stage);
-        let step = if finished {
-            labels.len()
-        } else if pending {
-            labels.len().saturating_sub(1)
-        } else {
-            step
-        };
         (cycles, labels, step)
     });
     dynamic(move || {
