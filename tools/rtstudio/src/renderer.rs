@@ -7741,11 +7741,7 @@ fn render_gravity_panel_block(ctx: &StudioCtx) -> AnyElement {
             }));
         }
         step3_col = step3_col.child(action_btn_flex(
-            if is_comp {
-                "停止重力补偿"
-            } else {
-                "开启重力补偿"
-            },
+            if is_comp { "关闭" } else { "开启" },
             Some(if is_comp { "stop" } else { "play" }),
             if is_comp {
                 BtnTone::Danger
