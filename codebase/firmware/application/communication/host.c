@@ -60,13 +60,14 @@ static void accept(HostState *host_state,
     const uint16_t word = mailbox->controlword;
     const int8_t mode = mailbox->mode;
     const uint8_t flags = mailbox->flags;
-    const bool nonlinear = (flags & 8u) != 0;
-    const bool friction = flags == 128u;
-    const bool ripple = flags == 129u;
     const bool review_commit = flags == 130u;
     const bool review_discard = flags == 131u;
     const bool review_hold = flags == 132u;
     const bool review_action = review_commit || review_discard || review_hold;
+    const bool nonlinear = (flags & 8u) != 0;
+    const bool friction = flags == 128u;
+    const bool ripple = flags == 129u;
+    const bool pd_override = !review_action && (flags & 4u) != 0u;
     const uint8_t calibration_kind = ripple ? 5u : friction ? 4u : !nonlinear ? 0u : (flags & 16u) ? 3u
                                                      : (flags & 128u) ? 2u : 1u;
     const uint32_t faults = blocking_faults(mode, previous->faults, (word & 0x0800u) != 0);
@@ -111,7 +112,9 @@ static void accept(HostState *host_state,
                               (flags & 144u) != 144u
                             : ripple ? drive_config->torque_ripple_identification_enabled
                             : friction ? drive_config->friction_identification_enabled
-                            : review_action ? (!(word & 8u) && !previous->gate_enabled && !previous->calibrating)
+                            : review_action ? (!(word & 8u) &&
+                                  ((review_discard && previous->calibrating) ||
+                                   (!previous->gate_enabled && !previous->calibrating)))
                                        : (flags & ~119u) == 0u);
     if ((friction || ripple) && ((word & 8u) || !previous->alignment_ready ||
         (previous->gate_enabled && !previous->calibrating) ||
@@ -128,9 +131,9 @@ static void accept(HostState *host_state,
         (!drive_config->output_zero_enabled || (flags & 101u) ||
          (word & 8u) || previous->gate_enabled || previous->calibrating))
         valid = false;
-    if ((flags & 4u) && (mode != -128 || (flags & 64u) || values[4] < 0.0f || values[5] < 0.0f))
+    if (pd_override && (mode != -128 || (flags & 64u) || values[4] < 0.0f || values[5] < 0.0f))
         valid = false;
-    if ((flags & 1u) && !ripple && !drive_config->calibration_enabled)
+    if (!review_action && (flags & 1u) && !ripple && !drive_config->calibration_enabled)
         valid = false;
     for (unsigned i = 0; i < 15; ++i)
         valid = valid && isfinite(values[i]);
@@ -211,7 +214,7 @@ static void accept(HostState *host_state,
     host_state->position_rad = values[0];
     host_state->pd_kp = values[4];
     host_state->pd_kd = values[5];
-    host_state->pd_override = (flags & 4u) != 0u;
+    host_state->pd_override = pd_override;
     host_state->speed_rad_s = values[1];
     host_state->command_commit = commit;
     host_state->command_session = session;

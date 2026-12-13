@@ -6,6 +6,7 @@
 
 typedef struct {
     float bandwidth_hz;
+    float max_sample_age_s;
     float max_sample_interval_s;
     int8_t direction;
     float resolution_rad;

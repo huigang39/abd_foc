@@ -842,23 +842,32 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 0.0
             }
         };
-        let mut max_sample_interval = sensor_timeout.max(if outer > 0.0 {
+        let control_window_us = if outer > 0.0 {
             2.0 * (1_000_000.0 / outer).ceil()
         } else {
             0.0
-        }) * 1e-6;
-        if capabilities["speed"]["method"] == "difference" && speed_limit > 0.0 {
-            max_sample_interval = max_sample_interval.min(
-                std::f64::consts::PI * 0.99 / (speed_limit * if output_axis { 1.0 } else { ratio }),
-            );
-        }
+        };
+        let axis_limit = speed_limit * if output_axis { 1.0 } else { ratio };
+        let phase_window_s = if axis_limit > 0.0 {
+            std::f64::consts::PI * 0.99 / axis_limit
+        } else {
+            f64::INFINITY
+        };
+        let max_sample_interval = ((sensor_timeout + control_window_us) * 1e-6).min(phase_window_s);
+        let max_sample_age = (sensor_timeout * 1e-6).min(phase_window_s);
         let counts_key = if output_axis { "outputEncoderCountsPerRev" } else { "motorEncoderCountsPerRev" };
         let counts = params("hw-drivers")[counts_key].as_f64().unwrap_or(0.0);
         if !counts.is_finite() || counts < 1.0 {
             errors.push(problem(&format!("hw-drivers.{counts_key}"), crate::terminal::tr("Specify valid encoder counts per revolution for speed feedback.", "速度反馈需要有效的编码器每圈计数")));
         }
         let resolution = if counts >= 1.0 { std::f64::consts::TAU / counts } else { 0.0 };
-        config["speed_observer"] = json!({"bandwidth_hz":capabilities["speed"]["bandwidthHz"],"max_sample_interval_s":max_sample_interval,"direction":1,"resolution_rad":resolution});
+        config["speed_observer"] = json!({
+            "bandwidth_hz": capabilities["speed"]["bandwidthHz"],
+            "max_sample_age_s": max_sample_age,
+            "max_sample_interval_s": max_sample_interval,
+            "direction": 1,
+            "resolution_rad": resolution
+        });
         config["position_output_axis"] = json!(output_axis);
         let speed_loop = array(&motion["controlLoops"])
             .iter()

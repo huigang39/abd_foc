@@ -54,6 +54,7 @@ bool speed_observer_init(SpeedObserverState *state, const SpeedObserverConfig *c
     memset(state, 0, sizeof(*state));
     if (!isfinite(requested.bandwidth_hz) || requested.bandwidth_hz <= 0.0f ||
         requested.bandwidth_hz > FLT_MAX / OBSERVER_TAU ||
+        !isfinite(requested.max_sample_age_s) || requested.max_sample_age_s <= 0.0f ||
         !isfinite(requested.max_sample_interval_s) || requested.max_sample_interval_s <= 0.0f ||
         (requested.direction != 1 && requested.direction != -1) ||
         (!isfinite(requested.resolution_rad) || requested.resolution_rad <= 0))
@@ -152,7 +153,7 @@ SpeedObserverOutput speed_observer_sample(SpeedObserverState *state, float angle
         return (SpeedObserverOutput){0};
     const uint32_t age_us = now_us - sample_us;
     if (!valid || !isfinite(angle_rad) || age_us >= UINT32_C(0x80000000) ||
-        (float)age_us * 1e-6f > state->config.max_sample_interval_s) {
+        (float)age_us * 1e-6f > state->config.max_sample_age_s) {
         speed_observer_reset(state);
         return output(state, false);
     }

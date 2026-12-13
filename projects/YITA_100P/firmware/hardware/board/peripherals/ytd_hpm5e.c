@@ -64,9 +64,9 @@ static const uint8_t channels[2][3] = {{5, 6, 2}, {4, 7, 3}};
 __attribute__((section(".ahb_dma"),
                aligned(32))) static volatile adc16_pmt_dma_data_t samples[2][16];
 static FAST_DATA volatile uint16_t temperatures[2];
-static FAST_DATA uint32_t temperature_time, temperature_sample_time;
-static FAST_DATA float temperature_c[2];
-static FAST_DATA bool temperature_valid[2];
+static FAST_DATA volatile uint32_t temperature_time, temperature_sample_time;
+static FAST_DATA volatile float temperature_c[2];
+static FAST_DATA volatile bool temperature_valid[2];
 
 uint32_t board_now_us(void) {
     const uint64_t ticks = mchtmr_get_count(HPM_MCHTMR);
@@ -446,28 +446,25 @@ void board_poll(void) {
 }
 
 void board_temperature_poll(void) {
-    const uint32_t now = board_now_us();
-    if ((uint32_t)(now - temperature_time) < TEMPERATURE_PERIOD_US)
-        return;
     uint16_t raw[2];
     uint32_t irq = platform_irq_save();
     raw[0] = temperatures[0];
     raw[1] = temperatures[1];
-    uint32_t sampled = temperature_sample_time;
+    const uint32_t sampled = temperature_sample_time;
     platform_irq_restore(irq);
+    const bool fresh = (uint32_t)(board_now_us() - sampled) <= TEMPERATURE_FRESH_US;
     float values[2] = {0};
     bool valid[2];
     for (unsigned i = 0; i < 2; ++i)
-        valid[i] = (uint32_t)(now - sampled) <= TEMPERATURE_FRESH_US &&
-                   ntc_temperature(config.temperature_models[i],
-                                   (float)raw[i] / 65535.0f,
-                                   config.temperature_divider_ohm[i],
-                                   &values[i]);
+        valid[i] = fresh && ntc_temperature(config.temperature_models[i],
+                                            (float)raw[i] / 65535.0f,
+                                            config.temperature_divider_ohm[i],
+                                            &values[i]);
     irq = platform_irq_save();
     for (unsigned i = 0; i < 2; ++i) {
         temperature_c[i] = values[i];
         temperature_valid[i] = valid[i];
     }
-    temperature_time = now;
+    temperature_time = sampled;
     platform_irq_restore(irq);
 }

@@ -32,7 +32,8 @@
     .pd_kd = 0.05f,
     .speed_observer = {
         .bandwidth_hz = 159.0f,
-        .max_sample_interval_s = 0.0005f,
+        .max_sample_age_s = 0.0005f,
+        .max_sample_interval_s = 0.001f,
         .direction = 1,
         .resolution_rad = 4.79369e-5f,
     },
