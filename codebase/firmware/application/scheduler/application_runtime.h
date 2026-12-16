@@ -3,7 +3,7 @@
 
 #include "current_transport.h"
 #include "hardware_transport.h"
-#include "parameter_store.h"
+#include "parameter_flash.h"
 
 bool application_runtime_init(CurrentTransport *current,
                               HardwareTransport *hardware,
@@ -14,6 +14,7 @@ bool application_runtime_init(CurrentTransport *current,
                               uint32_t (*clock_us)(void),
                               void (*temperature_poll)(void),
                               void (*communication_poll)(void));
+const struct DriveConfig *application_runtime_config(void);
 void application_runtime_poll(void);
 void application_runtime_resume(void);
 void application_runtime_maintenance(void);

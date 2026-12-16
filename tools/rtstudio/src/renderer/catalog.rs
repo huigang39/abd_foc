@@ -1,9 +1,92 @@
 use super::*;
+use std::collections::HashSet;
+
+pub(super) struct CatalogGroup {
+    when: Value,
+    pub(super) title: Option<String>,
+    right_text: Option<String>,
+    keys: Vec<String>,
+    prefixes: Vec<String>,
+    excludes: Vec<String>,
+}
+
+impl CatalogGroup {
+    pub(super) fn parse(group: &Value) -> Self {
+        let strings = |key: &str| {
+            group[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        };
+        Self {
+            when: group["when"].clone(),
+            title: group["title"].as_str().map(str::to_owned),
+            right_text: group["rightText"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+            keys: strings("keys"),
+            prefixes: strings("prefixes"),
+            excludes: strings("excludeKeys"),
+        }
+    }
+
+    fn claims(&self, key: &str) -> bool {
+        self.keys.iter().any(|k| k == key) || self.prefixes.iter().any(|p| key.starts_with(p))
+    }
+}
+
+// A hidden group still owns its parameters. Exclusions may be displayed by
+// a later group but must never reappear in the ungrouped section.
+pub(super) fn group_parameters<'a>(
+    params: &[&'a Value],
+    groups: &[CatalogGroup],
+    visible: impl Fn(&Value) -> bool,
+) -> (Vec<Vec<&'a Value>>, Vec<&'a Value>) {
+    let mut claimed = HashSet::new();
+    let mut used = HashSet::new();
+    let mut sections = Vec::with_capacity(groups.len());
+    for group in groups {
+        let mut selected = Vec::new();
+        let show = visible(&group.when);
+        for &param in params {
+            let key = param["key"].as_str().unwrap_or("");
+            if group.claims(key) {
+                claimed.insert(key);
+                if show && !group.excludes.iter().any(|k| k == key) && used.insert(key) {
+                    selected.push(param);
+                }
+            }
+        }
+        sections.push(selected);
+    }
+    let remaining = params
+        .iter()
+        .copied()
+        .filter(|p| {
+            let key = p["key"].as_str().unwrap_or("");
+            !key.is_empty() && !claimed.contains(key)
+        })
+        .collect();
+    (sections, remaining)
+}
+
+pub(super) fn catalog_selection(field: &Value) -> bool {
+    matches!(field["type"].as_str(), Some("multiselect" | "array"))
+}
 
 pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let mod_id = block["moduleId"].as_str().unwrap_or("").to_owned();
     let only_grouped = block["onlyGrouped"].as_bool().unwrap_or(false);
-    let groups = block["groups"].as_array().cloned().unwrap_or_default();
+    let groups: Vec<_> = block["groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(CatalogGroup::parse)
+        .collect();
     let c = ctx.clone();
     let saved_toc = use_context::<PageTocRegistry>();
 
@@ -15,19 +98,20 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
             let Some(mod_doc) = dc.code["moduleCatalog"]
                 .as_array()
                 .and_then(|arr| arr.iter().find(|m| m["id"].as_str() == Some(&mod_id)))
-                .cloned()
             else {
                 return view().into_element();
             };
 
             let title = mod_doc["title"].as_str().unwrap_or(&mod_id);
-            let all_params = mod_doc["params"].as_array().cloned().unwrap_or_default();
-            let children = mod_doc["children"].as_array().cloned().unwrap_or_default();
+            let all_params = mod_doc["params"].as_array().into_iter().flatten();
+            let children = mod_doc["children"]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice);
 
             let mut multiselect_params = Vec::new();
             let mut params = Vec::new();
             for p in all_params {
-                if matches!(p["type"].as_str(), Some("multiselect" | "array")) {
+                if catalog_selection(p) {
                     multiselect_params.push(p);
                 } else {
                     params.push(p);
@@ -37,7 +121,7 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
             let mut stack = view().flex().flex_col().w_full().gap_3p5();
 
             if !only_grouped {
-                for mp in &multiselect_params {
+                for &mp in &multiselect_params {
                     let mp_title = mp["label"]
                         .as_str()
                         .filter(|s| !s.is_empty())
@@ -52,68 +136,14 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
             }
 
             if !groups.is_empty() && !params.is_empty() {
-                let mut claimed = std::collections::HashSet::new();
-                for g in &groups {
-                    let g_keys: Vec<&str> = g["keys"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                        .collect();
-                    let g_prefixes: Vec<&str> = g["prefixes"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                        .collect();
-                    for p in &params {
-                        let k = p["key"].as_str().unwrap_or("");
-                        if g_keys.contains(&k) || g_prefixes.iter().any(|pre| k.starts_with(pre)) {
-                            claimed.insert(k.to_owned());
-                        }
-                    }
-                }
-
-                let mut used = std::collections::HashSet::new();
-                for g in &groups {
-                    if !dc.eval_when(&g["when"]) {
-                        continue;
-                    }
-                    let g_title = dc.interpolate(g["title"].as_str().unwrap_or(title));
-                    let g_keys: Vec<&str> = g["keys"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                        .collect();
-                    let g_prefixes: Vec<&str> = g["prefixes"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                        .collect();
-                    let g_excludes: Vec<&str> = g["excludeKeys"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                        .collect();
-
-                    let mut matched = Vec::new();
-                    for p in &params {
-                        let k = p["key"].as_str().unwrap_or("");
-                        if used.contains(k) || g_excludes.contains(&k) {
-                            continue;
-                        }
-                        if g_keys.contains(&k) || g_prefixes.iter().any(|pre| k.starts_with(pre)) {
-                            used.insert(k.to_owned());
-                            matched.push(p);
-                        }
-                    }
+                let (sections, unclaimed) =
+                    group_parameters(&params, &groups, |when| dc.eval_when(when));
+                for (group, matched) in groups.iter().zip(sections) {
                     if matched.is_empty() {
                         continue;
                     }
-                    let g_right = g["rightText"].as_str().filter(|s| !s.is_empty()).map(|rt| {
+                    let g_title = dc.interpolate(group.title.as_deref().unwrap_or(title));
+                    let g_right = group.right_text.as_deref().map(|rt| {
                         text(dc.interpolate(rt))
                             .app_class("tabular-nums")
                             .text_xs()
@@ -121,32 +151,21 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
                             .text_color(pal::TEXT_MUTED)
                             .into_element()
                     });
-                    let matched_vals: Vec<Value> = matched.into_iter().cloned().collect();
                     stack = stack.child(section_card(
                         g_title,
                         "",
                         g_right,
-                        build_schema_param_table(&c, &matched_vals, false),
+                        build_schema_param_table(&c, matched, false),
                     ));
                 }
 
-                if !only_grouped {
-                    let unclaimed: Vec<Value> = params
-                        .iter()
-                        .filter(|p| {
-                            let k = p["key"].as_str().unwrap_or("");
-                            !k.is_empty() && !claimed.contains(k)
-                        })
-                        .cloned()
-                        .collect();
-                    if !unclaimed.is_empty() {
-                        stack = stack.child(section_card(
-                            title,
-                            "",
-                            None,
-                            build_schema_param_table(&c, &unclaimed, false),
-                        ));
-                    }
+                if !only_grouped && !unclaimed.is_empty() {
+                    stack = stack.child(section_card(
+                        title,
+                        "",
+                        None,
+                        build_schema_param_table(&c, unclaimed, false),
+                    ));
                 }
             } else if !only_grouped
                 && (!params.is_empty() || (children.is_empty() && multiselect_params.is_empty()))
@@ -157,21 +176,21 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
                         .text_color(pal::TEXT_MUTED)
                         .into_element()
                 } else {
-                    build_schema_param_table(&c, &params, false)
+                    build_schema_param_table(&c, params, false)
                 };
                 stack = stack.child(section_card(title, "", None, body));
             }
 
-            for ch in &children {
+            for ch in children {
                 let c_title = ch["title"].as_str().unwrap_or("子模块");
-                let c_fields = ch["fields"].as_array().cloned().unwrap_or_default();
+                let c_fields = ch["fields"].as_array().map_or(&[][..], Vec::as_slice);
                 let body = if c_fields.is_empty() {
                     text("-")
                         .text_xs()
                         .text_color(pal::TEXT_FAINT)
                         .into_element()
                 } else {
-                    build_schema_param_table(&c, &c_fields, false)
+                    build_schema_param_table(&c, c_fields, false)
                 };
                 stack = stack.child(section_card(c_title, "", None, body));
             }
@@ -180,4 +199,34 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
         })
     })
     .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grouping_keeps_order_and_hides_claimed_fields() {
+        let fields = [
+            json!({"key":"p2"}),
+            json!({"key":"p1"}),
+            json!({"key":"p3"}),
+            json!({"key":"hidden"}),
+            json!({"key":"free"}),
+            json!({"key":"p4"}),
+        ];
+        let groups = [
+            CatalogGroup::parse(&json!({"prefixes":["p"], "excludeKeys":["p3","p4"]})),
+            CatalogGroup::parse(&json!({"keys":["p1","p3"]})),
+            CatalogGroup::parse(&json!({"keys":["hidden"],"when":false})),
+        ];
+        let (sections, rest) =
+            group_parameters(&fields.iter().collect::<Vec<_>>(), &groups, |when| {
+                *when != false
+            });
+        assert_eq!(sections[0], [&fields[0], &fields[1]]);
+        assert_eq!(sections[1], [&fields[2]]);
+        assert!(sections[2].is_empty());
+        assert_eq!(rest, [&fields[4]]);
+    }
 }

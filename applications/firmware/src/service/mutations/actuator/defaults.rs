@@ -1,0 +1,358 @@
+use serde_json::{Value, json};
+
+pub(super) fn apply(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
+    control(config, has_tq);
+    observers(config, has_tq);
+    compensation(config, has_tq, act_rated_i);
+    filters(config, has_tq);
+    calibration(config, has_tq, act_rated_i);
+}
+
+fn control(config: &mut Value, has_tq: bool) {
+    let cur_mod = &mut config["instances"]["algo-modulation"]["parameters"];
+    if matches!(cur_mod["method"].as_str(), None | Some("" | "unselected")) {
+        cur_mod["method"] = json!("svpwm");
+    }
+    if cur_mod["dutyMin"].is_null() {
+        cur_mod["dutyMin"] = json!(0.04);
+    }
+    if cur_mod["dutyMax"].is_null() {
+        cur_mod["dutyMax"] = json!(0.99);
+    }
+
+    let cur_loop = &mut config["instances"]["algo-current"]["parameters"];
+    if cur_loop["bandwidthHz"].is_null() {
+        cur_loop["bandwidthHz"] = json!(1000.0);
+    }
+    if matches!(
+        cur_loop["angleSource"].as_str(),
+        None | Some("" | "unselected" | "forced")
+    ) {
+        cur_loop["angleSource"] = json!("encoder");
+    }
+
+    let st_p = &mut config["instances"]["app-state"]["parameters"];
+    if matches!(
+        st_p["stateMachine"].as_str(),
+        None | Some("" | "unselected")
+    ) {
+        st_p["stateMachine"] = json!("cia402");
+        st_p["cia402Modes"] = json!(["pp", "pv", "pt", "csp", "csv", "cst", "pd", "asc", "hm"]);
+        st_p["profileVelocityRadS"] = json!(0.3);
+        st_p["profileAccelerationRadS2"] = json!(0.5);
+        st_p["profileDecelerationRadS2"] = json!(1.0);
+        st_p["profileTorqueSlopeNmS"] = json!(0.5);
+        st_p["profilePositionWindowRad"] = json!(0.02);
+        st_p["profileVelocityWindowRadS"] = json!(0.03);
+        st_p["profileTorqueWindowNm"] = json!(0.03);
+        st_p["profileTargetTimeMs"] = json!(100);
+        st_p["homeOffsetRad"] = json!(0.0);
+        st_p["homingMethod"] = json!("37");
+    } else if matches!(
+        st_p["homingMethod"].as_str(),
+        None | Some("" | "unselected")
+    ) {
+        st_p["homeOffsetRad"] = json!(0.0);
+        st_p["homingMethod"] = json!("37");
+    }
+
+    if let Some(tasks) = config
+        .pointer_mut("/design/schedule/tasks")
+        .and_then(Value::as_array_mut)
+    {
+        for task in tasks.iter_mut() {
+            let tid = task["id"].as_str().unwrap_or("");
+            if tid == "current" {
+                continue;
+            }
+            if task["frequencyHz"].as_f64().filter(|v| *v >= 1.0).is_none() {
+                task["frequencyHz"] = json!(1000);
+            }
+        }
+    }
+
+    let ctrl = &mut config["instances"]["app-control"]["parameters"];
+    if !has_tq {
+        if let Some(obj) = ctrl.as_object_mut() {
+            obj.remove("torqueLimitNm");
+        }
+    }
+    if ctrl["outerHz"].as_f64().filter(|v| *v >= 1.0).is_none() {
+        ctrl["outerHz"] = json!(1000);
+    }
+    if ctrl["speedKp"].is_null() {
+        ctrl["speedKp"] = json!(5.0);
+    }
+    if ctrl["speedKi"].is_null() {
+        ctrl["speedKi"] = json!(10.0);
+    }
+    if ctrl["speedKd"].is_null() {
+        ctrl["speedKd"] = json!(0.0);
+    }
+    if ctrl["positionKp"].is_null() {
+        ctrl["positionKp"] = json!(5.0);
+    }
+    if ctrl["pdKp"].is_null() {
+        ctrl["pdKp"] = json!(2.0);
+    }
+    if ctrl["pdKd"].is_null() {
+        ctrl["pdKd"] = json!(0.2);
+    }
+    if matches!(
+        ctrl["speedFeedback"]["motor_reduction"]["method"].as_str(),
+        None | Some("" | "unselected")
+    ) || ctrl["speedFeedback"]["motor_reduction"]["bandwidthHz"]
+        .as_f64()
+        .filter(|v| *v > 0.0)
+        .is_none()
+    {
+        ctrl["speedFeedback"]["motor_reduction"] = json!({
+            "method": "pll",
+            "bandwidthHz": 50,
+            "filterHz": Value::Null
+        });
+    }
+    if has_tq {
+        ctrl["controlLoops"] = json!(["torque", "speed", "position", "pd"]);
+        if ctrl["torqueKt"].is_null() {
+            ctrl["torqueKt"] = json!(1.0);
+        }
+        if ctrl["torqueKs"].is_null() {
+            ctrl["torqueKs"] = json!(0.0);
+        }
+        if ctrl["torqueKv"].is_null() {
+            ctrl["torqueKv"] = json!(30.0);
+        }
+    } else {
+        ctrl["controlLoops"] = json!(["speed", "position", "pd"]);
+    }
+    if ctrl["positionFeedback"].as_str().unwrap_or("").is_empty()
+        || ctrl["positionFeedback"].as_str() == Some("unselected")
+    {
+        ctrl["positionFeedback"] = json!("motor_reduction");
+    }
+}
+
+fn observers(config: &mut Value, has_tq: bool) {
+    config["instances"]["algo-observer"]["enabled"] = json!(true);
+    config["instances"]["algo-observer"]["runtimeEnabled"] = json!(true);
+    let mut obs_children = config["instances"]["algo-observer"]["parameters"]["children"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if !has_tq {
+        obs_children.retain(|c| c["type"].as_str() != Some("torque_dob"));
+    }
+    if !obs_children
+        .iter()
+        .any(|c| c["type"].as_str() == Some("motor_pll"))
+    {
+        obs_children.push(json!({
+            "id": "motor_pll",
+            "type": "motor_pll",
+            "name": "电机轴速度锁相环",
+            "compiled": true,
+            "enabled": true,
+            "parameters": { "bandwidthHz": 50 }
+        }));
+    }
+    if has_tq
+        && !obs_children
+            .iter()
+            .any(|c| c["type"].as_str() == Some("torque_dob"))
+    {
+        obs_children.push(json!({
+            "id": "torque_dob",
+            "type": "torque_dob",
+            "name": "负载力矩扰动观测器",
+            "compiled": true,
+            "enabled": true,
+            "routing": {},
+            "parameters": { "cutoffHz": 10, "gain": 1, "limitNm": 30, "slewNmS": 128 }
+        }));
+    }
+    if !obs_children
+        .iter()
+        .any(|c| c["type"].as_str() == Some("flux"))
+    {
+        obs_children.push(json!({
+            "id": "flux",
+            "type": "flux",
+            "name": "磁链观测器",
+            "compiled": true,
+            "enabled": true,
+            "routing": {},
+            "parameters": { "pllBandwidthHz": 50 }
+        }));
+    }
+    config["instances"]["algo-observer"]["parameters"]["children"] = Value::Array(obs_children);
+    config["instances"]["algo-observer"]["parameters"]["speedOutput"] = json!("motor_pll.speed");
+}
+
+fn compensation(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
+    config["instances"]["algo-compensator"]["enabled"] = json!(true);
+    config["instances"]["algo-compensator"]["runtimeEnabled"] = json!(true);
+    let mut comp_children = config["instances"]["algo-compensator"]["parameters"]["children"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if !has_tq {
+        comp_children.retain(|c| {
+            !matches!(
+                c["type"].as_str(),
+                Some("torque_harmonic" | "vibration_damping")
+            )
+        });
+    } else if !comp_children
+        .iter()
+        .any(|c| c["type"].as_str() == Some("torque_harmonic"))
+    {
+        comp_children.insert(
+            0,
+            json!({
+                "id": "torque_harmonic",
+                "type": "torque_harmonic",
+                "name": "负载力矩倍频补偿",
+                "compiled": true,
+                "enabled": true,
+                "routing": {},
+                "parameters": { "gain": 1, "limitNm": 2.0, "delayUs": 0 }
+            }),
+        );
+    }
+    let safe_lim_a = (act_rated_i.unwrap_or(2.4) * 0.8).clamp(0.5, 5.0);
+    let safe_lim_a = (safe_lim_a * 100.0).round() / 100.0;
+    if !comp_children
+        .iter()
+        .any(|c| c["type"].as_str() == Some("friction"))
+    {
+        comp_children.push(json!({
+            "id": "friction",
+            "type": "friction",
+            "name": "摩擦补偿",
+            "compiled": true,
+            "enabled": true,
+            "routing": { "source": "feedback.speed" },
+            "parameters": {
+                "gain": 0.85,
+                "limitA": safe_lim_a,
+                "transitionRadS": 0.1,
+                "slewAS": 10
+            }
+        }));
+    }
+    if !comp_children
+        .iter()
+        .any(|c| c["type"].as_str() == Some("angle_delay"))
+    {
+        comp_children.push(json!({
+            "id": "angle-delay",
+            "type": "angle_delay",
+            "name": "电角度延迟补偿",
+            "compiled": true,
+            "enabled": true,
+            "routing": { "source": "feedback.angle" },
+            "parameters": { "delayCycles": 1.5, "delayUs": Value::Null }
+        }));
+    }
+    config["instances"]["algo-compensator"]["parameters"]["children"] = Value::Array(comp_children);
+}
+
+fn filters(config: &mut Value, has_tq: bool) {
+    let mut filt_children = config["instances"]["algo-filter"]["parameters"]["children"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if !has_tq {
+        filt_children.retain(|c| !c["type"].as_str().unwrap_or("").starts_with("load_torque_"));
+    } else if !filt_children
+        .iter()
+        .any(|c| c["type"].as_str() == Some("load_torque_low_pass"))
+    {
+        filt_children.push(json!({
+            "id": "load_torque_low_pass",
+            "type": "load_torque_low_pass",
+            "name": "负载力矩低通",
+            "compiled": true,
+            "enabled": true,
+            "routing": {},
+            "parameters": { "cutoffHz": 20 }
+        }));
+    }
+    let has_filt = !filt_children.is_empty();
+    config["instances"]["algo-filter"]["parameters"]["children"] = Value::Array(filt_children);
+    config["instances"]["algo-filter"]["enabled"] = json!(has_filt);
+    config["instances"]["algo-filter"]["runtimeEnabled"] = json!(has_filt);
+}
+
+fn calibration(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
+    let mut procs = vec![
+        json!("motor_encoder_nonlinear"),
+        json!("electrical_zero"),
+        json!("friction"),
+    ];
+    if has_tq {
+        procs.push(json!("torque_ripple"));
+    }
+    let rated_i = act_rated_i.unwrap_or(2.4).max(0.8);
+    let cal_i = ((rated_i * 0.45).clamp(0.6, 2.0) * 100.0).round() / 100.0;
+    let fric_i = ((rated_i * 0.65).clamp(0.8, 2.5) * 100.0).round() / 100.0;
+    config["instances"]["app-calibration"]["enabled"] = json!(true);
+    config["instances"]["app-calibration"]["runtimeEnabled"] = json!(true);
+    let cal_p = &mut config["instances"]["app-calibration"]["parameters"];
+    cal_p["procedures"] = Value::Array(procs.clone());
+    cal_p["enabledProcedures"] = Value::Array(procs);
+    cal_p["electricalZeroSource"] = json!("forced");
+    cal_p["nonlinearSource"] = json!("observer:flux:flux.angle");
+    if cal_p["electricalZeroCurrentA"]
+        .as_f64()
+        .filter(|v| *v > 0.0 && *v <= rated_i)
+        .is_none()
+    {
+        cal_p["electricalZeroCurrentA"] = json!(cal_i);
+    }
+    if cal_p["nonlinearCurrentA"]
+        .as_f64()
+        .filter(|v| *v > 0.0 && *v <= rated_i)
+        .is_none()
+    {
+        cal_p["nonlinearCurrentA"] = json!(cal_i);
+    }
+    if cal_p["nonlinearSpeedRadS"]
+        .as_f64()
+        .filter(|v| *v > 0.0)
+        .is_none()
+    {
+        cal_p["nonlinearSpeedRadS"] = json!(0.3);
+    }
+    if cal_p["frictionCurrentA"]
+        .as_f64()
+        .filter(|v| *v > 0.0 && *v <= rated_i)
+        .is_none()
+    {
+        cal_p["frictionCurrentA"] = json!(fric_i);
+    }
+    if cal_p["frictionSpeedRadS"]
+        .as_f64()
+        .filter(|v| *v > 0.0)
+        .is_none()
+    {
+        cal_p["frictionSpeedRadS"] = json!(0.5);
+    }
+    if has_tq {
+        if cal_p["rippleCurrentA"]
+            .as_f64()
+            .filter(|v| *v > 0.0 && *v <= rated_i)
+            .is_none()
+        {
+            cal_p["rippleCurrentA"] = json!(fric_i);
+        }
+        if cal_p["rippleSpeedRadS"]
+            .as_f64()
+            .filter(|v| *v > 0.0)
+            .is_none()
+        {
+            cal_p["rippleSpeedRadS"] = json!(0.08726646259971647);
+        }
+    }
+}

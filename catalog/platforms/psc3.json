@@ -1,0 +1,560 @@
+{
+  "schema": 1,
+  "id": "psc3",
+  "name": "PSC3",
+  "backend": "generic",
+  "mcuPrefixes": [
+    "PSC3"
+  ],
+  "controlCore": "cm33",
+  "singleCore": true,
+  "bootloader": {
+    "cores": [
+      {
+        "id": "cm33",
+        "code": 4
+      }
+    ],
+    "programBytes": {
+      "flash": 512
+    },
+    "entry": {
+      "kind": "fixed",
+      "address": 838860800
+    }
+  },
+  "sourceFeature": "psc3-igan",
+  "capabilities": [
+    "encoder",
+    "hardwareTrip"
+  ],
+  "debug": {
+    "device": "PSC3M5FDS2LGQ1",
+    "interface": "swd",
+    "mailbox": 872478720,
+    "parameters": 872479232,
+    "identityAddress": 872480640,
+    "imageAddress": 838860800,
+    "codeAddress": 301989888
+  },
+  "compilerTarget": "arm-none-eabi",
+  "memoryPolicy": {
+    "cache": {
+      "cm33": {
+        "instructionCache": "enabled",
+        "dataCache": "disabled"
+      }
+    }
+  },
+  "build": {
+    "sources": [
+      {
+        "path": "hardware/board/platform/psc3/runtime.c",
+        "module": "hw-platform"
+      },
+      {
+        "path": "hardware/board/platform/psc3/uart.c",
+        "module": "hw-platform"
+      },
+      {
+        "path": "hardware/board/platform/psc3/gpio.c",
+        "module": "hw-platform"
+      },
+      {
+        "path": "hardware/board/peripherals/boards/psc3_igan.c",
+        "module": "hw-peripherals"
+      }
+    ],
+    "includeDirs": [
+      "hardware/board/platform/psc3"
+    ],
+    "linker": "hardware/board/platform/psc3/cm33.ld",
+    "flags": [
+      "-mcpu=cortex-m33",
+      "-mthumb",
+      "-mfpu=fpv5-sp-d16",
+      "-mfloat-abi=hard",
+      "-mcmse",
+      "-DPSC3M5FDS2LGQ1",
+      "-DCOMPONENT_CAT1",
+      "-DCOMPONENT_CAT1B",
+      "-DCOMPONENT_CM33",
+      "-DCOMPONENT_CM33_0",
+      "-DCOMPONENT_PSC3",
+      "-DABD_NO_PARAMETER_STORAGE",
+      "-DCOMPONENT_SECURE_DEVICE",
+      "-DCOMPONENT_SOFTFP",
+      "-DCORE_NAME_CM33_0=1"
+    ],
+    "linkFlags": [
+      "-nostartfiles",
+      "--specs=nano.specs",
+      "--specs=nosys.specs"
+    ],
+    "sdkEnvironment": "PSC3_SDK_ROOT",
+    "sdkDirectory": "vendor/psc3",
+    "sdkSources": [
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/config/GeneratedSource/cycfg.c",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/config/GeneratedSource/cycfg_peripherals.c",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/config/GeneratedSource/cycfg_pins.c",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/config/GeneratedSource/cycfg_system.c",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/cybsp.c",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/cybsp_dsram.c",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/cybsp_pm.c",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/cybsp_pm_callbacks.c",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/startup_cat1b_cm33.c",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/system_psc3.c",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/config/GeneratedSource/cycfg_clocks.c",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/config/GeneratedSource/cycfg_routing.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/devices/COMPONENT_CAT1B/source/cy_device.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_adcmic.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_ble_clk.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_canfd.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cordic.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_aes_v1.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_aes_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_chacha.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_cmac_v1.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_cmac_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_crc_v1.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_crc_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_des_v1.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_des_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_ecc_domain_params.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_ecc_ecdsa.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_ecc_key_gen.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_ecc_nist_p.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_hkdf_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_hmac_v1.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_hmac_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_hw.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_hw_v1.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_mem_v1.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_mem_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_poly1305.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_prng_v1.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_prng_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_rsa.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_sha_v1.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_sha_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_trng.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_core_vu.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_crypto_server.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cryptolite_aes.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cryptolite_aes_ccm.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cryptolite_cmac.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cryptolite_ecc_key_gen.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cryptolite_ecdsa.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cryptolite_hkdf.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cryptolite_hmac.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cryptolite_nist_p.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cryptolite_rsa.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cryptolite_sha256.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cryptolite_trng.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cryptolite_utils.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_cryptolite_vu.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_csd.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_ctb.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_ctdac.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_dma.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_dmac.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_efuse.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_efuse_v3.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_ephy.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_ethif.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_evtgen.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_flash.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_flash_srom.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_flash_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_gpio.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_hppass.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_hppass_ac.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_hppass_csg.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_hppass_sar.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_i2s.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_ipc_bt.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_ipc_drv.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_ipc_pipe.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_ipc_sema.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_keyscan.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_lin.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_lpcomp.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_lvd.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_lvd_ht.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_mcwdt.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_mcwdt_b.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_mpc.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_ms_ctl.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_pdm_pcm.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_pdm_pcm_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_ppc.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_pra.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_pra_cfg.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_profile.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_prot.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_rtc.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_sar.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_sar2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_scb_common.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_scb_ezi2c.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_scb_i2c.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_scb_spi.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_scb_uart.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_sd_host.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_seglcd.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_smartio.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_smif.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_smif_hb_flash.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_smif_memslot.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_smif_sfdp.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_sysanalog.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_sysclk.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_sysclk_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_sysfault.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_sysint.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_sysint_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_syslib.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_syspm.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_syspm_btss.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_syspm_pdcm.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_syspm_ppu.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_syspm_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_syspm_v3.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_syspm_v4.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_systick.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_systick_v2.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_tcpwm_counter.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_tcpwm_motif.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_tcpwm_pwm.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_tcpwm_quaddec.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_tcpwm_shiftreg.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_tdm.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_trigmux.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_usbfs_dev_drv.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_usbfs_dev_drv_io.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_usbfs_dev_drv_io_dma.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_wdt.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/cy_wdt_b.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/ppu_v1.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/third_party/ethernet/src/edd.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/third_party/ethernet/src/edd_rx.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/third_party/ethernet/src/edd_tx.c",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/TOOLCHAIN_GCC_ARM/cy_syslib_ext.S"
+    ],
+    "sdkIncludeDirs": [
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK",
+      "PSC3_GaN/bsps",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/COMPONENT_SECURE_DEVICE",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/config/GeneratedSource",
+      "PSC3_GaN/bsps/TARGET_APP_KIT_PSC3M5_EVK/config",
+      "mtb_shared/cmsis/release-v5.8.0/Core/Include",
+      "mtb_shared/cmsis/release-v5.8.0/Core",
+      "mtb_shared/cmsis/release-v5.8.0",
+      "mtb_shared/core-lib/release-v1.4.3/include",
+      "mtb_shared/core-lib/release-v1.4.3",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/devices/COMPONENT_CAT1B/include",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/devices/COMPONENT_CAT1B",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/devices",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/devices/COMPONENT_CAT1B/include/ip",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/devices/COMPONENT_CAT1B/pvt/include",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/devices/COMPONENT_CAT1B/pvt",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/devices/COMPONENT_CAT1B/pvt/include/ip",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/include",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/third_party/ethernet/include",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/third_party/ethernet",
+      "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/third_party"
+    ],
+    "armclang": {
+      "linker": "hardware/board/platform/psc3/cm33.sct",
+      "flags": [
+        "--target=arm-arm-none-eabi",
+        "-fno-short-enums",
+        "-mcpu=cortex-m33",
+        "-mthumb",
+        "-mfpu=fpv5-sp-d16",
+        "-mfloat-abi=hard",
+        "-mcmse",
+        "-DPSC3M5FDS2LGQ1",
+        "-DCOMPONENT_CAT1",
+        "-DCOMPONENT_CAT1B",
+        "-DCOMPONENT_CM33",
+        "-DCOMPONENT_CM33_0",
+        "-DCOMPONENT_PSC3",
+        "-DABD_NO_PARAMETER_STORAGE",
+        "-DCOMPONENT_SECURE_DEVICE",
+        "-DCOMPONENT_SOFTFP",
+        "-DCORE_NAME_CM33_0=1"
+      ],
+      "sourceOverrides": {
+        "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/TOOLCHAIN_GCC_ARM/cy_syslib_ext.S": "mtb_shared/mtb-pdl-cat1/release-v3.10.200/drivers/source/TOOLCHAIN_ARMCLANG/cy_syslib_ext.S"
+      },
+      "entrySymbol": "__main"
+    }
+  },
+  "constraints": [
+    {
+      "path": "/instances/hw-platform/parameters/clockSource",
+      "values": [
+        "internal"
+      ],
+      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP"
+    },
+    {
+      "path": "/instances/hw-platform/parameters/oscillatorHz",
+      "values": [
+        48000000
+      ],
+      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP"
+    },
+    {
+      "path": "/instances/hw-platform/parameters/busClockHz",
+      "values": [
+        180000000
+      ],
+      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP"
+    },
+    {
+      "path": "/instances/hw-platform/parameters/timerClockHz",
+      "values": [
+        180000000
+      ],
+      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP"
+    },
+    {
+      "path": "/instances/hw-platform/parameters/coreConfigs",
+      "values": [
+        {
+          "cm33": {
+            "clockHz": 180000000,
+            "systemTickHz": 1000,
+            "irqPriorityBits": 3,
+            "controlIrqPriority": "realtime",
+            "communicationIrqPriority": "normal",
+            "floatAbi": "hard",
+            "instructionCache": "enabled",
+            "dataCache": "disabled"
+          }
+        }
+      ],
+      "message": "PSC3 iGaN 时钟配置须匹配 180 MHz BSP"
+    },
+    {
+      "path": "/instances/hw-peripherals/parameters/adcClockHz",
+      "values": [
+        180000000
+      ],
+      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口"
+    },
+    {
+      "path": "/instances/hw-peripherals/parameters/adcBits",
+      "values": [
+        12
+      ],
+      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口"
+    },
+    {
+      "path": "/instances/hw-peripherals/parameters/adcReferenceV",
+      "values": [
+        3.3
+      ],
+      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口"
+    },
+    {
+      "path": "/instances/hw-peripherals/parameters/deadtimeNs",
+      "values": [
+        80
+      ],
+      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口"
+    },
+    {
+      "path": "/instances/hw-peripherals/parameters/currentLoopDivider",
+      "values": [
+        1
+      ],
+      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口"
+    },
+    {
+      "path": "/instances/hw-peripherals/parameters/currentTopology",
+      "values": [
+        "three_shunt"
+      ],
+      "message": "PSC3 iGaN 采样和 PWM 配置须匹配板级接口"
+    },
+    {
+      "path": "/instances/hw-peripherals/parameters/resources",
+      "values": [
+        [
+          {
+            "id": "iu",
+            "name": "U 相电流",
+            "kind": "adc",
+            "instance": "HPPASS",
+            "preset": "phase-current",
+            "role": "u",
+            "pins": {
+              "AN_A0": "AN_A0"
+            },
+            "settings": {
+              "adcBits": 12,
+              "sampleCycles": 32,
+              "trigger": "TCPWM0",
+              "currentGain": 0.027
+            }
+          },
+          {
+            "id": "iv",
+            "name": "V 相电流",
+            "kind": "adc",
+            "instance": "HPPASS",
+            "preset": "phase-current",
+            "role": "v",
+            "pins": {
+              "AN_A1": "AN_A1"
+            },
+            "settings": {
+              "adcBits": 12,
+              "sampleCycles": 32,
+              "trigger": "TCPWM0",
+              "currentGain": 0.027
+            }
+          },
+          {
+            "id": "iw",
+            "name": "W 相电流",
+            "kind": "adc",
+            "instance": "HPPASS",
+            "preset": "phase-current",
+            "role": "w",
+            "pins": {
+              "AN_A2": "AN_A2"
+            },
+            "settings": {
+              "adcBits": 12,
+              "sampleCycles": 32,
+              "trigger": "TCPWM0",
+              "currentGain": 0.027
+            }
+          },
+          {
+            "id": "vbus",
+            "name": "母线电压",
+            "kind": "adc",
+            "instance": "HPPASS",
+            "preset": "bus-voltage",
+            "role": "bus",
+            "pins": {
+              "AN_A3": "AN_A3"
+            },
+            "settings": {
+              "adcBits": 12,
+              "sampleCycles": 32,
+              "trigger": "TCPWM0"
+            }
+          },
+          {
+            "id": "pwm",
+            "name": "三相 PWM",
+            "kind": "pwm",
+            "instance": "TCPWM0",
+            "preset": "pwm",
+            "pins": {
+              "UL": "P4_0",
+              "UH": "P4_1",
+              "VL": "P4_2",
+              "VH": "P4_3",
+              "WL": "P4_4",
+              "WH": "P4_5"
+            },
+            "settings": {
+              "alignment": "center",
+              "polarity": "high"
+            }
+          },
+          {
+            "id": "encoder",
+            "name": "编码器",
+            "kind": "uart",
+            "instance": "SCB0",
+            "pins": {
+              "TX": "P9_3",
+              "RX": "P9_2",
+              "DE": "P9_0"
+            },
+            "settings": {
+              "bitrate": 6250000,
+              "physical": "rs485",
+              "parity": "none",
+              "stopBits": "1"
+            }
+          },
+          {
+            "id": "torque",
+            "name": "力矩传感器",
+            "kind": "uart",
+            "instance": "SCB2",
+            "pins": {
+              "TX": "P7_1",
+              "RX": "P7_2",
+              "DE": "P7_0"
+            },
+            "settings": {
+              "bitrate": 256000,
+              "physical": "rs485",
+              "parity": "none",
+              "stopBits": "1"
+            }
+          },
+          {
+            "id": "inverter-temperature",
+            "name": "驱动板温度",
+            "kind": "adc",
+            "instance": "",
+            "pins": {},
+            "settings": {
+              "adcBits": null,
+              "sampleCycles": null,
+              "trigger": "",
+              "currentGain": null,
+              "ntcModel": "",
+              "dividerOhm": 3300
+            },
+            "preset": "temperature"
+          }
+        ]
+      ],
+      "message": "PSC3 iGaN 的引脚, 触发和采样通道必须与板卡预设一致"
+    },
+    {
+      "path": "/instances/hw-peripherals/parameters/pwmHz",
+      "values": [
+        50000,
+        100000
+      ],
+      "message": "PSC3 iGaN 支持 50 kHz / 100 kHz PWM"
+    },
+    {
+      "path": "/instances/hw-drivers/parameters/gateDriverEnablePin",
+      "values": [
+        "P8_0"
+      ],
+      "message": "PSC3 iGaN 使用 P8_0 高电平使能"
+    },
+    {
+      "path": "/instances/hw-drivers/parameters/gateDriverEnableLevel",
+      "values": [
+        "high"
+      ],
+      "message": "PSC3 iGaN 使用 P8_0 高电平使能"
+    },
+    {
+      "path": "/instances/hw-drivers/parameters/gateDriverModel",
+      "values": [
+        "discrete"
+      ],
+      "message": "PSC3 iGaN 使用 P8_0 高电平使能"
+    }
+  ]
+}

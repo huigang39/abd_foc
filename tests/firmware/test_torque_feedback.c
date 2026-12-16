@@ -1,5 +1,6 @@
 #include "torque_controller.h"
 #include <assert.h>
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -19,7 +20,26 @@ static void response(TorqueControllerConfig config, double *measurement_phase, d
     *rate_phase = atan2(rate_cos, rate_sin);
 }
 
+static void invalid_samples_preserve_filter_state(void) {
+    TorqueControllerConfig config = {.enabled = true};
+    TorqueControllerState state = {0};
+    assert(!torque_controller_feedback(&config, NULL, 1, 0.001f));
+    assert(torque_controller_feedback(&config, &state, FLT_MAX, 0.001f));
+    assert(!torque_controller_feedback(&config, &state, -FLT_MAX, 0.001f));
+    assert(state.ready && state.measured_nm == FLT_MAX && state.measured_rate_nm_s == 0);
+    assert(torque_controller_feedback(&config, &state, FLT_MAX, 0.001f));
+    torque_controller_reset(&state);
+    assert(torque_controller_feedback(&config, &state, 1, 0.001f));
+    assert(!torque_controller_feedback(&config, &state, FLT_MAX, 0.001f));
+    assert(!torque_controller_feedback(&config, &state, 2, FLT_MAX));
+    assert(!torque_controller_feedback(&config, &state, NAN, 0.001f));
+    assert(state.measured_nm == 1 && state.measured_rate_nm_s == 0);
+    assert(torque_controller_feedback(&config, &state, 2, 0.001f));
+    assert(state.measured_nm > 1 && state.measured_nm < 2);
+}
+
 int main(void) {
+    invalid_samples_preserve_filter_state();
     TorqueControllerConfig config = {.enabled = true};
     double original_measurement, original_rate, faster_measurement, faster_rate;
     response(config, &original_measurement, &original_rate);

@@ -1,21 +1,31 @@
 mod actions;
-pub(crate) mod calibration;
+pub mod workflow;
 mod device;
 mod jobs;
 mod layout;
 mod notifications;
+mod parameters;
+mod playback;
 mod project;
 mod samples;
 mod scope;
+pub mod sdo;
+mod telemetry;
 
+mod position;
+pub(crate) use position::PositionView;
 pub use jobs::JobProgress;
 pub use layout::*;
 pub use notifications::*;
+pub use parameters::live_parameter;
 pub use samples::*;
 pub(crate) use scope::*;
+pub use sdo::live_switch;
+pub(crate) use telemetry::path_needs_fast_link;
+pub use telemetry::with_tracked_data;
 
 use crate::{
-    cli_client::{SharedOrchestrator, ToolPathsConfig},
+    cli_client::{SharedOrchestrator, StartupStage, ToolPathsConfig},
     data_bind::DataContext,
     workbench::{build_dock_layout_from_json, load_workbench, sibling_rtstudio_for_project},
 };
@@ -43,12 +53,14 @@ use std::{
 };
 
 pub(crate) type ScopeControl = Rc<dyn Fn(&Value) -> Result<Value, String>>;
+pub(crate) const REBUILD_NOTICE_KEY: &str = "project:rebuild";
+pub(crate) const REBUILD_NOTICE: &str = "修改此项参数需要重新编译并烧录或OTA";
 
 #[derive(Clone)]
 pub struct StudioCtx {
     pub orch: SharedOrchestrator,
     pub app_owner: nsh_core::element::Owner,
-    pub booting: Signal<bool>,
+    pub(crate) startup: Signal<StartupStage>,
 
     pub workbench: Signal<Rc<Value>>,
     pub workbench_path: Signal<Option<PathBuf>>,
@@ -58,22 +70,32 @@ pub struct StudioCtx {
     pub appearance_pref: Signal<Appearance>,
 
     pub code_state: Signal<Rc<Value>>,
+    pub(crate) rebuild_pending: Signal<bool>,
+    // Local to the field's callback. Editors backed by a device index use the SDO path.
+    pub(crate) indexed_field: bool,
     pub link_full: Signal<Rc<Value>>,
     pub link_fast: Signal<Rc<Value>>,
+    pub device_diagnostics: Signal<Rc<Value>>,
     pub scope_frame: Signal<Rc<Value>>,
     pub scope_buf: Rc<RefCell<ScopeSampleBuffer>>,
     pub scope_paints: Rc<std::cell::Cell<u64>>,
+    pub(crate) panel_paints: Rc<RefCell<BTreeMap<&'static str, Rc<std::cell::Cell<u64>>>>>,
     pub scope_gen: Signal<u64>,
     pub scope_metadata: Signal<u64>,
     pub pdo_gen: Signal<u64>,
     pub scope_value_labels: Signal<bool>,
+    pub(crate) position_view: Signal<PositionView>,
     pub(crate) scope_controls: Rc<RefCell<BTreeMap<String, ScopeControl>>>,
+    pub(crate) scope_spectra: Rc<RefCell<SpectrumViews>>,
     pub(crate) scope_selections: Rc<RefCell<BTreeMap<String, ScopeSelection>>>,
     pub active_scope_channels: Signal<Vec<String>>,
     pub media_panel: Signal<String>,
 
     pub active_job: Signal<Option<String>>,
+    pub pending_edits: Signal<usize>,
     pub connection_pending: Signal<bool>,
+    pub sdo_pending: Signal<Option<String>>,
+    pub connection_prompt: Signal<Option<Value>>,
     pub(crate) job_reply: Rc<RefCell<Option<std::sync::mpsc::Sender<Value>>>>,
     pub job_progress: Signal<Option<JobProgress>>,
     pub pdo_group: Signal<String>,
@@ -85,6 +107,8 @@ pub struct StudioCtx {
     pub table_search: Signal<String>,
     pub show_exit_modal: Signal<bool>,
     pub show_tools_modal: Signal<bool>,
+    pub show_components: Signal<bool>,
+    pub(crate) guide: crate::shell::guide::Guide,
 
     pub dock_layouts: Signal<BTreeMap<String, DockAreaLayout>>,
     pub dock_ref: ComponentRef<DockArea>,
@@ -102,7 +126,22 @@ pub struct StudioCtx {
 }
 
 impl StudioCtx {
-    pub(crate) fn spawn_task(&self, task: impl std::future::Future<Output = ()> + 'static) {
+    pub(crate) fn is_booting(&self) -> bool {
+        self.startup.get_untracked() != StartupStage::Ready
+    }
+
+    pub(crate) fn startup_label(&self) -> Option<&'static str> {
+        match self.startup.get() {
+            StartupStage::CheckingTools => Some("正在检查配套工具"),
+            StartupStage::WaitingForCargo => Some("正在等待 Cargo 释放文件锁"),
+            StartupStage::BuildingTools => Some("正在编译配套工具"),
+            StartupStage::StartingServices => Some("正在启动配套服务"),
+            StartupStage::LoadingProject => Some("正在加载工程"),
+            StartupStage::Ready => None,
+        }
+    }
+
+    pub fn spawn_task(&self, task: impl std::future::Future<Output = ()> + 'static) {
         self.app_owner.run(|| {
             spawn(task);
         });
@@ -127,6 +166,14 @@ impl StudioCtx {
     }
 
     pub fn shutdown_and_quit(&self) {
+        if let Some(path) = self.code_state.get_untracked()["projectPath"].as_str()
+            && let Err(error) = crate::workbench::remember_project(
+                &ToolPathsConfig::last_project_file(),
+                Path::new(path),
+            )
+        {
+            eprintln!("未能记录上次工程，{error}");
+        }
         self.orch.shutdown();
         let info = std::env::temp_dir().join("rtstudio/rtstudio-ui.json");
         if let Ok(bytes) = std::fs::read(&info)
@@ -136,5 +183,11 @@ impl StudioCtx {
             let _ = std::fs::remove_file(info);
         }
         desktop::quit();
+    }
+}
+
+impl StudioCtx {
+    pub fn paint_counter(&self, name: &'static str) -> Rc<std::cell::Cell<u64>> {
+        self.panel_paints.borrow_mut().entry(name).or_default().clone()
     }
 }

@@ -1,5 +1,78 @@
 use super::*;
 
+fn option_caption(label: SharedString, note: &str, weight: FontWeight, muted: bool) -> AnyElement {
+    let note = note.trim();
+    view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .flex_1()
+        .min_w(px(0.))
+        .gap_2()
+        .child(
+            text(label)
+                .flex_1()
+                .min_w(px(0.))
+                .truncate()
+                .text_xs()
+                .font_weight(weight)
+                .text_color(if muted {
+                    pal::TEXT_FAINT
+                } else {
+                    pal::TEXT_PRIMARY
+                }),
+        )
+        .when(!note.is_empty(), |row| {
+            row.child(
+                text(note.to_owned())
+                    .max_w(relative(0.6))
+                    .min_w(px(0.))
+                    .truncate()
+                    .text_size(px(11.))
+                    .text_color(pal::TEXT_FAINT),
+            )
+        })
+        .into_element()
+}
+
+pub fn readonly_dropdown(
+    current: &Value,
+    options: &[Value],
+    fallback: &str,
+    max_width: f32,
+) -> AnyElement {
+    let option = options
+        .iter()
+        .find(|opt| values_loose_eq(&opt["value"], current));
+    let label = option
+        .and_then(|opt| opt["label"].as_str())
+        .unwrap_or(fallback);
+    let note = option.and_then(|opt| opt["note"].as_str()).unwrap_or("");
+    view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .when(max_width.is_finite() && max_width > 0., |s| {
+            s.max_w(px(max_width))
+        })
+        .h(px(30.))
+        .px_2p5()
+        .gap_2()
+        .rounded(px(7.5))
+        .bg(pal::MUTED_BG)
+        .border_1()
+        .border_color(pal::BORDER)
+        .child(option_caption(
+            label.to_owned().into(),
+            note,
+            FontWeight::MEDIUM,
+            true,
+        ))
+        .child(icon_svg("chevron-down", 13.).text_color(pal::TEXT_FAINT))
+        .into_element()
+}
+
 pub fn dropdown_select(
     current: &Value,
     options: &[Value],
@@ -50,8 +123,6 @@ pub fn dropdown_select(
     let searchable = select_items.len() > 7;
     let meta_rc: Rc<Vec<(String, Value, String, String)>> = Rc::new(key_to_val);
     let meta_for_trig = Rc::clone(&meta_rc);
-    let meta_for_color = Rc::clone(&meta_rc);
-    let fb_for_color = fallback_label.clone();
     let meta_for_item = Rc::clone(&meta_rc);
     let meta_for_chg = Rc::clone(&meta_rc);
     let on_sel = Rc::new(on_select);
@@ -81,33 +152,21 @@ pub fn dropdown_select(
             }
         })
         .hover(|h| h.border_color(pal::BORDER_STRONG))
-        .child(
-            text(move || {
-                if let Some(ck) = chosen_sig.get()
-                    && let Some((_, _, lbl, _)) =
-                        meta_for_trig.iter().find(|(k, _, _, _)| k == ck.as_str())
-                {
-                    return lbl.clone();
-                }
-                fallback_label.clone().unwrap_or_else(|| ph_owned.clone())
-            })
-            .flex_1()
-            .min_w(px(0.0))
-            .truncate()
-            .text_xs()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(move || {
-                let has_val = chosen_sig
-                    .get()
-                    .is_some_and(|ck| meta_for_color.iter().any(|(k, _, _, _)| k == ck.as_str()))
-                    || fb_for_color.is_some();
-                if has_val {
-                    pal::TEXT_PRIMARY
-                } else {
-                    pal::TEXT_FAINT
-                }
-            }),
-        )
+        .child(dynamic(move || {
+            if let Some(ck) = chosen_sig.get()
+                && let Some((_, _, label, note)) = meta_for_trig
+                    .iter()
+                    .find(|(key, _, _, _)| key == ck.as_str())
+            {
+                return option_caption(label.clone().into(), note, FontWeight::MEDIUM, false);
+            }
+            option_caption(
+                fallback_label.as_ref().unwrap_or(&ph_owned).clone().into(),
+                "",
+                FontWeight::MEDIUM,
+                fallback_label.is_none(),
+            )
+        }))
         .child(
             view()
                 .app_class("transition-transform duration-150 ease-out")
@@ -227,58 +286,30 @@ pub fn dropdown_select(
                 .is_some_and(|ck| ck.as_str() == entry.value.as_str());
             let note = meta_for_item
                 .iter()
-                .find(|(k, _, _, _)| k == entry.value.as_str())
-                .map(|(_, _, _, n)| n.clone())
+                .find(|(key, _, _, _)| key == entry.value.as_str())
+                .map(|(_, _, _, note)| note.as_str())
                 .unwrap_or_default();
             view()
                 .flex()
                 .flex_row()
                 .items_center()
-                .justify_between()
                 .w_full()
-                .min_w(px(0.0))
-                .gap_2()
-                .child(
-                    text(entry.title.clone())
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .truncate()
-                        .text_xs()
-                        .font_weight(if is_sel {
-                            FontWeight::SEMIBOLD
-                        } else {
-                            FontWeight::NORMAL
-                        })
-                        .text_color(if entry.disabled {
-                            pal::TEXT_FAINT
-                        } else {
-                            pal::TEXT_PRIMARY
-                        }),
-                )
+                .min_w(px(0.))
+                .gap_1p5()
+                .child(option_caption(
+                    entry.title.clone(),
+                    note,
+                    if is_sel { FontWeight::SEMIBOLD } else { FontWeight::NORMAL },
+                    entry.disabled,
+                ))
                 .child(
                     view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
+                        .w(px(15.))
                         .flex_shrink_0()
-                        .gap_1p5()
-                        .when(!note.is_empty(), |r| {
-                            r.child(
-                                text(note)
-                                    .text_size(px(11.0))
-                                    .text_color(pal::TEXT_FAINT),
-                            )
-                        })
-                        .child(
-                            view()
-                                .w(px(15.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .when(is_sel, |r| {
-                                    r.child(icon_svg("check", 12.5).text_color(pal::BRAND_INK))
-                                }),
-                        ),
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(is_sel, |r| r.child(icon_svg("check", 12.5).text_color(pal::BRAND_INK))),
                 )
         })
         .trigger(trigger)
@@ -291,4 +322,60 @@ pub fn dropdown_select(
             if let Some(id)=val {choose(id.clone());}
         })
         .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root};
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct CaptionsProps {}
+
+    #[component]
+    fn Captions(_props: CaptionsProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let opts = (0..8).map(|value| json!({
+            "value": value, "label": format!("Item {value}"), "note": "A long version description"
+        })).collect::<Vec<_>>();
+        view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .child(dropdown_select(&json!(2), &opts, "-", 0., |_| {}))
+            .child(readonly_dropdown(&json!(2.0), &opts, "-", 0.))
+            .child(readonly_dropdown(&json!(22), &opts, "Fallback", 0.))
+    }
+
+    #[test]
+    fn notes_fit_beside_searchable_and_readonly_selections() {
+        for width in [128., 200., 360.] {
+            let mut core = Core::new(ApproxTextEngine, Size::new(px(width), px(250.)));
+            core.mount_root(&Root::new::<Captions>(CaptionsProps::default));
+            let mount = core.commit().unwrap();
+            let mut labels = Vec::new();
+            let mut notes = Vec::new();
+            let mut fallback = false;
+            for item in &mount.items {
+                let MountItem::Text { id, text, .. } = item else {
+                    continue;
+                };
+                let bounds = core.measure(*id).unwrap();
+                let left = bounds.page.x.0;
+                let right = left + bounds.frame.size.width.0;
+                assert!(
+                    left >= 0. && right > left && right <= width - 18.,
+                    "{width} {bounds:?}"
+                );
+                match text.text.as_str() {
+                    "Item 2" => labels.push(right),
+                    "A long version description" => notes.push(left),
+                    "Fallback" => fallback = true,
+                    _ => {}
+                }
+            }
+            assert!(fallback);
+            assert_eq!((labels.len(), notes.len()), (2, 2));
+            assert!(labels.iter().zip(notes).all(|(end, start)| *end < start));
+        }
+    }
 }

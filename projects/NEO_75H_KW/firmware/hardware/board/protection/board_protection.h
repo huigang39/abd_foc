@@ -1,6 +1,0 @@
-#ifndef ABD_HARDWARE_BOARD_PROTECTION_BOARD_PROTECTION_H
-#define ABD_HARDWARE_BOARD_PROTECTION_BOARD_PROTECTION_H
-
-void board_emergency_stop(void);
-
-#endif

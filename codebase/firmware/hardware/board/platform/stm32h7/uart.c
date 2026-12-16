@@ -20,7 +20,7 @@ typedef struct {
 } UartModel;
 
 static const UartPin USART2_TX[] = {{1, 2}, {4, 5}}, USART2_RX[] = {{1, 3}, {4, 6}},
-                     USART2_DE[] = {{1, 12}, {4, 4}};
+                     USART2_DE[] = {{1, 1}, {4, 4}};
 static const UartPin USART3_TX[] = {{2, 10}, {3, 10}, {4, 8}},
                      USART3_RX[] = {{2, 11}, {3, 11}, {4, 9}}, USART3_DE[] = {{2, 14}, {4, 12}};
 static const UartModel models[] = {

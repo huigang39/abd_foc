@@ -14,6 +14,8 @@ pub(super) fn render_sidebar_pages_workspace(ctx: &StudioCtx, ws_spec: &Value) -
     let c_nav = ctx.clone();
     let ws_nav = ws_id.clone();
     let ws_hdr_for_nav = ws_id.clone();
+    let startup = ctx.startup;
+    let loading = computed(move || startup.get() != crate::cli_client::StartupStage::Ready);
     let c_page = ctx.clone();
     let ws_page = ws_id;
 
@@ -109,6 +111,7 @@ pub(super) fn render_sidebar_pages_workspace(ctx: &StudioCtx, ws_spec: &Value) -
                             settings_navigation(
                                 &c_nav,
                                 &sidebar_title,
+                                "page",
                                 &groups,
                                 selected,
                                 move |page| target.navigate_page(Some(&name), &page),
@@ -125,6 +128,9 @@ pub(super) fn render_sidebar_pages_workspace(ctx: &StudioCtx, ws_spec: &Value) -
                         .min_h(px(0.0))
                         .overflow_hidden()
                         .child(dynamic(move || {
+                            if loading.get() {
+                                return page_loader();
+                            }
                             let active_map = c_page.active_pages.get();
                             let cur_id = active_map
                                 .get(&ws_page)
@@ -145,17 +151,23 @@ pub(super) fn render_sidebar_pages_workspace(ctx: &StudioCtx, ws_spec: &Value) -
         .into_element()
 }
 
-pub(super) fn render_page_contents(ctx: &StudioCtx, page_spec: &Value) -> AnyElement {
-    if ctx.booting.get() {
-        return view()
-            .p_4()
-            .child(
-                text(page_spec["title"].as_str().unwrap_or("").to_owned())
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
-            .into_element();
-    }
+fn page_loader() -> AnyElement {
+    view()
+        .flex()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .role(AccessibilityRole::Progressbar)
+        .label("正在加载")
+        .child(
+            icon_svg("loader-circle", 36.0)
+                .text_color(pal::PRIMARY_BORDER)
+                .animate_spin(),
+        )
+        .into_element()
+}
+
+fn render_page_contents(ctx: &StudioCtx, page_spec: &Value) -> AnyElement {
     let max_w = page_spec["maxWidth"].as_f64().unwrap_or(1080.0) as f32;
     let blocks = page_spec["blocks"]
         .as_array()
@@ -194,13 +206,14 @@ pub(super) fn render_page_contents(ctx: &StudioCtx, page_spec: &Value) -> AnyEle
                     ),
                 ),
         )
-        .child(render_page_toc_rail(toc))
+        .child(render_page_toc_rail_guided(toc, Some(ctx.guide.clone())))
         .into_element()
 }
 
 pub(super) fn settings_navigation(
     c_nav: &StudioCtx,
     sidebar_title: &str,
+    guide_area: &str,
     groups: &[Value],
     selected: Memo<String>,
     on_select: impl Fn(String) + Clone + 'static,
@@ -258,6 +271,8 @@ pub(super) fn settings_navigation(
                 let is_sel_txt = is_selected.clone();
 
                 let select = on_select.clone();
+                let target = format!("{guide_area}:{pid}");
+                let guide = c_nav.guide.clone();
                 let p_c = pid;
                 let c_err = c_nav.clone();
 
@@ -284,8 +299,11 @@ pub(super) fn settings_navigation(
                                 }
                             })
                         })
+                        .relative()
+                        .when_some(guide.marker(&target), |tab, marker| tab.child(marker))
                         .on_press(move || {
                             select(p_c.clone());
+                            guide.hit(&target);
                         })
                         .child(
                             view()

@@ -9,10 +9,10 @@ typedef struct {
     IRQn_Type irq;
 } UartState;
 
-static UartState ports[CY_IP_MXSCB_INSTANCES];
+static UartState ports[PSC3_UART_PORT_COUNT];
 
 static UartState *state_of(uint8_t instance) {
-    return instance >= 1u && instance <= CY_IP_MXSCB_INSTANCES ? &ports[instance - 1u] : NULL;
+    return instance >= 1u && instance <= PSC3_UART_PORT_COUNT ? &ports[instance - 1u] : NULL;
 }
 
 UartPort *uart_port_get(uint8_t instance) {
@@ -60,7 +60,7 @@ static void uart_interrupt(UartState *state) {
 
 static void uart_irq(void) {
     const IRQn_Type irq = (IRQn_Type)((int32_t)__get_IPSR() - 16);
-    for (unsigned i = 0; i < CY_IP_MXSCB_INSTANCES; ++i)
+    for (unsigned i = 0; i < PSC3_UART_PORT_COUNT; ++i)
         if (ports[i].port.ready && ports[i].irq == irq)
             uart_interrupt(&ports[i]);
 }

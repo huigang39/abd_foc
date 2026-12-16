@@ -1,0 +1,91 @@
+mod channel;
+mod faults;
+mod format;
+mod status;
+mod timing;
+
+use actuator_model::status::DiagnosticFrame;
+use serde::Deserialize;
+use serde_json::{Value, json};
+pub(crate) use status::decorate;
+
+pub(crate) fn changed(previous: &Value, next: &Value) -> bool {
+    ["connected", "statusSummary", "diagnostics"]
+        .iter()
+        .any(|&key| previous[key] != next[key])
+}
+
+pub(crate) fn build(data: &Value, diag_cfg: &Value) -> Value {
+    let connected = data["connected"] == true;
+    let status_summary = &data["statusSummary"];
+    let raw = &data["diagnostics"];
+    let sample = if connected {
+        DiagnosticFrame::deserialize(&raw["sample"]).ok()
+    } else {
+        None
+    };
+    let has_live = sample.is_some();
+    let stale = raw["stale"] == true;
+    let eff_faults = status_summary["faultBits"].as_u64().unwrap_or_default() as u32;
+    let eff_warnings = status_summary["warningBits"].as_u64().unwrap_or_default() as u32;
+
+    let state_tone = status_summary["tone"].as_str().unwrap_or("neutral");
+
+    let button_tone = if connected && (eff_faults != 0 || state_tone == "danger") {
+        "danger"
+    } else if connected && eff_warnings != 0 {
+        "warning"
+    } else {
+        "outline"
+    };
+
+    let (badge_label, badge_tone) = if !connected {
+        ("未连接", "neutral")
+    } else if has_live && !stale {
+        ("实时统计", "success")
+    } else if has_live {
+        ("统计未更新", "warning")
+    } else {
+        ("在线状态", "info")
+    };
+
+    let alert_msg = sample
+        .as_ref()
+        .and_then(|d| d.alert)
+        .filter(|a| a.code != 0)
+        .map(|alert| {
+            diag_cfg["alertCodes"][alert.code.to_string()]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("子系统运行异常 (诊断码 {})", alert.code))
+        });
+    let mut cards = Vec::new();
+    timing::append(
+        &mut cards,
+        &diag_cfg["timing"],
+        sample.as_ref().and_then(|d| d.timing.as_ref()),
+        connected,
+        status_summary,
+    );
+    faults::append(&mut cards, &diag_cfg["faults"], eff_faults, eff_warnings);
+    channel::append(
+        &mut cards,
+        &diag_cfg["drivers"],
+        sample.as_ref(),
+        connected,
+        stale,
+        eff_faults,
+    );
+    json!({
+        "modalTitle": diag_cfg["modalTitle"].as_str().unwrap_or("状态"),
+        "buttonTone": button_tone,
+        "badgeLabel": badge_label,
+        "badgeTone": badge_tone,
+        "note": diag_cfg["note"].as_str().unwrap_or(""),
+        "alert": alert_msg.unwrap_or_default(),
+        "cards": cards
+    })
+}
+
+#[cfg(test)]
+mod tests;

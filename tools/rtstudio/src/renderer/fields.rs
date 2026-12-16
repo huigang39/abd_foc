@@ -12,7 +12,7 @@ pub(super) fn render_segmented_tabs_block(ctx: &StudioCtx, block: &Value) -> Any
     let c_cur = ctx.clone();
     let cur_memo = computed(move || {
         with_tracked_data(&c_cur, needs_fast, false, |dc| {
-            value_to_plain_str(&dc.resolve(&val_path))
+            value_to_plain_str(dc.resolve_ref(&val_path))
         })
     });
     let c_act = ctx.clone();
@@ -33,7 +33,9 @@ pub(super) fn render_segmented_tabs_block(ctx: &StudioCtx, block: &Value) -> Any
                 Some(crate::widgets::Segment::new(
                     o["value"].as_str()?,
                     o["label"].as_str()?,
-                    o["icon"].as_str(),
+                    o["icon"]
+                        .as_str()
+                        .or_else(|| crate::theme::tab_icon(o["value"].as_str()?)),
                     o["disabled"] == true,
                 ))
             })
@@ -60,6 +62,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let excl = block["exclusiveMin"].as_bool().unwrap_or(false);
     let max = block["max"].as_f64();
     let max_w = block["maxWidth"].as_f64().unwrap_or(0.0) as f32;
+    let monospace = block["monospace"] == true;
     let readonly = block["readonly"].as_bool().unwrap_or(false);
     let dis_when = block.get("disabledWhen").filter(|v| !v.is_null()).cloned();
     let placeholder = block["placeholder"].as_str().unwrap_or("-").to_owned();
@@ -322,7 +325,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             if vp_sel.is_empty() {
                 Vec::new()
             } else {
-                dc.resolve(&vp_sel).as_array().cloned().unwrap_or_default()
+                dc.rows(&vp_sel).to_vec()
             }
         });
         let sel_sig = signal(init_vec);
@@ -331,7 +334,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 if vp_sel.is_empty() {
                     Vec::new()
                 } else {
-                    dc.resolve(&vp_sel).as_array().cloned().unwrap_or_default()
+                    dc.rows(&vp_sel).to_vec()
                 }
             })
         });
@@ -346,7 +349,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
         let opts_memo = computed(move || {
             with_tracked_data(&c_opts, false, false, |dc| {
                 if let Some(ref op) = opts_path {
-                    dc.resolve(op).as_array().cloned().unwrap_or_default()
+                    dc.rows(op).to_vec()
                 } else {
                     inline_opts.clone().unwrap_or_default()
                 }
@@ -395,6 +398,19 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
         btn_txt: String,
     }
 
+    let rejection =
+        (control_kind == "text" && on_change["method"] == "project.mutate").then(|| {
+            let history = ctx.notifications;
+            let key = StudioCtx::configuration_key(&on_change["params"]);
+            computed(move || {
+                history.with(|items| {
+                    items
+                        .iter()
+                        .find(|n| n.key.as_ref() == Some(&key) && n.is_error())
+                        .map(|n| n.created_at)
+                })
+            })
+        });
     let c_slice = ctx.clone();
     let raw_lbl_slice = raw_lbl.clone();
     let is_btn = control_kind == "button";
@@ -408,7 +424,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 dc.resolve(&val_path)
             };
             let opts: Vec<Value> = if let Some(ref op) = opts_path {
-                dc.resolve(op).as_array().cloned().unwrap_or_default()
+                dc.rows(op).to_vec()
             } else {
                 inline_opts.clone().unwrap_or_default()
             };
@@ -436,6 +452,9 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
 
     let c = ctx.clone();
     dynamic(move || {
+        if let Some(rejection) = rejection.as_ref() {
+            let _ = rejection.get();
+        }
         let FieldViewSlice {
             eff_readonly,
             lbl,
@@ -471,37 +490,20 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             "select" => {
                 if eff_readonly {
                     let cur_str = value_to_plain_str(&cur_val);
-                    let disp = opts
-                        .iter()
-                        .find(|o| value_to_plain_str(&o["value"]) == cur_str)
-                        .and_then(|o| o["label"].as_str())
-                        .unwrap_or(if cur_str.is_empty() {
-                            &placeholder
-                        } else {
-                            &cur_str
-                        })
-                        .to_owned();
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .w_full()
-                        .when(max_w > 0.0, |s| s.max_w(px(max_w)))
-                        .h(px(30.0))
-                        .px_2p5()
-                        .rounded(px(7.5))
-                        .bg(pal::MUTED_BG)
-                        .border_1()
-                        .border_color(pal::BORDER)
-                        .child(text(disp).text_xs().text_color(pal::TEXT_FAINT))
-                        .child(icon_svg("chevron-down", 13.0).text_color(pal::TEXT_FAINT))
-                        .into_element()
+                    crate::widgets::readonly_dropdown(
+                        &cur_val,
+                        &opts,
+                        if cur_str.is_empty() { &placeholder } else { &cur_str },
+                        max_w,
+                    )
                 } else {
                     dropdown_select(&cur_val, &opts, &placeholder, max_w, move |v| {
                         c_act.execute_action(&act_chg, v, None);
                     })
                 }
+            }
+            "number" | "integer" if eff_readonly && cur_val.is_null() => {
+                text_input_box(&placeholder, "", true, |_| {}).into_element()
             }
             "number" | "integer" => num_input_box(
                 cur_val.as_f64(),
@@ -518,7 +520,10 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 if !eff_readonly {
                     c_act.execute_action(&act_chg, json!(s), None);
                 }
-            }),
+            })
+            .when(monospace, |s| s.font_family(pal::FONT_MONO))
+            .when(max_w > 0.0, |s| s.max_w(px(max_w)))
+            .into_element(),
         };
 
         if trailing.is_object() {

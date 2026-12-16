@@ -18,37 +18,44 @@ bool actuator_torque_validate(const TorqueCalibration *calibration) {
     return measured;
 }
 
-static float interpolate(const float *x, const float *y, uint32_t point_count, float value) {
+static float interpolate_branch(const float *x, const float *y, uint32_t count, float value) {
+    const bool positive = value > 0;
+    const uint32_t end = positive ? count - 1u : 0u;
+    if (fabsf(value) >= fabsf(x[end]))
+        return y[end];
+
+    uint32_t lower = 0, upper = count;
+    while (lower < upper) {
+        const uint32_t mid = lower + (upper - lower) / 2u;
+        if (x[mid] < value)
+            lower = mid + 1u;
+        else
+            upper = mid;
+    }
+    if (lower < count && x[lower] == value)
+        return y[lower];
+    const uint32_t outer = positive ? lower : lower - 1u;
+    double inner_x = 0, inner_y = 0;
+    if ((positive && lower && x[lower - 1u] > 0) ||
+        (!positive && lower < count && x[lower] < 0)) {
+        const uint32_t inner = positive ? lower - 1u : lower;
+        inner_x = x[inner];
+        inner_y = y[inner];
+    }
+    const double weight = ((double)value - inner_x) / (x[outer] - inner_x);
+    return (float)((1.0 - weight) * inner_y + weight * y[outer]);
+}
+
+static float interpolate(const float *x, const float *y, uint32_t count, float value) {
     if (value == 0)
         return 0;
-    uint32_t nonzero = 0, single = 0;
-    for (uint32_t i = 0; i < point_count; ++i)
-        if (x[i] != 0) {
-            ++nonzero;
-            single = i;
-        }
-
-    if (nonzero == 1)
+    if (count == 1u || (count == 2u && (x[0] == 0 || x[1] == 0))) {
+        const uint32_t single = x[0] == 0 ? 1u : 0u;
         return (float)((double)value * y[single] / x[single]);
-    const bool mirror = (value < 0 && x[0] >= 0) || (value > 0 && x[point_count - 1u] <= 0);
-    if (mirror)
-        value = -value;
-    double previous_x = 0, previous_y = 0;
-    float result = 0;
-    for (uint32_t step = 0; step < point_count; ++step) {
-        const uint32_t i = value > 0 ? step : point_count - 1u - step;
-        if (x[i] == 0 || (x[i] > 0) != (value > 0))
-            continue;
-        result = y[i];
-        if (fabsf(value) <= fabsf(x[i])) {
-            const double weight = ((double)value - previous_x) / (x[i] - previous_x);
-            result = (float)((1.0 - weight) * previous_y + weight * y[i]);
-            break;
-        }
-        previous_x = x[i];
-        previous_y = y[i];
     }
-    return mirror ? -result : result;
+    const bool mirror = (value < 0 && x[0] >= 0) || (value > 0 && x[count - 1u] <= 0);
+    return mirror ? -interpolate_branch(x, y, count, -value)
+                  : interpolate_branch(x, y, count, value);
 }
 
 bool actuator_effort_limits(const TorqueCalibration *calibration,

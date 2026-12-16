@@ -53,6 +53,7 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                         let id_sel = ws_id.clone();
                         let id_hov = ws_id.clone();
                         let id_ico = ws_id.clone();
+                        let target = format!("workspace:{ws_id}");
                         let id_sw = ws_id;
                         let ws_sig_sel = c.active_workspace;
                         let ws_sig_hov = c.active_workspace;
@@ -81,7 +82,11 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                                         }
                                     })
                                 })
-                                .on_press(move || c_sw.active_workspace.set(id_sw.clone()))
+                                .when_some(c.guide.marker(&target), |t, marker| t.child(marker))
+                                .on_press(move || {
+                                    c_sw.active_workspace.set(id_sw.clone());
+                                    c_sw.guide.hit(&target);
+                                })
                                 .child(animated_tab_icon(&ws_icon, 16.0, move || {
                                     ws_sig_ico.get() == id_ico
                                 }))

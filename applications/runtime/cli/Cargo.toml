@@ -1,0 +1,14 @@
+[package]
+name = "rtlink"
+version = "0.1.6"
+edition = "2024"
+publish = false
+
+[features]
+default = ["workbench"]
+workbench = ["dep:actuator-runtime"]
+
+[dependencies]
+actuator-runtime = { workspace = true, optional = true }
+rtlink-cli.workspace = true
+serde_json = "1"

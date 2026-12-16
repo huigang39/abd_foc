@@ -1,0 +1,26 @@
+[package]
+name = "rtlink-transport"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+rt-shared.workspace = true
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+libloading = "0.8"
+roxmltree = "0.20"
+sha2 = "0.10"
+object = { version = "0.37", default-features = false, features = ["read", "compression"] }
+gimli = { version = "0.34", default-features = false, features = ["read", "std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+
+[build-dependencies]
+cc = "1"
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

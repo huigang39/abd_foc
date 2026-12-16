@@ -1,5 +1,6 @@
 #include "torque_controller.h"
 #include <assert.h>
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -17,7 +18,28 @@ static void prepare(TorqueControllerState *state) {
     assert(torque_controller_feedback(&config, state, 0, 0.001f));
 }
 
+static void invalid_steps_preserve_reference(void) {
+    TorqueControllerState state;
+    prepare(&state);
+    TorqueControllerConfig config = {
+        .enabled = true, .reference_cutoff_hz = 30, .slew_nm_s = 5, .limit_nm = 5, .kv = 30
+    };
+    float output_nm = 42;
+    assert(!torque_controller_step(&config, &state, 3, FLT_MAX, 0, -10, 10, 0.001f, &output_nm));
+    assert(!torque_controller_step(&config, &state, 3, 0, 0, -10, 10, FLT_MAX, &output_nm));
+    assert(!torque_controller_step(&config, &state, 3, 0, 0, -10, 10, 0.001f, NULL));
+    config.limit_nm = NAN;
+    assert(!torque_controller_step(&config, &state, 3, 0, 0, -10, 10, 0.001f, &output_nm));
+    assert(state.ready && !state.limited && state.reference_nm == 0);
+    assert(state.filtered_reference_nm == 0 && output_nm == 42);
+    config.limit_nm = 5;
+    assert(fabsf(update(config, &state, 3) - 0.005f) < 1e-7f);
+    assert(torque_controller_step(&config, &state, 3, 1, 0, -10, 10, 0.001f, &output_nm));
+    assert(state.limited && output_nm == -5);
+}
+
 int main(void) {
+    invalid_steps_preserve_reference();
     TorqueControllerConfig config = {.enabled = true, .limit_nm = 10};
     TorqueControllerState state;
     prepare(&state);

@@ -64,6 +64,16 @@ fn project(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
 }
 
 fn scope(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
+    if cmd["op"] == "turn" {
+        let axis = cmd["axis"].as_str()
+            .filter(|id| crate::extension::current().axes.iter().any(|axis| axis.id == *id))
+            .ok_or("请指定有效的轴")?;
+        let enabled = cmd["value"].as_bool().ok_or("请指定 single 或 multi")?;
+        ctx.set_single_turn(axis, enabled);
+        return Ok(Some(
+            json!({"singleTurn":ctx.position_view.get_untracked()}),
+        ));
+    }
     if cmd["op"] == "labels" {
         let show = cmd["value"].as_bool().ok_or("请指定 on 或 off")?;
         ctx.set_scope_value_labels(show);
@@ -72,16 +82,17 @@ fn scope(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
         ));
     }
     if cmd["op"] == "new" {
-        let panel = ctx.spawn_new_scope_panel();
+        let panel = ctx.spawn_new_scope_panel()?;
         return Ok(Some(
             json!({"panel":panel,"message":format!("已打开 {panel}")}),
         ));
     }
-    let id = cmd["panel"].as_str().unwrap_or("op::scope");
-    let dest = catalog::navigate(ctx, &json!({"panel":id,"workspace":"operate"}))?;
+    let (workspace, base) = ctx.scope_target().ok_or("工作台未配置示波器")?;
+    let id = cmd["panel"].as_str().unwrap_or(&base);
+    let dest = catalog::navigate(ctx, &json!({"panel":id,"workspace":workspace}))?;
     let panel = dest["target"]["id"]
         .as_str()
-        .unwrap_or("op::scope")
+        .ok_or("示波器未设置 ID")?
         .to_owned();
     let view = ctx.clone();
     let tx = tx.clone();
@@ -94,7 +105,8 @@ fn scope(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
                 let result = match handle(&cmd) {
                     Ok(state) => json!({
                         "ok":true, "scope":state, "panel":panel,
-                        "scopeValueLabels":view.scope_value_labels.get_untracked()
+                        "scopeValueLabels":view.scope_value_labels.get_untracked(),
+                        "singleTurn":view.position_view.get_untracked()
                     }),
                     Err(e) => json!({"ok":false,"error":e}),
                 };
@@ -122,7 +134,7 @@ fn rpc(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
         ("rtcode", "project.mutate") if params["op"] == "open_workspace_project" => {
             return project(ctx, &json!({"op":"open","path":params["stem"]}), tx);
         }
-        ("rtcode", "project.mutate") => {
+        ("rtcode", "project.mutate" | "components.import" | "components.check" | "components.update") => {
             if ctx.active_job.get_untracked().is_some() {
                 return Err("当前工程任务尚未完成".into());
             }
@@ -199,10 +211,10 @@ fn validate_action(spec: &Value) -> Result<(), String> {
                 validate_action(step)?;
             }
         }
-        "set_ui" | "switch_workspace" | "navigate" | "open_panel" | "new_scope_panel"
-        | "toggle_panel" | "apply_preset" | "set_appearance" | "open_tools_modal"
-        | "open_status_modal" | "pick_path" | "project_new" | "project_open" | "project_save"
-        | "project_generate" | "project_build" => {}
+        "set_ui" | "toggle_ui" | "switch_workspace" | "navigate" | "open_panel"
+        | "new_scope_panel" | "toggle_panel" | "apply_preset" | "set_appearance"
+        | "guide" | "open_components" | "open_tools_modal" | "open_status_modal" | "pick_path" | "project_new"
+        | "project_open" | "project_save" | "project_generate" | "project_build" => {}
         _ => return Err("未知工作台动作，请检查 action 字段".into()),
     }
     Ok(())
@@ -215,7 +227,7 @@ pub(super) fn handle(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
     {
         return Err("工作台实例已变化，请重新执行命令".into());
     }
-    if ctx.booting.get_untracked() && !matches!(kind, "inspect" | "modal") {
+    if ctx.is_booting() && !matches!(kind, "inspect" | "modal") {
         return Err("工作台正在加载工程，请稍后重试".into());
     }
     let response = match kind {
@@ -264,6 +276,24 @@ pub(super) fn handle(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
             }
             if cmd["panel"].is_string() {
                 catalog::navigate(ctx, cmd)?;
+            } else {
+                let kind = if cmd["sdoSearch"].is_string()
+                    || cmd["sdoGroup"].is_string()
+                    || cmd["sdoLayer"].is_string()
+                {
+                    Some("sdo_table")
+                } else if cmd["pdoGroup"].is_string() {
+                    Some("pdo_table")
+                } else {
+                    None
+                };
+                if let Some(kind) = kind {
+                    let doc = ctx.workbench.get_untracked();
+                    let active = ctx.active_workspace.get_untracked();
+                    let target = crate::workbench::panels::find(&doc, kind, &active)
+                        .ok_or_else(|| format!("工作台未配置 {kind} 面板"))?;
+                    ctx.focus_or_open_dock_panel(Some(target.workspace), target.id);
+                }
             }
             modal(ctx, cmd);
             json!({"message":"已更新工作台显示"})

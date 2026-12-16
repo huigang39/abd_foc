@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx) -> AnyElement {
+pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal<bool>) -> AnyElement {
     let init_notif_open = matches!(
         current_launch_config().initial_open_menu.as_deref(),
         Some("notifications" | "demo-notifications")
@@ -20,6 +20,7 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx) -> AnyElement {
     view()
         .flex()
         .flex_row()
+        .flex_shrink_0()
         .items_center()
         .gap_2()
         .window_drag(false)
@@ -29,6 +30,7 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx) -> AnyElement {
             196.0,
             Some("Ctrl+K"),
             Some(cmd_pop_open),
+            Some(compact_search),
             move || {
                 let mut entries = Vec::new();
                 let wb = c_cmd_list.workbench.get();
@@ -116,7 +118,7 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx) -> AnyElement {
                     },
                     CommandSearchEntry {
                         id: "act:connect".into(),
-                        label: "连接 / 断开关节".into(),
+                        label: "连接 / 断开设备".into(),
                         group: "工程与设备".into(),
                         icon: Some("connection"),
                         hint: String::new(),
@@ -316,15 +318,15 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx) -> AnyElement {
                 let icon = sb_spec["icon"].as_str().unwrap_or("settings");
                 let on_clk = sb_spec["onClick"].clone();
                 let c_sb = c_conn.clone();
-                row = row.child(action_btn(
-                    lbl,
-                    Some(icon),
-                    BtnTone::Outline,
-                    false,
-                    move || {
-                        c_sb.execute_action(&on_clk, Value::Null, None);
-                    },
-                ));
+                row = row.child(
+                    view()
+                        .flex_shrink_0()
+                        .when_some(c_conn.guide.anchor("settings"), |v, anchor| v.element_ref(&anchor))
+                        .child(action_btn(lbl, Some(icon), BtnTone::Outline, false, move || {
+                            c_sb.execute_action(&on_clk, Value::Null, None);
+                            c_sb.guide.hit("settings");
+                        })),
+                );
             }
 
             row.into_element()

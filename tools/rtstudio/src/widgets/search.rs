@@ -23,13 +23,50 @@ pub fn command_search_box(
     width_px: f32,
     shortcut_badge: Option<&'static str>,
     open_sig: Option<Signal<bool>>,
+    compact: Option<Signal<bool>>,
     entries_fn: impl Fn() -> Vec<CommandSearchEntry> + 'static,
     on_pick: impl Fn(String) + 'static,
 ) -> AnyElement {
     let ph = placeholder.into();
     let ph_trig = ph.clone();
     let open = open_sig.unwrap_or_else(|| signal(false));
-    let trigger = view()
+    let trigger = dynamic(move || {
+        if compact.is_some_and(|narrow| narrow.get()) {
+            return view()
+                .focusable(true)
+                .role(AccessibilityRole::Button)
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(30.0))
+                .rounded_md()
+                .cursor(Cursor::Pointer)
+                .hover(|h| h.bg(pal::HOVER_SURFACE))
+                .child(icon_svg("search", 15.0).text_color(pal::TEXT_SECONDARY))
+                .into_element();
+        }
+        search_trigger(search_sig, open, ph_trig.clone(), width_px, shortcut_badge)
+    });
+    search_menu(
+        trigger.into_element(),
+        search_sig,
+        open,
+        ph,
+        width_px,
+        shortcut_badge,
+        entries_fn,
+        on_pick,
+    )
+}
+
+fn search_trigger(
+    search_sig: Signal<String>,
+    open: Signal<bool>,
+    ph_trig: String,
+    width_px: f32,
+    shortcut_badge: Option<&'static str>,
+) -> AnyElement {
+    view()
         .focusable(true)
         .role(AccessibilityRole::Button)
         .app_class("transition-colors duration-150 ease-out")
@@ -101,18 +138,8 @@ pub fn command_search_box(
                     .into_element();
             }
             view().into_element()
-        }));
-
-    search_menu(
-        trigger.into_element(),
-        search_sig,
-        open,
-        ph,
-        width_px,
-        shortcut_badge,
-        entries_fn,
-        on_pick,
-    )
+        }))
+        .into_element()
 }
 
 pub(super) fn search_menu(
@@ -301,22 +328,6 @@ pub(super) fn search_menu(
                 )),
         )
         .into_element()
-}
-
-pub fn live_search_box(
-    search_sig: Signal<String>,
-    placeholder: impl Into<String>,
-    width_px: f32,
-) -> AnyElement {
-    command_search_box(
-        search_sig,
-        placeholder,
-        width_px,
-        None,
-        None,
-        Vec::new,
-        move |_| {},
-    )
 }
 
 pub(crate) fn searchable_commands(

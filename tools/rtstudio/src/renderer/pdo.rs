@@ -68,9 +68,9 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                     .find(|t| t["id"].as_str() == Some(cur.as_str()))
                     .or_else(|| tabs_bar.first());
                 let ep = t_spec.and_then(|t| t["entriesPath"].as_str()).unwrap_or("");
-                let arr = dc.resolve(ep).as_array().cloned().unwrap_or_default();
+                let arr = dc.rows(ep);
                 let mut grps: Vec<String> = Vec::new();
-                for e in &arr {
+                for e in arr {
                     let g = e["group"].as_str().unwrap_or("常规").trim();
                     if !g.is_empty() && !grps.iter().any(|x| x == g) {
                         grps.push(g.to_owned());
@@ -144,7 +144,7 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                     let st = t_spec
                         .and_then(|t| t["scopeToggle"].as_bool())
                         .unwrap_or(false);
-                    let arr = dc.resolve(ep).as_array().cloned().unwrap_or_default();
+                    let arr = dc.rows(ep).to_vec();
                     (arr, vp, rc, st)
                 });
 
@@ -251,6 +251,8 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                     let key_spark = key.clone();
                     let key_press = key.clone();
                     let key_dot = key.clone();
+                    let turn_key = key.clone();
+                    let position_view = c_tbl.position_view;
                     let key_tile = key;
                     let unit_paint = unit.clone();
                     let active_chs_sig = c_tbl.active_scope_channels;
@@ -276,6 +278,8 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                     let ch_col = AdaptiveColor::rgb(l_ch, d_ch);
 
                     let val_memo = computed(move || {
+                        let column =
+                            crate::state::DisplayColumn::new(0, &key_val, &position_view.get());
                         let _ = scope_gen_sig.get();
                         let latest_buf = scope_buf_val.borrow().latest_value(&key_val);
                         with_tracked_data(&c_val, true, false, |dc| {
@@ -288,7 +292,8 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                 latest_buf.or_else(|| raw_v.as_f64())
                             } else {
                                 raw_v.as_f64()
-                            };
+                            }
+                            .map(|v| column.value(v));
                             if fmt_hint == "hex"
                                 || key_val.contains("controlword")
                                 || key_val == "statusword"
@@ -333,6 +338,47 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                     let spark_w = signal(132.0_f32);
                     let display_w = signal(148.0_f32);
 
+                    let value_column = || {
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .w(relative(0.55))
+                            .max_w(px(198.))
+                            .min_w(px(0.))
+                    };
+                    let label = view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .min_w(px(0.0))
+                        .child(dynamic(move || {
+                            let vis =
+                                scope_tog && active_chs_sig.get().iter().any(|x| x == &key_dot);
+                            view()
+                                .size(px(if vis { 7.0 } else { 5.5 }))
+                                .rounded_full()
+                                .bg(ch_col)
+                                .opacity(if vis || !scope_tog { 1.0 } else { 0.45 })
+                        }))
+                        .child(
+                            text(lbl)
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(pal::TEXT_PRIMARY),
+                        );
+                    let header_label = if crate::state::PositionView::axis(&turn_key).is_some() {
+                        value_column()
+                            .justify_between()
+                            .gap_1p5()
+                            .child(label)
+                            .child(super::scope::position_turn_switch(&c_tbl, &turn_key))
+                            .into_element()
+                    } else {
+                        label.into_element()
+                    };
+
                     let card_inner = view()
                         .flex()
                         .flex_col()
@@ -356,7 +402,9 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                     {
                                         let _ = handler(&action);
                                     }
-                                    if panel.as_deref().is_none_or(|id| id == "op::scope") {
+                                    if panel.as_deref().is_none_or(|id| {
+                                        c_card.scope_target().is_some_and(|(_, base)| id == base)
+                                    }) {
                                         c_card.call_rtscope(json!({
                                             "action":"toggle_channel", "channel":key_press
                                         }));
@@ -370,32 +418,7 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                 .items_center()
                                 .justify_between()
                                 .gap_1p5()
-                                .child(
-                                    view()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .min_w(px(0.0))
-                                        .child(dynamic(move || {
-                                            let vis = scope_tog
-                                                && active_chs_sig
-                                                    .get()
-                                                    .iter()
-                                                    .any(|x| x == &key_dot);
-                                            view()
-                                                .size(px(if vis { 7.0 } else { 5.5 }))
-                                                .rounded_full()
-                                                .bg(ch_col)
-                                                .opacity(if vis || !scope_tog { 1.0 } else { 0.45 })
-                                        }))
-                                        .child(
-                                            text(lbl)
-                                                .text_xs()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(pal::TEXT_PRIMARY),
-                                        ),
-                                )
+                                .child(header_label)
                                 .when(!unit.is_empty(), |r| {
                                     r.child(
                                         text(unit)
@@ -414,14 +437,8 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                 .h(px(48.0))
                                 .gap(px(6.0))
                                 .child(
-                                    view()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
+                                    value_column()
                                         .justify_end()
-                                        .w(relative(0.55))
-                                        .max_w(px(198.))
-                                        .min_w(px(0.))
                                         .h_full()
                                         .px_1p5()
                                         .overflow_hidden()
@@ -499,6 +516,7 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                                 let pts = scope_buf_spark.borrow().sparkline(
                                                     &key_spark,
                                                     spark_w.get().round() as usize,
+                                                    position_view.get(),
                                                 );
                                                 paint_pdo_sparkline_canvas(
                                                     spark_w.get(),

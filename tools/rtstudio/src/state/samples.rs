@@ -1,39 +1,35 @@
 use super::*;
+mod envelope;
+mod trigger;
+use envelope::PeakBlock;
 
 const MAX_CLIENT_SCOPE_ROWS: usize = 200_000;
 const BLOCK: usize = 128;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Peaks {
-    first: [f64; 2],
-    low: [f64; 2],
-    high: [f64; 2],
-    last: [f64; 2],
+#[derive(Clone, Copy)]
+pub(crate) struct DisplayColumn {
+    pub index: usize,
+    single: bool,
 }
 
-impl Peaks {
-    fn add(slot: &mut Option<Self>, point: [f64; 2]) {
-        let peaks = slot.get_or_insert(Self {
-            first: point,
-            low: point,
-            high: point,
-            last: point,
-        });
-        if point[1] < peaks.low[1] {
-            peaks.low = point;
+impl DisplayColumn {
+    pub fn new(index: usize, id: &str, view: &PositionView) -> Self {
+        Self {
+            index,
+            single: view.single(id),
         }
-        if point[1] > peaks.high[1] {
-            peaks.high = point;
-        }
-        peaks.last = point;
     }
 
-    fn points(self) -> [[f64; 2]; 4] {
-        if self.low[0] <= self.high[0] {
-            [self.first, self.low, self.high, self.last]
+    pub fn value(self, raw: f64) -> f64 {
+        if self.single {
+            position::single_turn(raw)
         } else {
-            [self.first, self.high, self.low, self.last]
+            raw
         }
+    }
+
+    pub fn read(self, row: &[f64]) -> Option<f64> {
+        row.get(self.index).map(|&v| self.value(v))
     }
 }
 
@@ -43,12 +39,15 @@ pub struct ScopeSampleBuffer {
     pub channel_defs: Vec<Value>,
     pub default_visible: Vec<String>,
     pub axis_groups: Value,
+    pub(crate) preset_tabs: Option<Vec<Value>>,
+    pub(crate) default_window_s: Option<f64>,
+    pub(crate) default_scale_mode: Option<String>,
     pub seq: u64,
     pub revision: Option<u64>,
     pub epoch: u64,
     pub clear_seq: u64,
     pub rows: VecDeque<Rc<[f64]>>,
-    peaks: VecDeque<Rc<[Option<Peaks>]>>,
+    peaks: VecDeque<Rc<PeakBlock>>,
     skipped: usize,
 }
 
@@ -64,6 +63,9 @@ pub(crate) struct SampleDelta {
     channel_defs: Option<Vec<Value>>,
     default_visible: Option<Vec<String>>,
     axis_groups: Option<Value>,
+    preset_tabs: Option<Vec<Value>>,
+    default_window_s: Option<f64>,
+    default_scale_mode: Option<String>,
     #[serde(default, deserialize_with = "decode_rows")]
     rows: Vec<Vec<f64>>,
 }
@@ -98,7 +100,7 @@ impl ScopeSampleBuffer {
     }
 
     pub fn ingest_delta(&mut self, delta: &Value) -> bool {
-        let Ok(delta) = serde_json::from_value(delta.clone()) else {
+        let Ok(delta) = <SampleDelta as serde::Deserialize>::deserialize(delta) else {
             return false;
         };
         let changes = self.apply_delta(delta);
@@ -133,6 +135,26 @@ impl ScopeSampleBuffer {
             && axes != self.axis_groups
         {
             self.axis_groups = axes;
+            changes.metadata = true;
+        }
+        if let Some(tabs) = delta.preset_tabs
+            && self.preset_tabs.as_ref() != Some(&tabs)
+        {
+            self.preset_tabs = Some(tabs);
+            changes.metadata = true;
+        }
+        if let Some(seconds) = delta.default_window_s
+            && seconds.is_finite()
+            && seconds > 0.0
+            && self.default_window_s != Some(seconds)
+        {
+            self.default_window_s = Some(seconds);
+            changes.metadata = true;
+        }
+        if let Some(mode) = delta.default_scale_mode
+            && self.default_scale_mode.as_ref() != Some(&mode)
+        {
+            self.default_scale_mode = Some(mode);
             changes.metadata = true;
         }
         if reset {
@@ -172,15 +194,7 @@ impl ScopeSampleBuffer {
             self.rows.push_back(row.into());
             let end = self.rows.len();
             if (end + self.skipped).is_multiple_of(BLOCK) {
-                let mut block = vec![None; self.channels.len()];
-                for row in self.rows.range(end - BLOCK..end) {
-                    for (slot, &y) in block.iter_mut().zip(&row[1..]) {
-                        if y.is_finite() {
-                            Peaks::add(slot, [row[0], y]);
-                        }
-                    }
-                }
-                self.peaks.push_back(block.into());
+                self.peaks.push_back(Rc::new(PeakBlock::build(self)));
             }
             changes.rows = true;
         }
@@ -203,57 +217,16 @@ impl ScopeSampleBuffer {
         self.skipped = 0;
     }
 
-    pub fn sparkline(&self, id: &str, width: usize) -> Vec<[f64; 2]> {
+    pub(crate) fn sparkline(&self, id: &str, width: usize, view: PositionView) -> Vec<[f64; 2]> {
         let Some(col) = self.channels.iter().position(|k| k == id) else {
             return Vec::new();
         };
-        self.overview(col + 1, 0, self.rows.len(), width)
-    }
-
-    pub fn overview(&self, col: usize, start: usize, end: usize, width: usize) -> Vec<[f64; 2]> {
-        if start >= end || col == 0 || end > self.rows.len() {
-            return Vec::new();
-        }
-        let width = width.clamp(1, 512);
-        let t0 = self.rows[start][0];
-        let dt = (self.rows[end - 1][0] - t0).max(1e-9);
-        let mut bins = vec![None; width];
-        let mut add = |point: [f64; 2]| {
-            let x = ((point[0] - t0) / dt * width as f64) as usize;
-            Peaks::add(&mut bins[x.min(width - 1)], point);
-        };
-        let mut idx = start;
-        while idx < end {
-            let offset = self.skipped + idx;
-            if offset.is_multiple_of(BLOCK)
-                && idx + BLOCK <= end
-                && let Some(block) = self.peaks.get(offset / BLOCK)
-            {
-                if let Some(Some(peaks)) = block.get(col - 1) {
-                    for point in peaks.points() {
-                        add(point);
-                    }
-                }
-                idx += BLOCK;
-            } else {
-                let row = &self.rows[idx];
-                if let Some(&y) = row.get(col)
-                    && y.is_finite()
-                {
-                    add([row[0], y]);
-                }
-                idx += 1;
-            }
-        }
-        let mut out = Vec::with_capacity(width * 2 + 2);
-        for peaks in bins.into_iter().flatten() {
-            for point in peaks.points() {
-                if out.last() != Some(&point) {
-                    out.push(point);
-                }
-            }
-        }
-        out
+        self.overview(
+            DisplayColumn::new(col + 1, id, &view),
+            0,
+            self.rows.len(),
+            width,
+        )
     }
 }
 
@@ -268,8 +241,46 @@ mod tests {
         assert!(buf.ingest_delta(&json!({"channels":["a","b"],"seq":2,"rows":[[2,3,4]]})));
         assert_eq!(buf.rows.len(), 2);
         assert_eq!(buf.latest_value("b"), Some(4.0));
-        let samples = buf.sparkline("b", 20);
+        let samples = buf.sparkline("b", 20, PositionView::default());
         assert_eq!(samples, [[2.0, 4.0]]);
+    }
+
+    #[test]
+    fn single_turn_keeps_per_axis_wrap_peaks_and_raw_rows() {
+        use std::f64::consts::TAU;
+        let view = PositionView::from_settings(&json!({"motor":true}));
+        for id in [
+            "motor_position_rad",
+            "cmd_motor_position_rad",
+            "rx_motor_position_rad",
+        ] {
+            let col = DisplayColumn::new(1, id, &view);
+            assert_eq!(col.value(TAU * 2.), 0.);
+            assert_eq!(col.value(-0.25), TAU - 0.25);
+            assert!(col.value(f64::NAN).is_nan());
+        }
+        for id in [
+            "output_position_rad",
+            "cmd_output_position_rad",
+            "electrical_angle_rad",
+            "load_torque_nm",
+        ] {
+            assert_eq!(DisplayColumn::new(1, id, &view).value(-1.), -1.);
+        }
+        let mut buf = ScopeSampleBuffer::default();
+        let rows: Vec<_> = (0..BLOCK).map(|i| [i as f64, i as f64 - 63.5]).collect();
+        buf.ingest_delta(&json!({"seq":1,"channels":["motor_position_rad"],"rows":rows}));
+        let pts = buf.sparkline("motor_position_rad", 1, view);
+        let wrapped = rows.iter().map(|row| row[1].rem_euclid(TAU));
+        assert!(
+            pts.iter()
+                .any(|p| p[1] == wrapped.clone().fold(f64::INFINITY, f64::min))
+        );
+        assert!(
+            pts.iter()
+                .any(|p| p[1] == wrapped.clone().fold(f64::NEG_INFINITY, f64::max))
+        );
+        assert_eq!(buf.rows[0][1], -63.5);
     }
 
     #[test]
@@ -292,7 +303,7 @@ mod tests {
             })
             .collect();
         buf.apply_delta(delta);
-        let points = buf.sparkline("x", 100);
+        let points = buf.sparkline("x", 100, PositionView::default());
         assert_eq!(points.first(), Some(&[137., 1.]));
         assert_eq!(points.last(), Some(&[(n - 1) as f64, 1.]));
         assert!(points.contains(&[703., 14.]) && points.contains(&[910., -8.]));
@@ -300,7 +311,7 @@ mod tests {
         assert!(points.len() <= 400);
         assert!(points.windows(2).all(|pair| pair[0][0] <= pair[1][0]));
         buf.ingest_delta(&json!({"reset":true,"rows":[[0,3]]}));
-        assert_eq!(buf.sparkline("x", 100), [[0., 3.]]);
+        assert_eq!(buf.sparkline("x", 100, PositionView::default()), [[0., 3.]]);
     }
 
     #[test]

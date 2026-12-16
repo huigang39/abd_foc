@@ -1,0 +1,416 @@
+mod fingerprint;
+use crate::generator::foc::TARGET;
+use crate::generator::{array, text};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeSet,
+    path::{Component, Path, PathBuf},
+};
+
+pub(crate) struct Library {
+    root: PathBuf,
+    pub manifest: Value,
+    pub identity: Value,
+}
+
+pub(crate) fn execution_cores<'a>(
+    file: &Value,
+    assignments: &'a Value,
+    primary: &'a str,
+    single_core: bool,
+) -> BTreeSet<&'a str> {
+    let mut cores = BTreeSet::from([primary]);
+    if !single_core {
+        for module in array(&file["executionModules"]) {
+            cores.insert(assignments[text(module)].as_str().unwrap_or(primary));
+        }
+    }
+    cores
+}
+
+impl Library {
+    pub fn path(&self, relative: &str) -> Result<PathBuf, String> {
+        if relative.is_empty()
+            || Path::new(relative)
+                .components()
+                .any(|part| !matches!(part, Component::Normal(_)))
+        {
+            return Err(crate::terminal::tr_format!(
+                "Expected a relative path under codebase/, got {relative}",
+                "请使用相对于 codebase/ 的文件路径，当前值为 {relative}"
+            ));
+        }
+        let path = self.root.join(relative).canonicalize().map_err(|error| {
+            crate::terminal::tr_format!(
+                "Cannot read {relative} ({error})",
+                "新代码库文件 {relative} 无法读取: {error}"
+            )
+        })?;
+        if !path.starts_with(&self.root) || !path.is_file() {
+            return Err(crate::terminal::tr_format!(
+                "Path must name a file under codebase/: {relative}",
+                "路径必须指向 codebase/ 内的文件：{relative}"
+            ));
+        }
+        Ok(path)
+    }
+    pub fn open(root: &Path) -> Result<Self, String> {
+        let root = root.canonicalize().map_err(|error| {
+            crate::terminal::tr_format!(
+                "Cannot open firmware library {} ({error})",
+                "无法打开源码库 {}（{error}）",
+                root.display()
+            )
+        })?;
+        let bytes = std::fs::read(root.join("library.json")).map_err(|error| {
+            crate::terminal::tr_format!(
+                "Cannot read {} ({error})",
+                "无法读取 {}（{error}）",
+                root.join("library.json").display()
+            )
+        })?;
+        if bytes.len() > 1024 * 1024 {
+            return Err(crate::terminal::tr(
+                "codebase/library.json exceeds the 1 MiB limit.",
+                "最小 FOC 代码库清单过大",
+            )
+            .into());
+        }
+        let manifest: Value = serde_json::from_slice(&bytes).map_err(|error| {
+            crate::terminal::tr_format!(
+                "Invalid codebase/library.json ({error})",
+                "最小 FOC 清单无效: {error}"
+            )
+        })?;
+        if text(&manifest["id"]).is_empty()
+            || text(&manifest["version"]).is_empty()
+            || manifest["files"]
+                .as_array()
+                .is_none_or(|files| files.is_empty() || files.len() > 4096)
+        {
+            return Err(crate::terminal::tr(
+                "Check the ID, version and file list in codebase/library.json.",
+                "最小 FOC 清单缺少版本或文件",
+            )
+            .into());
+        }
+        let mut library = Self {
+            root,
+            manifest,
+            identity: Value::Null,
+        };
+        let modules = array(&crate::configuration::catalog()["modules"]);
+        let owners: Vec<_> = modules
+            .iter()
+            .flat_map(|module| {
+                let id = text(&module["id"]);
+                array(&module["firmware"]["sourceRoots"])
+                    .iter()
+                    .map(move |root| (id, format!("{}/", text(root))))
+            })
+            .collect();
+        let mut paths = BTreeSet::new();
+        for file in array(&library.manifest["files"]) {
+            let path = text(&file["path"]);
+            let id = text(&file["moduleId"]);
+            let module_path = if id == "bootloader" {
+                path
+            } else {
+                path.strip_prefix("firmware/").ok_or_else(|| {
+                    crate::terminal::tr_format!(
+                        "Firmware source must be under firmware/: {path}",
+                        "主固件源码必须位于 firmware 目录: {path}"
+                    )
+                })?
+            };
+            if let Some(execution) = file.get("distributedExecution")
+                && (!path.ends_with(".c")
+                    || !matches!(
+                        execution.as_str(),
+                        Some("participants" | "application" | "communication")
+                    ))
+            {
+                return Err(crate::terminal::tr_format!(
+                    "Invalid dual-core execution policy for {path}",
+                    "代码文件的双核执行策略无效: {path}"
+                ));
+            }
+            if let Some(executions) = file.get("executionModules") {
+                let mut unique = BTreeSet::new();
+                if !path.ends_with(".c")
+                    || executions.as_array().is_none_or(|ids| {
+                        ids.is_empty()
+                            || ids.iter().any(|id| {
+                                id.as_str().is_none_or(|id| {
+                                    !unique.insert(id)
+                                        || !array(&crate::configuration::catalog()["modules"])
+                                            .iter()
+                                            .any(|module| module["id"] == id)
+                                })
+                            })
+                    })
+                {
+                    return Err(crate::terminal::tr_format!(
+                        "Invalid execution module list for {path}",
+                        "代码文件的执行模块列表无效: {path}"
+                    ));
+                }
+            }
+            if let Some(execution) = file.get("executionModule")
+                && execution.as_str().is_none_or(|id| {
+                    !array(&crate::configuration::catalog()["modules"])
+                        .iter()
+                        .any(|module| module["id"] == id)
+                })
+            {
+                return Err(crate::terminal::tr_format!(
+                    "Invalid execution module for {path}",
+                    "代码文件执行模块无效: {path}"
+                ));
+            }
+            let roots: Vec<&str> = match id {
+                "common" => vec!["hardware/board/protocol"],
+                "bootloader" => vec!["bootloader"],
+                "actuator" => vec![
+                    crate::module_layout::page_for_module(id)
+                        .unwrap()
+                        .directory(),
+                ],
+                _ => array(&crate::configuration::module(id)["firmware"]["sourceRoots"])
+                    .iter()
+                    .map(text)
+                    .collect(),
+            };
+            if !paths.insert(path.to_owned())
+                || !matches!(
+                    Path::new(path).extension().and_then(|s| s.to_str()),
+                    Some("c" | "h" | "inc" | "ld" | "sct" | "s")
+                )
+                || !roots
+                    .iter()
+                    .any(|root| module_path.starts_with(&format!("{root}/")))
+                || !matches!(
+                    text(&file["layer"]),
+                    "hardware" | "algorithm" | "application" | "hw" | "algo" | "app"
+                )
+            {
+                return Err(crate::terminal::tr_format!(
+                    "Check the source path, owner and feature in codebase/library.json for {path}",
+                    "最小 FOC 文件归属或条件无效: {path}"
+                ));
+            }
+
+            let feature = text(&file["feature"]);
+            if !matches!(
+                feature,
+                "" | "speed"
+                    | "board-common"
+                    | "ethercat"
+                    | "canfd"
+                    | "shared-memory"
+                    | "algorithm-remote"
+                    | "bootloader"
+                    | "rotor-observer"
+                    | "flux-observer"
+                    | "sliding-mode-observer"
+                    | "sensorless-calibration"
+                    | "sound"
+            ) && !crate::platforms::registry()
+                .platforms
+                .iter()
+                .any(|p| p.source_feature == feature)
+            {
+                let errors = &crate::platforms::registry().errors;
+                if !errors.is_empty() {
+                    let reason = errors.join("\n");
+                    return Err(crate::terminal::tr_format!(
+                        "Platform catalog error: {reason}. Unknown feature {feature} for {path}",
+                        "平台资料加载失败：{reason}。无法识别 {path} 所需的功能 {feature}"
+                    ));
+                }
+                return Err(crate::terminal::tr_format!(
+                    "Unknown feature {feature} for {path} in codebase/library.json",
+                    "源码清单中 {path} 的功能条件 {feature} 未定义"
+                ));
+            }
+
+            if !matches!(id, "common" | "actuator" | "bootloader") {
+                let owner = owners
+                    .iter()
+                    .filter(|(_, root)| module_path.starts_with(root))
+                    .max_by_key(|(_, root)| root.len());
+                if owner.is_none_or(|(owner, _)| *owner != id) {
+                    return Err(crate::terminal::tr_format!(
+                        "Source ownership does not match the configuration module for {path}",
+                        "代码文件归属与配置模块不一致: {path}"
+                    ));
+                }
+                let Some(page) = crate::module_layout::page_for_module(id) else {
+                    return Err(crate::terminal::tr_format!(
+                        "No configuration page owns module {id}",
+                        "代码模块缺少配置页面归属: {id}"
+                    ));
+                };
+                if !page.owns_source(module_path, text(&file["layer"])) {
+                    return Err(crate::terminal::tr_format!(
+                        "Firmware source does not belong to the directory or layer of {id}: {path}",
+                        "固件源码目录或分层与模块 {id} 不一致: {path}"
+                    ));
+                }
+            }
+        }
+        fn inventory(
+            root: &Path,
+            directory: &Path,
+            result: &mut BTreeSet<String>,
+        ) -> Result<(), String> {
+            for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let path = entry.path();
+                if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+                    inventory(root, &path, result)?;
+                } else if matches!(
+                    path.extension().and_then(|s| s.to_str()),
+                    Some("c" | "h" | "inc" | "ld" | "sct" | "s")
+                ) {
+                    result.insert(
+                        path.strip_prefix(root)
+                            .unwrap()
+                            .to_string_lossy()
+                            .replace('\\', "/"),
+                    );
+                }
+            }
+            Ok(())
+        }
+        let mut actual = BTreeSet::new();
+        inventory(&library.root, &library.root, &mut actual)?;
+        if actual != paths {
+            let mut lines=vec![crate::terminal::tr("Firmware files differ from codebase/library.json. Check that the library and manifest come from the same revision.","固件源码与 codebase/library.json 不一致，请检查源码和清单是否来自同一版本。").to_owned()];
+            for file in paths.difference(&actual) {
+                lines.push(crate::terminal::tr_format!(
+                    "Missing file: {file}",
+                    "缺少文件：{file}"
+                ));
+            }
+            for file in actual.difference(&paths) {
+                lines.push(crate::terminal::tr_format!(
+                    "Unlisted file: {file}",
+                    "清单未登记：{file}"
+                ));
+            }
+            return Err(lines.join("\n"));
+        }
+        let fragments: BTreeSet<_> = array(&library.manifest["files"])
+            .iter()
+            .filter(|file| file["fragment"] == true)
+            .map(|file| text(&file["path"]))
+            .collect();
+        let mut referenced = BTreeSet::new();
+        for (name, entry) in
+            library.manifest["composition"]
+                .as_object()
+                .ok_or(crate::terminal::tr(
+                    "Missing composition section in codebase/library.json.",
+                    "代码库缺少源码组合清单",
+                ))?
+        {
+            for (choice, fragment) in entry["variants"].as_object().ok_or_else(|| {
+                crate::terminal::tr_format!(
+                    "Missing variants for {name} in codebase/library.json",
+                    "codebase/library.json 中 {name} 缺少实现选项"
+                )
+            })? {
+                for path in crate::generator::source::composition::fragments(name, choice, fragment)?
+                {
+                    if !fragments.contains(path) {
+                        return Err(crate::terminal::tr_format!(
+                            "Source {path} for {name} → {choice} is not registered in codebase/library.json. Check the file list and path.",
+                            "codebase/library.json 中 {name} → {choice} 引用了未登记的文件 {path}。请检查文件列表和路径。"
+                        ));
+                    }
+                    referenced.insert(path);
+                }
+            }
+        }
+        if referenced != fragments {
+            let paths = fragments
+                .difference(&referenced)
+                .copied()
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(crate::terminal::tr_format!(
+                "These source fragments are unused in codebase/library.json: {paths}",
+                "codebase/library.json 未引用以下源码片段：{paths}"
+            ));
+        }
+        crate::generator::source::composition::Composition::open(
+            &library.root,
+            &library.manifest["composition"],
+            Default::default(),
+        )?;
+        let digest = library.fingerprint(&bytes, paths)?;
+        library.identity = json!({
+            "id": library.manifest["id"],
+            "version": library.manifest["version"],
+            "sha256": digest,
+            "pipeline": TARGET
+        });
+        Ok(library)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::generator::source::composition::{Components, Composition};
+
+    #[test]
+    fn invalid_source_list_identifies_slot_variant_and_index() {
+        let mut manifest = json!({
+            "firmware/transport.inc":{"select":"sound","variants":{"none":["part.inc",42]}}
+        });
+        let dir = tempfile::tempdir().unwrap();
+        for wrong in [
+            json!(["part.inc", 42]),
+            json!(["part.inc", "  "]),
+            json!([]),
+        ] {
+            manifest["firmware/transport.inc"]["variants"]["none"] = wrong.clone();
+            let result = Composition::open(dir.path(), &manifest, Components::default());
+            let err = result.err().unwrap();
+            assert!(
+                err.contains("library.json")
+                    && err.contains("transport.inc")
+                    && err.contains("none"),
+                "{err}"
+            );
+            if wrong.as_array().unwrap().len() == 2 {
+                assert!(err.contains('2'));
+            }
+        }
+    }
+
+    #[test]
+    fn transport_composition_keeps_both_feedback_paths_and_one_command() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../codebase");
+        let library = Library::open(&root).unwrap();
+        for (ethercat, canfd) in [(true, true), (true, false), (false, true), (false, false)] {
+            let components = Components {
+                ethercat,
+                canfd,
+                ..Default::default()
+            };
+            let composition =
+                Composition::open(&root, &library.manifest["composition"], components).unwrap();
+            let src = composition
+                .render("firmware/application/scheduler/application_runtime.c")
+                .unwrap();
+            assert_eq!(src.contains("canfd_transport_feedback("), canfd);
+            assert_eq!(src.contains("host_feedback(&ethercat_host"), ethercat);
+            assert_eq!(src.contains("host_group_command("), ethercat && canfd);
+            assert_eq!(src.matches("DriveCommand command =").count(), 1);
+        }
+    }
+}

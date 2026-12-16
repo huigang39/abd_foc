@@ -1,0 +1,84 @@
+import argparse
+import json
+import os
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def run(bin_dir, project, work):
+    suffix = ".exe" if os.name == "nt" else ""
+    for tool in ("rtstudio", "rtlink", "rtcode", "rtscope"):
+        if not (bin_dir / (tool + suffix)).is_file():
+            raise FileNotFoundError(bin_dir / (tool + suffix))
+    studio = bin_dir / ("rtstudio" + suffix)
+    target = work / project.name
+    target.write_bytes(project.read_bytes())
+    env = os.environ.copy()
+    env.setdefault("CARGO_HOME", str(Path.home() / ".cargo"))
+    env.setdefault("RUSTUP_HOME", str(Path.home() / ".rustup"))
+    for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "TEMP", "TMP", "TMPDIR"):
+        env[key] = str(work)
+    options = dict(cwd=work, env=env, stdin=subprocess.DEVNULL)
+    if os.name == "nt":
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = subprocess.SW_HIDE
+        options.update(startupinfo=startup, creationflags=subprocess.CREATE_NO_WINDOW)
+    endpoint = work / "rtstudio" / "rtstudio-ui.json"
+
+    def command(*args):
+        if app.poll() is not None or json.loads(endpoint.read_bytes())["pid"] != app.pid:
+            raise RuntimeError("Lost the isolated RTStudio session")
+        result = subprocess.check_output([studio, *args, "--json"], timeout=10, **options)
+        return json.loads(result)
+
+    def check(enabled, points, *panel):
+        view = command("scope", "status", *panel)["scope"]
+        assert (view["fft"], view["points"]) == (enabled, points), view
+
+    with subprocess.Popen([studio, "--project", target, "--smoke-seconds", "45"], **options) as app:
+        deadline = time.monotonic() + 25
+        while time.monotonic() < deadline and app.poll() is None:
+            time.sleep(0.2)
+            if endpoint.is_file() and endpoint.stat().st_size:
+                state = command("inspect")
+                if not state["booting"] and state.get("projectName") == project.name.removesuffix(".rtcode.json"):
+                    break
+        else:
+            raise RuntimeError("RTStudio did not open the test project")
+        assert not state["linkConnected"]
+        check(False, 2048)
+        command("scope", "fft", "on")
+        command("scope", "points", "4096")
+        command("workspace", "configure")
+        assert command("inspect")["activeWorkspace"] == "configure"
+        check(True, 4096)
+        for name in ("gravity", "midi"):
+            command("panel", name)
+            check(True, 4096)
+        other = command("scope", "new")["panel"]
+        check(False, 2048, "--panel", other)
+        command("scope", "points", "1024", "--panel", other)
+        command("workspace", "configure")
+        check(True, 4096)
+        check(False, 1024, "--panel", other)
+        command("scope", "fft", "off")
+        command("workspace", "configure")
+        check(False, 4096)
+        assert not command("inspect")["linkConnected"]
+        command("quit")
+        assert app.wait(timeout=15) == 0
+    print("PASS scope navigation and FFT panel isolation")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--bin-dir", type=Path, default=ROOT / "target/debug")
+    parser.add_argument("--project", type=Path, default=ROOT / "projects/NEO_75H_LD/NEO_75H_LD.rtcode.json")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(dir=ROOT / "target", prefix="scope-navigation-") as folder:
+        run(args.bin_dir.resolve(), args.project.resolve(), Path(folder))

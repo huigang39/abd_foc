@@ -1,3 +1,3 @@
-            neo_shared.host.enable_requested = false;
-            neo_shared.host.calibration_requested = false;
-            neo_shared.host.reset_pending = false;
+            shared_memory.host.enable_requested = false;
+            shared_memory.host.calibration_requested = false;
+            shared_memory.host.reset_pending = false;

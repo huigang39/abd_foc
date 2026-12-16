@@ -10,6 +10,7 @@ pub fn paint_value_slider_canvas(
     dragging: bool,
     hovered: bool,
     is_dark: bool,
+    raw_value_text: Option<String>,
 ) -> Painter {
     let w = width.max(60.0);
     let h = height;
@@ -125,33 +126,34 @@ pub fn paint_value_slider_canvas(
         .round_rect(rect_bounds(0.5, 0.5, w - 1.0, h - 1.0), px(6.5))
         .stroke();
 
-    let (val_txt, unit_txt) =
-        if val.abs() >= 1000.0 || (!dragging && val != 0.0 && val.abs() <= 0.001) {
-            let (t, u_disp, _) = crate::format::format_si_scaled(Some(val), unit);
-            (t, u_disp)
+    let (val_txt, unit_txt) = if let Some(text) = raw_value_text {
+        (text, String::new())
+    } else if val.abs() >= 1000.0 || (!dragging && val != 0.0 && val.abs() <= 0.001) {
+        let (t, u_disp, _) = crate::format::format_si_scaled(Some(val), unit);
+        (t, u_disp)
+    } else {
+        let max_dec = if w < 115.0 {
+            if val.abs() >= 100.0 {
+                1usize
+            } else if val.abs() >= 10.0 {
+                2usize
+            } else {
+                3usize
+            }
         } else {
-            let max_dec = if w < 115.0 {
-                if val.abs() >= 100.0 {
-                    1usize
-                } else if val.abs() >= 10.0 {
-                    2usize
-                } else {
-                    3usize
-                }
-            } else {
-                4usize
-            };
-            let decimals = ((4.0 - sp.log10().floor()).clamp(1.0, 4.0) as usize).min(max_dec);
-            let raw = format!("{val:.decimals$}");
-            let trimmed = raw.trim_end_matches('0').trim_end_matches('.');
-            let clean = if trimmed.is_empty() || trimmed == "-0" {
-                "0".to_owned()
-            } else {
-                trimmed.to_owned()
-            };
-            let norm_u = if unit == "kHz" { "KHz" } else { unit };
-            (clean, norm_u.to_owned())
+            4usize
         };
+        let decimals = ((4.0 - sp.log10().floor()).clamp(1.0, 4.0) as usize).min(max_dec);
+        let raw = format!("{val:.decimals$}");
+        let trimmed = raw.trim_end_matches('0').trim_end_matches('.');
+        let clean = if trimmed.is_empty() || trimmed == "-0" {
+            "0".to_owned()
+        } else {
+            trimmed.to_owned()
+        };
+        let norm_u = if unit == "kHz" { "KHz" } else { unit };
+        (clean, norm_u.to_owned())
+    };
 
     let arrow_alpha = if dragging || hovered { 0.90 } else { 0.45 };
     let arrow_right_x = w - 6.5;

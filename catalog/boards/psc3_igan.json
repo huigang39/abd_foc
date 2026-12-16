@@ -1,0 +1,467 @@
+{
+  "id": "psc3-igan",
+  "name": "PSC3 iGaN / Fourier",
+  "driver": {
+    "id": "psc3-igan",
+    "name": "PSC3 iGaN / Fourier",
+    "vendor": "infineon",
+    "mcu": "PSC3M5",
+    "board": "PSC3_IGAN_FOURIER",
+    "busVoltageV": 48,
+    "maxCurrentA": 40,
+    "pwmHz": 100000,
+    "adcBits": 12,
+    "adcClockHz": 180000000,
+    "deadtimeNs": 80,
+    "flashKiB": 256,
+    "eraseKiB": 16,
+    "firmwareReserveKiB": 224,
+    "phaseCurrentScale": 37.03703703703704,
+    "terminalVoltageScale": null,
+    "busVoltageScale": 30.41060605827879,
+    "shuntResistanceOhm": 0.005,
+    "currentAmplifierGain": 5.4,
+    "bindings": [],
+    "hardware": {
+      "hw-platform": {
+        "architecture": "arm",
+        "clockSource": "internal",
+        "oscillatorHz": 48000000,
+        "busClockHz": 180000000,
+        "timerClockHz": 180000000,
+        "coreConfigs": {
+          "cm33": {
+            "clockHz": 180000000,
+            "systemTickHz": 1000,
+            "irqPriorityBits": 3,
+            "controlIrqPriority": "realtime",
+            "communicationIrqPriority": "normal",
+            "floatAbi": "hard",
+            "instructionCache": "enabled",
+            "dataCache": "disabled"
+          }
+        },
+        "flashKiB": 256,
+        "eraseKiB": 16,
+        "firmwareReserveKiB": 224,
+        "cm33FaultAction": "halt",
+        "cm33FaultSnapshot": false
+      },
+      "hw-peripherals": {
+        "resources": [
+          {
+            "id": "iu",
+            "name": "U 相电流",
+            "kind": "adc",
+            "instance": "HPPASS",
+            "preset": "phase-current",
+            "role": "u",
+            "pins": {
+              "AN_A0": "AN_A0"
+            },
+            "settings": {
+              "adcBits": 12,
+              "sampleCycles": 32,
+              "trigger": "TCPWM0",
+              "currentGain": 0.027
+            }
+          },
+          {
+            "id": "iv",
+            "name": "V 相电流",
+            "kind": "adc",
+            "instance": "HPPASS",
+            "preset": "phase-current",
+            "role": "v",
+            "pins": {
+              "AN_A1": "AN_A1"
+            },
+            "settings": {
+              "adcBits": 12,
+              "sampleCycles": 32,
+              "trigger": "TCPWM0",
+              "currentGain": 0.027
+            }
+          },
+          {
+            "id": "iw",
+            "name": "W 相电流",
+            "kind": "adc",
+            "instance": "HPPASS",
+            "preset": "phase-current",
+            "role": "w",
+            "pins": {
+              "AN_A2": "AN_A2"
+            },
+            "settings": {
+              "adcBits": 12,
+              "sampleCycles": 32,
+              "trigger": "TCPWM0",
+              "currentGain": 0.027
+            }
+          },
+          {
+            "id": "vbus",
+            "name": "母线电压",
+            "kind": "adc",
+            "instance": "HPPASS",
+            "preset": "bus-voltage",
+            "role": "bus",
+            "pins": {
+              "AN_A3": "AN_A3"
+            },
+            "settings": {
+              "adcBits": 12,
+              "sampleCycles": 32,
+              "trigger": "TCPWM0"
+            }
+          },
+          {
+            "id": "pwm",
+            "name": "三相 PWM",
+            "kind": "pwm",
+            "instance": "TCPWM0",
+            "preset": "pwm",
+            "pins": {
+              "UL": "P4_0",
+              "UH": "P4_1",
+              "VL": "P4_2",
+              "VH": "P4_3",
+              "WL": "P4_4",
+              "WH": "P4_5"
+            },
+            "settings": {
+              "alignment": "center",
+              "polarity": "high"
+            }
+          },
+          {
+            "id": "encoder",
+            "name": "编码器",
+            "kind": "uart",
+            "instance": "SCB0",
+            "pins": {
+              "TX": "P9_3",
+              "RX": "P9_2",
+              "DE": "P9_0"
+            },
+            "settings": {
+              "bitrate": 6250000,
+              "physical": "rs485",
+              "parity": "none",
+              "stopBits": "1"
+            }
+          },
+          {
+            "id": "torque",
+            "name": "力矩传感器",
+            "kind": "uart",
+            "instance": "SCB2",
+            "pins": {
+              "TX": "P7_1",
+              "RX": "P7_2",
+              "DE": "P7_0"
+            },
+            "settings": {
+              "bitrate": 256000,
+              "physical": "rs485",
+              "parity": "none",
+              "stopBits": "1"
+            }
+          },
+          {
+            "id": "inverter-temperature",
+            "name": "驱动板温度",
+            "kind": "adc",
+            "instance": "",
+            "pins": {},
+            "settings": {
+              "adcBits": null,
+              "sampleCycles": null,
+              "trigger": "",
+              "currentGain": null,
+              "ntcModel": "",
+              "dividerOhm": 3300
+            },
+            "preset": "temperature"
+          }
+        ],
+        "currentTopology": "three_shunt",
+        "busVoltageV": 48,
+        "currentGain": 5.4,
+        "adcOffsetDurationMs": 51.2,
+        "adcReferenceV": 3.3,
+        "pwmHz": 100000,
+        "currentLoopDivider": 1,
+        "adcBits": 12,
+        "adcClockHz": 180000000,
+        "deadtimeNs": 80,
+        "hardwareTripCapability": "present",
+        "tripPaths": [],
+        "resetOutputDisabled": true
+      },
+      "hw-drivers": {
+        "encoderCapability": "present",
+        "motorEncoderType": "absolute",
+        "motorEncoderVendor": "gongwang",
+        "motorEncoderHallMode": "unselected",
+        "motorEncoderModel": "MC_ENCODER_GW_OUTER",
+        "motorEncoderInterface": "uart",
+        "motorEncoderResource": "encoder",
+        "motorEncoderCommands": [
+          {
+            "id": "motor-data",
+            "name": "读取双角度",
+            "purpose": "data",
+            "mode": "request_response",
+            "requestHex": "3B",
+            "periodUs": 80,
+            "startupDelayUs": 200000,
+            "headerHex": "3B",
+            "footerHex": "",
+            "frameBytes": 10,
+            "dataOffset": 2,
+            "dataType": "unsigned",
+            "dataBits": 24,
+            "byteOrder": "little",
+            "valueScale": 4.7936899621426287e-05,
+            "valueOffset": 0,
+            "checksum": "xor8",
+            "checksumStart": 1,
+            "statusOffset": 8,
+            "statusMask": 0,
+            "statusExpected": 0
+          }
+        ],
+        "motorEncoderAngleDomain": "mechanical",
+        "encoderBits": 17,
+        "motorEncoderCountsPerRev": 131072,
+        "motorEncoderDirection": "calibration",
+        "motorEncoderTiming": "fast",
+        "motorEncoderRateHz": 12500,
+        "motorEncoderTimeoutUs": 1000,
+        "motorEncoderBitrate": 6250000,
+        "motorEncoderSinResource": "",
+        "motorEncoderCosResource": "",
+        "motorEncoderAmplitudeMin": null,
+        "motorEncoderAmplitudeMax": null,
+        "outputEncoderCapability": "absent",
+        "outputEncoderType": "absolute",
+        "outputEncoderVendor": "gongwang",
+        "outputEncoderHallMode": "unselected",
+        "outputEncoderModel": "MC_ENCODER_GW_INNER",
+        "outputEncoderInterface": "uart",
+        "outputEncoderResource": "USART2",
+        "outputEncoderCommands": [],
+        "outputEncoderAngleDomain": "mechanical",
+        "outputEncoderBits": 19,
+        "outputEncoderCountsPerRev": 524288,
+        "outputEncoderDirection": "positive",
+        "outputEncoderTiming": "fast",
+        "outputEncoderRateHz": 20000,
+        "outputEncoderTimeoutUs": 250,
+        "outputEncoderBitrate": 6250000,
+        "outputEncoderSinResource": "",
+        "outputEncoderCosResource": "",
+        "outputEncoderAmplitudeMin": null,
+        "outputEncoderAmplitudeMax": null,
+        "torqueCapability": "present",
+        "torqueSensorModel": "LD",
+        "torqueSensorInterface": "rs485",
+        "torqueSensorResource": "torque",
+        "torqueSensorCommands": [],
+        "torqueSensorUnit": "nm",
+        "torqueSensorRangeNm": null,
+        "torqueSensorScale": 1,
+        "torqueSensorDirection": "negative",
+        "torqueSensorTiming": "periodic",
+        "torqueSensorBitrate": 256000,
+        "gateDriverCapability": "present",
+        "gateDriverModel": "discrete",
+        "gateDriverEnablePin": "P8_0",
+        "gateDriverEnableLevel": "high",
+        "gateDriverSourceHighMa": "unselected",
+        "gateDriverSinkHighMa": "unselected",
+        "gateDriverSourceLowMa": "unselected",
+        "gateDriverSinkLowMa": "unselected",
+        "gateDriverInterface": "unselected",
+        "gateDriverResource": "",
+        "gateDriverCommands": [],
+        "gateDriverTimeoutUs": null,
+        "gateDriverBitrate": null,
+        "hallCapability": "unconfirmed",
+        "customDrivers": []
+      }
+    },
+    "memoryLayout": {
+      "mcu": "PSC3M5",
+      "board": "PSC3_IGAN_FOURIER",
+      "banks": [
+        {
+          "id": "flash",
+          "name": "片内 Flash",
+          "baseAddress": 838860800,
+          "sizeKiB": 256,
+          "executable": true,
+          "sectors": [
+            {
+              "id": "s0",
+              "name": "0 · 0x00000",
+              "offsetKiB": 0,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s1",
+              "name": "1 · 0x04000",
+              "offsetKiB": 16,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s2",
+              "name": "2 · 0x08000",
+              "offsetKiB": 32,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s3",
+              "name": "3 · 0x0C000",
+              "offsetKiB": 48,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s4",
+              "name": "4 · 0x10000",
+              "offsetKiB": 64,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s5",
+              "name": "5 · 0x14000",
+              "offsetKiB": 80,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s6",
+              "name": "6 · 0x18000",
+              "offsetKiB": 96,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s7",
+              "name": "7 · 0x1C000",
+              "offsetKiB": 112,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s8",
+              "name": "8 · 0x20000",
+              "offsetKiB": 128,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s9",
+              "name": "9 · 0x24000",
+              "offsetKiB": 144,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s10",
+              "name": "10 · 0x28000",
+              "offsetKiB": 160,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s11",
+              "name": "11 · 0x2C000",
+              "offsetKiB": 176,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s12",
+              "name": "12 · 0x30000",
+              "offsetKiB": 192,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s13",
+              "name": "13 · 0x34000",
+              "offsetKiB": 208,
+              "sizeKiB": 16,
+              "reserved": false
+            },
+            {
+              "id": "s14",
+              "name": "14 · 0x38000",
+              "offsetKiB": 224,
+              "sizeKiB": 16,
+              "reserved": true
+            },
+            {
+              "id": "s15",
+              "name": "15 · 0x3C000",
+              "offsetKiB": 240,
+              "sizeKiB": 16,
+              "reserved": true
+            }
+          ]
+        }
+      ]
+    },
+    "busVoltageMinV": 36,
+    "busVoltageMaxV": 65
+  },
+  "notes": [
+    "Burnon PSOC C3 iGaN / Fourier V1.03, Cortex-M33 180 MHz",
+    "保留末尾两个 Flash 扇区; 当前使用调试器通信和 RAM 配参",
+    "电机编码器接 SCB0, 力矩传感器接 SCB2; 接线和协议须与实物一致"
+  ],
+  "connectors": [
+    {
+      "id": "encoder",
+      "name": "编码器",
+      "kind": "uart",
+      "instance": "SCB0",
+      "pins": {
+        "TX": "P9_3",
+        "RX": "P9_2",
+        "DE": "P9_0"
+      },
+      "settings": {
+        "bitrate": 6250000,
+        "physical": "rs485",
+        "parity": "none",
+        "stopBits": "1"
+      }
+    },
+    {
+      "id": "torque",
+      "name": "力矩传感器",
+      "kind": "uart",
+      "instance": "SCB2",
+      "pins": {
+        "TX": "P7_1",
+        "RX": "P7_2",
+        "DE": "P7_0"
+      },
+      "settings": {
+        "bitrate": 256000,
+        "physical": "rs485",
+        "parity": "none",
+        "stopBits": "1"
+      }
+    }
+  ]
+}

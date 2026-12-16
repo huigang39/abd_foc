@@ -2,6 +2,21 @@ use super::*;
 use crate::workbench::resolve_selection;
 use std::sync::mpsc::Sender;
 
+fn changed_build_field(previous: &Value, next: &Value, indexed: bool) -> bool {
+    !indexed && previous["v3"].is_object() && next["v3"].is_object()
+        && previous["v3"] != next["v3"]
+}
+
+#[test]
+fn rebuild_notice_requires_a_changed_project_field_without_an_index() {
+    let old = json!({"v3":{"clock":"TIM2"},"revision":1});
+    let new = json!({"v3":{"clock":"TIM5"},"revision":2});
+    assert!(changed_build_field(&old, &new, false));
+    assert!(!changed_build_field(&old, &new, true));
+    assert!(!changed_build_field(&old, &json!({"v3":old["v3"],"revision":2}), false));
+    assert!(!changed_build_field(&old, &Value::Null, false));
+}
+
 fn sync_profiles(orch: &SharedOrchestrator) -> (Option<Value>, Option<Value>) {
     if let Ok(prof) = orch.call("rtcode", "project.profile", json!({})) {
         let _ = orch.call("rtlink", "profile.apply", json!({"profile": prof}));
@@ -15,6 +30,18 @@ fn sync_profiles(orch: &SharedOrchestrator) -> (Option<Value>, Option<Value>) {
 }
 
 impl StudioCtx {
+    fn apply_profiles(&self, link: Option<Value>, scope: Option<Value>, reset: bool) {
+        if let Some(link) = link {
+            self.apply_rtlink_payload(link, None);
+        }
+        if let Some(scope) = scope {
+            if reset {
+                self.reset_scope();
+            }
+            self.scope_frame.set(Rc::new(scope));
+        }
+    }
+
     pub fn apply_rtcode_payload(&self, mut raw: Value) {
         let next = if raw["state"].is_object() {
             raw["state"].take()
@@ -38,7 +65,7 @@ impl StudioCtx {
     }
 
     pub fn new_project(&self) {
-        self.call_rtcode("project.new", json!({}), Some("已创建新工程"));
+        self.call_rtcode("project.new", json!({}), None);
     }
 
     pub fn open_project_dialog(&self) {
@@ -47,10 +74,7 @@ impl StudioCtx {
             let mut dialog = OpenDialog::files().title("打开工程");
             #[cfg(windows)]
             {
-                dialog = dialog.filter(FileFilter::new(
-                    "工程和工作台",
-                    ["rtcode.json", "rtstudio.json"],
-                ));
+                dialog = dialog.filter(FileFilter::new("RTCode 工程", ["rtcode.json"]));
             }
             dialog = dialog.filter(FileFilter::new("所有 JSON 文件", ["json"]));
             if let Some(dir) = ctx.code_state.get_untracked()["projectPath"]
@@ -90,16 +114,35 @@ impl StudioCtx {
             method = "project.open".into();
             params = json!({"path":path});
         }
+        let importing = method.starts_with("components.")
+            || (method == "project.mutate" && matches!(params["op"].as_str(), Some("set_codebase" | "set_sdk")));
+        let edit = (method == "project.mutate" && !importing).then(|| Self::configuration_key(&params));
+        if edit.is_some() {
+            if self.active_job.get_untracked().is_some() {
+                let msg = "请等待当前任务完成后再修改配置";
+                self.push_toast("warning", msg, "");
+                if let Some(tx) = reply {
+                    let _ = tx.send(json!({"ok":false,"error":msg}));
+                }
+                return;
+            }
+            self.pending_edits.update(|count| *count += 1);
+        }
         let opening = method == "project.open";
         let saving = method == "project.save";
         let job = match method.as_str() {
+            _ if importing => Some(match method.as_str() {
+                "components.check" => ("job:import", "正在检查组件更新…", "检查更新失败"),
+                "components.update" => ("job:import", "正在下载并校验组件…", "更新失败"),
+                _ => ("job:import", "正在导入并校验…", "导入失败"),
+            }),
             "project.open" => Some(("job:open", "正在打开工程…", "打开工程失败")),
             "project.save" => Some(("job:save", "正在保存工程…", "保存失败")),
             "project.new" => Some(("job:new", "正在创建工程…", "创建工程失败")),
             _ => None,
         };
         if let Some((key, title, _)) = job {
-            if self.active_job.get_untracked().is_some() || self.booting.get_untracked() {
+            if self.active_job.get_untracked().is_some() || self.is_booting() {
                 let msg = "请等待当前任务完成后再操作工程";
                 self.push_toast("warning", msg, "");
                 if let Some(tx) = reply {
@@ -116,17 +159,11 @@ impl StudioCtx {
             );
         }
         let ok_msg = toast.map(str::to_owned);
-        let sync = job.is_some()
+        let sync = (job.is_some() && !importing)
             || (method == "project.mutate"
-                && matches!(
-                    params["op"].as_str(),
-                    Some(
-                        "open_workspace_project"
-                            | "apply_actuator_preset"
-                            | "apply_board_preset"
-                            | "set_mcu"
-                    )
-                ));
+                && params["op"].as_str().is_some_and(|op| {
+                    op == "open_workspace_project" || crate::extension::current().sync_operations.contains(&op)
+                }));
         let ctx = self.clone();
         let orch = Arc::clone(&self.orch);
         self.spawn_task(async move {
@@ -149,26 +186,32 @@ impl StudioCtx {
             if job.is_some() {
                 ctx.active_job.set(None);
             }
+            if edit.is_some() {
+                ctx.pending_edits.update(|count| *count -= 1);
+            }
             let response = match result {
                 Ok((st, wb, link, scope)) => {
+                    if let Some(key) = &edit {
+                        ctx.resolve_errors(key);
+                        if changed_build_field(&ctx.code_state.get_untracked(), &st, ctx.indexed_field) {
+                            ctx.rebuild_pending.set(true);
+                            ctx.push_keyed_toast(REBUILD_NOTICE_KEY, "warning", REBUILD_NOTICE, "");
+                        }
+                    } else if opening || (job.is_some() && !saving && !importing) {
+                        ctx.rebuild_pending.set(false);
+                    }
+                    let imported = importing.then(|| st["lastBuildStatus"].as_str().unwrap_or("导入完成").to_owned());
                     let name = st["projectName"].as_str().unwrap_or("当前工程").to_owned();
                     if let Some(loaded) = wb {
-                        ctx.workbench_path.set(loaded.workbench_path);
-                        ctx.workbench.set(Rc::new(loaded.doc));
+                        ctx.replace_workbench(loaded);
                         ctx.code_state.set(Rc::new(st));
                     } else if st["projectName"].is_string() {
                         ctx.apply_rtcode_payload(st);
                     }
-                    if let Some(l) = link {
-                        ctx.apply_rtlink_payload(l, None);
-                    }
-                    if let Some(s) = scope {
-                        if !saving {
-                            ctx.reset_scope();
-                        }
-                        ctx.scope_frame.set(Rc::new(s));
-                    }
-                    let message = if opening {
+                    ctx.apply_profiles(link, scope, !saving);
+                    let message = if let Some(message) = imported {
+                        message
+                    } else if opening {
                         format!("已打开工程 {name}")
                     } else if saving {
                         "工程与配套 JSON 已保存".to_owned()
@@ -189,8 +232,13 @@ impl StudioCtx {
                     })
                 }
                 Err(e) => {
+                    if opening && e.contains("组件管理") {
+                        ctx.show_components.set(true);
+                    }
                     if let Some((key, _, failure)) = job {
                         ctx.finish_keyed_toast(key, "danger", failure, &e);
+                    } else if let Some(key) = edit {
+                        ctx.push_keyed_toast(&key, "danger", "配置操作失败", &e);
                     } else {
                         ctx.push_toast("danger", "配置操作失败", &e);
                     }
@@ -220,6 +268,26 @@ impl StudioCtx {
             .map(PathBuf::from)
     }
 
+    pub(crate) fn configuration_key(params: &Value) -> String {
+        let operation = params["op"].as_str().unwrap_or_default();
+        let field = params["pointer"].as_str().unwrap_or_default();
+        format!("config:{operation}:{field}")
+    }
+
+    pub(super) async fn edits_ready(&self, since: Instant) -> bool {
+        while self.pending_edits.get_untracked() > 0 {
+            nsh_core::element::timer(Duration::from_millis(10)).await;
+        }
+        !self.notifications.get_untracked().iter().any(|item| {
+            item.active_error()
+                && item.created_at >= since
+                && item
+                    .key
+                    .as_deref()
+                    .is_some_and(|key| key.starts_with("config:"))
+        })
+    }
+
     pub fn generate_or_build(&self, compile: bool) {
         let ctx = self.clone();
         let orch = Arc::clone(&self.orch);
@@ -233,10 +301,16 @@ impl StudioCtx {
         } else {
             "正在生成源码…"
         };
-        let Some(updates) = ctx.start_job(method, "job:build", job_label) else {
+        let key = if compile { "job:build" } else { "job:generate" };
+        let started = Instant::now();
+        let Some(updates) = ctx.start_job(method, key, job_label) else {
             return;
         };
         self.spawn_task(async move {
+            if !ctx.edits_ready(started).await {
+                ctx.finish_job(key, "danger", "构建已取消", "刚才的配置修改未通过校验");
+                return;
+            }
             let res = blocking(move || {
                 let mut out = orch.run_job(method, json!({}), &updates)?;
                 let next_st = if out["state"].is_object() {
@@ -255,15 +329,12 @@ impl StudioCtx {
             .unwrap_or_else(|_| Err("构建任务异常退出".into()));
 
             match res {
-                Ok((out, st, lk, sc)) => {
+                Ok((out, st, link, scope)) => {
+                    if compile {
+                        ctx.rebuild_pending.set(false);
+                    }
                     ctx.apply_rtcode_payload(st);
-                    if let Some(l) = lk {
-                        ctx.apply_rtlink_payload(l, None);
-                    }
-                    if let Some(s) = sc {
-                        ctx.reset_scope();
-                        ctx.scope_frame.set(Rc::new(s));
-                    }
+                    ctx.apply_profiles(link, scope, true);
                     let msg = out["title"]
                         .as_str()
                         .or_else(|| out["message"].as_str())
@@ -273,7 +344,7 @@ impl StudioCtx {
                             "代码生成完成"
                         });
                     ctx.finish_job(
-                        "job:build",
+                        key,
                         "success",
                         msg,
                         out["outputDir"].as_str().unwrap_or(""),
@@ -281,7 +352,7 @@ impl StudioCtx {
                 }
                 Err(e) => {
                     ctx.finish_job(
-                        "job:build",
+                        key,
                         "danger",
                         if compile {
                             "编译失败"

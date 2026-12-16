@@ -4,15 +4,21 @@ pub(super) fn render_data_table_block(ctx: &StudioCtx, block: &Value) -> AnyElem
     let rows_path = block["rowsPath"].as_str().unwrap_or("").to_owned();
     let cols = block["columns"].as_array().cloned().unwrap_or_default();
     let c = ctx.clone();
+    let min_width = block["minWidth"].as_f64().unwrap_or_default() as f32;
 
     dynamic(move || {
-        let rows = with_tracked_data(&c, false, false, |dc| {
-            dc.resolve(&rows_path)
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
+        let table = with_tracked_data(&c, false, false, |dc| {
+            build_table_view(&c, &cols, dc.rows(&rows_path))
         });
-        build_table_view(&c, &cols, &rows)
+        if min_width > 0.0 {
+            scroll()
+                .horizontal()
+                .w_full()
+                .child(view().w_full().min_w(px(min_width)).child(table))
+                .into_element()
+        } else {
+            table
+        }
     })
     .into_element()
 }
@@ -36,10 +42,8 @@ pub(super) fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> A
         248.0,
         None,
         None,
+        None,
         move || {
-            let rows = with_tracked_data(&c_cmd, false, false, |dc| {
-                dc.resolve(&rp_cmd).as_array().cloned().unwrap_or_default()
-            });
             let k0 = cols_cmd
                 .first()
                 .and_then(|c| c["key"].as_str())
@@ -52,24 +56,27 @@ pub(super) fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> A
                 .get(2)
                 .and_then(|c| c["key"].as_str())
                 .unwrap_or("address");
-            rows.into_iter()
-                .take(250)
-                .filter_map(|r| {
-                    let lbl = r[k0].as_str()?.to_owned();
-                    let grp = r[k1].as_str().unwrap_or("对象").to_owned();
-                    let hint = r[k2].as_str().unwrap_or("").to_owned();
-                    Some(CommandSearchEntry {
-                        id: lbl.clone(),
-                        label: lbl,
-                        group: grp,
-                        icon: Some("variables"),
-                        hint: hint.clone(),
-                        keywords: vec![hint],
-                        disabled: false,
-                        checked: false,
+            with_tracked_data(&c_cmd, false, false, |dc| {
+                dc.rows(&rp_cmd)
+                    .iter()
+                    .take(250)
+                    .filter_map(|r| {
+                        let lbl = r[k0].as_str()?.to_owned();
+                        let grp = r[k1].as_str().unwrap_or("对象").to_owned();
+                        let hint = r[k2].as_str().unwrap_or("").to_owned();
+                        Some(CommandSearchEntry {
+                            id: lbl.clone(),
+                            label: lbl,
+                            group: grp,
+                            icon: Some("variables"),
+                            hint: hint.clone(),
+                            keywords: vec![hint],
+                            disabled: false,
+                            checked: false,
+                        })
                     })
-                })
-                .collect()
+                    .collect()
+            })
         },
         move |picked| {
             search_sig.set(picked);
@@ -96,28 +103,18 @@ pub(super) fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> A
         )
         .child(scroll().flex_1().w_full().child(dynamic(move || {
             let q = search_sig.get().trim().to_ascii_lowercase();
-            let all_rows = with_tracked_data(&c, false, false, |dc| {
-                dc.resolve(&rows_path)
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-            });
-            let filtered: Vec<Value> = if q.is_empty() {
-                all_rows
-            } else {
-                all_rows
-                    .into_iter()
-                    .filter(|r| {
-                        cols.iter().any(|col| {
+            with_tracked_data(&c, false, false, |dc| {
+                let rows = dc.rows(&rows_path).iter().filter(|r| {
+                    q.is_empty()
+                        || cols.iter().any(|col| {
                             col["key"]
                                 .as_str()
                                 .and_then(|k| r[k].as_str())
                                 .is_some_and(|s| s.to_ascii_lowercase().contains(&q))
                         })
-                    })
-                    .collect()
-            };
-            build_flat_rows_view(&c, &cols, &filtered)
+                });
+                build_flat_rows_view(&c, &cols, rows)
+            })
         })))
         .into_element()
 }
@@ -186,20 +183,25 @@ fn build_table_view(ctx: &StudioCtx, cols: &[Value], rows: &[Value]) -> AnyEleme
         .border_color(pal::BORDER)
         .overflow_hidden()
         .child(hdr)
-        .child(build_flat_rows_view(ctx, cols, rows))
+        .child(build_flat_rows_view(ctx, cols, rows.iter()))
         .into_element()
 }
 
-fn build_flat_rows_view(ctx: &StudioCtx, cols: &[Value], rows: &[Value]) -> AnyElement {
+fn build_flat_rows_view<'a>(
+    ctx: &StudioCtx,
+    cols: &[Value],
+    rows: impl Iterator<Item = &'a Value>,
+) -> AnyElement {
     let mut body = view().flex().flex_col().w_full();
-    for (idx, r) in rows.iter().enumerate() {
+    let mut rows = rows.peekable();
+    while let Some(r) = rows.next() {
         let mut row_v = view()
             .flex()
             .flex_row()
             .items_center()
             .px_3()
             .py_1p5()
-            .when(idx + 1 < rows.len(), |v| {
+            .when(rows.peek().is_some(), |v| {
                 v.border_b_1().border_color(pal::BORDER)
             });
         for col in cols {
@@ -230,7 +232,9 @@ fn build_flat_rows_view(ctx: &StudioCtx, cols: &[Value], rows: &[Value]) -> AnyE
                             .or_else(|| col["options"].as_array().cloned())
                             .or_else(|| {
                                 col["optionsPath"].as_str().and_then(|op| {
-                                    ctx.with_data_untracked(|dc| dc.resolve(op).as_array().cloned())
+                                    ctx.with_data_untracked(|dc| {
+                                        dc.resolve_ref(op).as_array().cloned()
+                                    })
                                 })
                             })
                             .unwrap_or_default();

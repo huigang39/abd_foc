@@ -66,7 +66,9 @@ pub(super) fn render_card_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     }
 
     let raw_right = block["rightText"].as_str().unwrap_or("").to_owned();
-    let header_right = if !actions.is_empty() {
+    let header_right = if block["headerControl"].is_object() {
+        Some(render_block(ctx, &block["headerControl"]))
+    } else if !actions.is_empty() {
         let mut r = view().flex().flex_row().items_center().gap_1p5();
         for a in actions {
             r = r.child(render_button_spec(ctx, &a));

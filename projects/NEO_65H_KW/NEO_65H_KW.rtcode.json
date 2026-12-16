@@ -722,7 +722,8 @@
               "enabled": true,
               "routing": {},
               "parameters": {
-                "cutoffHz": 0.8
+                "motorCutoffHz": 0.8,
+                "boardCutoffHz": 0.8
               }
             }
           ]
@@ -787,6 +788,22 @@
                 "externalDamping": 0,
                 "delayMs": 4.6,
                 "limitNm": 10
+              }
+            },
+            {
+              "id": "vibration_damping",
+              "type": "vibration_damping",
+              "name": "振动抑制",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "gain": 0,
+                "rateGain": 0.003,
+                "velocityGain": 45,
+                "highpassHz": 1,
+                "lowpassHz": 55,
+                "limitNm": 8
               }
             }
           ]

@@ -1,0 +1,146 @@
+use super::*;
+
+fn capacity_label(kib: f64) -> String {
+    if kib < 1.0 && kib > 0.0 {
+        amount(kib * 1024.0)
+    } else if kib >= 1024.0 && kib % 1024.0 == 0.0 {
+        format!("{} MiB", kib / 1024.0)
+    } else {
+        format!("{kib} KiB")
+    }
+}
+
+fn segment_color(seg: &Value) -> AdaptiveColor {
+    seg["color"]
+        .as_str()
+        .and_then(|s| u32::from_str_radix(s.trim_start_matches('#'), 16).ok())
+        .map(|rgb| AdaptiveColor::rgb(rgb, rgb))
+        .unwrap_or(pal::ACCENT_BLUE)
+}
+
+fn legend_item(seg: &Value, title: &str, size: f64, color: AdaptiveColor) -> AnyElement {
+    let mut item = view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .max_w(relative(1.0))
+        .min_w(px(0.0))
+        .child(
+            view()
+                .size(px(7.0))
+                .rounded(px(2.0))
+                .flex_shrink_0()
+                .bg(color),
+        )
+        .child(
+            text(title.to_owned())
+                .min_w(px(0.0))
+                .truncate()
+                .text_xs()
+                .text_color(if seg["conflict"] == true {
+                    pal::DANGER
+                } else {
+                    pal::TEXT_PRIMARY
+                }),
+        )
+        .child(
+            text(capacity_label(size))
+                .text_xs()
+                .flex_shrink_0()
+                .app_class("tabular-nums")
+                .text_color(pal::TEXT_SECONDARY),
+        );
+    if let Some(detail) = seg["detail"].as_str().filter(|s| !s.is_empty()) {
+        item = item.tooltip(
+            view()
+                .px_2()
+                .py_1()
+                .rounded(px(5.5))
+                .bg(pal::POPOVER_BG)
+                .border_1()
+                .border_color(pal::CONTROL_BORDER)
+                .app_class("shadow-md")
+                .child(
+                    text(detail.to_owned())
+                        .text_xs()
+                        .text_color(pal::TEXT_PRIMARY),
+                ),
+        );
+    }
+    item.into_element()
+}
+
+pub fn render_proportion_bar(plan: &Value) -> AnyElement {
+    let segments = plan["segments"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let total = plan["totalKib"].as_f64().unwrap_or_default();
+    let mut rows = std::collections::BTreeMap::<u64, Vec<AnyElement>>::new();
+    let mut legend = view()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .w_full()
+        .gap_3();
+    for seg in segments {
+        let Some(size) = seg["kib"].as_f64().filter(|&v| v > 0.0) else {
+            continue;
+        };
+        let title = seg["label"]
+            .as_str()
+            .or_else(|| seg["title"].as_str())
+            .unwrap_or_default();
+        let color = segment_color(seg);
+        if let Some(used) = seg["usedKib"].as_f64().filter(|&v| v >= 0.0) {
+            let row = seg["meterRow"].as_u64().unwrap_or_default();
+            rows.entry(row).or_default().push(meter(
+                &Value::Null,
+                title.to_owned(),
+                used * 1024.0,
+                size * 1024.0,
+                color,
+            ));
+            continue;
+        }
+        legend = legend.child(legend_item(seg, title, size, color));
+    }
+    if let Some(message) = plan["notice"].as_str().filter(|s| !s.is_empty()) {
+        legend = legend.child(text(message.to_owned()).text_xs().text_color(
+            if plan["valid"] == false {
+                pal::DANGER
+            } else {
+                pal::WARNING
+            },
+        ));
+    }
+    if total > 0.0 {
+        let label = match plan["freeKib"].as_f64() {
+            Some(free) if free > 0.0 => format!(
+                "未分配 {} / {}",
+                capacity_label(free),
+                capacity_label(total)
+            ),
+            _ => format!("共 {}", capacity_label(total)),
+        };
+        legend = legend.child(
+            view().flex().flex_row().flex_auto().justify_end().child(
+                text(label)
+                    .text_xs()
+                    .app_class("tabular-nums")
+                    .text_color(pal::TEXT_MUTED),
+            ),
+        );
+    }
+    let mut body = view().flex().flex_col().w_full().min_w(px(0.0)).gap_2();
+    for meters in rows.into_values() {
+        let mut line = view().flex().flex_row().flex_wrap().w_full().gap_3();
+        for meter in meters {
+            line = line.child(meter);
+        }
+        body = body.child(line);
+    }
+    body.child(legend).into_element()
+}

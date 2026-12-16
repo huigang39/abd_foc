@@ -1,5 +1,6 @@
 mod automation;
 mod dialogs;
+pub(crate) mod guide;
 mod navigation;
 mod notifications;
 mod status;
@@ -17,7 +18,7 @@ use toolbar::*;
 mod startup;
 mod telemetry;
 use crate::{
-    cli_client::{CliOrchestrator, SharedOrchestrator, ToolPathsConfig},
+    cli_client::{CliOrchestrator, SharedOrchestrator, StartupStage, ToolPathsConfig},
     data_bind::DataContext,
     renderer::render_workspace,
     state::{
@@ -26,7 +27,7 @@ use crate::{
     },
     theme::{animated_tab_icon, icon_svg, pal, toast_kind_icon_and_color},
     widgets::{BtnTone, CommandSearchEntry, action_btn, choice_bar_reactive, command_search_box},
-    workbench::load_workbench,
+    workbench::{empty_workbench, load_startup_workbench},
 };
 use nsh_base::{
     Anchor, PopoverEvent, SwipeDirection, ToastManager, ToastMotion, ToastStackState, button,
@@ -86,11 +87,16 @@ pub struct StudioAppProps {}
 #[component]
 pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     let cfg = current_launch_config();
-    let loaded_wb = load_workbench(
+    let selection = load_startup_workbench(
         cfg.workbench_path.as_deref(),
         cfg.project_path.as_deref(),
         cfg.profile_path.as_deref(),
+        &ToolPathsConfig::last_project_file(),
     );
+    let (loaded_wb, restore_error) = match selection {
+        Ok(wb) => (wb, None),
+        Err(reason) => (empty_workbench(), Some(reason)),
+    };
 
     let (init_ws, init_pages, init_dock_layouts) = initial_workspace_states(
         &loaded_wb.doc,
@@ -99,11 +105,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         cfg.initial_panel.as_deref(),
     );
 
-    let init_ui_state = if loaded_wb.doc["uiState"].is_object() {
-        loaded_wb.doc["uiState"].clone()
-    } else {
-        json!({})
-    };
+    let init_ui_state = crate::state::initial_ui_state(&loaded_wb.doc);
 
     let provided = cfg.orchestrator.is_some();
     let orch = cfg
@@ -131,32 +133,48 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         .as_f64()
         .unwrap_or(660.0) as f32;
 
+    let (show_value_labels, position_view) = StudioCtx::load_scope_display();
+    let workbench = signal(Rc::new(loaded_wb.doc));
     let ctx = StudioCtx {
         orch: Arc::clone(&orch),
         app_owner: nsh_core::element::Owner::current(),
-        booting: signal(true),
-        workbench: signal(Rc::new(loaded_wb.doc)),
+        startup: signal(if provided {
+            StartupStage::LoadingProject
+        } else {
+            StartupStage::CheckingTools
+        }),
+        guide: guide::Guide::new(workbench),
+        workbench,
         workbench_path: signal(loaded_wb.workbench_path),
         active_workspace: signal(init_ws),
         active_pages: signal(init_pages),
         ui_state: signal(init_ui_state),
         appearance_pref: signal(Appearance::System),
         code_state: signal(Rc::new(Value::Null)),
+        rebuild_pending: signal(false),
+        indexed_field: false,
         link_full: signal(Rc::new(Value::Null)),
         link_fast: signal(Rc::new(Value::Null)),
+        device_diagnostics: signal(Rc::new(Value::Null)),
         scope_frame: signal(Rc::new(Value::Null)),
         scope_buf: Rc::new(RefCell::new(ScopeSampleBuffer::default())),
         scope_paints: Rc::new(std::cell::Cell::new(0)),
+        panel_paints: Default::default(),
         scope_gen: signal(0),
         scope_metadata: signal(0),
         pdo_gen: signal(0),
-        scope_value_labels: signal(StudioCtx::load_scope_value_labels()),
+        scope_value_labels: signal(show_value_labels),
+        position_view: signal(position_view),
         scope_controls: Default::default(),
+        scope_spectra: Default::default(),
         scope_selections: Default::default(),
         active_scope_channels: signal(Vec::new()),
         media_panel: signal(String::new()),
         active_job: signal(None),
+        pending_edits: signal(0),
         connection_pending: signal(false),
+        sdo_pending: signal(None),
+        connection_prompt: signal(None),
         job_reply: Default::default(),
         job_progress: signal(None),
         pdo_group: signal("全部".into()),
@@ -168,6 +186,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         table_search: signal(String::new()),
         show_exit_modal: signal(false),
         show_tools_modal: signal(false),
+        show_components: signal(false),
         dock_layouts: signal(init_dock_layouts),
         dock_ref: component_ref::<DockArea>(),
         notification_detail: signal(None),
@@ -182,7 +201,23 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         unread_count: signal(0),
     };
 
-    ctx.bind_calibration_scopes();
+    ctx.bind_workflow_scopes();
+    (crate::extension::current().bind)(&ctx);
+    // Read the initial parameter snapshot once even if the SDO tab is never opened.
+    let full = ctx.link_full;
+    let reader = ctx.clone();
+    let pending = computed(move || {
+        let state = full.get();
+        state["connected"] == true && state["sdoSource"] == "pending"
+    });
+    effect(move || {
+        if pending.get() {
+            reader.call_rtlink("sdo.refresh", json!({}), None);
+        }
+    });
+    if let Some(reason) = restore_error {
+        ctx.push_toast("warning", "上次工程无法打开，请重新选择工程", reason);
+    }
     {
         let toast_tick_ctx = ctx.clone();
         let _ = set_interval(Duration::from_millis(50), move || {
@@ -204,7 +239,14 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
                 "母线电压接近上限阈值",
                 "当前 53.6 V · 告警门限 54.0 V",
             );
-            demo_ctx.push_toast("success", "工程与配套 JSON 已保存", "YITA_100P.rtcode.json");
+            let code = demo_ctx.code_state.get_untracked();
+            let file = code["projectPath"]
+                .as_str()
+                .map(std::path::Path::new)
+                .and_then(|path| path.file_name())
+                .and_then(|name| name.to_str())
+                .unwrap_or("当前工程");
+            demo_ctx.push_toast("success", "工程与配套 JSON 已保存", file);
             if open_pop {
                 demo_ctx.unread_count.set(0);
             }
@@ -220,7 +262,9 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     {
         let open_ctx = ctx.clone();
         on_key("mod+o", move |_| {
-            open_ctx.open_project_dialog();
+            if open_ctx.connection_prompt.get_untracked().is_none() {
+                open_ctx.open_project_dialog();
+            }
         });
     }
 
@@ -300,6 +344,7 @@ fn render_workbench(ctx: &StudioCtx) -> AnyElement {
     let c_toast = ctx.clone();
     let c_exit = ctx.clone();
     let c_tools = ctx.clone();
+    let c_connect = ctx.clone();
 
     view()
         .relative()
@@ -359,7 +404,13 @@ fn render_workbench(ctx: &StudioCtx) -> AnyElement {
                 )
                 .child(render_status_bar(&c_bar)),
         )
+        .child(guide::render(ctx))
+        .child(render_components_modal(&c_tools))
         .child(render_toast_overlay(&c_toast))
+        .child(match crate::extension::current().connection_prompt {
+            Some(render) => render(&c_connect),
+            None => view().into_element(),
+        })
         .child(render_unsaved_exit_modal(&c_exit))
         .child(render_tools_settings_modal(&c_tools))
         .child(render_notification_detail(&c_toast))

@@ -12,11 +12,16 @@ pub(super) struct Startup {
 type Reply = Result<Value, String>;
 
 impl Startup {
-    fn connect(self, orch: SharedOrchestrator) -> (Reply, Reply, Reply) {
+    fn connect(
+        self,
+        orch: SharedOrchestrator,
+        progress: impl Fn(StartupStage),
+    ) -> Result<(Reply, Reply, Reply), String> {
         if !self.provided {
-            orch.connect_or_spawn_all(self.project.as_deref(), self.profile.as_deref());
+            orch.connect_or_spawn_all(self.project.as_deref(), self.profile.as_deref(), &progress)?;
         }
-        std::thread::scope(|threads| {
+        progress(StartupStage::LoadingProject);
+        Ok(std::thread::scope(|threads| {
             let project = threads.spawn(|| orch.call("rtcode", "project.state", json!({})));
             let link = if !self.provided && self.profile.is_none() {
                 orch.call("rtcode", "project.profile", json!({}))
@@ -40,36 +45,65 @@ impl Startup {
                 .join()
                 .unwrap_or_else(|_| Err("工程服务启动失败".into()));
             (code, link, scope)
-        })
+        }))
     }
 }
 
 pub(super) fn start_services(ctx: StudioCtx, mut startup: Startup) {
     let panel = startup.panel.take();
     let orch = Arc::clone(&ctx.orch);
+    let stage = ctx.startup;
+    let (tx, rx) = std::sync::mpsc::channel();
     spawn(async move {
-        let result = blocking(move || startup.connect(orch)).await;
-        if let Ok((code, link, scope)) = result {
-            match code {
-                Ok(value) => ctx.apply_rtcode_payload(value),
-                Err(reason) => ctx.push_toast("danger", "工程加载失败", reason),
+        while stage.get_untracked() != StartupStage::Ready {
+            if let Some(next) = rx.try_iter().last()
+                && next != stage.get_untracked()
+            {
+                stage.set(next);
             }
-            match link {
-                Ok(value) => ctx.apply_rtlink_payload(value, None),
-                Err(reason) => ctx.push_toast("warning", "通信服务启动失败", reason),
-            }
-            match scope {
-                Ok(value) => ctx.scope_frame.set(Rc::new(value)),
-                Err(reason) => ctx.push_toast("warning", "示波器启动失败", reason),
-            }
-        } else {
-            ctx.push_toast("danger", "服务启动失败", "请检查工具路径");
+            timer(Duration::from_millis(50)).await;
         }
-        ctx.booting.set(false);
-        if let Some(id) = panel.filter(|id| id.starts_with("op::")) {
+    });
+    spawn(async move {
+        let result = blocking(move || {
+            startup.connect(orch, |stage| {
+                let _ = tx.send(stage);
+            })
+        })
+        .await;
+        match result {
+            Ok(Ok((code, link, scope))) => {
+                match code {
+                    Ok(value) => {
+                        if value["platformMissing"] == true || value["presets"]["mcus"].as_array().is_some_and(Vec::is_empty) {
+                            ctx.show_components.set(true);
+                        }
+                        ctx.apply_rtcode_payload(value)
+                    },
+                    Err(reason) => ctx.push_toast("danger", "工程加载失败", reason),
+                }
+                match link {
+                    Ok(value) => ctx.apply_rtlink_payload(value, None),
+                    Err(reason) => ctx.push_toast("warning", "通信服务启动失败", reason),
+                }
+                match scope {
+                    Ok(value) => ctx.scope_frame.set(Rc::new(value)),
+                    Err(reason) => ctx.push_toast("warning", "示波器启动失败", reason),
+                }
+            }
+            Ok(Err(error)) => ctx.push_toast("danger", "配套工具检查失败", error),
+            Err(_) => ctx.push_toast("danger", "服务启动失败", "请检查工具路径"),
+        }
+        ctx.startup.set(StartupStage::Ready);
+        super::guide::offer_once(&ctx);
+        if let Some(id) = panel
+            && let Some(ws) =
+                crate::workbench::panels::workspace_of(&ctx.workbench.get_untracked(), &id)
+                    .map(str::to_owned)
+        {
             let target = ctx.clone();
             let _ = set_timeout(Duration::from_millis(60), move || {
-                target.focus_or_open_dock_panel(None, &id);
+                target.focus_or_open_dock_panel(Some(&ws), &id);
             });
         }
         while ctx.code_state.get_untracked()["buildEnv"]["toolchainsPending"] == true {

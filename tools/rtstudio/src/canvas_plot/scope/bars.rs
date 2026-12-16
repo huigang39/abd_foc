@@ -1,5 +1,21 @@
 use super::*;
 
+fn visible_points(curve: &ScopeCurve, low: f64, high: f64) -> &[[f64; 2]] {
+    let start = curve.points.partition_point(|p| p[0] < low);
+    let end = curve.points.partition_point(|p| p[0] <= high);
+    &curve.points[start..end]
+}
+
+pub(super) fn peak_range(curves: &[ScopeCurve], right: bool, low: f64, high: f64) -> (f64, f64) {
+    let peak = curves
+        .iter()
+        .filter(|c| c.right_axis == right)
+        .flat_map(|c| visible_points(c, low, high))
+        .map(|p| p[1])
+        .fold(0., f64::max);
+    (0., if peak > 1e-12 { peak * 1.08 } else { 1. })
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Columns {
     pub low: f64,
@@ -25,19 +41,7 @@ impl Columns {
     }
 
     pub fn visible(self, curve: &ScopeCurve) -> &[[f64; 2]] {
-        let start = curve.points.partition_point(|p| p[0] < self.low);
-        let end = curve.points.partition_point(|p| p[0] <= self.high);
-        &curve.points[start..end]
-    }
-
-    pub fn peak_range(self, curves: &[ScopeCurve], right: bool) -> (f64, f64) {
-        let peak = curves
-            .iter()
-            .filter(|c| c.right_axis == right)
-            .flat_map(|c| self.visible(c))
-            .map(|p| p[1])
-            .fold(0., f64::max);
-        (0., if peak > 1e-12 { peak * 1.08 } else { 1. })
+        visible_points(curve, self.low, self.high)
     }
 
     pub fn draw(

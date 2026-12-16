@@ -101,7 +101,7 @@ pub(super) fn render_toast_overlay(ctx: &StudioCtx) -> AnyElement {
                                             .child(
                                                 text(it.title.clone())
                                                     .w_full()
-                                                    .truncate()
+                                                    .when(it.key.as_deref() != Some(crate::state::REBUILD_NOTICE_KEY), |t| t.truncate())
                                                     .text_size(px(13.5))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(pal::TEXT_PRIMARY),

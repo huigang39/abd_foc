@@ -85,7 +85,7 @@ typedef struct DriveSetpoint {
     float flux_pll_hz, sliding_pll_hz, sliding_gain_v;
     ModulationConfig modulation;
     DriveOutput status;
-    float id_a, iq_a, angle_rad, electrical_offset_rad, encoder_direction;
+    float id_a, iq_a, angle_rad, electrical_offset_rad, encoder_direction, pole_pairs;
     uint32_t reset_sequence, mode_sequence, parameter_revision;
     bool enabled, forced, output_feedback_required;
     bool voltage_mode, short_circuit;

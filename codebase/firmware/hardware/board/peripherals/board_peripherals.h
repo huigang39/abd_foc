@@ -6,8 +6,10 @@
 
 typedef struct {
     uint32_t pwm_hz, deadtime_ns, adc_clock_hz, adc_bits;
+    uint32_t adc_trigger_divider;
     float phase_sample_cycles[3], bus_sample_cycles;
     float adc_reference_v, bus_voltage_scale, duty_min, duty_max;
+    uint32_t adc_channels[6], adc_ports[6], adc_pins[6];
     uint32_t temperature_models[2];
     float temperature_sample_cycles[2], temperature_divider_ohm[2];
 } BoardConfig;

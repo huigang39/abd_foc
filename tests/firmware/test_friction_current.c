@@ -76,6 +76,25 @@ int main(void) {
     };
     assert(friction_identification_begin(&id_cfg, &id_state, &in));
 
+    /* After breakaway, confirm travel without holding the peak current. */
+    FrictionIdentificationState moving = id_state;
+    FrictionIdentificationInput moving_in = in;
+    moving.phase = FRICTION_RAMP;
+    moving.ramp_a = moving.measured_a = moving_in.iq_a = 1.2f;
+    moving_in.position_rad = .0011;
+    moving_in.now_us += 1000;
+    moving_in.position_sample_us = moving_in.now_us;
+    friction_identification_step(&id_cfg, &moving, &moving_in);
+    assert(moving.moving_us == 1000 && moving.trial == 0 && moving.effort_a == 0);
+    assert(fabsf(moving.static_raw[0] - 1.2f) < .0001f);
+    /* A rebound must not produce a step back to the previous peak. */
+    moving_in.position_rad = 0;
+    moving_in.iq_a = 0;
+    moving_in.now_us += 1000;
+    moving_in.position_sample_us = moving_in.now_us;
+    friction_identification_step(&id_cfg, &moving, &moving_in);
+    assert(!moving.moving_us && !moving.trial && !moving.effort_a && !moving.ramp_a);
+
     for (unsigned step = 0; step < 250000 && id_state.active; ++step) {
         now_us += 1000u;
         seq += 1u;

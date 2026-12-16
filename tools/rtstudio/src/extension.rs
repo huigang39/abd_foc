@@ -1,0 +1,116 @@
+use crate::state::StudioCtx;
+use nsh_core::prelude::AnyElement;
+use serde_json::{Map, Value};
+use std::sync::OnceLock;
+
+pub struct Panel {
+    pub kind: &'static str,
+    pub render: fn(&StudioCtx, &Value) -> AnyElement,
+    pub active: Option<fn(&Value) -> bool>,
+    pub toggle: Option<fn(&StudioCtx)>,
+}
+
+pub struct Axis {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub channels: &'static [&'static str],
+}
+
+pub struct Diagnostics {
+    pub decorate: fn(&mut Value),
+    pub changed: fn(&Value, &Value) -> bool,
+    pub build: fn(&Value, &Value) -> Value,
+}
+
+pub struct Extension {
+    pub template: &'static str,
+    pub template_path: &'static str,
+    pub validate_project: fn(&Value) -> bool,
+    pub sync_operations: &'static [&'static str],
+    pub link_protocol: u64,
+    pub connection_prompt: Option<fn(&StudioCtx) -> AnyElement>,
+    pub tab_icon: fn(&str) -> Option<&'static str>,
+    pub icon_alias: fn(&str) -> Option<&'static str>,
+    pub panels: &'static [Panel],
+    pub axes: &'static [Axis],
+    pub dynamic_panel: fn(&str) -> Option<Value>,
+    pub bind: fn(&StudioCtx),
+    pub snapshot: fn(&StudioCtx, &Value, &mut Value),
+    pub fast_fields: &'static [&'static str],
+    pub project_fast: fn(&Value, &mut Map<String, Value>),
+    pub diagnostics: Option<Diagnostics>,
+}
+
+impl Extension {
+    pub const EMPTY: Self = Self {
+        template: r#"{"schema":"rtstudio-workbench/v1","workspaces":[]}"#,
+        template_path: "",
+        validate_project: |_| false,
+        sync_operations: &[],
+        link_protocol: 1,
+        connection_prompt: None,
+        tab_icon: |_| None,
+        icon_alias: |_| None,
+        panels: &[],
+        axes: &[],
+        dynamic_panel: |_| None,
+        bind: |_| {},
+        snapshot: |_, _, _| {},
+        fast_fields: &[],
+        project_fast: |_, _| {},
+        diagnostics: None,
+    };
+
+    pub fn panel(&self, kind: &str) -> Option<&'static Panel> {
+        self.panels.iter().find(|panel| panel.kind == kind)
+    }
+}
+
+static EXTENSION: OnceLock<&'static Extension> = OnceLock::new();
+
+pub fn install(extension: &'static Extension) {
+    let selected = EXTENSION.get_or_init(|| extension);
+    assert!(
+        std::ptr::eq(*selected, extension),
+        "A different workbench is already installed"
+    );
+}
+
+pub(crate) fn current() -> &'static Extension {
+    EXTENSION.get().copied().unwrap_or(&DEFAULT)
+}
+
+#[cfg(not(test))]
+static DEFAULT: Extension = Extension::EMPTY;
+
+#[cfg(test)]
+static DEFAULT: Extension = Extension {
+    validate_project: |doc| doc["schema"] == "sample/v1" && doc["name"].is_string(),
+    panels: &[Panel {
+        kind: "test_player",
+        render: |_, _| unreachable!(),
+        active: None,
+        toggle: Some(|_| {}),
+    }],
+    axes: &[
+        Axis {
+            id: "motor",
+            label: "A",
+            channels: &[
+                "motor_position_rad",
+                "rx_motor_position_rad",
+                "cmd_motor_position_rad",
+            ],
+        },
+        Axis {
+            id: "output",
+            label: "B",
+            channels: &[
+                "output_position_rad",
+                "rx_output_position_rad",
+                "cmd_output_position_rad",
+            ],
+        },
+    ],
+    ..Extension::EMPTY
+};

@@ -100,6 +100,13 @@ impl PageTocRegistry {
 }
 
 pub fn render_page_toc_rail(toc: PageTocRegistry) -> AnyElement {
+    render_page_toc_rail_guided(toc, None)
+}
+
+pub(crate) fn render_page_toc_rail_guided(
+    toc: PageTocRegistry,
+    guide: Option<crate::shell::guide::Guide>,
+) -> AnyElement {
     dynamic(move || {
         let _ = toc.version.get();
         let cur_active = toc.active_id.get();
@@ -122,6 +129,8 @@ pub fn render_page_toc_rail(toc: PageTocRegistry) -> AnyElement {
             let id_click = item.id;
             let ref_click = item.el_ref;
             let active_sig = toc.active_id;
+            let key = format!("toc:{}", item.title);
+            let guide = guide.clone();
 
             list_col = list_col.child(
                 button()
@@ -143,9 +152,13 @@ pub fn render_page_toc_rail(toc: PageTocRegistry) -> AnyElement {
                         AdaptiveColor::TRANSPARENT
                     })
                     .hover(|h| if !is_sel { h.bg(pal::HOVER_WHISPER) } else { h })
+                    .when_some(guide.as_ref().and_then(|g| g.marker(&key)), |b, marker| b.child(marker))
                     .on_press(move || {
                         let _ = active_sig.try_set(Some(id_click));
                         ref_click.reveal(RevealOptions::default());
+                        if let Some(guide) = &guide {
+                            guide.hit(&key);
+                        }
                     })
                     .when(is_sel, |b| {
                         b.child(

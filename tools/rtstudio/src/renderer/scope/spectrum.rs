@@ -1,4 +1,5 @@
 use super::*;
+use crate::state::Band;
 
 pub(super) use crate::spectrum_math::FFT_SIZES;
 
@@ -10,14 +11,17 @@ pub(super) fn build_fft_plot(
     scale_mode: &str,
     samples: std::ops::Range<usize>,
     n_fft: usize,
+    view: PositionView,
 ) -> ScopePlot {
     let range = samples.start..samples.end.min(buf.rows.len());
-    let Some(mut fft) = crate::spectrum_math::WindowFft::new(range, n_fft, |i| buf.rows[i][0]) else {
+    let Some(mut fft) = crate::spectrum_math::WindowFft::new(range, n_fft, |i| buf.rows[i][0])
+    else {
         return ScopePlot {
             axes: json!({"compact":true, "xMin": 0.0, "xMax": 500.0, "binHz": 0.0}),
             curves: Vec::new(),
         };
     };
+    let axes = Axes::new(buf, visible, scale_mode);
     let use_dual = scale_mode == "dual";
     let mut series_arr = Vec::new();
     let mut means = serde_json::Map::new();
@@ -29,14 +33,10 @@ pub(super) fn build_fft_plot(
         let col = c_idx + 1;
         let ch_def = buf.channel_defs.get(c_idx);
         let ch_style = styles.get(ch_id);
-        let right_axis = use_dual
-            && match ch_style.map(|st| st.y_axis.as_str()) {
-                Some("right") => true,
-                Some("left") => false,
-                _ => is_right_axis_channel(buf, ch_id, ch_def),
-            };
+        let right_axis = axes.right(ch_id, ch_def, ch_style);
 
-        let Some((mean, pts)) = fft.spectrum(|i| buf.rows[i].get(col).copied()) else {
+        let display = DisplayColumn::new(col, ch_id, &view);
+        let Some((mean, pts)) = fft.spectrum(|i| display.read(&buf.rows[i])) else {
             continue;
         };
         means.insert(col.to_string(), json!(mean));
@@ -58,53 +58,20 @@ pub(super) fn build_fft_plot(
     }
 }
 
-#[derive(Clone, Copy, Default, Debug, PartialEq)]
-struct Band {
-    start: f64,
-    span: f64,
-}
-
-impl Band {
-    fn bounded(self, limit: f64, bin: f64) -> Self {
-        let span = if self.span <= 0. {
-            limit
-        } else {
-            self.span.max(4. * bin).min(limit)
-        };
-        Self {
-            start: self.start.clamp(0., (limit - span).max(0.)),
-            span,
-        }
-    }
-
-    fn zoom(self, anchor: f64, factor: f64, limit: f64, bin: f64) -> Self {
-        let span = (self.span / factor).max(4. * bin).min(limit);
-        Self {
-            start: self.start + anchor.clamp(0., 1.) * (self.span - span),
-            span,
-        }
-        .bounded(limit, bin)
-    }
-
-    fn pan(self, fraction: f64, limit: f64, bin: f64) -> Self {
-        Self {
-            start: self.start - self.span * fraction,
-            ..self
-        }
-        .bounded(limit, bin)
-    }
-}
-
-pub(super) fn panel(data: Memo<Option<Rc<ScopePlot>>>) -> AnyElement {
+pub(super) fn panel(data: Memo<Option<Rc<ScopePlot>>>, window: Signal<Band>) -> AnyElement {
     let size = signal((820., 240.));
     let hover = signal(None::<f64>);
-    let window = signal(Band::default());
     let last = Rc::new(std::cell::Cell::new(None::<f64>));
     let dimensions = computed(move || {
         let doc = data.get()?;
-        let (left, width, _, limit) = doc.x_bounds(size.get().0);
+        let (_, limit) = doc.x_range();
         let bin = doc.axes["binHz"].as_f64()?;
-        (bin > 0.).then_some((left, width, limit, bin, window.get().bounded(limit, bin)))
+        if bin <= 0. {
+            return None;
+        }
+        let band = window.get().bounded(limit, bin);
+        let (left, width, _, _) = doc.x_bounds(size.get(), Some((band.start, band.start + band.span)));
+        Some((left, width, limit, bin, band))
     });
     let drawing = computed(move || {
         let Some(plot) = data.get() else {
@@ -200,6 +167,7 @@ mod tests {
             "single",
             0..n,
             n,
+            PositionView::default(),
         )
     }
 
@@ -241,6 +209,7 @@ mod tests {
                 "single",
                 range,
                 n,
+                PositionView::default(),
             )
         };
         let padded = fft(256..384, 512);
@@ -250,16 +219,5 @@ mod tests {
         assert!((full.curves[0].points[0][1] - 4.).abs() < 1e-9);
         assert!((full.curves[0].points[8][1] - 0.5_f64.sqrt()).abs() < 1e-9);
         assert!(fft(128..132, 128).curves.is_empty());
-    }
-
-    #[test]
-    fn frequency_zoom_preserves_focus_and_bounds() {
-        let all = Band::default().bounded(500., 1.);
-        let zoom = all.zoom(0.7, 2., 500., 1.);
-        assert_eq!(zoom.start + 0.7 * zoom.span, 350.);
-        assert_eq!(zoom.pan(2., 500., 1.).start, 0.);
-        assert_eq!(zoom.pan(-2., 500., 1.).start, 250.);
-        assert_eq!(zoom.zoom(0.3, 0.1, 500., 1.), all);
-        assert_eq!(zoom.zoom(0.1, 10000., 500., 1.).span, 4.);
     }
 }

@@ -74,7 +74,11 @@ pub fn initial_workspace_states(
         .to_owned();
 
     if let Some(req) = requested_mode {
-        let mapped = if req == "scope" { "operate" } else { req };
+        let mapped = if req == "scope" {
+            crate::workbench::panels::find(wb_doc, "oscilloscope", req).map_or(req, |v| v.workspace)
+        } else {
+            req
+        };
         if workspaces.iter().any(|w| w["id"].as_str() == Some(mapped)) {
             active_ws = mapped.to_owned();
         }
@@ -124,56 +128,17 @@ pub fn initial_workspace_states(
                     .or_else(|| find_dock_preset_layout(ws, default_preset_id))
                     .unwrap_or_else(|| default_fallback_dock_layout(ws));
 
-                let mut layout = if requested_preset.is_some() && active_ws == ws_id {
-                    from_preset.clone()
+                let layout = if requested_preset.is_some() && active_ws == ws_id {
+                    from_preset
                 } else {
                     persisted_raw
                         .get(&ws_id)
                         .cloned()
                         .and_then(|v| serde_json::from_value::<DockAreaState>(v).ok())
                         .map(|st| DockAreaLayout::from_state(&st, &mut PanelKeys).normalized())
-                        .filter(|l| {
-                            ws["panels"].as_array().is_some_and(|arr| {
-                                arr.iter()
-                                    .filter_map(|p| p["id"].as_str())
-                                    .any(|pid| layout_has_panel(l, pid))
-                            })
-                        })
-                        .unwrap_or_else(|| from_preset.clone())
+                        .filter(|layout| layout_matches_workspace(layout, ws))
+                        .unwrap_or(from_preset)
                 };
-                for (new_pid, after_pid) in
-                    [("op::gravity", "op::sdo"), ("op::midi", "op::gravity")]
-                {
-                    if layout_has_panel(&from_preset, new_pid)
-                        && !layout_has_panel(&layout, new_pid)
-                    {
-                        fn insert_center_tab(
-                            node: &mut DockNode,
-                            new_pid: &'static str,
-                            after_pid: &str,
-                        ) -> bool {
-                            match node {
-                                DockNode::Tabs { panels, .. } => {
-                                    let pos = panels
-                                        .iter()
-                                        .position(|p| p.as_str() == after_pid)
-                                        .or_else(|| {
-                                            panels.iter().position(|p| p.as_str() == "op::sdo")
-                                        })
-                                        .map(|i| i + 1)
-                                        .unwrap_or(panels.len());
-                                    panels.insert(pos, PanelId::new(new_pid));
-                                    true
-                                }
-                                DockNode::Split { children, .. } => children
-                                    .iter_mut()
-                                    .rev()
-                                    .any(|c| insert_center_tab(c, new_pid, after_pid)),
-                            }
-                        }
-                        let _ = insert_center_tab(&mut layout.center, new_pid, after_pid);
-                    }
-                }
                 dock_layouts.insert(ws_id, layout);
             }
             _ => {}
@@ -255,47 +220,6 @@ impl StudioCtx {
         }
     }
 
-    pub fn spawn_new_scope_panel(&self) -> String {
-        let target_ws = "operate";
-        let switched = self.active_workspace.get_untracked() != target_ws;
-        if switched {
-            self.active_workspace.set(target_ws.to_owned());
-        }
-        let layouts = self.dock_layouts.get_untracked();
-        let cur_layout = layouts.get(target_ws);
-        let next_id = if cur_layout.is_some_and(|l| !layout_has_panel(l, "op::scope")) {
-            "op::scope".to_owned()
-        } else {
-            let mut chosen = "op::scope:2".to_owned();
-            for n in 2..=32 {
-                let cand = format!("op::scope:{n}");
-                if !cur_layout.is_some_and(|l| layout_has_panel(l, &cand)) {
-                    chosen = cand;
-                    break;
-                }
-            }
-            chosen
-        };
-
-        self.scope_selections
-            .borrow_mut()
-            .insert(next_id.clone(), ScopeSelection::default());
-        self.media_panel.set(next_id.clone());
-        let pid = PanelId::new(next_id.clone());
-        let dock_ref = self.dock_ref.clone();
-        let run_op = move || {
-            if let Some(api) = dock_ref.api::<DockAreaApi>() {
-                api.add_panel(pid, Some(DockPlacement::Center), None);
-            }
-        };
-        if switched {
-            let _ = set_timeout(Duration::from_millis(25), run_op);
-        } else {
-            run_op();
-        }
-        next_id
-    }
-
     pub fn apply_dock_preset(&self, ws_id: &str, preset_id: &str) {
         let wb = self.workbench.get_untracked();
         let Some(ws_spec) = wb["workspaces"]
@@ -312,114 +236,69 @@ impl StudioCtx {
         }
     }
 
+    pub(super) fn replace_workbench(&self, loaded: crate::workbench::LoadedWorkbench) {
+        let current = self.workbench.get_untracked();
+        let doc = loaded.doc;
+        if current["workspaces"] != doc["workspaces"] {
+            let active = self.active_workspace.get_untracked();
+            let (workspace, pages, layouts) =
+                initial_workspace_states(&doc, Some(&active), None, None);
+            self.active_workspace.set(workspace);
+            self.active_pages.set(pages);
+            self.dock_layouts.set(layouts);
+            self.media_panel.set(String::new());
+        }
+        if current["uiState"] != doc["uiState"] {
+            self.ui_state.set(initial_ui_state(&doc));
+        }
+        self.workbench_path.set(loaded.workbench_path);
+        self.workbench.set(Rc::new(doc));
+    }
+
     pub fn reload_workbench_for_project_path(&self, proj_path_str: &str) {
         let p = Path::new(proj_path_str);
-        if let Some(wb_file) = sibling_rtstudio_for_project(p)
-            && self.workbench_path.get_untracked().as_deref() != Some(wb_file.as_path())
-        {
-            let loaded = load_workbench(Some(&wb_file), Some(p), None);
-            self.workbench_path.set(loaded.workbench_path);
-            self.workbench.set(Rc::new(loaded.doc));
+        let wb = sibling_rtstudio_for_project(p);
+        if self.is_booting() && self.workbench_path.get_untracked().is_some() {
+            return;
+        }
+        if self.workbench_path.get_untracked() != wb {
+            self.replace_workbench(load_workbench(wb.as_deref(), Some(p), None));
         }
     }
 }
 
-fn collect_active_media(node: &DockNode, ids: &mut Vec<String>) {
-    match node {
-        DockNode::Tabs {
-            panels,
-            active_index,
-            ..
-        } => {
-            if let Some(id) = panels.get(*active_index).map(|p| p.as_str())
-                && (id == "op::midi" || id == "op::scope" || id.starts_with("op::scope:"))
-            {
-                ids.push(id.to_owned());
-            }
-        }
-        DockNode::Split { children, .. } => {
-            for child in children {
-                collect_active_media(child, ids);
-            }
-        }
+pub(crate) fn initial_ui_state(doc: &Value) -> Value {
+    if doc["uiState"].is_object() {
+        doc["uiState"].clone()
+    } else {
+        json!({})
     }
 }
 
-impl StudioCtx {
-    pub(crate) fn active_scope(&self) -> Option<String> {
-        let layouts = self.dock_layouts.get();
-        let layout = layouts.get("operate")?;
-        let mut ids = Vec::new();
-        collect_active_media(&layout.center, &mut ids);
-        for region in [&layout.left, &layout.right, &layout.bottom]
-            .into_iter()
-            .flatten()
-        {
-            if region.open != Some(false) {
-                collect_active_media(&region.layout, &mut ids);
-            }
-        }
-        let preferred = self.media_panel.get();
-        ids.retain(|id| id.starts_with("op::scope"));
-        ids.iter()
-            .find(|id| **id == preferred)
-            .cloned()
-            .or_else(|| ids.into_iter().next())
-    }
+fn layout_matches_workspace(layout: &DockAreaLayout, workspace: &Value) -> bool {
+    let Some(panels) = workspace["panels"].as_array() else {
+        return false;
+    };
+    let open = collect_layout_panels(layout);
+    !open.is_empty()
+        && open
+            .iter()
+            .all(|id| crate::workbench::panels::resolve(panels, id).is_some())
+}
 
-    pub(crate) fn bind_playback_key(&self) {
-        let ctx = self.clone();
-        effect(move || {
-            if ctx.show_exit_modal.get()
-                || ctx.show_tools_modal.get()
-                || ctx.notification_detail.get().is_some()
-            {
-                return;
-            }
-            let docks = ctx.dock_layouts.get();
-            let Some(layout) = docks.get(&ctx.active_workspace.get()) else {
-                return;
-            };
-            let mut ids = Vec::new();
-            collect_active_media(&layout.center, &mut ids);
-            for region in [&layout.left, &layout.right, &layout.bottom]
-                .into_iter()
-                .flatten()
-            {
-                if region.open != Some(false) {
-                    collect_active_media(&region.layout, &mut ids);
-                }
-            }
-            let preferred = ctx.media_panel.get();
-            let Some(panel) = ids
-                .iter()
-                .find(|id| **id == preferred)
-                .or_else(|| ids.first())
-                .cloned()
-            else {
-                return;
-            };
-            let target = ctx.clone();
-            on_key_with(
-                "space",
-                KeyOptions {
-                    when: nsh_core::keymap::When::NotEditing,
-                    over_focused: nsh_core::keymap::OverFocused::Pointer,
-                    ..Default::default()
-                },
-                move |_| {
-                    if panel == "op::midi" {
-                        let state = target.link_fast.get_untracked();
-                        if state["connected"] == true && state["midi"]["playing"] == true {
-                            target.call_rtlink("midi.toggle_play", json!({}), None);
-                        }
-                    } else if let Some(command) =
-                        target.scope_controls.borrow().get(&panel).cloned()
-                    {
-                        let _ = command(&json!({"op":"toggle_pause"}));
-                    }
-                },
-            );
-        });
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workspace_keeps_intentionally_closed_panels_but_rejects_unknown_panels() {
+        let ws = json!({"panels":[{"id":"one"},{"id":"two"}]});
+        let layout =
+            build_dock_layout_from_json(&json!({"center":{"kind":"tabs","panels":["one"]}}));
+        assert!(layout_matches_workspace(&layout, &ws));
+        let removed = build_dock_layout_from_json(
+            &json!({"center":{"kind":"tabs","panels":["one","stale"]}}),
+        );
+        assert!(!layout_matches_workspace(&removed, &ws));
     }
 }

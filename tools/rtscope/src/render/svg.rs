@@ -1,4 +1,4 @@
-use crate::{
+use super::{
     LinePattern,
     plot::{
         PlotColor, PlotCurve, PlotFont, PlotPanelSpec, PlotRect, PlotSurface, PlotTheme,

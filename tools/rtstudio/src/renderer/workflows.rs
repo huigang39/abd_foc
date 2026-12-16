@@ -10,12 +10,10 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
     let c_memo = ctx.clone();
     let skeleton = computed(move || {
         with_tracked_data(&c_memo, true, false, |dc| {
-            let connected = dc.resolve("$link/connected").as_bool() == Some(true);
+            let connected = dc.resolve_ref("$link/connected").as_bool() == Some(true);
             let list = dc
-                .resolve(&wf_path)
-                .as_array()
-                .into_iter()
-                .flatten()
+                .rows(&wf_path)
+                .iter()
                 .map(|w| {
                     json!({
                         "step": w["step"],
@@ -29,7 +27,8 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                         "variants": w["variants"],
                         "activeVariant": w["activeVariant"],
                         "activeVariantLabel": w["activeVariantLabel"],
-                        "requiresConfirm": crate::state::calibration::can_confirm(w),
+                        "progressView": if w["phase"] == "running" { &w["progressView"] } else { &Value::Null },
+                        "requiresConfirm": crate::state::workflow::can_confirm(w),
                         "confirmLabel": w["confirmLabel"],
                         "discardLabel": w["discardLabel"]
                     })
@@ -54,19 +53,10 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
             let wf_id = wf["id"].as_str().unwrap_or("").to_owned();
             let step = wf["step"].as_u64().unwrap_or((idx + 1) as u64);
             let title = wf["title"].as_str().unwrap_or("").to_owned();
-            let default_verb = if title.contains("辨识") {
-                "辨识"
-            } else if title.contains("标零") {
-                "标零"
-            } else if title.contains("标定") {
-                "标定"
-            } else {
-                "校准"
-            };
             let action_lbl = wf["actionLabel"]
                 .as_str()
                 .filter(|s| !s.is_empty())
-                .unwrap_or(default_verb)
+                .unwrap_or("执行")
                 .to_owned();
             let re_action_lbl = wf["reActionLabel"]
                 .as_str()
@@ -81,7 +71,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
             let phase = wf["phase"].as_str().unwrap_or("idle");
             let variants = wf["variants"].as_array().cloned().unwrap_or_default();
             let has_variants = !variants.is_empty();
-            let is_calibrated = phase == "committed";
+            let is_committed = phase == "committed";
             let active_var_lbl = wf["activeVariantLabel"].as_str().unwrap_or("").to_owned();
             let display_title = if (phase == "running" || phase == "pending_confirm")
                 && !active_var_lbl.is_empty()
@@ -135,7 +125,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                     .into_element(),
                 _ if has_variants => view().into_element(),
                 _ => {
-                    let lbl = if is_calibrated {
+                    let lbl = if is_committed {
                         re_action_lbl
                     } else {
                         action_lbl
@@ -184,7 +174,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                                             .justify_center()
                                             .size(px(20.0))
                                             .rounded_full()
-                                            .bg(if is_calibrated {
+                                            .bg(if is_committed {
                                                 pal::SUCCESS_SOFT
                                             } else {
                                                 pal::MUTED_BG
@@ -193,7 +183,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                                                 text(step.to_string())
                                                     .text_xs()
                                                     .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(if is_calibrated {
+                                                    .text_color(if is_committed {
                                                         pal::SUCCESS
                                                     } else {
                                                         pal::TEXT_SECONDARY
@@ -206,7 +196,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(pal::TEXT_PRIMARY),
                                     )
-                                    .when(is_calibrated, |row| {
+                                    .when(is_committed, |row| {
                                         row.child(
                                             view()
                                                 .px_1p5()
@@ -225,7 +215,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                             .child(actions),
                     )
                     .when(is_connected && phase == "running", |card| {
-                        card.child(progress::calibration_steps(&c, wf))
+                        card.child(progress::workflow_steps(&c, wf))
                     })
                     .when(
                         has_variants && phase != "running" && phase != "pending_confirm",

@@ -1,5 +1,11 @@
+//! Bind workbench paths to snapshots. Borrow for drawing and conditions,
+//! take an owned value only for actions or state that outlives the snapshot.
+
+mod formula;
+
 use crate::format::format_smart_num;
-use serde_json::{Value, json};
+use serde_json::Value;
+use std::borrow::Cow;
 
 pub struct DataContext<'a> {
     pub code: &'a Value,
@@ -12,7 +18,11 @@ pub struct DataContext<'a> {
 
 impl<'a> DataContext<'a> {
     pub fn expand_path(&self, raw: &str) -> String {
-        let mut s = raw.trim().to_owned();
+        self.expanded_path(raw).into_owned()
+    }
+
+    fn expanded_path<'p>(&self, raw: &'p str) -> Cow<'p, str> {
+        let mut s = Cow::Borrowed(raw.trim());
         if let Some(alias_map) = self.aliases.as_object()
             && alias_map.keys().any(|key| s.contains(key))
         {
@@ -23,7 +33,7 @@ impl<'a> DataContext<'a> {
             pairs.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
             for (k, v) in pairs {
                 if s.contains(k) {
-                    s = s.replace(k, v);
+                    s = Cow::Owned(s.replace(k, v));
                 }
             }
         }
@@ -40,21 +50,42 @@ impl<'a> DataContext<'a> {
                 break;
             }
             let val = self.resolve_raw(inner);
-            let rep = value_to_plain_str(&val);
-            s.replace_range(open..=close, &rep);
+            let rep = value_to_plain_str(val);
+            s.to_mut().replace_range(open..=close, &rep);
         }
         s
     }
 
     pub fn resolve(&self, path: &str) -> Value {
-        let expanded = self.expand_path(path);
-        self.resolve_raw(&expanded)
+        self.resolve_ref(path).clone()
     }
 
-    fn resolve_raw(&self, expanded: &str) -> Value {
+    pub fn resolve_ref(&self, path: &str) -> &'a Value {
+        self.resolve_raw(&self.expanded_path(path))
+    }
+
+    pub fn rows(&self, path: &str) -> &'a [Value] {
+        self.resolve_ref(path).as_array().map_or(&[], Vec::as_slice)
+    }
+
+    fn resolve_raw(&self, expanded: &str) -> &'a Value {
         let p = expanded.trim();
         if let Some(rest) = p.strip_prefix("$code") {
             json_ptr_get(self.code, rest)
+        } else if let Some(id) = p.strip_prefix("$sdo/") {
+            // A calibration readback must never fall back to a profile default.
+            if self.link_full["connected"] != true || self.link_full["sdoSource"] != "firmware" {
+                return &Value::Null;
+            }
+            self.link_full["sdoEntries"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|entry| {
+                    entry["id"] == id && entry["preview"] == false && entry["hidden"] != true
+                })
+                .map(|entry| &entry["value"])
+                .unwrap_or(&Value::Null)
         } else if let Some(rest) = p.strip_prefix("$link") {
             let fast_val = json_ptr_get(self.link_fast, rest);
             if !fast_val.is_null() {
@@ -69,7 +100,7 @@ impl<'a> DataContext<'a> {
         } else if p.starts_with('/') {
             json_ptr_get(&self.code["configuration"], p)
         } else {
-            Value::Null
+            &Value::Null
         }
     }
 
@@ -91,8 +122,8 @@ impl<'a> DataContext<'a> {
                 Some((p, f)) => (p.trim(), Some(f.trim())),
                 None => (token, None),
             };
-            let val = self.resolve(path_part);
-            out.push_str(&format_interpolated_value(&val, fmt_opt));
+            let val = self.resolve_ref(path_part);
+            out.push_str(&format_interpolated_value(val, fmt_opt));
             rest = &after_open[end + 2..];
         }
         out.push_str(rest);
@@ -107,7 +138,7 @@ impl<'a> DataContext<'a> {
             let after_open = &rest[start + 2..];
             let end = after_open.find("}}")?;
             let path_part = after_open[..end].trim();
-            let val = self.resolve(path_part);
+            let val = self.resolve_ref(path_part);
             let num = val
                 .as_f64()
                 .or_else(|| val.as_i64().map(|i| i as f64))
@@ -117,9 +148,7 @@ impl<'a> DataContext<'a> {
             rest = &after_open[end + 2..];
         }
         substituted.push_str(rest);
-        FormulaParser::new(&substituted)
-            .parse_expr()
-            .filter(|v| v.is_finite())
+        formula::evaluate(&substituted)
     }
 
     pub fn eval_when(&self, cond: &Value) -> bool {
@@ -138,15 +167,15 @@ impl<'a> DataContext<'a> {
         let Some(path) = cond["path"].as_str() else {
             return true;
         };
-        let actual = self.resolve(path);
+        let actual = self.resolve_ref(path);
 
         if let Some(expected) = cond.get("eq")
-            && !values_match(&actual, expected)
+            && !values_match(actual, expected)
         {
             return false;
         }
         if let Some(unexpected) = cond.get("ne")
-            && values_match(&actual, unexcepted_ref(unexpected))
+            && values_match(actual, unexpected)
         {
             return false;
         }
@@ -163,7 +192,7 @@ impl<'a> DataContext<'a> {
             }
         }
         if let Some(needle) = cond.get("contains") {
-            let has = match &actual {
+            let has = match actual {
                 Value::Array(arr) => arr.iter().any(|x| values_match(x, needle)),
                 Value::String(s) => needle.as_str().is_some_and(|n| s.contains(n)),
                 _ => false,
@@ -173,7 +202,7 @@ impl<'a> DataContext<'a> {
             }
         }
         if let Some(need_not_empty) = cond["notEmpty"].as_bool() {
-            let is_non_empty = match &actual {
+            let is_non_empty = match actual {
                 Value::Null => false,
                 Value::String(s) => !s.trim().is_empty(),
                 Value::Array(a) => !a.is_empty(),
@@ -236,20 +265,16 @@ impl<'a> DataContext<'a> {
     }
 }
 
-fn unexcepted_ref(v: &Value) -> &Value {
-    v
-}
-
-fn json_ptr_get(doc: &Value, ptr: &str) -> Value {
+fn json_ptr_get<'a>(doc: &'a Value, ptr: &str) -> &'a Value {
     if ptr.is_empty() || ptr == "/" {
-        return doc.clone();
+        return doc;
     }
-    let normalized = if ptr.starts_with('/') {
-        ptr.to_owned()
+    if ptr.starts_with('/') {
+        doc.pointer(ptr)
     } else {
-        format!("/{ptr}")
-    };
-    doc.pointer(&normalized).cloned().unwrap_or(Value::Null)
+        doc.pointer(&format!("/{ptr}"))
+    }
+    .unwrap_or(&Value::Null)
 }
 
 pub fn value_to_plain_str(val: &Value) -> String {
@@ -293,7 +318,7 @@ fn format_interpolated_value(val: &Value, fmt_opt: Option<&str>) -> String {
             .map(format_smart_num)
             .unwrap_or_else(|| "-".into()),
         Value::Bool(b) => b.to_string(),
-        _ => json!(val).to_string(),
+        _ => val.to_string(),
     }
 }
 
@@ -312,157 +337,64 @@ fn values_match(a: &Value, b: &Value) -> bool {
     }
 }
 
-struct FormulaParser<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> FormulaParser<'a> {
-    fn new(src: &'a str) -> Self {
-        Self {
-            bytes: src.as_bytes(),
-            pos: 0,
-        }
-    }
-
-    fn skip_ws(&mut self) {
-        while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_whitespace() {
-            self.pos += 1;
-        }
-    }
-
-    fn parse_expr(&mut self) -> Option<f64> {
-        let mut v = self.parse_term()?;
-        loop {
-            self.skip_ws();
-            if self.pos >= self.bytes.len() {
-                break;
-            }
-            match self.bytes[self.pos] {
-                b'+' => {
-                    self.pos += 1;
-                    v += self.parse_term()?;
-                }
-                b'-' => {
-                    self.pos += 1;
-                    v -= self.parse_term()?;
-                }
-                _ => break,
-            }
-        }
-        Some(v)
-    }
-
-    fn parse_term(&mut self) -> Option<f64> {
-        let mut v = self.parse_factor()?;
-        loop {
-            self.skip_ws();
-            if self.pos >= self.bytes.len() {
-                break;
-            }
-            match self.bytes[self.pos] {
-                b'*' => {
-                    self.pos += 1;
-                    v *= self.parse_factor()?;
-                }
-                b'/' => {
-                    self.pos += 1;
-                    let denom = self.parse_factor()?;
-                    if denom.abs() < 1e-18 {
-                        return Some(0.0);
-                    }
-                    v /= denom;
-                }
-                _ => break,
-            }
-        }
-        Some(v)
-    }
-
-    fn parse_factor(&mut self) -> Option<f64> {
-        self.skip_ws();
-        if self.pos >= self.bytes.len() {
-            return None;
-        }
-        match self.bytes[self.pos] {
-            b'+' => {
-                self.pos += 1;
-                self.parse_factor()
-            }
-            b'-' => {
-                self.pos += 1;
-                self.parse_factor().map(|v| -v)
-            }
-            b'(' => {
-                self.pos += 1;
-                let v = self.parse_expr()?;
-                self.skip_ws();
-                if self.pos < self.bytes.len() && self.bytes[self.pos] == b')' {
-                    self.pos += 1;
-                }
-                Some(v)
-            }
-            c if c.is_ascii_alphabetic() => {
-                let start = self.pos;
-                while self.pos < self.bytes.len()
-                    && (self.bytes[self.pos].is_ascii_alphanumeric()
-                        || self.bytes[self.pos] == b'_')
-                {
-                    self.pos += 1;
-                }
-                let ident = std::str::from_utf8(&self.bytes[start..self.pos]).ok()?;
-                if ident.eq_ignore_ascii_case("pi") {
-                    return Some(std::f64::consts::PI);
-                }
-                self.skip_ws();
-                if self.pos < self.bytes.len() && self.bytes[self.pos] == b'(' {
-                    self.pos += 1;
-                    let a = self.parse_expr()?;
-                    self.skip_ws();
-                    let b = if self.pos < self.bytes.len() && self.bytes[self.pos] == b',' {
-                        self.pos += 1;
-                        Some(self.parse_expr()?)
-                    } else {
-                        None
-                    };
-                    self.skip_ws();
-                    if self.pos < self.bytes.len() && self.bytes[self.pos] == b')' {
-                        self.pos += 1;
-                    }
-                    match ident {
-                        "min" => Some(a.min(b.unwrap_or(a))),
-                        "max" => Some(a.max(b.unwrap_or(a))),
-                        "abs" => Some(a.abs()),
-                        _ => None,
-                    }
-                } else {
-                    None
-                }
-            }
-            _ => {
-                let start = self.pos;
-                while self.pos < self.bytes.len()
-                    && (self.bytes[self.pos].is_ascii_digit()
-                        || matches!(self.bytes[self.pos], b'.' | b'e' | b'E' | b'+' | b'-'))
-                {
-                    if matches!(self.bytes[self.pos], b'+' | b'-')
-                        && self.pos > start
-                        && !matches!(self.bytes[self.pos - 1], b'e' | b'E')
-                    {
-                        break;
-                    }
-                    self.pos += 1;
-                }
-                let s = std::str::from_utf8(&self.bytes[start..self.pos]).ok()?;
-                s.parse::<f64>().ok()
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn table_paths_borrow_the_original_snapshot_and_prefer_non_null_fast_fields() {
+        let code = json!({"configuration": {"x/y": [1, 2]}, "part": "x~1y"});
+        let full = json!({"logs": [4], "workflows": [5]});
+        let fast = json!({"logs": [6], "workflows": null});
+        let dc = DataContext {
+            code: &code,
+            link_full: &full,
+            link_fast: &fast,
+            scope: &Value::Null,
+            ui: &Value::Null,
+            aliases: &json!({"$part": "/{$code/part}"}),
+        };
+        let from = |path, expected: &Value| {
+            assert!(std::ptr::eq(&dc.rows(path)[0], &expected[0]));
+            assert_eq!(dc.resolve(path), *expected);
+        };
+        from("$part", &code["configuration"]["x/y"]);
+        from(" $link/logs ", &fast["logs"]);
+        from("$link/workflows", &full["workflows"]);
+        assert!(dc.rows("$link/unknown").is_empty());
+        assert!(dc.rows("$code/part").is_empty());
+        assert_eq!(dc.resolve_ref("$code/"), &code);
+        assert!(matches!(dc.expanded_path(" $link/logs "), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn sdo_readback_requires_connected_firmware_and_a_live_value() {
+        let mut link = json!({"connected":true,"sdoSource":"firmware","sdoEntries":[
+            {"id":"param.1240","preview":false,"value":-0.13},
+            {"id":"param.1250","preview":true,"value":0}
+        ]});
+        let read = |link: &Value, path| {
+            let null = Value::Null;
+            DataContext {
+                code: &null,
+                link_full: link,
+                link_fast: &null,
+                scope: &null,
+                ui: &null,
+                aliases: &null,
+            }
+            .resolve(path)
+        };
+        assert_eq!(read(&link, "$sdo/param.1240"), -0.13);
+        assert!(read(&link, "$sdo/param.1250").is_null());
+        assert!(read(&link, "$sdo/param.0000").is_null());
+        link["sdoSource"] = json!("profile");
+        assert!(read(&link, "$sdo/param.1240").is_null());
+        link["sdoSource"] = json!("firmware");
+        link["connected"] = json!(false);
+        assert!(read(&link, "$sdo/param.1240").is_null());
+    }
 
     #[test]
     fn resolves_aliases_templates_formulas_and_conditions() {

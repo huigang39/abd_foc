@@ -1,0 +1,118 @@
+mod flash;
+mod friction;
+mod gravity;
+mod midi;
+mod motion;
+mod timing;
+
+use nsh_core::prelude::*;
+use rtstudio_ui::state::StudioCtx;
+use serde_json::{Value, json};
+use std::rc::Rc;
+
+use rtstudio_ui::extension::Panel;
+
+pub(crate) const PANELS: &[Panel] = &[
+    Panel {
+        kind: "flash_partitions",
+        render: flash::render,
+        active: None,
+        toggle: None,
+    },
+    Panel {
+        kind: "gravity_panel",
+        render: |ctx, _| gravity::render(ctx),
+        active: Some(|state| {
+            matches!(
+                state["gravity"]["phase"].as_str(),
+                Some("identifying" | "compensating")
+            )
+        }),
+        toggle: None,
+    },
+    Panel {
+        kind: "midi_panel",
+        render: |ctx, _| midi::render(ctx),
+        active: Some(|state| state["midi"]["playing"] == true && state["midi"]["paused"] != true),
+        toggle: Some(midi::toggle),
+    },
+    Panel {
+        kind: "motion_command_panel",
+        render: motion::render,
+        active: Some(|state| {
+            state["enabled"] == true
+                || state["waveforms"]["running"] == true
+                || state["workflows"]
+                    .as_array()
+                    .is_some_and(|items| items.iter().any(|wf| wf["phase"] == "running"))
+        }),
+        toggle: None,
+    },
+    Panel {
+        kind: "pwm_timing_diagram",
+        render: timing::render,
+        active: None,
+        toggle: None,
+    },
+    Panel {
+        kind: "friction_result",
+        render: |ctx, _| friction::render(ctx),
+        active: None,
+        toggle: None,
+    },
+];
+
+pub(crate) fn snapshot(ctx: &StudioCtx, link: &Value, out: &mut Value) {
+    flash::apply_usage(&mut out["flashPlan"], flash::live_storage(link));
+    out["pendulum"] = json!(gravity::Pendulum::from_link(link));
+    out["pendulumPaints"] = json!(ctx.paint_counter("pendulum").get());
+}
+
+pub(crate) fn bind(ctx: &StudioCtx) {
+    friction::bind(ctx);
+}
+
+pub(crate) fn dynamic_panel(id: &str) -> Option<Value> {
+    friction::panel(id)
+}
+
+pub const FAST_FIELDS: &[&str] = &[
+    "effectiveMode",
+    "targetUnit",
+    "targetMax",
+    "modeHasVelFf",
+    "modeHasTrqFf",
+    "effortUnit",
+    "effortFfLabel",
+    "velSpan",
+    "effortSpan",
+    "gravity",
+    "midi",
+];
+
+pub(crate) fn project_fast(state: &Value, patch: &mut serde_json::Map<String, Value>) {
+    for &key in FAST_FIELDS {
+        if let Some(value) = state.get(key) {
+            let value = match key {
+                "midi" => midi::playback_snapshot(value),
+                _ => value.clone(),
+            };
+            patch.insert(key.into(), value);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn projected_app_updates_track_live_fields_without_copying_notes() {
+        let full = json!({"gravity":{"phase":"idle"},"midi":{"playing":true,"positionS":4.0,"notes":[[64,0,1,20]]}});
+        let mut patch = serde_json::Map::new();
+        project_fast(&full, &mut patch);
+        assert!(patch.keys().all(|k| FAST_FIELDS.contains(&k.as_str())));
+        assert_eq!(patch["gravity"], full["gravity"]);
+        assert_eq!(patch["midi"]["positionS"], 4.0);
+        assert!(patch["midi"].get("notes").is_none());
+    }
+}

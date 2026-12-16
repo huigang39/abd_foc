@@ -1,0 +1,85 @@
+use super::*;
+
+fn profile(project: &[u8]) -> DeviceProfile {
+    let raw = serde_json::from_slice(project).unwrap();
+    let view =
+        actuator_firmware::build_view(&actuator_firmware::project_v3::expand_v3_to_internal(&raw));
+    serde_json::from_value(actuator_firmware::rtlink_profile::build_rtlink_profile(
+        &view, None,
+    ))
+    .unwrap()
+}
+
+fn manifest(profile: &DeviceProfile) -> Value {
+    json!({
+        "status":"built", "firmwareReady":true, "profile":profile.name,
+        "projectFingerprint":profile.project_fingerprint,
+        "identity":{"buildId":"b2".repeat(32),"imageAddress":0x08080000,"mailboxAddress":0x2001FFC0,"resetHandler":0x08080411},
+        "operationJlink":{"address":profile.mailbox_base_address()},
+        "artifacts":[{"kind":"bin","path":"cm7.bin","loadAddress":0x08080000,"sha256":"35".repeat(32)}],
+        "flashLayout":{"backup":{
+            "parameters":{"address":0x08020000,"maxBytes":131072},
+            "motion-calibration":{"address":0x08040000,"maxBytes":131072},
+            "fault-records":{"address":0x08060000,"maxBytes":131072}
+        },"preserved":[{"address":0x08000000,"maxBytes":131072}]}
+    })
+}
+
+#[test]
+fn flash_matches_the_selected_project_and_protects_other_partitions() {
+    let ld = profile(include_bytes!(
+        "../../../../../projects/NEO_75H_LD/NEO_75H_LD.rtcode.json"
+    ));
+    let kw = profile(include_bytes!(
+        "../../../../../projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"
+    ));
+    assert_eq!(ld.connection.flash_address.as_deref(), Some("0x08080000"));
+    let file = Path::new("cm7.bin");
+    let mut m = manifest(&ld);
+    let fw = Firmware::from_manifest(&ld, file, &m).unwrap();
+    assert_eq!(fw.address, 0x08080000);
+    for sector in 0..4 {
+        let start = 0x08000000 + sector * 0x20000;
+        assert!(
+            ld.protected_ranges()
+                .unwrap()
+                .iter()
+                .any(|range| range.contains(&start))
+        );
+        assert!(fw.protected.iter().any(|range| range.contains(&start)));
+    }
+    assert!(Firmware::from_manifest(&kw, file, &m).is_err());
+    assert!(Firmware::from_manifest(&kw, file, &manifest(&kw)).is_ok());
+    m["artifacts"][0]["loadAddress"] = json!(0x08000000);
+    assert!(Firmware::from_manifest(&ld, file, &m).is_err());
+    m["artifacts"][0]["loadAddress"] = json!(fw.address);
+    m["projectFingerprint"] = json!("old");
+    assert!(Firmware::from_manifest(&ld, file, &m).is_err());
+}
+
+#[test]
+fn require_the_expected_build_entry_and_valid_boot_before_applying_parameters() {
+    let p = profile(include_bytes!(
+        "../../../../../projects/NEO_75H_LD/NEO_75H_LD.rtcode.json"
+    ));
+    let fw = Firmware::from_manifest(&p, Path::new("cm7.bin"), &manifest(&p)).unwrap();
+    let mut id = [0; 64];
+    for (i, num) in [
+        (0, 0x42415641u32),
+        (1, 1),
+        (2, 64),
+        (12, 7),
+        (13, !7),
+        (14, fw.entry),
+    ] {
+        id[i * 4..i * 4 + 4].copy_from_slice(&num.to_le_bytes());
+    }
+    assert!(fw.check_identity(&id).is_err());
+    id[16..48].copy_from_slice(&fw.build);
+    assert_eq!(fw.check_identity(&id).unwrap(), 7);
+    for offset in [0, 16, 48, 52, 56] {
+        id[offset] ^= 1;
+        assert!(fw.check_identity(&id).is_err());
+        id[offset] ^= 1;
+    }
+}

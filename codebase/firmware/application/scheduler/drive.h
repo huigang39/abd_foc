@@ -13,7 +13,6 @@
 #include "temperature.h"
 #include "current_feedback.h"
 #include "actuator.h"
-#include "position_tracker.h"
 #include "control_mode.h"
 #include "motion.h"
 #include "torque_control.h"
@@ -64,7 +63,14 @@ typedef struct DriveConfig {
     ControlDividers loop_dividers;
     float pd_kp, pd_kd;
     CurrentControllerConfig current;
-    float actuator_peak_current_a, board_peak_current_a;
+    float actuator_peak_current_a, board_peak_current_a, board_rated_current_a;
+    float board_shunt_ohm, board_amp_gain, phase_scale_a, board_bus_scale;
+    bool board_gain_fixed;
+    uint32_t board_ntc_model, motor_fresh_timeout_us, output_fresh_timeout_us;
+    uint32_t checksum_failure_us, torque_fresh_us, torque_checksum_us;
+    float actuator_rated_current_a, motor_rated_speed_rpm, motor_max_speed_rpm;
+    float rated_output_torque_nm, max_output_torque_nm;
+    uint32_t motor_ntc_model, encoder_baud, torque_sensor_model, torque_sensor_baud;
     FluxObserverConfig flux_observer;
     bool flux_observer_enabled;
     SlidingModeObserverConfig sliding_mode_observer;

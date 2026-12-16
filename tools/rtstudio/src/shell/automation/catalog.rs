@@ -17,16 +17,19 @@ fn destinations(doc: &Value) -> Vec<Value> {
     items
 }
 
-fn include_open_panels(items: &mut Vec<Value>, ws: &str, panels: Vec<String>) {
+fn include_open_panels(
+    items: &mut Vec<Value>,
+    ws: &str,
+    specs: &[Value],
+    panels: Vec<String>,
+    scope: &crate::state::ScopeSampleBuffer,
+    link: &Value,
+) {
     for id in panels {
         if items.iter().any(|v| v["workspace"] == ws && v["id"] == id) {
             continue;
         }
-        let title = if let Some(suffix) = id.strip_prefix("op::scope:") {
-            crate::state::scope_title(suffix)
-        } else if id == crate::state::FRICTION_RESULT {
-            "摩擦特性".to_owned()
-        } else {
+        let Some(title) = crate::workbench::panels::dynamic_title(specs, &id, scope, link) else {
             continue;
         };
         items.push(json!({"workspace":ws,"group":"panels","id":id,"title":title}));
@@ -34,9 +37,25 @@ fn include_open_panels(items: &mut Vec<Value>, ws: &str, panels: Vec<String>) {
 }
 
 fn live_destinations(ctx: &StudioCtx) -> Vec<Value> {
-    let mut items = destinations(&ctx.workbench.get_untracked());
+    let doc = ctx.workbench.get_untracked();
+    let mut items = destinations(&doc);
     for (ws, layout) in ctx.dock_layouts.get_untracked().iter() {
-        include_open_panels(&mut items, ws, collect_layout_panels(layout));
+        let specs = doc["workspaces"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|spec| spec["id"] == *ws)
+            .and_then(|spec| spec["panels"].as_array())
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        include_open_panels(
+            &mut items,
+            ws,
+            specs,
+            collect_layout_panels(layout),
+            &ctx.scope_buf.borrow(),
+            &ctx.link_fast.get_untracked(),
+        );
     }
     items
 }
@@ -102,17 +121,6 @@ fn resolve(
         })
         .cloned()
         .collect::<Vec<_>>();
-    if let Some(index) = query
-        .strip_prefix("op::scope:")
-        .and_then(|s| s.parse::<usize>().ok())
-        .filter(|n| (2..=32).contains(n))
-        && let Some(base) = options.iter().find(|v| v["id"] == "op::scope")
-    {
-        let mut view = base.clone();
-        view["id"] = query.into();
-        view["title"] = format!("示波器 {index}").into();
-        return Ok(view);
-    }
     if let Some(item) = options.iter().find(|v| v["id"] == query) {
         return Ok(item.clone());
     }
@@ -146,7 +154,25 @@ pub(super) fn navigate(ctx: &StudioCtx, cmd: &Value) -> Result<Value, String> {
     } else {
         ("workspaces", ws.ok_or("请指定工作区、页面或面板")?)
     };
-    let dest = resolve(&live_destinations(ctx), group, target, ws)?;
+    let mut items = live_destinations(ctx);
+    if matches!(group, "panels" | "views")
+        && !items.iter().any(|item| item["id"] == target)
+        && let Some((base, index)) = target.rsplit_once(':')
+        && index.parse::<usize>().is_ok_and(|n| (2..=32).contains(&n))
+    {
+        let doc = ctx.workbench.get_untracked();
+        if let Some(workspace) = crate::workbench::panels::workspace_of(&doc, target)
+            && let Some(panel) = items
+                .iter()
+                .find(|v| v["workspace"] == workspace && v["group"] == "panels" && v["id"] == base)
+        {
+            let mut generated = panel.clone();
+            generated["id"] = target.into();
+            generated["title"] = format!("示波器 {index}").into();
+            items.push(generated);
+        }
+    }
+    let dest = resolve(&items, group, target, ws)?;
     let workspace = dest["workspace"].as_str().ok_or("工作区未设置 ID")?;
     let id = dest["id"].as_str().ok_or("目标未设置 ID")?;
     match dest["group"].as_str() {
@@ -170,7 +196,14 @@ mod tests {
             &json!({"workspaces":[{"id":"configure","pages":[{"id":"build","title":"构建"}]},{"id":"operate","panels":[{"id":"op::scope","title":"示波器"}]}]}),
         );
         let zero = "op::scope:electrical_zero";
-        include_open_panels(&mut doc, "operate", vec!["op::scope".into(), zero.into()]);
+        include_open_panels(
+            &mut doc,
+            "operate",
+            &[json!({"id":"op::scope","blocks":[{"kind":"oscilloscope"}]})],
+            vec!["op::scope".into(), zero.into()],
+            &Default::default(),
+            &json!({"workflows":[{"id":"electrical_zero","title":"电角度零位校准"}]}),
+        );
         for name in [zero, "电角度零位校准", "scope:electrical_zero"] {
             assert_eq!(
                 resolve(&doc, "panels", name, Some("operate")).unwrap()["id"],

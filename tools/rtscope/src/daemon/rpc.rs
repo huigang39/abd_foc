@@ -31,55 +31,8 @@ pub fn handle_rpc_request(state: &mut RtscopeDaemonState, req: &Value) -> Value 
         "scope.apply_profile" => state
             .apply_profile_value(&params["profile"])
             .map(|()| state.build_scope_frame()),
-        "scope.ingest" => {
-            let t = params["t"].as_f64().unwrap_or(0.0);
-            let chs: Vec<String> = params["channels"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default();
-            let vals: Vec<f64> = params["values"]
-                .as_array()
-                .map(|a| a.iter().map(|v| v.as_f64().unwrap_or(f64::NAN)).collect())
-                .unwrap_or_default();
-            state.ingest(t, &chs, &vals);
-            Ok(json!({"ok": true}))
-        }
-        "scope.ingest_batch" => {
-            let chs: Vec<String> = params["channels"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default();
-            if let Some(rows) = params["rows"].as_array() {
-                let mut vals_buf = Vec::with_capacity(chs.len());
-                let mut columns = None;
-                for r in rows {
-                    if state.paused || chs.is_empty() {
-                        break;
-                    }
-                    if let Some(arr) = r.as_array()
-                        && let Some(t) = arr.first().and_then(Value::as_f64)
-                    {
-                        vals_buf.clear();
-                        for v in arr.iter().skip(1) {
-                            vals_buf.push(v.as_f64().unwrap_or(f64::NAN));
-                        }
-                        let cols = columns.get_or_insert_with(|| state.prepare_channels(&chs));
-                        state.ingest_row(t, cols, &vals_buf);
-                    }
-                }
-            }
-            Ok(json!({"ok": true, "seq": state.sample_seq}))
-        }
+        "scope.ingest" => state.ingest_rpc(params, false),
+        "scope.ingest_batch" => state.ingest_rpc(params, true),
         "scope.poll_samples" => {
             let since = params["sinceSeq"].as_u64().unwrap_or(0);
             let max_rows = params["maxRows"].as_u64().unwrap_or(8192) as usize;
@@ -118,7 +71,7 @@ pub fn handle_rpc_request(state: &mut RtscopeDaemonState, req: &Value) -> Value 
                         "colorIndex": idx,
                         "axisGroup": meta.axis_group,
                         "dashed": meta.dashed,
-                        "hidden": state.is_hidden_channel(ch_name, idx)
+                        "hidden": meta.hidden
                     }));
                 }
                 let axis_groups = state
@@ -127,6 +80,11 @@ pub fn handle_rpc_request(state: &mut RtscopeDaemonState, req: &Value) -> Value 
                     .map(|p| json!(p.axis_groups))
                     .unwrap_or_else(|| json!({}));
                 delta["channelDefs"] = Value::Array(ch_defs);
+                delta["presetTabs"] = state
+                    .profile
+                    .as_ref()
+                    .map(|profile| json!(profile.preset_tabs))
+                    .unwrap_or_else(|| json!([]));
                 delta["axisGroups"] = axis_groups;
                 delta["defaultVisible"] = json!(state.visible_channels);
                 delta["defaultWindowS"] = state.window_s.into();

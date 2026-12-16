@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "kind": "actuator",
+  "asset": {
+    "id": "neo_95e",
+    "name": "NEO_95E",
+    "motor": {
+      "polePairs": 16,
+      "statorSlots": null,
+      "resistanceOhm": 0.038,
+      "inductanceDH": 5.31e-05,
+      "inductanceQH": 6.93e-05,
+      "fluxWb": 0.00532,
+      "torqueConstantNmA": null,
+      "ratedCurrentA": 14.14,
+      "maxCurrentA": 43.55,
+      "ratedSpeedRpm": 1718.8733853924698,
+      "maxSpeedRpm": 5000.0,
+      "inertiaKgM2": 7.8e-05,
+      "ratedTorqueNm": 2.45,
+      "maxTorqueNm": 7.5,
+      "warningTemperatureC": 80,
+      "maxTemperatureC": 120,
+      "ntcModel": "PT5_25E2"
+    },
+    "reducer": {
+      "ratio": 24.57,
+      "efficiency": null,
+      "backlashArcmin": null,
+      "ratedOutputTorqueNm": 60.2,
+      "maxOutputTorqueNm": 150.0,
+      "peakTorqueMargin": 2
+    },
+    "torqueCalibration": [],
+    "sensors": {
+      "torque": "NONE"
+    },
+    "source": {
+      "project": "neofsa",
+      "path": "CM7/FocDriver/config/actuators/NEO/NEO_95E.json",
+      "sha256": "35ddc02c135986f9cf319b138da0150a78c78ac0441a6c1266c899518f1a2591"
+    },
+    "torqueCalibrationEnabled": false,
+    "boardConfig": {
+      "shuntResistanceOhm": 0.0011,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScale": 90.9090909090909,
+      "gateDriver": "discrete"
+    }
+  }
+}

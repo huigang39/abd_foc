@@ -57,7 +57,9 @@ typedef struct {
     uint8_t start_size;
 } TorqueSensorDriver;
 
-extern const TorqueSensorDriver torque_sensor_driver;
+extern const TorqueSensorDriver torque_sensor_driver_ld, torque_sensor_driver_smh;
+extern const TorqueSensorDriver torque_sensor_driver_kw, torque_sensor_driver_xh;
+extern const TorqueSensorDriver *const torque_sensor_drivers[TORQUE_SENSOR_XH + 1];
 
 typedef struct {
     TorqueSensorModel model;
@@ -68,6 +70,7 @@ typedef bool (*TorqueSensorSend)(void *context, const uint8_t *data, size_t size
 
 typedef struct {
     TorqueSensorConfig config;
+    const TorqueSensorDriver *driver;
     TorqueSensorParser parser;
     DriverStatistics statistics;
     uint32_t started_us, last_start_us, last_sample_us, last_query_us;

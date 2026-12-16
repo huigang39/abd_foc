@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "kind": "actuator",
+  "asset": {
+    "id": "neo_80e",
+    "name": "NEO_80E",
+    "motor": {
+      "polePairs": 14,
+      "statorSlots": null,
+      "resistanceOhm": 0.148,
+      "inductanceDH": 0.0001323,
+      "inductanceQH": 0.0001385,
+      "fluxWb": 0.005802,
+      "torqueConstantNmA": null,
+      "ratedCurrentA": 12.021,
+      "maxCurrentA": 36.062,
+      "ratedSpeedRpm": 2500.0,
+      "maxSpeedRpm": 5000.0,
+      "inertiaKgM2": 3.2e-05,
+      "ratedTorqueNm": 1.23,
+      "maxTorqueNm": 3.75,
+      "warningTemperatureC": 80.0,
+      "maxTemperatureC": 120.0,
+      "ntcModel": "PT5_25E2"
+    },
+    "reducer": {
+      "ratio": 20.210526,
+      "efficiency": null,
+      "backlashArcmin": null,
+      "ratedOutputTorqueNm": 24.9,
+      "maxOutputTorqueNm": 75.8,
+      "peakTorqueMargin": 2.0
+    },
+    "torqueCalibration": [],
+    "sensors": {
+      "torque": "NONE"
+    },
+    "source": {
+      "project": "neofsa",
+      "path": "CM7/FocDriver/config/actuators/NEO/NEO_80E.json",
+      "sha256": "13189f4dbde9a362267c6f8382c780e7b04ac43a9ccb95c77daafc5096f27317"
+    },
+    "torqueCalibrationEnabled": false,
+    "boardConfig": {
+      "shuntResistanceOhm": 0.002,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScale": 50.0,
+      "gateDriver": "discrete"
+    }
+  }
+}

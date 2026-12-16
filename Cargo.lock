@@ -3,6 +3,65 @@
 version = 4
 
 [[package]]
+name = "actuator-firmware"
+version = "0.2.0"
+dependencies = [
+ "actuator-model",
+ "chrono",
+ "object",
+ "percent-encoding",
+ "regex",
+ "rt-shared",
+ "rtcode-engine",
+ "ryu-js",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "url",
+ "uuid",
+ "zip",
+]
+
+[[package]]
+name = "actuator-model"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "actuator-motion"
+version = "0.1.0"
+dependencies = [
+ "midly",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "actuator-runtime"
+version = "0.1.0"
+dependencies = [
+ "actuator-firmware",
+ "actuator-model",
+ "actuator-motion",
+ "chrono",
+ "crc32fast",
+ "flate2",
+ "roxmltree 0.20.0",
+ "rt-shared",
+ "rtlink-transport",
+ "rtscope",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -67,6 +126,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cab112f0a86d568ea0e627cc1d6be74a1e9cd55214684db5561995f6dad897c6"
 dependencies = [
  "num-traits",
+]
+
+[[package]]
+name = "arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
+dependencies = [
+ "derive_arbitrary",
 ]
 
 [[package]]
@@ -547,6 +615,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
+name = "derive_arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "derive_more"
 version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -697,6 +776,18 @@ checksum = "f1a05365e3b1c6d1650318537c7460c6923f1abdd272ad6842baa2b509957a06"
 dependencies = [
  "num-traits",
 ]
+
+[[package]]
+name = "fallible-iterator"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
+
+[[package]]
+name = "fallible-streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
 name = "fastrand"
@@ -1248,6 +1339,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hashlink"
+version = "0.12.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a596f1b20ed2cc5ecac41a164aaebc7258057060f06c0cf7a2ba3991ee7990fb"
+dependencies = [
+ "hashbrown",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1621,6 +1721,17 @@ name = "libm"
 version = "0.2.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+
+[[package]]
+name = "libsqlite3-sys"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "vcpkg",
+]
 
 [[package]]
 name = "line-clipping"
@@ -2661,40 +2772,83 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsqlite-vfs"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "rt-shared"
+version = "0.1.0"
+dependencies = [
+ "crossterm 0.28.1",
+ "ratatui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rtcode"
 version = "0.2.0"
 dependencies = [
- "chrono",
+ "actuator-firmware",
  "crossterm 0.28.1",
- "object",
- "percent-encoding",
  "ratatui",
- "regex",
- "ryu-js",
- "serde",
+ "rt-shared",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "rtcode-engine"
+version = "0.2.0"
+dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
- "uuid",
 ]
 
 [[package]]
 name = "rtlink"
 version = "0.1.6"
 dependencies = [
- "cc",
- "crc32fast",
+ "actuator-runtime",
+ "rtlink-cli",
+ "serde_json",
+]
+
+[[package]]
+name = "rtlink-cli"
+version = "0.1.6"
+dependencies = [
  "crossterm 0.28.1",
- "gimli",
- "libloading",
- "midly",
- "object",
  "ratatui",
- "roxmltree 0.20.0",
+ "rt-shared",
+ "rtlink-transport",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+]
+
+[[package]]
+name = "rtlink-transport"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "gimli",
+ "libloading",
+ "object",
+ "roxmltree 0.20.0",
+ "rt-shared",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2704,24 +2858,58 @@ dependencies = [
  "crossterm 0.28.1",
  "ratatui",
  "resvg 0.45.1",
+ "rt-shared",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
 name = "rtstudio"
 version = "0.2.0"
 dependencies = [
+ "actuator-firmware",
+ "actuator-model",
+ "actuator-motion",
  "embed-resource",
  "nsh-base",
  "nsh-core",
- "nsh-engine",
  "nsh-platform-linux",
  "nsh-platform-macos",
  "nsh-platform-windows",
+ "rt-shared",
+ "rtstudio-ui",
  "serde",
  "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "rtstudio-ui"
+version = "0.2.0"
+dependencies = [
+ "nsh-base",
+ "nsh-core",
+ "rt-shared",
+ "serde",
+ "serde_json",
+ "tempfile",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rusqlite"
+version = "0.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
+dependencies = [
+ "bitflags 2.13.2",
+ "fallible-iterator",
+ "fallible-streaming-iterator",
+ "hashlink",
+ "libsqlite3-sys",
+ "smallvec",
+ "sqlite-wasm-rs",
 ]
 
 [[package]]
@@ -3094,6 +3282,16 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "sqlite-wasm-rs"
+version = "0.6.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
+dependencies = [
+ "cc",
+ "rsqlite-vfs",
 ]
 
 [[package]]
@@ -3711,6 +3909,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "vcpkg"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
+
+[[package]]
 name = "version-compare"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4178,6 +4382,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "zip"
+version = "4.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "caa8cd6af31c3b31c6631b8f483848b91589021b28fffe50adada48d4f4d2ed1"
+dependencies = [
+ "arbitrary",
+ "crc32fast",
+ "flate2",
+ "indexmap",
+ "memchr",
 ]
 
 [[package]]

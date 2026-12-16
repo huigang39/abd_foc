@@ -1,7 +1,19 @@
 use super::*;
 
 pub(super) fn render_button_spec(ctx: &StudioCtx, spec: &Value) -> AnyElement {
-    render_button_spec_opts(ctx, spec, false, false)
+    let button = render_button_spec_opts(ctx, spec, false, false);
+    let action = &spec["onClick"];
+    if action["action"] == "open_panel"
+        && let Some(panel) = action["panel"].as_str()
+        && let Some(anchor) = ctx.guide.anchor(&format!("open:{panel}"))
+    {
+        return view()
+            .flex_shrink_0()
+            .element_ref(&anchor)
+            .child(button)
+            .into_element();
+    }
+    button
 }
 
 pub(super) fn render_button_spec_opts(

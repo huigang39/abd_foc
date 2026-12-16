@@ -567,7 +567,8 @@
               "enabled": true,
               "routing": {},
               "parameters": {
-                "cutoffHz": 0.8
+                "motorCutoffHz": 0.8,
+                "boardCutoffHz": 0.8
               }
             }
           ]

@@ -20,7 +20,7 @@ async fn stream_samples(ctx: StudioCtx, dock: Memo<bool>) {
     let mut last_pdo = Instant::now();
     let mut idle = 0u32;
     loop {
-        if ctx.booting.get_untracked() || !dock.get_untracked() {
+        if ctx.is_booting() || !dock.get_untracked() {
             timer(Duration::from_millis(80)).await;
             continue;
         }
@@ -73,7 +73,7 @@ async fn poll_status(ctx: StudioCtx, dock: Memo<bool>) {
             180
         };
         timer(Duration::from_millis(delay)).await;
-        if ctx.booting.get_untracked() {
+        if ctx.is_booting() {
             continue;
         }
         let prev_rev = ctx.link_full.get_untracked()["fullRevision"].as_u64();
@@ -101,10 +101,11 @@ async fn poll_status(ctx: StudioCtx, dock: Memo<bool>) {
         if let Ok((fast, full, scope)) = result {
             if let Some(full) = full {
                 ctx.apply_rtlink_payload(full, None);
-            } else if let Some(fast) = fast
-                && *ctx.link_fast.get_untracked() != fast
-            {
-                ctx.link_fast.set(Rc::new(fast));
+            } else if let Some(mut fast) = fast {
+                ctx.prepare_link_state(&mut fast);
+                if *ctx.link_fast.get_untracked() != fast {
+                    ctx.link_fast.set(Rc::new(fast));
+                }
             }
             if let Some(frame) = scope {
                 summary_gen = Some(generation);

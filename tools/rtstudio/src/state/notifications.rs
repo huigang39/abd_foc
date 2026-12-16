@@ -5,6 +5,7 @@ pub struct ToastItem {
     pub id: u64,
     pub key: Option<String>,
     pub tone: String,
+    pub resolved: bool,
     pub title: String,
     pub detail: String,
     pub progress: Option<f32>,
@@ -12,6 +13,33 @@ pub struct ToastItem {
 }
 
 impl ToastItem {
+    pub fn is_error(&self) -> bool {
+        matches!(self.tone.as_str(), "danger" | "error")
+    }
+
+    pub fn active_error(&self) -> bool {
+        self.is_error() && !self.resolved
+    }
+
+    fn resolved_by(&self, success: &str) -> bool {
+        let Some(key) = self.key.as_deref() else {
+            return false;
+        };
+        self.active_error()
+            && (key == success
+                || match success {
+                    "job:build" => key.starts_with("config:") || key == "job:generate",
+                    "job:open" | "job:new" => {
+                        key.starts_with("config:")
+                            || matches!(
+                                key,
+                                "job:generate" | "job:build" | "job:save" | "job:open" | "job:new"
+                            )
+                    }
+                    _ => false,
+                })
+    }
+
     pub fn summary(&self) -> String {
         let first = self
             .detail
@@ -58,6 +86,26 @@ impl StudioCtx {
         }
     }
 
+    pub(super) fn resolve_errors(&self, success: &str) {
+        let mut history = self.notifications.get_untracked();
+        let mut changed = false;
+        for item in history.iter_mut().filter(|item| item.resolved_by(success)) {
+            item.resolved = true;
+            changed = true;
+            if self
+                .toast_contents
+                .get_untracked()
+                .get(&item.id)
+                .is_some_and(ToastItem::is_error)
+            {
+                self.dismiss_toast(item.id);
+            }
+        }
+        if changed {
+            self.notifications.set(history);
+        }
+    }
+
     fn record_notification_item(&self, item: &ToastItem) {
         if item.tone == "loading" {
             return;
@@ -72,7 +120,20 @@ impl StudioCtx {
             *existing = item.clone();
         } else {
             hist.insert(0, item.clone());
-            hist.truncate(40);
+            if hist.len() > 40 {
+                let last_error = hist
+                    .iter()
+                    .filter(|item| item.active_error())
+                    .max_by_key(|item| item.created_at)
+                    .map(|item| item.id);
+                let last = hist.len() - 1;
+                let drop_index = if Some(hist[last].id) == last_error {
+                    last - 1
+                } else {
+                    last
+                };
+                hist.remove(drop_index);
+            }
         }
         self.notifications.set(hist);
         self.unread_count
@@ -166,6 +227,12 @@ impl StudioCtx {
         detail: String,
         progress: Option<f32>,
     ) -> u64 {
+        if tone == "loading"
+            && let Some(key) = key.as_deref()
+            && let Some(previous) = self.keyed_toast_ids.borrow_mut().remove(key)
+        {
+            self.dismiss_toast(previous);
+        }
         let existing_id = key
             .as_ref()
             .and_then(|k| self.keyed_toast_ids.borrow().get(k).copied());
@@ -183,6 +250,7 @@ impl StudioCtx {
             id,
             key,
             tone: tone.to_owned(),
+            resolved: false,
             title,
             detail,
             progress,
@@ -209,6 +277,9 @@ impl StudioCtx {
         title: impl Into<String>,
         detail: impl Into<String>,
     ) {
+        if tone == "success" {
+            self.resolve_errors(key);
+        }
         let title_s = title.into();
         let detail_s = detail.into();
         let active_id = self
@@ -228,6 +299,7 @@ impl StudioCtx {
                 id,
                 key: Some(key.to_owned()),
                 tone: tone.to_owned(),
+                resolved: false,
                 title: title_s,
                 detail: detail_s,
                 progress: (tone == "success" && matches!(key, "job:flash" | "job:build"))
@@ -304,6 +376,7 @@ mod tests {
             id: 1,
             key: None,
             tone: "danger".into(),
+            resolved: false,
             title: "烧录失败".into(),
             detail: log.clone(),
             progress: None,
@@ -314,5 +387,30 @@ mod tests {
         assert_eq!(item.detail, log);
         item.detail = "错误".repeat(400);
         assert_eq!(item.summary().chars().count(), 73);
+    }
+
+    #[test]
+    fn success_resolves_only_the_related_error() {
+        let mut error = ToastItem {
+            id: 9,
+            key: Some("config:set_address".into()),
+            tone: "danger".into(),
+            resolved: false,
+            title: "配置操作失败".into(),
+            detail: "地址无效".into(),
+            progress: None,
+            created_at: Instant::now(),
+        };
+        assert!(!error.resolved_by("config:set_speed"));
+        assert!(error.resolved_by("config:set_address"));
+        assert!(error.resolved_by("job:build"));
+        error.key = Some("job:build".into());
+        assert!(!error.resolved_by("job:generate"));
+        assert!(error.resolved_by("job:build"));
+        error.key = Some("job:flash".into());
+        assert!(!error.resolved_by("job:build"));
+        assert!(error.resolved_by("job:flash"));
+        error.resolved = true;
+        assert!(error.is_error() && !error.active_error());
     }
 }

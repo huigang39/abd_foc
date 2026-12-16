@@ -1,4 +1,5 @@
 #include "platform_ram.h"
+#include "platform_startup.h"
 #include "stm32h7xx.h"
 #include <string.h>
 
@@ -39,7 +40,7 @@ platform_core_park(void *context,
                   !atomic_load_explicit(&transport->fault[0], memory_order_acquire) &&
                   !atomic_load_explicit(&transport->fault[1], memory_order_acquire) &&
                   (phase == CORE_MAINTENANCE_PAUSE || phase == CORE_MAINTENANCE_RESUME) &&
-                  (uint32_t)(TIM2->CNT - deadline) >= 0x80000000u;
+                  (uint32_t)(PLATFORM_TIMEBASE->CNT - deadline) >= 0x80000000u;
         if (!healthy)
             atomic_store_explicit(&transport->fault[core], 1, memory_order_release);
         if ((!healthy || phase == CORE_MAINTENANCE_RESUME) &&

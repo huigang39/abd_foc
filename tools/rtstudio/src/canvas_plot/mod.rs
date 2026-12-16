@@ -1,15 +1,13 @@
-mod midi;
+mod geometry;
+pub use geometry::clip_seg;
 mod pdo;
 mod scope;
 mod slider;
-mod timing;
 mod waveform;
 
-pub use midi::*;
 pub use pdo::*;
 pub use scope::*;
 pub use slider::*;
-pub use timing::*;
 pub use waveform::*;
 
 use crate::{
@@ -24,7 +22,7 @@ use nsh_core::{
 };
 use serde_json::Value;
 
-fn rgb_c(r: u8, g: u8, b: u8) -> Rgba {
+pub fn rgb_c(r: u8, g: u8, b: u8) -> Rgba {
     Rgba {
         r: f32::from(r) / 255.0,
         g: f32::from(g) / 255.0,
@@ -33,7 +31,7 @@ fn rgb_c(r: u8, g: u8, b: u8) -> Rgba {
     }
 }
 
-fn rgba_c(r: u8, g: u8, b: u8, a: f32) -> Rgba {
+pub fn rgba_c(r: u8, g: u8, b: u8, a: f32) -> Rgba {
     Rgba {
         r: f32::from(r) / 255.0,
         g: f32::from(g) / 255.0,
@@ -52,7 +50,7 @@ fn mix_rgb(a: [u8; 3], b: [u8; 3], t_b: f32) -> [u8; 3] {
     ]
 }
 
-fn rect_bounds(x: f32, y: f32, w: f32, h: f32) -> Bounds<nsh_core::geometry::Points> {
+pub fn rect_bounds(x: f32, y: f32, w: f32, h: f32) -> Bounds<nsh_core::geometry::Points> {
     Bounds::new(
         Point::new(px(x), px(y)),
         Size::new(px(w.max(0.0)), px(h.max(0.0))),

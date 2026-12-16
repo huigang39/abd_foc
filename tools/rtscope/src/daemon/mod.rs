@@ -1,3 +1,5 @@
+mod actions;
+mod export;
 mod profile;
 pub use profile::*;
 mod cursors;
@@ -10,7 +12,7 @@ pub use rpc::{daemon_discovery_file, handle_rpc_request, run_daemon};
 #[cfg(test)]
 mod tests;
 
-use crate::expr::Expr;
+use crate::analysis::expr::Expr;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -64,8 +66,28 @@ impl Default for RtscopeDaemonState {
 }
 
 impl RtscopeDaemonState {
+    fn default_tabs() -> Vec<ScopeTab> {
+        vec![
+            ScopeTab {
+                id: "main".into(),
+                title: "实时示波器".into(),
+                kind: ScopeTabKind::LiveTimeDomain {
+                    channels: Vec::new(),
+                    removable: false,
+                },
+            },
+            ScopeTab {
+                id: "fft".into(),
+                title: "FFT 频谱".into(),
+                kind: ScopeTabKind::FftSpectrum {
+                    channels: Vec::new(),
+                    removable: false,
+                },
+            },
+        ]
+    }
     pub fn new(max_points: usize, window_s: f64) -> Self {
-        let mut state = Self {
+        Self {
             ui_revision: 1,
             sample_seq: 0,
             clear_seq: 0,
@@ -90,32 +112,10 @@ impl RtscopeDaemonState {
             visible_channels: Vec::new(),
             user_customized_channels: false,
             samples: VecDeque::with_capacity(4096),
-            tabs: vec![
-                ScopeTab {
-                    id: "main".into(),
-                    title: "实时示波器".into(),
-                    kind: ScopeTabKind::LiveTimeDomain {
-                        channels: Vec::new(),
-                        removable: false,
-                    },
-                },
-                ScopeTab {
-                    id: "fft".into(),
-                    title: "FFT 频谱".into(),
-                    kind: ScopeTabKind::FftSpectrum {
-                        channels: Vec::new(),
-                        removable: false,
-                    },
-                },
-            ],
+            tabs: Self::default_tabs(),
             active_tab: "main".into(),
             last_export_path: None,
-        };
-        let default_profile = Path::new("projects/YITA_100P/YITA_100P.rtscope.json");
-        if default_profile.is_file() {
-            let _ = state.load_profile_from_path(default_profile);
         }
-        state
     }
 
     pub fn load_profile_from_path(&mut self, path: &Path) -> Result<(), String> {
@@ -133,6 +133,24 @@ impl RtscopeDaemonState {
             .map_err(|e| format!("rtscope-profile 格式无效: {e}"))?;
         let prof = parsed.normalized();
 
+        if self
+            .profile
+            .as_ref()
+            .is_some_and(|previous| previous.name != prof.name)
+        {
+            self.reset_capture();
+            self.channels.clear();
+            self.tabs = Self::default_tabs();
+            self.active_tab = "main".into();
+            self.paused = false;
+            self.single_armed = false;
+            self.trigger_mode = "auto".into();
+            self.trigger_channel.clear();
+            self.trigger_edge = "rising".into();
+            self.trigger_level = 0.;
+            self.profile_path = None;
+            self.last_export_path = None;
+        }
         let mut new_tabs = Vec::new();
         for pt in &prof.preset_tabs {
             if pt.open_on_demand {
@@ -281,39 +299,5 @@ impl RtscopeDaemonState {
         }
     }
 }
-pub fn decimate_minmax(points: &[[f64; 2]], max_buckets: usize) -> Vec<[f64; 2]> {
-    if points.len() <= max_buckets * 2 || max_buckets == 0 {
-        return points.to_vec();
-    }
-    let bucket_size = (points.len() as f64 / max_buckets as f64).ceil() as usize;
-    let mut out = Vec::with_capacity(max_buckets * 2 + 2);
-    for chunk in points.chunks(bucket_size.max(1)) {
-        if chunk.is_empty() {
-            continue;
-        }
-        let mut min_pt = chunk[0];
-        let mut max_pt = chunk[0];
-        let mut min_idx = 0usize;
-        let mut max_idx = 0usize;
-        for (i, &pt) in chunk.iter().enumerate().skip(1) {
-            if pt[1] < min_pt[1] {
-                min_pt = pt;
-                min_idx = i;
-            }
-            if pt[1] > max_pt[1] {
-                max_pt = pt;
-                max_idx = i;
-            }
-        }
-        if min_idx <= max_idx {
-            out.push(min_pt);
-            if max_idx != min_idx {
-                out.push(max_pt);
-            }
-        } else {
-            out.push(max_pt);
-            out.push(min_pt);
-        }
-    }
-    out
-}
+mod decimation;
+pub use decimation::decimate_minmax;

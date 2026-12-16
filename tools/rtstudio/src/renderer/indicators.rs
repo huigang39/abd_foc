@@ -1,53 +1,206 @@
 use super::*;
 
+// Address values are supplied by the flash plan. A stale build must never show
+// its old reset entry alongside the new jump address.
+fn boot_addresses(plan: &Value) -> Option<[(&'static str, String); 2]> {
+    let base = plan["imageBase"].as_u64()?;
+    if let Some(expected) = plan["expectedEntry"].as_u64() {
+        let offset = expected.checked_sub(base)?;
+        Some([
+            ("镜像基址", format!("0x{base:08X}")),
+            ("入口偏移", format!("+0x{offset:X}")),
+        ])
+    } else {
+        let reset = plan["entry"].as_u64().map(|entry| format!("0x{entry:08X}"));
+        Some([
+            ("向量表", format!("0x{base:08X}")),
+            ("复位入口", reset.unwrap_or_else(|| "编译后显示".into())),
+        ])
+    }
+}
+
+#[test]
+fn boot_addresses_follow_the_fresh_image_and_distinguish_hpm_offsets() {
+    let stm = boot_addresses(&json!({"imageBase":0x08080000,"entry":0x08080365})).unwrap();
+    assert_eq!(stm[0].1, "0x08080000");
+    assert_eq!(stm[1].1, "0x08080365");
+    let stale = boot_addresses(&json!({"imageBase":0x08040000})).unwrap();
+    assert_eq!(stale[1].1, "编译后显示");
+    let hpm =
+        boot_addresses(&json!({"imageBase":0x8000d000u64,"expectedEntry":0x80010000u64})).unwrap();
+    assert_eq!(hpm[1].1, "+0x3000");
+    assert!(boot_addresses(&Value::Null).is_none());
+}
+
+pub(super) fn render_boot_details(ctx: &StudioCtx) -> AnyElement {
+    let code = ctx.code_state;
+    dynamic(move || {
+        let state = code.get();
+        let env = &state["buildEnv"];
+        if env["bootMode"] == "external"
+            && let Some(addresses) = boot_addresses(&state["flashPlan"])
+        {
+            let mut row = view()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .flex_grow(2.)
+                .min_w(px(160.))
+                .gap_3();
+            for (label, value) in addresses {
+                row = row.child(
+                    view()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(148.))
+                        .gap_1()
+                        .child(
+                            text(label)
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(pal::TEXT_SECONDARY),
+                        )
+                        .child(
+                            view().flex().items_center().h(px(30.)).child(
+                                text(value)
+                                    .text_sm()
+                                    .font_family(pal::FONT_MONO)
+                                    .text_color(pal::TEXT_PRIMARY),
+                            ),
+                        ),
+                );
+            }
+            return row.into_element();
+        }
+        text(env["bootSummary"].as_str().unwrap_or_default().to_owned())
+            .text_xs()
+            .text_color(if env["bootMode"] == "external" {
+                pal::WARNING
+            } else {
+                pal::TEXT_SECONDARY
+            })
+            .into_element()
+    })
+    .into_element()
+}
+
 pub(super) fn render_env_checks_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let items_path = block["itemsPath"]
         .as_str()
         .unwrap_or("$code/buildEnv/envChecks")
         .to_owned();
     let c = ctx.clone();
-
     dynamic(move || {
-        let items = with_tracked_data(&c, false, false, |dc| {
-            dc.resolve(&items_path)
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-        });
-        let mut row = view().flex().flex_row().flex_wrap().w_full().gap_2();
-        for item in items {
-            let name = item["name"].as_str().unwrap_or("").to_owned();
-            let status = item["status"].as_str().unwrap_or("").to_owned();
-            let ready = item["ready"].as_bool().unwrap_or(true);
-            row = row.child(
-                view()
+        with_tracked_data(&c, false, false, |dc| {
+            let mut row = view().flex().flex_row().flex_wrap().w_full().gap_2();
+            for item in dc.rows(&items_path) {
+                let name = item["name"].as_str().unwrap_or("").to_owned();
+                let status = item["status"].as_str().unwrap_or("").to_owned();
+                let ready = item["ready"].as_bool().unwrap_or(true);
+                row = row.child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .flex_1()
+                        .min_w(px(140.0))
+                        .px_3()
+                        .py_2p5()
+                        .rounded_md()
+                        .bg(pal::CARD_SUBTLE)
+                        .border_1()
+                        .border_color(pal::BORDER)
+                        .child(
+                            text(name)
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(pal::TEXT_PRIMARY),
+                        )
+                        .child(
+                            text(status)
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(if ready { pal::SUCCESS } else { pal::WARNING }),
+                        ),
+                );
+            }
+            row.into_element()
+        })
+    })
+    .into_element()
+}
+
+pub(super) fn render_component_updates(ctx: &StudioCtx, block: &Value) -> AnyElement {
+    let items = block["itemsPath"].as_str().unwrap_or_default().to_owned();
+    let c = ctx.clone();
+    dynamic(move || {
+        with_tracked_data(&c, false, false, |dc| {
+            let entries = dc.rows(&items);
+            if entries.is_empty() {
+                return text("检查 RTStudio、命令行工具、源码库和各平台 SDK 的可用版本。")
+                    .text_xs()
+                    .text_color(pal::TEXT_MUTED)
+                    .into_element();
+            }
+            let mut list = view().flex().flex_col().w_full().gap_2();
+            for item in entries {
+                let available = item["available"] == true;
+                let name = item["label"].as_str().unwrap_or_default().to_owned();
+                let installed = item["installed"].as_str().unwrap_or_default();
+                let version = item["version"].as_str().unwrap_or_default();
+                let size = item["size"].as_u64().unwrap_or(0) as f64 / 1048576.0;
+                let mut row = view()
                     .flex()
                     .flex_row()
+                    .flex_wrap()
+                    .w_full()
                     .items_center()
                     .justify_between()
-                    .flex_1()
-                    .min_w(px(140.0))
+                    .gap_2()
                     .px_3()
-                    .py_2p5()
+                    .py_2()
                     .rounded_md()
                     .bg(pal::CARD_SUBTLE)
-                    .border_1()
-                    .border_color(pal::BORDER)
                     .child(
                         text(name)
-                            .text_xs()
+                            .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(pal::TEXT_PRIMARY),
-                    )
-                    .child(
-                        text(status)
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if ready { pal::SUCCESS } else { pal::WARNING }),
-                    ),
-            );
-        }
-        row.into_element()
+                    );
+                if available {
+                    let action = json!({
+                        "label": if item["id"]=="app" { "下载安装程序" } else { "下载并更新" },
+                        "onClick": {"action":"rpc","service":"rtcode","method":"components.update",
+                            "params":{"component":item["id"]}}
+                    });
+                    row = row
+                        .child(
+                            text(format!("{installed}  →  {version}  ·  {size:.1} MB"))
+                                .text_xs()
+                                .text_color(pal::TEXT_SECONDARY),
+                        )
+                        .child(render_button_spec(&c, &action));
+                } else {
+                    row = row.child(
+                        text(if item["version"].is_null() {
+                            installed.to_owned()
+                        } else {
+                            format!("{installed}  ·  已是最新")
+                        })
+                        .text_xs()
+                        .text_color(if item["ready"] == true {
+                            pal::SUCCESS
+                        } else {
+                            pal::TEXT_MUTED
+                        }),
+                    );
+                }
+                list = list.child(row);
+            }
+            list.into_element()
+        })
     })
     .into_element()
 }
@@ -57,7 +210,7 @@ pub(super) fn render_status_banner_block(ctx: &StudioCtx, block: &Value) -> AnyE
     let c = ctx.clone();
     dynamic(move || {
         let txt = with_tracked_data(&c, false, false, |dc| {
-            value_to_plain_str(&dc.resolve(&path))
+            value_to_plain_str(dc.resolve_ref(&path))
         });
         if txt.is_empty() {
             return view().into_element();

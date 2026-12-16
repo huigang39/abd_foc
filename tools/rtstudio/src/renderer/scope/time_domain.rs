@@ -5,6 +5,7 @@ pub(super) struct LocalScopeViewParams<'a> {
     pub styles: &'a std::collections::BTreeMap<String, ScopeChannelStyle>,
     pub is_dark: bool,
     pub show_value_labels: bool,
+    pub position_view: PositionView,
     pub win_s: f64,
     pub view_mode: ScopeViewMode,
     pub scale_mode: &'a str,
@@ -17,6 +18,7 @@ pub(super) struct LocalScopeViewParams<'a> {
     pub cursor_a: Option<f64>,
     pub cursor_b: Option<f64>,
     pub px_cols: usize,
+    pub show_overview: bool,
 }
 
 fn find_local_trigger_t(
@@ -24,14 +26,16 @@ fn find_local_trigger_t(
     end_idx: usize,
     min_t: f64,
     win_s: f64,
-    trig_ch: &str,
-    rising: bool,
-    level: f64,
+    params: &LocalScopeViewParams,
 ) -> Option<f64> {
     if end_idx < 4 {
         return None;
     }
-    let col = buf.channels.iter().position(|c| c == trig_ch)? + 1;
+    let trig_ch = params.trig_ch;
+    let rising = params.trig_edge != "falling";
+    let level = params.trig_lvl;
+    let idx = buf.channels.iter().position(|c| c == trig_ch)? + 1;
+    let col = DisplayColumn::new(idx, trig_ch, &params.position_view);
     let latest_t = buf.rows.get(end_idx - 1)?.first().copied()?;
     let search_lo_t = (latest_t - win_s * 2.2).max(min_t);
     let lo_idx = buf
@@ -45,36 +49,12 @@ fn find_local_trigger_t(
         .partition_point(|row| row[0] <= target_latest)
         .saturating_add(1)
         .min(end_idx);
-    for idx in ((lo_idx + 1)..high).rev() {
-        let r0 = &buf.rows[idx - 1];
-        let r1 = &buf.rows[idx];
-        let v0 = r0.get(col).copied().unwrap_or(f64::NAN);
-        let v1 = r1.get(col).copied().unwrap_or(f64::NAN);
-        if !v0.is_finite() || !v1.is_finite() {
-            continue;
-        }
-        let crossed = if rising {
-            v0 < level && v1 >= level
-        } else {
-            v0 > level && v1 <= level
-        };
-        if crossed {
-            let t0 = r0[0];
-            let t1 = r1[0];
-            let dv = (v1 - v0).abs().max(1e-12);
-            let frac = ((level - v0).abs() / dv).clamp(0.0, 1.0);
-            let tc = t0 + frac * (t1 - t0);
-            if tc <= target_latest {
-                return Some(tc);
-            }
-        }
-    }
-    None
+    buf.latest_crossing(col, lo_idx..high, rising, level, target_latest)
 }
 
 fn raw_sample(
     buf: &ScopeSampleBuffer,
-    col: usize,
+    col: DisplayColumn,
     tx: f64,
     begin: usize,
     end: usize,
@@ -91,15 +71,18 @@ fn raw_sample(
     } else {
         right
     };
-    buf.rows[idx].get(col).copied().filter(|v| v.is_finite())
+    col.read(&buf.rows[idx]).filter(|v| v.is_finite())
 }
 
 pub(super) fn hover_value(
     buf: &ScopeSampleBuffer,
     curve: &ScopeCurve,
     time: f64,
+    view: &PositionView,
 ) -> Option<(f64, String)> {
-    let value = raw_sample(buf, curve.source_col, time, 0, buf.rows.len())?;
+    let id = buf.channels.get(curve.source_col.checked_sub(1)?)?;
+    let col = DisplayColumn::new(curve.source_col, id, view);
+    let value = raw_sample(buf, col, time, 0, buf.rows.len())?;
     let unit = buf
         .channel_defs
         .get(curve.source_col - 1)
@@ -115,7 +98,7 @@ fn decimate_column_envelope(
     buf: &ScopeSampleBuffer,
     start_idx: usize,
     end_idx: usize,
-    col: usize,
+    col: DisplayColumn,
     x_min: f64,
     x_span: f64,
     buckets: usize,
@@ -130,7 +113,7 @@ fn decimate_column_envelope(
         for idx in start_idx..end_idx {
             let row = &buf.rows[idx];
             let t = row[0];
-            let y = row.get(col).copied().unwrap_or(f64::NAN);
+            let y = col.read(row).unwrap_or(f64::NAN);
             if t.is_finite() && y.is_finite() {
                 out.push([t, y]);
             }
@@ -138,89 +121,7 @@ fn decimate_column_envelope(
         return out;
     }
 
-    let nb = buckets.max(128);
-    let inv_span = (nb as f64) / x_span.max(1e-9);
-    let mut out = Vec::with_capacity(nb * 2 + 4);
-    let mut cur_b: Option<usize> = None;
-    let mut first_pt = [0.0, 0.0];
-    let mut last_pt = [0.0, 0.0];
-    let mut min_pt = [0.0, f64::INFINITY];
-    let mut max_pt = [0.0, f64::NEG_INFINITY];
-    let mut min_ord = 0usize;
-    let mut max_ord = 0usize;
-    let mut ord = 0usize;
-
-    let flush_bucket = |out: &mut Vec<[f64; 2]>,
-                        first_pt: [f64; 2],
-                        last_pt: [f64; 2],
-                        min_pt: [f64; 2],
-                        max_pt: [f64; 2],
-                        min_ord: usize,
-                        max_ord: usize| {
-        out.push(first_pt);
-        if min_ord <= max_ord {
-            if (min_pt[0] - first_pt[0]).abs() > 1e-12 || (min_pt[1] - first_pt[1]).abs() > 1e-12 {
-                out.push(min_pt);
-            }
-            if (max_pt[0] - min_pt[0]).abs() > 1e-12 || (max_pt[1] - min_pt[1]).abs() > 1e-12 {
-                out.push(max_pt);
-            }
-        } else {
-            if (max_pt[0] - first_pt[0]).abs() > 1e-12 || (max_pt[1] - first_pt[1]).abs() > 1e-12 {
-                out.push(max_pt);
-            }
-            if (min_pt[0] - max_pt[0]).abs() > 1e-12 || (min_pt[1] - max_pt[1]).abs() > 1e-12 {
-                out.push(min_pt);
-            }
-        }
-        if let Some(&prev) = out.last()
-            && ((last_pt[0] - prev[0]).abs() > 1e-12 || (last_pt[1] - prev[1]).abs() > 1e-12)
-        {
-            out.push(last_pt);
-        }
-    };
-
-    for idx in start_idx..end_idx {
-        let row = &buf.rows[idx];
-        let t = row[0];
-        let y = row.get(col).copied().unwrap_or(f64::NAN);
-        if !t.is_finite() || !y.is_finite() {
-            continue;
-        }
-        let b = (((t - x_min) * inv_span).floor().max(0.0) as usize).min(nb - 1);
-        if cur_b != Some(b) {
-            if cur_b.is_some() {
-                flush_bucket(
-                    &mut out, first_pt, last_pt, min_pt, max_pt, min_ord, max_ord,
-                );
-            }
-            cur_b = Some(b);
-            first_pt = [t, y];
-            last_pt = [t, y];
-            min_pt = [t, y];
-            max_pt = [t, y];
-            min_ord = 0;
-            max_ord = 0;
-            ord = 1;
-        } else {
-            last_pt = [t, y];
-            if y < min_pt[1] {
-                min_pt = [t, y];
-                min_ord = ord;
-            }
-            if y > max_pt[1] {
-                max_pt = [t, y];
-                max_ord = ord;
-            }
-            ord += 1;
-        }
-    }
-    if cur_b.is_some() {
-        flush_bucket(
-            &mut out, first_pt, last_pt, min_pt, max_pt, min_ord, max_ord,
-        );
-    }
-    out
+    buf.envelope(col, start_idx..end_idx, x_min, x_span, buckets.max(128))
 }
 
 pub(super) fn build_time_plot(
@@ -256,15 +157,7 @@ pub(super) fn build_time_plot(
 
     let mut trig_t: Option<f64> = None;
     if p.trig_mode != "auto" && !p.trig_ch.is_empty() {
-        trig_t = find_local_trigger_t(
-            buf,
-            end_idx,
-            first_t,
-            win_s,
-            p.trig_ch,
-            p.trig_edge != "falling",
-            p.trig_lvl,
-        );
+        trig_t = find_local_trigger_t(buf, end_idx, first_t, win_s, p);
     }
 
     let (x_min, x_max) = match p.view_mode {
@@ -299,7 +192,7 @@ pub(super) fn build_time_plot(
         .min(end_idx)
         .max(win_start_idx);
 
-    let use_dual = p.scale_mode == "dual";
+    let axes = Axes::new(buf, p.visible, p.scale_mode);
     let normalized = p.scale_mode == "normalized";
     let ov_total = end_idx.saturating_sub(first_valid_idx);
 
@@ -311,18 +204,12 @@ pub(super) fn build_time_plot(
         if !p.visible.iter().any(|v| v == ch_id) {
             continue;
         }
-        let col = c_idx + 1;
+        let col = DisplayColumn::new(c_idx + 1, ch_id, &p.position_view);
         let ch_def = buf.channel_defs.get(c_idx);
         let unit = ch_def.and_then(|d| d["unit"].as_str()).unwrap_or("");
         let label = ch_def.and_then(|d| d["label"].as_str()).unwrap_or(ch_id);
         let ch_style = p.styles.get(ch_id);
-        let right_axis = use_dual
-            && !normalized
-            && match ch_style.map(|st| st.y_axis.as_str()) {
-                Some("right") => true,
-                Some("left") => false,
-                _ => is_right_axis_channel(buf, ch_id, ch_def),
-            };
+        let right_axis = axes.right(ch_id, ch_def, ch_style);
 
         let mut pts = decimate_column_envelope(
             buf,
@@ -368,8 +255,13 @@ pub(super) fn build_time_plot(
                 cursor_details.push(format!("{label} Δ{} {unit}", format_smart_num(yb - ya)));
             }
         }
-        let mut ov_pts = if ov_total >= 2 {
-            buf.overview(col, first_valid_idx, end_idx, 144)
+        let mut ov_pts = if p.show_overview && ov_total >= 2 {
+            buf.overview(
+                col,
+                first_valid_idx,
+                end_idx,
+                crate::canvas_plot::OVERVIEW_WIDTH,
+            )
         } else {
             Vec::new()
         };
@@ -402,21 +294,12 @@ pub(super) fn build_time_plot(
     });
 
     if p.trig_mode != "auto" {
-        let trig_right = use_dual
-            && !normalized
-            && !p.trig_ch.is_empty()
-            && match p.styles.get(p.trig_ch).map(|st| st.y_axis.as_str()) {
-                Some("right") => true,
-                Some("left") => false,
-                _ => {
-                    let def = buf
-                        .channels
-                        .iter()
-                        .position(|c| c == p.trig_ch)
-                        .and_then(|idx| buf.channel_defs.get(idx));
-                    is_right_axis_channel(buf, p.trig_ch, def)
-                }
-            };
+        let trigger = buf
+            .channels
+            .iter()
+            .position(|ch| ch == p.trig_ch)
+            .and_then(|i| buf.channel_defs.get(i));
+        let trig_right = axes.right(p.trig_ch, trigger, p.styles.get(p.trig_ch));
         plot_doc["triggerMarker"] = json!({
             "level": trigger_level,
             "locked": trig_t.is_some(),
@@ -477,6 +360,7 @@ mod tests {
                 styles: &Default::default(),
                 is_dark: false,
                 show_value_labels: true,
+                position_view: PositionView::default(),
                 win_s: 2.,
                 view_mode: ScopeViewMode::Follow,
                 scale_mode: mode,
@@ -489,12 +373,18 @@ mod tests {
                 cursor_a: Some(2.),
                 cursor_b: Some(3.),
                 px_cols: 256,
+                show_overview: true,
             };
             let (plot, summary, _) = build_time_plot(&buf, &params);
             assert_eq!(plot.curves[1].right_axis, mode == "dual");
             assert_eq!(plot.curves[0].latest.as_deref(), Some("8 V"));
-            assert_eq!(hover_value(&buf, &plot.curves[0], 2.93).unwrap().1, "6 V");
-            assert!(hover_value(&buf, &plot.curves[0], 4.1).is_none());
+            assert_eq!(
+                hover_value(&buf, &plot.curves[0], 2.93, &params.position_view)
+                    .unwrap()
+                    .1,
+                "6 V"
+            );
+            assert!(hover_value(&buf, &plot.curves[0], 4.1, &params.position_view).is_none());
             assert_eq!(plot.curves[1].latest.as_deref(), Some("-4 A"));
             assert_eq!(plot.curves[0].overview.first().unwrap()[0], 0.);
             assert_eq!(plot.curves[0].overview.last().unwrap()[0], 4.);
@@ -518,11 +408,66 @@ mod tests {
             let (hidden, _, _) = build_time_plot(&buf, &params);
             assert!(hidden.curves.iter().all(|curve| curve.latest.is_none()));
             assert_eq!(plot.curves[0].points, hidden.curves[0].points);
-            assert_eq!(hidden.x_bounds(960.).1 - plot.x_bounds(960.).1, 102.);
+            assert_eq!(hidden.x_bounds((960., 360.), None).1 - plot.x_bounds((960., 360.), None).1, 102.);
             params.show_value_labels = true;
             assert!(build_time_plot(&buf, &params).0 == plot);
+            params.show_overview = false;
+            let (narrow, _, _) = build_time_plot(&buf, &params);
+            assert!(narrow.curves.iter().all(|curve| curve.overview.is_empty()));
+            assert_eq!(narrow.curves[0].points, plot.curves[0].points);
         }
     }
+    #[test]
+    fn single_turn_applies_before_plot_trigger_and_cursor_measurement() {
+        use std::f64::consts::TAU;
+        let mut buf = ScopeSampleBuffer::default();
+        buf.ingest_delta(&json!({
+            "seq":5, "channels":["output_position_rad","motor_position_rad"],
+            "channelDefs":[{"label":"输出轴","unit":"rad"},{"label":"电机轴","unit":"rad"}],
+            "rows":[[0,-1.,-1.],[1,0.,0.],[2,1.,1.],[3,TAU+2.,TAU+2.],[4,TAU+3.,TAU+3.]]
+        }));
+        let params = LocalScopeViewParams {
+            visible: &buf.channels,
+            styles: &Default::default(),
+            is_dark: false,
+            show_value_labels: true,
+            position_view: PositionView::from_settings(&serde_json::json!({"output":true})),
+            win_s: 2.,
+            view_mode: ScopeViewMode::All,
+            scale_mode: "single",
+            trig_mode: "normal",
+            trig_ch: "output_position_rad",
+            trig_edge: "falling",
+            trig_lvl: 3.,
+            frozen_t: None,
+            min_t_cut: None,
+            cursor_a: Some(2.),
+            cursor_b: Some(4.),
+            px_cols: 300,
+            show_overview: true,
+        };
+        let (plot, summary, _) = build_time_plot(&buf, &params);
+        let output = &plot.curves[0];
+        assert_eq!(output.points[0][1], TAU - 1.);
+        assert_eq!(output.overview.last().unwrap()[1], 3.);
+        assert_eq!(output.latest.as_deref(), Some("3 rad"));
+        assert_eq!(
+            hover_value(&buf, output, 3., &params.position_view)
+                .unwrap()
+                .0,
+            2.
+        );
+        assert_eq!(plot.curves[1].points[0][1], -1.);
+        assert_eq!(plot.axes["triggerMarker"]["locked"], true);
+        assert!(
+            summary.unwrap()["details"]
+                .as_str()
+                .unwrap()
+                .contains("Δ2 rad")
+        );
+        assert_eq!(buf.rows[4][1], TAU + 3.);
+    }
+
     #[test]
     fn envelope_preserves_peaks_and_last_finite_sample() {
         let mut b = ScopeSampleBuffer::default();
@@ -540,7 +485,15 @@ mod tests {
                 ])
             })
             .collect();
-        let pts = decimate_column_envelope(&b, 0, b.rows.len(), 1, 0., 5000., 150);
+        let pts = decimate_column_envelope(
+            &b,
+            0,
+            b.rows.len(),
+            DisplayColumn::new(1, "x", &PositionView::default()),
+            0.,
+            5000.,
+            150,
+        );
         assert_eq!(pts.last(), Some(&[4998., 2.]));
         assert!(pts.contains(&[233., -99.]) && pts.contains(&[234., 100.]));
         assert!(pts.windows(2).all(|pair| pair[0][0] < pair[1][0]));

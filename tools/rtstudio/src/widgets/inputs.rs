@@ -1,6 +1,6 @@
 use super::*;
 
-pub(crate) fn editable_input(draft: Signal<String>, field: ElementRef) -> nsh_core::element::Input {
+pub fn editable_input(draft: Signal<String>, field: ElementRef) -> nsh_core::element::Input {
     input()
         .element_ref(&field)
         .value(move || draft.get())
@@ -166,7 +166,7 @@ pub fn text_input_box(
     placeholder: &str,
     readonly: bool,
     on_commit: impl Fn(String) + Clone + 'static,
-) -> AnyElement {
+) -> nsh_core::element::View {
     let initial = val.to_owned();
     let ph = placeholder.to_owned();
     let draft = signal(initial.clone());
@@ -235,7 +235,7 @@ pub fn text_input_box(
                 }),
         );
     }
-    box_row.into_element()
+    box_row
 }
 
 #[cfg(test)]
@@ -262,6 +262,50 @@ mod tests {
                 false,
                 |_| {},
             ))
+    }
+
+    #[component]
+    fn MonospaceFields(_props: FieldsProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        view()
+            .font_family(pal::FONT_UI)
+            .child(text_input_box("0x80000000", "", false, |_| {}).font_family(pal::FONT_MONO))
+            .child(text_input_box("0x80002000", "", true, |_| {}).font_family(pal::FONT_MONO))
+    }
+
+    #[test]
+    fn monospace_input_keeps_the_same_font_while_typing_and_read_only() {
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(600.), px(300.)));
+        core.mount_root(&Root::new::<MonospaceFields>(FieldsProps::default));
+        let mounted = core.commit().unwrap();
+        let (id, style) = mounted
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Input { id, config } => Some((*id, &config.style)),
+                _ => None,
+            })
+            .unwrap();
+        let face = Some(nsh_core::FontFamily::new(pal::FONT_MONO));
+        assert_eq!(style.font_family, face);
+        assert!(mounted.items.iter().any(|item| matches!(item,
+            MountItem::Text { text, .. } if text.text == "0x80002000"
+                && text.spans.iter().all(|span| span.style.font_family == face)
+        )));
+        core.component_event(
+            id,
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: "0x80002000".to_owned(),
+                count: 1,
+            },
+        );
+        if let Some(update) = core.commit() {
+            for item in &update.items {
+                if let MountItem::Input { config, .. } = item {
+                    assert_eq!(config.style.font_family, face);
+                }
+            }
+        }
     }
 
     #[test]

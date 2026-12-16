@@ -105,6 +105,9 @@ void current_loop_step(CurrentLoopState *realtime,
     realtime->sample.frame = *sample_frame;
     if (realtime->sample.parameter_revision != ref->parameter_revision) {
         CurrentLoopConfig *runtime = &realtime->config;
+        if (ref->pole_pairs >= 1 && ref->pole_pairs <= 65535 &&
+            ref->pole_pairs == floorf(ref->pole_pairs))
+            runtime->pole_pairs = ref->pole_pairs;
         if (runtime->flux_observer_enabled)
             runtime->flux_observer.pll_bandwidth_hz = ref->flux_pll_hz;
         if (runtime->sliding_mode_observer_enabled) {
@@ -124,9 +127,9 @@ void current_loop_step(CurrentLoopState *realtime,
                             sample_frame->output_angle_rad,
                             sample_frame->output_valid);
     realtime->sample.motor_position_rad =
-        position_tracker_precise_radians(&realtime->motor_position, ref->encoder_direction);
+        position_tracker_radians(&realtime->motor_position, ref->encoder_direction);
     realtime->sample.output_position_rad =
-        position_tracker_precise_radians(&realtime->output_position, ref->status.output_direction);
+        position_tracker_radians(&realtime->output_position, ref->status.output_direction);
     realtime->sample.output.motor_position_rad = (float)realtime->sample.motor_position_rad;
     realtime->sample.output.output_position_rad = (float)realtime->sample.output_position_rad;
     realtime->sample.output.motor_position_valid = realtime->motor_position.valid;

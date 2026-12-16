@@ -1,6 +1,8 @@
 #include "host.h"
 #include "calibration.h"
 #include "parameters.h"
+#include "parameter_internal.h"
+#include "byte_order.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -88,10 +90,56 @@ static void review_electrical_zero(bool accept) {
     assert(params.completed_calibrations == 7);
 }
 
+static void review_residual_model(bool accept) {
+    DriveState drive = {.config.torque = {.zero_nm = .5f, .zero.output_step_rad = .00001f,
+                                          .residual.model = {-.1f, 50}},
+                        .command = {.valid = true, .calibration_hold = true}};
+    Parameters p = {.save_client = -1, .store.available = true, .count = 3};
+    const uint16_t ids[] = {0x6102, 0x6104, 0x6105};
+    for (unsigned i = 0; i < p.count; ++i) {
+        p.definitions[i].id = ids[i];
+        p.saved[i] = parameter_config_value(&drive.config, ids[i]);
+    }
+    parameters_backup_service(&p, &drive, true);
+    assert(p.review_snapshot_valid);
+    drive.torque.zero.active = true;
+    parameters_backup_service(&p, &drive, false);
+    drive.torque.zero.active = false;
+    drive.torque.zero.completed = true;
+    drive.config.torque.zero_nm = .25f;
+    drive.config.torque.residual.model = (TorqueResidualModel){-.15f, 150};
+    drive.torque.residual.direction = -1;
+    parameters_backup_service(&p, &drive, true);
+    assert(p.review_awaiting && p.backup_residual_pending && !p.store.phase);
+    drive.command.calibration_commit = accept;
+    drive.command.calibration_discard = !accept;
+    parameters_backup_service(&p, &drive, true);
+    assert(!p.review_awaiting && !p.backup_error);
+    if (!accept) {
+        assert(!p.backup_residual_pending && !p.store.phase && !drive.torque.residual.direction);
+        for (unsigned i = 0; i < p.count; ++i)
+            assert(parameter_config_value(&drive.config, ids[i]) == p.saved[i]);
+        return;
+    }
+    assert(p.backup_parameter_saving && p.store.phase);
+    DriveConfig restored = {0};
+    for (unsigned i = 0; i < p.count; ++i) {
+        const uint8_t *record = parameter_record(p.store.pending, p.store.pending_length, ids[i], 0);
+        assert(record && byte_order_read_u32_le(record + 8) == PARAMETER_FLOAT32);
+        const float v = parameter_float_value(byte_order_read_u32_le(record + PARAMETER_RECORD_HEADER));
+        parameter_config_assign(&restored, ids[i], v);
+    }
+    assert(restored.torque.zero_nm == .25f);
+    assert(restored.torque.residual.model.positive_raw_nm == -.15f);
+    assert(restored.torque.residual.model.stiffness_raw_nm_rad == 150);
+}
+
 int main(void) {
     encoder_feedback_during_alignment();
     review_electrical_zero(false);
     review_electrical_zero(true);
+    review_residual_model(false);
+    review_residual_model(true);
     DriveConfig cfg = {.supported_modes = CONTROL_MODE_ALL, .pd_enabled = true,
                        .calibration_enabled = true, .current.current_limit_a = 8.0f};
     DriveOutput out = {.offset_ready = true, .alignment_ready = true};

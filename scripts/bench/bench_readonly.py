@@ -5,11 +5,12 @@ import json
 from pathlib import Path
 import struct
 import time
+from jlink_runtime import find_jlink
 
 
 class Probe:
-    def __init__(self, serial, directory):
-        self.dll = ctypes.CDLL(r"C:\Program Files\SEGGER\JLink_V798a\JLink_x64.dll")
+    def __init__(self, serial, directory, jlink):
+        self.dll = ctypes.CDLL(str(jlink / "JLink_x64.dll"))
         self.bind("JLINKARM_EMU_SelectByUSBSN", [ctypes.c_uint32], ctypes.c_int)
         self.bind("JLINKARM_Open", [], ctypes.c_char_p)
         self.bind("JLINKARM_Close", [], None)
@@ -77,9 +78,11 @@ def main():
     parser.add_argument("--serial", type=int, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--backup", action="store_true")
+    parser.add_argument("--jlink-directory", type=Path)
     args = parser.parse_args()
+    jlink = find_jlink(args.jlink_directory)
     args.output.mkdir(parents=True, exist_ok=False)
-    probe = Probe(args.serial, args.output)
+    probe = Probe(args.serial, args.output, jlink)
     try:
         report = {"serial": args.serial, "halted": probe.dll.JLINKARM_IsHalted(), "regions": []}
         regions = [("identity", 0x2001FFC0, 64), ("mailbox", 0x38000100, 256), ("parameters_header", 0x38000800, 128), ("shared_mailbox", 0x38007100, 256), ("shared_parameters_header", 0x38007800, 128)]

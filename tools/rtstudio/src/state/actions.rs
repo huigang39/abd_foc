@@ -1,15 +1,43 @@
 use super::*;
 
 impl StudioCtx {
-    pub fn show_device_status(&self, show: bool) {
-        let mut state = self.ui_state.get_untracked();
-        if show {
-            self.focus_or_open_dock_panel(Some("operate"), "op::control");
-            state["control_tab"] = json!("status");
-        } else if state["control_tab"] == "status" {
-            state["control_tab"] = json!("motion");
+    pub(crate) fn device_status_shown(&self) -> bool {
+        let doc = self.workbench.get_untracked();
+        let active = self.active_workspace.get_untracked();
+        let Some(target) = crate::workbench::panels::find(&doc, "device_status", &active) else {
+            return false;
+        };
+        match target.tab() {
+            Some((key, value)) => self.ui_state.get_untracked()[key] == *value,
+            None => {
+                target.workspace == active
+                    && self
+                        .dock_layouts
+                        .get_untracked()
+                        .get(&active)
+                        .is_some_and(|l| layout_has_panel(l, target.id))
+            }
         }
-        self.ui_state.set(state);
+    }
+
+    pub fn show_device_status(&self, show: bool) {
+        let doc = self.workbench.get_untracked();
+        let active = self.active_workspace.get_untracked();
+        let Some(target) = crate::workbench::panels::find(&doc, "device_status", &active) else {
+            return;
+        };
+        if show {
+            self.focus_or_open_dock_panel(Some(target.workspace), target.id);
+        }
+        if let Some((key, value)) = target.tab() {
+            let mut state = self.ui_state.get_untracked();
+            if show {
+                state[key] = value.clone();
+            } else if state[key] == *value {
+                state[key] = doc["uiState"][key].clone();
+            }
+            self.ui_state.set(state);
+        }
     }
 
     pub fn execute_action(&self, spec: &Value, current_value: Value, picked_path: Option<String>) {
@@ -18,18 +46,21 @@ impl StudioCtx {
         }
         let kind = spec["action"].as_str().unwrap_or("");
         match kind {
-            "set_ui" => {
+            "set_ui" | "toggle_ui" => {
                 let Some(key) = spec["key"].as_str() else {
                     return;
                 };
-                let val = self.with_data_untracked(|dc| {
-                    dc.materialize_params(&spec["value"], &current_value, picked_path.as_deref())
-                });
                 let mut cur = self.ui_state.get_untracked();
                 if !cur.is_object() {
                     cur = json!({});
                 }
-                cur[key] = val;
+                cur[key] = if kind == "toggle_ui" {
+                    Value::Bool(cur[key] != true)
+                } else {
+                    self.with_data_untracked(|dc| {
+                        dc.materialize_params(&spec["value"], &current_value, picked_path.as_deref())
+                    })
+                };
                 self.ui_state.set(cur);
             }
             "switch_workspace" => {
@@ -47,10 +78,11 @@ impl StudioCtx {
                 let ws_opt = spec["workspace"].as_str();
                 if let Some(panel) = spec["panel"].as_str() {
                     self.focus_or_open_dock_panel(ws_opt, panel);
+                    self.guide.hit(&format!("open:{panel}"));
                 }
             }
             "new_scope_panel" => {
-                let _ = self.spawn_new_scope_panel();
+                self.open_scope_panel();
             }
             "toggle_panel" => {
                 let ws_id = spec["workspace"]
@@ -90,6 +122,8 @@ impl StudioCtx {
                 self.appearance_pref.set(next);
                 set_color_scheme(next);
             }
+            "guide" => self.guide_action(spec["step"].as_str().unwrap_or("start")),
+            "open_components" => self.show_components.set(true),
             "open_tools_modal" => {
                 self.show_tools_modal.set(true);
             }

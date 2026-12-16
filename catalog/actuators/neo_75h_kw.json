@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 1,
+  "kind": "actuator",
+  "asset": {
+    "id": "neo_75h_kw",
+    "name": "NEO_75H_KW",
+    "motor": {
+      "polePairs": 10,
+      "statorSlots": null,
+      "resistanceOhm": 0.15,
+      "inductanceDH": 0.0001755,
+      "inductanceQH": 0.000189,
+      "fluxWb": 0.007977,
+      "torqueConstantNmA": null,
+      "ratedCurrentA": 10.889,
+      "maxCurrentA": 33.234,
+      "ratedSpeedRpm": 2500.0,
+      "maxSpeedRpm": 5500.0,
+      "inertiaKgM2": 2.61e-05,
+      "ratedTorqueNm": 1.05,
+      "maxTorqueNm": 3.15,
+      "warningTemperatureC": 80.0,
+      "maxTemperatureC": 120.0,
+      "ntcModel": "PT5_25E2"
+    },
+    "reducer": {
+      "ratio": 51.0,
+      "efficiency": null,
+      "backlashArcmin": null,
+      "ratedOutputTorqueNm": 25.0,
+      "maxOutputTorqueNm": 50.0,
+      "peakTorqueMargin": 2.0
+    },
+    "torqueCalibration": [
+      {
+        "currentA": 0.0,
+        "torqueNm": 0.0
+      },
+      {
+        "currentA": 1.83,
+        "torqueNm": 4.1
+      },
+      {
+        "currentA": 2.45,
+        "torqueNm": 6.9
+      },
+      {
+        "currentA": 3.38,
+        "torqueNm": 11.1
+      },
+      {
+        "currentA": 4.24,
+        "torqueNm": 14.7
+      },
+      {
+        "currentA": 5.18,
+        "torqueNm": 18.6
+      },
+      {
+        "currentA": 5.94,
+        "torqueNm": 21.6
+      },
+      {
+        "currentA": 6.8,
+        "torqueNm": 24.8
+      },
+      {
+        "currentA": 7.8,
+        "torqueNm": 28.3
+      },
+      {
+        "currentA": 8.76,
+        "torqueNm": 31.7
+      },
+      {
+        "currentA": 9.81,
+        "torqueNm": 35.6
+      },
+      {
+        "currentA": 11.38,
+        "torqueNm": 40.2
+      },
+      {
+        "currentA": 12.54,
+        "torqueNm": 44.8
+      },
+      {
+        "currentA": 13.69,
+        "torqueNm": 49.2
+      },
+      {
+        "currentA": 15.09,
+        "torqueNm": 54.5
+      },
+      {
+        "currentA": 16.09,
+        "torqueNm": 59.2
+      },
+      {
+        "currentA": 17.92,
+        "torqueNm": 64.7
+      },
+      {
+        "currentA": 18.19,
+        "torqueNm": 66.3
+      },
+      {
+        "currentA": 18.58,
+        "torqueNm": 68.4
+      },
+      {
+        "currentA": 19.36,
+        "torqueNm": 70.4
+      }
+    ],
+    "sensors": {
+      "torque": "KW"
+    },
+    "source": {
+      "project": "neofsa",
+      "path": "CM7/FocDriver/config/actuators/NEO/NEO_75H_KW.json",
+      "sha256": "e7da66765dc9efd21d82728261ac2f8bfd25ccf9be2ee9b52eaa6e9e3d4eb26e",
+      "torqueCalibration": {
+        "path": "CM7/FocDriver/tools/params/param_list_factory_data.py",
+        "sha256": "e92386b0a566d73f0ea5c9e2794c5667c6e1a041113c612087389fb334f7a4c7",
+        "axis": "output",
+        "currentUnit": "A",
+        "torqueUnit": "N*m"
+      }
+    },
+    "torqueCalibrationEnabled": true,
+    "boardConfig": {
+      "shuntResistanceOhm": 0.0025,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScale": 40.0,
+      "gateDriver": "discrete"
+    }
+  }
+}

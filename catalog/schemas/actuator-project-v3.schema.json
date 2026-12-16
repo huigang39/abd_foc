@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abd-foc.local/schemas/actuator-project-v3.schema.json",
+  "title": "Actuator Project Configuration (v3)",
+  "description": "Self-contained ~250-line actuator project JSON decoupling physical board hardware, actuator body & sensors, and firmware control configuration without embedding static MCU sector tables or C contract boilerplate.",
+  "type": "object",
+  "required": ["schema", "schemaVersion", "id", "name", "board", "actuator", "firmware"],
+  "properties": {
+    "schema": { "const": "actuator-project/v3" },
+    "schemaVersion": { "const": 3 },
+    "id": { "type": "string", "minLength": 1 },
+    "name": { "type": "string", "minLength": 1 },
+    "revision": { "type": "integer", "minimum": 1 },
+    "updatedAt": { "type": "string" },
+    "board": {
+      "type": "object",
+      "required": ["mcu", "power", "clocks", "peripherals"],
+      "properties": {
+        "presetId": { "type": ["string", "null"] },
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "boardModel": { "type": "string" },
+        "vendor": { "type": "string" },
+        "boardVersion": { "type": ["string", "null"] },
+        "mcu": { "type": "string", "minLength": 1 },
+        "power": {
+          "type": "object",
+          "properties": {
+            "busVoltageV": { "type": ["number", "null"] },
+            "busVoltageMinV": { "type": ["number", "null"] },
+            "busVoltageMaxV": { "type": ["number", "null"] },
+            "maxCurrentA": { "type": ["number", "null"] },
+            "pwmHz": { "type": ["number", "null"] },
+            "deadtimeNs": { "type": ["number", "null"] },
+            "adcBits": { "type": ["integer", "null"] },
+            "adcClockHz": { "type": ["number", "null"] },
+            "shuntResistanceOhm": { "type": ["number", "null"] },
+            "currentAmplifierGain": { "type": ["number", "null"] },
+            "phaseCurrentScaleA": { "type": ["number", "null"] },
+            "busVoltageScaleV": { "type": ["number", "null"] },
+            "terminalVoltageScaleV": { "type": ["number", "null"] },
+            "flashKiB": { "type": ["integer", "null"] },
+            "eraseKiB": { "type": ["integer", "null"] },
+            "firmwareReserveKiB": { "type": ["integer", "null"] }
+          }
+        },
+        "clocks": { "type": "object" },
+        "peripherals": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "peripheralSettings": { "type": "object" },
+        "driverChips": { "type": "object" },
+        "bindings": {
+          "type": "object",
+          "properties": {
+            "motorEncoder": { "type": ["string", "null"] },
+            "outputEncoder": { "type": ["string", "null"] },
+            "torqueSensor": { "type": ["string", "null"] },
+            "gateDriver": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "actuator": {
+      "type": "object",
+      "required": ["name", "motor", "reducer"],
+      "properties": {
+        "presetId": { "type": ["string", "null"] },
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "motor": {
+          "type": "object",
+          "required": ["polePairs"],
+          "properties": {
+            "polePairs": { "type": "integer", "minimum": 1 },
+            "statorSlots": { "type": ["integer", "null"] },
+            "resistanceOhm": { "type": ["number", "null"] },
+            "inductanceDH": { "type": ["number", "null"] },
+            "inductanceQH": { "type": ["number", "null"] },
+            "fluxWb": { "type": ["number", "null"] },
+            "torqueConstantNmA": { "type": ["number", "null"] },
+            "ratedCurrentA": { "type": ["number", "null"] },
+            "maxCurrentA": { "type": ["number", "null"] },
+            "ratedSpeedRpm": { "type": ["number", "null"] },
+            "maxSpeedRpm": { "type": ["number", "null"] },
+            "ratedTorqueNm": { "type": ["number", "null"] },
+            "maxTorqueNm": { "type": ["number", "null"] },
+            "inertiaKgM2": { "type": ["number", "null"] },
+            "warningTemperatureC": { "type": ["number", "null"] },
+            "maxTemperatureC": { "type": ["number", "null"] },
+            "ntcModel": { "type": ["string", "null"] }
+          }
+        },
+        "reducer": {
+          "type": "object",
+          "properties": {
+            "ratio": { "type": ["number", "null"] },
+            "efficiency": { "type": ["number", "null"] },
+            "backlashArcmin": { "type": ["number", "null"] },
+            "ratedOutputTorqueNm": { "type": ["number", "null"] },
+            "maxOutputTorqueNm": { "type": ["number", "null"] },
+            "peakTorqueMargin": { "type": ["number", "null"] }
+          }
+        },
+        "sensors": {
+          "type": "object",
+          "properties": {
+            "motorEncoder": { "type": ["object", "null"] },
+            "outputEncoder": { "type": ["object", "null"] },
+            "torqueSensor": {
+              "type": "object",
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "model": { "type": ["string", "null"] },
+                "calibrationTable": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["currentA", "torqueNm"],
+                    "properties": {
+                      "currentA": { "type": "number" },
+                      "torqueNm": { "type": "number" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "firmware": {
+      "type": "object",
+      "required": ["modules", "memory"],
+      "properties": {
+        "modules": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "runtimeEnabled": { "type": "boolean" },
+              "parameters": { "type": "object" }
+            }
+          }
+        },
+        "memory": {
+          "type": "object",
+          "properties": {
+            "placementMode": { "type": "string" },
+            "coreImages": { "$ref": "#/properties/firmware/properties/memory/properties/placements" },
+            "placements": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "required": ["bankId"],
+                "properties": {
+                  "bankId": { "type": "string" },
+                  "sectorRange": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": { "type": "string" }
+                  },
+                  "sectorIds": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  },
+                  "budgetKiB": { "type": ["number", "null"] }
+                }
+              }
+            }
+          }
+        },
+        "execution": { "type": "object" },
+        "build": { "type": "object" },
+        "layerVersions": { "type": "object" },
+        "protocol": { "type": "object" },
+        "policy": { "type": "object" }
+      }
+    }
+  }
+}

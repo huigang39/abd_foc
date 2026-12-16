@@ -1,34 +1,11 @@
 use super::*;
-use crate::state::{CALIBRATION_SCOPES, FRICTION_RESULT, scope_title};
-
-fn resolve_dock_panel_spec(panels: &[Value], pid: &str) -> Option<Value> {
-    if let Some(found) = panels.iter().find(|p| p["id"].as_str() == Some(pid)) {
-        return Some(found.clone());
-    }
-    if pid == FRICTION_RESULT {
-        return Some(json!({"id":pid,"title":"摩擦特性","icon":"scope","closable":true}));
-    }
-    if let Some(num_str) = pid.strip_prefix("op::scope:")
-        && let Some(base) = panels
-            .iter()
-            .find(|p| p["id"].as_str() == Some("op::scope"))
-    {
-        let mut cloned = base.clone();
-        if let Some(obj) = cloned.as_object_mut() {
-            obj.insert("id".into(), json!(pid));
-            obj.insert("title".into(), json!(scope_title(num_str)));
-            obj.insert("closable".into(), json!(true));
-        }
-        return Some(cloned);
-    }
-    None
-}
+use crate::workbench::panels::{Activity, playback, resolve as resolve_dock_panel_spec};
 
 pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
     let ws_id = ws_spec["id"].as_str().unwrap_or("operate").to_owned();
     let panels = Rc::new(ws_spec["panels"].as_array().cloned().unwrap_or_default());
 
-    let mut panel_opts: Vec<DockPanelOptions> = panels
+    let panel_opts: Vec<DockPanelOptions> = panels
         .iter()
         .filter_map(|p| {
             let pid = p["id"].as_str()?;
@@ -39,31 +16,31 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
         })
         .collect();
 
-    if panels.iter().any(|p| p["id"].as_str() == Some("op::scope")) {
-        let extra = (2..=32)
-            .map(|n| format!("op::scope:{n}"))
-            .chain(
-                CALIBRATION_SCOPES
-                    .iter()
-                    .map(|item| format!("op::scope:{}", item.0)),
-            )
-            .chain(std::iter::once(FRICTION_RESULT.to_owned()));
-        for id in extra {
-            let mut opt = DockPanelOptions::new(id);
-            opt.closable = Some(true);
-            opt.zoomable = Some(true);
-            panel_opts.push(opt);
+    let metadata = ctx.scope_metadata;
+    let snapshot = ctx.link_fast;
+    let scope = Rc::clone(&ctx.scope_buf);
+    let tab_title = move |pid: &str, spec: Option<&Value>| {
+        if let Some(suffix) = spec.and_then(|s| s["scopeTab"].as_str()) {
+            let _ = metadata.get();
+            return scope
+                .borrow()
+                .scope_title(suffix, &snapshot.get_untracked());
         }
-    }
+        spec.and_then(|v| v["title"].as_str())
+            .unwrap_or(pid)
+            .to_owned()
+    };
+    let drag_title = tab_title.clone();
 
     let layouts_sig = ctx.dock_layouts;
     let ws_for_layout = ws_id.clone();
     let area_ref = ctx.dock_ref.clone();
 
+    let guide = ctx.guide.clone();
     let panels_for_tab = panels.clone();
     let panels_for_tbar = panels.clone();
     let link = ctx.link_fast;
-    let activity = computed(move || panel_activity(&link.get()));
+    let activity = computed(move || Activity::from_link(&link.get()));
     let c_tbar = ctx.clone();
     let ref_for_tab = area_ref.clone();
     let ref_for_tbar = area_ref.clone();
@@ -100,38 +77,26 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
         .render_tab(move |tab: &DockTab| {
             let pid_str = tab.panel.as_str();
             let p_spec = resolve_dock_panel_spec(&panels_for_tab, pid_str);
-            let title = p_spec
-                .as_ref()
-                .and_then(|p| p["title"].as_str())
-                .unwrap_or(pid_str)
-                .to_owned();
+            let title = tab_title(pid_str, p_spec.as_deref());
             let icon = p_spec
                 .as_ref()
                 .and_then(|p| p["icon"].as_str())
                 .unwrap_or("overview")
                 .to_owned();
-            let has_osc = p_spec
-                .as_ref()
-                .and_then(|p| p["blocks"].as_array())
-                .is_some_and(|bs| bs.iter().any(|b| b["kind"].as_str() == Some("oscilloscope")));
-
+            let anchor = guide.anchor(&format!("tab:{pid_str}"));
             let is_active = tab.active;
             let closable = tab.closable;
             let pid_close = tab.panel.clone();
             let area_close = ref_for_tab.clone();
 
-            let is_live = match pid_str {
-                "op::midi" => activity.get().1,
-                "op::gravity" => activity.get().2,
-                "op::control" => activity.get().3,
-                _ => has_osc && activity.get().0,
-            };
+            let is_live=p_spec.as_deref().is_some_and(|panel|activity.get().is_live(panel));
 
             view()
                 .flex()
                 .flex_row()
                 .items_center()
                 .h(px(25.0))
+                .when_some(anchor, |v, anchor| v.element_ref(&anchor))
                 .px_2p5()
                 .gap_1p5()
                 .rounded(px(6.0))
@@ -258,11 +223,7 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
         .render_drag_preview(move |tab: &DockTab| {
             let pid_str = tab.panel.as_str();
             let p_spec = resolve_dock_panel_spec(&panels_for_drag, pid_str);
-            let title = p_spec
-                .as_ref()
-                .and_then(|p| p["title"].as_str())
-                .unwrap_or(pid_str)
-                .to_owned();
+            let title = drag_title(pid_str, p_spec.as_deref());
             let icon = p_spec
                 .as_ref()
                 .and_then(|p| p["icon"].as_str())
@@ -314,7 +275,7 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
                 return view().into_element();
             };
             let body = render_dock_panel_body(&c_panel, &p_spec);
-            if pid == "op::midi" || pid.starts_with("op::scope") {
+            if playback(&p_spec).is_some() {
                 let media = c_panel.media_panel;
                 let name = pid.to_owned();
                 view().size_full().min_h(px(0.)).min_w(px(0.))
@@ -348,14 +309,14 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
 }
 
 fn render_dock_panel_body(ctx: &StudioCtx, p_spec: &Value) -> AnyElement {
-    if p_spec["id"] == FRICTION_RESULT {
-        return super::scope::friction::render_result(ctx);
-    }
     let layout_mode = p_spec["layout"].as_str().unwrap_or("scroll");
     let mut blocks = p_spec["blocks"].as_array().cloned().unwrap_or_default();
     for block in &mut blocks {
         if block["kind"] == "oscilloscope" {
             block["panelId"] = p_spec["id"].clone();
+            if let Some(tab) = p_spec.get("scopeTab") {
+                block["scopeTab"] = tab.clone();
+            }
         }
     }
 
@@ -390,40 +351,5 @@ fn render_dock_panel_body(ctx: &StudioCtx, p_spec: &Value) -> AnyElement {
             .into_element()
     } else {
         content.h_full().into_element()
-    }
-}
-
-fn panel_activity(state: &Value) -> (bool, bool, bool, bool) {
-    if state["connected"] != true {
-        return (false, false, false, false);
-    }
-    let midi = state["midi"]["playing"] == true && state["midi"]["paused"] != true;
-    let gravity = matches!(
-        state["gravity"]["phase"].as_str(),
-        Some("identifying" | "compensating")
-    );
-    let control = state["enabled"] == true
-        || state["waveforms"]["running"] == true
-        || state["workflows"]
-            .as_array()
-            .is_some_and(|items| items.iter().any(|wf| wf["phase"] == "running"));
-    (true, midi, gravity, control)
-}
-
-#[cfg(test)]
-mod activity_tests {
-    use super::*;
-    #[test]
-    fn live_dots_need_an_active_connected_panel() {
-        let mut status = json!({"connected":true,"enabled":false,"midi":{"playing":true,"paused":false},
-            "gravity":{"phase":"identifying"},"workflows":[{"phase":"running"}]});
-        assert_eq!(panel_activity(&status), (true, true, true, true));
-        status["midi"]["paused"] = json!(true);
-        status["gravity"]["phase"] = json!("idle");
-        status["workflows"][0]["phase"] = json!("committed");
-        assert_eq!(panel_activity(&status), (true, false, false, false));
-        status["enabled"] = json!(true);
-        status["connected"] = json!(false);
-        assert_eq!(panel_activity(&status), (false, false, false, false));
     }
 }

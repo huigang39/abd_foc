@@ -1,4 +1,7 @@
 use super::*;
+mod statistics;
+mod trigger;
+mod window;
 
 impl RtscopeDaemonState {
     pub(super) fn estimated_rate_hz(&self) -> f64 {
@@ -11,78 +14,23 @@ impl RtscopeDaemonState {
         ((self.samples.len() - 1) as f64 / span).clamp(1.0, 100_000.0)
     }
 
-    pub(super) fn compute_dynamic_frame(
-        &self,
-        summary_only: bool,
-    ) -> (Value, Vec<Value>, Vec<Value>, Value, Value, String) {
-        let latest_t = self.samples.back().map(|r| r[0]).unwrap_or(0.0);
-        let eff_trig_ch = if !self.trigger_channel.is_empty() {
-            self.trigger_channel.clone()
-        } else {
-            self.visible_channels.first().cloned().unwrap_or_default()
-        };
+    pub fn build_scope_frame(&self) -> Value {
+        self.frame(false)
+    }
 
-        let (t_min, t_max, trigger_marker) = if self.trigger_mode == "single" {
-            if let Some(t_hit) = self.single_triggered_at {
-                let lo = (t_hit - self.window_s * 0.30).max(0.0);
-                let hi = lo + self.window_s;
-                (
-                    lo,
-                    hi,
-                    json!({
-                        "t": t_hit,
-                        "level": self.trigger_level,
-                        "channel": eff_trig_ch,
-                        "locked": true,
-                        "state": if self.paused { "captured" } else { "capturing" }
-                    }),
-                )
-            } else {
-                let lo = (latest_t - self.window_s).max(0.0);
-                (
-                    lo,
-                    lo + self.window_s,
-                    json!({
-                        "level": self.trigger_level,
-                        "channel": eff_trig_ch,
-                        "locked": false,
-                        "state": if self.single_armed { "armed" } else { "idle" }
-                    }),
-                )
-            }
-        } else if self.trigger_mode == "normal" && !eff_trig_ch.is_empty() {
-            if let Some(t_cross) = self.find_recent_trigger_crossing(&eff_trig_ch, latest_t) {
-                let lo = (t_cross - self.window_s * 0.25).max(0.0);
-                let hi = lo + self.window_s;
-                (
-                    lo,
-                    hi,
-                    json!({
-                        "t": t_cross,
-                        "level": self.trigger_level,
-                        "channel": eff_trig_ch,
-                        "locked": true,
-                        "state": "trig"
-                    }),
-                )
-            } else {
-                let lo = (latest_t - self.window_s).max(0.0);
-                (
-                    lo,
-                    lo + self.window_s,
-                    json!({
-                        "level": self.trigger_level,
-                        "channel": eff_trig_ch,
-                        "locked": false,
-                        "state": "wait"
-                    }),
-                )
-            }
-        } else {
-            let lo = (latest_t - self.window_s).max(0.0);
-            (lo, latest_t.max(lo + 1e-3), Value::Null)
-        };
-
+    pub(super) fn frame(&self, summary_only: bool) -> Value {
+        let (t_min, t_max, trigger_marker, eff_trig_ch) = self.trigger_window();
+        let win_start_idx = self.samples.partition_point(|r| r[0] < t_min);
+        let win_end_idx = self
+            .samples
+            .partition_point(|r| r[0] <= t_max)
+            .max(win_start_idx);
+        let metadata: Vec<_> = self
+            .channels
+            .iter()
+            .enumerate()
+            .map(|(i, id)| self.channel_meta(id, i))
+            .collect();
         let max_buckets = (self.viewport_px / 2).clamp(160, 1800);
         let fallback_visible: Vec<String> = if !self.visible_channels.is_empty() {
             self.visible_channels.clone()
@@ -90,28 +38,24 @@ impl RtscopeDaemonState {
             self.channels
                 .iter()
                 .enumerate()
-                .filter(|(i, c)| !self.is_hidden_channel(c, *i))
+                .filter(|(i, _)| !metadata[*i].hidden)
                 .take(3)
                 .map(|(_, c)| c.clone())
                 .collect()
         };
 
-        let mut chip_items = Vec::new();
+        let mut chip_items = Vec::with_capacity(metadata.len());
+        let mut trig_channels = Vec::with_capacity(metadata.len());
         for (idx, ch_name) in self.channels.iter().enumerate() {
-            if self.is_hidden_channel(ch_name, idx) {
+            let meta = &metadata[idx];
+            if meta.hidden {
                 continue;
             }
-            let meta = self.channel_meta(ch_name, idx);
-            let latest = self.latest_value_of(ch_name);
+            trig_channels.push(json!({"value":meta.id,"label":meta.label,"unit":meta.unit}));
+            let latest = self.latest_in_column(idx);
             let visible = fallback_visible.iter().any(|v| v == ch_name);
-            let live_text = latest.map(|v| {
-                if meta.unit.is_empty() {
-                    format_compact_num(v)
-                } else {
-                    format!("{}{}", format_compact_num(v), meta.unit)
-                }
-            });
             let val_only = latest.map(format_compact_num);
+            let live_text = val_only.as_ref().map(|s| format!("{}{}", s, meta.unit));
             chip_items.push(json!({
                 "id": meta.id,
                 "label": meta.label,
@@ -136,11 +80,6 @@ impl RtscopeDaemonState {
         let plot_payload = if summary_only {
             Value::Null
         } else if let Some(tab) = active_tab_obj {
-            let win_start_idx = self.samples.partition_point(|r| r[0] < t_min);
-            let win_end_idx = self
-                .samples
-                .partition_point(|r| r[0] <= t_max)
-                .max(win_start_idx);
             match &tab.kind {
                 ScopeTabKind::LiveTimeDomain { channels, .. } => {
                     let selected = if channels.is_empty() {
@@ -153,7 +92,7 @@ impl RtscopeDaemonState {
                     if self.scale_mode == "dual" {
                         for ch_name in selected {
                             if let Some(col) = self.channels.iter().position(|c| c == ch_name) {
-                                let g = self.channel_meta(ch_name, col).axis_group;
+                                let g = metadata[col].axis_group.clone();
                                 if left_group.is_none() {
                                     left_group = Some(g);
                                 } else if left_group.as_deref() != Some(g.as_str())
@@ -170,7 +109,7 @@ impl RtscopeDaemonState {
                     let ov_stride = (self.samples.len() / 192).max(1);
                     for ch_name in selected {
                         if let Some(col) = self.channels.iter().position(|c| c == ch_name) {
-                            let meta = self.channel_meta(ch_name, col);
+                            let meta = &metadata[col];
                             let raw: Vec<[f64; 2]> = self
                                 .samples
                                 .range(win_start_idx..win_end_idx)
@@ -188,13 +127,12 @@ impl RtscopeDaemonState {
                                 if self.scale_mode == "normalized" && !raw.is_empty() {
                                     let mid = (raw_min + raw_max) * 0.5;
                                     let half = ((raw_max - raw_min) * 0.5).max(1e-6);
-                                    let norm: Vec<[f64; 2]> = raw
-                                        .iter()
-                                        .map(|&[t, y]| {
-                                            [t, ((y - mid) / half * 85.0).clamp(-100.0, 100.0)]
-                                        })
-                                        .collect();
-                                    (decimate_minmax(&norm, max_buckets), "left")
+                                    let mut plot = decimate_minmax(&raw, max_buckets);
+                                    for point in &mut plot {
+                                        point[1] =
+                                            ((point[1] - mid) / half * 85.0).clamp(-100.0, 100.0);
+                                    }
+                                    (plot, "left")
                                 } else {
                                     let axis = if self.scale_mode == "dual"
                                         && left_group.is_some()
@@ -238,7 +176,9 @@ impl RtscopeDaemonState {
                                 "points": plot_pts,
                                 "overview": overview_pts
                             }));
-                            raw_for_cursors.push((meta, raw));
+                            if self.cursor_a.is_some() || self.cursor_b.is_some() {
+                                raw_for_cursors.push((meta.clone(), raw));
+                            }
                         }
                     }
 
@@ -283,18 +223,18 @@ impl RtscopeDaemonState {
                     let mut series_json = Vec::new();
                     let mut bin_hz = 0.;
                     let mut nyquist = 0.;
-                    if let Some(mut fft) =
-                        crate::spectrum_math::WindowFft::new(win_start_idx..win_end_idx, self.fft_points, |i| {
-                            self.samples[i][0]
-                        })
-                    {
+                    if let Some(mut fft) = crate::spectrum_math::WindowFft::new(
+                        win_start_idx..win_end_idx,
+                        self.fft_points,
+                        |i| self.samples[i][0],
+                    ) {
                         bin_hz = fft.bin_hz();
                         nyquist = fft.nyquist();
                         for ch_name in selected {
                             let Some(col) = self.channels.iter().position(|c| c == ch_name) else {
                                 continue;
                             };
-                            let meta = self.channel_meta(ch_name, col);
+                            let meta = &metadata[col];
                             let Some((mean, pts)) =
                                 fft.spectrum(|i| self.samples[i].get(1 + col).copied())
                             else {
@@ -352,98 +292,8 @@ impl RtscopeDaemonState {
             json!({ "xLabel": "X", "yLabel": "Y", "series": [] })
         };
 
-        let mut stat_rows = Vec::new();
-        let mut sparklines = serde_json::Map::new();
-        let stat_start_idx = self.samples.partition_point(|r| r[0] < t_min);
-        for (col, ch_name) in self.channels.iter().enumerate() {
-            let meta = self.channel_meta(ch_name, col);
-            let hidden = self.is_hidden_channel(ch_name, col);
-            if summary_only && hidden {
-                continue;
-            }
-            let mut win_pts = Vec::new();
-            let (mut count, mut sum, mut sum_sq) = (0usize, 0.0, 0.0);
-            let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
-            let mut latest = 0.0;
-            for row in self.samples.range(stat_start_idx..) {
-                if let Some(&value) = row.get(col + 1).filter(|v| v.is_finite()) {
-                    count += 1;
-                    sum += value;
-                    sum_sq += value * value;
-                    latest = value;
-                    min = min.min(value);
-                    max = max.max(value);
-                    if !summary_only {
-                        win_pts.push([row[0], value]);
-                    }
-                }
-            }
-            if count > 0 {
-                let mean = sum / count as f64;
-                if !summary_only {
-                    sparklines.insert(
-                        ch_name.clone(),
-                        json!({
-                            "color": meta.color,
-                            "colorIndex": col,
-                            "mean": mean,
-                            "latest": latest,
-                            "min": min,
-                            "max": max,
-                            "points": decimate_minmax(&win_pts, 44)
-                        }),
-                    );
-                }
-                if !hidden {
-                    let rms = (sum_sq / count as f64).sqrt();
-                    let title_with_unit = if meta.unit.is_empty() {
-                        meta.label
-                    } else {
-                        format!("{} ({})", meta.label, meta.unit)
-                    };
-                    stat_rows.push(json!({
-                        "id": ch_name,
-                        "cells": [
-                            title_with_unit,
-                            format!("{latest:.4}"),
-                            format!("{mean:.4}"),
-                            format!("{rms:.4}"),
-                            format!("{:.4}", max - min),
-                            format!("{max:.4}"),
-                            format!("{min:.4}")
-                        ]
-                    }));
-                }
-            } else if !summary_only {
-                sparklines.insert(
-                    ch_name.clone(),
-                    json!({
-                        "color": meta.color,
-                        "colorIndex": col,
-                        "points": []
-                    }),
-                );
-            }
-        }
-
-        (
-            plot_payload,
-            chip_items,
-            stat_rows,
-            Value::Object(sparklines),
-            cursor_readout,
-            eff_trig_ch,
-        )
-    }
-
-    pub fn build_scope_frame(&self) -> Value {
-        self.frame(false)
-    }
-
-    pub(super) fn frame(&self, summary_only: bool) -> Value {
-        let (plot_payload, chip_items, stat_rows, sparklines, cursor_readout, eff_trig_ch) =
-            self.compute_dynamic_frame(summary_only);
-
+        let (stat_rows, sparklines) =
+            self.statistics(win_start_idx..win_end_idx, &metadata, summary_only);
         let rate = self.estimated_rate_hz();
         let tab_items: Vec<Value> = self
             .tabs
@@ -463,21 +313,6 @@ impl RtscopeDaemonState {
             })
             .collect();
 
-        let trig_channels: Vec<Value> = self
-            .channels
-            .iter()
-            .enumerate()
-            .filter(|(i, c)| !self.is_hidden_channel(c, *i))
-            .map(|(i, c)| {
-                let meta = self.channel_meta(c, i);
-                json!({
-                    "value": meta.id,
-                    "label": meta.label,
-                    "unit": meta.unit
-                })
-            })
-            .collect();
-
         let cursor_summary = if cursor_readout.is_null() {
             Value::Null
         } else {
@@ -489,7 +324,7 @@ impl RtscopeDaemonState {
             })
         };
 
-        json!({
+        let mut frame = json!({
             "tool": "rtscope",
             "revision": self.ui_revision,
             "profileName": self.profile.as_ref().map(|p| p.name.as_str()).unwrap_or(""),
@@ -507,16 +342,17 @@ impl RtscopeDaemonState {
                 "channel": eff_trig_ch,
                 "edge": self.trigger_edge,
                 "level": self.trigger_level,
-                "options": trig_channels
             },
             "hasCursors": self.cursor_a.is_some() || self.cursor_b.is_some(),
-            "cursorSummary": cursor_summary,
             "userCustomizedChannels": self.user_customized_channels,
             "visibleChannels": self.visible_channels,
-            "channelChips": chip_items,
-            "statsRows": stat_rows,
-            "sparklines": sparklines,
-            "plot": plot_payload
-        })
+        });
+        frame["trigger"]["options"] = Value::Array(trig_channels);
+        frame["cursorSummary"] = cursor_summary;
+        frame["channelChips"] = Value::Array(chip_items);
+        frame["statsRows"] = Value::Array(stat_rows);
+        frame["sparklines"] = sparklines;
+        frame["plot"] = plot_payload;
+        frame
     }
 }

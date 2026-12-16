@@ -18,7 +18,7 @@ use std::path::Path;
 
 pub fn schema() -> Value {
     use crate::tr;
-    json!({
+    let schema = json!({
         "tool": "rtlink",
         "version": env!("CARGO_PKG_VERSION"),
         "description": tr(
@@ -39,7 +39,7 @@ pub fn schema() -> Value {
             "jlink": [
                 {"flag": "--probe <serial>", "aliases": ["--serial"], "description": tr("J-Link USB serial number (auto-selects when only one probe is attached)", "J-Link USB 序列号 (仅连接单个探针时自动选择)")},
                 {"flag": "--speed-khz <khz>", "description": tr("SWD/JTAG clock in kHz (default: 4000, auto-tunes downward on connection failure)", "SWD/JTAG 时钟频率 kHz (默认: 4000, 连接失败自动降频重试)")},
-                {"flag": "--device <chip>", "description": tr("SEGGER J-Link target device/core name (e.g. STM32G474RE, STM32H745II, HPM5E3YxGNx, Cortex-M7)", "SEGGER J-Link 目标芯片或内核型号 (如 STM32G474RE, STM32H745II, HPM5E3YxGNx, Cortex-M7)")},
+                {"flag": "--device <chip>", "description": tr("SEGGER J-Link target device/core name", "SEGGER J-Link 目标芯片或内核型号")},
                 {"flag": "--interface <swd|jtag>", "description": tr("Debug interface (default: swd)", "调试物理接口 (默认: swd)")},
                 {"flag": "--elf <fw.elf>", "description": tr("Compiled ELF/AXF symbol file for virtual SDO/PDO DWARF resolution", "编译产物 ELF/AXF 符号文件, 用于解析 DWARF 变量地址与类型")}
             ],
@@ -85,18 +85,16 @@ pub fn schema() -> Value {
                 "subcommands": [
                     {"name": "map", "args": ["[--interface <nic> --slave <pos>]"], "description": tr("Inspect TxPDO and RxPDO mapping layout (Profile bindings or live EtherCAT slave PDO layout)", "查看 TxPDO 与 RxPDO 映射布局 (Profile 双传输绑定或从站实时 PDO 映射)")},
                     {"name": "read", "args": ["[--txpdo <target>...]"], "description": tr("Capture a single-frame synchronous TxPDO snapshot", "单次读取一帧 TxPDO 过程数据快照")},
-                    {"name": "run", "args": ["[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--plan <plan.json>]", "[--duration-ms <ms>]", "[--hz <default_hz>]", "[--csv <out.csv>]", "[--hold]", "[--udp <host:port>]", "[--listen-udp <port>]", "[--gui]"], "description": tr("Run cyclic TxPDO/RxPDO exchange (pass --dmr to stream directly over an existing `rtlink connect` J-Link session without re-handshaking SWD/JTAG; pass --gui to stream to abd_foc GUI)", "运行周期多频 TxPDO 采样与 RxPDO 信号发送 (传 --dmr 可直接复用现有 `rtlink connect` 会话不断开重握手 SWD/JTAG; 传 --gui 直接推流到 abd_foc GUI)")}
+                    {"name": "run", "args": ["[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--plan <plan.json>]", "[--duration-ms <ms>]", "[--hz <default_hz>]", "[--csv <out.csv>]", "[--hold]", "[--udp <host:port>]", "[--listen-udp <port>]", "[--gui]"], "description": tr("Run cyclic TxPDO/RxPDO exchange (pass --dmr to stream directly over an existing `rtlink connect` J-Link session without re-handshaking SWD/JTAG; pass --gui to stream to RTStudio)", "运行周期多频 TxPDO 采样与 RxPDO 信号发送 (传 --dmr 可直接复用现有 `rtlink connect` 会话不断开重握手 SWD/JTAG; 传 --gui 直接推流到 RTStudio)")}
                 ]
             },
             {"name": "gui", "args": ["[--profile <profile.json>]", "[--txpdo <[mode:]target[@hz]>...]", "[--rxpdo <[mode:]target[@hz]=signal>...]", "[--dmr]", "[--widget <key:switch|slider|select|number:...>...]", "[--controls <controls.json>]", "[--panel <c1,c2...>...]", "[--duration-ms <0>]", "[--no-open]"], "description": tr("Launch or attach to rtstudio Desktop GUI and stream live PDO telemetry, waveforms, and custom controls", "打开或连接到 rtstudio 工作台，显示实时 PDO 数据、波形和自定义控件")},
-            {"name": "daemon", "args": ["[--port <port>]", "[--profile <profile.json>]", "[--scope-port <port>]"], "description": tr("Run shared background rtlink JSON-RPC daemon for concurrent rtstudio GUI and CLI access", "启动 rtlink 后台通信服务，工作台和命令行可同时使用该服务")},
-            {"name": "midi", "args": ["--file <song.mid>"], "description": tr("Inspect MIDI excitation notes and piano-roll vector canvas preview", "解析 MIDI 激励乐曲音符与钢琴卷帘矢量预览帧")},
             {"name": "tui", "args": ["[--profile <profile.json>]", "[--device <chip>]", "[--elf <fw.elf>]", "[--watch <target>...]"], "description": tr("Launch interactive terminal UI for device discovery, unified SDO/PDO monitoring, and online editing", "启动交互式终端界面: 设备发现, SDO/PDO 实时监控趋势与在线改值")}
         ],
         "examples": [
             "rtlink capabilities",
             "rtlink discover",
-            "rtlink connect --device STM32F407VG --elf fw.elf --confirm-core-halt",
+            "rtlink connect --device Cortex-M4 --elf fw.elf --confirm-core-halt",
             "rtlink connect --transport ethercat --interface \"\\Device\\NPF_{...}\" --slave 1",
             "rtlink mem-read --address 0x20000100 --bytes 16 --type f32",
             "rtlink mem-write --address 0x20000100 --type f32 --value 1.25 --verify",
@@ -110,7 +108,8 @@ pub fn schema() -> Value {
             "rtlink tui",
             "rtlink disconnect"
         ]
-    })
+    });
+    schema
 }
 
 pub(crate) fn encode_hex(bytes: &[u8]) -> String {
@@ -152,55 +151,7 @@ pub(crate) fn decode_hex(raw: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-pub(crate) fn find_option(args: &[String], name: &str) -> Option<String> {
-    let mut index = 0;
-    while index < args.len() {
-        if args[index] == name {
-            return args.get(index + 1).cloned();
-        }
-        if let Some(rest) = args[index].strip_prefix(name)
-            && let Some(value) = rest.strip_prefix('=')
-        {
-            return Some(value.to_owned());
-        }
-        index += 1;
-    }
-    None
-}
-
-pub(crate) fn required_option(args: &[String], name: &str) -> Result<String, String> {
-    find_option(args, name).ok_or_else(|| {
-        if crate::is_zh() {
-            format!("缺少参数 {name}, 请补充后重试")
-        } else {
-            format!("Missing required option {name}")
-        }
-    })
-}
-
-pub(crate) fn has_flag(args: &[String], name: &str) -> bool {
-    args.iter().any(|item| item == name)
-}
-
-pub(crate) fn collect_options(args: &[String], name: &str) -> Vec<String> {
-    let mut values = Vec::new();
-    let mut index = 0;
-    while index < args.len() {
-        if args[index] == name {
-            if let Some(value) = args.get(index + 1) {
-                values.push(value.clone());
-                index += 2;
-                continue;
-            }
-        } else if let Some(rest) = args[index].strip_prefix(name)
-            && let Some(value) = rest.strip_prefix('=')
-        {
-            values.push(value.to_owned());
-        }
-        index += 1;
-    }
-    values
-}
+pub(crate) use rt_shared::terminal::options::{collect_options, find_option, has_flag, required_option};
 
 pub(crate) fn parse_u32(raw: &str, label: &str) -> Result<u32, String> {
     let trimmed = raw.trim().replace('_', "");
@@ -409,6 +360,8 @@ fn run_capabilities() -> Value {
             "reason": if item.available { "" } else { item.reason }
         })).collect::<Vec<_>>(),
         "jlinkExecutable": jlink_executable().map(|path| path.display().to_string()),
+        "jlinkLibrary": crate::jlink::jlink_library(),
+        "jlinkVersion": crate::jlink::jlink_version(),
         "jlinkCommunicationModes": ["dmr", "hss", "rtt", "rtt-plus"]
     })
 }
@@ -564,31 +517,6 @@ pub fn run(
                 return crate::terminal::launch_studio(crate::gui_bridge::find_rtstudio_executable(),"operate",&args[1..]);
             }
             model_cli::run_gui(&args[1..], progress)
-        }
-        "daemon" => {
-            let port = find_option(args, "--port")
-                .and_then(|s| s.parse::<u16>().ok())
-                .unwrap_or(0);
-            let scope_port = find_option(args, "--scope-port").and_then(|s| s.parse::<u16>().ok());
-            let prof = find_option(args, "--profile");
-            crate::daemon::run_daemon(port, prof.as_deref().map(Path::new), scope_port)
-        }
-        "midi" => {
-            let song = match find_option(args, "--file") {
-                Some(p) => crate::midi::MidiSong::load_file(Path::new(&p))?,
-                None => crate::midi::MidiSong::default(),
-            };
-            let track = song
-                .tracks
-                .first()
-                .ok_or_else(|| "MIDI 文件中无可用轨道".to_owned())?;
-            Ok(json!({
-                "title": format!("{} · {}", song.name, track.title),
-                "durationS": track.duration_s,
-                "noteCount": track.notes.len(),
-                "trackCount": song.tracks.len(),
-                "canvas": track.build_piano_roll_canvas(0.0, false)
-            }))
         }
         "tui" => crate::tui::run(&args[1..]),
         "flash-inspect" | "flash-write" | "flash-erase" | "flash-backup" | "flash-verify" => {

@@ -19,7 +19,6 @@ pub(super) struct ScopeToolbar {
     pub next_cursor_b: Signal<bool>,
     pub frozen_samples: Memo<Option<Rc<ScopeSampleBuffer>>>,
     pub time_plot_memo: Memo<(Rc<ScopePlot>, Option<Value>, std::ops::Range<usize>)>,
-    pub time_chart_size: Signal<(f64, f64)>,
 }
 
 impl ScopeToolbar {
@@ -42,7 +41,6 @@ impl ScopeToolbar {
             next_cursor_b,
             frozen_samples,
             time_plot_memo,
-            time_chart_size,
         } = self;
         let ChannelControls {
             scale_mode_sig,
@@ -86,6 +84,8 @@ impl ScopeToolbar {
         let set_hz = live_parameter(ctx.clone(), "conn.set", "sampleHz");
         let c_csv_cb = ctx.clone();
         let labels = ctx.scope_value_labels;
+        let position_ctx = ctx.clone();
+        let position_view = ctx.position_view;
         let display = ctx.clone();
         let label_shortcut = ctx.clone();
         let b50 = Rc::clone(scope_buf_rc);
@@ -310,12 +310,16 @@ impl ScopeToolbar {
                                         let tc = trig_ch_sig.get_untracked();
                                         if let Some(pos) = b.channels.iter().position(|c| c == &tc)
                                         {
-                                            let col = pos + 1;
+                                            let col = DisplayColumn::new(
+                                                pos + 1,
+                                                &tc,
+                                                &position_view.get_untracked(),
+                                            );
                                             let take_n = b.rows.len().min(512);
                                             let mut lo = f64::INFINITY;
                                             let mut hi = f64::NEG_INFINITY;
                                             for r in b.rows.iter().rev().take(take_n) {
-                                                if let Some(&v) = r.get(col)
+                                                if let Some(v) = col.read(r)
                                                     && v.is_finite()
                                                 {
                                                     lo = lo.min(v);
@@ -426,8 +430,7 @@ impl ScopeToolbar {
                                     cursor_b_sig.set(None);
                                 } else {
                                     let (doc, _, _) = time_plot_memo.get_untracked();
-                                    let (_, _, lo, hi) =
-                                        doc.x_bounds(time_chart_size.get_untracked().0);
+                                    let (lo, hi) = doc.x_range();
                                     let Some(latest) = doc.axes["fullXMax"].as_f64() else {
                                         return;
                                     };
@@ -527,7 +530,7 @@ impl ScopeToolbar {
             )
             .child(dynamic(move || {
                 if show_channels.get() {
-                    channels::channel_strip(controls)
+                    channels::channel_strip(&position_ctx, controls)
                 } else {
                     view().into_element()
                 }

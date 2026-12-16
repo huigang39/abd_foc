@@ -1,6 +1,8 @@
 use super::*;
+use crate::state::{DisplayColumn, PositionView};
+mod axes;
+use axes::Axes;
 mod control;
-pub(super) mod friction;
 mod spectrum;
 mod time_domain;
 use crate::canvas_plot::{CurvePattern, ScopeCurve, ScopePlot, paint_scope_plot, scope_color};
@@ -11,6 +13,36 @@ mod colors;
 mod picker;
 mod toolbar;
 use toolbar::ScopeToolbar;
+
+pub(super) fn position_turn_switch(ctx: &StudioCtx, id: &str) -> AnyElement {
+    let Some(axis) = PositionView::axis(id) else {
+        return view().into_element();
+    };
+    let ctx = ctx.clone();
+    let id = id.to_owned();
+    dynamic(move || {
+        let single = ctx.position_view.get().single(&id);
+        let editor = ctx.clone();
+        let name = PositionView::label(axis);
+        view()
+            .flex()
+            .flex_row()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1p5()
+            .child(text("单圈").text_xs().text_color(pal::TEXT_SECONDARY))
+            .child(toggle(
+                &format!("position-turn-{id}"),
+                format!("{name}位置单圈显示"),
+                single,
+                false,
+                move |next| editor.set_single_turn(axis, *next),
+            ))
+            .into_element()
+    })
+    .into_element()
+}
+
 #[derive(Clone, Copy)]
 struct ChannelControls {
     visible_channels: Signal<Vec<String>>,
@@ -24,21 +56,6 @@ struct ChannelControls {
     trig_mode_sig: Signal<String>,
     trig_ch_sig: Signal<String>,
     channel_defs_memo: Memo<Vec<Value>>,
-}
-
-fn is_right_axis_channel(buf: &ScopeSampleBuffer, ch_id: &str, ch_def: Option<&Value>) -> bool {
-    if let Some(arr) = buf.axis_groups["right"].as_array()
-        && arr.iter().any(|v| v.as_str() == Some(ch_id))
-    {
-        return true;
-    }
-    if let Some(arr) = buf.axis_groups["left"].as_array()
-        && arr.iter().any(|v| v.as_str() == Some(ch_id))
-    {
-        return false;
-    }
-    let unit = ch_def.and_then(|d| d["unit"].as_str()).unwrap_or("");
-    matches!(unit, "A" | "N·m" | "Nm")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -138,7 +155,30 @@ fn make_curve(
     }
 }
 
-pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyElement {
+fn trigger_values(trigger: &Value) -> (String, String, String, f64) {
+    let mode = trigger["mode"]
+        .as_str()
+        .filter(|m| matches!(*m, "normal" | "single"))
+        .unwrap_or("auto");
+    let channel = trigger["channel"].as_str().unwrap_or_default();
+    let edge = if trigger["edge"] == "falling" {
+        "falling"
+    } else {
+        "rising"
+    };
+    (
+        mode.into(),
+        channel.into(),
+        edge.into(),
+        trigger["level"].as_f64().unwrap_or_default(),
+    )
+}
+
+pub(super) fn render_oscilloscope_block(
+    ctx: &StudioCtx,
+    panel_id: &str,
+    tab: Option<&str>,
+) -> AnyElement {
     let time_chart_size = signal((820.0_f64, 420.0_f64));
     let time_hover_x = signal(None::<f64>);
     let last_wheel = Rc::new(RefCell::new(Instant::now() - Duration::from_secs(1)));
@@ -148,13 +188,17 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
     let scope_buf_rc = Rc::clone(&ctx.scope_buf);
 
     let selection = ctx.scope_selections.borrow().get(panel_id).cloned();
-    let customized = selection.is_some() || panel_id != "op::scope";
-    let saved = selection.unwrap_or_default();
+    let customized = selection.is_some() || tab.is_some();
+    let wait_for_preset =
+        std::cell::Cell::new(selection.is_none() && scope_buf_rc.borrow().preset_tabs.is_none());
+    let saved = selection
+        .or_else(|| scope_buf_rc.borrow().scope_defaults(tab))
+        .unwrap_or_default();
     let start = saved
         .from
         .filter(|v| v.0 == scope_buf_rc.borrow().epoch)
         .map(|v| v.1);
-    let init_vis = if customized {
+    let init_vis = if customized || !saved.channels.is_empty() {
         saved.channels
     } else {
         let b = scope_buf_rc.borrow();
@@ -180,13 +224,24 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
     let win_s_sig = signal(saved.window.unwrap_or(2.0_f64));
     let view_mode_sig = signal(ScopeViewMode::Follow);
     let drag_last_x = Rc::new(RefCell::new(None::<f64>));
-    let scale_mode_sig = signal("dual".to_owned());
-    let trig_mode_sig = signal("auto".to_owned());
-    let trig_ch_sig = signal(String::new());
-    let trig_edge_sig = signal("rising".to_owned());
-    let trig_lvl_sig = signal(0.0_f64);
-    let show_fft_sig = signal(false);
-    let fft_points = signal(2048usize);
+    let scale_mode_sig = signal(saved.scale_mode.unwrap_or_else(|| "dual".to_owned()));
+    let (mode, channel, edge, level) = trigger_values(&saved.trigger);
+    let trig_mode_sig = signal(mode);
+    let trig_ch_sig = signal(channel);
+    let trig_edge_sig = signal(edge);
+    let trig_lvl_sig = signal(level);
+    let spectrum_view = ctx.scope_spectra.borrow_mut().panel(panel_id);
+    let restored = spectrum_view.get();
+    let show_fft_sig = signal(restored.enabled);
+    let fft_points = signal(restored.points);
+    let fft_band = signal(restored.band);
+    effect(move || {
+        spectrum_view.set(crate::state::SpectrumView {
+            enabled: show_fft_sig.get(),
+            points: fft_points.get(),
+            band: fft_band.get(),
+        });
+    });
     let paused_sig = signal(false);
     let frozen_t_sig = signal(None::<f64>);
     let local_min_t_sig = signal(start);
@@ -214,6 +269,8 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
                 selection.channels = added.clone();
                 selection.hidden = hid.clone();
                 selection.window = Some(win_s_sig.get());
+                selection.scale_mode = Some(scale_mode_sig.get());
+                selection.trigger = json!({"mode":trig_mode_sig.get(), "channel":trig_ch_sig.get(), "edge":trig_edge_sig.get(), "level":trig_lvl_sig.get()});
                 selection.from = local_min_t_sig
                     .get()
                     .map(|t| (view_ctx.scope_buf.borrow().epoch, t));
@@ -229,6 +286,7 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
     }
     {
         let buf_seed = Rc::clone(&scope_buf_rc);
+        let tab = tab.map(str::to_owned);
         let initial = buf_seed.borrow();
         let last_reset = std::cell::Cell::new((initial.epoch, initial.clear_seq));
         drop(initial);
@@ -245,6 +303,26 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
                 cursor_a_sig.set(None);
                 cursor_b_sig.set(None);
             }
+            if b.preset_tabs.is_some()
+                && wait_for_preset.replace(false)
+                && (!user_customized.get_untracked() || tab.is_some())
+                && let Some(selection) = b.scope_defaults(tab.as_deref())
+            {
+                if !selection.channels.is_empty() {
+                    visible_channels.set(selection.channels);
+                }
+                if let Some(window) = selection.window {
+                    win_s_sig.set(window);
+                }
+                if let Some(scale) = selection.scale_mode {
+                    scale_mode_sig.set(scale);
+                }
+                let (mode, channel, edge, level) = trigger_values(&selection.trigger);
+                trig_ch_sig.set(channel);
+                trig_edge_sig.set(edge);
+                trig_lvl_sig.set(level);
+                trig_mode_sig.set(mode);
+            }
             if !user_customized.get_untracked()
                 && visible_channels.get_untracked().is_empty()
                 && !b.default_visible.is_empty()
@@ -255,7 +333,7 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
                 if !trig_ch_sig.get_untracked().is_empty() {
                     trig_ch_sig.set(String::new());
                 }
-            } else if !b.channels.contains(&trig_ch_sig.get_untracked()) {
+            } else if !b.channels.is_empty() && !b.channels.contains(&trig_ch_sig.get_untracked()) {
                 let hidden = hidden_channels.get_untracked();
                 let pick = visible_channels
                     .get_untracked()
@@ -293,6 +371,7 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
     });
 
     let show_value_labels = ctx.scope_value_labels;
+    let position_view = ctx.position_view;
     let buf_time = Rc::clone(&scope_buf_rc);
     let time_plot_memo = computed(move || {
         if !paused_sig.get() {
@@ -314,7 +393,7 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
         let show_cur = show_cursors_sig.get();
         let ca = if show_cur { cursor_a_sig.get() } else { None };
         let cb = if show_cur { cursor_b_sig.get() } else { None };
-        let (w, _) = time_chart_size.get();
+        let (w, h) = time_chart_size.get();
         let px_cols = ((w - 145.0).round() as usize).clamp(128, 2400);
         let snapshot = frozen_samples.get();
         let b = buf_time.borrow();
@@ -325,6 +404,7 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
                 styles: &styles_map,
                 is_dark: is_dark_mode,
                 show_value_labels: show_value_labels.get(),
+                position_view: position_view.get(),
                 win_s,
                 view_mode: vm,
                 scale_mode: &scale_m,
@@ -337,6 +417,7 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
                 cursor_a: ca,
                 cursor_b: cb,
                 px_cols,
+                show_overview: crate::canvas_plot::show_overview(w, h),
             },
         );
         plot.axes["paused"] = paused.into();
@@ -382,7 +463,8 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
         let frozen = frozen_samples.get();
         let live = hover_samples.borrow();
         let buf = frozen.as_deref().unwrap_or(&live);
-        let read = |curve: &ScopeCurve, t| time_domain::hover_value(buf, curve, t);
+        let view = position_view.get();
+        let read = |curve: &ScopeCurve, t| time_domain::hover_value(buf, curve, t, &view);
         let (painter, _) =
             paint_scope_plot(&plot_doc, w, h, dark(), time_hover_x.get(), Some(&read));
         painter.finish()
@@ -418,6 +500,7 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
             &scale_m,
             window,
             fft_points.get(),
+            position_view.get(),
         );
         Some(Rc::new(fft_doc))
     });
@@ -452,7 +535,6 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
         next_cursor_b,
         frozen_samples,
         time_plot_memo,
-        time_chart_size,
         resume_after_measurement: signal(false),
     };
     toolbar.bind_controls(ctx, panel_id);
@@ -544,8 +626,8 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
                                         let dx = px_x - prev_x;
                                         if dx.abs() >= 1.5 {
                                             let (plot_doc, _, _) = time_plot_memo.get_untracked();
-                                            let (w, _) = time_chart_size.get_untracked();
-                                            let (_, plot_w, x_min, x_max) = plot_doc.x_bounds(w);
+                                            let size = time_chart_size.get_untracked();
+                                            let (_, plot_w, x_min, x_max) = plot_doc.x_bounds(size, None);
                                             if plot_w > 10.0 {
                                                 let dt = -dx * (x_max - x_min) / plot_w;
                                                 view_mode_sig.set(ScopeViewMode::Manual {
@@ -601,8 +683,8 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
                                     return;
                                 }
                                 let (plot_doc, _, _) = time_plot_memo.get_untracked();
-                                let (w, _) = time_chart_size.get_untracked();
-                                let (pad_l, plot_w, x_min, x_max) = plot_doc.x_bounds(w);
+                                let size = time_chart_size.get_untracked();
+                                let (pad_l, plot_w, x_min, x_max) = plot_doc.x_bounds(size, None);
                                 if px_x >= pad_l && px_x <= pad_l + plot_w {
                                     let norm = ((px_x - pad_l) / plot_w).clamp(0.0, 1.0);
                                     let x_val = x_min + norm * (x_max - x_min);
@@ -631,8 +713,8 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
 
                             let mode = view_mode_sig.get_untracked();
                             let (plot, _, _) = time_plot_memo.get_untracked();
-                            let (width, _) = time_chart_size.get_untracked();
-                            let (left, plot_width, min, max) = plot.x_bounds(width);
+                            let size = time_chart_size.get_untracked();
+                            let (left, plot_width, min, max) = plot.x_bounds(size, None);
                             let fraction =
                                 ((f64::from(e.position.x.0) - left) / plot_width).clamp(0., 1.);
                             let (next, span) = wheel_view(
@@ -653,7 +735,7 @@ pub(super) fn render_oscilloscope_block(ctx: &StudioCtx, panel_id: &str) -> AnyE
                 )
                 .child(dynamic(move || {
                     if show_fft_sig.get() {
-                        spectrum::panel(fft_plot)
+                        spectrum::panel(fft_plot, fft_band)
                     } else {
                         view().into_element()
                     }

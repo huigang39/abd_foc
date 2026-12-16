@@ -1,26 +1,17 @@
 [package]
-name = "rtstudio"
+name = "rtstudio-ui"
 version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "Native Shell (NSH) multi-dock workbench for robotic joint actuator modules"
+description = "Native workbench, dock panels, data bindings and plotting"
 
 [dependencies]
-nsh-core = { version = "0.9.0", features = ["svg"] }
-nsh-base = { version = "0.9.0", default-features = false }
-nsh-engine = { version = "0.9.0", default-features = false }
-serde = { version = "1", features = ["derive"] }
+rt-shared.workspace = true
+tempfile = "3"
+nsh-core.workspace = true
+nsh-base.workspace = true
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
-nsh-platform-windows = { version = "0.9.0", default-features = false, features = ["svg"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { version = "0.9.0", default-features = false, features = ["svg"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-nsh-platform-linux = { version = "0.9.0", default-features = false, features = ["svg"] }
-
-[build-dependencies]
-embed-resource = "=3.0.12"

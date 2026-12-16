@@ -1,5 +1,5 @@
-#if Ver < EncodeVer(7, 0, 0)
-  #error Inno Setup 7 or newer is required.
+#if Ver < EncodeVer(6, 5, 0)
+  #error Inno Setup 6.5 or newer is required.
 #endif
 #if !defined(AppVersion) || !defined(PayloadDir) || !defined(DistDir)
   #error Use scripts/packaging/package_windows.ps1 to supply the version and payload.
@@ -12,7 +12,9 @@
 #endif
 
 [Setup]
+#if Ver >= EncodeVer(7, 0, 0)
 SetupArchitecture=x64
+#endif
 AppId={#InstallerAppId}
 AppName=ABD-FOC
 AppVersion={#AppVersion}
@@ -25,18 +27,27 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0
-UninstallDisplayIcon={app}\abd_foc.exe
+UninstallDisplayIcon={app}\rtstudio.exe
 OutputDir={#DistDir}
+#ifdef AppOnly
+OutputBaseFilename=ABD-FOC-{#AppVersion}-windows-x64-app-update
+#else
 OutputBaseFilename=ABD-FOC-{#AppVersion}-windows-x64-setup
+#endif
 SetupIconFile=..\..\assets\app_icon.ico
 WizardStyle=modern
-Compression=lzma2
+Compression=lzma2/fast
+LZMANumBlockThreads=1
 SolidCompression=yes
-CloseApplications=no
+CloseApplications=yes
 RestartApplications=no
 
 [Languages]
+#ifdef ChineseLanguageFile
+Name: "zhcn"; MessagesFile: "{#ChineseLanguageFile}"
+#else
 Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+#endif
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [LangOptions]
@@ -57,26 +68,50 @@ en.NpcapFailed=Npcap installation did not complete. Finish the Npcap setup wizar
 zhcn.NpcapInteractive=此安装包包含 Npcap 安装向导, 不能在未安装 Npcap 的电脑上静默安装
 en.NpcapInteractive=This package includes an interactive Npcap setup wizard. Silent installation requires Npcap to be installed already.
 
+zhcn.LibraryBackupFailed=无法备份旧版源码库 %1。请关闭占用该目录的程序后重试。
+en.LibraryBackupFailed=Cannot back up the previous firmware library %1. Close programs using this folder and try again.
+zhcn.LibraryRestoreFailed=旧版源码库保留在 %1，请在组件管理中选择该目录。
+en.LibraryRestoreFailed=The previous firmware library is saved in %1. Select that folder in Component Manager.
+zhcn.ToolchainExtras=附加工具链文件（C++、Fortran、离线手册等）
+en.ToolchainExtras=Additional toolchain files (C++, Fortran, offline manuals and more)
+
 [Tasks]
+#ifdef ToolchainList
+Name: "toolchainextras"; Description: "{cm:ToolchainExtras}"; Flags: unchecked
+#endif
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
+#ifdef AppOnly
+Source: "{#PayloadDir}\*.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PayloadDir}\catalog\*"; DestDir: "{app}\catalog"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PayloadDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PayloadDir}\demos\*"; DestDir: "{app}\demos"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PayloadDir}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PayloadDir}\update-source.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
+#else
 Source: "{#PayloadDir}\runtime\jlink\drivers\*"; DestDir: "{tmp}\abd-device-drivers"; Flags: dontcopy recursesubdirs
 Source: "{#PayloadDir}\runtime\npcap\npcap-installer.exe"; DestDir: "{tmp}\abd-device-runtime"; Flags: dontcopy
-Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\projects\*"; DestDir: "{commondocs}\ABD-FOC\Projects"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
+#ifdef ToolchainList
+Source: "{#PayloadDir}\*"; DestDir: "{app}"; Excludes: "\runtime\toolchains,\runtime\toolchains\*,\runtime\build-files.json,\runtime\build-environment.json"; Flags: ignoreversion recursesubdirs createallsubdirs
+#include ToolchainList
+#else
+Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
+#endif
 
 [Dirs]
 Name: "{commondocs}\ABD-FOC\Projects"; Permissions: users-modify; Flags: uninsneveruninstall
 
 [Icons]
-Name: "{group}\ABD-FOC"; Filename: "{app}\abd_foc.exe"; WorkingDir: "{app}"
+Name: "{group}\ABD-FOC"; Filename: "{app}\rtstudio.exe"; WorkingDir: "{app}"
 Name: "{group}\ABD-FOC Projects"; Filename: "{commondocs}\ABD-FOC\Projects"
-Name: "{autodesktop}\ABD-FOC"; Filename: "{app}\abd_foc.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\ABD-FOC"; Filename: "{app}\rtstudio.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\abd_foc.exe"; Description: "{cm:LaunchProgram,ABD-FOC}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: CanLaunchNewInstall
-Filename: "{app}\abd_foc.exe"; WorkingDir: "{app}"; Flags: nowait runasoriginaluser; Check: CanLaunchUpdate
+Filename: "{app}\rtstudio.exe"; Description: "{cm:LaunchProgram,ABD-FOC}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: CanLaunchNewInstall
+Filename: "{app}\rtstudio.exe"; WorkingDir: "{app}"; Flags: nowait runasoriginaluser; Check: CanLaunchUpdate
 
 
 [Code]
@@ -89,6 +124,10 @@ function WaitForSingleObject(Handle: THandle; Milliseconds: LongWord): LongWord;
   external 'WaitForSingleObject@kernel32.dll stdcall';
 function CloseHandle(Handle: THandle): Boolean;
   external 'CloseHandle@kernel32.dll stdcall';
+
+#ifndef AppOnly
+#include "codebase_upgrade.iss"
+#endif
 
 function IsAppUpdate: Boolean;
 begin
@@ -120,7 +159,11 @@ begin
   Result := '';
   Parameters := '/add-driver "' + ExpandConstant('{tmp}\abd-device-drivers\') + Name + '" /install';
   Log('J-Link driver: ' + Parameters);
+#if Ver >= EncodeVer(7, 0, 0)
   if not ExecWithNativeSysDir(ExpandConstant('{sys}\pnputil.exe'), Parameters, '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then begin
+#else
+  if not Exec(ExpandConstant('{sysnative}\pnputil.exe'), Parameters, '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then begin
+#endif
     Result := FmtMessage(ExpandConstant('{cm:DriverFailed}'), [Name, IntToStr(ExitCode)]);
     Exit;
   end;
@@ -137,6 +180,11 @@ var
   Parameters: String;
 begin
   Result := '';
+#ifdef AppOnly
+  if not FileExists(ExpandConstant('{app}\rtstudio.exe')) then
+    Result := 'Please select the existing ABD-FOC installation directory.';
+  Exit;
+#else
 #if NpcapInstallMode == "interactive"
   if WizardSilent and (not NpcapInstalled) then begin
     Result := ExpandConstant('{cm:NpcapInteractive}');
@@ -174,6 +222,7 @@ begin
     if not NpcapInstalled then
       Result := ExpandConstant('{cm:NpcapFailed}');
   end;
+#endif
 end;
 
 function NeedRestart: Boolean;

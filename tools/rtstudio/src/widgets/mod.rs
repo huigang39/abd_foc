@@ -3,6 +3,12 @@ mod cards;
 mod chips;
 mod contents;
 mod inputs;
+mod instrument;
+mod synced_slider;
+mod toggle;
+pub use instrument::instrument_panel;
+pub use synced_slider::make_synced_slider;
+pub use toggle::toggle;
 mod proportion;
 mod search;
 mod select;
@@ -53,6 +59,6 @@ pub fn values_loose_eq(a: &Value, b: &Value) -> bool {
             (Some(fa), Some(fb)) => (fa - fb).abs() < 1e-9,
             _ => false,
         },
-        _ => json!(a) == json!(b),
+        _ => false,
     }
 }

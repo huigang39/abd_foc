@@ -183,7 +183,21 @@ pub fn compact_btn(
     active: bool,
     on_click: impl Fn() + 'static,
 ) -> AnyElement {
+    compact_btn_with_icon(label, None, active, on_click)
+}
+
+pub fn compact_btn_with_icon(
+    label: impl Into<String>,
+    icon: Option<&str>,
+    active: bool,
+    on_click: impl Fn() + 'static,
+) -> AnyElement {
     let lbl = label.into();
+    let fg = if active {
+        pal::PRIMARY_FG
+    } else {
+        pal::TEXT_SECONDARY
+    };
     button()
         .selected(active)
         .app_class("transition duration-150 ease-out active:scale-[0.96]")
@@ -209,6 +223,9 @@ pub fn compact_btn(
             })
         })
         .on_press(on_click)
+        .when_some(icon, |b, icon| {
+            b.gap_1().child(icon_svg(icon, 13.).text_color(fg))
+        })
         .child(
             text(lbl)
                 .text_xs()
@@ -217,11 +234,7 @@ pub fn compact_btn(
                 } else {
                     FontWeight::MEDIUM
                 })
-                .text_color(if active {
-                    pal::PRIMARY_FG
-                } else {
-                    pal::TEXT_SECONDARY
-                }),
+                .text_color(fg),
         )
         .into_element()
 }

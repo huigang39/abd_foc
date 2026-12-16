@@ -1,30 +1,41 @@
 use super::*;
 
-fn calibration_percent(pct: f64) -> String {
+fn workflow_percent(pct: f64) -> String {
     format!("{pct:.1}%")
 }
 
-fn calibration_progress(fast: &Value) -> Option<(String, String, f64, u64)> {
+// Reuse the profile-specific names and masking from the device status panel.
+fn diagnostic_summary(diagnostics: &Value, card_id: &str) -> String {
+    let names = diagnostics["cards"]
+        .as_array()
+        .and_then(|cards| cards.iter().find(|card| card["id"] == card_id))
+        .and_then(|card| card["items"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["text"].as_str())
+        .filter(|name| !name.is_empty() && !name.starts_with("故障位 0x"))
+        .collect::<Vec<_>>();
+    if names.is_empty() {
+        "请查看设备状态".into()
+    } else {
+        names.join(" · ")
+    }
+}
+
+fn workflow_progress(fast: &Value) -> Option<(String, String, f64, u64)> {
     if fast["connected"] != true {
         return None;
     }
     let workflows = fast["workflows"].as_array()?;
     let wf = workflows.iter().find(|w| w["phase"] == "running")?;
-    let mut title = wf["title"].as_str().unwrap_or("校准").to_owned();
+    let mut title = wf["title"].as_str().unwrap_or("流程").to_owned();
     if let Some(label) = wf["activeVariantLabel"].as_str().filter(|v| !v.is_empty()) {
         title.push_str(" · ");
         title.push_str(label);
     }
-    let stage = if wf["id"] == "encoder_joint" {
-        match crate::state::calibration::encoder_stage(wf, fast) {
-            0 => "等待编码器反馈",
-            1..=8 => "电机轴标定中",
-            9..=16 => "输出轴标定中",
-            _ => "正在读取标定结果",
-        }
-    } else {
-        "进行中"
-    };
+    let stage = crate::state::workflow::segment_view(wf)
+        .and_then(|view| view.status)
+        .unwrap_or("进行中");
     let detail = match wf["scatterCount"].as_u64() {
         Some(n) if n > 0 => format!("{stage} · {n} 个采样点"),
         _ => stage.to_owned(),
@@ -37,32 +48,45 @@ fn calibration_progress(fast: &Value) -> Option<(String, String, f64, u64)> {
     ))
 }
 
+pub(super) fn status_notice<'a>(
+    history: &'a [ToastItem],
+    visible: &'a BTreeMap<u64, ToastItem>,
+) -> Option<(u8, &'a ToastItem)> {
+    history
+        .iter()
+        .filter(|item| item.active_error())
+        .map(|item| (3, item))
+        .chain(
+            visible
+                .values()
+                .filter_map(|item| match item.tone.as_str() {
+                    "warning" | "warn" => Some((2, item)),
+                    "success" if item.progress == Some(1.) => Some((1, item)),
+                    _ => None,
+                }),
+        )
+        .max_by_key(|(rank, item)| (*rank, item.created_at))
+}
+
 pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
     let c = ctx.clone();
     let contents = ctx.toast_contents;
+    let history = ctx.notifications;
     let notices = computed(move || {
-        contents
-            .get()
-            .values()
-            .filter_map(|item| {
-                let priority = match item.tone.as_str() {
-                    "danger" | "error" => 3,
-                    "warning" | "warn" => 2,
-                    "success" if item.progress == Some(1.) => 1,
-                    _ => return None,
-                };
-                Some((priority, item))
+        history.with(|items| {
+            contents.with(|visible| {
+                status_notice(items, visible).map(|(rank, item)| {
+                    (
+                        rank,
+                        item.title.clone(),
+                        item.summary(),
+                        item.id,
+                        item.has_details(),
+                        item.key.as_deref() == Some(crate::state::REBUILD_NOTICE_KEY),
+                    )
+                })
             })
-            .max_by_key(|(rank, item)| (*rank, item.created_at))
-            .map(|(rank, item)| {
-                (
-                    rank,
-                    item.title.clone(),
-                    item.summary(),
-                    item.id,
-                    item.has_details(),
-                )
-            })
+        })
     });
     let period_ms = signal(0_u32);
     let pulse = signal(0.0_f32);
@@ -89,7 +113,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
         let job = c
             .active_job
             .get()
-            .or_else(|| c.booting.get().then(|| "正在加载工程".to_owned()));
+            .or_else(|| c.startup_label().map(str::to_owned));
         let code = c.code_state.get();
         let fast = c.link_fast.get();
         let lf = c.link_full.get();
@@ -110,7 +134,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(&cur_ws)))
             .is_some_and(|w| w["kind"].as_str() == Some("dock_area"));
 
-        let running_wf = calibration_progress(&fast);
+        let running_wf = workflow_progress(&fast);
 
         let mut jump_page: Option<String> = None;
         let mut right_badge = String::new();
@@ -119,6 +143,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
         let progress = c.job_progress.get();
         let mut fraction = progress.as_ref().map(|p| p.percent as f32 / 100.);
         let busy = job.is_some() || running_wf.is_some();
+        let show_rebuild = !busy && c.rebuild_pending.get();
         let (mut tone, mut head, mut summary) = if let Some(job_title) = job {
             if let Some(p) = &progress {
                 right_badge = format!("{}%", p.percent);
@@ -138,7 +163,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             }
         } else if let Some((title, detail, pct, seconds)) = running_wf {
             fraction = Some(pct as f32 / 100.);
-            right_badge = calibration_percent(pct);
+            right_badge = workflow_percent(pct);
             elapsed_seconds = Some(seconds);
             ("success", title, detail)
         } else if !is_dock_ws {
@@ -218,6 +243,8 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                     parts.push(first_w);
                 }
                 ("warning", "配置警告".to_owned())
+            } else if dirty && show_rebuild {
+                ("neutral", "未保存".to_owned())
             } else if dirty {
                 ("accent", "未保存".to_owned())
             } else {
@@ -269,31 +296,20 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 .unwrap_or("")
                 .to_owned();
             let mut parts = Vec::new();
-            if raw_tone == "danger"
-                && let Some(full_lbl) = st_sum["label"].as_str()
-                && full_lbl != short_lbl
-            {
-                parts.push(full_lbl.to_owned());
-            }
             if !conn_sum.is_empty() {
                 parts.push(conn_sum);
             }
             if dc.resolve("$code/dirty").as_bool() == Some(true) {
                 parts.push("工程未保存".into());
             }
-            let actual_hz = dc.resolve("$link/actualSampleHz").as_f64().unwrap_or(0.0);
-            if dc.resolve("$link/connected").as_bool() == Some(true) {
-                right_badge = if actual_hz >= 1000.0 {
-                    format!("{:.2} KHz", actual_hz / 1000.0)
-                } else {
-                    format!("{:.0} Hz", actual_hz.max(0.0))
-                };
-            }
             (bar_tone, short_lbl, parts.join(" · "))
         };
 
         let mut detail_id = None;
-        if let Some((rank, title, brief, id, has_details)) = notices.get()
+        if let Some((rank, title, brief, id, has_details, rebuild)) = notices.get()
+            // The reminder has its own text. Keep the underlying status stable
+            // when its short-lived notification appears or expires.
+            && !rebuild
             && (rank == 3
                 || (rank == 2 && tone != "danger")
                 || (rank == 1 && !busy && !matches!(tone, "danger" | "warning")))
@@ -303,8 +319,12 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 2 => "warning",
                 _ => "success",
             };
-            head = title;
-            summary = brief;
+            if rank == 3 && (busy || (is_dock_ws && fast["connected"] == true)) {
+                summary = if brief.is_empty() { title } else { format!("{title} · {brief}") };
+            } else {
+                head = title;
+                summary = brief;
+            }
             jump_page = None;
             detail_id = has_details.then_some(id);
             if !busy {
@@ -318,21 +338,34 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
         if fast["connected"] == true {
             let status = &fast["statusSummary"];
             let alert = match status["tone"].as_str() {
-                Some("danger" | "error") => Some(("danger", "故障", "faultBits")),
-                Some("warning") if tone != "danger" => Some(("warning", "警告", "warningBits")),
+                Some("danger" | "error") => Some(("danger", "故障", "faults")),
+                Some("warning") if tone != "danger" => Some(("warning", "警告", "warnings")),
                 _ => None,
             };
-            if let Some((level, text, key)) = alert {
+            if let Some((level, text, card_id)) = alert {
                 tone = level;
                 head = text.into();
-                summary = status[key]
-                    .as_u64()
-                    .filter(|n| *n != 0)
-                    .map(|bits| format!("0x{bits:05X}"))
-                    .unwrap_or_default();
+                summary = diagnostic_summary(&c.device_diagnostics.get(), card_id);
                 detail_id = None;
                 jump_page = None;
             }
+        }
+        if let Some(error) = fast["recordingError"].as_str() {
+            if tone != "danger" {
+                tone = "warning";
+                head = "记录异常".into();
+                summary = error.to_owned();
+                detail_id = None;
+                jump_page = None;
+            } else {
+                summary.push_str(&format!(" · {error}"));
+            }
+        } else if fast["recording"] == true && !busy {
+            right_badge = if right_badge.is_empty() {
+                "● 记录中".into()
+            } else {
+                format!("● 记录中  {right_badge}")
+            };
         }
         let period = match tone {
             "danger" => 900,
@@ -446,13 +479,37 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                         )
                     }),
             )
+            .when(show_rebuild, |r| {
+                r.child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .flex_shrink_0()
+                        .max_w(relative(0.65))
+                        .gap_1p5()
+                        .child(icon_svg("triangle-alert", 14.).text_color(sub_c).flex_shrink_0())
+                        .child(
+                            text(crate::state::REBUILD_NOTICE)
+                                .text_xs()
+                                .text_color(sub_c)
+                                .min_w(px(0.))
+                                .truncate(),
+                        ),
+                )
+            })
             .when_some(detail_id, |r, id| {
                 r.child(
                     button()
                         .cursor(Cursor::Pointer)
                         .on_press(move || {
-                            if let Some(item) = contents.get_untracked().get(&id) {
-                                selected.set(Some(item.clone()));
+                            let item = history
+                                .get_untracked()
+                                .into_iter()
+                                .find(|item| item.id == id)
+                                .or_else(|| contents.get_untracked().get(&id).cloned());
+                            if item.is_some() {
+                                selected.set(item);
                             }
                         })
                         .child(
@@ -541,7 +598,78 @@ fn breathing_rgb(peak: u32, amount: f32) -> u32 {
 mod tests {
     use super::*;
     #[test]
-    fn calibration_percentage_keeps_the_decimal_place_at_whole_values() {
+    fn bottom_error_and_details_survive_toast_timeout_until_cleared() {
+        let failure = ToastItem {
+            id: 7,
+            key: None,
+            tone: "danger".into(),
+            resolved: false,
+            title: "通信操作失败".into(),
+            detail: "设备未响应\n请检查通信".into(),
+            progress: None,
+            created_at: std::time::Instant::now(),
+        };
+        let success = ToastItem {
+            id: 8,
+            tone: "success".into(),
+            progress: Some(1.),
+            ..failure.clone()
+        };
+        let warning = ToastItem {
+            id: 9,
+            key: Some(crate::state::REBUILD_NOTICE_KEY.into()),
+            tone: "warning".into(),
+            title: crate::state::REBUILD_NOTICE.into(),
+            detail: String::new(),
+            ..failure.clone()
+        };
+        let mut visible = BTreeMap::from([(success.id, success.clone()), (warning.id, warning)]);
+        assert_eq!(status_notice(&[], &visible).unwrap().0, 2);
+        let mut history = vec![success, failure];
+        assert_eq!(status_notice(&history, &visible).unwrap().0, 3);
+        visible.clear();
+        let (_, item) = status_notice(&history, &visible).unwrap();
+        assert_eq!(item.id, 7);
+        assert!(item.has_details());
+        assert_eq!(item.summary(), "设备未响应");
+        history[1].resolved = true;
+        assert!(status_notice(&history, &visible).is_none());
+        assert!(history[1].has_details());
+        history.pop();
+        assert!(status_notice(&history, &visible).is_none());
+    }
+
+    #[test]
+    fn status_bar_uses_decoded_faults_and_warnings_from_the_active_profile() {
+        let fast = json!({"diagnostics":{"cards":[
+            {"id":"warnings","items":[{"text":"电机温度过高"}]},
+            {"id":"faults","meta":"0x00000810","items":[
+                {"text":"控制指令超时或无效"}, {"text":"电角度零位未校准"}
+            ]}
+        ]}});
+        assert_eq!(
+            diagnostic_summary(&fast["diagnostics"], "faults"),
+            "控制指令超时或无效 · 电角度零位未校准"
+        );
+        assert_eq!(
+            diagnostic_summary(&fast["diagnostics"], "warnings"),
+            "电机温度过高"
+        );
+        let unknown = json!({"diagnostics":{"cards":[
+            {"id":"faults","items":[{"text":"故障位 0x80000000"}]}
+        ]}});
+        assert_eq!(
+            diagnostic_summary(&unknown["diagnostics"], "faults"),
+            "请查看设备状态"
+        );
+        assert_eq!(
+            diagnostic_summary(&Value::Null, "warnings"),
+            "请查看设备状态"
+        );
+    }
+
+    #[test]
+    fn workflow_percentage_keeps_the_decimal_place_at_whole_values() {
         for (pct, label) in [
             (0., "0.0%"),
             (9.9, "9.9%"),
@@ -551,15 +679,15 @@ mod tests {
             (99.9, "99.9%"),
             (100., "100.0%"),
         ] {
-            assert_eq!(calibration_percent(pct), label);
+            assert_eq!(workflow_percent(pct), label);
         }
     }
 
     #[test]
-    fn calibration_progress_tracks_the_running_operation_and_disconnect() {
+    fn workflow_progress_tracks_the_running_operation_and_disconnect() {
         let mut fast = json!({"connected":true,"workflows":[{"title":"电角度零位校准","phase":"running","progressPct":74,"elapsedSeconds":43,"scatterCount":256}]});
         assert_eq!(
-            calibration_progress(&fast),
+            workflow_progress(&fast),
             Some((
                 "电角度零位校准".into(),
                 "进行中 · 256 个采样点".into(),
@@ -567,16 +695,20 @@ mod tests {
                 43
             ))
         );
-        fast["workflows"][0] = json!({"id":"encoder_joint","title":"编码器标定","stage":5,"phase":"running","progressPct":27.5});
+        fast["workflows"][0] = json!({
+            "id":"test","title":"检测","phase":"running","stage":5,"progressPct":27.5,
+            "progressView":{"type":"segments","perRow":8,"stepPercent":6,
+                "rows":[{"status":"采集中"},{"status":"检查中"}]}
+        });
         assert_eq!(
-            calibration_progress(&fast),
-            Some(("编码器标定".into(), "电机轴标定中".into(), 27.5, 0))
+            workflow_progress(&fast),
+            Some(("检测".into(), "采集中".into(), 27.5, 0))
         );
-        fast["workflows"][0] =
-            json!({"id":"encoder_joint","title":"编码器标定","phase":"running","progressPct":66});
+        fast["workflows"][0]["stage"] = json!(0);
+        fast["workflows"][0]["progressPct"] = json!(66);
         assert_eq!(
-            calibration_progress(&fast),
-            Some(("编码器标定".into(), "输出轴标定中".into(), 66., 0))
+            workflow_progress(&fast),
+            Some(("检测".into(), "检查中".into(), 66., 0))
         );
         for phase in [
             "idle",
@@ -586,11 +718,11 @@ mod tests {
             "discarded",
         ] {
             fast["workflows"][0]["phase"] = json!(phase);
-            assert!(calibration_progress(&fast).is_none());
+            assert!(workflow_progress(&fast).is_none());
         }
         fast["workflows"][0]["phase"] = json!("running");
         fast["connected"] = json!(false);
-        assert!(calibration_progress(&fast).is_none());
+        assert!(workflow_progress(&fast).is_none());
     }
 
     #[test]

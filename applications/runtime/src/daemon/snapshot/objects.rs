@@ -1,0 +1,142 @@
+use super::*;
+
+impl RtlinkDaemonState {
+    fn sdo_source(&self) -> &'static str {
+        if !self.connected {
+            "offline"
+        } else if self.has_canfd_pdo() {
+            "unsupported"
+        } else if !self.has_seqlock_mailbox() {
+            "profile"
+        } else if parameters::address(&self.profile).is_none() {
+            "unsupported"
+        } else if self.parameters.failed {
+            "failed"
+        } else if self.parameters.entries.is_none() {
+            "pending"
+        } else {
+            "firmware"
+        }
+    }
+
+    fn profile_sdo(&self, entry: &ObjectEntry, source: &str) -> Value {
+        let key = entry.key();
+        let (min_val, excl_min) = match entry.min {
+            Some(lo) if lo > 0.0 && lo < 1e-9 => (json!(0.0), true),
+            Some(lo) => (json!(lo), entry.exclusive_min),
+            None => (Value::Null, false),
+        };
+        let max_val = entry
+            .max
+            .map(|hi| {
+                if hi.abs() < 1e-9 {
+                    json!(0.0)
+                } else {
+                    json!(hi)
+                }
+            })
+            .unwrap_or(Value::Null);
+        let val = if source == "offline" {
+            entry.default_value.as_ref()
+        } else {
+            self.sdo_values.get(key).or(entry.default_value.as_ref())
+        }
+        .unwrap_or(&Value::Null);
+        let confirmed = source == "profile" && self.parameters.confirmed_objects.contains(key);
+        let grp = entry.group.as_deref().unwrap_or("通用");
+        let layer = entry.layer.as_deref().unwrap_or("应用");
+        let section = entry.section.as_deref().unwrap_or("");
+        json!({
+            "id": key,
+            "name": entry.name,
+            "label": entry.display_name(),
+            "group": grp,
+            "layer": layer,
+            "section": section,
+            "type": entry.data_type,
+            "unit": entry.unit.as_deref().unwrap_or(""),
+            "min": min_val,
+            "exclusiveMin": excl_min,
+            "max": max_val,
+            "preview": !confirmed,
+            "hidden": entry.hidden,
+            "writable": confirmed && entry.writable,
+            "options": entry.enum_labels,
+            "binding": entry.binding_summary(),
+            "index": entry.effective_index().or_else(|| entry.effective_symbol()).unwrap_or("-"),
+            "value": val
+        })
+    }
+
+    pub(super) fn add_objects(&self, snapshot: &mut Value) {
+        let source = self.sdo_source();
+        let sdo_entries = if source == "firmware" {
+            self.parameters.entries.clone().unwrap_or_default()
+        } else {
+            self.profile
+                .sdo
+                .iter()
+                .map(|entry| self.profile_sdo(entry, source))
+                .collect()
+        };
+        let pdo = &self.profile.pdo;
+        let txpdo_entries = visible_pdos(&pdo.txpdo, "反馈");
+        let rxpdo_entries = visible_pdos(&pdo.rxpdo, "指令");
+
+        let elf_symbols: Vec<Value> = self
+            .elf_symbols
+            .iter()
+            .take(300)
+            .map(|(name, addr, ty)| {
+                json!({
+                    "name": name,
+                    "address": format!("0x{addr:08X}"),
+                    "type": ty
+                })
+            })
+            .collect();
+
+        let watch_variables: Vec<Value> = if !elf_symbols.is_empty() {
+            elf_symbols.clone()
+        } else {
+            txpdo_entries
+                .iter()
+                .chain(rxpdo_entries.iter())
+                .map(|e| {
+                    json!({
+                        "name": e["label"].as_str().unwrap_or(""),
+                        "type": e["type"].as_str().unwrap_or("f32"),
+                        "address": e["binding"].as_str().unwrap_or("-")
+                    })
+                })
+                .collect()
+        };
+
+        snapshot["sdoSource"] = source.into();
+        snapshot["sdoEntries"] = Value::Array(sdo_entries);
+        snapshot["txpdoEntries"] = Value::Array(txpdo_entries);
+        snapshot["rxpdoEntries"] = Value::Array(rxpdo_entries);
+        snapshot["hostCommandEntries"] = Value::Array(visible_pdos(&pdo.host_commands, "指令"));
+        snapshot["elfSymbols"] = Value::Array(elf_symbols);
+        snapshot["watchVariables"] = Value::Array(watch_variables);
+    }
+}
+
+fn visible_pdos(entries: &[ObjectEntry], fallback_group: &str) -> Vec<Value> {
+    entries
+        .iter()
+        .filter(|entry| !entry.hidden)
+        .map(|entry| {
+            json!({
+                "id": entry.key(),
+                "label": entry.display_name(),
+                "group": entry.group.as_deref().unwrap_or(fallback_group),
+                "type": entry.data_type,
+                "unit": entry.unit.as_deref().unwrap_or(""),
+                "format": entry.format,
+                "options": entry.enum_labels,
+                "binding": entry.binding_summary()
+            })
+        })
+        .collect()
+}

@@ -1,0 +1,75 @@
+use std::{env, path::Path};
+
+fn live_targets() {
+    let catalog = Path::new("../../../catalog/platforms");
+    println!("cargo:rerun-if-changed={}", catalog.display());
+    let mut rules = std::collections::BTreeMap::new();
+    for file in std::fs::read_dir(catalog).unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_none_or(|s| s != "json") {
+            continue;
+        }
+        let platform: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let debug = &platform["debug"];
+        if let Some(core) = debug["liveSwdCore"].as_str() {
+            let device = debug["device"].as_str().expect("missing debug device");
+            assert!(!core.is_empty() && !device.is_empty());
+            assert!(rules.insert(device.to_ascii_lowercase(), core.to_owned()).is_none());
+        }
+    }
+    let table = rules.into_iter().collect::<Vec<_>>();
+    let out = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    std::fs::write(out.join("live_targets.rs"), format!("&{table:?}")).unwrap();
+}
+
+fn main() {
+    live_targets();
+    println!("cargo:rerun-if-changed=../native/ethercat");
+    println!("cargo:rerun-if-changed=../vendor/soem");
+    let target = env::var("CARGO_CFG_TARGET_OS").unwrap();
+    let os = match target.as_str() {
+        "windows" => "win32",
+        "linux" => "linux",
+        "macos" => "macosx",
+        _ => panic!("EtherCAT currently supports Windows, Linux and macOS"),
+    };
+    let root = Path::new("../vendor/soem");
+    let mut build = cc::Build::new();
+    build
+        .include(root.join("soem"))
+        .include(root.join("osal"))
+        .include(root.join("osal").join(os))
+        .include(root.join("oshw").join(os))
+        .define("EC_VER1", None)
+        .warnings(false)
+        .file("../native/ethercat/bridge.c")
+        .file("../native/ethercat/bus_health.c")
+        .file("../native/ethercat/station_alias.c");
+    for directory in [
+        root.join("soem"),
+        root.join("osal").join(os),
+        root.join("oshw").join(os),
+    ] {
+        for entry in std::fs::read_dir(directory).unwrap().flatten() {
+            if entry.path().extension().is_some_and(|ext| ext == "c") {
+                build.file(entry.path());
+            }
+        }
+    }
+    if target == "windows" {
+        build
+            .define("WIN32", None)
+            .define("_CRT_SECURE_NO_WARNINGS", None)
+            .include(root.join("oshw/win32/wpcap/Include"))
+            .file("../native/ethercat/npcap.c");
+        println!("cargo:rustc-link-lib=ws2_32");
+        println!("cargo:rustc-link-lib=winmm");
+    } else {
+        println!("cargo:rustc-link-lib=pthread");
+        if target == "macos" {
+            println!("cargo:rustc-link-lib=pcap");
+        }
+    }
+    build.compile("abd_soem");
+}

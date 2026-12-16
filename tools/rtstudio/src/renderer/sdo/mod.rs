@@ -5,24 +5,7 @@ mod groups;
 use device::render_device_table;
 use groups::*;
 
-pub(crate) fn is_live_entry(entry: &Value) -> bool {
-    entry["writable"] == true
-        && entry["preview"] == false
-        && entry["hidden"] != true
-        && entry["phase"] != "compile"
-        && entry["phase"] != "reboot"
-}
-
-pub(crate) fn visible_sdo_entry(entry: &Value, offline: bool) -> bool {
-    if offline {
-        entry["preview"] == true
-            && entry["writable"] == false
-            && entry["hidden"] != true
-            && !matches!(entry["phase"].as_str(), Some("compile" | "reboot"))
-    } else {
-        is_live_entry(entry)
-    }
-}
+use crate::state::sdo::{is_live_entry, visible_sdo_entry};
 
 pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let compact = signal(false);
@@ -38,13 +21,6 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                 .to_owned()
         } else {
             "offline".to_owned()
-        }
-    });
-    let reader = ctx.clone();
-    let pending = computed(move || source.get() == "pending");
-    effect(move || {
-        if pending.get() {
-            reader.call_rtlink("sdo.refresh", json!({}), None);
         }
     });
     let panel = ctx.clone();
@@ -112,27 +88,4 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                 .into_element()
         }))
         .into_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_live_controls_from_present_firmware_are_editable() {
-        let live = json!({"id":"param.6000","type":"bool","label":"闭环使能","writable":true,"preview":false});
-        assert!(is_live_entry(&live));
-        for (key, value) in [
-            ("writable", json!(false)),
-            ("preview", json!(true)),
-            ("hidden", json!(true)),
-            ("phase", json!("compile")),
-            ("phase", json!("reboot")),
-        ] {
-            let mut excluded = live.clone();
-            excluded[key] = value;
-            assert!(!is_live_entry(&excluded));
-        }
-        assert!(!is_live_entry(&json!({"writable":true})));
-    }
 }

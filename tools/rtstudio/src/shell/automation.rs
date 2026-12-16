@@ -120,9 +120,10 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
     let lf = ui_auto_ctx.link_full.get_untracked();
     let lfast = ui_auto_ctx.link_fast.get_untracked();
 
-    let notifs: Vec<Value> = ui_auto_ctx
-        .notifications
-        .get_untracked()
+    let history = ui_auto_ctx.notifications.get_untracked();
+    let visible = ui_auto_ctx.toast_contents.get_untracked();
+    let status_notice_id = status::status_notice(&history, &visible).map(|(_, item)| item.id);
+    let notifs: Vec<Value> = history
         .iter()
         .take(10)
         .map(|n| {
@@ -143,10 +144,12 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
     let scope_rows = ui_auto_ctx.scope_buf.borrow().rows.len();
     let mut out = json!({
         "ok": true,
-        "booting": ui_auto_ctx.booting.get_untracked(),
+        "booting": ui_auto_ctx.is_booting(),
+        "startupStage": ui_auto_ctx.startup.get_untracked(),
         "workbenchPath":ui_auto_ctx.workbench_path.get_untracked(),
         "projectRevision": code["revision"],
         "scopeValueLabels":ui_auto_ctx.scope_value_labels.get_untracked(),
+        "singleTurn":ui_auto_ctx.position_view.get_untracked(),
         "scopeViews":ui_auto_ctx.scope_controls.borrow().iter().filter_map(|(id,op)|op(&Value::Null).ok().map(|v|(id.clone(),v))).collect::<BTreeMap<_,_>>(),
         "showToolsModal":ui_auto_ctx.show_tools_modal.get_untracked(),
         "activeWorkspace": ui_auto_ctx.active_workspace.get_untracked(),
@@ -173,7 +176,7 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
         "txpdoValues": lfast["txpdoValues"],
         "rxpdoValues": lfast["rxpdoValues"],
         "workflows": lfast["workflows"],
-        "diagnostics": lfast["diagnostics"],
+        "diagnostics": *ui_auto_ctx.device_diagnostics.get_untracked(),
         "logs": lfast["logs"],
         "scopeSampleRows": scope_rows,
         "scopeUpdates": ui_auto_ctx.scope_gen.get_untracked(),
@@ -182,7 +185,16 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
         "toolchainsPending": code["buildEnv"]["toolchainsPending"],
         "scopeChannelCount": ui_auto_ctx.scope_buf.borrow().channels.len(),
     });
-    out["statusTab"] = json!(ui_auto_ctx.ui_state.get_untracked()["control_tab"] == "status");
+    (crate::extension::current().snapshot)(&ui_auto_ctx, &lfast, &mut out);
+    out["guideStep"] = json!(ui_auto_ctx.guide.step.get_untracked().map(|step| step + 1));
+    out["guideTarget"] = ui_auto_ctx.guide.snapshot();
+    out["statusNoticeId"] = json!(status_notice_id);
+    out["visibleToastIds"] = json!(ui_auto_ctx.visible_toasts.get_untracked().iter().map(|v| v.0).collect::<Vec<_>>());
+    out["showConnectionPrompt"] = json!(ui_auto_ctx.connection_prompt.get_untracked().is_some());
+    for key in ["deviceSn", "sessionDir", "recording", "recordingError"] {
+        out[key] = lfast[key].clone();
+    }
+    out["statusTab"] = json!(ui_auto_ctx.device_status_shown());
     let offline = lfast["connected"] != true || lf["connected"] != true;
     let entries = if offline {
         &code["sdoPreview"]
@@ -201,7 +213,7 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|e| crate::renderer::visible_sdo_entry(e, offline))
+            .filter(|e| crate::state::sdo::visible_sdo_entry(e, offline))
             .count()
     );
     out

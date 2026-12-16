@@ -1,0 +1,176 @@
+mod compact;
+mod expand;
+mod faults;
+#[cfg(test)]
+mod tests;
+
+pub use compact::compact_to_v3;
+pub use expand::expand_v3_to_internal;
+use faults::build_default_v3_faults;
+pub(crate) use faults::instantiate_catalog_fault;
+
+use serde_json::{Map, Value, json};
+
+pub use actuator_model::project::{SCHEMA_V3, is_v3};
+
+const MOTOR_KEYS: &[&str] = &[
+    "polePairs",
+    "statorSlots",
+    "resistanceOhm",
+    "inductanceDH",
+    "inductanceQH",
+    "fluxWb",
+    "torqueConstantNmA",
+    "ratedCurrentA",
+    "maxCurrentA",
+    "ratedSpeedRpm",
+    "maxSpeedRpm",
+    "ntcModel",
+    "inertiaKgM2",
+    "ratedTorqueNm",
+    "maxTorqueNm",
+    "warningTemperatureC",
+    "maxTemperatureC",
+];
+
+const MOTOR_REQUIRED_NULLABLE: &[&str] = &[
+    "resistanceOhm",
+    "inductanceDH",
+    "inductanceQH",
+    "fluxWb",
+    "torqueConstantNmA",
+    "ratedCurrentA",
+    "maxCurrentA",
+    "maxSpeedRpm",
+];
+
+const REDUCER_KEYS: &[&str] = &[
+    "ratio",
+    "efficiency",
+    "backlashArcmin",
+    "ratedOutputTorqueNm",
+    "maxOutputTorqueNm",
+    "peakTorqueMargin",
+];
+
+const REDUCER_REQUIRED_NULLABLE: &[&str] = &[
+    "efficiency",
+    "backlashArcmin",
+    "maxOutputTorqueNm",
+];
+
+fn is_motor_encoder_key(k: &str) -> bool {
+    matches!(k, "encoderCapability" | "encoderBits") || k.starts_with("motorEncoder")
+}
+
+fn is_output_encoder_key(k: &str) -> bool {
+    k.starts_with("outputEncoder")
+}
+
+fn is_torque_sensor_key(k: &str) -> bool {
+    k == "torqueCapability" || k.starts_with("torqueSensor")
+}
+
+fn non_empty_str(v: &Value) -> Option<String> {
+    v.as_str().filter(|s| !s.is_empty()).map(str::to_owned)
+}
+
+fn compress_sector_ids(mcu_def: &Value, bank_id: &str, sids: &[String]) -> Option<[String; 2]> {
+    if sids.is_empty() {
+        return None;
+    }
+    if sids.len() == 1 {
+        return Some([sids[0].clone(), sids[0].clone()]);
+    }
+    let banks = mcu_def["memory"]["layout"]["banks"].as_array()?;
+    let bank = banks
+        .iter()
+        .find(|b| b["id"].as_str() == Some(bank_id))
+        .or_else(|| banks.first())?;
+    let all_ids: Vec<&str> = bank["sectors"]
+        .as_array()?
+        .iter()
+        .filter_map(|s| s["id"].as_str())
+        .collect();
+    let i0 = all_ids.iter().position(|s| *s == sids[0])?;
+    let i1 = all_ids.iter().position(|s| *s == sids[sids.len() - 1])?;
+    if i0 <= i1 && all_ids[i0..=i1].len() == sids.len() {
+        let matches_all = all_ids[i0..=i1]
+            .iter()
+            .zip(sids.iter())
+            .all(|(a, b)| *a == b.as_str());
+        if matches_all {
+            return Some([sids[0].clone(), sids[sids.len() - 1].clone()]);
+        }
+    }
+    None
+}
+
+fn expand_sector_range(mcu_def: &Value, bank_id: &str, start_id: &str, end_id: &str) -> Vec<Value> {
+    if let Some(banks) = mcu_def["memory"]["layout"]["banks"].as_array()
+        && let Some(bank) = banks
+            .iter()
+            .find(|b| b["id"].as_str() == Some(bank_id))
+            .or_else(|| banks.first())
+        && let Some(sectors) = bank["sectors"].as_array()
+    {
+        let all_ids: Vec<&str> = sectors.iter().filter_map(|s| s["id"].as_str()).collect();
+        if let (Some(i0), Some(i1)) = (
+            all_ids.iter().position(|s| *s == start_id),
+            all_ids.iter().position(|s| *s == end_id),
+        ) {
+            let (lo, hi) = if i0 <= i1 { (i0, i1) } else { (i1, i0) };
+            return all_ids[lo..=hi].iter().map(|s| json!(s)).collect();
+        }
+    }
+    if start_id == end_id {
+        vec![json!(start_id)]
+    } else {
+        vec![json!(start_id), json!(end_id)]
+    }
+}
+
+fn filter_schema_module_params(mod_id: &str, raw: &Map<String, Value>) -> Map<String, Value> {
+    let catalog = crate::configuration::catalog();
+    let Some(modules) = catalog["modules"].as_array() else {
+        return raw.clone();
+    };
+    let Some(module) = modules.iter().find(|m| m["id"].as_str() == Some(mod_id)) else {
+        return raw.clone();
+    };
+    let Some(params) = module["params"].as_array() else {
+        return raw.clone();
+    };
+    let mut filtered = Map::new();
+    for p in params {
+        if let Some(key) = p["key"].as_str()
+            && let Some(val) = raw.get(key)
+        {
+            filtered.insert(key.to_owned(), val.clone());
+        }
+    }
+    filtered
+}
+
+fn prune_same_as_default(
+    src: &Map<String, Value>,
+    defaults: Option<&Map<String, Value>>,
+    always_keep: &[&str],
+) -> Map<String, Value> {
+    let mut out = Map::new();
+    for (k, v) in src {
+        if always_keep.contains(&k.as_str()) {
+            out.insert(k.clone(), v.clone());
+            continue;
+        }
+        let same = defaults
+            .and_then(|d| d.get(k))
+            .is_some_and(|dv| dv == v);
+        if !same && !v.is_null() {
+            out.insert(k.clone(), v.clone());
+        } else if !same && defaults.and_then(|d| d.get(k)).is_some_and(|dv| !dv.is_null()) {
+            out.insert(k.clone(), Value::Null);
+        }
+    }
+    out
+}

@@ -5,5 +5,10 @@
 /dist/
 *.DS_Store
 /projects/*/build/
+/projects/*/firmware/
+/projects/*/devices/
+/projects/*/*.rtlink.json
+/projects/*/*.rtscope.json
+/projects/*/*.rtstudio.json
 /**/__pycache__/
 *.pyc

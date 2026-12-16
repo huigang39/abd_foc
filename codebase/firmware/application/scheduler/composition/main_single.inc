@@ -115,30 +115,38 @@ static bool initialize(void *context, uint32_t session) {
     const CoreMaintenanceOps maintenance_ops = {.pause = pause_maintenance,
                                                 .prepare_resume = prepare_resume,
                                                 .resume = resume_maintenance};
+    if (!algorithm_exchange_init(0, 0, 0, 0, 0) ||
+        !application_runtime_init(&control_transport, &hardware_transport, storage, session,
+                                  sample_timeout_us, reference_timeout_us, board_now_us,
+                                  hardware_runtime_temperature_poll,
+                                  hardware_runtime_communication_poll))
+        return false;
+    const DriveConfig *boot_config = application_runtime_config();
+    if (!current_runtime_init(&control_transport, project_config.control_budget_us,
+                              project_config.control_budget_us, board_now_us,
+                              boot_config->adc_current_scale_a, boot_config->offset_samples))
+        return false;
     const HardwareRuntimeConfig hardware = {.control_budget_us = project_config.control_budget_us,
+                                            .encoder_baud = boot_config->encoder_baud,
+                                            .torque_baud = boot_config->torque_sensor_baud,
+                                            .torque_model = boot_config->torque_sensor_model,
+                                            .motor_ntc_model = boot_config->motor_ntc_model,
+                                            .board_ntc_model = boot_config->board_ntc_model,
+                                            .board_bus_scale = boot_config->board_bus_scale,
+                                            .motor_fresh_timeout_us = boot_config->motor_fresh_timeout_us,
+                                            .output_fresh_timeout_us = boot_config->output_fresh_timeout_us,
+                                            .checksum_failure_us = boot_config->checksum_failure_us,
+                                            .torque_fresh_us = boot_config->torque_fresh_us,
+                                            .torque_checksum_us = boot_config->torque_checksum_us,
                                             .reference_timeout_us = reference_timeout_us,
                                             .foc_budget_us = project_config.foc_budget_us,
                                             .fault_ignore_mask = project_config.fault_ignore_mask,
                                             .fault_brake_mask = project_config.fault_brake_mask,
                                             .encoder_enabled =
                                                 project_config.angle_source == ANGLE_ENCODER};
-    return algorithm_exchange_init(0, 0, 0, 0, 0) &&
-           current_runtime_init(&control_transport,
-                                project_config.control_budget_us,
-                                project_config.control_budget_us,
-                                board_now_us) &&
-           hardware_runtime_init(
+    return hardware_runtime_init(
                &control_transport, &hardware_transport, &hardware, current_runtime_notify, 0) &&
            hardware_runtime_set_current_executor(current_runtime_execute) &&
-           application_runtime_init(&control_transport,
-                                    &hardware_transport,
-                                    storage,
-                                    session,
-                                    sample_timeout_us,
-                                    reference_timeout_us,
-                                    board_now_us,
-                                    hardware_runtime_temperature_poll,
-                                    hardware_runtime_communication_poll) &&
            core_maintenance_init(
                &maintenance, &maintenance_transport, 0, 0, 1, session, 100000, 5000000,
                &maintenance_ops);

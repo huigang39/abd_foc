@@ -1,2 +1,0 @@
-    else
-        ok = false;

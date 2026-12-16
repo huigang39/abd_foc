@@ -30,7 +30,7 @@ static TorqueSensorEvent extract(const uint8_t *frame, size_t size, TorqueSensor
     return TORQUE_SENSOR_SAMPLE;
 }
 
-const TorqueSensorDriver torque_sensor_driver = {
+const TorqueSensorDriver torque_sensor_driver_xh = {
     .model = TORQUE_SENSOR_XH,
     .sample_period_us = 1000u,
     .smh_mode = false,

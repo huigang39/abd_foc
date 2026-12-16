@@ -3,6 +3,7 @@ use super::*;
 pub(super) fn render_top_titlebar(ctx: &StudioCtx) -> AnyElement {
     let c_left = ctx.clone();
     let c_right = ctx.clone();
+    let compact_search = signal(false);
 
     title_bar()
         .w_full()
@@ -18,11 +19,21 @@ pub(super) fn render_top_titlebar(ctx: &StudioCtx) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .size_full()
+                // TitleBar has already reserved the native caption buttons.
+                // Measure only the row left over after those insets.
+                .flex_1()
+                .min_w(px(0.0))
+                .h_full()
+                .on_layout(move |bounds: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                    let narrow = bounds.size.width.0 < 1090.;
+                    if compact_search.get_untracked() != narrow {
+                        compact_search.set(narrow);
+                    }
+                })
                 .px_3()
                 .gap_3()
                 .child(render_inline_menubar_and_title(&c_left))
-                .child(render_right_toolbar_strip(&c_right)),
+                .child(render_right_toolbar_strip(&c_right, compact_search)),
         )
         .into_element()
 }
@@ -51,6 +62,7 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
             let mut menubar = view()
                 .flex()
                 .flex_row()
+                .flex_shrink_0()
                 .items_center()
                 .gap_0p5()
                 .window_drag(false);
@@ -155,11 +167,14 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
             view()
                 .flex()
                 .flex_row()
+                .min_w(px(0.0))
                 .items_center()
                 .gap_2()
                 .window_drag(false)
                 .child(
                     text(disp_title)
+                        .min_w(px(0.0))
+                        .truncate()
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal::TEXT_PRIMARY),
@@ -203,9 +218,9 @@ fn render_declarative_menu_popover_reactive(
         };
         let ws_projects = ws_projects_path
             .as_deref()
-            .and_then(|p| dc.resolve(p).as_array().cloned())
+            .map(|p| dc.rows(p))
             .unwrap_or_default();
-        render_declarative_menu_popover(&c, &items_vec, &ws_projects, open_sig)
+        render_declarative_menu_popover(&c, &items_vec, ws_projects, open_sig)
     })
     .into_element()
 }
@@ -344,12 +359,15 @@ pub(super) fn render_window_menu_popover(
         let mut panels = ws_spec["panels"].as_array().cloned().unwrap_or_default();
         if let Some(layout) = cur_layout {
             for pid in collect_layout_panels(layout) {
-                if let Some(num) = pid.strip_prefix("op::scope:") {
-                    panels.push(
-                        json!({"id":pid,"icon":"scope","title":crate::state::scope_title(num)}),
-                    );
-                } else if pid == crate::state::FRICTION_RESULT {
-                    panels.push(json!({"id":pid,"icon":"scope","title":"摩擦特性"}));
+                if !panels.iter().any(|panel| panel["id"] == pid)
+                    && let Some(title) = crate::workbench::panels::dynamic_title(
+                        &panels,
+                        &pid,
+                        &c.scope_buf.borrow(),
+                        &c.link_fast.get_untracked(),
+                    )
+                {
+                    panels.push(json!({"id":pid,"icon":"scope","title":title}));
                 }
             }
         }
@@ -398,20 +416,24 @@ pub(super) fn render_window_menu_popover(
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal::TEXT_PRIMARY),
                     )
-                    .when(ws_id == "operate", |header| {
-                        let target = c.clone();
-                        let close = on_close.clone();
-                        header.child(action_btn(
-                            "新建示波器",
-                            Some("plus"),
-                            BtnTone::Outline,
-                            false,
-                            move || {
-                                close();
-                                let _ = target.spawn_new_scope_panel();
-                            },
-                        ))
-                    }),
+                    .when(
+                        crate::workbench::panels::find(&wb, "oscilloscope", &ws_id)
+                            .is_some_and(|scope| scope.workspace == ws_id),
+                        |header| {
+                            let target = c.clone();
+                            let close = on_close.clone();
+                            header.child(action_btn(
+                                "新建示波器",
+                                Some("plus"),
+                                BtnTone::Outline,
+                                false,
+                                move || {
+                                    close();
+                                    target.open_scope_panel();
+                                },
+                            ))
+                        },
+                    ),
             )
             .child(view().h(px(1.)).my_1().bg(pal::BORDER))
             .child(scroll().w_full().max_h(px(274.)).child(grid));

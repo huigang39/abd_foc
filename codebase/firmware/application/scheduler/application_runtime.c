@@ -196,6 +196,10 @@ static void background_tasks(uint32_t now) {
     }
 }
 
+const DriveConfig *application_runtime_config(void) {
+    return &drive.config;
+}
+
 bool application_runtime_init(CurrentTransport *current,
                               HardwareTransport *hardware,
                               ParameterStorage storage,

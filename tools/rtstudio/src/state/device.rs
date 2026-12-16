@@ -1,6 +1,27 @@
 use super::*;
 
 impl StudioCtx {
+    pub(crate) fn prepare_link_state(&self, state: &mut Value) {
+        let Some(diagnostics) = &crate::extension::current().diagnostics else {
+            return;
+        };
+        (diagnostics.decorate)(state);
+        let full = self.link_full.get_untracked();
+        let profile = state
+            .get("diagnosticProfile")
+            .unwrap_or(&full["diagnosticProfile"]);
+        if (diagnostics.changed)(&self.link_fast.get_untracked(), state)
+            || state
+                .get("diagnosticProfile")
+                .is_some_and(|v| *v != full["diagnosticProfile"])
+        {
+            let view = (diagnostics.build)(state, profile);
+            if *self.device_diagnostics.get_untracked() != view {
+                self.device_diagnostics.set(Rc::new(view));
+            }
+        }
+    }
+
     pub fn apply_rtlink_payload(&self, mut raw: Value, ok_msg: Option<String>) {
         let mut had_non_success_notice = false;
         if let Some(notice) = raw.get("notice").filter(|v| v.is_object()) {
@@ -14,55 +35,15 @@ impl StudioCtx {
         }
 
         let detail = raw["message"].as_str().unwrap_or("").to_owned();
-        let state_obj = if raw.get("state").is_some_and(Value::is_object) {
+        let mut state_obj = if raw.get("state").is_some_and(Value::is_object) {
             raw["state"].take()
         } else {
             raw
         };
 
         if state_obj.get("revision").is_some() || state_obj.get("connected").is_some() {
-            let fast_patch = if state_obj.get("sdoEntries").is_none() {
-                state_obj.clone()
-            } else {
-                let mut patch = serde_json::Map::new();
-                for key in [
-                    "tool",
-                    "revision",
-                    "fullRevision",
-                    "connected",
-                    "enabled",
-                    "actualSampleHz",
-                    "transport",
-                    "statusSummary",
-                    "diagnostics",
-                    "connectionSummary",
-                    "effectiveMode",
-                    "targetUnit",
-                    "targetMax",
-                    "modeHasVelFf",
-                    "modeHasTrqFf",
-                    "effortUnit",
-                    "effortFfLabel",
-                    "velSpan",
-                    "effortSpan",
-                    "txpdoValues",
-                    "rxpdoValues",
-                    "rxpdoActualValues",
-                    "hostCommandValues",
-                    "workflows",
-                    "logs",
-                    "waveforms",
-                    "gravity",
-                ] {
-                    if let Some(value) = state_obj.get(key) {
-                        patch.insert(key.into(), value.clone());
-                    }
-                }
-                let midi = &state_obj["midi"];
-                patch.insert("midi".into(),json!({"songName":midi["songName"],"playing":midi["playing"],
-                    "paused":midi["paused"],"positionS":midi["positionS"],"durationS":midi["durationS"],"activeHz":midi["activeHz"]}));
-                Value::Object(patch)
-            };
+            self.prepare_link_state(&mut state_obj);
+            let fast_patch = super::telemetry::fast_patch(&state_obj);
             if *self.link_fast.get_untracked() != fast_patch {
                 self.link_fast.set(Rc::new(fast_patch));
             }
@@ -89,19 +70,53 @@ impl StudioCtx {
 }
 impl StudioCtx {
     pub fn call_rtlink(&self, method: &str, params: Value, toast_msg: Option<&str>) {
+        let method = if method == "conn.toggle" {
+            if self.connection_pending.get_untracked() || self.is_booting() {
+                return;
+            }
+            if self.link_fast.get_untracked()["connected"] == true {
+                "conn.disconnect"
+            } else if crate::extension::current().connection_prompt.is_some() {
+                self.connection_prompt.set(Some(json!({
+                    "params": params,
+                    "toast": toast_msg,
+                    "project": self.code_state.get_untracked()["projectPath"]
+                })));
+                return;
+            } else {
+                "conn.connect"
+            }
+        } else {
+            method
+        };
         let ctx = self.clone();
         let orch = Arc::clone(&self.orch);
         let m = method.to_owned();
         let ok_msg = toast_msg.map(str::to_owned);
         if m == "conn.flash" {
+            let started = Instant::now();
             let Some(updates) = ctx.start_job("conn.flash", "job:flash", "正在烧录固件…")
             else {
                 return;
             };
             self.spawn_task(async move {
-                let res = blocking(move || orch.run_job("conn.flash", params, &updates))
-                    .await
-                    .unwrap_or_else(|_| Err("烧录任务异常退出".into()));
+                if !ctx.edits_ready(started).await {
+                    ctx.finish_job(
+                        "job:flash",
+                        "danger",
+                        "烧录已取消",
+                        "刚才的配置修改未通过校验",
+                    );
+                    return;
+                }
+                let res = blocking(move || {
+                    let profile = orch.call("rtcode", "project.profile", json!({}))?;
+                    let mut params = params;
+                    params["projectFingerprint"] = profile["projectFingerprint"].clone();
+                    orch.run_job("conn.flash", params, &updates)
+                })
+                .await
+                .unwrap_or_else(|_| Err("烧录任务异常退出".into()));
                 match res {
                     Ok(mut payload) => {
                         let (tone, title, detail) = flash_result(&payload, ok_msg.as_deref());
@@ -114,7 +129,33 @@ impl StudioCtx {
             });
             return;
         }
-        let toggling = matches!(method, "conn.toggle" | "conn.disconnect");
+        let toggling = matches!(method, "conn.connect" | "conn.disconnect");
+        let switch = if method == "sdo.write" && params["temporary"] == true {
+            params["key"].as_str().and_then(|key| {
+                self.link_full.with(|full| {
+                    live_switch(full, key).map(|(entry, _)| {
+                        (
+                            key.to_owned(),
+                            entry["label"].as_str().unwrap_or(key).to_owned(),
+                        )
+                    })
+                })
+            })
+        } else {
+            None
+        };
+        let requested = params["value"].as_bool().unwrap_or(params["value"] == 1);
+        let sdo = method.starts_with("sdo.");
+        if sdo {
+            if self.sdo_pending.get_untracked().is_some() || self.connection_pending.get_untracked()
+            {
+                if method != "sdo.refresh" || ok_msg.is_some() {
+                    self.push_toast("warning", "参数正在读写", "请等待本次读写完成");
+                }
+                return;
+            }
+            self.sdo_pending.set(Some("SDO".to_owned()));
+        }
         if toggling {
             if self.connection_pending.get_untracked() {
                 return;
@@ -126,10 +167,34 @@ impl StudioCtx {
             if toggling {
                 ctx.connection_pending.set(false);
             }
-            match reply {
-                Ok(Ok(payload)) => ctx.apply_rtlink_payload(payload, ok_msg),
-                Ok(Err(e)) => ctx.push_toast("danger", "通信操作失败", e),
-                Err(_) => ctx.push_toast("danger", "通信任务异常退出", ""),
+            if sdo {
+                ctx.sdo_pending.set(None);
+            }
+            match (reply, switch) {
+                (Ok(Ok(payload)), Some((key, label))) => {
+                    let confirmed = live_switch(&payload, &key).map(|(_, v)| v) == Some(requested);
+                    ctx.apply_rtlink_payload(payload, None);
+                    if confirmed {
+                        ctx.push_toast(
+                            "success",
+                            if requested {
+                                format!("{label}已开启")
+                            } else {
+                                format!("{label}已关闭")
+                            },
+                            "已从设备读回，未保存到 Flash",
+                        );
+                    } else {
+                        ctx.push_toast(
+                            "danger",
+                            format!("{label}切换未确认"),
+                            "请重新读取设备参数",
+                        );
+                    }
+                }
+                (Ok(Ok(payload)), _) => ctx.apply_rtlink_payload(payload, ok_msg),
+                (Ok(Err(e)), _) => ctx.push_toast("danger", "通信操作失败", e),
+                (Err(_), _) => ctx.push_toast("danger", "通信任务异常退出", ""),
             }
         });
     }
@@ -145,7 +210,7 @@ fn flash_result(payload: &Value, success: Option<&str>) -> (&'static str, String
         return (
             "success",
             success.unwrap_or("固件烧录完成").into(),
-            String::new(),
+            payload["message"].as_str().unwrap_or_default().to_owned(),
         );
     }
     (

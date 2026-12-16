@@ -3,17 +3,684 @@
   "version": "2.7.0",
   "files": [
     {
-      "path": "firmware/algorithms/observer/observer_math.h",
-      "moduleId": "algo-observer",
+      "path": "bootloader/core/boot_hash.c",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/core/boot_hash.h",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/core/boot_trial.c",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/core/boot_trial.h",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/core/bootloader.c",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/core/bootloader.h",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/platform/stm32h7/boot_flash.c",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/platform/stm32h7/boot_flash.h",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/platform/stm32h7/boot_flash_io.c",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/platform/stm32h7/boot_flash_io.h",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/platform/stm32h7/boot_park.c",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/platform/stm32h7/boot_park.h",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/platform/stm32h7/boot_reset.c",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/platform/stm32h7/boot_start.c",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/platform/stm32h7/boot_start.h",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/platform/stm32h7/boot_start_io.c",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/transport/boot_foe.c",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/transport/boot_foe.h",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/transport/boot_service.c",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "bootloader/transport/boot_service.h",
+      "moduleId": "bootloader",
+      "layer": "hardware",
+      "feature": "bootloader"
+    },
+    {
+      "path": "firmware/algorithms/calibration/angle/alignment.c",
+      "moduleId": "app-calibration",
       "layer": "algorithm"
     },
     {
-      "path": "firmware/algorithms/observer/flux_observer.h",
-      "moduleId": "algo-observer",
+      "path": "firmware/algorithms/calibration/angle/composition/alignment_feedback_reset_motion.inc",
+      "moduleId": "app-calibration",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/calibration/angle/composition/alignment_output_axis_validation_motion.inc",
+      "moduleId": "app-calibration",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/calibration/angle/composition/encoder_observer_step_flux.inc",
+      "moduleId": "app-calibration",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/calibration/angle/encoder_nonlinearity.c",
+      "moduleId": "app-calibration",
       "layer": "algorithm"
     },
     {
-      "path": "firmware/algorithms/observer/flux_observer.c",
+      "path": "firmware/algorithms/calibration/angle/sensorless_calibration.c",
+      "moduleId": "app-calibration",
+      "layer": "algorithm",
+      "feature": "sensorless-calibration"
+    },
+    {
+      "path": "firmware/algorithms/calibration/angle/sensorless_calibration.h",
+      "moduleId": "app-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/calibration/calibration.c",
+      "moduleId": "app-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/calibration/calibration.h",
+      "moduleId": "app-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/calibration/composition/calibration_feedback_reset_motion.inc",
+      "moduleId": "app-calibration",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/calibration/composition/calibration_output_axis_validation_motion.inc",
+      "moduleId": "app-calibration",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/calibration/friction/friction_calibration.c",
+      "moduleId": "app-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/calibration/friction/friction_identification.c",
+      "moduleId": "app-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/calibration/friction/friction_identification.h",
+      "moduleId": "app-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/calibration/torque_ripple/torque_ripple_calibration.c",
+      "moduleId": "app-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/calibration/torque_ripple/torque_ripple_identification.c",
+      "moduleId": "app-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/calibration/torque_ripple/torque_ripple_identification.h",
+      "moduleId": "app-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/calibration/torque_zero/torque_zero.c",
+      "moduleId": "app-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/calibration/torque_zero/torque_zero.h",
+      "moduleId": "app-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/calibration/torque_zero/torque_zero_control.c",
+      "moduleId": "app-calibration",
+      "layer": "algorithm",
+      "executionModule": "app-control"
+    },
+    {
+      "path": "firmware/algorithms/calibration/torque_zero/torque_zero_control.h",
+      "moduleId": "app-calibration",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/compensator/friction/friction.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/compensator/friction/friction.h",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/compensator/friction/friction_config.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm",
+      "executionModules": [
+        "app-scheduler"
+      ]
+    },
+    {
+      "path": "firmware/algorithms/compensator/torque_harmonic/torque_harmonic.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/compensator/torque_harmonic/torque_harmonic.h",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/compensator/torque_harmonic/torque_harmonic_config.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm",
+      "executionModules": [
+        "app-scheduler"
+      ]
+    },
+    {
+      "path": "firmware/algorithms/compensator/vibration_damping/vibration_damping.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm",
+      "executionModules": [
+        "app-scheduler"
+      ]
+    },
+    {
+      "path": "firmware/algorithms/compensator/vibration_damping/vibration_damping.h",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/compensator/vibration_damping/vibration_damping_config.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm",
+      "executionModules": [
+        "app-scheduler"
+      ]
+    },
+    {
+      "path": "firmware/algorithms/control_loop/composition/control_disabled_reset_motion.inc",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/control_loop/composition/control_feedback_current.inc",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/control_loop/composition/control_feedback_motion.inc",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/control_loop/composition/control_homing_motion.inc",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/control_loop/composition/control_motion_modes_current.inc",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/control_loop/composition/control_motion_modes_motion.inc",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/control_loop/composition/control_motion_request_motion.inc",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/control_loop/composition/control_speed_reset_motion.inc",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/control_loop/control.c",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/control.h",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/feedback/composition/speed_observer_estimation_difference.inc",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "feature": "speed",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/control_loop/feedback/composition/speed_observer_estimation_pll.inc",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "feature": "speed",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/control_loop/feedback/position_reference.c",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/feedback/position_reference.h",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/feedback/speed_observer.c",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "feature": "speed"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/feedback/speed_observer.h",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "feature": "speed"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/feedback/torque_motion.c",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/feedback/torque_motion.h",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/motion/motion.c",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/motion/motion.h",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/motion/s_curve.c",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/motion/s_curve.h",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/motion/speed_controller.c",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "feature": "speed"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/motion/speed_controller.h",
+      "moduleId": "app-control",
+      "layer": "algorithm",
+      "feature": "speed"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/torque/torque_control.c",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/torque/torque_control.h",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/torque/torque_controller.c",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/torque/torque_controller.h",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/torque/torque_residual.c",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/control_loop/torque/torque_residual.h",
+      "moduleId": "app-control",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/composition/current_observer_reset_flux.inc",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/current_loop/composition/current_observer_step_flux.inc",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/current_loop/composition/current_observer_validate_flux.inc",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/current_loop/composition/current_sensorless_prepare_observer.inc",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/current_loop/composition/current_sensorless_step_observer.inc",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/current_loop/composition/current_sliding_observer_reset_smo.inc",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/current_loop/composition/current_sliding_observer_step_smo.inc",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/current_loop/composition/current_sliding_observer_validate_smo.inc",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/current_loop/composition/current_sound_step_sound.inc",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "fragment": true
+    },
+    {
+      "path": "firmware/algorithms/current_loop/current_controller.c",
+      "moduleId": "algo-current",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/current_controller.h",
+      "moduleId": "algo-current",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/current_controller_config.c",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "executionModules": [
+        "app-scheduler"
+      ]
+    },
+    {
+      "path": "firmware/algorithms/current_loop/current_loop.c",
+      "moduleId": "algo-current",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/current_loop.h",
+      "moduleId": "algo-current",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/current_math.h",
+      "moduleId": "algo-current",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/current_types.h",
+      "moduleId": "algo-current",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/feedback/angle_delay.c",
+      "moduleId": "algo-current",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/feedback/angle_delay.h",
+      "moduleId": "algo-current",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/feedback/angle_feedback.c",
+      "moduleId": "algo-current",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/feedback/current_feedback.h",
+      "moduleId": "algo-current",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/feedback/position_tracker.c",
+      "moduleId": "algo-current",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/feedback/position_tracker.h",
+      "moduleId": "algo-current",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/high_frequency_injection.c",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "feature": "sound"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/high_frequency_injection.h",
+      "moduleId": "algo-current",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/runtime/current_runtime.c",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/runtime/current_runtime.h",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/runtime/current_service.c",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/runtime/current_service.h",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/algorithms/current_loop/runtime/current_transport.h",
+      "moduleId": "algo-current",
+      "layer": "algorithm",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/algorithms/filter/low_pass.h",
+      "moduleId": "algo-filter",
+      "layer": "algorithm",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/algorithms/filter/report_harmonics.c",
+      "moduleId": "algo-filter",
+      "layer": "algorithm",
+      "executionModule": "app-control"
+    },
+    {
+      "path": "firmware/algorithms/filter/report_harmonics.h",
+      "moduleId": "algo-filter",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/filter/torque_filter.c",
+      "moduleId": "algo-filter",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/filter/torque_filter.h",
+      "moduleId": "algo-filter",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/filter/torque_filter_config.c",
+      "moduleId": "algo-filter",
+      "layer": "algorithm",
+      "executionModules": [
+        "app-scheduler",
+        "algo-observer"
+      ]
+    },
+    {
+      "path": "firmware/algorithms/modulation/modulation.h",
+      "moduleId": "algo-modulation",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/modulation/spwm.c",
+      "moduleId": "algo-modulation",
+      "layer": "algorithm",
+      "vendor": "spwm",
+      "executionModules": [
+        "app-scheduler"
+      ]
+    },
+    {
+      "path": "firmware/algorithms/modulation/svpwm.c",
+      "moduleId": "algo-modulation",
+      "layer": "algorithm",
+      "vendor": "svpwm",
+      "executionModules": [
+        "app-scheduler"
+      ]
+    },
+    {
+      "path": "firmware/algorithms/observer/rotor/flux_observer.c",
       "moduleId": "algo-observer",
       "layer": "algorithm",
       "feature": "flux-observer",
@@ -22,124 +689,696 @@
       ]
     },
     {
-      "path": "bootloader/boot_service.h",
-      "moduleId": "bootloader",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/algorithms/observer/rotor/flux_observer.h",
+      "moduleId": "algo-observer",
+      "layer": "algorithm"
     },
     {
-      "path": "bootloader/boot_service.c",
-      "moduleId": "bootloader",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/algorithms/observer/rotor/hfi_observer.c",
+      "moduleId": "algo-observer",
+      "layer": "algorithm",
+      "feature": "rotor-observer"
     },
     {
-      "path": "bootloader/boot_trial.h",
-      "moduleId": "bootloader",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/algorithms/observer/rotor/hfi_observer.h",
+      "moduleId": "algo-observer",
+      "layer": "algorithm"
     },
     {
-      "path": "bootloader/boot_trial.c",
-      "moduleId": "bootloader",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/algorithms/observer/rotor/observer_math.h",
+      "moduleId": "algo-observer",
+      "layer": "algorithm"
     },
     {
-      "path": "bootloader/bootloader.h",
-      "moduleId": "bootloader",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/algorithms/observer/rotor/observer_types.h",
+      "moduleId": "algo-observer",
+      "layer": "algorithm"
     },
     {
-      "path": "bootloader/bootloader.c",
-      "moduleId": "bootloader",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/algorithms/observer/rotor/sensorless_drive.c",
+      "moduleId": "algo-observer",
+      "layer": "algorithm",
+      "feature": "rotor-observer"
     },
     {
-      "path": "bootloader/boot_hash.h",
-      "moduleId": "bootloader",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/algorithms/observer/rotor/sensorless_drive.h",
+      "moduleId": "algo-observer",
+      "layer": "algorithm"
     },
     {
-      "path": "bootloader/boot_hash.c",
-      "moduleId": "bootloader",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/algorithms/observer/rotor/sliding_mode_observer.c",
+      "moduleId": "algo-observer",
+      "layer": "algorithm",
+      "feature": "sliding-mode-observer",
+      "executionModules": [
+        "algo-current"
+      ]
     },
     {
-      "path": "bootloader/boot_foe.h",
-      "moduleId": "bootloader",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/algorithms/observer/rotor/sliding_mode_observer.h",
+      "moduleId": "algo-observer",
+      "layer": "algorithm"
     },
     {
-      "path": "bootloader/boot_foe.c",
-      "moduleId": "bootloader",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/algorithms/observer/torque/torque_dob.c",
+      "moduleId": "algo-observer",
+      "layer": "algorithm"
     },
     {
-      "path": "firmware/hardware/board/platform/stm32h7/boot_flash.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/algorithms/observer/torque/torque_dob.h",
+      "moduleId": "algo-observer",
+      "layer": "algorithm"
     },
     {
-      "path": "firmware/hardware/board/platform/stm32h7/boot_flash.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/algorithms/observer/torque/torque_dob_config.c",
+      "moduleId": "algo-observer",
+      "layer": "algorithm",
+      "executionModules": [
+        "app-scheduler"
+      ]
     },
     {
-      "path": "firmware/hardware/board/platform/stm32h7/boot_flash_io.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/application/communication/canfd/canfd_internal.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "feature": "canfd"
     },
     {
-      "path": "firmware/hardware/board/platform/stm32h7/boot_flash_io.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/application/communication/canfd/canfd_pdo.c",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "feature": "canfd"
     },
     {
-      "path": "firmware/hardware/board/platform/stm32h7/boot_start.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/application/communication/canfd/canfd_sdo.c",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "feature": "canfd"
     },
     {
-      "path": "firmware/hardware/board/platform/stm32h7/boot_start.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/application/communication/canfd/canfd_transport.c",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "feature": "canfd"
     },
     {
-      "path": "firmware/hardware/board/platform/stm32h7/boot_start_io.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/application/communication/canfd/canfd_transport.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "feature": "canfd"
     },
     {
-      "path": "firmware/hardware/board/platform/stm32h7/boot_park.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/application/communication/ethercat/composition/ethercat_application_entrypoint_remote.inc",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm4",
+      "feature": "ethercat",
+      "fragment": true
     },
     {
-      "path": "firmware/hardware/board/platform/stm32h7/boot_park.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/application/communication/ethercat/composition/ethercat_application_single.inc",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "feature": "ethercat",
+      "fragment": true
     },
     {
-      "path": "firmware/hardware/board/platform/stm32h7/boot_reset.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "bootloader"
+      "path": "firmware/application/communication/ethercat/ethercat_alias.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm4",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/application/communication/ethercat/ethercat_alias_store.c",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm7",
+      "feature": "ethercat",
+      "distributedExecution": "application"
+    },
+    {
+      "path": "firmware/application/communication/ethercat/ethercat_alias_store.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm7",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/application/communication/ethercat/ethercat_application.c",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm4",
+      "feature": "ethercat",
+      "distributedExecution": "communication"
+    },
+    {
+      "path": "firmware/application/communication/ethercat/ethercat_application.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm4",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/application/communication/ethercat/ethercat_bridge.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm4",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/application/communication/ethercat/ethercat_eeprom.c",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm4",
+      "feature": "ethercat",
+      "distributedExecution": "communication"
+    },
+    {
+      "path": "firmware/application/communication/ethercat/ethercat_poll.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm4",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/application/communication/ethercat/ethercat_protocol.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm4",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/application/communication/ethercat/ethercat_shared.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm4",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/application/communication/ethercat/ethercat_ssc_port.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm4",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/application/communication/ethercat/ethercat_task.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "feature": "ethercat",
+      "core": "cm4"
+    },
+    {
+      "path": "firmware/application/communication/host/composition/host_feedback_backup_capability_backup.inc",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/communication/host/composition/host_feedback_mode_capabilities_current.inc",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/communication/host/composition/host_feedback_motion_capabilities_motion.inc",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/communication/host/composition/host_feedback_sound_sound.inc",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/communication/host/composition/host_mode_validation_current.inc",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/communication/host/composition/host_parameters_calibration_backup_backup.inc",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/communication/host/composition/host_parameters_feedback_update_motion.inc",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/communication/host/composition/host_parameters_motion_parameters_motion.inc",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/communication/host/composition/host_speed_limit_motion.inc",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/communication/host/host.c",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/communication/host/host.h",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/communication/host/host_fast_torque.c",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/communication/host/host_fast_torque.h",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/communication/host/host_feedback.c",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/communication/host/host_mailbox.c",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/communication/host/host_mailbox.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "feature": "board-common",
+      "executionModule": "app-scheduler"
+    },
+    {
+      "path": "firmware/application/communication/host/host_parameters.c",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/communication/monitor/variable_monitor.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/application/communication/monitor/variable_monitor_runtime.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/application/communication/shared_memory/shared_memory_transport.c",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "feature": "shared-memory",
+      "core": "cm7"
+    },
+    {
+      "path": "firmware/application/communication/shared_memory/shared_memory_transport.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "feature": "shared-memory",
+      "core": "cm7"
+    },
+    {
+      "path": "firmware/application/fault/composition/fault_feedback_reset_motion.inc",
+      "moduleId": "app-fault",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/fault/composition/fault_output_encoder_current.inc",
+      "moduleId": "app-fault",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/fault/composition/fault_output_encoder_motion.inc",
+      "moduleId": "app-fault",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/fault/fault.c",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/fault/fault.h",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/fault/fault_flags.h",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/fault/temperature.c",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/fault/temperature.h",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/scheduler/application_runtime.c",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/scheduler/application_runtime.h",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/scheduler/composition/drive_feedback_configuration_motion.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/drive_feedback_state_motion.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/drive_feedback_types_motion.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/drive_init_feedback_init_motion.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_alias_init_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_alias_service_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_command_canfd.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_command_debug.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_command_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_command_ethercat_canfd.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_command_reset_canfd.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_command_reset_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_command_reset_shared_memory.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_command_shared_memory.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_control_revision_motion.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_diagnostics_canfd.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_diagnostics_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_distributed.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_feedback_canfd.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_feedback_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_feedback_shared_memory.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_local_task_init_local.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_local_task_poll_local.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_monitor_header_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_monitor_poll_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_parameters_canfd.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_parameters_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_revision_confirmation_current.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_revision_confirmation_motion.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_revision_init_motion.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_revision_update_motion.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_single.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_sound_step_sound.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_transport_init_canfd.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_transport_init_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_transport_init_shared_memory.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_transport_reset_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_transport_state_canfd.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_transport_state_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_transport_state_shared_memory.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_transport_task_init_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_transport_task_poll_canfd.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/composition/main_transport_task_poll_ethercat.inc",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/scheduler/core_entry.h",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
     },
     {
       "path": "firmware/application/scheduler/drive.h",
@@ -152,59 +1391,883 @@
       "layer": "application"
     },
     {
-      "path": "firmware/application/fault/fault_flags.h",
-      "moduleId": "app-fault",
+      "path": "firmware/application/scheduler/exchange/algorithm_exchange.c",
+      "moduleId": "app-scheduler",
       "layer": "application"
     },
     {
-      "path": "firmware/algorithms/current_loop/current_math.h",
-      "moduleId": "algo-current",
-      "layer": "algorithm"
+      "path": "firmware/application/scheduler/exchange/algorithm_exchange.h",
+      "moduleId": "app-scheduler",
+      "layer": "application"
     },
     {
-      "path": "firmware/algorithms/current_loop/current_controller.h",
-      "moduleId": "algo-current",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/current_controller.c",
-      "moduleId": "algo-current",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/modulation/modulation.h",
-      "moduleId": "algo-modulation",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/application/control_loop/feedback/speed_observer.h",
-      "moduleId": "app-control",
+      "path": "firmware/application/scheduler/exchange/composition/algorithm_exchange_local.inc",
+      "moduleId": "app-scheduler",
       "layer": "application",
-      "feature": "speed"
+      "fragment": true
     },
     {
-      "path": "firmware/application/control_loop/feedback/speed_observer.c",
-      "moduleId": "app-control",
+      "path": "firmware/application/scheduler/exchange/composition/algorithm_exchange_remote.inc",
+      "moduleId": "app-scheduler",
       "layer": "application",
-      "feature": "speed"
+      "fragment": true
     },
     {
-      "path": "firmware/application/control_loop/speed_controller.h",
-      "moduleId": "app-control",
+      "path": "firmware/application/scheduler/exchange/control_exchange.c",
+      "moduleId": "app-scheduler",
       "layer": "application",
-      "feature": "speed"
+      "feature": "board-common"
     },
     {
-      "path": "firmware/application/control_loop/speed_controller.c",
-      "moduleId": "app-control",
+      "path": "firmware/application/scheduler/exchange/control_exchange.h",
+      "moduleId": "app-scheduler",
       "layer": "application",
-      "feature": "speed"
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/scheduler/exchange/hardware_exchange.c",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/scheduler/exchange/hardware_exchange.h",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/scheduler/exchange/torque_processing.c",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "algorithm-remote",
+      "executionModule": "algo-observer"
+    },
+    {
+      "path": "firmware/application/scheduler/exchange/torque_processing.h",
+      "moduleId": "app-scheduler",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/scheduler/injection/sound.c",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "sound"
+    },
+    {
+      "path": "firmware/application/scheduler/injection/sound.h",
+      "moduleId": "app-scheduler",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/scheduler/injection/sound_synthesis.c",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "sound"
+    },
+    {
+      "path": "firmware/application/scheduler/main.c",
+      "moduleId": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common",
+      "distributedExecution": "participants"
+    },
+    {
+      "path": "firmware/application/scheduler/scheduler.c",
+      "moduleId": "app-scheduler",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/scheduler/scheduler.h",
+      "moduleId": "app-scheduler",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/state_machine/cia402.c",
+      "moduleId": "app-state",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/state_machine/cia402.h",
+      "moduleId": "app-state",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/state_machine/composition/drive_state_speed_reset_motion.inc",
+      "moduleId": "app-state",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/state_machine/control_mode.c",
+      "moduleId": "app-state",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/state_machine/control_mode.h",
+      "moduleId": "app-state",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/state_machine/drive_state.c",
+      "moduleId": "app-state",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/state_machine/drive_state.h",
+      "moduleId": "app-state",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/state_machine/lifecycle/composition/lifecycle_motion_feedback_current.inc",
+      "moduleId": "app-state",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/state_machine/lifecycle/composition/lifecycle_motion_feedback_motion.inc",
+      "moduleId": "app-state",
+      "layer": "application",
+      "fragment": true
+    },
+    {
+      "path": "firmware/application/state_machine/lifecycle/lifecycle.c",
+      "moduleId": "app-state",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/hardware/actuator/actuator.c",
+      "moduleId": "actuator",
+      "layer": "hardware",
+      "executionModules": [
+        "algo-current"
+      ]
+    },
+    {
+      "path": "firmware/hardware/actuator/actuator.h",
+      "moduleId": "actuator",
+      "layer": "hardware"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/driver_statistics.h",
+      "moduleId": "hw-drivers",
+      "layer": "hardware"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/encoder/encoder.c",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/encoder/encoder.h",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/encoder/gw.c",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common",
+      "vendor": "gw"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/encoder/jg.c",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common",
+      "vendor": "jg"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/encoder/none.c",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common",
+      "vendor": "encoder-none"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/gate_driver/drv8353.c",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common",
+      "vendor": "drv8353"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/gate_driver/drv8353.h",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common",
+      "vendor": "drv8353"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/gate_driver/gate_driver.h",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/gate_driver/gpio_gate_driver.c",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common",
+      "vendor": "gpio-gate"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/torque_sensor/kw.c",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common",
+      "vendor": "kw"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/torque_sensor/ld.c",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common",
+      "vendor": "ld"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/torque_sensor/none.c",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common",
+      "vendor": "torque-none"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/torque_sensor/smh.c",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common",
+      "vendor": "smh"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/torque_sensor/torque_sensor.c",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/torque_sensor/torque_sensor.h",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/drivers/torque_sensor/xh.c",
+      "moduleId": "hw-drivers",
+      "layer": "hardware",
+      "feature": "board-common",
+      "vendor": "xh"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/board_binding.h",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "board-common"
     },
     {
       "path": "firmware/hardware/board/peripherals/board_peripherals.h",
       "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/board_resources.h",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/boards/neo.c",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "core": "cm7",
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/boards/neo_config.c",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "core": "cm7",
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/boards/psc3_igan.c",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "psc3-igan"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/boards/ytd_hpm5e.c",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/ntc.c",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/ntc.h",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/runtime/current_client.c",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/runtime/current_client.h",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/runtime/hardware_runtime.c",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/runtime/hardware_runtime.h",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/runtime/hardware_service.c",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/runtime/hardware_service.h",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/peripherals/runtime/hardware_transport.h",
+      "moduleId": "hw-peripherals",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/ethercat_platform.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/hardware/board/platform/hpm5e/canfd_port.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "canfd"
+    },
+    {
+      "path": "firmware/hardware/board/platform/hpm5e/gpio.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "firmware/hardware/board/platform/hpm5e/libc_syscalls.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "firmware/hardware/board/platform/hpm5e/memory.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "firmware/hardware/board/platform/hpm5e/parameter_flash.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "firmware/hardware/board/platform/hpm5e/platform_port.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "firmware/hardware/board/platform/hpm5e/runtime.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "firmware/hardware/board/platform/hpm5e/rv32.ld",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "firmware/hardware/board/platform/hpm5e/uart.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "firmware/hardware/board/platform/hpm5e/uart_binding.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "hpm5e3y-ytd"
+    },
+    {
+      "path": "firmware/hardware/board/platform/io/async_context.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm4",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/hardware/board/platform/io/async_io.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/io/gpio.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/io/qspi.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm4",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/hardware/board/platform/io/spi.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common",
+      "vendor": "drv8353"
+    },
+    {
+      "path": "firmware/hardware/board/platform/io/uart.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/io/uart.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/io/uart_port.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/multicore/core_call.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common",
+      "distributedExecution": "participants"
+    },
+    {
+      "path": "firmware/hardware/board/platform/multicore/core_call.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/multicore/core_exchange.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common",
+      "distributedExecution": "participants"
+    },
+    {
+      "path": "firmware/hardware/board/platform/multicore/core_exchange.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/multicore/core_maintenance.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common",
+      "distributedExecution": "participants"
+    },
+    {
+      "path": "firmware/hardware/board/platform/multicore/core_maintenance.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/multicore/core_runtime.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common",
+      "distributedExecution": "participants"
+    },
+    {
+      "path": "firmware/hardware/board/platform/multicore/core_runtime.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/multicore/core_session.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common",
+      "distributedExecution": "participants"
+    },
+    {
+      "path": "firmware/hardware/board/platform/multicore/core_session.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/multicore/core_shared.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/parameter_flash.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/platform.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/platform_memory.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/hardware/board/platform/psc3/cm33.ld",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "psc3-igan"
+    },
+    {
+      "path": "firmware/hardware/board/platform/psc3/cm33.sct",
+      "notices": ["Derived from Infineon PSC3 secure scatter layout.\nCopyright (c) 2024 Cypress Semiconductor Corporation (an Infineon company).\nSPDX-License-Identifier: Apache-2.0"],
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "psc3-igan"
+    },
+    {
+      "path": "firmware/hardware/board/platform/psc3/gpio.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "psc3-igan"
+    },
+    {
+      "path": "firmware/hardware/board/platform/psc3/platform_port.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "psc3-igan"
+    },
+    {
+      "path": "firmware/hardware/board/platform/psc3/runtime.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "psc3-igan"
+    },
+    {
+      "path": "firmware/hardware/board/platform/psc3/uart.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "psc3-igan"
+    },
+    {
+      "path": "firmware/hardware/board/platform/psc3/uart_binding.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "psc3-igan"
+    },
+    {
+      "path": "firmware/hardware/board/platform/shared_memory_port.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "shared-memory",
+      "core": "cm7"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/arm_runtime.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm7",
+      "feature": "stm32h745-neo",
+      "distributedExecution": "participants"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/async_context.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm4",
+      "feature": "ethercat",
+      "distributedExecution": "communication"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/cm4.ld",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm4",
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/cm4.sct",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm4",
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/cm7.ld",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm7",
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/cm7.sct",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm7",
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/composition/exception_distributed.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "stm32h745-neo",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/composition/exception_single.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "stm32h745-neo",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/composition/parameter_flash_park_core_local.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm7",
+      "feature": "stm32h745-neo",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/composition/parameter_flash_park_core_remote.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm7",
+      "feature": "stm32h745-neo",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/composition/platform_reset_distributed.inc",
+      "layer": "hardware",
+      "moduleId": "hw-platform",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/composition/timebase_tim2.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/composition/timebase_tim5.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/core_interrupt.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "stm32h745-neo",
+      "executionModules": [
+        "algo-current"
+      ]
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/core_interrupt.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_board_interface_local.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat",
+      "core": "cm4",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_clock_init_remote.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat",
+      "core": "cm4",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_core_init_local.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat",
+      "core": "cm4",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_core_init_remote.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat",
+      "core": "cm4",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_distributed.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_fault_vectors_remote.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat",
+      "core": "cm4",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_gate_shutdown_local.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat",
+      "core": "cm4",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_single.inc",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat",
+      "fragment": true
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/ethercat/ethercat_port.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm4",
+      "feature": "ethercat",
+      "distributedExecution": "communication"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/ethercat/ethercat_runtime.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat",
+      "core": "cm4",
+      "distributedExecution": "communication"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/exception.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm7",
+      "feature": "stm32h745-neo",
+      "distributedExecution": "participants"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/gpio.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm7",
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/memory.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm7",
+      "feature": "stm32h745-neo",
+      "distributedExecution": "participants"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/parameter_flash.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm7",
+      "feature": "stm32h745-neo",
+      "distributedExecution": "application"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/park.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "core": "cm4",
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/platform_monitor.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "ethercat"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/platform_port.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/platform_ram.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "stm32h745-neo",
+      "distributedExecution": "participants"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/platform_ram.h",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "stm32h745-neo"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/platform_reset.c",
+      "feature": "stm32h745-neo",
+      "layer": "hardware",
+      "moduleId": "hw-platform",
+      "distributedExecution": "participants"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/platform_startup.c",
@@ -222,19 +2285,39 @@
       "feature": "stm32h745-neo"
     },
     {
-      "path": "firmware/hardware/board/platform/stm32h7/memory.c",
+      "path": "firmware/hardware/board/platform/stm32h7/qspi.c",
       "moduleId": "hw-platform",
       "layer": "hardware",
-      "core": "cm7",
+      "core": "cm4",
+      "feature": "ethercat",
+      "distributedExecution": "communication"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/runtime.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
       "feature": "stm32h745-neo",
       "distributedExecution": "participants"
     },
     {
-      "path": "firmware/hardware/board/peripherals/neo.c",
-      "moduleId": "hw-peripherals",
+      "path": "firmware/hardware/board/platform/stm32h7/shared_memory.h",
+      "moduleId": "hw-platform",
       "layer": "hardware",
-      "core": "cm7",
       "feature": "stm32h745-neo"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/shared_memory_port.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "shared-memory",
+      "core": "cm7"
+    },
+    {
+      "path": "firmware/hardware/board/platform/stm32h7/spi.c",
+      "moduleId": "hw-platform",
+      "layer": "hardware",
+      "feature": "stm32h745-neo",
+      "vendor": "drv8353"
     },
     {
       "path": "firmware/hardware/board/platform/stm32h7/stm32h7xx_hal_conf.h",
@@ -244,266 +2327,6 @@
       "feature": "stm32h745-neo"
     },
     {
-      "path": "firmware/hardware/board/drivers/encoder/encoder.h",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/encoder/encoder.c",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/communication/host.h",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/communication/host.c",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/communication/host_mailbox.c",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/communication/host_fast_torque.c",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/communication/host_fast_torque.h",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/communication/host_feedback.c",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/communication/host_parameters.c",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/scheduler/main.c",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "distributedExecution": "participants"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/park.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm4",
-      "feature": "stm32h745-neo"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/arm_runtime.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo",
-      "distributedExecution": "participants"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/cm7.ld",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/cm7.sct",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/cm4.ld",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm4",
-      "feature": "stm32h745-neo"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/cm4.sct",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm4",
-      "feature": "stm32h745-neo"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/neo_config.c",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo"
-    },
-    {
-      "path": "firmware/application/communication/ethercat_application.h",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "core": "cm4",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/application/communication/ethercat_ssc_port.h",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "core": "cm4",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/application/communication/ethercat_alias.h",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "core": "cm4",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/application/communication/ethercat_alias_store.h",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "core": "cm7",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/application/communication/ethercat_alias_store.c",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "core": "cm7",
-      "feature": "ethercat",
-      "distributedExecution": "application"
-    },
-    {
-      "path": "firmware/application/communication/ethercat_eeprom.c",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "core": "cm4",
-      "feature": "ethercat",
-      "distributedExecution": "communication"
-    },
-    {
-      "path": "firmware/application/communication/ethercat_poll.h",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "core": "cm4",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/hardware/board/platform/qspi.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm4",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/hardware/board/platform/async_context.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm4",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/qspi.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm4",
-      "feature": "ethercat",
-      "distributedExecution": "communication"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/async_context.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm4",
-      "feature": "ethercat",
-      "distributedExecution": "communication"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/ethercat_port.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm4",
-      "feature": "ethercat",
-      "distributedExecution": "communication"
-    },
-    {
-      "path": "firmware/application/communication/ethercat_application.c",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "core": "cm4",
-      "feature": "ethercat",
-      "distributedExecution": "communication"
-    },
-    {
-      "path": "firmware/application/communication/ethercat_shared.h",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "core": "cm4",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/application/communication/ethercat_protocol.h",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "core": "cm4",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/application/communication/ethercat_bridge.h",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "core": "cm4",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/ntc.c",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/ntc.h",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/torque_sensor/torque_sensor.h",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/torque_sensor/torque_sensor.c",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
       "path": "firmware/hardware/board/platform/stm32h7/uart.c",
       "moduleId": "hw-platform",
       "layer": "hardware",
@@ -511,135 +2334,16 @@
       "feature": "stm32h745-neo"
     },
     {
-      "path": "firmware/hardware/board/platform/async_io.h",
-      "moduleId": "hw-platform",
+      "path": "firmware/hardware/board/protection/board_protection.c",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
     },
     {
-      "path": "firmware/hardware/board/platform/uart_port.h",
-      "moduleId": "hw-platform",
+      "path": "firmware/hardware/board/protection/board_protection.h",
+      "moduleId": "hw-peripherals",
       "layer": "hardware",
       "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/platform/uart.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/platform/uart.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/encoder/none.c",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common",
-      "vendor": "encoder-none"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/encoder/gw.c",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common",
-      "vendor": "gw"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/encoder/jg.c",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common",
-      "vendor": "jg"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/torque_sensor/none.c",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common",
-      "vendor": "torque-none"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/torque_sensor/kw.c",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common",
-      "vendor": "kw"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/torque_sensor/smh.c",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common",
-      "vendor": "smh"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/torque_sensor/ld.c",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common",
-      "vendor": "ld"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/torque_sensor/xh.c",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common",
-      "vendor": "xh"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/gpio.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/gate_driver/gate_driver.h",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/gate_driver/gpio_gate_driver.c",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common",
-      "vendor": "gpio-gate"
-    },
-    {
-      "path": "firmware/hardware/board/platform/gpio.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/algorithms/modulation/svpwm.c",
-      "moduleId": "algo-modulation",
-      "layer": "algorithm",
-      "vendor": "svpwm",
-      "executionModules": [
-        "app-scheduler"
-      ]
-    },
-    {
-      "path": "firmware/algorithms/modulation/spwm.c",
-      "moduleId": "algo-modulation",
-      "layer": "algorithm",
-      "vendor": "spwm",
-      "executionModules": [
-        "app-scheduler"
-      ]
-    },
-    {
-      "moduleId": "common",
-      "layer": "hardware",
-      "core": "cm7",
-      "feature": "",
-      "path": "firmware/hardware/board/protocol/byte_order.h"
     },
     {
       "moduleId": "common",
@@ -654,7 +2358,13 @@
       "layer": "hardware",
       "core": "cm7",
       "feature": "",
-      "path": "firmware/hardware/board/protocol/checksum.h"
+      "path": "firmware/hardware/board/protocol/byte_order.h"
+    },
+    {
+      "path": "firmware/hardware/board/protocol/canfd_port.h",
+      "moduleId": "common",
+      "layer": "hardware",
+      "feature": "canfd"
     },
     {
       "moduleId": "common",
@@ -665,1180 +2375,11 @@
       "distributedExecution": "participants"
     },
     {
-      "path": "firmware/application/scheduler/scheduler.h",
-      "moduleId": "app-scheduler",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/scheduler/scheduler.c",
-      "moduleId": "app-scheduler",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/current_loop.c",
-      "moduleId": "algo-current",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/application/calibration/calibration.c",
-      "moduleId": "app-calibration",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/fault/fault.c",
-      "moduleId": "app-fault",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/parameters/parameters.c",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/parameters/parameter_internal.h",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/parameters/parameter_catalog.c",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/parameters/parameter_mailbox.c",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/parameters/parameter_service.c",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/parameters/parameters.h",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/parameters/parameter_store.c",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/parameters/parameter_store.h",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/platform_ram.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "distributedExecution": "participants"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/platform_ram.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "stm32h745-neo"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/parameter_flash.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo",
-      "distributedExecution": "application"
-    },
-    {
-      "path": "firmware/hardware/board/platform/parameter_flash.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/control_loop/control.c",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/state_machine/lifecycle/lifecycle.c",
-      "moduleId": "app-state",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/state_machine/cia402.c",
-      "moduleId": "app-state",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/state_machine/cia402.h",
-      "moduleId": "app-state",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/calibration/calibration.h",
-      "moduleId": "app-calibration",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/fault/temperature.c",
-      "moduleId": "app-fault",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/fault/temperature.h",
-      "moduleId": "app-fault",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/angle_delay.c",
-      "moduleId": "algo-current",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/angle_delay.h",
-      "moduleId": "algo-current",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/feedback/angle_feedback.c",
-      "moduleId": "algo-current",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/feedback/current_feedback.h",
-      "moduleId": "algo-current",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/hardware/board/protection/board_protection.c",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/exception.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo",
-      "distributedExecution": "participants"
-    },
-    {
-      "path": "firmware/hardware/board/protection/board_protection.h",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/platform/platform.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/runtime.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "distributedExecution": "participants"
-    },
-    {
-      "path": "firmware/hardware/board/platform/hpm5e/runtime.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "hpm5e3y-ytd"
-    },
-    {
-      "path": "firmware/hardware/board/platform/hpm5e/memory.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "hpm5e3y-ytd"
-    },
-    {
-      "path": "firmware/hardware/board/platform/hpm5e/uart.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "hpm5e3y-ytd"
-    },
-    {
-      "path": "firmware/hardware/board/platform/hpm5e/gpio.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "hpm5e3y-ytd"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/ytd_hpm5e.c",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "hpm5e3y-ytd"
-    },
-    {
-      "path": "firmware/hardware/board/platform/hpm5e/rv32.ld",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "hpm5e3y-ytd"
-    },
-    {
-      "path": "firmware/application/state_machine/drive_state.c",
-      "moduleId": "app-state",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/calibration/alignment.c",
-      "moduleId": "app-calibration",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/hardware/actuator/actuator.c",
-      "moduleId": "actuator",
-      "layer": "hardware",
-      "executionModules": [
-        "algo-current"
-      ]
-    },
-    {
-      "path": "firmware/hardware/actuator/position_tracker.h",
-      "moduleId": "actuator",
-      "layer": "hardware"
-    },
-    {
-      "path": "firmware/hardware/actuator/position_tracker.c",
-      "moduleId": "actuator",
-      "layer": "hardware",
-      "executionModules": [
-        "algo-current"
-      ]
-    },
-    {
-      "path": "firmware/hardware/actuator/actuator.h",
-      "moduleId": "actuator",
-      "layer": "hardware"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/current_loop.h",
-      "moduleId": "algo-current",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/application/state_machine/drive_state.h",
-      "moduleId": "app-state",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/fault/fault.h",
-      "moduleId": "app-fault",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/control_loop/control.h",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/control_loop/motion.c",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/control_loop/motion.h",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/state_machine/control_mode.c",
-      "moduleId": "app-state",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/state_machine/control_mode.h",
-      "moduleId": "app-state",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/hardware/board/platform/platform_memory.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/platform/ethercat_platform.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/platform_port.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "stm32h745-neo"
-    },
-    {
-      "path": "firmware/hardware/board/platform/hpm5e/platform_port.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "hpm5e3y-ytd"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/shared_memory.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "stm32h745-neo"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/ethercat_runtime.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "ethercat",
-      "core": "cm4",
-      "distributedExecution": "communication"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/board_resources.h",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/algorithms/filter/low_pass.h",
-      "moduleId": "algo-filter",
-      "layer": "algorithm",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/algorithms/filter/torque_filter.h",
-      "moduleId": "algo-filter",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/filter/torque_filter.c",
-      "moduleId": "algo-filter",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/compensator/friction.h",
-      "moduleId": "algo-compensator",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/compensator/friction.c",
-      "moduleId": "algo-compensator",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/compensator/torque_harmonic.h",
-      "moduleId": "algo-compensator",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/compensator/torque_harmonic.c",
-      "moduleId": "algo-compensator",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/observer/torque_dob.h",
-      "moduleId": "algo-observer",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/observer/torque_dob.c",
-      "moduleId": "algo-observer",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/application/control_loop/torque_controller.h",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/control_loop/torque_controller.c",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/control_loop/vibration_damping.h",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/control_loop/vibration_damping.c",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/control_loop/vibration_damping_config.c",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/control_loop/torque_inertia.h",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/control_loop/torque_inertia.c",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/control_loop/torque_inertia_config.c",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/control_loop/torque_control.h",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/control_loop/torque_control.c",
-      "moduleId": "app-control",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/calibration/torque_zero.h",
-      "moduleId": "app-calibration",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/calibration/torque_zero.c",
-      "moduleId": "app-calibration",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/communication/ethercat_task.h",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "feature": "ethercat",
-      "core": "cm4"
-    },
-    {
-      "path": "firmware/hardware/board/platform/psc3/runtime.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "firmware/hardware/board/platform/psc3/uart.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "firmware/hardware/board/platform/psc3/gpio.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/psc3_igan.c",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "firmware/hardware/board/platform/psc3/platform_port.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "firmware/hardware/board/platform/psc3/cm33.ld",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "firmware/hardware/board/platform/psc3/cm33.sct",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/driver_statistics.h",
-      "moduleId": "hw-drivers",
-      "layer": "hardware"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/board_binding.h",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/platform/psc3/uart_binding.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "firmware/hardware/board/platform/hpm5e/uart_binding.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "hpm5e3y-ytd"
-    },
-    {
-      "path": "firmware/application/calibration/composition/alignment_feedback_reset_motion.inc",
-      "moduleId": "app-calibration",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/calibration/composition/alignment_output_axis_validation_motion.inc",
-      "moduleId": "app-calibration",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/calibration/composition/calibration_feedback_reset_motion.inc",
-      "moduleId": "app-calibration",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/calibration/composition/calibration_output_axis_validation_motion.inc",
-      "moduleId": "app-calibration",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/communication/composition/ethercat_application_entrypoint_remote.inc",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "core": "cm4",
-      "feature": "ethercat",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/communication/composition/host_mode_validation_current.inc",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/communication/composition/host_speed_limit_motion.inc",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/communication/composition/host_feedback_motion_capabilities_motion.inc",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/communication/composition/host_feedback_backup_capability_backup.inc",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/communication/composition/host_feedback_mode_capabilities_current.inc",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/communication/composition/host_parameters_motion_parameters_motion.inc",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/communication/composition/host_parameters_calibration_backup_backup.inc",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/communication/composition/host_parameters_feedback_update_motion.inc",
-      "moduleId": "app-communication",
-      "executionModule": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/control_loop/composition/control_feedback_motion.inc",
-      "moduleId": "app-control",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/control_loop/composition/control_speed_reset_motion.inc",
-      "moduleId": "app-control",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/control_loop/composition/control_motion_request_motion.inc",
-      "moduleId": "app-control",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/control_loop/composition/control_homing_motion.inc",
-      "moduleId": "app-control",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/control_loop/composition/control_disabled_reset_motion.inc",
-      "moduleId": "app-control",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/control_loop/composition/control_motion_modes_motion.inc",
-      "moduleId": "app-control",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/control_loop/composition/control_motion_modes_current.inc",
-      "moduleId": "app-control",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/control_loop/feedback/composition/speed_observer_estimation_difference.inc",
-      "moduleId": "app-control",
-      "layer": "application",
-      "feature": "speed",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/control_loop/feedback/composition/speed_observer_estimation_pll.inc",
-      "moduleId": "app-control",
-      "layer": "application",
-      "feature": "speed",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/fault/composition/fault_feedback_reset_motion.inc",
-      "moduleId": "app-fault",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/fault/composition/fault_output_encoder_motion.inc",
-      "moduleId": "app-fault",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/fault/composition/fault_output_encoder_current.inc",
-      "moduleId": "app-fault",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/drive_feedback_types_motion.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/drive_feedback_configuration_motion.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/drive_feedback_state_motion.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/drive_init_feedback_init_motion.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_transport_state_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_control_revision_motion.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_revision_update_motion.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_command_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_command_debug.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_command_reset_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_parameters_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_revision_confirmation_motion.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_revision_confirmation_current.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_alias_service_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_diagnostics_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_feedback_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_transport_reset_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_transport_init_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_revision_init_motion.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_alias_init_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_local_task_init_local.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_transport_task_init_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_local_task_poll_local.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_transport_task_poll_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/state_machine/composition/drive_state_speed_reset_motion.inc",
-      "moduleId": "app-state",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/state_machine/lifecycle/composition/lifecycle_motion_feedback_motion.inc",
-      "moduleId": "app-state",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/state_machine/lifecycle/composition/lifecycle_motion_feedback_current.inc",
-      "moduleId": "app-state",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_board_interface_local.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "ethercat",
-      "core": "cm4",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_core_init_remote.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "ethercat",
-      "core": "cm4",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_core_init_local.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "ethercat",
-      "core": "cm4",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_clock_init_remote.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "ethercat",
-      "core": "cm4",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_gate_shutdown_local.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "ethercat",
-      "core": "cm4",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_fault_vectors_remote.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "ethercat",
-      "core": "cm4",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/parameter_flash_park_core_remote.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/parameter_flash_park_core_local.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "core": "cm7",
-      "feature": "stm32h745-neo",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_feedback_read_id_difference.inc",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_feedback_read_id_pll.inc",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_feedback_read_motion.inc",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_feedback_write_id_difference.inc",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_feedback_write_id_pll.inc",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_feedback_write_motion.inc",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_feedback_validation_motion.inc",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_feedback_apply_motion.inc",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_feedback_definition_id_difference.inc",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_feedback_definition_id_pll.inc",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_feedback_definition_name_difference.inc",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_feedback_definition_name_pll.inc",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_feedback_definitions_motion.inc",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/control_loop/composition/control_feedback_current.inc",
-      "moduleId": "app-control",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/protocol/canfd_port.h",
       "moduleId": "common",
       "layer": "hardware",
-      "feature": "canfd"
-    },
-    {
-      "path": "firmware/hardware/board/platform/hpm5e/canfd_port.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "canfd"
-    },
-    {
-      "path": "firmware/application/communication/canfd_transport.h",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "feature": "canfd"
-    },
-    {
-      "path": "firmware/application/communication/canfd_transport.c",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "feature": "canfd"
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_transport_state_canfd.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_transport_init_canfd.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_transport_task_poll_canfd.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_command_ethercat_canfd.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_command_canfd.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_command_reset_canfd.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_parameters_canfd.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_diagnostics_canfd.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_feedback_canfd.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/communication/neo_shared_memory.c",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "feature": "shared-memory",
-      "core": "cm7"
-    },
-    {
-      "path": "firmware/application/communication/neo_shared_memory.h",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "feature": "shared-memory",
-      "core": "cm7"
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_command_reset_shared_memory.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_command_shared_memory.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_feedback_shared_memory.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_transport_init_shared_memory.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_transport_state_shared_memory.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/timebase_tim2.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/timebase_tim5.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/neo_shared_memory.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "shared-memory",
-      "core": "cm7"
+      "core": "cm7",
+      "feature": "",
+      "path": "firmware/hardware/board/protocol/checksum.h"
     },
     {
       "path": "firmware/hardware/board/protocol/float16.h",
@@ -1846,761 +2387,406 @@
       "layer": "hardware"
     },
     {
-      "path": "firmware/application/calibration/encoder_nonlinearity.c",
-      "moduleId": "app-calibration",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/current_types.h",
-      "moduleId": "algo-current",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/hardware/board/platform/core_exchange.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common",
-      "distributedExecution": "participants"
-    },
-    {
-      "path": "firmware/hardware/board/platform/core_exchange.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/platform/core_session.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common",
-      "distributedExecution": "participants"
-    },
-    {
-      "path": "firmware/hardware/board/platform/core_session.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/platform/core_maintenance.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common",
-      "distributedExecution": "participants"
-    },
-    {
-      "path": "firmware/hardware/board/platform/core_maintenance.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/platform/core_runtime.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common",
-      "distributedExecution": "participants"
-    },
-    {
-      "path": "firmware/hardware/board/platform/core_runtime.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/current_service.c",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/current_service.h",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/current_transport.h",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/current_client.h",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/current_client.c",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/scheduler/control_exchange.h",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/scheduler/control_exchange.c",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/hardware_transport.h",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/hardware_service.h",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/hardware_service.c",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/scheduler/hardware_exchange.h",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/scheduler/hardware_exchange.c",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/hardware_runtime.h",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/peripherals/hardware_runtime.c",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/scheduler/application_runtime.h",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/scheduler/application_runtime.c",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/current_runtime.h",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/current_runtime.c",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/platform/core_call.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/hardware/board/platform/core_call.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common",
-      "distributedExecution": "participants"
-    },
-    {
-      "path": "firmware/algorithms/observer/torque_processing.h",
-      "moduleId": "algo-observer",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/observer/torque_processing.c",
-      "moduleId": "algo-observer",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/application/scheduler/algorithm_exchange.h",
-      "moduleId": "app-scheduler",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/scheduler/algorithm_exchange.c",
-      "moduleId": "app-scheduler",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/scheduler/composition/algorithm_exchange_local.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/algorithm_exchange_remote.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/algorithms/current_loop/current_controller_config.c",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler"
-      ]
-    },
-    {
-      "path": "firmware/algorithms/filter/torque_filter_config.c",
-      "moduleId": "algo-filter",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler",
-        "algo-observer"
-      ]
-    },
-    {
-      "path": "firmware/algorithms/observer/torque_dob_config.c",
-      "moduleId": "algo-observer",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler"
-      ]
-    },
-    {
-      "path": "firmware/algorithms/compensator/friction_config.c",
-      "moduleId": "algo-compensator",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler"
-      ]
-    },
-    {
-      "path": "firmware/algorithms/compensator/torque_harmonic_config.c",
-      "moduleId": "algo-compensator",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler"
-      ]
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/core_interrupt.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "stm32h745-neo"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/core_interrupt.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "executionModules": [
-        "algo-current"
-      ]
-    },
-    {
-      "path": "firmware/hardware/board/platform/core_shared.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/scheduler/core_entry.h",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_single.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_distributed.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/platform_reset.c",
-      "feature": "stm32h745-neo",
-      "layer": "hardware",
-      "moduleId": "hw-platform",
-      "distributedExecution": "participants"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/platform_reset_distributed.inc",
-      "layer": "hardware",
-      "moduleId": "hw-platform",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/exception_single.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/exception_distributed.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_single.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "ethercat",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_distributed.inc",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "ethercat",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/communication/composition/ethercat_application_single.inc",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "feature": "ethercat",
-      "fragment": true
-    },
-    {
-      "path": "firmware/algorithms/current_loop/composition/current_observer_reset_flux.inc",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "fragment": true
-    },
-    {
-      "path": "firmware/algorithms/current_loop/composition/current_observer_validate_flux.inc",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "fragment": true
-    },
-    {
-      "path": "firmware/algorithms/current_loop/composition/current_observer_step_flux.inc",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/calibration/composition/encoder_observer_step_flux.inc",
-      "moduleId": "app-calibration",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/calibration/sensorless_calibration.h",
-      "moduleId": "app-calibration",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/calibration/sensorless_calibration.c",
-      "moduleId": "app-calibration",
-      "layer": "application",
-      "feature": "sensorless-calibration"
-    },
-    {
-      "path": "firmware/application/communication/variable_monitor.h",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/application/communication/variable_monitor_runtime.h",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/platform_monitor.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "ethercat"
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_monitor_header_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_monitor_poll_ethercat.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/parameters/parameter_backup.c",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/parameters/parameter_log.c",
-      "moduleId": "app-params",
-      "layer": "application",
-      "feature": "board-common"
-    },
-    {
-      "path": "firmware/application/calibration/friction_identification.h",
-      "moduleId": "app-calibration",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/calibration/friction_identification.c",
-      "moduleId": "app-calibration",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/calibration/friction_calibration.c",
-      "moduleId": "app-calibration",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/high_frequency_injection.h",
-      "moduleId": "algo-current",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/high_frequency_injection.c",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "feature": "sound"
-    },
-    {
-      "path": "firmware/application/sound/sound.h",
-      "moduleId": "app-scheduler",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/sound/synthesis.c",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "sound"
-    },
-    {
-      "path": "firmware/application/sound/sound.c",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "feature": "sound"
-    },
-    {
-      "path": "firmware/application/scheduler/composition/main_sound_step_sound.inc",
-      "moduleId": "app-scheduler",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/algorithms/current_loop/composition/current_sound_step_sound.inc",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/communication/composition/host_feedback_sound_sound.inc",
-      "moduleId": "app-communication",
-      "layer": "application",
-      "fragment": true
-    },
-    {
-      "path": "firmware/algorithms/observer/observer_types.h",
-      "moduleId": "algo-observer",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/observer/sliding_mode_observer.h",
-      "moduleId": "algo-observer",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/observer/sliding_mode_observer.c",
-      "moduleId": "algo-observer",
-      "layer": "algorithm",
-      "feature": "sliding-mode-observer",
-      "executionModules": [
-        "algo-current"
-      ]
-    },
-    {
-      "path": "firmware/algorithms/current_loop/composition/current_sliding_observer_reset_smo.inc",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "fragment": true
-    },
-    {
-      "path": "firmware/algorithms/current_loop/composition/current_sliding_observer_validate_smo.inc",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "fragment": true
-    },
-    {
-      "path": "firmware/algorithms/current_loop/composition/current_sliding_observer_step_smo.inc",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "fragment": true
-    },
-    {
-      "path": "firmware/application/calibration/torque_ripple_identification.h",
-      "moduleId": "app-calibration",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/calibration/torque_ripple_identification.c",
-      "moduleId": "app-calibration",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/application/calibration/torque_ripple_calibration.c",
-      "moduleId": "app-calibration",
-      "layer": "application"
-    },
-    {
-      "path": "firmware/algorithms/observer/hfi_observer.h",
-      "moduleId": "algo-observer",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/observer/hfi_observer.c",
-      "moduleId": "algo-observer",
-      "layer": "algorithm",
-      "feature": "rotor-observer"
-    },
-    {
-      "path": "firmware/algorithms/observer/sensorless_drive.h",
-      "moduleId": "algo-observer",
-      "layer": "algorithm"
-    },
-    {
-      "path": "firmware/algorithms/observer/sensorless_drive.c",
-      "moduleId": "algo-observer",
-      "layer": "algorithm",
-      "feature": "rotor-observer"
-    },
-    {
-      "path": "firmware/algorithms/current_loop/composition/current_sensorless_step_observer.inc",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "fragment": true
-    },
-    {
-      "path": "firmware/algorithms/current_loop/composition/current_sensorless_prepare_observer.inc",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "fragment": true
-    },
-    {
-      "path": "firmware/hardware/board/drivers/gate_driver/drv8353.h",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common",
-      "vendor": "drv8353"
-    },
-    {
-      "path": "firmware/hardware/board/drivers/gate_driver/drv8353.c",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common",
-      "vendor": "drv8353"
-    },
-    {
-      "path": "firmware/hardware/board/platform/spi.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "board-common",
-      "vendor": "drv8353"
-    },
-    {
-      "path": "firmware/hardware/board/platform/stm32h7/spi.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "stm32h745-neo",
-      "vendor": "drv8353"
-    },
-    {
-      "path": "firmware/application/parameters/composition/parameter_catalog_flux_validation_flux.inc",
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_feedback_apply_motion.inc",
       "moduleId": "app-params",
       "layer": "application",
       "feature": "board-common",
       "fragment": true
     },
     {
-      "path": "firmware/application/parameters/composition/parameter_catalog_sliding_validation_smo.inc",
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_feedback_definition_id_difference.inc",
       "moduleId": "app-params",
       "layer": "application",
       "feature": "board-common",
       "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_feedback_definition_id_pll.inc",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_feedback_definition_name_difference.inc",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_feedback_definition_name_pll.inc",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_feedback_definitions_motion.inc",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_feedback_read_id_difference.inc",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_feedback_read_id_pll.inc",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_feedback_read_motion.inc",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_feedback_validation_motion.inc",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_feedback_write_id_difference.inc",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_feedback_write_id_pll.inc",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_feedback_write_motion.inc",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_flux_validation_flux.inc",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/composition/parameter_catalog_sliding_validation_smo.inc",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common",
+      "fragment": true
+    },
+    {
+      "path": "firmware/sdo/catalog/parameter_catalog.c",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/sdo/parameter_internal.h",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/sdo/parameters.c",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/sdo/parameters.h",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/sdo/service/parameter_mailbox.c",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/sdo/service/parameter_service.c",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/sdo/storage/parameter_backup.c",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/sdo/storage/parameter_log.c",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/sdo/storage/parameter_records.c",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/sdo/storage/parameter_records.h",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/sdo/storage/parameter_store.c",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/sdo/storage/parameter_store.h",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
     }
   ],
   "composition": {
-    "firmware/hardware/board/platform/stm32h7/composition/platform_reset.inc": {
+    "firmware/algorithms/calibration/angle/composition/alignment_feedback_reset.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/algorithms/calibration/angle/composition/alignment_feedback_reset_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/algorithms/calibration/angle/composition/alignment_output_axis_validation.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/algorithms/calibration/angle/composition/alignment_output_axis_validation_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/algorithms/calibration/angle/composition/encoder_observer_step.inc": {
+      "select": "calibration_observer",
+      "variants": {
+        "flux": "firmware/algorithms/calibration/angle/composition/encoder_observer_step_flux.inc",
+        "none": null
+      }
+    },
+    "firmware/algorithms/calibration/composition/calibration_feedback_reset.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/algorithms/calibration/composition/calibration_feedback_reset_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/algorithms/calibration/composition/calibration_output_axis_validation.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/algorithms/calibration/composition/calibration_output_axis_validation_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/algorithms/control_loop/composition/control_disabled_reset.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/algorithms/control_loop/composition/control_disabled_reset_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/algorithms/control_loop/composition/control_feedback.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/algorithms/control_loop/composition/control_feedback_motion.inc",
+        "current": "firmware/algorithms/control_loop/composition/control_feedback_current.inc"
+      }
+    },
+    "firmware/algorithms/control_loop/composition/control_homing.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/algorithms/control_loop/composition/control_homing_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/algorithms/control_loop/composition/control_motion_modes.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/algorithms/control_loop/composition/control_motion_modes_motion.inc",
+        "current": "firmware/algorithms/control_loop/composition/control_motion_modes_current.inc"
+      }
+    },
+    "firmware/algorithms/control_loop/composition/control_motion_request.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/algorithms/control_loop/composition/control_motion_request_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/algorithms/control_loop/composition/control_speed_reset.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/algorithms/control_loop/composition/control_speed_reset_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/algorithms/control_loop/feedback/composition/speed_observer_estimation.inc": {
+      "select": "speed_feedback",
+      "variants": {
+        "difference": "firmware/algorithms/control_loop/feedback/composition/speed_observer_estimation_difference.inc",
+        "pll": "firmware/algorithms/control_loop/feedback/composition/speed_observer_estimation_pll.inc"
+      }
+    },
+    "firmware/algorithms/current_loop/composition/current_observer_reset.inc": {
+      "select": "current_observer",
+      "variants": {
+        "flux": "firmware/algorithms/current_loop/composition/current_observer_reset_flux.inc",
+        "none": null
+      }
+    },
+    "firmware/algorithms/current_loop/composition/current_observer_step.inc": {
+      "select": "current_observer",
+      "variants": {
+        "flux": "firmware/algorithms/current_loop/composition/current_observer_step_flux.inc",
+        "none": null
+      }
+    },
+    "firmware/algorithms/current_loop/composition/current_observer_validate.inc": {
+      "select": "current_observer",
+      "variants": {
+        "flux": "firmware/algorithms/current_loop/composition/current_observer_validate_flux.inc",
+        "none": null
+      }
+    },
+    "firmware/algorithms/current_loop/composition/current_sensorless_prepare.inc": {
+      "select": "sensorless",
+      "variants": {
+        "observer": "firmware/algorithms/current_loop/composition/current_sensorless_prepare_observer.inc",
+        "none": null
+      }
+    },
+    "firmware/algorithms/current_loop/composition/current_sensorless_step.inc": {
+      "select": "sensorless",
+      "variants": {
+        "observer": "firmware/algorithms/current_loop/composition/current_sensorless_step_observer.inc",
+        "none": null
+      }
+    },
+    "firmware/algorithms/current_loop/composition/current_sliding_observer_reset.inc": {
+      "select": "current_sliding_observer",
+      "variants": {
+        "smo": "firmware/algorithms/current_loop/composition/current_sliding_observer_reset_smo.inc",
+        "none": null
+      }
+    },
+    "firmware/algorithms/current_loop/composition/current_sliding_observer_step.inc": {
+      "select": "current_sliding_observer",
+      "variants": {
+        "smo": "firmware/algorithms/current_loop/composition/current_sliding_observer_step_smo.inc",
+        "none": null
+      }
+    },
+    "firmware/algorithms/current_loop/composition/current_sliding_observer_validate.inc": {
+      "select": "current_sliding_observer",
+      "variants": {
+        "smo": "firmware/algorithms/current_loop/composition/current_sliding_observer_validate_smo.inc",
+        "none": null
+      }
+    },
+    "firmware/algorithms/current_loop/composition/current_sound_step.inc": {
+      "select": "sound",
+      "variants": {
+        "sound": "firmware/algorithms/current_loop/composition/current_sound_step_sound.inc",
+        "none": null
+      }
+    },
+    "firmware/application/communication/ethercat/composition/ethercat_application_entrypoint.inc": {
       "select": "control_entry",
       "variants": {
-        "single": null,
-        "distributed": "firmware/hardware/board/platform/stm32h7/composition/platform_reset_distributed.inc"
-      }
-    },
-    "firmware/application/calibration/composition/alignment_feedback_reset.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/calibration/composition/alignment_feedback_reset_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/calibration/composition/alignment_output_axis_validation.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/calibration/composition/alignment_output_axis_validation_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/calibration/composition/calibration_feedback_reset.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/calibration/composition/calibration_feedback_reset_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/calibration/composition/calibration_output_axis_validation.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/calibration/composition/calibration_output_axis_validation_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/communication/composition/ethercat_application_entrypoint.inc": {
-      "select": "control_entry",
-      "variants": {
-        "single": "firmware/application/communication/composition/ethercat_application_single.inc",
+        "single": "firmware/application/communication/ethercat/composition/ethercat_application_single.inc",
         "distributed": null
       }
     },
-    "firmware/application/communication/composition/host_mode_validation.inc": {
-      "select": "control_feedback",
+    "firmware/application/communication/ethercat/composition/ethercat_application_single_entry.inc": {
+      "select": "ethercat_execution",
       "variants": {
-        "current": "firmware/application/communication/composition/host_mode_validation_current.inc",
-        "motion": null
+        "remote": "firmware/application/communication/ethercat/composition/ethercat_application_entrypoint_remote.inc",
+        "local": null
       }
     },
-    "firmware/application/communication/composition/host_speed_limit.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/communication/composition/host_speed_limit_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/communication/composition/host_feedback_motion_capabilities.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/communication/composition/host_feedback_motion_capabilities_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/communication/composition/host_feedback_backup_capability.inc": {
+    "firmware/application/communication/host/composition/host_feedback_backup_capability.inc": {
       "select": "calibration_storage",
       "variants": {
-        "backup": "firmware/application/communication/composition/host_feedback_backup_capability_backup.inc",
+        "backup": "firmware/application/communication/host/composition/host_feedback_backup_capability_backup.inc",
         "volatile": null
       }
     },
-    "firmware/application/communication/composition/host_feedback_mode_capabilities.inc": {
+    "firmware/application/communication/host/composition/host_feedback_mode_capabilities.inc": {
       "select": "control_feedback",
       "variants": {
-        "current": "firmware/application/communication/composition/host_feedback_mode_capabilities_current.inc",
+        "current": "firmware/application/communication/host/composition/host_feedback_mode_capabilities_current.inc",
         "motion": null
       }
     },
-    "firmware/application/communication/composition/host_parameters_motion_parameters.inc": {
+    "firmware/application/communication/host/composition/host_feedback_motion_capabilities.inc": {
       "select": "control_feedback",
       "variants": {
-        "motion": "firmware/application/communication/composition/host_parameters_motion_parameters_motion.inc",
+        "motion": "firmware/application/communication/host/composition/host_feedback_motion_capabilities_motion.inc",
         "current": null
       }
     },
-    "firmware/application/communication/composition/host_parameters_calibration_backup.inc": {
+    "firmware/application/communication/host/composition/host_feedback_sound.inc": {
+      "select": "sound",
+      "variants": {
+        "sound": "firmware/application/communication/host/composition/host_feedback_sound_sound.inc",
+        "none": null
+      }
+    },
+    "firmware/application/communication/host/composition/host_mode_validation.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "current": "firmware/application/communication/host/composition/host_mode_validation_current.inc",
+        "motion": null
+      }
+    },
+    "firmware/application/communication/host/composition/host_parameters_calibration_backup.inc": {
       "select": "calibration_storage",
       "variants": {
-        "backup": "firmware/application/communication/composition/host_parameters_calibration_backup_backup.inc",
+        "backup": "firmware/application/communication/host/composition/host_parameters_calibration_backup_backup.inc",
         "volatile": null
       }
     },
-    "firmware/application/communication/composition/host_parameters_feedback_update.inc": {
+    "firmware/application/communication/host/composition/host_parameters_feedback_update.inc": {
       "select": "control_feedback",
       "variants": {
-        "motion": "firmware/application/communication/composition/host_parameters_feedback_update_motion.inc",
+        "motion": "firmware/application/communication/host/composition/host_parameters_feedback_update_motion.inc",
         "current": null
       }
     },
-    "firmware/application/control_loop/composition/control_feedback.inc": {
+    "firmware/application/communication/host/composition/host_parameters_motion_parameters.inc": {
       "select": "control_feedback",
       "variants": {
-        "motion": "firmware/application/control_loop/composition/control_feedback_motion.inc",
-        "current": "firmware/application/control_loop/composition/control_feedback_current.inc"
-      }
-    },
-    "firmware/application/control_loop/composition/control_speed_reset.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/control_loop/composition/control_speed_reset_motion.inc",
+        "motion": "firmware/application/communication/host/composition/host_parameters_motion_parameters_motion.inc",
         "current": null
       }
     },
-    "firmware/application/control_loop/composition/control_motion_request.inc": {
+    "firmware/application/communication/host/composition/host_speed_limit.inc": {
       "select": "control_feedback",
       "variants": {
-        "motion": "firmware/application/control_loop/composition/control_motion_request_motion.inc",
+        "motion": "firmware/application/communication/host/composition/host_speed_limit_motion.inc",
         "current": null
-      }
-    },
-    "firmware/application/control_loop/composition/control_homing.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/control_loop/composition/control_homing_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/control_loop/composition/control_disabled_reset.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/control_loop/composition/control_disabled_reset_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/control_loop/composition/control_motion_modes.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/control_loop/composition/control_motion_modes_motion.inc",
-        "current": "firmware/application/control_loop/composition/control_motion_modes_current.inc"
-      }
-    },
-    "firmware/application/control_loop/feedback/composition/speed_observer_estimation.inc": {
-      "select": "speed_feedback",
-      "variants": {
-        "difference": "firmware/application/control_loop/feedback/composition/speed_observer_estimation_difference.inc",
-        "pll": "firmware/application/control_loop/feedback/composition/speed_observer_estimation_pll.inc"
       }
     },
     "firmware/application/fault/composition/fault_feedback_reset.inc": {
@@ -2617,13 +2803,6 @@
         "current": "firmware/application/fault/composition/fault_output_encoder_current.inc"
       }
     },
-    "firmware/application/scheduler/composition/drive_feedback_types.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/scheduler/composition/drive_feedback_types_motion.inc",
-        "current": null
-      }
-    },
     "firmware/application/scheduler/composition/drive_feedback_configuration.inc": {
       "select": "control_feedback",
       "variants": {
@@ -2638,6 +2817,13 @@
         "current": null
       }
     },
+    "firmware/application/scheduler/composition/drive_feedback_types.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/application/scheduler/composition/drive_feedback_types_motion.inc",
+        "current": null
+      }
+    },
     "firmware/application/scheduler/composition/drive_init_feedback_init.inc": {
       "select": "control_feedback",
       "variants": {
@@ -2645,31 +2831,24 @@
         "current": null
       }
     },
-    "firmware/application/scheduler/composition/main_transport_state.inc": {
+    "firmware/application/scheduler/composition/main_alias_init.inc": {
       "select": "host_transport",
       "variants": {
-        "ethercat": "firmware/application/scheduler/composition/main_transport_state_ethercat.inc",
+        "ethercat": "firmware/application/scheduler/composition/main_alias_init_ethercat.inc",
         "debug": null,
-        "shared_memory": "firmware/application/scheduler/composition/main_transport_state_shared_memory.inc",
-        "canfd": "firmware/application/scheduler/composition/main_transport_state_canfd.inc",
-        "ethercat_canfd": [
-          "firmware/application/scheduler/composition/main_transport_state_ethercat.inc",
-          "firmware/application/scheduler/composition/main_transport_state_canfd.inc"
-        ]
+        "shared_memory": null,
+        "canfd": null,
+        "ethercat_canfd": "firmware/application/scheduler/composition/main_alias_init_ethercat.inc"
       }
     },
-    "firmware/application/scheduler/composition/main_control_revision.inc": {
-      "select": "control_feedback",
+    "firmware/application/scheduler/composition/main_alias_service.inc": {
+      "select": "host_transport",
       "variants": {
-        "motion": "firmware/application/scheduler/composition/main_control_revision_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/scheduler/composition/main_revision_update.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/scheduler/composition/main_revision_update_motion.inc",
-        "current": null
+        "ethercat": "firmware/application/scheduler/composition/main_alias_service_ethercat.inc",
+        "debug": null,
+        "shared_memory": null,
+        "canfd": null,
+        "ethercat_canfd": "firmware/application/scheduler/composition/main_alias_service_ethercat.inc"
       }
     },
     "firmware/application/scheduler/composition/main_command.inc": {
@@ -2695,34 +2874,11 @@
         ]
       }
     },
-    "firmware/application/scheduler/composition/main_parameters.inc": {
-      "select": "host_transport",
-      "variants": {
-        "ethercat": "firmware/application/scheduler/composition/main_parameters_ethercat.inc",
-        "debug": null,
-        "shared_memory": null,
-        "canfd": "firmware/application/scheduler/composition/main_parameters_canfd.inc",
-        "ethercat_canfd": [
-          "firmware/application/scheduler/composition/main_parameters_ethercat.inc",
-          "firmware/application/scheduler/composition/main_parameters_canfd.inc"
-        ]
-      }
-    },
-    "firmware/application/scheduler/composition/main_revision_confirmation.inc": {
+    "firmware/application/scheduler/composition/main_control_revision.inc": {
       "select": "control_feedback",
       "variants": {
-        "motion": "firmware/application/scheduler/composition/main_revision_confirmation_motion.inc",
-        "current": "firmware/application/scheduler/composition/main_revision_confirmation_current.inc"
-      }
-    },
-    "firmware/application/scheduler/composition/main_alias_service.inc": {
-      "select": "host_transport",
-      "variants": {
-        "ethercat": "firmware/application/scheduler/composition/main_alias_service_ethercat.inc",
-        "debug": null,
-        "shared_memory": null,
-        "canfd": null,
-        "ethercat_canfd": "firmware/application/scheduler/composition/main_alias_service_ethercat.inc"
+        "motion": "firmware/application/scheduler/composition/main_control_revision_motion.inc",
+        "current": null
       }
     },
     "firmware/application/scheduler/composition/main_diagnostics.inc": {
@@ -2738,6 +2894,13 @@
         ]
       }
     },
+    "firmware/application/scheduler/composition/main_entry.inc": {
+      "select": "control_entry",
+      "variants": {
+        "single": "firmware/application/scheduler/composition/main_single.inc",
+        "distributed": "firmware/application/scheduler/composition/main_distributed.inc"
+      }
+    },
     "firmware/application/scheduler/composition/main_feedback.inc": {
       "select": "host_transport",
       "variants": {
@@ -2751,46 +2914,6 @@
         ]
       }
     },
-    "firmware/application/scheduler/composition/main_transport_reset.inc": {
-      "select": "host_transport",
-      "variants": {
-        "ethercat": "firmware/application/scheduler/composition/main_transport_reset_ethercat.inc",
-        "debug": null,
-        "shared_memory": null,
-        "canfd": null,
-        "ethercat_canfd": "firmware/application/scheduler/composition/main_transport_reset_ethercat.inc"
-      }
-    },
-    "firmware/application/scheduler/composition/main_transport_init.inc": {
-      "select": "host_transport",
-      "variants": {
-        "ethercat": "firmware/application/scheduler/composition/main_transport_init_ethercat.inc",
-        "debug": null,
-        "shared_memory": "firmware/application/scheduler/composition/main_transport_init_shared_memory.inc",
-        "canfd": "firmware/application/scheduler/composition/main_transport_init_canfd.inc",
-        "ethercat_canfd": [
-          "firmware/application/scheduler/composition/main_transport_init_ethercat.inc",
-          "firmware/application/scheduler/composition/main_transport_init_canfd.inc"
-        ]
-      }
-    },
-    "firmware/application/scheduler/composition/main_revision_init.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/scheduler/composition/main_revision_init_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/scheduler/composition/main_alias_init.inc": {
-      "select": "host_transport",
-      "variants": {
-        "ethercat": "firmware/application/scheduler/composition/main_alias_init_ethercat.inc",
-        "debug": null,
-        "shared_memory": null,
-        "canfd": null,
-        "ethercat_canfd": "firmware/application/scheduler/composition/main_alias_init_ethercat.inc"
-      }
-    },
     "firmware/application/scheduler/composition/main_local_task_init.inc": {
       "select": "ethercat_execution",
       "variants": {
@@ -2798,223 +2921,11 @@
         "remote": null
       }
     },
-    "firmware/application/scheduler/composition/main_transport_task_init.inc": {
-      "select": "host_transport",
-      "variants": {
-        "ethercat": "firmware/application/scheduler/composition/main_transport_task_init_ethercat.inc",
-        "debug": null,
-        "shared_memory": null,
-        "canfd": null,
-        "ethercat_canfd": "firmware/application/scheduler/composition/main_transport_task_init_ethercat.inc"
-      }
-    },
     "firmware/application/scheduler/composition/main_local_task_poll.inc": {
       "select": "ethercat_execution",
       "variants": {
         "local": "firmware/application/scheduler/composition/main_local_task_poll_local.inc",
         "remote": null
-      }
-    },
-    "firmware/application/scheduler/composition/main_transport_task_poll.inc": {
-      "select": "host_transport",
-      "variants": {
-        "ethercat": "firmware/application/scheduler/composition/main_transport_task_poll_ethercat.inc",
-        "debug": null,
-        "shared_memory": null,
-        "canfd": "firmware/application/scheduler/composition/main_transport_task_poll_canfd.inc",
-        "ethercat_canfd": [
-          "firmware/application/scheduler/composition/main_transport_task_poll_ethercat.inc",
-          "firmware/application/scheduler/composition/main_transport_task_poll_canfd.inc"
-        ]
-      }
-    },
-    "firmware/application/state_machine/composition/drive_state_speed_reset.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/state_machine/composition/drive_state_speed_reset_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/state_machine/lifecycle/composition/lifecycle_motion_feedback.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/state_machine/lifecycle/composition/lifecycle_motion_feedback_motion.inc",
-        "current": "firmware/application/state_machine/lifecycle/composition/lifecycle_motion_feedback_current.inc"
-      }
-    },
-    "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_board_interface.inc": {
-      "select": "ethercat_execution",
-      "variants": {
-        "local": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_board_interface_local.inc",
-        "remote": null
-      }
-    },
-    "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_core_init.inc": {
-      "select": "ethercat_execution",
-      "variants": {
-        "remote": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_core_init_remote.inc",
-        "local": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_core_init_local.inc"
-      }
-    },
-    "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_clock_init.inc": {
-      "select": "ethercat_execution",
-      "variants": {
-        "remote": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_clock_init_remote.inc",
-        "local": null
-      }
-    },
-    "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_gate_shutdown.inc": {
-      "select": "ethercat_execution",
-      "variants": {
-        "local": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_gate_shutdown_local.inc",
-        "remote": null
-      }
-    },
-    "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_fault_vectors.inc": {
-      "select": "ethercat_execution",
-      "variants": {
-        "remote": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_fault_vectors_remote.inc",
-        "local": null
-      }
-    },
-    "firmware/hardware/board/platform/stm32h7/composition/parameter_flash_park_core.inc": {
-      "select": "ethercat_execution",
-      "variants": {
-        "remote": "firmware/hardware/board/platform/stm32h7/composition/parameter_flash_park_core_remote.inc",
-        "local": "firmware/hardware/board/platform/stm32h7/composition/parameter_flash_park_core_local.inc"
-      }
-    },
-    "firmware/application/parameters/composition/parameter_catalog_feedback_read_id.inc": {
-      "select": "speed_feedback",
-      "variants": {
-        "difference": "firmware/application/parameters/composition/parameter_catalog_feedback_read_id_difference.inc",
-        "pll": "firmware/application/parameters/composition/parameter_catalog_feedback_read_id_pll.inc"
-      }
-    },
-    "firmware/application/parameters/composition/parameter_catalog_feedback_read.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/parameters/composition/parameter_catalog_feedback_read_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/parameters/composition/parameter_catalog_feedback_write_id.inc": {
-      "select": "speed_feedback",
-      "variants": {
-        "difference": "firmware/application/parameters/composition/parameter_catalog_feedback_write_id_difference.inc",
-        "pll": "firmware/application/parameters/composition/parameter_catalog_feedback_write_id_pll.inc"
-      }
-    },
-    "firmware/application/parameters/composition/parameter_catalog_feedback_write.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/parameters/composition/parameter_catalog_feedback_write_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/parameters/composition/parameter_catalog_feedback_validation.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/parameters/composition/parameter_catalog_feedback_validation_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/parameters/composition/parameter_catalog_feedback_apply.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/parameters/composition/parameter_catalog_feedback_apply_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/application/parameters/composition/parameter_catalog_feedback_definition_id.inc": {
-      "select": "speed_feedback",
-      "variants": {
-        "difference": "firmware/application/parameters/composition/parameter_catalog_feedback_definition_id_difference.inc",
-        "pll": "firmware/application/parameters/composition/parameter_catalog_feedback_definition_id_pll.inc"
-      }
-    },
-    "firmware/application/parameters/composition/parameter_catalog_feedback_definition_name.inc": {
-      "select": "speed_feedback",
-      "variants": {
-        "difference": "firmware/application/parameters/composition/parameter_catalog_feedback_definition_name_difference.inc",
-        "pll": "firmware/application/parameters/composition/parameter_catalog_feedback_definition_name_pll.inc"
-      }
-    },
-    "firmware/application/parameters/composition/parameter_catalog_feedback_definitions.inc": {
-      "select": "control_feedback",
-      "variants": {
-        "motion": "firmware/application/parameters/composition/parameter_catalog_feedback_definitions_motion.inc",
-        "current": null
-      }
-    },
-    "firmware/hardware/board/platform/stm32h7/composition/timebase.inc": {
-      "select": "timebase",
-      "variants": {
-        "tim2": "firmware/hardware/board/platform/stm32h7/composition/timebase_tim2.inc",
-        "tim5": "firmware/hardware/board/platform/stm32h7/composition/timebase_tim5.inc"
-      }
-    },
-    "firmware/application/scheduler/composition/algorithm_exchange.inc": {
-      "select": "algorithm_execution",
-      "variants": {
-        "local": "firmware/application/scheduler/composition/algorithm_exchange_local.inc",
-        "remote": "firmware/application/scheduler/composition/algorithm_exchange_remote.inc"
-      }
-    },
-    "firmware/application/scheduler/composition/main_entry.inc": {
-      "select": "control_entry",
-      "variants": {
-        "single": "firmware/application/scheduler/composition/main_single.inc",
-        "distributed": "firmware/application/scheduler/composition/main_distributed.inc"
-      }
-    },
-    "firmware/hardware/board/platform/stm32h7/composition/exception.inc": {
-      "select": "control_entry",
-      "variants": {
-        "single": "firmware/hardware/board/platform/stm32h7/composition/exception_single.inc",
-        "distributed": "firmware/hardware/board/platform/stm32h7/composition/exception_distributed.inc"
-      }
-    },
-    "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime.inc": {
-      "select": "control_entry",
-      "variants": {
-        "single": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_single.inc",
-        "distributed": "firmware/hardware/board/platform/stm32h7/composition/ethercat_runtime_distributed.inc"
-      }
-    },
-    "firmware/application/communication/composition/ethercat_application_single_entry.inc": {
-      "select": "ethercat_execution",
-      "variants": {
-        "remote": "firmware/application/communication/composition/ethercat_application_entrypoint_remote.inc",
-        "local": null
-      }
-    },
-    "firmware/algorithms/current_loop/composition/current_observer_reset.inc": {
-      "select": "current_observer",
-      "variants": {
-        "flux": "firmware/algorithms/current_loop/composition/current_observer_reset_flux.inc",
-        "none": null
-      }
-    },
-    "firmware/algorithms/current_loop/composition/current_observer_validate.inc": {
-      "select": "current_observer",
-      "variants": {
-        "flux": "firmware/algorithms/current_loop/composition/current_observer_validate_flux.inc",
-        "none": null
-      }
-    },
-    "firmware/algorithms/current_loop/composition/current_observer_step.inc": {
-      "select": "current_observer",
-      "variants": {
-        "flux": "firmware/algorithms/current_loop/composition/current_observer_step_flux.inc",
-        "none": null
-      }
-    },
-    "firmware/application/calibration/composition/encoder_observer_step.inc": {
-      "select": "calibration_observer",
-      "variants": {
-        "flux": "firmware/application/calibration/composition/encoder_observer_step_flux.inc",
-        "none": null
       }
     },
     "firmware/application/scheduler/composition/main_monitor_header.inc": {
@@ -3037,6 +2948,40 @@
         "ethercat_canfd": "firmware/application/scheduler/composition/main_monitor_poll_ethercat.inc"
       }
     },
+    "firmware/application/scheduler/composition/main_parameters.inc": {
+      "select": "host_transport",
+      "variants": {
+        "ethercat": "firmware/application/scheduler/composition/main_parameters_ethercat.inc",
+        "debug": null,
+        "shared_memory": null,
+        "canfd": "firmware/application/scheduler/composition/main_parameters_canfd.inc",
+        "ethercat_canfd": [
+          "firmware/application/scheduler/composition/main_parameters_ethercat.inc",
+          "firmware/application/scheduler/composition/main_parameters_canfd.inc"
+        ]
+      }
+    },
+    "firmware/application/scheduler/composition/main_revision_confirmation.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/application/scheduler/composition/main_revision_confirmation_motion.inc",
+        "current": "firmware/application/scheduler/composition/main_revision_confirmation_current.inc"
+      }
+    },
+    "firmware/application/scheduler/composition/main_revision_init.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/application/scheduler/composition/main_revision_init_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/application/scheduler/composition/main_revision_update.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/application/scheduler/composition/main_revision_update_motion.inc",
+        "current": null
+      }
+    },
     "firmware/application/scheduler/composition/main_sound_step.inc": {
       "select": "sound",
       "variants": {
@@ -3044,66 +2989,230 @@
         "none": null
       }
     },
-    "firmware/algorithms/current_loop/composition/current_sound_step.inc": {
-      "select": "sound",
+    "firmware/application/scheduler/composition/main_transport_init.inc": {
+      "select": "host_transport",
       "variants": {
-        "sound": "firmware/algorithms/current_loop/composition/current_sound_step_sound.inc",
-        "none": null
+        "ethercat": "firmware/application/scheduler/composition/main_transport_init_ethercat.inc",
+        "debug": null,
+        "shared_memory": "firmware/application/scheduler/composition/main_transport_init_shared_memory.inc",
+        "canfd": "firmware/application/scheduler/composition/main_transport_init_canfd.inc",
+        "ethercat_canfd": [
+          "firmware/application/scheduler/composition/main_transport_init_ethercat.inc",
+          "firmware/application/scheduler/composition/main_transport_init_canfd.inc"
+        ]
       }
     },
-    "firmware/application/communication/composition/host_feedback_sound.inc": {
-      "select": "sound",
+    "firmware/application/scheduler/composition/main_transport_reset.inc": {
+      "select": "host_transport",
       "variants": {
-        "sound": "firmware/application/communication/composition/host_feedback_sound_sound.inc",
-        "none": null
+        "ethercat": "firmware/application/scheduler/composition/main_transport_reset_ethercat.inc",
+        "debug": null,
+        "shared_memory": null,
+        "canfd": null,
+        "ethercat_canfd": "firmware/application/scheduler/composition/main_transport_reset_ethercat.inc"
       }
     },
-    "firmware/algorithms/current_loop/composition/current_sliding_observer_reset.inc": {
-      "select": "current_sliding_observer",
+    "firmware/application/scheduler/composition/main_transport_state.inc": {
+      "select": "host_transport",
       "variants": {
-        "smo": "firmware/algorithms/current_loop/composition/current_sliding_observer_reset_smo.inc",
-        "none": null
+        "ethercat": "firmware/application/scheduler/composition/main_transport_state_ethercat.inc",
+        "debug": null,
+        "shared_memory": "firmware/application/scheduler/composition/main_transport_state_shared_memory.inc",
+        "canfd": "firmware/application/scheduler/composition/main_transport_state_canfd.inc",
+        "ethercat_canfd": [
+          "firmware/application/scheduler/composition/main_transport_state_ethercat.inc",
+          "firmware/application/scheduler/composition/main_transport_state_canfd.inc"
+        ]
       }
     },
-    "firmware/algorithms/current_loop/composition/current_sliding_observer_validate.inc": {
-      "select": "current_sliding_observer",
+    "firmware/application/scheduler/composition/main_transport_task_init.inc": {
+      "select": "host_transport",
       "variants": {
-        "smo": "firmware/algorithms/current_loop/composition/current_sliding_observer_validate_smo.inc",
-        "none": null
+        "ethercat": "firmware/application/scheduler/composition/main_transport_task_init_ethercat.inc",
+        "debug": null,
+        "shared_memory": null,
+        "canfd": null,
+        "ethercat_canfd": "firmware/application/scheduler/composition/main_transport_task_init_ethercat.inc"
       }
     },
-    "firmware/algorithms/current_loop/composition/current_sliding_observer_step.inc": {
-      "select": "current_sliding_observer",
+    "firmware/application/scheduler/composition/main_transport_task_poll.inc": {
+      "select": "host_transport",
       "variants": {
-        "smo": "firmware/algorithms/current_loop/composition/current_sliding_observer_step_smo.inc",
-        "none": null
+        "ethercat": "firmware/application/scheduler/composition/main_transport_task_poll_ethercat.inc",
+        "debug": null,
+        "shared_memory": null,
+        "canfd": "firmware/application/scheduler/composition/main_transport_task_poll_canfd.inc",
+        "ethercat_canfd": [
+          "firmware/application/scheduler/composition/main_transport_task_poll_ethercat.inc",
+          "firmware/application/scheduler/composition/main_transport_task_poll_canfd.inc"
+        ]
       }
     },
-    "firmware/algorithms/current_loop/composition/current_sensorless_step.inc": {
-      "select": "sensorless",
+    "firmware/application/scheduler/exchange/composition/algorithm_exchange.inc": {
+      "select": "algorithm_execution",
       "variants": {
-        "observer": "firmware/algorithms/current_loop/composition/current_sensorless_step_observer.inc",
-        "none": null
+        "local": "firmware/application/scheduler/exchange/composition/algorithm_exchange_local.inc",
+        "remote": "firmware/application/scheduler/exchange/composition/algorithm_exchange_remote.inc"
       }
     },
-    "firmware/algorithms/current_loop/composition/current_sensorless_prepare.inc": {
-      "select": "sensorless",
+    "firmware/application/state_machine/composition/drive_state_speed_reset.inc": {
+      "select": "control_feedback",
       "variants": {
-        "observer": "firmware/algorithms/current_loop/composition/current_sensorless_prepare_observer.inc",
-        "none": null
+        "motion": "firmware/application/state_machine/composition/drive_state_speed_reset_motion.inc",
+        "current": null
       }
     },
-    "firmware/application/parameters/composition/parameter_catalog_flux_validation.inc": {
+    "firmware/application/state_machine/lifecycle/composition/lifecycle_motion_feedback.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/application/state_machine/lifecycle/composition/lifecycle_motion_feedback_motion.inc",
+        "current": "firmware/application/state_machine/lifecycle/composition/lifecycle_motion_feedback_current.inc"
+      }
+    },
+    "firmware/hardware/board/platform/stm32h7/composition/exception.inc": {
+      "select": "control_entry",
+      "variants": {
+        "single": "firmware/hardware/board/platform/stm32h7/composition/exception_single.inc",
+        "distributed": "firmware/hardware/board/platform/stm32h7/composition/exception_distributed.inc"
+      }
+    },
+    "firmware/hardware/board/platform/stm32h7/composition/parameter_flash_park_core.inc": {
+      "select": "ethercat_execution",
+      "variants": {
+        "remote": "firmware/hardware/board/platform/stm32h7/composition/parameter_flash_park_core_remote.inc",
+        "local": "firmware/hardware/board/platform/stm32h7/composition/parameter_flash_park_core_local.inc"
+      }
+    },
+    "firmware/hardware/board/platform/stm32h7/composition/platform_reset.inc": {
+      "select": "control_entry",
+      "variants": {
+        "single": null,
+        "distributed": "firmware/hardware/board/platform/stm32h7/composition/platform_reset_distributed.inc"
+      }
+    },
+    "firmware/hardware/board/platform/stm32h7/composition/timebase.inc": {
+      "select": "timebase",
+      "variants": {
+        "tim2": "firmware/hardware/board/platform/stm32h7/composition/timebase_tim2.inc",
+        "tim5": "firmware/hardware/board/platform/stm32h7/composition/timebase_tim5.inc"
+      }
+    },
+    "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime.inc": {
+      "select": "control_entry",
+      "variants": {
+        "single": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_single.inc",
+        "distributed": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_distributed.inc"
+      }
+    },
+    "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_board_interface.inc": {
+      "select": "ethercat_execution",
+      "variants": {
+        "local": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_board_interface_local.inc",
+        "remote": null
+      }
+    },
+    "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_clock_init.inc": {
+      "select": "ethercat_execution",
+      "variants": {
+        "remote": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_clock_init_remote.inc",
+        "local": null
+      }
+    },
+    "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_core_init.inc": {
+      "select": "ethercat_execution",
+      "variants": {
+        "remote": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_core_init_remote.inc",
+        "local": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_core_init_local.inc"
+      }
+    },
+    "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_fault_vectors.inc": {
+      "select": "ethercat_execution",
+      "variants": {
+        "remote": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_fault_vectors_remote.inc",
+        "local": null
+      }
+    },
+    "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_gate_shutdown.inc": {
+      "select": "ethercat_execution",
+      "variants": {
+        "local": "firmware/hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_gate_shutdown_local.inc",
+        "remote": null
+      }
+    },
+    "firmware/sdo/catalog/composition/parameter_catalog_feedback_apply.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/sdo/catalog/composition/parameter_catalog_feedback_apply_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/sdo/catalog/composition/parameter_catalog_feedback_definition_id.inc": {
+      "select": "speed_feedback",
+      "variants": {
+        "difference": "firmware/sdo/catalog/composition/parameter_catalog_feedback_definition_id_difference.inc",
+        "pll": "firmware/sdo/catalog/composition/parameter_catalog_feedback_definition_id_pll.inc"
+      }
+    },
+    "firmware/sdo/catalog/composition/parameter_catalog_feedback_definition_name.inc": {
+      "select": "speed_feedback",
+      "variants": {
+        "difference": "firmware/sdo/catalog/composition/parameter_catalog_feedback_definition_name_difference.inc",
+        "pll": "firmware/sdo/catalog/composition/parameter_catalog_feedback_definition_name_pll.inc"
+      }
+    },
+    "firmware/sdo/catalog/composition/parameter_catalog_feedback_definitions.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/sdo/catalog/composition/parameter_catalog_feedback_definitions_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/sdo/catalog/composition/parameter_catalog_feedback_read.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/sdo/catalog/composition/parameter_catalog_feedback_read_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/sdo/catalog/composition/parameter_catalog_feedback_read_id.inc": {
+      "select": "speed_feedback",
+      "variants": {
+        "difference": "firmware/sdo/catalog/composition/parameter_catalog_feedback_read_id_difference.inc",
+        "pll": "firmware/sdo/catalog/composition/parameter_catalog_feedback_read_id_pll.inc"
+      }
+    },
+    "firmware/sdo/catalog/composition/parameter_catalog_feedback_validation.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/sdo/catalog/composition/parameter_catalog_feedback_validation_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/sdo/catalog/composition/parameter_catalog_feedback_write.inc": {
+      "select": "control_feedback",
+      "variants": {
+        "motion": "firmware/sdo/catalog/composition/parameter_catalog_feedback_write_motion.inc",
+        "current": null
+      }
+    },
+    "firmware/sdo/catalog/composition/parameter_catalog_feedback_write_id.inc": {
+      "select": "speed_feedback",
+      "variants": {
+        "difference": "firmware/sdo/catalog/composition/parameter_catalog_feedback_write_id_difference.inc",
+        "pll": "firmware/sdo/catalog/composition/parameter_catalog_feedback_write_id_pll.inc"
+      }
+    },
+    "firmware/sdo/catalog/composition/parameter_catalog_flux_validation.inc": {
       "select": "current_observer",
       "variants": {
-        "flux": "firmware/application/parameters/composition/parameter_catalog_flux_validation_flux.inc",
+        "flux": "firmware/sdo/catalog/composition/parameter_catalog_flux_validation_flux.inc",
         "none": null
       }
     },
-    "firmware/application/parameters/composition/parameter_catalog_sliding_validation.inc": {
+    "firmware/sdo/catalog/composition/parameter_catalog_sliding_validation.inc": {
       "select": "current_sliding_observer",
       "variants": {
-        "smo": "firmware/application/parameters/composition/parameter_catalog_sliding_validation_smo.inc",
+        "smo": "firmware/sdo/catalog/composition/parameter_catalog_sliding_validation_smo.inc",
         "none": null
       }
     }

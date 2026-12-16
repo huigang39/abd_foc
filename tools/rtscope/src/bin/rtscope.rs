@@ -11,10 +11,10 @@ fn main() -> ExitCode {
         rtscope::cli::run(&args).map_err(|e| rtscope::ascii_punctuation(&e))
     };
     opts.finish(result, |doc, plain| {
-        rtscope::cli_format::render_cli_output(
+        rtscope::cli::format::render_cli_output(
             "rtscope",
             doc,
-            rtscope::cli_format::Palette::auto(plain),
+            rtscope::cli::format::Palette::auto(plain),
         )
     })
 }

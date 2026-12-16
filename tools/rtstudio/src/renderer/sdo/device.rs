@@ -23,6 +23,10 @@ pub(super) fn render_device_table(
         block["entriesPath"].as_str().unwrap_or("$link/sdoEntries")
     }
     .to_owned();
+    let workspace = block["navigationWorkspace"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
     let search_ph = block["searchPlaceholder"]
         .as_str()
         .unwrap_or("搜索参数 / 索引…")
@@ -30,15 +34,15 @@ pub(super) fn render_device_table(
     let c = ctx.clone();
     let entries = computed(move || {
         with_tracked_data(&c, false, false, |dc| {
-            let mut rows: Vec<Value> = dc
-                .resolve(&entries_path)
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|e| visible_sdo_entry(e, offline))
-                .cloned()
-                .collect();
-            rows.sort_by_key(rank);
+            let mut rows = dc.rows(&entries_path).to_vec();
+            let workbench = c.workbench.get();
+            order_entries(&mut rows, &dc.code["sdoPreview"], &workbench, &workspace);
+            rows.retain(|entry| visible_sdo_entry(entry, offline));
+            if !rows.is_empty() {
+                layout_entries(&mut rows, &workbench, &workspace, dc.code, |when| {
+                    dc.eval_when(when)
+                });
+            }
             Rc::new(rows)
         })
     });
@@ -64,6 +68,7 @@ pub(super) fn render_device_table(
         ctx.sdo_search,
         search_ph,
         if compact { 178. } else { 228. },
+        None,
         None,
         None,
         move || {
@@ -170,12 +175,16 @@ pub(super) fn render_device_table(
                         move || cr.call_rtlink("sdo.refresh", json!({}), Some("已读取设备参数")),
                     ))
                     .child(action_btn(
-                        "写入",
+                        "保存到 Flash",
                         Some("download"),
                         BtnTone::Primary,
                         !can_store,
                         move || {
-                            cs.call_rtlink("sdo.save_flash", json!({}), Some("参数已写入 Flash"))
+                            cs.call_rtlink(
+                                "sdo.save_flash",
+                                json!({}),
+                                Some("SDO 参数已保存到 Flash，重启后生效"),
+                            )
                         },
                     ))
                     .child(action_btn(
@@ -187,7 +196,7 @@ pub(super) fn render_device_table(
                             ct.call_rtlink(
                                 "sdo.restore_defaults",
                                 json!({}),
-                                Some("已恢复默认参数"),
+                                Some("已暂存固件默认参数，保存到 Flash 并重启后生效"),
                             )
                         },
                     )),
@@ -199,6 +208,16 @@ pub(super) fn render_device_table(
         .size_full()
         .bg(pal::APP_BG)
         .child(header)
+        .when(can_store, |page| {
+            page.child(
+                view()
+                    .px_3()
+                    .py_1()
+                    .text_xs()
+                    .text_color(pal::TEXT_SECONDARY)
+                    .child("SDO 参数保存到 Flash 后重启生效。控制面板调参仅本次运行有效。"),
+            )
+        })
         .child(
             view()
                 .flex()
@@ -215,7 +234,7 @@ pub(super) fn render_device_table(
                         .border_r_1()
                         .border_color(pal::SIDEBAR_BORDER)
                         .child(dynamic(move || {
-                            settings_navigation(&c_nav, "", &nav.get(), active, move |page| {
+                            settings_navigation(&c_nav, "", "sdo", &nav.get(), active, move |page| {
                                 layer.set("全部".into());
                                 group.set(page);
                                 query.set(String::new());
@@ -272,19 +291,39 @@ pub(super) fn render_device_table(
                             let use_toc = !compact && buckets.len() > 1;
                             for (idx, (_, title, items)) in buckets.into_iter().enumerate() {
                                 provide_context(toc.for_block(idx as u32));
-                                let mut body = Vec::with_capacity(items.len());
+                                let mut body = view().flex().flex_col().gap_2().w_full();
+                                let mut table = Vec::with_capacity(items.len());
+                                let mut reference_only = offline;
                                 for entry in items {
-                                    body.push(parameter_row(&c_tbl, entry, offline, motor_enabled));
+                                    if let Some(block) = entry.get("projectBlock") {
+                                        body = body.child(render_block(&c_tbl, block));
+                                    } else if let Some(field) = entry.get("projectSelection") {
+                                        body = body.child(render_schema_descriptor_control(&c_tbl, field, false));
+                                    } else if let Some(field) = entry.get("projectSchema") {
+                                        append_schema_rows(&mut table, &c_tbl, [field], false);
+                                    } else if let Some(field) = entry.get("projectField") {
+                                        let label = field["label"].as_str().unwrap_or_default();
+                                        let label = c_tbl.with_data_untracked(|dc| dc.interpolate(label));
+                                        let index = entry["index"].as_str().map(str::to_owned);
+                                        table.push(template_parameter_row(&c_tbl, field, label, index, false));
+                                        reference_only = false;
+                                    } else {
+                                        table.push(parameter_row(&c_tbl, entry, offline, motor_enabled));
+                                    }
+                                }
+                                if !table.is_empty() {
+                                    reference_only &= table.iter().all(|r| r.index.is_some());
+                                    body = body.child(parameter_table(
+                                        table,
+                                        ParameterColumns::Indexed { compact },
+                                        if reference_only { "参考值" } else { "数值" },
+                                    ));
                                 }
                                 col = col.child(section_card(
                                     title.to_owned(),
                                     "",
                                     None,
-                                    parameter_table(
-                                        body,
-                                        compact,
-                                        if offline { "参考值" } else { "数值" },
-                                    ),
+                                    body.into_element(),
                                 ));
                             }
                             view()
@@ -328,8 +367,12 @@ fn parameter_row(
     let editable = !offline && is_live_entry(entry) && !locked;
 
     let val_cell = if offline {
-        let mut label = format_enum_or_value(cur_val, Some(&entry["options"]));
-        if !unit.is_empty() && cur_val.is_number() && !has_enum {
+        let mut label = if entry["readback"] == true {
+            "暂无设备读数".to_owned()
+        } else {
+            format_enum_or_value(cur_val, Some(&entry["options"]))
+        };
+        if entry["readback"] != true && !unit.is_empty() && cur_val.is_number() && !has_enum {
             label.push(' ');
             label.push_str(&unit);
         }
@@ -359,7 +402,7 @@ fn parameter_row(
                 c_wr.call_rtlink(
                     "sdo.write",
                     json!({"key": k_wr, "value": v}),
-                    Some("已写入并读回设备参数"),
+                    Some("已暂存并读回 SDO 参数"),
                 );
             })
         } else {
@@ -372,7 +415,7 @@ fn parameter_row(
                 c_wr.call_rtlink(
                     "sdo.write",
                     json!({"key": k_wr, "value": n}),
-                    Some("已写入并读回设备参数"),
+                    Some("已暂存并读回 SDO 参数"),
                 );
             })
         }

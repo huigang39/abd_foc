@@ -1,7 +1,8 @@
 #Requires -Version 5.1
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Installer')]
 param(
     [string]$IsccPath,
+    [string]$ChineseLanguageFile,
     [string]$OutputDirectory,
     [string]$BuildDirectory,
     [string]$JLinkDirectory,
@@ -10,9 +11,17 @@ param(
     [string]$RiscVDirectory,
     [string]$Stm32SdkDirectory,
     [string]$HpmSdkDirectory,
+    [string]$Psc3SdkDirectory,
+    [ValidateSet('codebase', 'stm32h7', 'hpm5e', 'psc3', 'ethercat-ssc')]
+    [string[]]$Components,
     [string]$EthercatSscDirectory,
-    [Parameter(Mandatory = $true)]
+    [Parameter(Mandatory = $true, ParameterSetName = 'Portable')]
+    [switch]$Portable,
+    [Parameter(ParameterSetName = 'Portable')]
+    [switch]$IncludeBuildEnvironment,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Installer')]
     [string]$NpcapInstallerPath,
+    [Parameter(ParameterSetName = 'Installer')]
     [ValidateSet('interactive', 'oem')]
     [string]$NpcapInstallMode = 'interactive',
     [ValidateRange(1, 64)]
@@ -26,34 +35,26 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 if ($env:OS -ne 'Windows_NT') {
-    throw 'Run this script on Windows with Rust MSVC and Inno Setup 7 installed.'
+    throw 'Run this script on Windows with Rust MSVC installed.'
 }
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 . (Join-Path $PSScriptRoot 'package_build_environment.ps1')
+. (Join-Path $PSScriptRoot 'installer_toolchains.ps1')
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $repoRoot 'dist' }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 if (-not $BuildDirectory) { $BuildDirectory = Join-Path $repoRoot 'target/package-build' }
 $BuildDirectory = [IO.Path]::GetFullPath($BuildDirectory)
-$NpcapInstallerPath = (Resolve-Path -LiteralPath $NpcapInstallerPath).Path
-$npcapSignature = Get-AuthenticodeSignature -LiteralPath $NpcapInstallerPath
-if ($npcapSignature.Status -ne 'Valid' -or $npcapSignature.SignerCertificate.Subject -notmatch 'Nmap Software') {
-    throw 'NpcapInstallerPath must point to a signed Nmap Npcap installer.'
-}
-if ($NpcapInstallMode -eq 'oem' -and (Get-FileHash -LiteralPath $NpcapInstallerPath -Algorithm SHA256).Hash -eq '682B57E1C05EF375931975C9D6DED40888F4BFDF9F4B11571E654F962F1199B6') {
-    throw 'This is the public Npcap 1.90 installer. Use interactive mode or supply the OEM installer.'
-}
-if (-not $JLinkDirectory) {
-    $jlinkCommand = Get-Command JLink.exe -ErrorAction SilentlyContinue
-    if ($jlinkCommand) { $JLinkDirectory = Split-Path -Parent $jlinkCommand.Source }
-}
-if (-not $JLinkDirectory) {
-    $jlinkCandidates = foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
-        if ($base) { Get-ChildItem -LiteralPath (Join-Path $base 'SEGGER') -Directory -Filter 'JLink*' -ErrorAction SilentlyContinue }
+if (-not $Portable) {
+    $NpcapInstallerPath = (Resolve-Path -LiteralPath $NpcapInstallerPath).Path
+    $npcapSignature = Get-AuthenticodeSignature -LiteralPath $NpcapInstallerPath
+    if ($npcapSignature.Status -ne 'Valid' -or $npcapSignature.SignerCertificate.Subject -notmatch 'Nmap Software') {
+        throw 'NpcapInstallerPath must point to a signed Nmap Npcap installer.'
     }
-    $JLinkDirectory = $jlinkCandidates | Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
+    if ($NpcapInstallMode -eq 'oem' -and (Get-FileHash -LiteralPath $NpcapInstallerPath -Algorithm SHA256).Hash -eq '682B57E1C05EF375931975C9D6DED40888F4BFDF9F4B11571E654F962F1199B6') {
+        throw 'This is the public Npcap 1.90 installer. Use interactive mode or supply the OEM installer.'
+    }
 }
-if (-not $JLinkDirectory) { throw 'Pass -JLinkDirectory with the J-Link runtime and USB drivers.' }
-$JLinkDirectory = (Resolve-Path -LiteralPath $JLinkDirectory).Path
+$JLinkDirectory = & (Join-Path $PSScriptRoot '../windows/find_jlink.ps1') -JLinkDirectory $JLinkDirectory -RequireDrivers
 $sourceUri = [Uri]$UpdateUrl
 if (-not $sourceUri.IsAbsoluteUri -or $sourceUri.Scheme -ne 'https' -or $sourceUri.UserInfo -or $sourceUri.Fragment) {
     throw 'UpdateUrl must be an absolute HTTPS URL without credentials or a fragment.'
@@ -70,12 +71,12 @@ function Find-InnoCompiler {
     if ($command) { return $command.Source }
     foreach ($base in @($env:LOCALAPPDATA, $env:ProgramFiles, ${env:ProgramFiles(x86)})) {
         if (-not $base) { continue }
-        foreach ($relative in @('Inno Setup 7\ISCC.exe', 'Programs\Inno Setup 7\ISCC.exe')) {
+        foreach ($relative in @('Inno Setup 7\ISCC.exe', 'Programs\Inno Setup 7\ISCC.exe', 'Inno Setup 6\ISCC.exe', 'Programs\Inno Setup 6\ISCC.exe')) {
             $candidate = Join-Path $base $relative
             if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
         }
     }
-    throw 'ISCC.exe not found. Install Inno Setup 7 from https://jrsoftware.org/inno-setup/downloads or pass -IsccPath.'
+    throw 'ISCC.exe not found. Install Inno Setup 6.5+ from https://jrsoftware.org/inno-setup/downloads or pass -IsccPath.'
 }
 
 function Write-DependencyNotices($Metadata, [string]$Payload) {
@@ -144,9 +145,11 @@ function Copy-DeviceRuntime([string]$Payload) {
         }
     }
     Copy-Item -LiteralPath $drivers -Destination (Join-Path $runtime 'drivers') -Recurse
-    $npcap = Join-Path $Payload 'runtime/npcap'
-    New-Item -ItemType Directory -Path $npcap -Force | Out-Null
-    Copy-Item -LiteralPath $NpcapInstallerPath -Destination (Join-Path $npcap 'npcap-installer.exe')
+    if ($NpcapInstallerPath) {
+        $npcap = Join-Path $Payload 'runtime/npcap'
+        New-Item -ItemType Directory -Path $npcap -Force | Out-Null
+        Copy-Item -LiteralPath $NpcapInstallerPath -Destination (Join-Path $npcap 'npcap-installer.exe')
+    }
     $files = @(Get-ChildItem -LiteralPath (Join-Path $Payload 'runtime') -File -Recurse | ForEach-Object {
         [ordered]@{
             path = $_.FullName.Substring($Payload.Length + 1).Replace('\', '/')
@@ -156,48 +159,70 @@ function Copy-DeviceRuntime([string]$Payload) {
     })
     [ordered]@{
         jlink_version = (Get-Item -LiteralPath (Join-Path $runtime 'JLink_x64.dll')).VersionInfo.FileVersion
-        npcap_version = (Get-Item -LiteralPath $NpcapInstallerPath).VersionInfo.FileVersion
-        npcap_install_mode = $NpcapInstallMode
+        npcap_version = if ($NpcapInstallerPath) { (Get-Item -LiteralPath $NpcapInstallerPath).VersionInfo.FileVersion }
+        npcap_install_mode = if ($NpcapInstallerPath) { $NpcapInstallMode }
         files = $files
     } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Payload 'runtime/manifest.json') -Encoding UTF8
 }
 
-function Copy-Projects([string]$Payload, $Toolchain) {
-    $projectRoot = Join-Path $Payload 'projects'
-    $projectDirectories = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'projects') -Directory | Where-Object { $_.Name -cmatch '^NEO_[0-9]' } | Sort-Object Name)
-    if ($projectDirectories.Count -eq 0) { throw 'No NEO projects found for the installer.' }
-    foreach ($directory in $projectDirectories) {
-        $source = Join-Path $directory.FullName ($directory.Name + '.json')
-        $project = Get-Content -LiteralPath $source -Raw -Encoding UTF8 | ConvertFrom-Json
-        $configuration = $project
-        if ($project.PSObject.Properties['configuration']) { $configuration = $project.configuration }
-        if ($configuration.schemaVersion -ne 2 -or $configuration.name -ne $directory.Name) {
-            throw "Invalid project configuration: $source"
-        }
-        $configuration.build.compiler = $Toolchain.compiler
-        $configuration.build.version = $Toolchain.version
-        $configuration.build.toolchainId = $Toolchain.id
-        $destination = Join-Path $projectRoot $directory.Name
-        New-Item -ItemType Directory -Path $destination -Force | Out-Null
-        [IO.File]::WriteAllText((Join-Path $destination ($directory.Name + '.json')), ($configuration | ConvertTo-Json -Depth 100), [Text.UTF8Encoding]::new($false))
+function Copy-WorkspaceFiles([string]$Payload, [string]$ReleaseDirectory) {
+    foreach ($name in @('rtstudio', 'rtcode', 'rtlink', 'rtscope')) {
+        Copy-Item -LiteralPath (Join-Path $ReleaseDirectory "$name.exe") -Destination $Payload
     }
-    return $projectDirectories.Count
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'catalog') -Destination $Payload -Recurse
 }
 
-$compiler = Find-InnoCompiler
+function Copy-Projects([string]$Payload, $Toolchains) {
+    $projectRoot = Join-Path $Payload 'projects'
+    $jsonOptions = @{}
+    if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $jsonOptions.DateKind = 'String' }
+    $count = 0
+    foreach ($directory in (Get-ChildItem -LiteralPath (Join-Path $repoRoot 'projects') -Directory -Attributes !ReparsePoint | Sort-Object Name)) {
+        $fileName = $directory.Name + '.rtcode.json'
+        $source = Join-Path $directory.FullName $fileName
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { continue }
+        if ((Get-Item -LiteralPath $source).Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        $project = Get-Content -LiteralPath $source -Raw -Encoding UTF8 | ConvertFrom-Json @jsonOptions
+        if ($project.schema -ne 'actuator-project/v3' -or $project.schemaVersion -ne 3 -or $project.name -cne $directory.Name) {
+            throw "Invalid project configuration: $source"
+        }
+        if ($Toolchains) {
+            $target = switch ($project.board.clocks.architecture) {
+                'arm' { 'arm-none-eabi' }
+                'riscv' { 'riscv*' }
+                default { throw "Unsupported project architecture: $source" }
+            }
+            $toolchain = $Toolchains | Where-Object { $_.compiler -eq 'gcc' -and $_.target -like $target } | Select-Object -First 1
+            if (-not $toolchain) { throw "No bundled GCC toolchain for $target." }
+            $project.firmware.build | Add-Member -Force -NotePropertyMembers @{
+                compiler = $toolchain.compiler
+                version = $toolchain.version
+                toolchainId = $toolchain.id
+            }
+        }
+        $destination = Join-Path $projectRoot $directory.Name
+        New-Item -ItemType Directory -Path $destination -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $destination $fileName), ($project | ConvertTo-Json -Depth 100), [Text.UTF8Encoding]::new($false))
+        $count++
+    }
+    if ($count -eq 0) { throw 'No .rtcode.json projects found for packaging.' }
+    return $count
+}
+
+$compiler = if (-not $Portable) { Find-InnoCompiler }
 Get-Command cargo -ErrorAction Stop | Out-Null
 $buildTarget = 'x86_64-pc-windows-msvc'
 $previousFlags = $env:CARGO_ENCODED_RUSTFLAGS
 Push-Location $repoRoot
 try {
     $env:CARGO_ENCODED_RUSTFLAGS = '-C' + [char]31 + 'target-feature=+crt-static'
-    & cargo build --release --locked --offline -j $Jobs -p abd_foc --bin abd_foc --target $buildTarget --target-dir $BuildDirectory
+    & cargo build --release --locked --offline -j $Jobs --workspace --bins --target $buildTarget --target-dir $BuildDirectory
     if ($LASTEXITCODE -ne 0) { throw "Release build failed ($LASTEXITCODE)." }
 
     $metadataJson = & cargo metadata --locked --offline --format-version 1 --filter-platform $buildTarget
     if ($LASTEXITCODE -ne 0) { throw "Cargo metadata failed ($LASTEXITCODE)." }
     $metadata = ($metadataJson -join "`n") | ConvertFrom-Json
-    $package = $metadata.packages | Where-Object { $_.name -eq 'abd_foc' } | Select-Object -First 1
+    $package = $metadata.packages | Where-Object { $_.name -eq 'rtstudio' -and $metadata.workspace_members -contains $_.id } | Select-Object -First 1
     if ($package.version -notmatch '^\d+\.\d+\.\d+$') {
         throw 'The Windows installer currently requires a numeric major.minor.patch Cargo version.'
     }
@@ -214,26 +239,83 @@ try {
         throw 'DownloadBaseUrl must be an absolute HTTPS directory URL without credentials, query or fragment.'
     }
     $payload = Join-Path $repoRoot ('target/package/staging-' + [guid]::NewGuid().ToString('N'))
+    if ($Portable) { $payload = Join-Path $payload 'RTStudio' }
     New-Item -ItemType Directory -Path $payload, $OutputDirectory -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $buildDirectory "$buildTarget/release/abd_foc.exe") -Destination $payload
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'codebase') -Destination $payload -Recurse
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'presets') -Destination $payload -Recurse
+    Copy-WorkspaceFiles $payload (Join-Path $BuildDirectory "$buildTarget/release")
     New-Item -ItemType Directory -Path (Join-Path $payload 'demos') -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot 'assets/midi') -Destination (Join-Path $payload 'demos') -Recurse
-    New-Item -ItemType Directory -Path (Join-Path $payload 'vendor') -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'vendor/psc3') -Destination (Join-Path $payload 'vendor') -Recurse
     Copy-DeviceRuntime $payload
-    Write-Host 'Bundling compilers and platform SDKs...'
-    $buildEnvironment = Copy-BuildEnvironment $payload
-    $projectCount = Copy-Projects $payload $buildEnvironment.toolchains[0]
-    $projectArchive = Join-Path $OutputDirectory "ABD-FOC-$version-NEO-projects.zip"
-    Compress-Archive -LiteralPath (Join-Path $payload 'projects') -DestinationPath $projectArchive -CompressionLevel Optimal -Force
-    $sourceJson = [ordered]@{ source = $UpdateUrl; automatic = $true } | ConvertTo-Json
-    [IO.File]::WriteAllText((Join-Path $payload 'update-source.json'), $sourceJson, [Text.UTF8Encoding]::new($false))
     Write-DependencyNotices $metadata $payload
+    if (-not $Portable -or -not $PSBoundParameters.ContainsKey('Components')) {
+        $allSdks = $IncludeBuildEnvironment -or -not $Portable
+        $Components = @(
+            'codebase'
+            if ($allSdks -or $Stm32SdkDirectory) { 'stm32h7' }
+            if ($allSdks -or $HpmSdkDirectory) { 'hpm5e' }
+            if ($allSdks -or $Psc3SdkDirectory) { 'psc3' }
+            if ($allSdks -or $EthercatSscDirectory) { 'ethercat-ssc' }
+        )
+    }
+    if ($Components) {
+        $options = @{
+            Components = $Components
+            OutputDirectory = $OutputDirectory
+            Stm32SdkDirectory = $Stm32SdkDirectory
+            HpmSdkDirectory = $HpmSdkDirectory
+            Psc3SdkDirectory = $Psc3SdkDirectory
+            EthercatSscDirectory = $EthercatSscDirectory
+        }
+        if (-not $Portable) {
+            $options.BundleDirectory = $payload
+            $options.DownloadBaseUrl = $downloadUri
+        }
+        & (Join-Path $PSScriptRoot 'package_components.ps1') @options
+    }
+    if ($Portable) {
+        . (Join-Path $PSScriptRoot 'windows_portable.ps1')
+        $projectCount = Copy-Projects $payload $null
+        Write-PortableArchive $payload $OutputDirectory $version 'Portable'
+        if (-not $IncludeBuildEnvironment) { return }
+    }
+    Write-Host 'Bundling compilers...'
+    $buildEnvironment = Copy-BuildEnvironment $payload -GccOnly:$Portable
+    $projectCount = Copy-Projects $payload $buildEnvironment.toolchains
+    if ($Portable) {
+        Write-PortableArchive $payload $OutputDirectory $version 'Offline'
+        return
+    }
+    $projectArchive = Join-Path $OutputDirectory "ABD-FOC-$version-projects.zip"
+    Compress-Archive -LiteralPath (Join-Path $payload 'projects') -DestinationPath $projectArchive -CompressionLevel Optimal -Force
+    $sourceJson = [ordered]@{
+        source = $UpdateUrl
+        components = [Uri]::new($sourceUri, 'components.json').AbsoluteUri
+        automatic = $false
+    } | ConvertTo-Json
+    [IO.File]::WriteAllText((Join-Path $payload 'update-source.json'), $sourceJson, [Text.UTF8Encoding]::new($false))
 
     Write-Host "Packaging ABD-FOC $version with $compiler"
-    & $compiler /Qp "/DAppVersion=$version" "/DPayloadDir=$payload" "/DDistDir=$OutputDirectory" "/DNpcapInstallMode=$NpcapInstallMode" (Join-Path $repoRoot 'scripts/packaging/abd_foc.iss')
+    $defines = @("/DAppVersion=$version", "/DPayloadDir=$payload", "/DDistDir=$OutputDirectory", "/DNpcapInstallMode=$NpcapInstallMode")
+    if ($ChineseLanguageFile) {
+        $language = (Resolve-Path -LiteralPath $ChineseLanguageFile).Path
+        $defines += "/DChineseLanguageFile=$language"
+    }
+    $iss = Join-Path $PSScriptRoot 'abd_foc.iss'
+    & $compiler /Qp @defines /DAppOnly=1 $iss
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup application update failed ($LASTEXITCODE)." }
+    $app = Get-Item -LiteralPath (Join-Path $OutputDirectory "ABD-FOC-$version-windows-x64-app-update.exe")
+    $appHash = (Get-FileHash -LiteralPath $app.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$appHash  $($app.Name)" | Set-Content -LiteralPath "$($app.FullName).sha256" -Encoding ASCII
+    $feedPath = Join-Path $OutputDirectory 'components.json'
+    $feed = Get-Content -LiteralPath $feedPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $feed.components | Add-Member -NotePropertyName app -NotePropertyValue ([ordered]@{
+        url = [Uri]::new($downloadUri, $app.Name).AbsoluteUri
+        version = $version
+        size = $app.Length
+        sha256 = $appHash
+    })
+    [IO.File]::WriteAllText($feedPath, ($feed | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $toolchainList = New-InstallerToolchainList $payload
+    & $compiler /Qp @defines "/DToolchainList=$toolchainList" $iss
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed ($LASTEXITCODE)." }
     $installer = Join-Path $OutputDirectory "ABD-FOC-$version-windows-x64-setup.exe"
     $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()

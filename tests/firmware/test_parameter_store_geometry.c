@@ -93,7 +93,46 @@ static void run_geometry_case(uint32_t capacity_bytes, uint32_t slot_bytes, uint
     assert(usage.capacity_bytes == capacity_bytes);
 }
 
+static void check_project_parameter_commit(uint32_t capacity_bytes) {
+    static FakeFlash flash;
+    static ParameterStore store;
+    memset(flash.flash, 0xFF, sizeof(flash.flash));
+    flash.capacity = capacity_bytes;
+    flash.erase_calls = 0;
+    const ParameterStorage io = {
+        .context = &flash, .capacity_bytes = capacity_bytes, .read = fake_read,
+        .program = fake_program, .erase = fake_erase, .poll = fake_poll,
+    };
+    static uint8_t records[PARAMETER_DATA_MAX];
+    uint32_t size = 0;
+    const float defaults[] = {-1.1939f, -1.0f};
+    for (unsigned project = 0; project < 2; ++project) {
+        parameter_store_init(&store, io);
+        assert(store.available && store.generation == project);
+        if (project) {
+            const uint8_t *previous = parameter_record(store.data, store.length, 0x6101u, 0);
+            assert(previous && !memcmp(previous + PARAMETER_RECORD_HEADER, defaults, sizeof(float)));
+        }
+        assert(parameter_record_set(records, &size, 0x6101u, 0, 1, &defaults[project],
+                                    sizeof(float), store.generation + 1));
+        assert(parameter_store_begin(&store, records, size));
+        int status = 0;
+        for (unsigned step = 0; step < 256 && !status; ++step)
+            status = parameter_store_poll(&store);
+        assert(status == 1);
+        parameter_store_init(&store, io);
+        assert(store.generation == project + 1 && store.length == size);
+        assert(!memcmp(store.data, records, size));
+        const uint32_t erases = flash.erase_calls;
+        assert(parameter_store_begin(&store, records, size));
+        assert(parameter_store_poll(&store) == 1);
+        assert(store.generation == project + 1 && flash.erase_calls == erases);
+    }
+}
+
 int main(void) {
+    check_project_parameter_commit(4096u);
+    check_project_parameter_commit(131072u);
     run_geometry_case(4096u, 4096u, 1u);
     run_geometry_case(8192u, 4096u, 2u);
     run_geometry_case(131072u, 0u, 16u);

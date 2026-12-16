@@ -1,10 +1,42 @@
 [workspace]
-members = ["tools/rtstudio", "tools/rtcode", "tools/rtlink", "tools/rtscope"]
-default-members = ["tools/rtstudio"]
+members = [
+    "applications/firmware",
+    "applications/firmware/cli",
+    "applications/model",
+    "applications/motion",
+    "applications/runtime",
+    "applications/runtime/cli",
+    "applications/workbench",
+    "tools/rtcode",
+    "tools/rtlink",
+    "tools/rtlink/transport",
+    "tools/rtscope",
+    "tools/rtstudio",
+    "tools/shared",
+]
+default-members = ["applications/workbench"]
 resolver = "2"
+
+[workspace.dependencies]
+actuator-firmware = { path = "applications/firmware" }
+actuator-model = { path = "applications/model" }
+actuator-motion = { path = "applications/motion" }
+actuator-runtime = { path = "applications/runtime" }
+rt-shared = { path = "tools/shared" }
+rtcode-engine = { path = "tools/rtcode" }
+rtlink-cli = { path = "tools/rtlink" }
+rtlink-transport = { path = "tools/rtlink/transport" }
+rtstudio-ui = { path = "tools/rtstudio" }
+nsh-core = { version = "0.9.0", features = ["svg"] }
+nsh-base = { version = "0.9.0", default-features = false }
+ratatui = { version = "0.30", default-features = false, features = ["crossterm_0_28"] }
+crossterm = "0.28"
 
 [profile.dev]
 opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 2
+
+[profile.dev.package.actuator-firmware]
+opt-level = 0

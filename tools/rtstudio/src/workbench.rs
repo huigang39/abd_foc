@@ -7,12 +7,11 @@ use std::{
 };
 
 mod open;
+pub mod panels;
 pub use open::resolve_selection;
+pub(crate) use open::{load_startup_workbench, remember_project};
 
 pub const SCHEMA_RTSTUDIO_V1: &str = "rtstudio-workbench/v1";
-
-const EMBEDDED_DEFAULT_TEMPLATE: &str =
-    include_str!("../../../configuration/templates/joint-module.rtstudio.json");
 
 #[derive(Clone, Debug)]
 pub struct LoadedWorkbench {
@@ -23,38 +22,37 @@ pub struct LoadedWorkbench {
     pub rtscope_profile_path: Option<PathBuf>,
 }
 
+fn default_document() -> Value {
+    serde_json::from_str(crate::extension::current().template)
+        .unwrap_or_else(|_| json!({ "schema": SCHEMA_RTSTUDIO_V1, "workspaces": [] }))
+}
+
+pub(crate) fn empty_workbench() -> LoadedWorkbench {
+    assemble_workbench(default_document(), None, None, None)
+}
+
 pub fn load_workbench(
     explicit_workbench: Option<&Path>,
     explicit_project: Option<&Path>,
     explicit_profile: Option<&Path>,
 ) -> LoadedWorkbench {
-    let candidate_wb = explicit_workbench
-        .map(PathBuf::from)
-        .or_else(|| explicit_project.and_then(sibling_rtstudio_for_project))
-        .or_else(|| {
-            explicit_project
-                .is_none()
-                .then(discover_workspace_rtstudio)
-                .flatten()
-        });
-
-    let (doc, wb_dir, wb_path) = if let Some(ref p) = candidate_wb
-        && let Ok(loaded) = load_and_resolve_extends(p, 0)
-    {
-        let dir = p.parent().map(PathBuf::from);
-        (loaded, dir, Some(p.clone()))
-    } else {
-        let fallback: Value = serde_json::from_str(EMBEDDED_DEFAULT_TEMPLATE)
-            .unwrap_or_else(|_| json!({ "schema": SCHEMA_RTSTUDIO_V1, "workspaces": [] }));
-        (fallback, std::env::current_dir().ok(), None)
+    let candidate = match (explicit_workbench, explicit_project) {
+        (Some(path), _) => Some(path.to_owned()),
+        (None, Some(path)) => sibling_rtstudio_for_project(path),
+        (None, None) => discover_workspace_rtstudio(),
     };
-
-    assemble_workbench(doc, wb_dir, wb_path, explicit_project, explicit_profile)
+    let (doc, path) = candidate
+        .and_then(|path| {
+            load_and_resolve_extends(&path, 0)
+                .ok()
+                .map(|doc| (doc, Some(path)))
+        })
+        .unwrap_or_else(|| (default_document(), None));
+    assemble_workbench(doc, path, explicit_project, explicit_profile)
 }
 
 fn assemble_workbench(
     mut doc: Value,
-    wb_dir: Option<PathBuf>,
     wb_path: Option<PathBuf>,
     explicit_project: Option<&Path>,
     explicit_profile: Option<&Path>,
@@ -69,50 +67,24 @@ fn assemble_workbench(
             .get(key)
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())?;
-        let p = Path::new(rel);
-        if p.is_absolute() {
-            p.exists().then(|| p.to_path_buf())
-        } else if let Some(ref base) = wb_dir {
-            let joined = base.join(p);
-            joined.exists().then_some(joined)
-        } else {
-            None
-        }
+        let path = wb_path
+            .as_deref()
+            .and_then(Path::parent)
+            .unwrap_or_else(|| Path::new("."))
+            .join(rel);
+        path.is_file().then_some(path)
     };
 
     let project_path = explicit_project
         .map(PathBuf::from)
         .or_else(|| resolve_rel("project"))
-        .or_else(|| {
-            wb_path.as_ref().and_then(|wb| {
-                let stem = clean_base_stem(wb)?;
-                let dir = wb.parent()?;
-                let rtcode_p = dir.join(format!("{stem}.rtcode.json"));
-                if rtcode_p.exists() {
-                    Some(rtcode_p)
-                } else {
-                    let legacy_p = dir.join(format!("{stem}.json"));
-                    legacy_p.exists().then_some(legacy_p)
-                }
-            })
-        });
+        .or_else(|| sibling(wb_path.as_deref()?, "rtcode"));
     let rtlink_profile_path = explicit_profile
         .map(PathBuf::from)
         .or_else(|| resolve_rel("rtlinkProfile"))
-        .or_else(|| {
-            project_path.as_ref().and_then(|proj| {
-                let stem = clean_base_stem(proj)?;
-                let p = proj.parent()?.join(format!("{stem}.rtlink.json"));
-                p.exists().then_some(p)
-            })
-        });
-    let rtscope_profile_path = resolve_rel("rtscopeProfile").or_else(|| {
-        project_path.as_ref().and_then(|proj| {
-            let stem = clean_base_stem(proj)?;
-            let p = proj.parent()?.join(format!("{stem}.rtscope.json"));
-            p.exists().then_some(p)
-        })
-    });
+        .or_else(|| sibling(project_path.as_deref()?, "rtlink"));
+    let rtscope_profile_path =
+        resolve_rel("rtscopeProfile").or_else(|| sibling(project_path.as_deref()?, "rtscope"));
 
     LoadedWorkbench {
         doc,
@@ -123,36 +95,21 @@ fn assemble_workbench(
     }
 }
 
-pub fn clean_base_stem(path: &Path) -> Option<&str> {
-    let fname = path.file_name()?.to_str()?;
-    for suffix in [
-        ".rtcode.json",
-        ".rtstudio.json",
-        ".rtlink.json",
-        ".rtscope.json",
-        ".json",
-    ] {
-        if let Some(s) = fname.strip_suffix(suffix)
-            && !s.is_empty()
-        {
-            return Some(s);
-        }
-    }
-    path.file_stem()?.to_str()
+fn sibling(path: &Path, tool: &str) -> Option<PathBuf> {
+    let stem = rt_shared::project::clean_base_stem(path)?;
+    let candidate = path.with_file_name(format!("{stem}.{tool}.json"));
+    candidate.is_file().then_some(candidate)
 }
 
 pub fn sibling_rtstudio_for_project(project_file: &Path) -> Option<PathBuf> {
     if project_file
         .file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(|n| n.ends_with(".rtstudio.json"))
+        .is_some_and(|n| n.to_ascii_lowercase().ends_with(".rtstudio.json"))
     {
-        return project_file.exists().then(|| project_file.to_path_buf());
+        return project_file.is_file().then(|| project_file.to_path_buf());
     }
-    let stem = clean_base_stem(project_file)?;
-    let dir = project_file.parent()?;
-    let candidate = dir.join(format!("{stem}.rtstudio.json"));
-    candidate.exists().then_some(candidate)
+    sibling(project_file, "rtstudio")
 }
 
 fn discover_workspace_rtstudio() -> Option<PathBuf> {
@@ -170,25 +127,21 @@ fn discover_workspace_rtstudio() -> Option<PathBuf> {
     }
     let projects_dir = cwd.join("projects");
     if let Ok(entries) = fs::read_dir(&projects_dir) {
-        let mut found: Vec<PathBuf> = Vec::new();
-        for entry in entries.flatten() {
-            let sub = entry.path();
-            if sub.is_dir()
-                && let Some(stem) = sub.file_name().and_then(|n| n.to_str())
-            {
+        if let Some(first) = entries
+            .flatten()
+            .filter_map(|entry| {
+                let sub = entry.path();
+                let stem = sub.file_name()?.to_str()?;
                 let wb = sub.join(format!("{stem}.rtstudio.json"));
-                if wb.exists() {
-                    found.push(wb);
-                }
-            }
-        }
-        found.sort();
-        if let Some(first) = found.into_iter().next() {
+                wb.is_file().then_some(wb)
+            })
+            .min()
+        {
             return Some(first);
         }
     }
-    let tpl = cwd.join("configuration/templates/joint-module.rtstudio.json");
-    tpl.exists().then_some(tpl)
+    let tpl = cwd.join(crate::extension::current().template_path);
+    tpl.is_file().then_some(tpl)
 }
 
 fn load_and_resolve_extends(path: &Path, depth: usize) -> Result<Value, String> {
@@ -196,7 +149,7 @@ fn load_and_resolve_extends(path: &Path, depth: usize) -> Result<Value, String> 
         return Err("rtstudio.json `extends` 继承层级超过上限".into());
     }
     let bytes = fs::read(path).map_err(|e| format!("读取 {} 失败: {e}", path.display()))?;
-    let child: Value =
+    let mut child: Value =
         serde_json::from_slice(&bytes).map_err(|e| format!("解析 {} 失败: {e}", path.display()))?;
 
     let Some(ext_rel) = child
@@ -212,9 +165,17 @@ fn load_and_resolve_extends(path: &Path, depth: usize) -> Result<Value, String> 
     let mut base = if ext_path.exists() {
         load_and_resolve_extends(&ext_path, depth + 1)?
     } else {
-        serde_json::from_str(EMBEDDED_DEFAULT_TEMPLATE).map_err(|e| e.to_string())?
+        serde_json::from_str(crate::extension::current().template).map_err(|e| e.to_string())?
     };
 
+    if let Some(parent_patch) = base.as_object_mut().and_then(|obj| obj.remove("overrides"))
+        && parent_patch.is_object()
+    {
+        deep_merge_json(&mut base, &parent_patch);
+    }
+    if let Some(fields) = child.as_object_mut() {
+        fields.remove("extends");
+    }
     deep_merge_json(&mut base, &child);
     Ok(base)
 }
@@ -223,9 +184,6 @@ pub fn deep_merge_json(base: &mut Value, patch: &Value) {
     match (base, patch) {
         (Value::Object(b_map), Value::Object(p_map)) => {
             for (k, p_val) in p_map {
-                if k == "extends" || k == "overrides" {
-                    continue;
-                }
                 if let Some(b_val) = b_map.get_mut(k) {
                     deep_merge_json(b_val, p_val);
                 } else {
@@ -330,6 +288,51 @@ fn parse_dock_layout_builder(node: &Value) -> DockLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_overrides_apply_after_inherited_panels_and_preserve_siblings() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, doc: Value| {
+            let path = dir.path().join(name);
+            fs::write(&path, doc.to_string()).unwrap();
+            path
+        };
+        write(
+            "base.json",
+            json!({
+                "workspaces":[{"id":"custom","panels":[
+                    {"id":"measure","title":"Original","settings":{"gain":2}},
+                    {"id":"report","title":"Report"}
+                ]}]
+            }),
+        );
+        write(
+            "family.json",
+            json!({
+                "extends":"base.json",
+                "overrides":{"workspaces":[{"id":"custom","panels":[
+                    {"id":"measure","title":"Family","settings":{"scale":3}}
+                ]}]}
+            }),
+        );
+        let path = write(
+            "demo.rtstudio.json",
+            json!({
+                "extends":"family.json",
+                "workspaces":[{"id":"custom","panels":[{"id":"measure","title":"Project"}]}],
+                "overrides":{"workspaces":[{"id":"custom","panels":[
+                    {"id":"measure","settings":{"gain":5}},
+                    {"id":"new","title":"Extra"}
+                ]}]}
+            }),
+        );
+        let loaded = load_workbench(Some(&path), None, None);
+        let panels = &loaded.doc["workspaces"][0]["panels"];
+        assert_eq!(panels[0]["title"], "Project");
+        assert_eq!(panels[0]["settings"], json!({"gain":5,"scale":3}));
+        assert_eq!(panels[1]["title"], "Report");
+        assert_eq!(panels[2]["title"], "Extra");
+    }
 
     #[test]
     fn template_inheritance_merges_by_id_and_builds_dock_layout() {

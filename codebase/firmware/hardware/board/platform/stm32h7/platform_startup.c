@@ -1,6 +1,5 @@
 #include "platform_startup.h"
 #include "stm32h7xx_hal.h"
-#include "composition/timebase.inc"
 
 extern bool memory_init(void);
 static bool prepared;
@@ -65,7 +64,7 @@ static bool clocks_ready(void) {
 
 bool platform_startup(bool initialize_clocks) {
     const bool clock_ready = clocks_ready();
-    const bool timer_ready = platform_timebase_clock_enabled() &&
+    const bool timer_ready = PLATFORM_TIMEBASE_CLOCK_ENABLED() &&
                              (PLATFORM_TIMEBASE->CR1 & TIM_CR1_CEN) != 0U &&
                              PLATFORM_TIMEBASE->PSC == 199U && PLATFORM_TIMEBASE->ARR == UINT32_MAX;
     if (prepared)
@@ -78,7 +77,7 @@ bool platform_startup(bool initialize_clocks) {
     if (HAL_Init() != HAL_OK || (initialize_clocks && !clock_ready && !clocks_init()))
         return false;
     if (initialize_clocks && (!clock_ready || !timer_ready)) {
-        platform_timebase_clock_enable();
+        PLATFORM_TIMEBASE_CLOCK_ENABLE();
         PLATFORM_TIMEBASE->CR1 = 0;
         PLATFORM_TIMEBASE->PSC = 199U;
         PLATFORM_TIMEBASE->ARR = UINT32_MAX;

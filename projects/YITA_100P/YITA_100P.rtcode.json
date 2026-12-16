@@ -462,7 +462,8 @@
               "enabled": true,
               "routing": {},
               "parameters": {
-                "cutoffHz": 0.8
+                "motorCutoffHz": 0.8,
+                "boardCutoffHz": 0.8
               }
             }
           ]
@@ -478,22 +479,22 @@
         "hw": {
           "bankId": "xpi0",
           "sectorRange": [
-            "s0",
-            "s95"
+            "s8",
+            "s112"
           ]
         },
         "algo": {
           "bankId": "xpi0",
           "sectorRange": [
-            "s96",
-            "s159"
+            "s113",
+            "s182"
           ]
         },
         "app": {
           "bankId": "xpi0",
           "sectorRange": [
-            "s160",
-            "s223"
+            "s183",
+            "s252"
           ]
         },
         "parameters": {
@@ -756,7 +757,7 @@
       "lto": true,
       "firmwareTarget": "foc-v1",
       "deployment": {
-        "boot": "none",
+        "boot": "external",
         "cores": {
           "rv32": {
             "ownership": "managed"

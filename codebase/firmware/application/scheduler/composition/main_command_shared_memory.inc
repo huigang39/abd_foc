@@ -1,8 +1,8 @@
-        neo_shared_memory_receive(&neo_shared, &drive.config, now);
+        shared_memory_transport_receive(&shared_memory, &drive.config, now);
         DriveCommand command = host_dual_command(&host,
                                                  &host_mailbox,
-                                                 &neo_shared.host,
-                                                 &neo_shared.mailbox,
+                                                 &shared_memory.host,
+                                                 &shared_memory.mailbox,
                                                  now,
                                                  &drive.config,
                                                  &drive.previous_output);

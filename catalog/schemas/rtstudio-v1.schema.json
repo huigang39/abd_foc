@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abd-foc.local/schemas/rtstudio-v1.schema.json",
+  "title": "RTStudio Declarative Workbench Specification (rtstudio-workbench/v1)",
+  "description": "Domain-agnostic GUI layout, data-binding, formula, and DockArea specification consumed by rtstudio. Supports template inheritance via `extends` and per-project `overrides`.",
+  "type": "object",
+  "required": ["schema"],
+  "properties": {
+    "schema": {
+      "const": "rtstudio-workbench/v1"
+    },
+    "name": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "extends": {
+      "type": "string",
+      "description": "Relative path to a base `.rtstudio.json` template document."
+    },
+    "project": {
+      "type": "string",
+      "description": "Companion project configuration file consumed by `rtcode` (`<NAME>.rtcode.json`)."
+    },
+    "rtlinkProfile": {
+      "type": "string",
+      "description": "Companion hardware communication profile consumed by `rtlink` (`<NAME>.rtlink.json`)."
+    },
+    "rtscopeProfile": {
+      "type": "string",
+      "description": "Companion oscilloscope profile consumed by `rtscope` (`<NAME>.rtscope.json`)."
+    },
+    "window": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "minWidth": { "type": "number" },
+        "minHeight": { "type": "number" }
+      }
+    },
+    "aliases": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "uiState": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "topbar": {
+      "type": "object"
+    },
+    "activityRail": {
+      "type": "object"
+    },
+    "statusBar": {
+      "type": "object"
+    },
+    "workspaces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "kind"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "icon": { "type": "string" },
+          "kind": { "enum": ["sidebar_pages", "dock_area"] },
+          "sidebarWidth": { "type": "number" },
+          "defaultPage": { "type": "string" },
+          "groups": { "type": "array" },
+          "pages": { "type": "array" },
+          "defaultPreset": { "type": "string" },
+          "presets": { "type": "array" },
+          "panels": { "type": "array" }
+        }
+      }
+    },
+    "overrides": {
+      "type": "object",
+      "description": "Per-project partial workbench patch merged onto the inherited template."
+    },
+    "custom": {
+      "type": "object",
+      "description": "User-authored custom panels, cards, or presets preserved across `rtcode` saves."
+    }
+  }
+}

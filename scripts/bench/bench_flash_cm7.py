@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import time
 from bench_readonly import Probe
+from jlink_runtime import find_jlink
 
 
 def main():
@@ -14,6 +15,7 @@ def main():
     parser.add_argument("--serial", type=int, required=True)
     parser.add_argument("--max-torque-nm", type=float, choices=(5.0, 10.0, 55.0, 60.0), default=5.0)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--jlink-directory", type=Path)
     args = parser.parse_args()
     result = json.loads(args.result.read_text(encoding="utf-8-sig"))
     manifest = result["manifest"]
@@ -32,19 +34,20 @@ def main():
     before = args.backup.read_bytes()
     if len(before) != 0x200000:
         raise RuntimeError("Full flash backup required")
+    jlink = find_jlink(args.jlink_directory)
     args.output.mkdir(parents=True, exist_ok=False)
     firmware = (args.output / "cm7.bin").resolve()
     firmware.write_bytes(data)
     script = (args.output / "flash.jlink").resolve()
     flashed = (args.output / "flash_after.bin").resolve()
     script.write_text(f'exitonerror 1\nsi SWD\nspeed 4000\nconnect\nr\nh\nloadfile "{firmware}", 0x08080000\nverifybin "{firmware}", 0x08080000\nsavebin "{flashed}", 0x08000000, 0x200000\nr\ng\nexec Device = Cortex-M7\nexec SetSkipDebugDeInit=1\nexec SetDbgPowerDownOnClose=0\nqc\n')
-    command = [r"C:\Program Files\SEGGER\JLink_V798a\JLink.exe", "-device", "STM32H745II", "-if", "SWD", "-speed", "4000", "-autoconnect", "1", "-NoGui", "1", "-ExitOnError", "1", "-SelectEmuBySN", str(args.serial), "-CommandFile", str(script)]
+    command = [jlink / "JLink.exe", "-device", "STM32H745II", "-if", "SWD", "-speed", "4000", "-autoconnect", "1", "-NoGui", "1", "-ExitOnError", "1", "-SelectEmuBySN", str(args.serial), "-CommandFile", str(script)]
     completed = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
     (args.output / "flash.log").write_bytes(completed.stdout)
     if completed.returncode != 0:
         raise RuntimeError(f"J-Link failed: {completed.returncode}; inspect flash.log")
     time.sleep(2)
-    probe = Probe(args.serial, args.output)
+    probe = Probe(args.serial, args.output, jlink)
     try:
         after = flashed.read_bytes()
         checks = {

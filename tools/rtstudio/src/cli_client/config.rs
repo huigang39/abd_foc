@@ -37,6 +37,10 @@ impl ToolPathsConfig {
         Self::config_dir().join("tools.json")
     }
 
+    pub fn last_project_file() -> PathBuf {
+        Self::config_dir().join("last_project.json")
+    }
+
     pub fn load() -> Self {
         fs::read(Self::config_file())
             .ok()

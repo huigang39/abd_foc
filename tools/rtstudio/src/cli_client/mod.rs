@@ -1,6 +1,7 @@
 mod config;
 mod discovery;
 mod rpc;
+mod workspace;
 pub use config::{DiscoveredTools, ToolPathsConfig};
 use discovery::*;
 pub(crate) use rpc::JobUpdate;
@@ -22,6 +23,17 @@ use std::{
     time::Duration,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum StartupStage {
+    CheckingTools,
+    WaitingForCargo,
+    BuildingTools,
+    StartingServices,
+    LoadingProject,
+    Ready,
+}
+
 pub struct CliOrchestrator {
     config: RwLock<ToolPathsConfig>,
     discovered: RwLock<DiscoveredTools>,
@@ -29,7 +41,7 @@ pub struct CliOrchestrator {
     rtlink_ep: Mutex<ProviderEndpoint>,
     rtscope_ep: Mutex<ProviderEndpoint>,
     children: Mutex<Vec<Child>>,
-    lifecycle_lock: Mutex<()>,
+    runtime_dir: Mutex<Option<tempfile::TempDir>>,
 }
 
 impl Drop for CliOrchestrator {
@@ -45,20 +57,14 @@ impl CliOrchestrator {
             discovered: RwLock::new(DiscoveredTools::default()),
             rtcode_ep: Mutex::new(ProviderEndpoint::new(None)),
             rtlink_ep: Mutex::new(ProviderEndpoint::new(Some(
-                std::env::temp_dir().join("rtlink/sessions/rtlink-daemon.json"),
+                std::env::temp_dir().join(RTLINK_DISCOVERY),
             ))),
             rtscope_ep: Mutex::new(ProviderEndpoint::new(Some(
-                std::env::temp_dir().join("rtscope/rtscope-daemon.json"),
+                std::env::temp_dir().join(RTSCOPE_DISCOVERY),
             ))),
             children: Mutex::new(Vec::new()),
-            lifecycle_lock: Mutex::new(()),
+            runtime_dir: Mutex::new(None),
         }
-    }
-
-    pub fn start(initial_project: Option<&Path>, initial_profile: Option<&Path>) -> Self {
-        let orch = Self::empty();
-        orch.connect_or_spawn_all(initial_project, initial_profile);
-        orch
     }
 
     pub fn config(&self) -> ToolPathsConfig {
@@ -91,11 +97,9 @@ impl CliOrchestrator {
     }
 
     pub fn shutdown(&self) {
-        let _guard = self
-            .lifecycle_lock
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut runtime = self.runtime_dir.lock().unwrap_or_else(|e| e.into_inner());
         self.shutdown_inner();
+        *runtime = None;
     }
 
     fn shutdown_inner(&self) {
@@ -133,56 +137,24 @@ impl CliOrchestrator {
             kids.clear();
         }
         if owned_any {
-            let _ =
-                fs::remove_file(std::env::temp_dir().join("rtlink/sessions/rtlink-daemon.json"));
-            let _ = fs::remove_file(std::env::temp_dir().join("rtscope/rtscope-daemon.json"));
+            let _ = fs::remove_file(std::env::temp_dir().join(RTLINK_DISCOVERY));
+            let _ = fs::remove_file(std::env::temp_dir().join(RTSCOPE_DISCOVERY));
         }
     }
 
-    pub fn reconnect(&self) {
-        let _guard = self
-            .lifecycle_lock
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+    pub fn reconnect(&self) -> Result<(), String> {
+        let mut runtime = self.runtime_dir.lock().unwrap_or_else(|e| e.into_inner());
+        let cfg = self.config();
+        let next = workspace::prepare(&cfg, |_| {})?;
         self.shutdown_inner();
-        if let Ok(mut ep) = self.rtlink_ep.lock() {
-            ep.reset();
-        }
-        if let Ok(mut ep) = self.rtscope_ep.lock() {
-            ep.reset();
-        }
-        self.connect_or_spawn_all_inner(None, None);
-    }
-
-    pub fn connect_from(&self, mut other: Self) {
-        let _guard = self
-            .lifecycle_lock
-            .lock()
-            .unwrap_or_else(|err| err.into_inner());
-        *self.config.write().unwrap_or_else(|err| err.into_inner()) = other.config();
-        *self
-            .discovered
-            .write()
-            .unwrap_or_else(|err| err.into_inner()) = other.discovered();
-        for (target, source) in [
-            (&self.rtcode_ep, &mut other.rtcode_ep),
-            (&self.rtlink_ep, &mut other.rtlink_ep),
-            (&self.rtscope_ep, &mut other.rtscope_ep),
-        ] {
-            let incoming = source.get_mut().unwrap_or_else(|err| err.into_inner());
-            *target.lock().unwrap_or_else(|err| err.into_inner()) = std::mem::take(incoming);
-        }
-        let mut children = self.children.lock().unwrap_or_else(|err| err.into_inner());
-        for mut child in children.drain(..) {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        children.append(
-            other
-                .children
-                .get_mut()
-                .unwrap_or_else(|err| err.into_inner()),
+        *runtime = next;
+        self.connect_or_spawn_all_inner(
+            None,
+            None,
+            cfg,
+            runtime.as_ref().map(tempfile::TempDir::path),
         );
+        Ok(())
     }
 
     fn spawn_tool(&self, binary: Option<&Path>, args: &[String]) -> Option<u16> {
@@ -199,27 +171,34 @@ impl CliOrchestrator {
         &self,
         initial_project: Option<&Path>,
         initial_profile: Option<&Path>,
-    ) {
-        let _guard = self
-            .lifecycle_lock
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        self.connect_or_spawn_all_inner(initial_project, initial_profile);
+        progress: impl Fn(StartupStage),
+    ) -> Result<(), String> {
+        let mut runtime = self.runtime_dir.lock().unwrap_or_else(|e| e.into_inner());
+        let cfg = self.config();
+        *runtime = workspace::prepare(&cfg, &progress)?;
+        progress(StartupStage::StartingServices);
+        self.connect_or_spawn_all_inner(
+            initial_project,
+            initial_profile,
+            cfg,
+            runtime.as_ref().map(tempfile::TempDir::path),
+        );
+        Ok(())
     }
 
     fn connect_or_spawn_all_inner(
         &self,
         initial_project: Option<&Path>,
         initial_profile: Option<&Path>,
+        cfg: ToolPathsConfig,
+        runtime: Option<&Path>,
     ) {
-        let scope_disc = std::env::temp_dir().join("rtscope/rtscope-daemon.json");
-        let link_disc = std::env::temp_dir().join("rtlink/sessions/rtlink-daemon.json");
+        let scope_disc = std::env::temp_dir().join(RTSCOPE_DISCOVERY);
+        let link_disc = std::env::temp_dir().join(RTLINK_DISCOVERY);
 
-        let cfg = self.config();
-        build_missing_tools(&cfg);
-        let rtcode_bin = resolve_binary("rtcode", cfg.rtcode.as_deref());
-        let rtlink_bin = resolve_binary("rtlink", cfg.rtlink.as_deref());
-        let rtscope_bin = resolve_binary("rtscope", cfg.rtscope.as_deref());
+        let rtcode_bin = resolve_binary("rtcode", cfg.rtcode.as_deref(), runtime);
+        let rtlink_bin = resolve_binary("rtlink", cfg.rtlink.as_deref(), runtime);
+        let rtscope_bin = resolve_binary("rtscope", cfg.rtscope.as_deref(), runtime);
 
         let (rtcode_port, rtscope_port, rtlink_port) = std::thread::scope(|scope| {
             let code = scope.spawn(|| {
@@ -270,16 +249,23 @@ impl CliOrchestrator {
         *self.discovered.write().unwrap_or_else(|e| e.into_inner()) = new_disc;
     }
 
+    fn endpoint(&self, provider: &str) -> Option<&Mutex<ProviderEndpoint>> {
+        match provider {
+            "rtcode" => Some(&self.rtcode_ep),
+            "rtlink" => Some(&self.rtlink_ep),
+            "rtscope" => Some(&self.rtscope_ep),
+            _ => None,
+        }
+    }
+
     pub fn call(&self, provider: &str, method: &str, params: Value) -> Result<Value, String> {
-        let ep_mutex = match provider {
-            "rtcode" => &self.rtcode_ep,
-            "rtlink" => &self.rtlink_ep,
-            "rtscope" => &self.rtscope_ep,
-            _ => return Err(format!("未知服务提供者: {provider}")),
-        };
-        let mut ep = ep_mutex.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ep = self
+            .endpoint(provider)
+            .ok_or_else(|| format!("未知服务提供者: {provider}"))?
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if provider == "rtlink"
-            && method.starts_with("sdo.")
+            && (method.starts_with("sdo.") || method == "conn.clear_fault")
             && let Some(port) = ep.port
         {
             drop(ep);
@@ -325,14 +311,11 @@ impl CliOrchestrator {
         method: &str,
         params: Value,
     ) -> Option<Value> {
-        let ep_mutex = match provider {
-            "rtcode" => &self.rtcode_ep,
-            "rtlink" => &self.rtlink_ep,
-            "rtscope" => &self.rtscope_ep,
-            _ => return None,
-        };
-        let mut ep = ep_mutex.try_lock().ok()?;
-        ep.call(provider, method, params).ok()
+        self.endpoint(provider)?
+            .try_lock()
+            .ok()?
+            .call(provider, method, params)
+            .ok()
     }
 }
 

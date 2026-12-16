@@ -1,5 +1,5 @@
 use super::*;
-pub(super) fn channel_strip(controls: ChannelControls) -> AnyElement {
+pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyElement {
     let ChannelControls {
         visible_channels,
         hidden_channels,
@@ -163,6 +163,9 @@ pub(super) fn channel_strip(controls: ChannelControls) -> AnyElement {
                                 }
                             })),
                     )
+                    .when(PositionView::axis(cid).is_some(), |v| {
+                        v.child(position_turn_switch(ctx, cid))
+                    })
                     .child(
                         button()
                             .flex()

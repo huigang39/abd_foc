@@ -1,2 +1,2 @@
-#include "neo_shared_memory.h"
-static NeoSharedMemory neo_shared;
+#include "shared_memory_transport.h"
+static SharedMemoryTransport shared_memory;

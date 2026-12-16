@@ -1,3 +1,4 @@
+pub mod extension;
 pub mod canvas_plot;
 pub mod cli_client;
 pub mod data_bind;
@@ -13,9 +14,7 @@ pub mod workbench;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nsh_base::dock::{DockAreaLayout, PanelKeys};
     use serde_json::json;
-    use std::path::Path;
 
     #[test]
     fn svg_renderers_produce_valid_markup_for_charts_and_2d_vectors() {
@@ -132,171 +131,6 @@ mod tests {
     }
 
     #[test]
-    fn project_rtstudio_json_inherits_template_and_resolves_four_companion_files() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let wb_file = root.join("projects/YITA_100P/YITA_100P.rtstudio.json");
-        let loaded = workbench::load_workbench(Some(&wb_file), None, None);
-
-        assert_eq!(loaded.doc["schema"], workbench::SCHEMA_RTSTUDIO_V1);
-        assert!(
-            loaded
-                .project_path
-                .as_ref()
-                .is_some_and(|p| p.ends_with("YITA_100P.rtcode.json"))
-        );
-        assert!(
-            loaded
-                .rtlink_profile_path
-                .as_ref()
-                .is_some_and(|p| p.ends_with("YITA_100P.rtlink.json"))
-        );
-        assert!(
-            loaded
-                .rtscope_profile_path
-                .as_ref()
-                .is_some_and(|p| p.ends_with("YITA_100P.rtscope.json"))
-        );
-
-        let workspaces = loaded.doc["workspaces"].as_array().unwrap();
-        assert_eq!(workspaces.len(), 2);
-        assert_eq!(workspaces[0]["kind"], "sidebar_pages");
-        assert_eq!(workspaces[1]["kind"], "dock_area");
-
-        let (active_ws, pages, docks) =
-            state::initial_workspace_states(&loaded.doc, Some("operate"), None, None);
-        assert_eq!(active_ws, "operate");
-        assert_eq!(pages.get("configure").map(String::as_str), Some("overview"));
-        let op_dock = docks.get("operate").expect("operate dock layout");
-        let serialized = serde_json::to_value(op_dock.to_state(&PanelKeys)).unwrap();
-        let restored = DockAreaLayout::from_state(
-            &serde_json::from_value(serialized).unwrap(),
-            &mut PanelKeys,
-        );
-        assert!(state::layout_has_panel(&restored, "op::scope"));
-        assert!(state::layout_has_panel(&restored, "op::control"));
-    }
-
-    #[test]
-    fn every_declarative_rpc_in_workbench_template_uses_supported_backend_methods() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let wb_file = root.join("projects/YITA_100P/YITA_100P.rtstudio.json");
-        let loaded = workbench::load_workbench(Some(&wb_file), None, None);
-
-        const RTCODE_METHODS: &[&str] = &[
-            "ping",
-            "server.info",
-            "project.state",
-            "project.mutate",
-            "project.open",
-            "project.new",
-            "project.save",
-            "project.generate",
-            "project.build",
-            "project.profile",
-            "project.scope_profile",
-        ];
-        const RTLINK_METHODS: &[&str] = &[
-            "ping",
-            "daemon.info",
-            "state.get",
-            "state.fast",
-            "conn.set",
-            "conn.toggle",
-            "conn.toggle_enable",
-            "conn.refresh_probes",
-            "conn.refresh_adapters",
-            "conn.refresh_canfd",
-            "conn.scan_slaves",
-            "conn.scan_canfd_nodes",
-            "conn.clear_fault",
-            "conn.reboot",
-            "conn.reset",
-            "conn.flash",
-            "control.write",
-            "sdo.write",
-            "sdo.refresh",
-            "sdo.save_flash",
-            "sdo.restore_defaults",
-            "workflow.start",
-            "workflow.confirm",
-            "workflow.discard",
-            "logs.clear",
-            "profile.load",
-            "profile.apply",
-            "pdo.inject",
-        ];
-        const RTSCOPE_METHODS: &[&str] = &[
-            "ping",
-            "daemon.info",
-            "scope.frame",
-            "scope.state",
-            "scope.action",
-            "scope.load_profile",
-            "scope.apply_profile",
-            "scope.ingest",
-            "scope.ingest_batch",
-            "scope.poll_samples",
-            "scope.open_tab",
-            "scope.open_live_tab",
-            "scope.open_model",
-        ];
-
-        fn walk_rpc_specs(v: &serde_json::Value, count: &mut usize) {
-            match v {
-                serde_json::Value::Object(map) => {
-                    if map.get("action").and_then(|x| x.as_str()) == Some("rpc") {
-                        let service = map
-                            .get("service")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("rtcode");
-                        let method = map.get("method").and_then(|x| x.as_str()).unwrap_or("");
-                        match service {
-                            "rtcode" => assert!(
-                                RTCODE_METHODS.contains(&method),
-                                "Unsupported rtcode RPC method in template: {method}"
-                            ),
-                            "rtlink" => assert!(
-                                RTLINK_METHODS.contains(&method),
-                                "Unsupported rtlink RPC method in template: {method}"
-                            ),
-                            "rtscope" => assert!(
-                                method.is_empty() || RTSCOPE_METHODS.contains(&method),
-                                "Unsupported rtscope RPC method in template: {method}"
-                            ),
-                            other => panic!("Unknown RPC service in template: {other}"),
-                        }
-                        *count += 1;
-                    }
-                    for child in map.values() {
-                        walk_rpc_specs(child, count);
-                    }
-                }
-                serde_json::Value::Array(arr) => {
-                    for item in arr {
-                        walk_rpc_specs(item, count);
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        let mut rpc_count = 0usize;
-        walk_rpc_specs(&loaded.doc, &mut rpc_count);
-        assert!(
-            rpc_count >= 35,
-            "expected at least 35 declarative RPC bindings, got {rpc_count}"
-        );
-    }
-
-    #[test]
     fn dropdown_select_and_menu_popover_open_overlay_and_select_on_press() {
         use nsh_core::{
             ApproxTextEngine, Core, EventKind, EventPayload, MountItem, NodeId, PressEvent,
@@ -312,8 +146,8 @@ mod tests {
         #[component]
         fn TestDropdownApp(_props: TestDropdownProps, _cx: Scope<NoEvent>) -> impl IntoElement {
             let opts = vec![
-                json!({"value": "csv", "label": "同步速度 (CSV)"}),
-                json!({"value": "csp", "label": "同步位置 (CSP)"}),
+                json!({"value": "csv", "label": "CSV", "note": "周期同步速度"}),
+                json!({"value": "csp", "label": "CSP", "note": "周期同步位置"}),
             ];
             view().child(widgets::dropdown_select(
                 &json!("csv"),
@@ -336,6 +170,11 @@ mod tests {
         let root = Root::new::<TestDropdownApp>(TestDropdownProps::default);
         core.mount_root(&root);
         let batch0 = core.commit().expect("initial mount batch");
+        let contains = |items: &[MountItem], label: &str| {
+            items.iter().any(|item| matches!(item, MountItem::Text {text, ..} if text.text.as_str() == label))
+        };
+        assert!(contains(&batch0.items, "CSV") && contains(&batch0.items, "周期同步速度"));
+        assert!(!contains(&batch0.items, "周期同步位置"));
 
         let mut pressable_ids: Vec<NodeId> = Vec::new();
         for item in &batch0.items {
@@ -398,7 +237,8 @@ mod tests {
             EventKind::Press,
             &EventPayload::Press(PressEvent::default()),
         );
-        let _ = core.commit();
+        let closed = core.commit().expect("selected item updates the trigger");
+        assert!(contains(&closed.items, "CSP") && contains(&closed.items, "周期同步位置"));
         let picked = CHOSEN.lock().unwrap().clone();
         assert_eq!(
             picked.as_deref(),
@@ -408,7 +248,4 @@ mod tests {
     }
 }
 
-#[path = "../../rtcode/src/terminal/mod.rs"]
-pub mod terminal;
-#[path = "../../rtscope/src/spectrum_math.rs"]
-pub mod spectrum_math;
+pub use rt_shared::{spectrum_math, terminal, tr_format};

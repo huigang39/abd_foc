@@ -1,0 +1,137 @@
+#include "canfd_internal.h"
+#include "byte_order.h"
+#include <math.h>
+#include <stdatomic.h>
+#include <string.h>
+
+static void put_f32_le(uint8_t *dst, float v) {
+    uint32_t bits = 0u;
+    if (isfinite(v))
+        memcpy(&bits, &v, sizeof(bits));
+    byte_order_write_u32_le(dst, bits);
+}
+
+static float get_f32_le(const uint8_t *src) {
+    float value;
+    return byte_order_read_f32_le(src, &value) ? value : 0.0f;
+}
+
+static void publish(CanFdTransport *state, HostMailbox *command) {
+    volatile HostMailbox *mailbox = &state->mailbox;
+    command->commit = (mailbox->commit + 2u) & ~1u;
+    if (!command->commit)
+        command->commit = 2u;
+    command->session = CANFD_SESSION_MAGIC;
+    command->lease_us = 500000u;
+    mailbox->commit = command->commit - 1u;
+    atomic_thread_fence(memory_order_seq_cst);
+    mailbox->session = command->session;
+    mailbox->lease_us = command->lease_us;
+    mailbox->request = command->request;
+    mailbox->controlword = command->controlword;
+    mailbox->mode = command->mode;
+    mailbox->flags = command->flags;
+    mailbox->sequence = command->sequence;
+    for (unsigned i = 0; i < 15u; ++i)
+        mailbox->values[i] = command->values[i];
+    mailbox->reserved = host_request_checksum(command);
+    atomic_thread_fence(memory_order_seq_cst);
+    mailbox->commit = command->commit;
+    atomic_thread_fence(memory_order_seq_cst);
+}
+
+void canfd_pdo_receive(CanFdTransport *state, const CanFdRawFrame *rx, uint32_t now_us) {
+    if (rx->length < 24u || rx->length > sizeof(rx->data))
+        return;
+    state->last_master_rx_us = now_us;
+    state->streaming_active = true;
+    const uint32_t sequence = byte_order_read_u32_le(rx->data);
+    const uint16_t controlword = byte_order_read_u16_le(rx->data + 4);
+    const uint8_t flags = rx->data[7];
+    HostMailbox command = {0};
+    if (sequence || controlword || flags != 0xffu) {
+        command.request = 1u;
+        command.sequence = sequence;
+        command.controlword = controlword;
+        command.mode = (int8_t)rx->data[6];
+        command.flags = flags;
+        const unsigned count = (rx->length - 8u) / 4u;
+        for (unsigned i = 0; i < count; ++i)
+            command.values[i] = get_f32_le(rx->data + 8u + i * 4u);
+    }
+    publish(state, &command);
+}
+
+void canfd_sound_receive(CanFdTransport *state, const CanFdRawFrame *rx, uint32_t now_us) {
+    if (rx->length < 20u)
+        return;
+    state->last_master_rx_us = now_us;
+    HostMailbox command = {.request = 1u,
+                           .controlword = state->mailbox.controlword ? state->mailbox.controlword : 6u,
+                           .mode = state->mailbox.mode ? state->mailbox.mode : 10,
+                           .sequence = state->mailbox.sequence + 1u};
+    for (unsigned i = 0; i < 10u; ++i)
+        command.values[i] = state->mailbox.values[i];
+    for (unsigned i = 0; i < 5u; ++i)
+        command.values[10u + i] = get_f32_le(rx->data + i * 4u);
+    publish(state, &command);
+}
+
+void canfd_transport_feedback(CanFdTransport *state,
+                              const DriveFrame *frame,
+                              const DriveConfig *config,
+                              const DriveOutput *output,
+                              uint32_t now_us) {
+    host_feedback(&state->host, &state->mailbox, frame, config, output);
+    if (!state->ready || !state->streaming_active)
+        return;
+    if ((uint32_t)(now_us - state->last_tx_us) < state->tx_period_us)
+        return;
+    state->last_tx_us = now_us;
+
+    const HostFeedback fb = state->mailbox.feedback;
+    const HostCommandEcho echo = state->mailbox.command_echo;
+    float rx_target_echo = 0.0f;
+    if (echo.mode == 1 || echo.mode == 8 || echo.mode == -128) {
+        rx_target_echo = state->host.position_rad;
+    } else if (echo.mode == 3 || echo.mode == 9 || echo.mode == -126 || echo.mode == -125) {
+        rx_target_echo = echo.speed_rad_s;
+    } else {
+        rx_target_echo = echo.iq_a;
+    }
+
+    const float inv_c = isfinite(fb.inverter_temperature) ? fb.inverter_temperature : 0.0f;
+    const float mot_c = isfinite(fb.motor_temperature) ? fb.motor_temperature : 0.0f;
+    const int16_t inv_centi =
+        (int16_t)(inv_c > 327.0f ? 32700 : (inv_c < -327.0f ? -32700 : (int)(inv_c * 100.0f)));
+    const int16_t mot_centi =
+        (int16_t)(mot_c > 327.0f ? 32700 : (mot_c < -327.0f ? -32700 : (int)(mot_c * 100.0f)));
+    const float id_a = (output && isfinite(output->id_a)) ? output->id_a : 0.0f;
+
+    uint8_t tx[64] = {0};
+    byte_order_write_u16_le(tx + 0, fb.statusword);
+    tx[2] = (uint8_t)fb.mode;
+    tx[3] = fb.valid;
+    byte_order_write_u32_le(tx + 4, fb.faults);
+    byte_order_write_u32_le(tx + 8, fb.sample_us);
+    put_f32_le(tx + 12, fb.motor_position);
+    put_f32_le(tx + 16, fb.motor_velocity);
+    put_f32_le(tx + 20, fb.position);
+    put_f32_le(tx + 24, fb.velocity);
+    put_f32_le(tx + 28, fb.iq);
+    put_f32_le(tx + 32, fb.electromagnetic_torque);
+    put_f32_le(tx + 36, fb.load_torque);
+    put_f32_le(tx + 40, fb.bus_voltage);
+    byte_order_write_u16_le(tx + 44, (uint16_t)inv_centi);
+    byte_order_write_u16_le(tx + 46, (uint16_t)mot_centi);
+    put_f32_le(tx + 48, id_a);
+    byte_order_write_u16_le(tx + 52, (uint16_t)(fb.calibration_progress & 0xFFFFu));
+    tx[54] = (uint8_t)((fb.calibration_progress >> 16) & 0xFFu);
+    tx[55] = state->tx_seq++;
+    put_f32_le(tx + 56, rx_target_echo);
+    byte_order_write_u16_le(tx + 60, echo.controlword);
+    tx[62] = (uint8_t)echo.mode;
+    tx[63] = (uint8_t)(state->host.completed_calibrations & 0xFFu);
+
+    (void)canfd_port_send((uint16_t)(0x180u + state->node_id), tx, 64u, state->use_brs);
+}

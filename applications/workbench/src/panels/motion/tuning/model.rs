@@ -1,0 +1,527 @@
+use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Session {
+    pub(super) id: i64,
+    pub(super) mode: i64,
+}
+
+impl Session {
+    pub(super) fn read(state: &Value) -> Option<Self> {
+        if state["connected"] != true {
+            return None;
+        }
+        let mode = state["effectiveMode"].as_f64()?;
+        (mode.fract() == 0.).then_some(Self {
+            id: state["deviceSessionId"].as_i64()?,
+            mode: mode as i64,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Source {
+    Project(i64),
+    Device(Session),
+}
+
+impl Source {
+    pub(super) fn resolve(fast: &Value, full: &Value) -> Option<Self> {
+        if fast["connected"] == false && full["connected"] == false {
+            let mode = MotionMeta::effective_mode(full).as_f64()?;
+            return (mode.fract() == 0.).then_some(Self::Project(mode as i64));
+        }
+        if !switches::same_device(full, fast) {
+            return None;
+        }
+        let session = Session::read(fast)?;
+        (Session::read(full) == Some(session)).then_some(Self::Device(session))
+    }
+
+    pub(super) fn mode(self) -> i64 {
+        match self {
+            Self::Project(mode) => mode,
+            Self::Device(session) => session.mode,
+        }
+    }
+
+    pub(super) fn gains(self, state: &Value, group: &Group) -> Vec<Gain> {
+        match self {
+            Self::Project(_) if group.enable_key.is_none() => {
+                group_gains(&state["sdoPreview"], group, true)
+            }
+            Self::Device(session)
+                if Session::read(state) == Some(session)
+                    && state["sdoSource"] == "firmware"
+                    && group.enable_key.as_deref().is_none_or(|key| {
+                        live_switch(state, key).is_some_and(|(_, checked)| checked)
+                    }) =>
+            {
+                group_gains(&state["sdoEntries"], group, false)
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Group {
+    pub(super) label: String,
+    #[serde(default)]
+    modes: Vec<i64>,
+    keys: Vec<String>,
+    #[serde(default)]
+    anchors: std::collections::BTreeMap<String, f64>,
+    enable_key: Option<String>,
+}
+
+impl Group {
+    pub(super) fn matches(&self, mode: i64) -> bool {
+        self.modes.is_empty() || self.modes.contains(&mode)
+    }
+
+    pub(super) fn parse(value: &Value) -> Vec<Self> {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| serde_json::from_value::<Self>(v.clone()).ok())
+            .filter(|g| !g.label.trim().is_empty() && !g.keys.is_empty())
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Gain {
+    pub(super) key: String,
+    anchor: Option<f64>,
+    pub(super) label: String,
+    pub(super) unit: String,
+    pub(super) value: f32,
+    pub(super) min: f64,
+    pub(super) max: f64,
+    pub(super) disabled_only: bool,
+    pub(super) preview: bool,
+}
+
+impl Gain {
+    pub(super) fn read(entry: &Value) -> Option<Self> {
+        Self::from_entry(entry, false)
+    }
+
+    fn from_entry(entry: &Value, preview: bool) -> Option<Self> {
+        if !sdo::visible_sdo_entry(entry, preview)
+            || !(entry["type"] == "f32" || (preview && entry["type"].is_null()))
+            || entry["integer"] == true
+        {
+            return None;
+        }
+        let key = entry["id"].as_str()?.trim();
+        let (min, max) = (entry["min"].as_f64()?, entry["max"].as_f64()?);
+        let value = entry["activeValue"].as_f64().or_else(|| entry["value"].as_f64())?;
+        if key.is_empty()
+            || !(min as f32).is_finite()
+            || min >= max
+            || !(min..=max).contains(&value)
+            || !(max as f32).is_finite()
+        {
+            return None;
+        }
+        Some(Self {
+            key: key.to_owned(),
+            anchor: None,
+            label: entry["label"].as_str()?.to_owned(),
+            unit: entry["unit"].as_str().unwrap_or("").replace('*', "·"),
+            value: value as f32,
+            min,
+            max,
+            disabled_only: entry["requiresDisabled"] == true,
+            preview,
+        })
+    }
+
+    pub(super) fn visual_max(&self) -> f64 {
+        if self.min < 0. {
+            return self.max;
+        }
+        let anchor = if self.value > 0. {
+            f64::from(self.value)
+        } else {
+            self.anchor
+                .filter(|v| v.is_finite() && *v > 0.)
+                .unwrap_or(2.)
+        };
+        let span = anchor * 2.5;
+        let decade = 10_f64.powf(span.log10().floor());
+        let nice = [1., 2., 5., 10.]
+            .into_iter()
+            .find(|m| m * decade >= span)
+            .unwrap_or(10.);
+        (nice * decade).min(self.max)
+    }
+
+    pub(super) fn change(&self, draft: f64) -> Option<Change> {
+        let value = draft as f32;
+        (!self.preview && value != self.value && (self.min..=self.max).contains(&draft)).then(
+            || Change {
+                key: self.key.clone(),
+                previous: self.value,
+                value,
+            },
+        )
+    }
+}
+
+pub(super) fn available_groups(state: &Value, groups: &[Group], source: Source) -> Vec<usize> {
+    groups
+        .iter()
+        .enumerate()
+        .filter(|(_, group)| group.matches(source.mode()) && !source.gains(state, group).is_empty())
+        .map(|(i, _)| i)
+        .collect()
+}
+
+fn group_gains(entries: &Value, group: &Group, preview: bool) -> Vec<Gain> {
+    let Some(entries) = entries.as_array() else {
+        return vec![];
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    group
+        .keys
+        .iter()
+        .filter(|key| seen.insert(*key))
+        .filter_map(|key| {
+            let entry = entries.iter().find(|v| v["id"] == *key)?;
+            let mut gain = Gain::from_entry(entry, preview)?;
+            gain.anchor = group.anchors.get(key).copied();
+            Some(gain)
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Change {
+    pub(super) key: String,
+    pub(super) previous: f32,
+    pub(super) value: f32,
+}
+
+impl Change {
+    pub(super) fn request(&self, session: Session) -> Value {
+        json!({"key": self.key, "value":self.value, "expectedValue":self.previous, "temporary":true,
+            "expectedSessionId":session.id, "expectedMode":session.mode})
+    }
+
+    pub(super) fn confirmed(&self, reply: &Value, session: Session) -> bool {
+        Session::read(reply) == Some(session)
+            && reply["sdoSource"] == "firmware"
+            && reply["sdoEntries"]
+                .as_array()
+                .and_then(|entries| entries.iter().find(|v| v["id"] == self.key))
+                .and_then(Gain::read)
+                .is_some_and(|g| g.value == self.value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Value {
+        let mut state = json!({
+            "connected": true, "deviceSessionId":1234, "sdoSource":"firmware",
+            "effectiveMode":9.0,"deviceSn":"2","sdoEntries":[]
+        });
+        for (id, label, value) in [
+            (0x4220, "Kt", 1.),
+            (0x4230, "Ks", 0.006),
+            (0x4240, "Kv", 30.),
+            (0x4450, "Kp", 5.),
+            (0x4460, "Ki", 10.),
+            (0x4470, "Kd", 0.),
+            (0x4520, "Kp", 4.),
+            (0x4320, "Kp", 20.),
+            (0x4330, "Kd", 0.1),
+            (0x4250, "力矩上限", 50.),
+        ] {
+            state["sdoEntries"].as_array_mut().unwrap().push(json!({
+                "parameterId":id,"id":format!("param.{id:04X}"),"label":label,
+                "type":"f32","min":0.0,"max":1000.0,"value":value,
+                "writable":true,"preview":false,"requiresDisabled":false
+            }));
+        }
+        state["sdoEntries"].as_array_mut().unwrap().push(json!({
+            "id":"param.42C0", "type":"bool", "value":1, "writable":true, "preview":false
+        }));
+        state
+    }
+
+    fn gains(state: &Value, group: &Group) -> Vec<Gain> {
+        Source::resolve(state, state).unwrap().gains(state, group)
+    }
+
+    #[test]
+    fn groups_with_an_enable_key_follow_the_actual_switch() {
+        let groups = groups();
+        let mut state = sample();
+        let visible = |s: &Value| available_groups(s, &groups, Source::resolve(s, s).unwrap());
+        assert_eq!(visible(&state), [1, 3]);
+        let index = state["sdoEntries"].as_array().unwrap().len() - 1;
+        state["sdoEntries"][index]["value"] = json!(0);
+        assert_eq!(visible(&state), [1]);
+        state["effectiveMode"] = json!(8);
+        assert_eq!(visible(&state), [0, 1]);
+        state["effectiveMode"] = json!(10);
+        assert!(visible(&state).is_empty());
+        state["sdoEntries"][index]["value"] = json!(true);
+        assert_eq!(visible(&state), [3]);
+        state["sdoEntries"][index]["preview"] = json!(true);
+        assert!(visible(&state).is_empty());
+        state["sdoEntries"].as_array_mut().unwrap().pop();
+        assert!(visible(&state).is_empty());
+        state["connected"] = json!(false);
+        state["sdoPreview"] = sample()["sdoEntries"].clone();
+        for row in state["sdoPreview"].as_array_mut().unwrap() {
+            row["preview"] = json!(true);
+            row["writable"] = json!(false);
+        }
+        assert!(visible(&state).is_empty());
+        state["effectiveMode"] = json!(9);
+        assert_eq!(visible(&state), [1]);
+    }
+
+    #[test]
+    fn offline_csv_and_csp_use_current_project_values_and_banks() {
+        let dir = crate::project_profiles::yita_dir();
+        let root = dir.parent().unwrap().parent().unwrap().to_owned();
+        let mut project = actuator_firmware::service::ProjectService::new(root, None).unwrap();
+        let mut raw: Value =
+            serde_json::from_slice(&std::fs::read(dir.join("YITA_100P.rtcode.json")).unwrap())
+                .unwrap();
+        let groups = groups();
+        let fast = json!({"connected":false});
+        let full = json!({"connected":false, "modeOptions":[{"value":9}]});
+        let source = Source::resolve(&fast, &full).unwrap();
+        assert_eq!(source, Source::Project(9));
+        for kp in [7.25, 3.5] {
+            let params = &mut raw["firmware"]["modules"]["app-control"]["parameters"];
+            params["speedKp"] = json!(kp);
+            params["speedKi"] = json!(10.);
+            project.configuration = actuator_firmware::project_v3::expand_v3_to_internal(&raw);
+            let code = project.build_project_state();
+            assert_eq!(available_groups(&code, &groups, source), [1]);
+            assert_eq!(available_groups(&code, &groups, Source::Project(8)), [0, 1]);
+            let speed = source.gains(&code, &groups[1]);
+            assert_eq!(
+                speed
+                    .iter()
+                    .map(|g| (g.label.as_str(), g.value))
+                    .collect::<Vec<_>>(),
+                [("Kp", kp as f32), ("Ki", 10.)]
+            );
+            assert!(speed.iter().all(|g| g.preview && g.change(4.).is_none()));
+        }
+    }
+
+    #[test]
+    fn connection_changes_keep_live_and_project_values_separate() {
+        let groups = groups();
+        let mut state = sample();
+        let live = Source::resolve(&state, &state).unwrap();
+        let mut offline = state.clone();
+        offline["connected"] = json!(false);
+        let project = Source::resolve(&offline, &offline).unwrap();
+        assert_eq!(project, Source::Project(9));
+        assert!(Source::resolve(&state, &offline).is_none());
+        assert!(Source::resolve(&offline, &state).is_none());
+        assert!(project.gains(&offline, &groups[1]).is_empty());
+        assert!(live.gains(&offline, &groups[1]).is_empty());
+        let mut row = state["sdoEntries"][3].clone();
+        row["writable"] = json!(false);
+        row["preview"] = json!(true);
+        row["value"] = json!(12.);
+        state["sdoPreview"] = json!([row]);
+        assert_eq!(project.gains(&state, &groups[1])[0].value, 12.);
+        assert_eq!(live.gains(&state, &groups[1])[0].value, 5.);
+        state["sdoSource"] = json!("pending");
+        assert!(live.gains(&state, &groups[1]).is_empty());
+        state["sdoSource"] = json!("firmware");
+        state["deviceSessionId"] = json!(32);
+        assert!(live.gains(&state, &groups[1]).is_empty());
+        assert!(Source::resolve(&sample(), &state).is_none());
+        for (key, value) in [
+            ("writable", json!(true)),
+            ("hidden", json!(true)),
+            ("preview", json!(false)),
+            ("integer", json!(true)),
+            ("type", json!("bool")),
+            ("phase", json!("reboot")),
+        ] {
+            let mut invalid = state.clone();
+            invalid["sdoPreview"][0][key] = value;
+            assert!(project.gains(&invalid, &groups[1]).is_empty());
+        }
+    }
+
+    #[test]
+    fn tuning_tracks_motion_modes_and_the_advertised_bank() {
+        let s = sample();
+        let groups = groups();
+        let labels = |mode| {
+            groups
+                .iter()
+                .filter(|g| g.matches(mode))
+                .map(|g| g.label.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels(8), ["位置环", "速度环", "力矩环"]);
+        assert_eq!(labels(9), ["速度环", "力矩环"]);
+        assert_eq!(labels(-128), ["PD 环", "力矩环"]);
+        assert_eq!(labels(10), ["力矩环"]);
+        assert!(labels(6).is_empty());
+        assert_eq!(
+            gains(&s, &groups[1])
+                .iter()
+                .map(|g| g.key.as_str())
+                .collect::<Vec<_>>(),
+            ["param.4450", "param.4460"]
+        );
+        assert_eq!(gains(&s, &groups[0]).len(), 1);
+        assert_eq!(gains(&s, &groups[2]).len(), 2);
+        assert_eq!(gains(&s, &groups[3]).len(), 3);
+    }
+
+    #[test]
+    fn tabs_follow_live_banks_and_speed_excludes_both_derivative_parameters() {
+        let groups = groups();
+        let mut s = sample();
+        let visible = |s: &mut Value, mode: i64| {
+            s["effectiveMode"] = json!(mode);
+            available_groups(s, &groups, Source::resolve(s, s).unwrap())
+        };
+        assert_eq!(visible(&mut s, 8), [0, 1, 3]);
+        assert_eq!(visible(&mut s, 9), [1, 3]);
+        assert_eq!(visible(&mut s, -128), [2, 3]);
+        assert_eq!(visible(&mut s, 10), [3]);
+        for entry in s["sdoEntries"].as_array_mut().unwrap() {
+            match entry["id"].as_str().unwrap() {
+                "param.4450" => entry["id"] = json!("param.4420"),
+                "param.4460" => entry["id"] = json!("param.4430"),
+                "param.4470" => entry["id"] = json!("param.4440"),
+                "param.4520" => entry["writable"] = json!(false),
+                _ => {}
+            }
+        }
+        assert_eq!(visible(&mut s, 8), [1, 3]);
+        assert_eq!(
+            gains(&s, &groups[1])
+                .iter()
+                .map(|g| g.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Kp", "Ki"]
+        );
+    }
+
+    fn groups() -> Vec<Group> {
+        fn panel(v: &Value) -> Option<&Value> {
+            match v {
+                Value::Object(obj) if v["kind"] == "motion_command_panel" => obj.get("tuning"),
+                Value::Object(obj) => obj.values().find_map(panel),
+                Value::Array(a) => a.iter().find_map(panel),
+                _ => None,
+            }
+        }
+        let template: Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../catalog/templates/joint-module.rtstudio.json"
+        )))
+        .unwrap();
+        Group::parse(panel(&template).unwrap())
+    }
+
+    #[test]
+    fn arbitrary_keys_modes_and_signed_ranges_follow_the_template() {
+        let groups = Group::parse(
+            &json!([{"label":"Bias","modes":[77],"keys":["x.bias","x.bias","missing"]}]),
+        );
+        let mut s = sample();
+        s["sdoEntries"][0]["id"] = json!("x.bias");
+        s["sdoEntries"][0]["min"] = json!(-1000.);
+        assert!(groups[0].matches(77));
+        assert!(!groups[0].matches(9));
+        let params = gains(&s, &groups[0]);
+        assert_eq!(params.len(), 1);
+        assert_eq!(params[0].change(-0.2).unwrap().key, "x.bias");
+        assert!(Group::parse(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn gain_drafts_preserve_small_values_and_only_send_the_edited_parameter() {
+        let state = sample();
+        let session = Session::read(&state).unwrap();
+        let params = gains(&state, &groups()[3]);
+        assert!(params[1].visual_max() < 0.1);
+        assert!(params[1].change(0.006).is_none());
+        assert!(params[1].change(0.006001).is_some());
+        assert!(params[2].visual_max() < params[2].max);
+        for invalid in [-1., 1001., f64::NAN] {
+            assert!(params[2].change(invalid).is_none());
+        }
+        let edits = params
+            .iter()
+            .zip([1., 0.006, 0.])
+            .filter_map(|(g, v)| g.change(v))
+            .collect::<Vec<_>>();
+        assert_eq!(edits.len(), 1);
+        assert_eq!(
+            edits[0].request(session),
+            json!({
+                "key":"param.4240","value":0.0,"expectedSessionId":1234,"expectedMode":9,"expectedValue":30.0,"temporary":true
+            })
+        );
+        assert!(!edits[0].confirmed(&state, session));
+        let mut reply = state.clone();
+        reply["sdoEntries"][2]["value"] = json!(0.);
+        assert!(edits[0].confirmed(&reply, session)); // Legacy single-value devices
+        reply["sdoEntries"][2]["activeValue"] = json!(30.);
+        assert!(!edits[0].confirmed(&reply, session));
+        reply["sdoEntries"][2]["value"] = json!(17.);
+        reply["sdoEntries"][2]["activeValue"] = json!(0.);
+        assert!(edits[0].confirmed(&reply, session));
+        for (key, val) in [
+            ("connected", json!(false)),
+            ("deviceSessionId", json!(1235)),
+            ("effectiveMode", json!(8)),
+            ("sdoSource", json!("profile")),
+        ] {
+            let mut stale = reply.clone();
+            stale[key] = val;
+            assert!(!edits[0].confirmed(&stale, session));
+        }
+    }
+
+    #[test]
+    fn tuning_never_exposes_unconfirmed_values_or_non_live_controls() {
+        let s = sample();
+        for source in ["offline", "pending", "failed", "profile"] {
+            let mut preview = s.clone();
+            preview["sdoSource"] = json!(source);
+            assert!(gains(&preview, &groups()[3]).is_empty());
+        }
+        for (field, value) in [
+            ("id", json!("")),
+            ("preview", json!(true)),
+            ("hidden", json!(true)),
+            ("writable", json!(false)),
+            ("type", json!("bool")),
+            ("phase", json!("reboot")),
+            ("value", json!(1001.)),
+            ("min", json!(null)),
+        ] {
+            let mut entry = s["sdoEntries"][2].clone();
+            entry[field] = value;
+            assert!(Gain::read(&entry).is_none());
+        }
+    }
+}

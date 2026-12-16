@@ -1,0 +1,29 @@
+use serde_json::Value;
+
+pub(crate) fn decorate(data: &mut Value) {
+    let transport = match data["transport"].as_str() {
+        Some("ethercat") => "EtherCAT",
+        Some("canfd") => "CAN-FD",
+        _ => "J-Link",
+    };
+    let Some(status) = data.get_mut("statusSummary").filter(|v| v.is_object()) else {
+        return;
+    };
+    let (short, tone) = match status["state"].as_str() {
+        Some("fault") => ("故障", "danger"),
+        Some("warning") => ("警告", "warning"),
+        Some("calibrating") => ("校准中", "info"),
+        Some("pendingConfirmation") => ("待写入", "info"),
+        Some("enabled") => ("使能", "success"),
+        Some("disabled") => ("失能", "info"),
+        _ => ("未连接", "neutral"),
+    };
+    let label = match status["state"].as_str() {
+        Some("pendingConfirmation") => format!("校准完成 · 待写入 · {transport}"),
+        Some("calibrating" | "enabled" | "disabled") => format!("{short} · {transport}"),
+        _ => short.to_owned(),
+    };
+    status["shortLabel"] = short.into();
+    status["label"] = label.into();
+    status["tone"] = tone.into();
+}

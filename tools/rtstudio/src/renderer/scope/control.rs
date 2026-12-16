@@ -57,7 +57,7 @@ impl ScopeToolbar {
             "pause" => self.pause(buf, true),
             "resume" => self.pause(buf, false),
             "clear" => self.clear(buf),
-            "calibration" => {
+            "workflow" => {
                 let channels = serde_json::from_value::<Vec<String>>(cmd["channels"].clone())
                     .map_err(|_| "校准通道无效")?;
                 batch(|| {
@@ -65,8 +65,14 @@ impl ScopeToolbar {
                     self.view_mode_sig.set(ScopeViewMode::Follow);
                     self.local_min_t_sig.set(cmd["start"].as_f64());
                     self.win_s_sig.set(cmd["seconds"].as_f64().unwrap_or(4.0));
-                    controls.trig_mode_sig.set("auto".into());
-                    controls.scale_mode_sig.set("dual".into());
+                    let (mode, channel, edge, level) = trigger_values(&cmd["trigger"]);
+                    controls.trig_ch_sig.set(channel);
+                    self.trig_edge_sig.set(edge);
+                    self.trig_lvl_sig.set(level);
+                    controls.trig_mode_sig.set(mode);
+                    controls
+                        .scale_mode_sig
+                        .set(cmd["scaleMode"].as_str().unwrap_or("dual").to_owned());
                     controls.user_customized.set(true);
                     controls.hidden_channels.set(Default::default());
                     controls.visible_channels.set(channels);

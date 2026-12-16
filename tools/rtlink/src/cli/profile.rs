@@ -69,30 +69,72 @@ fn discover_profile_with_session(args: &[String]) -> Result<Option<DeviceProfile
     Ok(None)
 }
 
-#[allow(clippy::type_complexity)]
-fn resolve_conn(
+struct ObjectConnection<'a> {
+    profile: Option<&'a DeviceProfile>,
+    transport: Option<TransportKind>,
+    probe: Option<u32>,
+    device: Option<String>,
+    interface: DebugInterface,
+    speed_khz: u32,
+    elf_path: Option<PathBuf>,
+    ethercat_interface: Option<String>,
+    slave: u16,
+}
+
+impl ObjectConnection<'_> {
+    fn symbols(&self) -> Result<Option<symbols::Symbols>, String> {
+        self.elf_path.as_deref().filter(|p| p.is_file()).map(symbols::load).transpose()
+    }
+
+    fn entry(&self, name: &str, loaded: Option<&symbols::Symbols>) -> Result<ObjectEntry, String> {
+        if let Some(found) = self.profile.and_then(|profile| profile.find_any(name)) {
+            return Ok(found.clone());
+        }
+        ObjectEntry::parse_adhoc(name, self.transport, loaded.map(|s| s.variables.as_slice()))
+    }
+
+    fn open(self, entries: &[&ObjectEntry]) -> Result<ObjectIo, String> {
+        ObjectIo::open(
+            self.profile,
+            self.transport,
+            self.probe,
+            self.device,
+            self.interface,
+            self.speed_khz,
+            self.elf_path,
+            self.ethercat_interface,
+            self.slave,
+            entries,
+        )
+    }
+
+    fn read(self, entries: &[&ObjectEntry], field: &str, fallback: &str) -> Result<Value, String> {
+        let profile = self.profile.map(|p| p.name.as_str()).unwrap_or(fallback);
+        let mut rows = Vec::with_capacity(entries.len());
+        if !entries.is_empty() {
+            let mut io = self.open(entries)?;
+            for &entry in entries {
+                let binding = entry.resolve_for_transport(io.transport, io.symbols.as_deref()).ok();
+                let val = io.read_entry(entry)?;
+                rows.push(entry_json(entry, val, binding.as_ref()));
+            }
+        }
+        Ok(json!({"profile": profile, "count": rows.len(), (field): rows}))
+    }
+}
+
+fn resolve_conn<'a>(
     args: &[String],
-    profile: Option<&DeviceProfile>,
-) -> Result<
-    (
-        Option<TransportKind>,
-        Option<u32>,
-        Option<String>,
-        DebugInterface,
-        u32,
-        Option<PathBuf>,
-        Option<String>,
-        u16,
-    ),
-    String,
-> {
+    profile: Option<&'a DeviceProfile>,
+) -> Result<ObjectConnection<'a>, String> {
     let transport = resolve_transport(args, profile);
+    let requested_probe = explicit_jlink_probe(args)?;
     let active_jlink = if transport != Some(TransportKind::Ethercat) {
-        crate::session_share::find_jlink_session(explicit_jlink_probe(args)?).ok().flatten()
+        crate::session_share::find_jlink_session(requested_probe).ok().flatten()
     } else {
         None
     };
-    let probe = explicit_jlink_probe(args)?
+    let probe = requested_probe
         .or_else(|| active_jlink.as_ref().and_then(|s| s.identity.probe))
         .or_else(|| profile.and_then(|p| p.connection.probe));
     let device = find_option(args, "--device")
@@ -151,7 +193,8 @@ fn resolve_conn(
             .or_else(|| profile.and_then(|p| p.connection.slave))
             .unwrap_or(1),
     };
-    Ok((
+    Ok(ObjectConnection {
+        profile,
         transport,
         probe,
         device,
@@ -160,7 +203,7 @@ fn resolve_conn(
         elf_path,
         ethercat_interface,
         slave,
-    ))
+    })
 }
 
 fn binding_label(binding: Option<&ResolvedBinding>, entry: &ObjectEntry) -> String {
@@ -199,23 +242,20 @@ fn entry_json(
     })
 }
 
+fn subcommand<'a>(args: &'a [String], default: &'a str) -> (&'a str, &'a [String]) {
+    match args.split_first() {
+        Some((sub, rest)) if !sub.starts_with('-') => (sub, rest),
+        _ => (default, args),
+    }
+}
+
 pub(crate) fn run_sdo(
     args: &[String],
     _progress: Option<&(dyn Fn(&str) + Send + Sync)>,
 ) -> Result<Value, String> {
-    let sub = args
-        .first()
-        .map(String::as_str)
-        .filter(|s| !s.starts_with('-'))
-        .unwrap_or("list");
-    let rest = if args.first().is_some_and(|s| !s.starts_with('-')) {
-        &args[1..]
-    } else {
-        args
-    };
+    let (sub, rest) = subcommand(args, "list");
     let profile = discover_profile_with_session(rest)?;
-    let (transport, probe, device, interface, speed_khz, elf_path, ethercat_interface, slave) =
-        resolve_conn(rest, profile.as_ref())?;
+    let conn = resolve_conn(rest, profile.as_ref())?;
 
     match sub {
         "list" => {
@@ -244,7 +284,7 @@ pub(crate) fn run_sdo(
                     })
                     .take(limit)
                     .collect()
-            } else if let Some(elf) = &elf_path {
+            } else if let Some(elf) = &conn.elf_path {
                 let loaded = symbols::load(elf)?;
                 owned_elf_entries = loaded
                     .variables
@@ -266,43 +306,11 @@ pub(crate) fn run_sdo(
                 .into());
             };
 
-            if selected.is_empty() {
-                return Ok(json!({
-                    "profile": profile.as_ref().map(|p| p.name.as_str()).unwrap_or("elf"),
-                    "count": 0,
-                    "sdo": []
-                }));
-            }
-
-            let mut io = ObjectIo::open(
-                profile.as_ref(),
-                transport,
-                probe,
-                device,
-                interface,
-                speed_khz,
-                elf_path,
-                ethercat_interface,
-                slave,
-                &selected,
-            )?;
-            let mut list = Vec::with_capacity(selected.len());
-            for entry in selected {
-                let b = entry
-                    .resolve_for_transport(io.transport, io.symbols.as_deref())
-                    .ok();
-                let val = io.read_entry(entry)?;
-                list.push(entry_json(entry, val, b.as_ref()));
-            }
-            Ok(json!({
-                "profile": profile.as_ref().map(|p| p.name.as_str()).unwrap_or("elf"),
-                "count": list.len(),
-                "sdo": list
-            }))
+            conn.read(&selected, "sdo", "elf")
         }
         "read" | "get" => {
             if let Some(idx_raw) = find_option(rest, "--index") {
-                let nic = ethercat_interface.ok_or_else(|| {
+                let nic = conn.ethercat_interface.ok_or_else(|| {
                     crate::tr(
                         "Reading CoE SDO via --index requires --interface <nic>",
                         "使用 --index 读取 CoE SDO 需要指定 --interface <网卡名>",
@@ -315,7 +323,7 @@ pub(crate) fn run_sdo(
                     None => 0,
                 };
                 let kind = find_option(rest, "--type");
-                return ethercat_cli::read_raw_coe_sdo(&nic, slave, index, sub_idx, kind.as_deref());
+                return ethercat_cli::read_raw_coe_sdo(&nic, conn.slave, index, sub_idx, kind.as_deref());
             }
 
             let ids = collect_options(rest, "--id");
@@ -326,52 +334,17 @@ pub(crate) fn run_sdo(
                 )
                 .into());
             }
-            let loaded_syms = match &elf_path {
-                Some(p) if p.is_file() => Some(symbols::load(p)?.variables),
-                _ => None,
-            };
-            let mut resolved_entries: Vec<ObjectEntry> = Vec::with_capacity(ids.len());
-            for id in &ids {
-                if let Some(found) = profile.as_ref().and_then(|p| p.find_any(id)) {
-                    resolved_entries.push(found.clone());
-                } else {
-                    resolved_entries.push(ObjectEntry::parse_adhoc(
-                        id,
-                        transport,
-                        loaded_syms.as_deref(),
-                    )?);
-                }
-            }
-            let refs: Vec<&ObjectEntry> = resolved_entries.iter().collect();
-            let mut io = ObjectIo::open(
-                profile.as_ref(),
-                transport,
-                probe,
-                device,
-                interface,
-                speed_khz,
-                elf_path,
-                ethercat_interface,
-                slave,
-                &refs,
-            )?;
-            let mut list = Vec::with_capacity(refs.len());
-            for entry in refs {
-                let b = entry
-                    .resolve_for_transport(io.transport, io.symbols.as_deref())
-                    .ok();
-                let val = io.read_entry(entry)?;
-                list.push(entry_json(entry, val, b.as_ref()));
-            }
-            Ok(json!({
-                "profile": profile.as_ref().map(|p| p.name.as_str()).unwrap_or("adhoc"),
-                "count": list.len(),
-                "sdo": list
-            }))
+            let symbols = conn.symbols()?;
+            let entries: Vec<_> = ids
+                .iter()
+                .map(|id| conn.entry(id, symbols.as_ref()))
+                .collect::<Result<_, _>>()?;
+            let refs: Vec<_> = entries.iter().collect();
+            conn.read(&refs, "sdo", "adhoc")
         }
         "write" | "set" => {
             if let Some(idx_raw) = find_option(rest, "--index") {
-                let nic = ethercat_interface.ok_or_else(|| {
+                let nic = conn.ethercat_interface.ok_or_else(|| {
                     crate::tr(
                         "Writing CoE SDO via --index requires --interface <nic>",
                         "使用 --index 写入 CoE SDO 需要指定 --interface <网卡名>",
@@ -385,7 +358,7 @@ pub(crate) fn run_sdo(
                 };
                 let kind = required_option(rest, "--type")?;
                 let val_str = required_option(rest, "--value")?;
-                return ethercat_cli::write_raw_coe_sdo(&nic, slave, index, sub_idx, &kind, &val_str);
+                return ethercat_cli::write_raw_coe_sdo(&nic, conn.slave, index, sub_idx, &kind, &val_str);
             }
 
             let mut pairs: Vec<(String, String)> = Vec::new();
@@ -422,33 +395,15 @@ pub(crate) fn run_sdo(
                 .into());
             }
 
-            let loaded_syms = match &elf_path {
-                Some(p) if p.is_file() => Some(symbols::load(p)?.variables),
-                _ => None,
-            };
+            let symbols = conn.symbols()?;
             let mut resolved_writes: Vec<(ObjectEntry, f64)> = Vec::with_capacity(pairs.len());
             for (k, raw_v) in &pairs {
-                let entry = if let Some(found) = profile.as_ref().and_then(|p| p.find_any(k)) {
-                    found.clone()
-                } else {
-                    ObjectEntry::parse_adhoc(k, transport, loaded_syms.as_deref())?
-                };
+                let entry = conn.entry(k, symbols.as_ref())?;
                 let physical = entry.parse_input_value(raw_v)?;
                 resolved_writes.push((entry, physical));
             }
             let refs: Vec<&ObjectEntry> = resolved_writes.iter().map(|(e, _)| e).collect();
-            let mut io = ObjectIo::open(
-                profile.as_ref(),
-                transport,
-                probe,
-                device,
-                interface,
-                speed_khz,
-                elf_path,
-                ethercat_interface,
-                slave,
-                &refs,
-            )?;
+            let mut io = conn.open(&refs)?;
             let mut applied = Vec::with_capacity(resolved_writes.len());
             for (entry, physical) in &resolved_writes {
                 io.write_entry(entry, *physical, "rtlink sdo write")?;
@@ -475,18 +430,7 @@ pub(crate) fn run_sdo(
             })?;
             let output_path = required_option(rest, "--output")?;
             let refs: Vec<&ObjectEntry> = prof.sdo.iter().collect();
-            let mut io = ObjectIo::open(
-                Some(prof),
-                transport,
-                probe,
-                device,
-                interface,
-                speed_khz,
-                elf_path,
-                ethercat_interface,
-                slave,
-                &refs,
-            )?;
+            let mut io = conn.open(&refs)?;
             let mut map = serde_json::Map::new();
             for entry in &prof.sdo {
                 if !entry.writable {
@@ -528,45 +472,33 @@ pub(crate) fn run_pdo(
     args: &[String],
     progress: Option<&(dyn Fn(&str) + Send + Sync)>,
 ) -> Result<Value, String> {
-    let sub = args
-        .first()
-        .map(String::as_str)
-        .filter(|s| !s.starts_with('-'))
-        .unwrap_or("run");
-    let rest = if args.first().is_some_and(|s| !s.starts_with('-')) {
-        &args[1..]
-    } else {
-        args
-    };
+    let (sub, rest) = subcommand(args, "run");
 
     match sub {
         "map" | "inspect" => {
             let profile = discover_profile_with_session(rest)?;
-            let (transport, _, _, _, _, elf_path, ethercat_interface, slave) =
-                resolve_conn(rest, profile.as_ref())?;
-            if transport == Some(TransportKind::Ethercat)
+            let conn = resolve_conn(rest, profile.as_ref())?;
+            if conn.transport == Some(TransportKind::Ethercat)
                 && (profile.is_none() || has_flag(rest, "--bus"))
             {
-                let nic = ethercat_interface.ok_or_else(|| {
+                let nic = conn.ethercat_interface.ok_or_else(|| {
                     crate::tr(
                         "Inspecting EtherCAT slave PDO mapping requires --interface <nic>",
                         "查看 EtherCAT 从站硬件 PDO 映射需要传入 --interface <网卡名>",
                     )
                     .to_owned()
                 })?;
-                return ethercat_cli::inspect_bus_pdo(&nic, slave, rest);
+                return ethercat_cli::inspect_bus_pdo(&nic, conn.slave, rest);
             }
-            let prof = profile.ok_or_else(|| {
+            let prof = profile.as_ref().ok_or_else(|| {
                 crate::tr(
                     "Pass --profile <profile.json> to inspect PDO mapping, or pass --interface <nic> to inspect live EtherCAT slave PDOs",
                     "查看 PDO 映射请传入 --profile <profile.json>, 或传入 --interface <网卡名> 查看 EtherCAT 从站 PDO 映射",
                 )
                 .to_owned()
             })?;
-            let loaded_syms = match &elf_path {
-                Some(p) if p.is_file() => Some(symbols::load(p)?.variables),
-                _ => None,
-            };
+            let loaded = conn.symbols()?;
+            let loaded_syms = loaded.as_ref().map(|s| s.variables.as_slice());
             let describe_list = |items: &[ObjectEntry]| -> Vec<Value> {
                 items
                     .iter()
@@ -574,7 +506,7 @@ pub(crate) fn run_pdo(
                         let jlink_b = e
                             .resolve_for_transport(
                                 Some(TransportKind::Jlink),
-                                loaded_syms.as_deref(),
+                                loaded_syms,
                             )
                             .ok();
                         let bus_b = e
@@ -603,26 +535,14 @@ pub(crate) fn run_pdo(
         }
         "read" => {
             let profile = discover_profile_with_session(rest)?;
-            let (transport, probe, device, interface, speed_khz, elf_path, ethercat_interface, slave) =
-                resolve_conn(rest, profile.as_ref())?;
-            let loaded_syms = match &elf_path {
-                Some(p) if p.is_file() => Some(symbols::load(p)?.variables),
-                _ => None,
-            };
+            let conn = resolve_conn(rest, profile.as_ref())?;
+            let symbols = conn.symbols()?;
             let cli_tx = collect_options(rest, "--txpdo");
             let mut entries: Vec<ObjectEntry> = Vec::new();
             if !cli_tx.is_empty() {
                 for spec in &cli_tx {
                     let head = spec.rsplit_once('@').map(|(h, _)| h).unwrap_or(spec.as_str());
-                    if let Some(found) = profile.as_ref().and_then(|p| p.find_any(head)) {
-                        entries.push(found.clone());
-                    } else {
-                        entries.push(ObjectEntry::parse_adhoc(
-                            head,
-                            transport,
-                            loaded_syms.as_deref(),
-                        )?);
-                    }
+                    entries.push(conn.entry(head, symbols.as_ref())?);
                 }
             } else if let Some(prof) = &profile {
                 entries.extend(prof.pdo.txpdo.clone());
@@ -635,31 +555,7 @@ pub(crate) fn run_pdo(
                 .into());
             }
             let refs: Vec<&ObjectEntry> = entries.iter().collect();
-            let mut io = ObjectIo::open(
-                profile.as_ref(),
-                transport,
-                probe,
-                device,
-                interface,
-                speed_khz,
-                elf_path,
-                ethercat_interface,
-                slave,
-                &refs,
-            )?;
-            let mut items = Vec::with_capacity(refs.len());
-            for entry in refs {
-                let b = entry
-                    .resolve_for_transport(io.transport, io.symbols.as_deref())
-                    .ok();
-                let val = io.read_entry(entry)?;
-                items.push(entry_json(entry, val, b.as_ref()));
-            }
-            Ok(json!({
-                "profile": profile.as_ref().map(|p| p.name.as_str()).unwrap_or("adhoc"),
-                "count": items.len(),
-                "txpdo": items
-            }))
+            conn.read(&refs, "txpdo", "adhoc")
         }
         "run" => run_pdo_stream(rest, false, progress),
         _ => Err(if crate::is_zh() {

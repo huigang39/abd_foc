@@ -1,2 +1,2 @@
-    neo_shared_memory_init(&neo_shared, (volatile void *)0x38000000u);
-    neo_shared_memory_start();
+    shared_memory_transport_init(&shared_memory, shared_memory_port_open());
+    shared_memory_port_start();

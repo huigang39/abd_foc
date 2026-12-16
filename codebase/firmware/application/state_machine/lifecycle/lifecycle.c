@@ -43,6 +43,7 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
     const DriveConfig *drive_config = &drive_state->config;
     drive_state_update(drive_state, &drive_state->previous_output);
     *ref = (DriveSetpoint){.current = drive_config->current,
+                           .pole_pairs = drive_config->pole_pairs,
                            .flux_pll_hz = drive_config->flux_observer.pll_bandwidth_hz,
                            .sliding_pll_hz = drive_config->sliding_mode_observer.pll_bandwidth_hz,
                            .sliding_gain_v = drive_config->sliding_mode_observer.gain_v,

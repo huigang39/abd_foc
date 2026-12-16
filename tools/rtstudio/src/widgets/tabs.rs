@@ -10,33 +10,6 @@ pub(crate) struct Segment {
 
 impl Segment {
     pub(crate) fn new(value: &str, label: &str, icon: Option<&str>, disabled: bool) -> Self {
-        let icon = icon.or(match value {
-            "全部" => Some("grid"),
-            "manual" => Some("sliders"),
-            "waveform" => Some("wave"),
-            "motion" => Some("activity"),
-            "calibration" => Some("target"),
-            "status" => Some("gauge"),
-            "输出轴" | "target" => Some("target"),
-            "电机轴" => Some("motor"),
-            "电流电压" | "torqueFf" => Some("zap"),
-            "温度" => Some("thermometer"),
-            "状态" | "velocityFf" => Some("activity"),
-            "硬件" | "jlink" => Some("cpu"),
-            "算法" => Some("code"),
-            "应用" => Some("layout"),
-            "ethercat" => Some("topology"),
-            "canfd" => Some("link"),
-            "none" => Some("circle-x"),
-            "managed" => Some("hammer"),
-            "external" => Some("folder"),
-            "follow" => Some("activity"),
-            "all" => Some("maximize"),
-            "micro" => Some("search"),
-            "std" => Some("clock"),
-            "env" => Some("wave"),
-            _ => None,
-        });
         Self {
             value: value.to_owned(),
             label: label.to_owned(),
@@ -103,7 +76,7 @@ pub fn tabs_bar_reactive(
 ) -> AnyElement {
     let items = options
         .iter()
-        .map(|(value, label)| Segment::new(value, label, None, false))
+        .map(|(value, label)| Segment::new(value, label, crate::theme::tab_icon(value), false))
         .collect();
     segment_tabs(current, items, compact, fill, false, on_select)
 }
@@ -342,23 +315,21 @@ pub fn underline_tabs_bar_reactive(
         .into_element()
 }
 
-pub fn segmented_bar(
-    current: &str,
-    options: &[(&str, &str)],
-    on_select: impl Fn(String) + Clone + 'static,
-) -> AnyElement {
-    let cur_owned = current.to_owned();
-    choice_bar_reactive(move || cur_owned.clone(), options, true, false, on_select)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn pdo_groups_keep_full_labels_in_narrow_panels() {
-        let items = ["全部", "输出轴", "电机轴", "电流电压", "温度", "状态"]
-            .map(|id| Segment::new(id, id, None, false));
+    fn tabs_keep_full_labels_in_narrow_panels() {
+        let items = [
+            ("all", "全部"),
+            ("manual", "手动值"),
+            ("waveform", "波形图"),
+            ("follow", "跟随显示"),
+            ("micro", "细节"),
+            ("std", "标准"),
+        ]
+        .map(|(id, label)| Segment::new(id, label, crate::theme::tab_icon(id), false));
         assert!(items.iter().all(|v| v.icon.is_some()));
         let widths = TabWidths::measure(&items);
         assert!(widths.fit(355.0) == Fit::Icons);

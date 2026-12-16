@@ -1,4 +1,4 @@
-use crate::LinePattern;
+use super::LinePattern;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlotColor {
