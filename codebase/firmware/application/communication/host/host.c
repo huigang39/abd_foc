@@ -54,8 +54,6 @@ static void accept(HostState *host_state,
                    request = mailbox->request;
     const uint16_t word = mailbox->controlword;
     const int8_t mode = mailbox->mode;
-    /* Older firmware rejects these dedicated pulses. Authenticate the original
-     * byte before decoding the friction request and its temperature selection. */
     const uint8_t raw_flags = mailbox->flags;
     const bool thermal = raw_flags >= 0x90u && raw_flags <= 0x94u;
     const uint8_t flags = thermal ? 128u : raw_flags;

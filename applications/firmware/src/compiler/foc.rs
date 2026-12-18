@@ -134,7 +134,7 @@ pub fn compile(
     let generator = crate::generator::Generator::with_assets(workspace, assets);
     let report = generator.inspect(project);
     if report["supported"] != true || manifest["template"] != "foc-v1" {
-        return Err("当前配置尚未通过新最小FOC板级装配校验".into());
+        return Err("当前配置尚未通过FOC 板级装配校验".into());
     }
     if report["codeLibrary"] != manifest["codeLibrary"]
         || manifest["projectFingerprint"] != crate::model::configuration_fingerprint(project)
@@ -142,7 +142,7 @@ pub fn compile(
         return Err("当前工程或新代码库已改变, 请重新生成后编译".into());
     }
     if project["build"]["encryptFirmware"] == true {
-        return Err("新固件尚未接入加密Bootloader".into());
+        return Err("新固件尚未接入加密 Bootloader".into());
     }
     let spec = read(&root.join("build/reports/build-manifest.json"))?;
     let packages = crate::layer_packages::load(project)?;
@@ -194,7 +194,7 @@ pub fn compile(
     if driver != "gcc"
         && !(arm && parts.first() == Some(&6) && parts.get(1).copied().unwrap_or(0) >= 22)
     {
-        return Err("新H745固件需GNU Arm GCC或Arm Compiler 6.22及以上6.x".into());
+        return Err("STM32H745 固件需要 GNU Arm GCC 或 Arm Compiler 6.22 及以上 6.x 版本".into());
     }
     let lto = spec["lto"].as_bool().ok_or("必须明确设置 LTO 开关")?;
     if spec["lto"] != project["build"]["lto"] {
@@ -352,7 +352,7 @@ pub fn compile(
                 .run(&executable, vec!["--vsn".into()])?
                 .contains(version)
         {
-            return Err(format!("Arm工具版本不一致: {stem}"));
+            return Err(format!("Arm 工具链版本不一致：{stem}"));
         }
         tools.insert(stem, executable);
     }
@@ -404,8 +404,6 @@ pub fn compile(
         }) {
             let layer = crate::layer_packages::module_layer(text(&unit["moduleId"]));
             let module_id = text(&unit["moduleId"]);
-            // Split application objects on either side of the fixed NEO boot vectors.
-            // Both groups still belong to the same application layer and archive.
             let module = if boot_vector.is_some() && core == "cm7"
                 && matches!(module_id, "app-calibration" | "app-params")
             {

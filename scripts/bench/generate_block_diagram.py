@@ -78,7 +78,7 @@ arrow(2.8, 3.85, 2.8, 6.94, "τ_meas (主负反馈)", lx=2.0, ly=5.3, color="#1d
 
 box(0.25, 1.85, 4.35, 1.45, "相对速度阻尼(独立输出滤波)(−)\n电机速度滤波: vel_fc = 200 Hz(保留高频阻尼)\n输出速度滤波: out_vel_fc = 20 Hz(降噪 5 倍)\n输出: −Kv · (ω_m / 51 − ω_out)", fc="#cffafe", ec="#0e7490", fontsize=8.5, bold=True)
 
-box(5.0, 1.85, 4.35, 1.45, "2. 摩擦前馈补偿 (+)\nStribeck + 库仑 + 粘性模型\nτ_fric = gain·[τ_c+(τ_s−τ_c)e^(−(ω/ω_s)²)]·sign(ω)\n       + gain·B·ω(经限幅与变化率平滑)", fc="#fef9c3", ec="#a16207", fontsize=8.3, bold=True)
+box(5.0, 1.85, 4.35, 1.45, "2. 摩擦前馈补偿 (+)\nStribeck + 库仑 + 黏滞模型\nτ_fric = gain·[τ_c+(τ_s−τ_c)e^(−(ω/ω_s)²)]·sign(ω)\n       + gain·B·ω(经限幅与变化率平滑)", fc="#fef9c3", ec="#a16207", fontsize=8.3, bold=True)
 
 box(9.75, 1.85, 5.9, 1.45, "4. 扰动观测器 DOB (+)\n残差 r = LPF(τ_em − τ_fric) − LPF(τ_corr) − LPF(J·α)\nQ 滤波: dob_fc (10–12 Hz), 限幅 ±30 Nm, 斜率 128 Nm/s\n抗饱和冻结(进入限幅时停止积分并平滑退零)", fc="#fce7f3", ec="#be185d", fontsize=8.4, bold=True)
 
@@ -93,7 +93,7 @@ arrow(7.35, 6.7, 6.53, 7.06, "+τ_dob", lx=8.1, ly=6.28, color="#be185d")
 
 footer = (
     "[实测推荐参数速查]  1. 正反转标零: zero_nm = 6.6818 (gain = −1.22, 静态中点偏差 0.058 Nm)  |  "
-    "2. 摩擦辨识: 库仑 0.968 Nm, 粘性 0.853 Nm·s/rad, 静摩擦 +0.970/−1.385 Nm, ω_s = 0.0168 rad/s\n"
+    "2. 摩擦辨识: 库仑 0.968 Nm, 黏滞 0.853 Nm·s/rad, 静摩擦 +0.970/−1.385 Nm, ω_s = 0.0168 rad/s\n"
     "3. 倍频辨识: 2 阶 cos=−0.0520 / sin=−0.0830 Nm (幅值 0.098 Nm, 2 倍频抑制 87.6%)  |  "
     "4. 力矩闭环(高阻尼宽频): Kt=2.4, Ks=0.006, Kv=65, dob_fc=10 Hz, dob_lim=30 Nm, out_vel_fc=20 Hz (带偏置带宽 > 60 Hz)"
 )

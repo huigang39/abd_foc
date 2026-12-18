@@ -208,7 +208,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         }
     }
     if !distributed && assigned.len() > 1 {
-        errors.push(problem("execution.assignments",crate::terminal::tr("Assign FOC, modulation, current control and active PLL or speed loops to the same core.", "新最小 FOC 运行, 调制, 电流环及已启用的 PLL/速度环必须位于同一个控制核; 尚未实现跨核控制链")));
+        errors.push(problem("execution.assignments",crate::terminal::tr("Assign FOC, modulation, current control and active PLL or speed loops to the same core.", "FOC 运行, 调制, 电流环及已启用的 PLL/速度环必须位于同一个控制核; 尚未实现跨核控制链")));
     }
     if !assigned.is_empty()
         && control_modules
@@ -217,7 +217,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     {
         errors.push(problem(
             "execution.assignments",
-            crate::terminal::tr("Assign every control module to the same core.", "请明确新最小 FOC 整个控制链的同一内核归属, 不能混用未分配与已分配模块"),
+            crate::terminal::tr("Assign every control module to the same core.", "请明确FOC 整个控制链的同一内核归属, 不能混用未分配与已分配模块"),
         ));
     }
     for module in [
@@ -271,7 +271,6 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         65536.0,
         &mut errors,
     );
-    // The hardware has already skipped trigger_divider - 1 carrier periods.
     let divider = total_divider / trigger_divider;
     let current_hz = if total_divider > 0 {
         pwm / f64::from(total_divider)
@@ -594,7 +593,6 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     };
     let mut config = json!({"current":{"kp_d":kp_d,"kp_q":kp_q,"ki":ki,"current_limit_a":limit,"feedforward":feedforward,"resistance_ohm":resistance,"inductance_d_h":ld,"inductance_q_h":lq,"flux_wb":flux},"modulation":{"duty_min":duty_min,"duty_max":max_duty},"adc_current_scale_a":scales,"adc_offset_tolerance":tolerance,"offset_samples":offset_samples,"sample_period_us":sample_period,"current_divider":divider,"bus_min_v":bus_min,"bus_max_v":bus_max,"pole_pairs":pole_pairs,"ratio":ratio,"calibration_current_a":calibration_current,"bus_protection_enabled":boolean(&fault_parameters["busVoltageProtectionEnabled"],"app-fault.busVoltageProtectionEnabled",&mut errors),"phase_current_protection_enabled":boolean(&fault_parameters["phaseCurrentProtectionEnabled"],"app-fault.phaseCurrentProtectionEnabled",&mut errors),"angle_source":if source=="encoder"{1}else{0}});
     config["actuator_peak_current_a"] = json!(motor_limit);
-    // A single-core NEO starts both UARTs after loading its saved parameters.
     if !distributed && crate::platforms::for_project(project)
         .is_some_and(|p| p.backend == crate::platforms::Backend::Stm32h7)
     {
@@ -606,8 +604,6 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         for (field,key) in [("board_shunt_ohm","shuntResistanceOhm"), ("board_amp_gain","currentAmplifierGain"), ("phase_scale_a","phaseCurrentScale")] {
             if driver[key].as_f64().is_some_and(|n|n>0.) {config[field]=driver[key].clone();}
         }
-        // A programmable gate driver needs the same analog gain in its SPI register.
-        // Keep that field in the hardware project until the driver supports it at boot.
         if crate::generator::gate_driver::is_drv8353(project) {
             config["board_gain_fixed"] = json!(true);
         }
@@ -627,7 +623,6 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             config["torque_sensor_baud"] = sensor["uart"]["baud"].clone();
             config["torque_fresh_us"] = sensor["sensor"]["fresh_us"].clone();
             config["torque_checksum_us"] = sensor["sensor"]["checksum_failure_us"].clone();
-            // LD, SMH and KW share the reaction-torque path. XH uses a different calibration.
             if matches!(sensor["sensor"]["model"].as_u64(), Some(1..=3)) {
                 config["torque_sensor_model"] = sensor["sensor"]["model"].clone();
             }
@@ -708,7 +703,6 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                     "Duplicate fault.", "同一故障不能重复添加")));
             }
             *slot = crate::deployment::calibration_faults::policy(fault);
-            // The five existing electrical alignment reasons keep their trip bits.
             if let Some(mask) = crate::firmware_policy::fault_mask(kind) {
                 fault_codes[mask.trailing_zeros() as usize] = crate::deployment::fault_codes::reason_code(project, reason) as u16;
                 fault_mask |= mask;
@@ -726,8 +720,6 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             fault_mask |= mask;
         }
     }
-    // The transport capability and command decoder both require this bit.
-    // Each actual trip still uses only the policy for its own detailed code.
     let sensorless_bit = crate::firmware_policy::fault_mask("sensorless").unwrap();
     fault_mask &= !sensorless_bit;
     if crate::deployment::calibration_faults::sensorless_ready(project, &calibration_policies) {
@@ -1266,8 +1258,6 @@ fn module_optimization<'a>(project: &'a Value, module: &str) -> &'a str {
         return text(level);
     }
     let level = text(&build["optimization"]);
-    // On NEO the application is split across two sectors. Keep the SDO catalogue
-    // and persistence code small without changing the control loops or ITCM.
     if module == "app-params"
         && level == "O2"
         && build["compiler"] == "armclang"
@@ -1607,7 +1597,7 @@ pub fn write_project(
             &root.join("build/reports/flash-layout.json"),
             &adapter["flash"],
         )?;
-        files.push(json!({"moduleId":"hw-platform","title":"FLASH 扇区分配","layer":"hardware","kind":"h","path":path,"primary":false}));
+        files.push(json!({"moduleId":"hw-platform","title":"Flash 扇区分配","layer":"hardware","kind":"h","path":path,"primary":false}));
     }
     write_json(
         &root.join("build/reports/firmware-policy.json"),

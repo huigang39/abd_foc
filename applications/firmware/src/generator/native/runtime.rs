@@ -193,7 +193,7 @@ pub fn emit(root: &Path, project: &Value) -> Result<Value, String> {
     write(&root.join("include/abd_runtime_config.h"), render(project)?)?;
     let modules:Vec<_>=project["instances"].as_object().ok_or("缺少模块配置")?.iter().filter(|(_,v)|v["enabled"]==true).map(|(id,v)|json!({"id":id,"runtimeEnabled":v["runtimeEnabled"],"parameters":v["parameters"]})).collect();
     let features = json!({"version":1,"target":super::target_id(),"modules":modules,"runtimePolicy":policy,
-        "requiredBehavior":["ADC 零偏校准与饱和检查","传感器数据有效期检查","电流给定与通信指令有效期检查","有限数值检查","启动需完成电角度校准","故障关断, 锁存, 显式复位; 不自动使能","控制器电流限幅, 积分限幅与饱和停止积分"],
+        "requiredBehavior":["ADC 零偏校准与饱和检查","传感器数据有效期检查","电流给定与通信指令有效期检查","有效数值检查","启动需完成电角度校准","故障关断, 锁存, 显式复位; 不自动使能","控制器电流限幅, 积分限幅与饱和停止积分"],
         "boardBinding":{"adcReferenceV":3.3,"busVoltageDivider":19,"currentVoltageFraction":0.45,"currentLoopHz":20000,"applicationHz":1000,"maximumMotionStepMs":10,"jlinkFeedbackIntervalMs":10,"torqueUploadRetryMs":10,"jlinkLeaseRangeMs":[20,200]}});
     write_json(&root.join("firmware-features.json"), &features)?;
     Ok(features)

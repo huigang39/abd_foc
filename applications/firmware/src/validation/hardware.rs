@@ -349,7 +349,7 @@ fn trip_issues(project: &Value) -> Vec<Value> {
         add(
             "empty",
             "pending",
-            "硬件关断路径待确认; 门极使能输出不代表独立故障关断",
+            "硬件关断路径待确认; 栅极使能输出不代表独立故障关断",
         );
     }
     for path in paths {
@@ -395,7 +395,7 @@ fn trip_issues(project: &Value) -> Vec<Value> {
             add(
                 &format!("{id}-polarity"),
                 "error",
-                "外部 nFAULT 故障输入必须低有效",
+                "外部 nFAULT 故障输入必须低电平有效",
             );
         }
         if path["latch"] != true {

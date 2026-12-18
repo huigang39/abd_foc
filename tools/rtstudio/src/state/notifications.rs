@@ -113,11 +113,12 @@ impl StudioCtx {
         let mut hist = self.notifications.get_untracked();
         if let Some(ref k) = item.key
             && !k.starts_with("job:")
-            && let Some(existing) = hist
-                .iter_mut()
-                .find(|n| n.key.as_deref() == Some(k.as_str()))
+            && let Some(pos) = hist
+                .iter()
+                .position(|n| n.key.as_deref() == Some(k.as_str()))
         {
-            *existing = item.clone();
+            hist.remove(pos);
+            hist.insert(0, item.clone());
         } else {
             hist.insert(0, item.clone());
             if hist.len() > 40 {
@@ -135,9 +136,14 @@ impl StudioCtx {
                 hist.remove(drop_index);
             }
         }
+        let max_unread = hist.len() as u32;
         self.notifications.set(hist);
-        self.unread_count
-            .set(self.unread_count.get_untracked().saturating_add(1));
+        self.unread_count.set(
+            self.unread_count
+                .get_untracked()
+                .saturating_add(1)
+                .min(max_unread),
+        );
     }
 
     pub fn sync_visible_toasts(&self) {
@@ -351,10 +357,32 @@ impl StudioCtx {
         }
     }
 
+    pub fn dismiss_non_loading_toasts(&self) {
+        let contents = self.toast_contents.get_untracked();
+        let ids: Vec<u64> = self
+            .visible_toasts
+            .get_untracked()
+            .into_iter()
+            .filter_map(|(id, st)| {
+                (st != ToastTransitionStatus::Ending
+                    && contents.get(&id).is_none_or(|t| t.tone != "loading"))
+                .then_some(id)
+            })
+            .collect();
+        for id in ids {
+            self.dismiss_toast(id);
+        }
+    }
+
     pub fn dismiss_notification(&self, id: u64) {
         let mut list = self.notifications.get_untracked();
         list.retain(|n| n.id != id);
+        let remaining = list.len() as u32;
         self.notifications.set(list);
+        let unread = self.unread_count.get_untracked();
+        if unread > remaining {
+            self.unread_count.set(remaining);
+        }
     }
 
     pub fn clear_notifications(&self) {

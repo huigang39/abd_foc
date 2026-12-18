@@ -1,5 +1,3 @@
-//! A slash selection sets the focus of the conversation. It does not run a
-//! command, send a turn, or bypass the normal workbench approval path.
 use super::*;
 use nsh_base::button;
 use nsh_core::element::ElementRef;
@@ -215,7 +213,6 @@ impl Menu {
                 ))));
                 return false;
             }
-            // Never bring developer content, attachments or tool access back into user mode.
             chat.reset();
             chat.dev.set(false);
         }
@@ -264,11 +261,6 @@ impl Menu {
                     .into_element();
             };
             let index = self.selected.get().min(items.len().saturating_sub(1));
-            let hint = if items.is_empty() {
-                "未找到匹配的任务，Esc 关闭"
-            } else {
-                "选择任务     ↑ ↓ 选择    Enter 使用    Esc 关闭"
-            };
             let mut list = view()
                 .flex()
                 .flex_col()
@@ -283,7 +275,9 @@ impl Menu {
                         self.step(if dy > 0. { 1 } else { -1 });
                     }
                 })
-                .child(text(hint).px_2().text_xs().text_color(pal::TEXT_MUTED));
+                .when(items.is_empty(), |v| {
+                    v.child(text("无匹配任务").px_2().text_xs().text_color(pal::TEXT_MUTED))
+                });
             for (i, item) in items.into_iter().enumerate() {
                 let selected = i == index;
                 let c = ctx.clone();

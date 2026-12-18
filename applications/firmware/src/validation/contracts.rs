@@ -109,7 +109,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
                 "字段类型",
             )?;
             if !integer(&field["count"], false) {
-                return Err("字段数量必须是安全整数".into());
+                return Err("字段数量必须是有效整数".into());
             }
         }
     }
@@ -603,7 +603,7 @@ fn design(project: &Value) -> Vec<Value> {
                 &format!("{prefix}-size"),
                 "error",
                 "载荷大小无法估算",
-                "请检查字段数量及总量是否为安全整数",
+                "请检查字段数量及总量是否为有效整数",
                 "structures",
                 "",
                 id,

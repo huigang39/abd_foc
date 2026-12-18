@@ -5,7 +5,7 @@ fn step(line: &str) -> Option<(u8, &str)> {
     let (stage, count) = tag.split_once(' ').unwrap_or((tag, ""));
     let (base, width) = match stage {
         "准备" => (2, 0),
-        "探针" => (4, 0),
+        "调试器" | "探针" => (4, 0),
         "连接" => (7, 0),
         "下载" => (12, 0),
         "比较" => (12, 5),
@@ -64,7 +64,7 @@ mod tests {
     fn reported_stages_advance_by_written_and_verified_amount() {
         let stages = [
             "[准备] 检查",
-            "[连接] 探针",
+            "[连接] 调试器",
             "[下载] 写入",
             "[擦除 95/100] 擦除",
             "[写入 0/100] 写入",

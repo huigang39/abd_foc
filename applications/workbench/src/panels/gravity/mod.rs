@@ -500,7 +500,9 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             } else {
                 BtnTone::Primary
             },
-            !is_conn || (!is_comp && (!has_model || phase == "identifying")),
+            !is_conn
+                || (!is_comp
+                    && (!has_model || phase == "identifying" || phase == "pending_confirm")),
             true,
             false,
             move || {

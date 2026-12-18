@@ -1,5 +1,3 @@
-//! Non-mutating snapshot reads use the same paced mailbox as SDO reads.
-//! They never replace the staged/live SDO cache or its revision.
 use super::*;
 mod records;
 #[cfg(test)]

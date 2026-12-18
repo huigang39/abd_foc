@@ -1,4 +1,3 @@
-"""Package a reviewed, pinned firmware snapshot and verified vendor source subsets."""
 import argparse
 import hashlib
 import json

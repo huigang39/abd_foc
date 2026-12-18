@@ -30,7 +30,7 @@ pub(crate) fn session_connection_params(
     let probe = active
         .identity
         .probe
-        .ok_or_else(|| crate::tr("Active J-Link session has no probe serial", "当前 J-Link 会话缺少探针序列号").to_owned())?;
+        .ok_or_else(|| crate::tr("Active J-Link session has no probe serial", "当前 J-Link 会话缺少调试器序列号").to_owned())?;
     let device = find_option(args, "--device")
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| active.identity.device.clone());

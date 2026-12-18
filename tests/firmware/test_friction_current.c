@@ -5,8 +5,6 @@
 #include <stdio.h>
 
 static void dynamic_identification(void) {
-    /* Independent, fine-step simulation sampled in the same 4 ms windows as
-     * the drive. Both measured current and acceleration change on release. */
     FrictionIdentificationState s = {.fit_index = FRICTION_FIT_STEPS,
         .result = {.static_positive_a = .8f, .static_negative_a = .75f,
                    .stribeck_rad_s = .1f, .coulomb_a = .5f, .viscous_a_s = .3f, .bias_a = .01f},
@@ -64,13 +62,11 @@ int main(void) {
     assert(friction_step(&cfg, &st, 0.0f, 0.0f, false, 0.001f, &out_a));
     assert(fabsf(out_a) < 1e-6f);
 
-    /* At omega = 1.2 rad/s (> transition): coulomb + (Is+ - Ic)*exp(-1) + B*1.2 */
     for (unsigned i = 0; i < 32; ++i)
         assert(friction_step(&cfg, &st, 1.2f, 0.0f, false, 0.001f, &out_a));
     float expected_pos = 0.28f + (0.46f - 0.28f) * expf(-1.0f) + 0.03f * 1.2f;
     assert(fabsf(out_a - expected_pos) < 1e-5f);
 
-    /* Negative direction uses static_negative_a */
     for (unsigned i = 0; i < 32; ++i)
         assert(friction_step(&cfg, &st, -1.2f, 0.0f, false, 0.001f, &out_a));
     float expected_neg = -(0.28f + (0.44f - 0.28f) * expf(-1.0f) + 0.03f * 1.2f);
@@ -82,10 +78,9 @@ int main(void) {
     const float g = .28f + .18f * expf(-.01f * .01f / (1.2f * 1.2f));
     assert(fabsf(st.bristle_a - g * (1 - expf(-.5f / g))) < 1e-5f);
     assert(friction_step(&cfg, &st, .01f, -.01f, true, .001f, &out_a));
-    assert(st.bristle_a > 0 && out_a > 0); /* no sign jump at reversal */
+    assert(st.bristle_a > 0 && out_a > 0);
     assert(friction_step(&cfg, &st, .01f, 0, true, .001f, &out_a));
     assert(out_a == 0 && st.bristle_a == 0);
-    /* Measured oscillation at standstill must not create velocity feedforward. */
     for (unsigned i = 0; i < 128; ++i) {
         assert(friction_step(&cfg, &st, .03f * sinf(.25f * i), 0, true, .002f, &out_a));
         assert(out_a == 0 && st.bristle_a == 0);
@@ -93,18 +88,16 @@ int main(void) {
     cfg.sigma0_a_rad = 0;
     assert(!friction_validate(&cfg));
     cfg.sigma1_a_s_rad = 0;
-    assert(friction_validate(&cfg)); /* legacy curve */
+    assert(friction_validate(&cfg));
     assert(friction_step(&cfg, &st, 0, .01f, true, .001f, &out_a) && out_a > 0);
     cfg.gain = 0;
     assert(friction_step(&cfg, &st, 0, .01f, true, .001f, &out_a) && !out_a && !st.bristle_a);
     cfg.gain = 1;
-    /* Clamp & slew check in current domain (A and A/s) */
     st = (FrictionState){0};
     cfg.slew_a_s = 10.0f;
     assert(friction_step(&cfg, &st, 4.0f, 0.0f, false, 0.001f, &out_a));
     assert(fabsf(out_a - 0.01f) < 1e-6f);
 
-    /* Unloaded iq_a plant simulation for friction_identification */
     FrictionIdentificationConfig id_cfg = {
         .current_a = 1.5f,
         .speed_rad_s = 5.0f,
@@ -141,7 +134,6 @@ int main(void) {
     assert(friction_identification_begin(&id_cfg, &id_state, &in));
 
     assert(id_state.sample_count == 36);
-    /* Enforce the smaller of the workflow and drive limits, in both directions. */
     for (int direction = -1; direction <= 1; direction += 2) {
         FrictionIdentificationConfig cfg = id_cfg;
         FrictionIdentificationState guarded = id_state;
@@ -161,7 +153,6 @@ int main(void) {
         assert(!guarded.effort_a && !guarded.integral_a && !guarded.reference_rad_s);
     }
 
-    /* After breakaway, release current smoothly before checking retained travel. */
     FrictionIdentificationState moving = id_state;
     FrictionIdentificationInput moving_in = in;
     moving.phase = FRICTION_RAMP;
@@ -172,7 +163,6 @@ int main(void) {
     friction_identification_step(&id_cfg, &moving, &moving_in);
     assert(moving.moving_us == 1000 && moving.trial == 0 && moving.effort_a > 0);
     assert(fabsf(moving.static_raw[0] - 1.2f) < .0001f);
-    /* Recorded NEO_75H_KW pattern: 1.11 mrad then 0.65 mrad after release. */
     FrictionIdentificationState coast = moving;
     FrictionIdentificationInput coast_in = moving_in;
     coast_in.position_rad = .00065;
@@ -186,7 +176,6 @@ int main(void) {
         if (i >= 15) assert(!coast.effort_a);
     }
     assert(coast.trial == 1 && coast.phase == FRICTION_REST && coast.static_raw[0] == moving.static_raw[0]);
-    /* A rebound must not produce a step back to the previous peak. */
     moving_in.position_rad = 0;
     moving_in.iq_a = 0;
     moving_in.now_us += 16000;
@@ -194,7 +183,6 @@ int main(void) {
     friction_identification_step(&id_cfg, &moving, &moving_in);
     assert(!moving.moving_us && !moving.trial && !moving.effort_a && !moving.ramp_a);
     assert(fabsf(moving.recoil_rad - .0011f) < .00001f);
-    /* A second purely elastic stroke must not retrigger the same release. */
     moving_in.position_rad = .0011;
     moving_in.iq_a = .7f;
     moving_in.position_sample_us = moving_in.now_us += 1000;

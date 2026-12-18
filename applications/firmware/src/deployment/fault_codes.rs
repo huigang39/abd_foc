@@ -1,4 +1,3 @@
-//! The detection slot is immutable. Only the number reported on the wire changes.
 use super::calibration_faults::REASONS;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -12,8 +11,6 @@ pub fn reserved(project: &Value, code: u64) -> bool {
         .is_some_and(|map| map.values().any(|v| v["code"] == code))
 }
 
-// A disabled calibration protection still reports why the procedure failed.
-// Keep all such assignments unique, including dormant or unselected rules.
 pub fn reason_code(project: &Value, reason: &super::calibration_faults::Reason) -> u64 {
     project["design"]["faults"].as_array().into_iter().flatten()
         .find(|f| f["detection"]["kind"] == reason.kind)
@@ -56,7 +53,6 @@ pub fn reverse_map(project: &Value) -> Value {
     let mut map = json!({});
     for r in &*REASONS {
         if reason_code(project, r) != u64::from(r.code) {
-            // This number can now be held by an ordinary bit-based fault.
             map[r.code.to_string()] = json!(0);
         }
     }

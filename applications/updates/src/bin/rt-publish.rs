@@ -1,4 +1,3 @@
-//! Maintainer-only command. Never included in an installation.
 use std::path::Path;
 fn main() -> Result<(), String> {
     let a: Vec<_> = std::env::args().skip(1).collect();

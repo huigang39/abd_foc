@@ -52,13 +52,13 @@ pub fn limits(project: &Value, kind: &str) -> Result<Value, String> {
         fault["detection"][key]
             .as_f64()
             .filter(|v| v.is_finite() && (-50.0..=300.0).contains(v))
-            .ok_or_else(|| format!("请设置{title}的{label}(-50~300 °C, 且须在所用传感器量程内)"))
+            .ok_or_else(|| format!("请设置{title}的{label}（-50~300 °C，且须在所用传感器量程内）"))
     };
-    let warning = value("warningC", "警告阈值")?;
+    let warning = value("warningC", "预警温度")?;
     let trip = value("tripC", "过温阈值")?;
     let recovery = value("recoveryC", "恢复温度")?;
     if !((recovery as f32) < warning as f32 && (warning as f32) < trip as f32) {
-        return Err(format!("{title}须满足: 恢复温度 < 警告阈值 < 过温阈值"));
+        return Err(format!("{title}须满足：恢复温度 < 预警温度 < 过温阈值"));
     }
     Ok(
         json!({"warning_c":warning,"trip_c":trip,"recovery_c":recovery,"latched":fault["latched"] == true}),

@@ -1,4 +1,3 @@
-//! Local profile updates. Construct each payload only after its daemon accepts a connection.
 use serde_json::{Value, json};
 use std::{
     cell::LazyCell,
@@ -136,7 +135,6 @@ mod tests {
         let calls = Cell::new(0);
         let project = crate::build_view(&crate::configuration::load_empty_template());
         let base = root.path();
-        // Bound the wait if a regression skips the second daemon.
         let receiver = std::thread::spawn(move || {
             listener.set_nonblocking(true).unwrap();
             let mut messages = Vec::new();

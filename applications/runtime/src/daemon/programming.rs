@@ -145,8 +145,6 @@ impl Firmware {
     }
 
     fn check_vectors(&self, vector: u32, segments: &[Segment]) -> Result<(), String> {
-        // Check the actual HEX/BIN before connecting to a probe. The loader
-        // fetches the initial stack and handler from the secondary table.
         let header = |address: u32| {
             segments.iter().find_map(|segment| {
                 let index = address.checked_sub(segment.address)? as usize;
@@ -276,24 +274,24 @@ pub(super) fn flash(
     {
         return Err("固件或目标芯片已变化，请重新确认烧录".into());
     }
-    progress("[探针] 检测 J-Link 探针");
+    progress("[调试器] 检测 J-Link 调试器");
     let probes = list_probes();
     let serial = if state.jlink_probe == "auto" {
         match probes.as_slice() {
             [serial] => *serial,
             [] => return Err("请连接 J-Link 调试器并确认目标板供电后再执行烧录".into()),
-            _ => return Err("检测到多台 J-Link，请明确选择烧录探针".into()),
+            _ => return Err("检测到多台 J-Link，请明确选择调试器".into()),
         }
     } else {
         state
             .jlink_probe
             .parse::<u32>()
-            .map_err(|_| "J-Link 探针序列号无效")?
+            .map_err(|_| "J-Link 调试器序列号无效")?
     };
     if let Some(expected) = params.get("expectedImage")
         && expected["probe"] != serial.to_string()
     {
-        return Err("J-Link 探针已变化，请重新确认烧录".into());
+        return Err("J-Link 调试器已变化，请重新确认烧录".into());
     }
     let opts = FlashOptions {
         probe: Some(serial),

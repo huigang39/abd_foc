@@ -63,8 +63,6 @@ impl Rect {
     }
 }
 
-// The four separate panels leave the real control exposed. Presses in
-// the shade stop here, including over device and firmware commands.
 fn shade(bounds: Rect) -> AnyElement {
     view()
         .absolute()
@@ -313,8 +311,6 @@ pub(in crate::shell) fn render(ctx: &StudioCtx) -> AnyElement {
                 for pane in b.shade(width, height) {
                     layer = layer.child(shade(pane));
                 }
-                // Dock headers contain a close button and a drag handle. Use
-                // their existing selection command across the highlighted tab.
                 if steps
                     .get(i)
                     .and_then(|s| s["target"].as_str())

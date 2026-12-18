@@ -168,26 +168,304 @@ fn trigger_values(trigger: &Value) -> (String, String, String, f64) {
     )
 }
 
-// Switching axes changes only layout. Keep each plot mounted so its frozen
-// samples, channel styles and active cursors survive the change.
-fn pane_layout(stacked: Signal<bool>) -> View {
-    view().flex().size_full().min_w(px(0.)).min_h(px(0.))
-        .style_with(move |s| if stacked.get() { s.flex_col() } else { s.flex_row() })
-        .overflow_hidden().gap(px(2.)).bg(pal::BORDER)
+const SUB_HANDLE_PX: f32 = 5.0;
+const SCROLL_ROW_DEFAULT_PX: f32 = 210.0;
+
+fn scope_pane_rows(panes: &[u32], stacked: bool) -> Vec<Vec<u32>> {
+    if stacked || panes.len() <= 2 {
+        return panes.iter().map(|&id| vec![id]).collect();
+    }
+    if panes.len() == 3 {
+        return vec![vec![panes[0]], vec![panes[1], panes[2]]];
+    }
+    panes.chunks(2).map(|chunk| chunk.to_vec()).collect()
 }
 
-fn pane_slot() -> View {
-    view().flex().flex_col().flex_1().min_w(px(0.)).min_h(px(0.)).overflow_hidden()
+fn resize_adjacent(start: &[f32], index: usize, delta_px: f32, usable_px: f32) -> Vec<f32> {
+    let mut next = start.to_vec();
+    if index + 1 >= next.len() || usable_px <= 1.0 {
+        return next;
+    }
+    let total: f32 = start.iter().copied().sum();
+    if total <= 0.0 {
+        return next;
+    }
+    let pair = start[index] + start[index + 1];
+    let min_share = (total * 0.12).min(pair * 0.45);
+    let dw = (delta_px / usable_px) * total;
+    let first = (start[index] + dw).clamp(min_share, pair - min_share);
+    next[index] = first;
+    next[index + 1] = pair - first;
+    next
+}
+
+fn resize_ratio(start: f32, delta_px: f32, usable_px: f32) -> f32 {
+    if usable_px <= 1.0 {
+        return start.clamp(0.15, 0.85);
+    }
+    (start + delta_px / usable_px).clamp(0.15, 0.85)
+}
+
+fn horizontal_resize_handle(
+    row_idx: usize,
+    row_count: usize,
+    scrollable: bool,
+    container_h: Signal<f32>,
+    row_weights: Signal<Vec<f32>>,
+    row_heights: Signal<Vec<f32>>,
+) -> AnyElement {
+    let dragging = signal(false);
+    let anchor_y = Rc::new(std::cell::Cell::new(0.0_f32));
+    let anchor_vals = Rc::new(RefCell::new(Vec::<f32>::new()));
+    let ay_grant = Rc::clone(&anchor_y);
+    let av_grant = Rc::clone(&anchor_vals);
+    let ay_move = Rc::clone(&anchor_y);
+    let av_move = Rc::clone(&anchor_vals);
+    view()
+        .flex()
+        .items_center()
+        .justify_center()
+        .w_full()
+        .h(px(SUB_HANDLE_PX))
+        .flex_shrink_0()
+        .cursor(Cursor::RowResize)
+        .bg(move || {
+            if dragging.get() {
+                pal::primary()
+            } else {
+                pal::BORDER
+            }
+        })
+        .hover(|h| h.bg(pal::primary_border()))
+        .on_press(move |e: &PressEvent| {
+            if e.clicks >= 2 {
+                if scrollable {
+                    row_heights.set(vec![SCROLL_ROW_DEFAULT_PX; row_count]);
+                } else {
+                    row_weights.set(vec![1.0; row_count]);
+                }
+            }
+        })
+        .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| {
+            req.claim();
+        }))
+        .keep_touches(true)
+        .on_responder_grant(move |e: &ResponderEvent| {
+            ay_grant.set(e.gesture.delta.y.0);
+            *av_grant.borrow_mut() = if scrollable {
+                row_heights.get_untracked()
+            } else {
+                row_weights.get_untracked()
+            };
+            dragging.set(true);
+        })
+        .on_responder_move(move |e: &ResponderEvent| {
+            let dy = e.gesture.delta.y.0 - ay_move.get();
+            let start = av_move.borrow();
+            if scrollable {
+                let mut next = start.clone();
+                if let Some(h) = next.get_mut(row_idx) {
+                    *h = (*h + dy).clamp(110.0, 720.0);
+                    row_heights.set(next);
+                }
+            } else {
+                let handles = (row_count.saturating_sub(1) as f32) * SUB_HANDLE_PX;
+                let usable = (container_h.get_untracked() - handles).max(80.0);
+                row_weights.set(resize_adjacent(&start, row_idx, dy, usable));
+            }
+        })
+        .on_responder_release(move |_: &ResponderEvent| dragging.set(false))
+        .on_responder_terminate(move |_: &ResponderEvent| dragging.set(false))
+        .child(
+            view()
+                .w(px(28.0))
+                .h(px(2.5))
+                .rounded_full()
+                .bg(move || {
+                    if dragging.get() {
+                        pal::brand_ink()
+                    } else {
+                        pal::BORDER_STRONG
+                    }
+                }),
+        )
+        .into_element()
+}
+
+fn vertical_resize_handle(container_w: Signal<f32>, col_ratio: Signal<f32>) -> AnyElement {
+    let dragging = signal(false);
+    let anchor = Rc::new(std::cell::Cell::new((0.0_f32, 0.5_f32)));
+    let a_grant = Rc::clone(&anchor);
+    let a_move = Rc::clone(&anchor);
+    view()
+        .flex()
+        .items_center()
+        .justify_center()
+        .w(px(SUB_HANDLE_PX))
+        .h_full()
+        .flex_shrink_0()
+        .cursor(Cursor::ColResize)
+        .bg(move || {
+            if dragging.get() {
+                pal::primary()
+            } else {
+                pal::BORDER
+            }
+        })
+        .hover(|h| h.bg(pal::primary_border()))
+        .on_press(move |e: &PressEvent| {
+            if e.clicks >= 2 {
+                col_ratio.set(0.5);
+            }
+        })
+        .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| {
+            req.claim();
+        }))
+        .keep_touches(true)
+        .on_responder_grant(move |e: &ResponderEvent| {
+            a_grant.set((e.gesture.delta.x.0, col_ratio.get_untracked()));
+            dragging.set(true);
+        })
+        .on_responder_move(move |e: &ResponderEvent| {
+            let (x0, r0) = a_move.get();
+            let dx = e.gesture.delta.x.0 - x0;
+            let usable = (container_w.get_untracked() - SUB_HANDLE_PX).max(80.0);
+            col_ratio.set(resize_ratio(r0, dx, usable));
+        })
+        .on_responder_release(move |_: &ResponderEvent| dragging.set(false))
+        .on_responder_terminate(move |_: &ResponderEvent| dragging.set(false))
+        .child(
+            view()
+                .w(px(2.5))
+                .h(px(28.0))
+                .rounded_full()
+                .bg(move || {
+                    if dragging.get() {
+                        pal::brand_ink()
+                    } else {
+                        pal::BORDER_STRONG
+                    }
+                }),
+        )
+        .into_element()
+}
+
+fn pane_slot(min_height: Option<f32>) -> View {
+    view()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(px(0.))
+        .min_h(px(min_height.unwrap_or(0.)))
+        .overflow_hidden()
 }
 
 fn layout_switch(stacked: Signal<bool>) -> AnyElement {
     choice_bar_reactive(
-        move || if stacked.get() { "column" } else { "row" }.to_owned(),
-        &[("column", "上下"), ("row", "左右")],
+        move || if stacked.get() { "stack" } else { "grid" }.to_owned(),
+        &[("stack", "堆叠"), ("grid", "网格")],
         true,
         false,
-        move |mode| stacked.set(mode == "column"),
+        move |mode| stacked.set(mode == "stack"),
     )
+}
+
+#[derive(Clone, Copy)]
+struct ScopeSync {
+    win_s_sig: Signal<f64>,
+    view_mode_sig: Signal<ScopeViewMode>,
+    scale_mode_sig: Signal<String>,
+    trig_mode_sig: Signal<String>,
+    trig_ch_sig: Signal<String>,
+    trig_edge_sig: Signal<String>,
+    trig_lvl_sig: Signal<f64>,
+    show_fft_sig: Signal<bool>,
+    fft_points: Signal<usize>,
+    paused_sig: Signal<bool>,
+    frozen_t_sig: Signal<Option<f64>>,
+    local_min_t_sig: Signal<Option<f64>>,
+    show_cursors_sig: Signal<bool>,
+    cursor_a_sig: Signal<Option<f64>>,
+    cursor_b_sig: Signal<Option<f64>>,
+    next_cursor_b: Signal<bool>,
+    show_channels: Signal<bool>,
+    resume_after_measurement: Signal<bool>,
+    frozen_samples: Memo<Option<Rc<ScopeSampleBuffer>>>,
+}
+
+impl ScopeSync {
+    fn new(ctx: &StudioCtx, panel_id: &str, tab: Option<&str>) -> Self {
+        let scope_buf_rc = Rc::clone(&ctx.scope_buf);
+        let selection = ctx.scope_selections.borrow().get(panel_id).cloned();
+        let saved = selection
+            .or_else(|| scope_buf_rc.borrow().scope_defaults(tab))
+            .unwrap_or_default();
+        let start = saved
+            .from
+            .filter(|v| v.0 == scope_buf_rc.borrow().epoch)
+            .map(|v| v.1);
+        let restored_time = {
+            let b = scope_buf_rc.borrow();
+            if saved.time_view.generation == (b.epoch, b.clear_seq) {
+                saved.time_view
+            } else {
+                ScopeTimeView::default()
+            }
+        };
+        let (mode, channel, edge, level) = trigger_values(&saved.trigger);
+        let spectrum_view = ctx.scope_spectra.borrow_mut().panel(panel_id);
+        let restored = spectrum_view.get();
+        let paused_sig = signal(restored_time.frozen_t.is_some());
+        let pause_source = Rc::clone(&scope_buf_rc);
+        let frozen_samples = computed(move || {
+            paused_sig
+                .get()
+                .then(|| Rc::new(pause_source.borrow().clone()))
+        });
+        let sync = Self {
+            win_s_sig: signal(saved.window.unwrap_or(2.0_f64)),
+            view_mode_sig: signal(restored_time.mode),
+            scale_mode_sig: signal(saved.scale_mode.unwrap_or_else(|| "dual".to_owned())),
+            trig_mode_sig: signal(mode),
+            trig_ch_sig: signal(channel),
+            trig_edge_sig: signal(edge),
+            trig_lvl_sig: signal(level),
+            show_fft_sig: signal(restored.enabled),
+            fft_points: signal(restored.points),
+            paused_sig,
+            frozen_t_sig: signal(restored_time.frozen_t),
+            local_min_t_sig: signal(start),
+            show_cursors_sig: signal(false),
+            cursor_a_sig: signal(None::<f64>),
+            cursor_b_sig: signal(None::<f64>),
+            next_cursor_b: signal(false),
+            show_channels: signal(true),
+            resume_after_measurement: signal(false),
+            frozen_samples,
+        };
+
+        let meta_gen = ctx.scope_metadata;
+        let initial = scope_buf_rc.borrow();
+        let last_reset = std::cell::Cell::new((initial.epoch, initial.clear_seq));
+        drop(initial);
+        effect(move || {
+            let _ = meta_gen.get();
+            let b = scope_buf_rc.borrow();
+            let generation = (b.epoch, b.clear_seq);
+            if last_reset.replace(generation) != generation {
+                sync.local_min_t_sig.set(None);
+                sync.frozen_t_sig.set(None);
+                sync.paused_sig.set(false);
+                sync.view_mode_sig.set(ScopeViewMode::Follow);
+                sync.show_cursors_sig.set(false);
+                sync.cursor_a_sig.set(None);
+                sync.cursor_b_sig.set(None);
+                sync.resume_after_measurement.set(false);
+            }
+        });
+
+        sync
+    }
 }
 
 pub(super) fn render_oscilloscope_block(
@@ -196,63 +474,242 @@ pub(super) fn render_oscilloscope_block(
     tab: Option<&str>,
 ) -> AnyElement {
     let root = panel_id.to_owned();
-    let (initial, vertical) = ctx.scope_groups.borrow().get(&root).cloned()
+    let sync = ScopeSync::new(ctx, panel_id, tab);
+    let (initial, initial_stack) = ctx
+        .scope_groups
+        .borrow()
+        .get(&root)
+        .cloned()
         .unwrap_or_else(|| (Vec::new(), true));
     let group = signal(initial);
-    let stacked = signal(vertical);
+    let stacked = signal(initial_stack);
+    let container_size = signal((820.0_f32, 480.0_f32));
+    let container_w = signal(820.0_f32);
+    let container_h = signal(480.0_f32);
+    let col_ratio = signal(0.5_f32);
+    let row_weights = signal(vec![1.0_f32]);
+    let row_heights = signal(vec![SCROLL_ROW_DEFAULT_PX]);
     let groups = Rc::clone(&ctx.scope_groups);
     let panel = root.clone();
+    let save_group_ctx = ctx.clone();
     effect(move || {
-        groups.borrow_mut().insert(panel.clone(), (group.get(), stacked.get()));
+        let next = (group.get(), stacked.get());
+        let changed = groups.borrow().get(&panel) != Some(&next);
+        groups.borrow_mut().insert(panel.clone(), next);
+        if changed {
+            save_group_ctx.save_scope_state();
+        }
     });
     let tab = tab.map(str::to_owned);
     let ctx = ctx.clone();
-    dynamic(move || {
-        let children = group.get();
-        let mut area = pane_layout(stacked);
-        for child in std::iter::once(0).chain(children.iter().copied()) {
-            let key = if child == 0 { root.clone() } else { format!("{root}::sub{child}") };
-            let preset = if child == 0 { tab.as_deref() } else { None };
-            let mut controls = view().flex().flex_row().flex_shrink_0().items_center().gap_1();
-            if child == 0 {
-                let setup = ctx.clone();
-                let base = root.clone();
-                controls = controls.child(compact_btn("+ 子示波器", false, move || {
-                    let mut panes = group.get_untracked();
-                    let id = (1..).find(|i| !panes.contains(i)).unwrap();
-                    let mut selections = setup.scope_selections.borrow_mut();
-                    let next = selections.entry(format!("{base}::sub{id}")).or_default();
-                    next.channels.clear();
-                    next.hidden.clear();
-                    drop(selections);
-                    panes.push(id);
-                    group.set(panes);
-                }));
-                if !children.is_empty() {
-                    controls = controls.child(layout_switch(stacked));
+    view()
+        .flex()
+        .flex_col()
+        .size_full()
+        .min_w(px(0.))
+        .min_h(px(0.))
+        .overflow_hidden()
+        .on_layout(
+            move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                let w = b.size.width.0.max(120.0);
+                let h = b.size.height.0.max(120.0);
+                let (ow, oh) = container_size.get_untracked();
+                if (w - ow).abs() >= 1.0 || (h - oh).abs() >= 1.0 {
+                    container_size.set((w, h));
+                    container_w.set(w);
+                    container_h.set(h);
                 }
-            } else {
-                let close = ctx.clone();
-                let id = key.clone();
-                controls = controls
-                    .child(text(format!("子示波器 {child}")).text_xs().text_color(pal::TEXT_SECONDARY))
-                    .child(compact_icon_btn("x", "关闭子示波器", false, move || {
-                        let mut panes = group.get_untracked();
-                        panes.retain(|v| *v != child);
-                        close.scope_selections.borrow_mut().remove(&id);
-                        close.scope_spectra.borrow_mut().remove(&id);
-                        group.set(panes);
-                    }));
+            },
+        )
+        .child(dynamic(move || {
+            let children = group.get();
+            let is_stacked = stacked.get();
+            let mut all_ids = Vec::with_capacity(children.len() + 1);
+            all_ids.push(0);
+            all_ids.extend(children.iter().copied());
+            let rows = scope_pane_rows(&all_ids, is_stacked);
+            let row_count = rows.len();
+            if row_weights.get_untracked().len() != row_count {
+                row_weights.set(vec![1.0_f32; row_count]);
             }
-            let chart = render_scope_pane(&ctx, &key, preset, controls.into_element());
-            let target = ctx.pdo_drag.pane(&key);
-            area = area.child(pane_slot().element_ref(&target).child(chart));
-        }
-        area.into_element()
-    }).into_element()
+            if row_heights.get_untracked().len() != row_count {
+                row_heights.set(vec![SCROLL_ROW_DEFAULT_PX; row_count]);
+            }
+            let scrollable = row_count > 3;
+            let row_min_h = scrollable.then_some(110.0);
+
+            let mut container = view()
+                .flex()
+                .flex_col()
+                .w_full()
+                .min_w(px(0.))
+                .bg(pal::BORDER);
+            container = if scrollable {
+                container.min_h(relative(1.))
+            } else {
+                container.size_full().min_h(px(0.)).overflow_hidden()
+            };
+
+            for (row_idx, row_ids) in rows.into_iter().enumerate() {
+                if row_idx > 0 {
+                    container = container.child(horizontal_resize_handle(
+                        row_idx - 1,
+                        row_count,
+                        scrollable,
+                        container_h,
+                        row_weights,
+                        row_heights,
+                    ));
+                }
+                let mut row = view()
+                    .flex()
+                    .flex_row()
+                    .w_full()
+                    .min_w(px(0.))
+                    .bg(pal::BORDER);
+                row = if scrollable {
+                    row.h(move || {
+                        px(row_heights
+                            .get()
+                            .get(row_idx)
+                            .copied()
+                            .unwrap_or(SCROLL_ROW_DEFAULT_PX))
+                    })
+                    .flex_shrink_0()
+                } else {
+                    row.flex_1()
+                        .flex_grow(move || {
+                            row_weights.get().get(row_idx).copied().unwrap_or(1.0)
+                        })
+                        .min_h(px(0.))
+                        .overflow_hidden()
+                };
+                let multi_col = row_ids.len() == 2;
+                for (col_idx, child) in row_ids.into_iter().enumerate() {
+                    if col_idx > 0 {
+                        row = row.child(vertical_resize_handle(container_w, col_ratio));
+                    }
+                    let is_sub = child != 0;
+                    let key = if is_sub {
+                        format!("{root}::sub{child}")
+                    } else {
+                        root.clone()
+                    };
+                    let preset = if is_sub { None } else { tab.as_deref() };
+                    let pane_controls = if !is_sub {
+                        let setup = ctx.clone();
+                        let base = root.clone();
+                        let mut controls = view()
+                            .flex()
+                            .flex_row()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_1()
+                            .child(compact_btn("+ 子示波器", false, move || {
+                                let mut panes = group.get_untracked();
+                                let id = (1..).find(|i| !panes.contains(i)).unwrap();
+                                let mut selections = setup.scope_selections.borrow_mut();
+                                let next =
+                                    selections.entry(format!("{base}::sub{id}")).or_default();
+                                next.channels.clear();
+                                next.hidden.clear();
+                                drop(selections);
+                                panes.push(id);
+                                group.set(panes);
+                            }));
+                        if children.len() >= 2 {
+                            controls = controls.child(layout_switch(stacked));
+                        }
+                        controls.into_element()
+                    } else {
+                        let close = ctx.clone();
+                        let id = key.clone();
+                        button()
+                            .accessibility_label(format!("关闭子示波器 {child}"))
+                            .app_class("transition duration-150 ease-out active:scale-[0.95]")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(22.0))
+                            .rounded(px(6.0))
+                            .cursor(Cursor::Pointer)
+                            .bg(pal::card_bg())
+                            .border_1()
+                            .border_color(pal::control_border())
+                            .hover(|h| h.bg(pal::HOVER_SURFACE))
+                            .tooltip(
+                                view()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(5.5))
+                                    .bg(pal::POPOVER_BG)
+                                    .border_1()
+                                    .border_color(pal::control_border())
+                                    .app_class("shadow-md")
+                                    .child(
+                                        text(format!("关闭子示波器 {child}"))
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(pal::TEXT_PRIMARY),
+                                    ),
+                            )
+                            .on_press(move || {
+                                let mut panes = group.get_untracked();
+                                panes.retain(|v| *v != child);
+                                close.scope_selections.borrow_mut().remove(&id);
+                                close.scope_spectra.borrow_mut().remove(&id);
+                                group.set(panes);
+                                close.save_scope_state();
+                            })
+                            .child(icon_svg("x", 12.0).text_color(pal::TEXT_SECONDARY))
+                            .into_element()
+                    };
+                    let chart = render_scope_pane(&ctx, &key, preset, sync, is_sub, pane_controls);
+                    let target = ctx.pdo_drag.pane(&key);
+                    let mut slot = pane_slot(row_min_h).element_ref(&target).child(chart);
+                    if multi_col {
+                        slot = slot.flex_grow(move || {
+                            let r = col_ratio.get();
+                            if col_idx == 0 { r } else { 1.0 - r }
+                        });
+                    }
+                    row = row.child(slot);
+                }
+                container = container.child(row);
+            }
+            if scrollable && row_count > 0 {
+                container = container.child(horizontal_resize_handle(
+                    row_count - 1,
+                    row_count,
+                    true,
+                    container_h,
+                    row_weights,
+                    row_heights,
+                ));
+            }
+
+            if scrollable {
+                scroll()
+                    .size_full()
+                    .min_w(px(0.))
+                    .min_h(px(0.))
+                    .child(container)
+                    .into_element()
+            } else {
+                container.into_element()
+            }
+        }))
+        .into_element()
 }
 
-fn render_scope_pane(ctx: &StudioCtx, panel_id: &str, tab: Option<&str>, pane_controls: AnyElement) -> AnyElement {
+fn render_scope_pane(
+    ctx: &StudioCtx,
+    panel_id: &str,
+    tab: Option<&str>,
+    sync: ScopeSync,
+    is_sub: bool,
+    pane_controls: AnyElement,
+) -> AnyElement {
     let time_chart_size = signal((820.0_f64, 420.0_f64));
     let time_hover_x = signal(None::<f64>);
     let last_wheel = Rc::new(RefCell::new(Instant::now() - Duration::from_secs(1)));
@@ -263,30 +720,16 @@ fn render_scope_pane(ctx: &StudioCtx, panel_id: &str, tab: Option<&str>, pane_co
 
     let selection = ctx.scope_selections.borrow().get(panel_id).cloned();
     let customized = selection.is_some() || tab.is_some();
-    let wait_for_preset =
-        std::cell::Cell::new(selection.is_none() && scope_buf_rc.borrow().preset_tabs.is_none());
+    let wait_for_preset = std::cell::Cell::new(
+        !is_sub && selection.is_none() && scope_buf_rc.borrow().preset_tabs.is_none(),
+    );
     let saved = selection
-        .or_else(|| scope_buf_rc.borrow().scope_defaults(tab))
+        .or_else(|| (!is_sub).then(|| scope_buf_rc.borrow().scope_defaults(tab)).flatten())
         .unwrap_or_default();
-    let start = saved
-        .from
-        .filter(|v| v.0 == scope_buf_rc.borrow().epoch)
-        .map(|v| v.1);
-    let init_vis = if customized || !saved.channels.is_empty() {
+    let init_vis = if is_sub || customized {
         saved.channels
     } else {
-        let b = scope_buf_rc.borrow();
-        if !b.default_visible.is_empty() {
-            b.default_visible.clone()
-        } else {
-            ctx.scope_frame.get_untracked()["channelChips"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|c| c["active"].as_bool() == Some(true))
-                .filter_map(|c| c["id"].as_str().map(str::to_owned))
-                .collect()
-        }
+        Vec::new()
     };
     let visible_channels = signal(init_vis);
     let hidden_channels = signal(saved.hidden);
@@ -294,50 +737,36 @@ fn render_scope_pane(ctx: &StudioCtx, panel_id: &str, tab: Option<&str>, pane_co
     let style_pop_ch = signal(None::<String>);
     let add_ch_pop_open = signal(false);
     let add_ch_query = signal(String::new());
-    let user_customized = signal(customized);
-    let win_s_sig = signal(saved.window.unwrap_or(2.0_f64));
-    // The dock remounts plots when its layout changes. Keep the inspected
-    // interval in the same recording, never across a clear or reconnect.
-    let restored_time = {
-        let b = scope_buf_rc.borrow();
-        if saved.time_view.generation == (b.epoch, b.clear_seq) {
-            saved.time_view
-        } else {
-            ScopeTimeView::default()
-        }
-    };
-    let view_mode_sig = signal(restored_time.mode);
-    let scale_mode_sig = signal(saved.scale_mode.unwrap_or_else(|| "dual".to_owned()));
-    let (mode, channel, edge, level) = trigger_values(&saved.trigger);
-    let trig_mode_sig = signal(mode);
-    let trig_ch_sig = signal(channel);
-    let trig_edge_sig = signal(edge);
-    let trig_lvl_sig = signal(level);
+    let user_customized = signal(customized || is_sub);
+    let ScopeSync {
+        win_s_sig,
+        view_mode_sig,
+        scale_mode_sig,
+        trig_mode_sig,
+        trig_ch_sig,
+        trig_edge_sig,
+        trig_lvl_sig,
+        show_fft_sig,
+        fft_points,
+        paused_sig,
+        frozen_t_sig,
+        local_min_t_sig,
+        show_cursors_sig,
+        cursor_a_sig,
+        cursor_b_sig,
+        next_cursor_b,
+        show_channels,
+        resume_after_measurement,
+        frozen_samples,
+    } = sync;
     let spectrum_view = ctx.scope_spectra.borrow_mut().panel(panel_id);
-    let restored = spectrum_view.get();
-    let show_fft_sig = signal(restored.enabled);
-    let fft_points = signal(restored.points);
-    let fft_band = signal(restored.band);
+    let fft_band = signal(spectrum_view.get().band);
     effect(move || {
         spectrum_view.set(crate::state::SpectrumView {
             enabled: show_fft_sig.get(),
             points: fft_points.get(),
             band: fft_band.get(),
         });
-    });
-    let paused_sig = signal(restored_time.frozen_t.is_some());
-    let frozen_t_sig = signal(restored_time.frozen_t);
-    let local_min_t_sig = signal(start);
-    let show_cursors_sig = signal(false);
-    let cursor_a_sig = signal(None::<f64>);
-    let cursor_b_sig = signal(None::<f64>);
-    let next_cursor_b = signal(false);
-
-    let pause_source = Rc::clone(&scope_buf_rc);
-    let frozen_samples = computed(move || {
-        paused_sig
-            .get()
-            .then(|| Rc::new(pause_source.borrow().clone()))
     });
 
     {
@@ -348,6 +777,7 @@ fn render_scope_pane(ctx: &StudioCtx, panel_id: &str, tab: Option<&str>, pane_co
             let hid = hidden_channels.get();
             let mode = view_mode_sig.get();
             let frozen_t = frozen_t_sig.get();
+            let mut persist_changed = false;
             if user_customized.get() || mode != ScopeViewMode::Follow || paused_sig.get()
                 || win_s_sig.get() != 2.0 || scale_mode_sig.get() != "dual"
                 || trig_mode_sig.get() != "auto" || !trig_ch_sig.get().is_empty()
@@ -355,9 +785,17 @@ fn render_scope_pane(ctx: &StudioCtx, panel_id: &str, tab: Option<&str>, pane_co
                 || local_min_t_sig.get().is_some()
                 || view_ctx.scope_selections.borrow().contains_key(&panel)
             {
+                let next_win = Some(win_s_sig.get());
+                let next_scale = Some(scale_mode_sig.get());
+                let next_trigger = json!({"mode":trig_mode_sig.get(), "channel":trig_ch_sig.get(), "edge":trig_edge_sig.get(), "level":trig_lvl_sig.get()});
                 let mut views = view_ctx.scope_selections.borrow_mut();
                 let selection = views.entry(panel.clone()).or_default();
                 let b = view_ctx.scope_buf.borrow();
+                persist_changed = selection.channels != added
+                    || selection.hidden != hid
+                    || selection.window != next_win
+                    || selection.scale_mode != next_scale
+                    || selection.trigger != next_trigger;
                 selection.time_view = ScopeTimeView {
                     generation: (b.epoch, b.clear_seq),
                     mode,
@@ -365,12 +803,15 @@ fn render_scope_pane(ctx: &StudioCtx, panel_id: &str, tab: Option<&str>, pane_co
                 };
                 selection.channels = added.clone();
                 selection.hidden = hid.clone();
-                selection.window = Some(win_s_sig.get());
-                selection.scale_mode = Some(scale_mode_sig.get());
-                selection.trigger = json!({"mode":trig_mode_sig.get(), "channel":trig_ch_sig.get(), "edge":trig_edge_sig.get(), "level":trig_lvl_sig.get()});
+                selection.window = next_win;
+                selection.scale_mode = next_scale;
+                selection.trigger = next_trigger;
                 selection.from = local_min_t_sig
                     .get()
                     .map(|t| (b.epoch, t));
+            }
+            if persist_changed {
+                view_ctx.save_scope_state();
             }
             if view_ctx.active_scope().as_deref() != Some(panel.as_str()) {
                 return;
@@ -381,31 +822,18 @@ fn render_scope_pane(ctx: &StudioCtx, panel_id: &str, tab: Option<&str>, pane_co
             }
         });
     }
-    {
+    if !is_sub {
         let buf_seed = Rc::clone(&scope_buf_rc);
         let tab = tab.map(str::to_owned);
-        let initial = buf_seed.borrow();
-        let last_reset = std::cell::Cell::new((initial.epoch, initial.clear_seq));
-        drop(initial);
         effect(move || {
             let _ = meta_gen.get();
             let b = buf_seed.borrow();
-            let generation = (b.epoch, b.clear_seq);
-            if last_reset.replace(generation) != generation {
-                local_min_t_sig.set(None);
-                frozen_t_sig.set(None);
-                paused_sig.set(false);
-                view_mode_sig.set(ScopeViewMode::Follow);
-                show_cursors_sig.set(false);
-                cursor_a_sig.set(None);
-                cursor_b_sig.set(None);
-            }
             if b.preset_tabs.is_some()
                 && wait_for_preset.replace(false)
                 && (!user_customized.get_untracked() || tab.is_some())
                 && let Some(selection) = b.scope_defaults(tab.as_deref())
             {
-                if !selection.channels.is_empty() {
+                if tab.is_some() && !selection.channels.is_empty() {
                     visible_channels.set(selection.channels);
                 }
                 if let Some(window) = selection.window {
@@ -420,17 +848,10 @@ fn render_scope_pane(ctx: &StudioCtx, panel_id: &str, tab: Option<&str>, pane_co
                 trig_lvl_sig.set(level);
                 trig_mode_sig.set(mode);
             }
-            if !user_customized.get_untracked()
-                && visible_channels.get_untracked().is_empty()
-                && !b.default_visible.is_empty()
+            if trig_mode_sig.get() != "auto"
+                && !b.channels.is_empty()
+                && !b.channels.contains(&trig_ch_sig.get_untracked())
             {
-                visible_channels.set(b.default_visible.clone());
-            }
-            if trig_mode_sig.get() == "auto" {
-                if !trig_ch_sig.get_untracked().is_empty() {
-                    trig_ch_sig.set(String::new());
-                }
-            } else if !b.channels.is_empty() && !b.channels.contains(&trig_ch_sig.get_untracked()) {
                 let hidden = hidden_channels.get_untracked();
                 let pick = visible_channels
                     .get_untracked()
@@ -519,38 +940,40 @@ fn render_scope_pane(ctx: &StudioCtx, panel_id: &str, tab: Option<&str>, pane_co
         );
         plot.axes["paused"] = paused.into();
         if paused && !vis.is_empty() {
-            plot.axes["emptyHint"] = "已冻结，点击播放继续".into();
+            plot.axes["emptyHint"] = "已冻结".into();
         }
         (Rc::new(plot), summary, window)
     });
 
-    let single_source = Rc::clone(&scope_buf_rc);
-    let armed_at = computed(move || {
-        if trig_mode_sig.get() != "single" || paused_sig.get() {
-            return None;
-        }
-        let _ = (trig_ch_sig.get(), trig_lvl_sig.get(), trig_edge_sig.get());
-        Some(
-            single_source
-                .borrow()
-                .rows
-                .back()
-                .map_or(f64::NEG_INFINITY, |r| r[0]),
-        )
-    });
-    effect(move || {
-        let Some(armed) = armed_at.get() else {
-            return;
-        };
-        let (plot, _, _) = time_plot_memo.get();
-        if let Some(t) = plot.axes["triggerMarker"]["t"].as_f64()
-            && t > armed
-        {
-            frozen_t_sig.set(plot.axes["fullXMax"].as_f64());
-            view_mode_sig.set(ScopeViewMode::Follow);
-            paused_sig.set(true);
-        }
-    });
+    if !is_sub {
+        let single_source = Rc::clone(&scope_buf_rc);
+        let armed_at = computed(move || {
+            if trig_mode_sig.get() != "single" || paused_sig.get() {
+                return None;
+            }
+            let _ = (trig_ch_sig.get(), trig_lvl_sig.get(), trig_edge_sig.get());
+            Some(
+                single_source
+                    .borrow()
+                    .rows
+                    .back()
+                    .map_or(f64::NEG_INFINITY, |r| r[0]),
+            )
+        });
+        effect(move || {
+            let Some(armed) = armed_at.get() else {
+                return;
+            };
+            let (plot, _, _) = time_plot_memo.get();
+            if let Some(t) = plot.axes["triggerMarker"]["t"].as_f64()
+                && t > armed
+            {
+                frozen_t_sig.set(plot.axes["fullXMax"].as_f64());
+                view_mode_sig.set(ScopeViewMode::Follow);
+                paused_sig.set(true);
+            }
+        });
+    }
     let paints = Rc::clone(&ctx.scope_paints);
     let hover_samples = Rc::clone(&scope_buf_rc);
     let time_drawing = computed(move || {
@@ -630,19 +1053,40 @@ fn render_scope_pane(ctx: &StudioCtx, panel_id: &str, tab: Option<&str>, pane_co
         cursor_a_sig,
         cursor_b_sig,
         next_cursor_b,
+        show_channels,
         frozen_samples,
         time_plot_memo,
-        resume_after_measurement: signal(false),
+        resume_after_measurement,
     };
     toolbar.bind_controls(ctx, panel_id);
-    let toolbar = toolbar.render(ctx, pane_controls);
+    let (main_toolbar, sub_overlay) = if is_sub {
+        (
+            None,
+            Some(
+                view()
+                    .absolute()
+                    .top(px(6.0))
+                    .right(px(6.0))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .child(picker::channel_picker_compact(controls))
+                    .child(pane_controls)
+                    .into_element(),
+            ),
+        )
+    } else {
+        (Some(toolbar.render(ctx, pane_controls)), None)
+    };
     view()
+        .relative()
         .flex()
         .flex_col()
         .w_full()
         .h_full()
         .bg(pal::app_bg())
-        .child(toolbar)
+        .when_some(main_toolbar, |v, bar| v.child(bar))
         .child(dynamic(move || {
             let Some(cs) = cursor_summary_memo.get() else {
                 return view().into_element();
@@ -806,11 +1250,10 @@ fn render_scope_pane(ctx: &StudioCtx, panel_id: &str, tab: Option<&str>, pane_co
                     }
                 }))
         })
+        .when_some(sub_overlay, |v, ov| v.child(ov))
         .into_element()
 }
 
-// Mouse moves also arrive when a dock splitter or a channel is dragged
-// across the plot. Only a primary press inside this plot can start a pan.
 fn pannable_plot(
     hover: Signal<Option<f64>>,
     threshold: f64,
@@ -850,13 +1293,11 @@ fn pannable_plot(
                 hover.set(Some(x));
             }
         })
-        // Short pans may still generate a click on release.
         .on_press(move |e: &PressEvent| {
             if !dragged.get_untracked() {
                 click(e);
             }
         })
-        // PressUp also fires when motion cancels a click, before button release.
         .on_mouse_up(move |_: &MouseEvent| last_x.set(None))
         .on_mouse_leave(move |_: &MouseEvent| {
             last_x.set(None);
@@ -876,8 +1317,6 @@ fn wheel_view(
     let previous = (max - min).max(MIN_TIME_SPAN_S);
     let scaled = previous / factor;
     let span = if scaled.is_finite() { scaled.max(MIN_TIME_SPAN_S) } else { previous };
-    // Wheel zoom leaves live overview at the latest sample. Paused and
-    // manually panned plots keep the time under the pointer fixed.
     if !paused && matches!(mode, ScopeViewMode::All | ScopeViewMode::Follow) {
         return (ScopeViewMode::Follow, span);
     }
@@ -932,14 +1371,6 @@ mod pane_tests {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
     struct PaneDemoProps {}
 
-    #[component]
-    fn PaneDemo(_props: PaneDemoProps, _cx: Scope<NoEvent>) -> impl IntoElement {
-        let stacked = signal(true);
-        pane_layout(stacked)
-            .child(pane_slot().on_press(move || stacked.set(false)))
-            .child(pane_slot().on_press(move || stacked.set(true)))
-    }
-
     #[test]
     fn resizing_or_dragging_across_plots_cannot_start_a_pan() {
         thread_local! {
@@ -957,7 +1388,12 @@ mod pane_tests {
                     |_| panic!("a drag cannot count as a click"),
                 )
             };
-            pane_layout(signal(true)).child(plot(0)).child(plot(1))
+            view()
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(plot(0))
+                .child(plot(1))
         }
         let mut core = Core::new(ApproxTextEngine, Size::new(px(800.), px(600.)));
         core.mount_root(&Root::new::<PlotDemo>(PaneDemoProps::default));
@@ -983,7 +1419,6 @@ mod pane_tests {
                 Some(MouseButton::Left),
             ))
         };
-        // The divider owns the press, but the pointer passes over a resizing plot.
         for x in [100., 104., 111.] {
             core.set_viewport(Size::new(px(800.), px(500. + x)));
             core.commit();
@@ -1012,31 +1447,39 @@ mod pane_tests {
     }
 
     #[test]
-    fn scopes_switch_between_rows_and_columns_without_remounting() {
-        let mut core = Core::new(ApproxTextEngine, Size::new(px(800.), px(600.)));
-        let root = Root::new::<PaneDemo>(PaneDemoProps::default);
-        core.mount_root(&root);
-        let initial = core.commit().unwrap();
-        let mut panes = initial.items.iter().filter_map(|item| match item {
-            MountItem::Create { id, .. } if core.listens(*id, EventKind::Press) => Some(*id),
-            _ => None,
-        }).collect::<Vec<_>>();
-        panes.sort_by_key(|id| core.measure(*id).unwrap().page.y.0 as i32);
-        assert_eq!(panes.len(), 2);
-        for axis in [0, 1, 0] {
-            let a = core.measure(panes[0]).unwrap();
-            let b = core.measure(panes[1]).unwrap();
-            assert_eq!(a.frame.size, b.frame.size);
-            if axis == 0 {
-                assert_eq!(a.frame.size, Size::new(px(800.), px(299.)));
-                assert_eq!(b.page.y - a.page.y, px(301.));
-            } else {
-                assert_eq!(a.frame.size, Size::new(px(399.), px(600.)));
-                assert_eq!(b.page.x - a.page.x, px(401.));
-            }
-            assert!(core.component_event(panes[axis], EventKind::Press,
-                &EventPayload::Press(PressEvent::default())));
-            core.commit();
-        }
+    fn adaptive_grid_groups_sub_scopes_cleanly_by_count() {
+        assert_eq!(scope_pane_rows(&[0], false), vec![vec![0]]);
+        assert_eq!(scope_pane_rows(&[0, 1], false), vec![vec![0], vec![1]]);
+        assert_eq!(
+            scope_pane_rows(&[0, 1, 2], false),
+            vec![vec![0], vec![1, 2]]
+        );
+        assert_eq!(
+            scope_pane_rows(&[0, 1, 2, 3], false),
+            vec![vec![0, 1], vec![2, 3]]
+        );
+        assert_eq!(
+            scope_pane_rows(&[0, 1, 2, 3, 4], false),
+            vec![vec![0, 1], vec![2, 3], vec![4]]
+        );
+        assert_eq!(
+            scope_pane_rows(&[0, 1, 2, 3], true),
+            vec![vec![0], vec![1], vec![2], vec![3]]
+        );
+    }
+
+    #[test]
+    fn resize_handles_conserve_total_weight_and_enforce_minimum_share() {
+        let next = resize_adjacent(&[1.0, 1.0], 0, 100.0, 400.0);
+        assert!((next[0] - 1.5).abs() < 1e-5);
+        assert!((next[1] - 0.5).abs() < 1e-5);
+
+        let clamped = resize_adjacent(&[1.0, 1.0], 0, 900.0, 400.0);
+        assert!((clamped[0] + clamped[1] - 2.0).abs() < 1e-5);
+        assert!(clamped[1] >= 0.23);
+
+        assert!((resize_ratio(0.5, 100.0, 500.0) - 0.7).abs() < 1e-5);
+        assert_eq!(resize_ratio(0.5, 900.0, 500.0), 0.85);
+        assert_eq!(resize_ratio(0.5, -900.0, 500.0), 0.15);
     }
 }

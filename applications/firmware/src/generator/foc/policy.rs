@@ -356,7 +356,6 @@ pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
             )
             .collect();
     let mut fixed_rules = crate::firmware_policy::fixed_rules();
-    // The report must describe the compiled thresholds, including defaults.
     let limits = array(&project["design"]["faults"]).iter()
         .filter(|r| crate::deployment::calibration_faults::applicable(project, text(&r["detection"]["kind"])))
         .filter_map(|r| {

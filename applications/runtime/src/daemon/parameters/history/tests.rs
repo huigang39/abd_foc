@@ -16,8 +16,6 @@ fn put(buf: &mut [u8], start: usize, words: &[u32]) {
     }
 }
 
-// A real Client roundtrip, including request and response CRCs. Latest is
-// stored before an older version, with a skipped corrupt slot in between.
 fn replay(region: u32, requested: Option<u64>, payload: &[u8], bad: bool) -> Result<Value, String> {
     let entries = vec![
         json!({"parameterId":0x1240,"label":"正向残余","unit":"N*m","value":999}),

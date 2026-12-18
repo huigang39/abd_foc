@@ -206,7 +206,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             project,
             &mut issues,
             "encoderCapability",
-            "电机侧编码器",
+            "电机轴编码器",
             "algo-current",
             "angleSource",
         );
@@ -250,7 +250,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             project,
             &mut issues,
             "encoderCapability",
-            "电机侧编码器",
+            "电机轴编码器",
             "algo-observer",
             "startupStrategy",
         );
@@ -270,7 +270,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             project,
             &mut issues,
             "encoderCapability",
-            "电机侧编码器",
+            "电机轴编码器",
             "app-calibration",
             "procedures",
         );
@@ -279,7 +279,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "hall-calibration-type",
                 "error",
                 "霍尔校准需要霍尔编码器",
-                "在电机侧编码器中选择霍尔方案",
+                "在电机轴编码器中选择霍尔方案",
                 "app-calibration",
                 "procedures",
             ));
@@ -431,7 +431,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             project,
             &mut issues,
             "outputEncoderCapability",
-            "输出轴侧编码器",
+            "输出轴编码器",
             "app-control",
             "positionFeedback",
         );
@@ -489,7 +489,7 @@ fn current_loop(project: &Value, issues: &mut Vec<Value>) {
         }
     }
     if !missing.is_empty() {
-        issues.push(issue("current-loop-motor-parameters","pending","电流环电机参数待补齐",format!("请先选择执行器, 并补齐其电机参数: {}. 内部增益保持未知, 不使用货架中的其他执行器或旧 PI 值代替",missing.join(",")),"algo-current",""));
+        issues.push(issue("current-loop-motor-parameters","pending","电流环电机参数待补齐",format!("请先选择执行器, 并补齐其电机参数: {}. 内部增益保持未知, 不使用预设库中的其他执行器或旧 PI 值代替",missing.join(",")),"algo-current",""));
     } else if bandwidth.is_some_and(|v| {
         v > 0.0
             && ["resistanceOhm", "inductanceDH", "inductanceQH"]
@@ -573,7 +573,7 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
                         &format!("calibration-{id}-current"),
                         "error",
                         "强拖电流必须大于零",
-                        format!("{title}强拖电流必须为大于零的有限值"),
+                        format!("{title}强拖电流必须为大于零的有效数值"),
                         "app-calibration",
                         current_key,
                     ));
@@ -670,10 +670,10 @@ fn compensation(project: &Value, issues: &mut Vec<Value>) {
         }
     }
     for (key, label, strict) in [
-        ("viscousNmPerRadS", "电机侧黏性摩擦系数", false),
-        ("coulombNm", "电机侧库仑摩擦力矩", false),
+        ("viscousNmPerRadS", "电机轴黏滞摩擦系数", false),
+        ("coulombNm", "电机轴库仑摩擦力矩", false),
         ("transitionRadS", "过零平滑速度", true),
-        ("maxCompensationNm", "电机侧补偿力矩上限", true),
+        ("maxCompensationNm", "电机轴补偿力矩上限", true),
     ] {
         let missing = !known(&params[key]);
         if missing
@@ -772,7 +772,7 @@ fn comms(project: &Value, issues: &mut Vec<Value>) {
                 format!("comms-transport-{id}"),
                 "pending",
                 format!("{name}类型待选择"),
-                "请选择 CAN, 以太网或 RS485",
+                "请选择 CAN, 以太网或 RS-485",
                 Some(bus),
             );
         }
@@ -983,7 +983,7 @@ fn cia402(project: &Value, issues: &mut Vec<Value>) {
                 &format!("profile-range-{key}"),
                 "error",
                 "规划参数必须大于零".into(),
-                "有限的正数才可作为轨迹斜率, 窗口或稳定时间",
+                "大于 0 的有效数值才可作为轨迹斜率, 窗口或稳定时间",
                 "app-state",
                 "cia402Modes",
             );
@@ -1072,7 +1072,7 @@ fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
                                     && path["enabled"] != false
                             })
                         {
-                            add(key,if known(value){"error"}else{"pending"},"预驱故障输入待绑定","请选择已配置且有效的硬件保护路径; 添加故障项不会自动配置或启用该路径".into());
+                            add(key,if known(value){"error"}else{"pending"},"栅极驱动故障输入待绑定","请选择已配置且有效的硬件保护路径; 添加故障项不会自动配置或启用该路径".into());
                         }
                     } else if !value.is_null()
                         && matches!(
@@ -1134,7 +1134,7 @@ fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
         }
         let message = match text(&fault["action"]) {
             _ if crate::generator::foc::direct_fault_supported(project, fault) => String::new(),
-            "brake" => format!("{title}的短接制动尚未接入目标输出控制, 不能替换为关闭 PWM"),
+            "brake" => format!("{title}的主动短路制动尚未接入目标输出控制, 不能替换为关闭 PWM"),
             "none" => format!("{title}的无动作策略尚未接入; 当前诊断实现会锁存停机"),
             _ if !detection.is_null() => {
                 format!("{title}的检测与逐项动作尚未接入固件生成, 不能仅保存参数而忽略检测")

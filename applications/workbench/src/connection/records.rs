@@ -217,13 +217,9 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
                         .items_center()
                         .justify_between()
                         .child(
-                            text(if busy {
-                                "正在处理…"
-                            } else {
-                                "导出文件保存在 calibration 或 scope 目录"
-                            })
-                            .text_xs()
-                            .text_color(pal::TEXT_SECONDARY),
+                            text(if busy { "正在处理…" } else { "" })
+                                .text_xs()
+                                .text_color(pal::TEXT_SECONDARY),
                         )
                         .child(action_btn("返回", None, BtnTone::Outline, false, back)),
                 ),

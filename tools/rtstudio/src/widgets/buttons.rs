@@ -126,7 +126,7 @@ pub fn compact_icon_btn(
     on_click: impl Fn() + 'static,
 ) -> AnyElement {
     let tip_str = tip.into();
-    let fg = if icon == "trash" {
+    let fg = if icon == "trash" || icon == "stop" {
         pal::DANGER
     } else if active {
         pal::primary_fg()

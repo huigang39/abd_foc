@@ -41,9 +41,9 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
         add(
             "torqueSensorResource",
             if generic {
-                "力矩传感器需要 RS485 UART, 8N1"
+                "力矩传感器需要 RS-485 UART, 8N1"
             } else {
-                "当前力矩板级适配支持 USART3, RS485, 8N1"
+                "当前力矩板级适配支持 USART3, RS-485, 8N1"
             },
         );
     }
@@ -90,7 +90,7 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
             "PB14" => (2, 14),
             "PD12" => (4, 12),
             _ => {
-                add("torqueSensorResource", "USART3 RS485 DE 引脚不匹配");
+                add("torqueSensorResource", "USART3 RS-485 DE 引脚不匹配");
                 (0, 0)
             }
         }

@@ -14,7 +14,7 @@ pub(super) fn run_fault_command(args: &[String], default_warning: bool) -> Resul
         None => {
             if target_gui {
                 discover_gui_port()
-                    .ok_or_else(|| "未检测到正在运行的 RTStudio 上位机 GUI".to_owned())?
+                    .ok_or_else(|| "未检测到正在运行的 RTStudio 工作台".to_owned())?
             } else {
                 8088
             }

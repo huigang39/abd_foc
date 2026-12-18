@@ -46,6 +46,7 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
 
                     for ws in workspaces {
                         let ws_id = ws["id"].as_str().unwrap_or("").to_owned();
+                        let ws_title = ws["title"].as_str().unwrap_or(&ws_id).to_owned();
                         let ws_icon = ws["icon"].as_str().unwrap_or(&ws_id).to_owned();
                         let err_path = ws["errorCountPath"].as_str().map(str::to_owned);
                         let act_path = ws["activeDotPath"].as_str().map(str::to_owned);
@@ -82,6 +83,21 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                                         }
                                     })
                                 })
+                                .tooltip(
+                                    view()
+                                        .px_2()
+                                        .py_1()
+                                        .rounded(px(5.0))
+                                        .bg(pal::POPOVER_BG)
+                                        .border_1()
+                                        .border_color(pal::BORDER_STRONG)
+                                        .app_class("shadow-md")
+                                        .child(
+                                            text(ws_title)
+                                                .text_xs()
+                                                .text_color(pal::TEXT_PRIMARY),
+                                        ),
+                                )
                                 .when_some(c.guide.marker(&target), |t, marker| t.child(marker))
                                 .on_press(move || {
                                     c_sw.active_workspace.set(id_sw.clone());

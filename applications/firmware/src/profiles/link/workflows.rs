@@ -45,8 +45,6 @@ impl Definition {
         {
             workflow["poll"]["timeoutSeconds"] = json!(us / 1e6 + 15.);
             if workflow["id"] == "friction_id" {
-                // Per point, allow the heat budget, initial standstill and up to
-                // eight interrupted sweeps with two controlled stops each.
                 let per_point = us / 1e6 + 1800. + 25. * 18.;
                 for v in workflow["variants"].as_array_mut().into_iter().flatten() {
                     let n = if v["id"] == "all" { 4. } else { 1. };

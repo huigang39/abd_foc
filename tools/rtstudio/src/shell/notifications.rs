@@ -209,6 +209,15 @@ pub(super) fn render_notification_detail(ctx: &StudioCtx) -> AnyElement {
         let Some(item) = selected.get() else {
             return view().into_element();
         };
+        on_key_with(
+            "escape",
+            KeyOptions {
+                when: nsh_core::keymap::When::Always,
+                over_focused: nsh_core::keymap::OverFocused::Always,
+                ..Default::default()
+            },
+            move |_| selected.set(None),
+        );
         let (icon, color) = toast_kind_icon_and_color(&item.tone);
         let payload = Rc::new(format!("{}\n{}", item.title, item.detail));
         let copy_label = signal("复制全文");

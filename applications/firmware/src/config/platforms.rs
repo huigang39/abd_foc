@@ -288,7 +288,6 @@ pub struct Platform {
 }
 impl Platform {
     pub(crate) fn mailbox_addresses(&self, project: &Value) -> (u32, u32) {
-        // The external communication core uses the low SRAM4 addresses on STM32H7.
         if self.backend == Backend::Stm32h7
             && crate::communication::enabled(project, "shared_memory")
         {
@@ -312,7 +311,7 @@ impl Platform {
             if self.single_core
                 && (bootloader.cores.len() != 1 || bootloader.cores[0].id != self.control_core)
             {
-                return Err("单核平台只能声明本 MCU 的 BootLoader 运行核".into());
+                return Err("单核平台只能声明本 MCU 的 Bootloader 运行核".into());
             }
         }
         if self.schema != 1

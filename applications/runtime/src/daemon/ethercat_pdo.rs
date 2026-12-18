@@ -42,7 +42,6 @@ impl RtlinkDaemonState {
         cmd[3] = eff_flags;
         cmd[4..8].copy_from_slice(&sequence.to_le_bytes());
 
-        // EthercatCommand values[0..15] start at byte 8 (HostMailbox values start at 40).
         let routed_off = self
             .profile
             .connection
@@ -68,7 +67,6 @@ impl RtlinkDaemonState {
         if routed_off != 16 && trq_ff.is_finite() {
             cmd[16..20].copy_from_slice(&trq_ff.to_le_bytes());
         }
-        // Bytes 20..24 are reserved_current (values[3]), which host.c requires to be 0.0.
         if let Some(kp) = self
             .rxpdo_values
             .get("pd_kp")
@@ -85,7 +83,6 @@ impl RtlinkDaemonState {
         {
             cmd[28..32].copy_from_slice(&(kd as f32).to_le_bytes());
         }
-        // Sound frame rides in values[10..14] (bytes 48..68), matching ethercat_bridge.h -> host.c.
         if eff_flags == 0
             && let Some(snd) = sound
         {
@@ -101,7 +98,6 @@ impl RtlinkDaemonState {
         if inputs.len() < ABD_ETHERCAT_TX_BYTES {
             return false;
         }
-        // EthercatFeedback[0..132] is bit-identical to HostMailbox[124..256] (feedback + echo).
         let mut buf = [0u8; 256];
         buf[32..100].copy_from_slice(&self.ethercat_last_cmd[0..68]);
         buf[124..256].copy_from_slice(&inputs[0..132]);
@@ -275,7 +271,6 @@ impl RtlinkDaemonState {
         self.ethercat_last_cmd = init_cmd;
         master.start()?;
 
-        // Send an initial controlword=0 frame so host.c claims session ownership before enable.
         if self.pending_ctrl_pulses.front() != Some(&0) {
             self.pending_ctrl_pulses.push_front(0);
         }
@@ -506,7 +501,6 @@ mod tests {
         assert_eq!(cmd[2] as i8, 9);
         assert_eq!(cmd[3], 0);
         assert_eq!(u32::from_le_bytes(cmd[4..8].try_into().unwrap()), 42);
-        // Mode 9 routes target to velocity (offset 12) and keeps reserved_current (20..24) at 0.
         assert_eq!(f32::from_le_bytes(cmd[12..16].try_into().unwrap()), 1.5);
         assert_eq!(f32::from_le_bytes(cmd[16..20].try_into().unwrap()), 0.3);
         assert_eq!(f32::from_le_bytes(cmd[20..24].try_into().unwrap()), 0.0);
@@ -518,7 +512,6 @@ mod tests {
             );
         }
 
-        // Calibration/parameter flags != 0 must never place sound data in values[10..14].
         let flagged = s.build_ethercat_command(6, 9, 1, 43, 0.0, 0.0, 0.0, Some(snd));
         assert_eq!(&flagged[48..68], &[0u8; 20]);
     }
@@ -538,20 +531,14 @@ mod tests {
         .unwrap();
 
         let mut inputs = [0u8; ABD_ETHERCAT_TX_BYTES];
-        // statusword = 0x27 (enabled), valid = 0x0f
         inputs[0..2].copy_from_slice(&0x0027u16.to_le_bytes());
         inputs[3] = 0x0f;
-        // iq at HostFeedback offset 32 (mailbox 156)
         inputs[32..36].copy_from_slice(&1.25_f32.to_le_bytes());
-        // bus_voltage at HostFeedback offset 44 (mailbox 168)
         inputs[44..48].copy_from_slice(&48.5_f32.to_le_bytes());
-        // command_echo.controlword at EthercatFeedback offset 124 (mailbox 248)
         inputs[124..126].copy_from_slice(&15u16.to_le_bytes());
-        // command_echo.features at offset 127 (mailbox 251)
         inputs[127] = 3;
-        // diagnostics[37] starts at offset 132 with DIAG_MAGIC
         inputs[132..136].copy_from_slice(&DIAG_MAGIC.to_le_bytes());
-        inputs[140..144].copy_from_slice(&0x0004u32.to_le_bytes()); // faults
+        inputs[140..144].copy_from_slice(&0x0004u32.to_le_bytes());
 
         assert!(s.decode_ethercat_feedback(&inputs));
         assert_eq!(s.txpdo_values["statusword"], 0x27 as f64);

@@ -19,9 +19,9 @@ impl ProjectService {
 
     pub(super) fn load_project_inner(&mut self, path: &Path, notify: bool, require_sdk: bool) -> Result<(), String> {
         let resolved = paths::resolve_project_file(path);
-        let bytes = std::fs::read(&resolved).map_err(|e| format!("读取工程失败: {e}"))?;
+        let bytes = std::fs::read(&resolved).map_err(|e| format!("读取工程失败：{e}"))?;
         let parsed: Value =
-            serde_json::from_slice(&bytes).map_err(|e| format!("解析工程 JSON 失败: {e}"))?;
+            serde_json::from_slice(&bytes).map_err(|e| format!("解析工程 JSON 失败：{e}"))?;
         if parsed["schemaVersion"].as_u64().is_some_and(|v|v>3) {
             return Err("此工程格式较新，请切换到支持该格式的版本，原文件已保留".into());
         }
@@ -92,9 +92,22 @@ impl ProjectService {
         {
             Some(p) => p,
             None => {
-                let name = self.configuration["name"].as_str().unwrap_or("NewProject");
+                let name = self.configuration["name"].as_str().unwrap_or("NewProject").trim();
+                if name.is_empty()
+                    || name == "."
+                    || name == ".."
+                    || name.contains('/')
+                    || name.contains('\\')
+                    || name.contains(':')
+                {
+                    return Err("工程名称包含非法路径字符或为空".into());
+                }
                 let dir = paths::projects_directory(&self.root).join(name);
-                dir.join(format!("{name}.rtcode.json"))
+                let target = dir.join(format!("{name}.rtcode.json"));
+                if target.exists() {
+                    return Err(format!("同名工程「{name}」已存在，请先修改工程名称或另存为"));
+                }
+                target
             }
         };
         self.write_project_file(&target)?;
@@ -122,13 +135,14 @@ impl ProjectService {
                 && doc["schemaVersion"].as_u64().is_some_and(|v|v>3) {
                 return Err("不能覆盖较新格式的工程，请另存为旧版副本".into());
             }
-            if let Some(store)=actuator_updates::Store::installed(){
-                let version=store.status()?.active;
-                let dir=parent.join(".rtstudio-backups").join(version.to_string());
-                let backup=dir.join(target.file_name().ok_or("工程名无效")?);
-                if !backup.try_exists().map_err(|e|e.to_string())? {
-                    std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
-                    atomic_project_write(&backup,&previous,false)?;
+            if let Some(store) = actuator_updates::Store::installed()
+                && let Ok(status) = store.status()
+            {
+                let dir = parent.join(".rtstudio-backups").join(status.active.to_string());
+                let backup = dir.join(target.file_name().ok_or("工程名无效")?);
+                if !backup.try_exists().map_err(|e| e.to_string())? {
+                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                    atomic_project_write(&backup, &previous, false)?;
                 }
             }
         }

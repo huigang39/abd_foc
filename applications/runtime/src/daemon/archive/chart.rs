@@ -174,7 +174,6 @@ impl Plot {
     }
 
     fn line(&self, out: &mut impl Write, points: &[[f64; 2]], color: &str) -> io::Result<()> {
-        // Preserve peaks in the preview. The CSV contains the full captured series.
         write!(
             out,
             r#"<polyline fill="none" stroke="{color}" stroke-width="1.8" points=""#

@@ -1,8 +1,5 @@
 #include "checksum.h"
 
-/* crc32_nibbles[r][n] is nibble n advanced by 4 * (r + 1) reflected
- * CRC steps with polynomial 0xedb88320. Splitting a byte into nibbles
- * keeps all four byte positions in 512 bytes of read-only storage. */
 static const uint32_t crc32_nibbles[8][16] = {
     {0x00000000u, 0x1db71064u, 0x3b6e20c8u, 0x26d930acu,
      0x76dc4190u, 0x6b6b51f4u, 0x4db26158u, 0x5005713cu,
@@ -46,8 +43,6 @@ static inline uint32_t byte_contribution(uint8_t value, unsigned bytes_after) {
 uint32_t checksum_crc32_update(uint32_t crc, const volatile void *data, size_t size) {
     const volatile uint8_t *bytes = data;
     while (size >= 4u) {
-        /* Keep the original order and width of volatile accesses, including
-         * unaligned mailbox spans. The four lookups are independent. */
         const uint8_t a = (uint8_t)(bytes[0] ^ crc);
         const uint8_t b = (uint8_t)(bytes[1] ^ (crc >> 8));
         const uint8_t c = (uint8_t)(bytes[2] ^ (crc >> 16));

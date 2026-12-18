@@ -7,8 +7,6 @@ use crate::theme::dark;
 use nsh_core::{element::canvas, prelude::*};
 use std::rc::Rc;
 
-// Fractions of the original axes. Vertical fractions increase upwards.
-// Keep the plot rectangle fixed when finer tick labels appear.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Span(f64, f64);
 
@@ -163,7 +161,6 @@ impl Drag {
     }
 }
 
-/// Independent two-dimensional viewport for calibration plots. Does not change the live timebase.
 pub fn characteristic_view(plot: ScopePlot, id: &'static str) -> AnyElement {
     let size = signal((820., 420.));
     let bounds = signal(Viewport::FULL);
@@ -244,7 +241,6 @@ pub fn characteristic_view(plot: ScopePlot, id: &'static str) -> AnyElement {
         .on_mouse_move(move |e: &MouseEvent| {
             let to = coords(e.position);
             if let Some(button) = e.pressed_button {
-                // Primary drags must start in this chart, never on a dock divider.
                 if button == MouseButton::Left && drag.get_untracked().is_none() {
                     return;
                 }
@@ -264,7 +260,6 @@ pub fn characteristic_view(plot: ScopePlot, id: &'static str) -> AnyElement {
             }
             hover.set(Some(to));
         })
-        // PressUp also fires when a drag cancels a click. Only MouseUp commits the box.
         .on_mouse_up(move |e: &MouseEvent| end(coords(e.position)))
         .on_press(move |e: &PressEvent| {
             if e.clicks == 2 {

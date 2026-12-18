@@ -1,6 +1,6 @@
 {
   "name": "abd_foc_stm32h7",
-  "description": "Unified SDO/PDO external rtlink JSON profile for ABD-FOC STM32H745 (dual J-Link mailbox & CiA-402 EtherCAT bindings)",
+  "description": "Unified SDO/PDO external rtlink JSON profile for ABD-FOC STM32H745 (dual J-Link mailbox & CiA 402 EtherCAT bindings)",
   "connection": {
     "transport": "jlink",
     "device": "STM32H745II",
@@ -17,7 +17,7 @@
   "sdo": [
     {
       "id": "statusword",
-      "name": "CiA-402 状态字",
+      "name": "CiA 402 状态字",
       "group": "状态",
       "address": "0x3800017C",
       "index": "0x6041:0x00",
@@ -66,7 +66,7 @@
     },
     {
       "id": "inverter_temp_c",
-      "name": "逆变器温度",
+      "name": "驱动板温度",
       "group": "温度",
       "address": "0x380001AC",
       "type": "f32",
@@ -89,7 +89,7 @@
     "txpdo": [
       {
         "id": "statusword",
-        "name": "CiA-402 状态字",
+        "name": "CiA 402 状态字",
         "group": "状态",
         "address": "0x3800017C",
         "index": "0x6041:0x00",
@@ -195,7 +195,7 @@
       },
       {
         "id": "inverter_temp_c",
-        "name": "逆变器温度",
+        "name": "驱动板温度",
         "group": "温度",
         "address": "0x380001AC",
         "type": "f32",

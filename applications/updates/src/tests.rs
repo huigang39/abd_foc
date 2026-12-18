@@ -23,7 +23,6 @@ fn setup() -> (tempfile::TempDir, Store, PathBuf, PathBuf) {
     let next = home.join("next");
     let input = home.join("copy");
     fs::create_dir(&input).unwrap();
-    // Use a distinct application tree so the base's public key and version stay untouched.
     let copy = home.join("base").join("ABD-FOC-0.2.0-windows-x64.zip");
     zip::ZipArchive::new(fs::File::open(copy).unwrap())
         .unwrap()
@@ -214,7 +213,7 @@ fn remote_switch_reuses_only_matching_verified_files() {
     let v = s.import(&feed).unwrap();
     s.cancel().unwrap();
     fs::remove_file(zip).unwrap();
-    assert!(s.stage_remote(&data, &doc, tmp.path(), true).is_err()); // Paused
+    assert!(s.stage_remote(&data, &doc, tmp.path(), true).is_err());
     assert!(s.status().unwrap().pending.is_none());
     s.pause(false).unwrap();
     assert_eq!(s.stage_remote(&data, &doc, tmp.path(), true).unwrap(), v);

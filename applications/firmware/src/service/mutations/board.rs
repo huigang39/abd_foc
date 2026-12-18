@@ -1,7 +1,6 @@
 use super::*;
 
 impl ProjectService {
-    // The sampler consumes volts per ampere. The board editor uses its reciprocal.
     pub(super) fn sync_board_setting(&mut self, pointer: &str) {
         let idx = self.active_equipment_index("drivers");
         let Some(key) = pointer.strip_prefix(&format!("/catalog/drivers/{idx}/")) else {
@@ -67,9 +66,7 @@ impl ProjectService {
             .into_iter()
             .flatten()
             .find(|preset| preset["id"].as_str() == Some(base_id))
-            .ok_or_else(|| format!("找不到板卡预设 {target_id}"))?;
-        // A variant switch only changes the board. Keep the project's core assignments,
-        // toolchain, communication configuration and flash layout on the same platform.
+            .ok_or_else(|| format!("找不到驱动板预设 {target_id}"))?;
         let keep_platform = variant.is_some() && crate::neo_pins::supported(&self.configuration);
         let prev_drv_params = self.configuration["instances"]["hw-drivers"]["parameters"].clone();
         let had_enc = prev_drv_params["encoderCapability"] == "present";
@@ -80,14 +77,14 @@ impl ProjectService {
         let mcu = drv["mcu"]
             .as_str()
             .filter(|mcu| !mcu.is_empty())
-            .ok_or("板卡预设未声明 MCU")?
+            .ok_or("驱动板预设未声明 MCU")?
             .to_owned();
         let mcu_def = configuration::mcu_definition(&mcu);
         let boot_core = mcu_def["cores"]
             .as_array()
             .and_then(|a| a.first())
             .and_then(|c| c["id"].as_str())
-            .ok_or("板卡 MCU 未声明启动核心")?;
+            .ok_or("驱动板 MCU 未声明启动核心")?;
         self.configuration["target"] = json!({
             "vendor": drv["vendor"],
             "mcu": mcu,

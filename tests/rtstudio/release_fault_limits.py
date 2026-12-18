@@ -1,4 +1,3 @@
-"""Test the released fault cards and generated firmware on a copy of NEO_75H_KW."""
 import argparse
 import base64
 import json
@@ -12,8 +11,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def check_encoder(firmware, temp):
-    # Run the actual GW driver and mock UART. At exactly 750 ms the pending
-    # reply is valid, one microsecond later the configured query must fail.
     test = (ROOT / "tests/firmware/test_encoder_gw.c").read_text(encoding="utf8")
     marker = "    encoder_driver.calibration_service(0u, 1000501u);"
     assert test.count(marker) == 1

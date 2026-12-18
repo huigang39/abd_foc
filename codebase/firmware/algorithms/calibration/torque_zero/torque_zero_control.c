@@ -37,12 +37,9 @@ static bool torque_zero_control_update(DriveState *drive, TorqueMotion motion, b
     TorqueZeroInput input = {
         .now_us = frame->now_us,
         .sequence = frame->load_torque_sequence,
-        /* Keep encoder-count resolution even after hundreds of turns. */
         .position_rad = output_axis ? drive->sample.output_position_rad
                                     : drive->sample.motor_position_rad / drive->config.ratio,
         .speed_rad_s = motion.motor_at_output_rad_s,
-        /* Use the same synchronous harmonic correction as the controller.
-         * Neither the old tare nor any report-only compensation belongs here. */
         .measured_nm = frame->raw_load_torque_nm * config->sensor_gain - state->harmonic_nm,
         .sensor_gain = config->sensor_gain,
         .id_a = output->id_a,
@@ -75,12 +72,8 @@ static bool torque_zero_control_update(DriveState *drive, TorqueMotion motion, b
     if (preparing)
         state->zero.previous_us = frame->now_us;
     if (!preparing && torque_zero_step(&config->zero, &state->zero, &input, &config->zero_nm)) {
-        /* Only a complete, verified pair window can replace the model.
-         * The last return stroke always approaches from positive travel. */
         config->residual.model = state->zero.model;
         state->residual = (TorqueResidualState){.direction = -1};
-        /* The final return is negative. Preserve the partial unloading that
-         * occurred between removing PWM and sampling the bearing. */
         const TorqueResidualModel model = state->zero.model;
         if (model.stiffness_raw_nm_rad > 0 && model.positive_raw_nm != 0 &&
             state->zero.recoil_rad[1] > 0 && isfinite(frame->output_angle_rad)) {

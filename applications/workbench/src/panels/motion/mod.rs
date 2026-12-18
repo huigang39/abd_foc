@@ -31,8 +31,6 @@ pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
 
 fn reset_command(ctx: &StudioCtx, selected_mode: Option<Value>) {
     let state = ctx.link_fast.get_untracked();
-    // Resolve the position at the daemon, in the same operation that stops
-    // any waveform and sets both feedforwards to zero.
     ctx.call_rtlink(
         "control.zero",
         json!({"expectedMode":state["effectiveMode"], "deviceSessionId":state["deviceSessionId"],

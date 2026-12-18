@@ -24,7 +24,6 @@ for name in ("project_config", "actuator", "temperature", "lifecycle", "control_
     units.append(next(root.rglob(name + ".c")))
 with tempfile.TemporaryDirectory() as tmp:
     binary = Path(tmp) / "actuator_sdo.exe"
-    # Driver parsing runs on one host thread without an MCU interrupt controller.
     (Path(tmp) / "platform_port.h").write_text(
         "static inline uint32_t platform_irq_save(void) { return 0; }\n"
         "static inline void platform_irq_restore(uint32_t n) { (void)n; }\n"

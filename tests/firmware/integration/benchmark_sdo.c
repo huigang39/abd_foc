@@ -1,11 +1,8 @@
-/* Native CPU timings for a generated dictionary. No hardware I/O. */
 #include "sdo_fixture.h"
 #include <time.h>
 
 static volatile uint32_t sink;
 
-/* Stop at the handoff to Flash. Replaying this first call leaves the stored
- * snapshot intact and excludes the target-dependent erase/program time. */
 static void stage_save(void) {
     submit(PARAMETER_SAVE, 0, 0, 0);
     parameters_service(&params, &drive, &project_config, &box, 1, 7, params.revision, true, true);

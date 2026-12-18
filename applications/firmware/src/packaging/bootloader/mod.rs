@@ -66,7 +66,7 @@ pub fn configuration_source(configuration: &BootConfiguration) -> String {
 
 pub fn generate(project: &Value, library: &Path, output: &Path) -> Result<Value, String> {
     let configuration =
-        crate::bootloader::resolve(project)?.ok_or("请先开启并配置 BootLoader")?;
+        crate::bootloader::resolve(project)?.ok_or("请先开启并配置 Bootloader")?;
     let bootloader = library.join("bootloader");
     for (folder, units) in [
         ("core", &["bootloader", "boot_hash", "boot_trial"][..]),

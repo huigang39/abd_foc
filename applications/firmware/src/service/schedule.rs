@@ -139,8 +139,6 @@ pub(super) fn build_fault_views(config: &Value, options: &Value) -> (Vec<Value>,
     let mut threshold_cards = Vec::new();
 
     if let Some(faults) = config["design"]["faults"].as_array() {
-        // Reorder references only. Preserve all ids and complete rules in
-        // configuration, including unknown rules from older project files.
         let options = options.as_array().map(Vec::as_slice).unwrap_or_default();
         let mut ordered: Vec<_> = faults.iter().collect();
         ordered.sort_by_key(|rule| options.iter()
@@ -177,9 +175,9 @@ pub(super) fn build_fault_views(config: &Value, options: &Value) -> (Vec<Value>,
                 "adc" => "相电流采样进入 ADC 上下量程边界或采样无效",
                 "timing" => "相邻控制中断间隔超限，或控制所需的反馈、指令或通信数据过期",
                 "foc_interrupt_timeout" => "单次 FOC 中断执行耗时超过设定预算",
-                "gw_overspeed" => "编码器状态帧 0x3B 的电机超速标志置位",
-                "gw_airgap" => "编码器状态帧 0x3B 指示电机端气隙过近或过远",
-                "gw_overtemperature" => "编码器状态帧 0x3B 指示温度超过 125 ℃",
+                "gw_overspeed" => "编码器上报电机超速（状态帧 0x3B）",
+                "gw_airgap" => "编码器上报电机轴安装气隙过近或过远（状态帧 0x3B）",
+                "gw_overtemperature" => "编码器温度超过 125 °C（状态帧 0x3B）",
                 _ => match reason {
                     Some(r) if (0xc001..=0xc005).contains(&r.code) => firmware_policy::fault_description(kind),
                     Some(r) => crate::deployment::calibration_faults::explanation(r),
@@ -189,8 +187,20 @@ pub(super) fn build_fault_views(config: &Value, options: &Value) -> (Vec<Value>,
             let explanation = if explanation.is_empty() {
                 r["description"].as_str().unwrap_or("—")
             } else { explanation };
-            let explanation = explanation.split(". ").next().unwrap_or_default()
-                .split(", 立即执行").next().unwrap_or_default().replace(", ", "，");
+            let explanation = explanation
+                .split('。')
+                .next()
+                .unwrap_or_default()
+                .split(". ")
+                .next()
+                .unwrap_or_default()
+                .split("，立即执行")
+                .next()
+                .unwrap_or_default()
+                .split(", 立即执行")
+                .next()
+                .unwrap_or_default()
+                .replace(", ", "，");
             let sev_ui = match r["severity"].as_str().unwrap_or("error") {
                 "warning" | "info" => "warning",
                 _ => "error",

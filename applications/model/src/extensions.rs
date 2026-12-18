@@ -1,4 +1,3 @@
-//! A declarative extension is data, never an RPC, script or native host plugin.
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -26,8 +25,6 @@ pub fn valid_value(field: &Value, v: &Value) -> bool {
     }
 }
 
-/// Validate the whole set before publishing it. Colliding names must never
-/// shadow a built-in model or generate duplicate C macros.
 pub fn validate(docs: &[Value], builtins: &[Value]) -> Result<(), String> {
     let mut ids = BTreeSet::new();
     let mut macros = BTreeSet::new();
@@ -124,7 +121,6 @@ pub fn cards(docs: &[Value], config: &Value) -> Value {
         let mut fields = Vec::new();
         for f in d["fields"].as_array().into_iter().flatten() {
             let key = f["key"].as_str().unwrap();
-            // Do not pass through actions, bindings or arbitrary paths from a manifest.
             let mut field = json!({"pointer":format!("/extensions/{id}/{key}"),
                 "value":config["extensions"][id].get(key).unwrap_or(&f["default"])});
             for k in ["label", "key", "type", "unit", "min", "max", "options"] {

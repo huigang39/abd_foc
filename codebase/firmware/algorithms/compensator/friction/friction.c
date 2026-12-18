@@ -20,8 +20,6 @@ bool friction_step(const FrictionConfig *config,
         *state = (FrictionState){0};
         return true;
     }
-    /* Feed the model with the motion trajectory. Using measured speed for a
-     * velocity command would reinforce stick-slip and cannot start a resting axis. */
     const float v = reference_valid ? reference_rad_s : output_speed_rad_s;
     const float speed = fabsf(v);
     float magnitude = config->coulomb_a;
@@ -30,22 +28,16 @@ bool friction_step(const FrictionConfig *config,
         const float peak = v >= 0 ? config->static_positive_a : config->static_negative_a;
         if (ratio < 8) magnitude += (peak - magnitude) * expf(-ratio * ratio);
     }
-    /* A legacy curve has no dynamic fit. Use one breakaway displacement
-     * (1 mrad) as the characteristic distance, with no inferred damping. */
     const float sigma0 = config->sigma0_a_rad > 0 ? config->sigma0_a_rad :
         1000 * fmaxf(config->coulomb_a, fmaxf(config->static_positive_a, config->static_negative_a));
     float bristle = 0, damping = 0;
     if (speed > 0 && magnitude > 0 && sigma0 > 0) {
-        /* Exact constant-velocity update of F = sigma0*z, even when dt is
-         * longer than the relaxation time. Use the interval mean of dz/dt. */
         const float rate = sigma0 * dt;
         const float fraction = -expm1f(-rate * speed / magnitude);
         const float delta = (copysignf(magnitude, v) - state->bristle_a) * fraction;
         bristle = state->bristle_a + delta;
         if (rate > 0) damping = config->sigma1_a_s_rad * (delta / rate);
     }
-    /* In torque mode attenuate encoder noise near rest. A deliberate stop
-     * unloads the bristles, while the output still observes its slew limit. */
     const float r = reference_valid ? 1 : fminf(1, speed / config->transition_rad_s);
     const float weight = r * (1.5f - .5f * r * r);
     const float requested = config->gain *

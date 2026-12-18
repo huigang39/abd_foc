@@ -39,8 +39,6 @@ impl CatalogGroup {
     }
 }
 
-// A hidden group still owns its parameters. Exclusions may be displayed by
-// a later group but must never reappear in the ungrouped section.
 pub(super) fn group_parameters<'a>(
     params: &[&'a Value],
     groups: &[CatalogGroup],

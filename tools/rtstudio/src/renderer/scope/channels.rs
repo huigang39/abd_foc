@@ -29,7 +29,6 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
         else {
             continue;
         };
-        // Even a channel hidden from the picker needs a chip when explicitly added.
         let clbl = ch["label"].as_str().unwrap_or(cid).to_owned();
         let pal_idx = ch["colorIndex"]
             .as_u64()
@@ -238,7 +237,7 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
         .flex()
         .flex_row()
         .flex_1()
-        .min_w(px(226.0))
+        .min_w(px(120.0))
         .items_center()
         .gap_1p5()
         .child(picker::channel_picker(controls, defs, vis))

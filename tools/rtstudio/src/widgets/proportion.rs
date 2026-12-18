@@ -26,7 +26,7 @@ fn fill_fraction(used: f64, capacity: f64) -> f32 {
     }
 }
 
-fn meter(row: &Value, title: String, used: f64, capacity: f64, color: AdaptiveColor) -> AnyElement {
+fn meter(title: String, used: f64, capacity: f64, color: AdaptiveColor) -> AnyElement {
     let fraction = used / capacity;
     let accent = if fraction > 1.0 {
         pal::DANGER
@@ -47,7 +47,7 @@ fn meter(row: &Value, title: String, used: f64, capacity: f64, color: AdaptiveCo
                 .w(relative(fill_fraction(used, capacity)))
                 .bg(accent),
         );
-    let mut tile = view()
+    let tile = view()
         .flex()
         .flex_col()
         .flex_auto()
@@ -91,15 +91,6 @@ fn meter(row: &Value, title: String, used: f64, capacity: f64, color: AdaptiveCo
                         }),
                 ),
         );
-    if let Some(detail) = row["detail"].as_str().filter(|s| !s.is_empty()) {
-        tile = tile.child(
-            text(detail.to_owned())
-                .w_full()
-                .truncate()
-                .text_xs()
-                .text_color(pal::TEXT_MUTED),
-        );
-    }
     tile.into_element()
 }
 
@@ -126,7 +117,7 @@ pub fn render_usage_meters(rows: &Value, empty_text: &str) -> AnyElement {
             }
             _ => name.to_owned(),
         };
-        grid = grid.child(meter(row, title, used, capacity, pal::SUCCESS));
+        grid = grid.child(meter(title, used, capacity, pal::SUCCESS));
         count += 1;
     }
     if count == 0 {

@@ -1,7 +1,22 @@
 use super::*;
 use std::collections::{BTreeSet, HashMap};
 
-fn collect_detail_cards(cards: &[Value]) -> HashMap<String, Vec<Value>> {
+#[derive(Clone)]
+pub(super) struct SdoInlineTable {
+    pub(super) by_index: Rc<HashMap<String, Value>>,
+    pub(super) offline: bool,
+    pub(super) motor_enabled: bool,
+    pub(super) compact: bool,
+    pub(super) query: String,
+}
+
+#[derive(Clone)]
+struct DetailCard {
+    title: String,
+    fields: Vec<Value>,
+}
+
+fn collect_detail_cards(cards: &[Value]) -> HashMap<String, DetailCard> {
     cards
         .iter()
         .filter_map(|card| {
@@ -10,9 +25,113 @@ fn collect_detail_cards(cards: &[Value]) -> HashMap<String, Vec<Value>> {
             if fields.is_empty() {
                 return None;
             }
-            Some((id.to_owned(), fields.clone()))
+            Some((
+                id.to_owned(),
+                DetailCard {
+                    title: card["title"].as_str().unwrap_or_default().to_owned(),
+                    fields: fields.clone(),
+                },
+            ))
         })
         .collect()
+}
+
+fn field_matches_sdo_query(field: &Value, sdo: &SdoInlineTable, q: &str) -> bool {
+    if [field["label"].as_str(), field["sdoIndex"].as_str()]
+        .into_iter()
+        .flatten()
+        .any(|s| s.to_ascii_lowercase().contains(q))
+    {
+        return true;
+    }
+    field["sdoIndex"]
+        .as_str()
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|idx| sdo.by_index.get(idx))
+        .any(|entry| {
+            [
+                entry["index"].as_str(),
+                entry["label"].as_str(),
+                entry["id"].as_str(),
+                entry["group"].as_str(),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|s| s.to_ascii_lowercase().contains(q))
+        })
+}
+
+fn filter_sdo_rows(
+    rows: &[Value],
+    details: Option<&HashMap<String, DetailCard>>,
+    sdo: &SdoInlineTable,
+) -> (Vec<Value>, BTreeSet<String>, bool) {
+    let q = sdo.query.trim().to_ascii_lowercase();
+    if q.is_empty() {
+        return (rows.to_vec(), BTreeSet::new(), false);
+    }
+    let mut matched_rows = Vec::new();
+    let mut auto_expand = BTreeSet::new();
+    for row in rows {
+        let id = row["id"].as_str().unwrap_or("");
+        let detail = details.and_then(|map| map.get(id));
+        let detail_matched = detail.is_some_and(|d| {
+            d.title.to_ascii_lowercase().contains(&q)
+                || d.fields.iter().any(|f| field_matches_sdo_query(f, sdo, &q))
+        });
+        let header_matched = ["codeHex", "displayName", "reason", "group", "subgroup"]
+            .into_iter()
+            .filter_map(|k| row[k].as_str())
+            .any(|s| s.to_ascii_lowercase().contains(&q));
+        if header_matched || detail_matched {
+            matched_rows.push(row.clone());
+            if detail_matched && !id.is_empty() {
+                auto_expand.insert(id.to_owned());
+            }
+        }
+    }
+    if matched_rows.is_empty() {
+        (rows.to_vec(), BTreeSet::new(), false)
+    } else {
+        (matched_rows, auto_expand, true)
+    }
+}
+
+fn build_sdo_detail_param_table(
+    ctx: &StudioCtx,
+    detail: &DetailCard,
+    sdo: &SdoInlineTable,
+    compact: bool,
+) -> AnyElement {
+    let mut rows = Vec::with_capacity(detail.fields.len());
+    for f in &detail.fields {
+        let mut matched = false;
+        for idx in f["sdoIndex"].as_str().unwrap_or_default().lines() {
+            if let Some(entry) = sdo.by_index.get(idx) {
+                matched = true;
+                let mut row = super::sdo::parameter_row(ctx, entry, sdo.offline, sdo.motor_enabled);
+                let short = crate::state::sdo::grouped_label(&detail.title, &row.name);
+                if short != row.name {
+                    row.name = short.to_owned();
+                }
+                rows.push(row);
+            }
+        }
+        if !matched {
+            let mut editor = f.clone();
+            if let Some(obj) = editor.as_object_mut() {
+                obj.remove("sdoIndex");
+            }
+            append_schema_rows(&mut rows, ctx, [&editor], false);
+        }
+    }
+    let reference_only = sdo.offline && rows.iter().all(|r| r.index.is_some());
+    parameter_table(
+        rows,
+        ParameterColumns::Indexed { compact },
+        if reference_only { "参考值" } else { "数值" },
+    )
 }
 
 fn toggle_expanded(sig: Signal<BTreeSet<String>>, id: &str) {
@@ -79,6 +198,22 @@ pub(super) fn render_table_details_toggle(ctx: &StudioCtx, cards_path: &str) -> 
 }
 
 pub(super) fn render_data_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
+    render_data_table_inner(ctx, block, None)
+}
+
+pub(super) fn render_sdo_data_table_block(
+    ctx: &StudioCtx,
+    block: &Value,
+    sdo: SdoInlineTable,
+) -> AnyElement {
+    render_data_table_inner(ctx, block, Some(sdo))
+}
+
+fn render_data_table_inner(
+    ctx: &StudioCtx,
+    block: &Value,
+    sdo: Option<SdoInlineTable>,
+) -> AnyElement {
     let rows_path = block["rowsPath"].as_str().unwrap_or("").to_owned();
     let detail_cards_path = block["detailCardsPath"].as_str().map(str::to_owned);
     let cols = block["columns"].as_array().cloned().unwrap_or_default();
@@ -88,20 +223,35 @@ pub(super) fn render_data_table_block(ctx: &StudioCtx, block: &Value) -> AnyElem
     let saved_toc = use_context::<PageTocRegistry>();
     let reorder = block["reorderable"] == true;
     let min_width = block["minWidth"].as_f64().unwrap_or_default() as f32;
+    let detail_compact = sdo.as_ref().is_some_and(|s| s.compact) && min_width <= 0.0;
 
     dynamic(move || {
         if let Some(toc) = &saved_toc {
             provide_context(toc.clone());
         }
         let table = with_tracked_data(&c, false, false, |dc| {
-            let rows = dc.rows(&rows_path);
+            let raw_rows = dc.rows(&rows_path);
             let details = detail_cards_path
                 .as_deref()
                 .map(|path| collect_detail_cards(dc.rows(path)));
-            let Some(key) = group_by.as_deref() else {
-                return build_table_view(&c, &cols, rows, reorder, details.as_ref());
+            let (filtered_rows, auto_expand, is_filtered) = match &sdo {
+                Some(overlay) => filter_sdo_rows(raw_rows, details.as_ref(), overlay),
+                None => (raw_rows.to_vec(), BTreeSet::new(), false),
             };
-            // Keep the service's display order and stable row ids for edited rules.
+            let rows = filtered_rows.as_slice();
+            let allow_reorder = reorder && !is_filtered;
+            let Some(key) = group_by.as_deref() else {
+                return build_table_view(
+                    &c,
+                    &cols,
+                    rows,
+                    allow_reorder,
+                    details.as_ref(),
+                    sdo.as_ref(),
+                    &auto_expand,
+                    detail_compact,
+                );
+            };
             let mut groups = view().flex().flex_col().w_full().gap_3();
             for group in rows.chunk_by(|a, b| a[key] == b[key]) {
                 let mut section = view().flex().flex_col().w_full().gap_1p5()
@@ -113,10 +263,28 @@ pub(super) fn render_data_table_block(ctx: &StudioCtx, block: &Value) -> AnyElem
                             section = section.child(text(title.to_owned()).text_xs().pt_1()
                                 .font_weight(FontWeight::MEDIUM).text_color(pal::TEXT_SECONDARY));
                         }
-                        section = section.child(build_table_view(&c, &cols, part, reorder, details.as_ref()));
+                        section = section.child(build_table_view(
+                            &c,
+                            &cols,
+                            part,
+                            allow_reorder,
+                            details.as_ref(),
+                            sdo.as_ref(),
+                            &auto_expand,
+                            detail_compact,
+                        ));
                     }
                 } else {
-                    section = section.child(build_table_view(&c, &cols, group, reorder, details.as_ref()));
+                    section = section.child(build_table_view(
+                        &c,
+                        &cols,
+                        group,
+                        allow_reorder,
+                        details.as_ref(),
+                        sdo.as_ref(),
+                        &auto_expand,
+                        detail_compact,
+                    ));
                 }
                 groups = groups.child(section);
             }
@@ -225,7 +393,7 @@ pub(super) fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> A
                                 .is_some_and(|s| s.to_ascii_lowercase().contains(&q))
                         })
                 });
-                build_flat_rows_view(&c, &cols, rows, None, None, false)
+                build_flat_rows_view(&c, &cols, rows, None, None, None, &BTreeSet::new(), false, false)
             })
         })))
         .into_element()
@@ -265,7 +433,10 @@ fn build_table_view(
     cols: &[Value],
     rows: &[Value],
     reorder: bool,
-    details: Option<&HashMap<String, Vec<Value>>>,
+    details: Option<&HashMap<String, DetailCard>>,
+    sdo: Option<&SdoInlineTable>,
+    auto_expand: &BTreeSet<String>,
+    detail_compact: bool,
 ) -> AnyElement {
     let drag = reorder.then(|| FaultDrag::new(rows));
     let has_any_details = details.is_some_and(|map| {
@@ -315,7 +486,10 @@ fn build_table_view(
             rows.iter(),
             drag,
             details,
+            sdo,
+            auto_expand,
             has_any_details,
+            detail_compact,
         ))
         .into_element()
 }
@@ -326,9 +500,10 @@ fn render_expandable_name_cell(
     label: String,
     count: usize,
     fg: AdaptiveColor,
+    force_open: bool,
 ) -> AnyElement {
     let id_state = row_id.clone();
-    let is_open = computed(move || expanded_sig.get().contains(&id_state));
+    let is_open = computed(move || force_open || expanded_sig.get().contains(&id_state));
     button()
         .selected(move || is_open.get())
         .flex()
@@ -431,9 +606,10 @@ fn render_inline_detail_panel(
     expanded_sig: Signal<BTreeSet<String>>,
     row_id: String,
     indent: f32,
+    force_open: bool,
     body: impl Fn() -> AnyElement + 'static,
 ) -> AnyElement {
-    let is_open = computed(move || expanded_sig.get().contains(&row_id));
+    let is_open = computed(move || force_open || expanded_sig.get().contains(&row_id));
     dynamic(move || {
         if !is_open.get() {
             return view().into_element();
@@ -475,17 +651,21 @@ fn build_flat_rows_view<'a>(
     cols: &[Value],
     rows: impl Iterator<Item = &'a Value>,
     drag: Option<FaultDrag>,
-    details: Option<&HashMap<String, Vec<Value>>>,
+    details: Option<&HashMap<String, DetailCard>>,
+    sdo: Option<&SdoInlineTable>,
+    auto_expand: &BTreeSet<String>,
     has_any_details: bool,
+    detail_compact: bool,
 ) -> AnyElement {
     let mut body = view().flex().flex_col().w_full();
     let mut rows = rows.peekable();
     let mut index = 0;
     while let Some(r) = rows.next() {
         let row_id = r["id"].as_str().unwrap_or("");
+        let force_open = auto_expand.contains(row_id);
         let row_details = details
             .and_then(|map| map.get(row_id))
-            .map(|fields| Rc::new(fields.clone()));
+            .map(|card| Rc::new(card.clone()));
         let mut row_item = view()
             .flex()
             .flex_col()
@@ -530,15 +710,16 @@ fn build_flat_rows_view<'a>(
             };
 
             let cell_el: AnyElement = if key == "displayName"
-                && let Some(fields) = &row_details
+                && let Some(detail) = &row_details
             {
                 let label = value_to_plain_str(&r[key]);
                 render_expandable_name_cell(
                     ctx.fault_expanded,
                     row_id.to_owned(),
                     label,
-                    fields.len(),
+                    detail.fields.len(),
                     fg,
+                    force_open,
                 )
             } else if key == "displayName" && has_any_details {
                 let label = value_to_plain_str(&r[key]);
@@ -670,14 +851,21 @@ fn build_flat_rows_view<'a>(
             });
         }
         row_item = row_item.child(row_v);
-        if let Some(fields) = row_details {
+        if let Some(detail) = row_details {
             let c_detail = ctx.clone();
+            let sdo_detail = sdo.cloned();
             let indent = if drag.is_some() { 38.0 } else { 12.0 };
             row_item = row_item.child(render_inline_detail_panel(
                 ctx.fault_expanded,
                 row_id.to_owned(),
                 indent,
-                move || build_schema_param_table(&c_detail, fields.iter(), false),
+                force_open,
+                move || match &sdo_detail {
+                    Some(overlay) => {
+                        build_sdo_detail_param_table(&c_detail, &detail, overlay, detail_compact)
+                    }
+                    None => build_schema_param_table(&c_detail, detail.fields.iter(), false),
+                },
             ));
         }
         body = body.child(row_item);
@@ -685,8 +873,6 @@ fn build_flat_rows_view<'a>(
     body.into_element()
 }
 
-// Each subgroup owns its drop targets. Column controls retain ordinary clicks
-// and scrolling. The fault's id moves, its destination code stays in place.
 #[derive(Clone)]
 struct FaultDrag {
     ids: Rc<Vec<String>>,
@@ -737,7 +923,7 @@ impl FaultDrag {
         let c = ctx.clone();
         handle.cursor(Cursor::Grab)
             .tooltip(view().px_2().py_1().rounded(px(5.)).bg(pal::POPOVER_BG)
-                .child(text("组内拖动排序，故障码随位置分配").text_xs().text_color(pal::TEXT_PRIMARY)))
+                .child(text("拖动排序").text_xs().text_color(pal::TEXT_PRIMARY)))
             .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| req.claim()))
             .keep_touches(true)
             .on_responder_grant(move |_: &ResponderEvent| selected.set(Some((index, Some(index)))))
@@ -829,16 +1015,18 @@ mod tests {
                     "电机过温".into(),
                     3,
                     pal::TEXT_PRIMARY,
+                    false,
                 ))
                 .child(render_inline_detail_panel(
                     expanded,
                     "fault-motor_overtemperature".into(),
                     38.0,
+                    false,
                     || {
                         parameter_table(
                             vec![ParameterRow {
                                 index: Some("0xD310".into()),
-                                name: "警告阈值".into(),
+                                name: "预警温度".into(),
                                 field: text("80").text_xs().into_element(),
                                 range: "[-50, 300]".into(),
                                 disabled: false,
@@ -862,7 +1050,7 @@ mod tests {
         let batch0 = core.commit().expect("initial mount");
         assert!(has_text(&batch0.items, "电机过温"));
         assert!(has_text(&batch0.items, "3"));
-        assert!(!has_text(&batch0.items, "警告阈值"));
+        assert!(!has_text(&batch0.items, "预警温度"));
 
         let trigger_id: NodeId = batch0
             .items
@@ -884,7 +1072,7 @@ mod tests {
         ));
         let opened = core.commit().expect("expanded mount");
         assert!(has_text(&opened.items, "0xD310"));
-        assert!(has_text(&opened.items, "警告阈值"));
+        assert!(has_text(&opened.items, "预警温度"));
         assert!(has_text(&opened.items, "[-50, 300]"));
 
         assert!(core.component_event(
@@ -893,6 +1081,60 @@ mod tests {
             &EventPayload::Press(PressEvent::default()),
         ));
         let collapsed = core.commit().expect("collapsed mount");
-        assert!(!has_text(&collapsed.items, "警告阈值"));
+        assert!(!has_text(&collapsed.items, "预警温度"));
+    }
+
+    #[test]
+    fn sdo_table_search_filters_faults_and_auto_expands_matching_details() {
+        let rows = vec![
+            json!({"id": "fault-phase_loss", "codeHex": "0x4001", "displayName": "电机缺相", "reason": "缺相"}),
+            json!({"id": "fault-motor_overtemperature", "codeHex": "0x4002", "displayName": "电机过温", "reason": "温度过高"}),
+        ];
+        let details = collect_detail_cards(&[
+            json!({
+                "id": "fault-phase_loss",
+                "title": "电机缺相",
+                "fields": [
+                    {"key": "durationMs", "label": "缺相触发时间", "sdoIndex": "0xD510"},
+                    {"key": "phaseMinSamples", "label": "最少采样点数"}
+                ]
+            }),
+            json!({
+                "id": "fault-motor_overtemperature",
+                "title": "电机过温",
+                "fields": [
+                    {"key": "warningC", "label": "预警温度", "sdoIndex": "0xD310"}
+                ]
+            }),
+        ]);
+        let mut by_index = HashMap::new();
+        by_index.insert(
+            "0xD310".into(),
+            json!({"index": "0xD310", "label": "电机过温预警温度", "group": "电机过温"}),
+        );
+        let overlay = |q: &str| SdoInlineTable {
+            by_index: Rc::new(by_index.clone()),
+            offline: true,
+            motor_enabled: false,
+            compact: false,
+            query: q.into(),
+        };
+
+        let (matched, expanded, filtered) = filter_sdo_rows(&rows, Some(&details), &overlay("0xd310"));
+        assert!(filtered);
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0]["id"], "fault-motor_overtemperature");
+        assert!(expanded.contains("fault-motor_overtemperature"));
+
+        let (matched, expanded, filtered) = filter_sdo_rows(&rows, Some(&details), &overlay("最少采样点数"));
+        assert!(filtered);
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0]["id"], "fault-phase_loss");
+        assert!(expanded.contains("fault-phase_loss"));
+
+        let (matched, expanded, filtered) = filter_sdo_rows(&rows, Some(&details), &overlay("故障表"));
+        assert!(!filtered);
+        assert_eq!(matched.len(), 2);
+        assert!(expanded.is_empty());
     }
 }

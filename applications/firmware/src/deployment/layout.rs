@@ -31,7 +31,7 @@ impl BootMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::None => "不启用(直启)",
+            Self::None => "禁用（直接启动）",
             Self::Managed => "ABD 生成",
             Self::External => "外部保留",
         }

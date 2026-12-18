@@ -25,14 +25,10 @@ bool parameter_model_complete(const ParameterStore *store, uint32_t first, uint3
 
 const ParameterStore *parameter_value_store(const Parameters *parameters, uint32_t id) {
     if (!parameter_calibration_value(id)) return &parameters->store;
-    /* Pre-LuGre snapshots end at 6209. Preserve that curve, but only load
-     * dynamics if both words belong to exactly the same calibration. */
     if (id == 0x620au || id == 0x620bu) {
         const ParameterStore *curve = parameter_value_store(parameters, 0x6202u);
         return parameter_model_complete(curve, 0x6202u, 0x620bu) ? curve : NULL;
     }
-    /* Legacy calibrations stop at motor order 8. Never mix later pairs
-     * from another calibration with these original four orders. */
     if (id >= 0x650cu && id <= 0x650fu) {
         const ParameterStore *base = parameter_value_store(parameters, 0x6503u);
         return parameter_model_complete(base, 0x6503u, 0x650fu) ? base : NULL;
@@ -106,7 +102,6 @@ void parameters_init(Parameters *parameters,
                            parameter_decode(definition, byte_order_read_u32_le(record + 24)))) {
                 v = parameter_decode(definition, byte_order_read_u32_le(record + 24));
                 parameter_config_assign(&candidate, definition->id, v);
-                /* The actuator group precedes the calibrated models in wire-index order. */
                 if (definition->id == 0x7007u || definition->id == 0x700Bu)
                     parameters->backup_context = parameter_calibration_context(limits, &candidate);
             } else

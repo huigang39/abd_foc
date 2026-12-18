@@ -165,6 +165,12 @@ fn handle_client(stream: TcpStream, state: Arc<Mutex<RtlinkDaemonState>>) {
             Ok(req) => {
                 if req["method"].as_str() == Some("server.shutdown") {
                     if let Ok(mut guard) = state.lock() {
+                        if guard.connected {
+                            guard.end_link();
+                        }
+                        guard.mbox_release_requested = true;
+                        let mut live = guard.live_jlink.take();
+                        guard.release_jlink(&mut live);
                         guard.finish_records();
                     }
                     let ack = json!({"jsonrpc": "2.0", "id": req["id"], "result": {"ok": true}});

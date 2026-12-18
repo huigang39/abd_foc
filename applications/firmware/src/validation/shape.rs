@@ -244,7 +244,7 @@ fn check_buses(value: &Value) -> Result<(), String> {
             "通信总线协议",
         )?;
         if !bus["timeoutMs"].is_null() && bus["timeoutMs"].as_f64().is_none() {
-            return Err("通信命令超时必须是有限数字或 null".into());
+            return Err("通信命令超时必须是有效数值或留空".into());
         }
     }
     Ok(())
@@ -351,7 +351,7 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
     {
         return Err(crate::terminal::tr(
             "Project revision must be a nonnegative integer.",
-            "项目 revision 必须是非负安全整数",
+            "项目 revision 必须是非负整数",
         )
         .into());
     }
@@ -377,7 +377,7 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
     exact(
         &project["instances"],
         &modules.iter().map(|m| text(&m["id"])).collect::<Vec<_>>(),
-        "instances(模块列表)",
+        "模块列表（instances）",
     )?;
     for module in modules {
         let id = text(&module["id"]);

@@ -49,7 +49,7 @@
         "resources": [
           {
             "id": "GATE_DISABLE",
-            "name": "门极禁止",
+            "name": "栅极禁止",
             "kind": "gpio",
             "instance": "GPIO",
             "pins": {
@@ -83,7 +83,7 @@
         "resources": [
           {
             "id": "GATE_ENABLE",
-            "name": "门极使能",
+            "name": "栅极使能",
             "kind": "gpio",
             "instance": "GPIO",
             "pins": {
@@ -334,7 +334,7 @@
         "resources": [
           {
             "id": "HRTIM1",
-            "name": "三相PWM",
+            "name": "三相 PWM",
             "kind": "pwm",
             "instance": "HRTIM1",
             "pins": {
@@ -354,7 +354,7 @@
           },
           {
             "id": "ADC1",
-            "name": "U相电流",
+            "name": "U 相电流",
             "kind": "adc",
             "instance": "ADC1",
             "pins": {
@@ -370,7 +370,7 @@
           },
           {
             "id": "ADC2",
-            "name": "V相电流",
+            "name": "V 相电流",
             "kind": "adc",
             "instance": "ADC2",
             "pins": {
@@ -386,7 +386,7 @@
           },
           {
             "id": "ADC3",
-            "name": "W相电流",
+            "name": "W 相电流",
             "kind": "adc",
             "instance": "ADC3",
             "pins": {
@@ -435,7 +435,7 @@
           },
           {
             "id": "GATE_DISABLE",
-            "name": "门极禁止",
+            "name": "栅极禁止",
             "kind": "gpio",
             "instance": "GPIO",
             "pins": {

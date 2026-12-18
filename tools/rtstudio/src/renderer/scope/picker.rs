@@ -4,6 +4,24 @@ pub(super) fn channel_picker(
     defs: Vec<Value>,
     vis: Vec<String>,
 ) -> AnyElement {
+    channel_picker_inner(controls, defs, vis, false)
+}
+
+pub(super) fn channel_picker_compact(controls: ChannelControls) -> AnyElement {
+    dynamic(move || {
+        let defs = controls.channel_defs_memo.get();
+        let vis = controls.visible_channels.get();
+        channel_picker_inner(controls, defs, vis, true)
+    })
+    .into_element()
+}
+
+fn channel_picker_inner(
+    controls: ChannelControls,
+    defs: Vec<Value>,
+    vis: Vec<String>,
+    compact: bool,
+) -> AnyElement {
     let ChannelControls {
         visible_channels,
         hidden_channels,
@@ -141,10 +159,65 @@ pub(super) fn channel_picker(
                         ),
                 )
         });
+    let trigger = if compact {
+        view()
+            .focusable(true)
+            .role(AccessibilityRole::Button)
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(22.0))
+            .rounded(px(6.0))
+            .cursor(Cursor::Pointer)
+            .bg(pal::card_bg())
+            .border_1()
+            .border_color(pal::control_border())
+            .hover(|h| h.bg(pal::HOVER_SURFACE))
+            .tooltip(
+                view()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(5.5))
+                    .bg(pal::POPOVER_BG)
+                    .border_1()
+                    .border_color(pal::control_border())
+                    .app_class("shadow-md")
+                    .child(
+                        text("添加 / 移除通道")
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal::TEXT_PRIMARY),
+                    ),
+            )
+            .child(icon_svg("plus", 12.0).text_color(pal::TEXT_SECONDARY))
+    } else {
+        view()
+            .focusable(true)
+            .role(AccessibilityRole::Button)
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .h(px(23.0))
+            .px_2p5()
+            .rounded_full()
+            .cursor(Cursor::Pointer)
+            .bg(pal::RAISED_BG)
+            .border_1()
+            .border_color(pal::control_border())
+            .hover(|h| h.bg(pal::HOVER_SURFACE))
+            .child(icon_svg("plus", 11.0).text_color(pal::TEXT_SECONDARY))
+            .child(
+                text("通道")
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(pal::TEXT_SECONDARY),
+            )
+    };
     popover()
         .open(move || add_ch_pop_open.get())
         .placement(Placement::Bottom)
-        .align(Align::Start)
+        .align(if compact { Align::End } else { Align::Start })
         .offset(px(5.0))
         .on_open_change(move |ev: &PopoverEvent| {
             if let PopoverEvent::OpenChange(next, reason) = ev {
@@ -160,30 +233,7 @@ pub(super) fn channel_picker(
                 add_ch_pop_open.set(*next);
             }
         })
-        .trigger(
-            view()
-                .focusable(true)
-                .role(AccessibilityRole::Button)
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .h(px(23.0))
-                .px_2p5()
-                .rounded_full()
-                .cursor(Cursor::Pointer)
-                .bg(pal::RAISED_BG)
-                .border_1()
-                .border_color(pal::control_border())
-                .hover(|h| h.bg(pal::HOVER_SURFACE))
-                .child(icon_svg("plus", 11.0).text_color(pal::TEXT_SECONDARY))
-                .child(
-                    text("通道")
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(pal::TEXT_SECONDARY),
-                ),
-        )
+        .trigger(trigger)
         .child(
             view()
                 .app_class(crate::widgets::SEARCH_POPUP_CLASS)

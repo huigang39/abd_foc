@@ -180,8 +180,10 @@ impl CliOrchestrator {
             "conn.flash" => &self.rtlink_ep,
             _ => return Err("此操作不支持进度通知".into()),
         };
-        let guard = endpoint.lock().unwrap_or_else(|e| e.into_inner());
-        let port = guard.port.ok_or("后台服务尚未连接")?;
+        let port = {
+            let guard = endpoint.lock().unwrap_or_else(|e| e.into_inner());
+            guard.port.ok_or("后台服务尚未连接")?
+        };
         run_job_at(port, method, params, updates)
     }
 }

@@ -24,7 +24,6 @@ impl RtlinkDaemonState {
     }
 
     pub(super) fn apply_declarative_writes(&mut self, writes_obj: &serde_json::Map<String, Value>) {
-        // A newer motion request supersedes a pending position hold.
         if writes_obj.keys().any(|key| {
             matches!(
                 key.strip_prefix("rxpdo.").unwrap_or(key),
@@ -121,8 +120,6 @@ impl RtlinkDaemonState {
             .is_some_and(|flags| *flags as u32 & 16 != 0)
     }
 
-    // The all-points command starts at 20 C. A cold winding can preheat.
-    // Only a valid reading above the band can rule out starting this point.
     fn friction_temperature_refusal(&self, command: u8) -> Option<String> {
         let target = match command {
             0x90 | 0x91 => 20,
@@ -138,7 +135,7 @@ impl RtlinkDaemonState {
             return None;
         }
         Some(format!(
-            "绕组温度 {motor:.2} ℃，高于 {target} ℃ 档的辨识范围 {low}–{high} ℃，请冷却后重试"
+            "绕组温度 {motor:.2} °C，高于 {target} °C 档的辨识范围 {low}–{high} °C，请冷却后重试"
         ))
     }
 
@@ -190,8 +187,6 @@ impl RtlinkDaemonState {
             let timeout_s = active_var_timeout
                 .or_else(|| poll["timeoutSeconds"].as_f64())
                 .unwrap_or(120.0);
-            // The long acquisition deadline is only relevant once the device
-            // has acknowledged a start. Do not wait minutes for a missing reply.
             let timeout_s = if feedback_seen || active {
                 timeout_s
             } else {
@@ -209,8 +204,6 @@ impl RtlinkDaemonState {
                 continue;
             }
 
-            // A stationary encoder can fill the scatter buffer with noise
-            // while the device is still waiting to start calibration.
             let needs_feedback = poll["requireFeedback"] == true;
             let seen = feedback_seen || active || !needs_feedback;
             if seen
@@ -249,8 +242,6 @@ impl RtlinkDaemonState {
                 .copied()
                 .filter(|v| v.is_finite());
             let stage = self.txpdo_values.get(state_ch).copied();
-            // A thermal check can reject a start before the active bit is ever set.
-            // The failure stage and code can both persist from a previous run.
             if !seen
                 && friction_report(wf)
                 && stage == Some(0x5f as f64)
@@ -263,7 +254,7 @@ impl RtlinkDaemonState {
                     .txpdo_values
                     .get("motor_temp_c")
                     .filter(|v| identity == 0xc05d && v.is_finite())
-                    .map(|v| format!("，绕组温度 {v:.2} ℃"))
+                    .map(|v| format!("，绕组温度 {v:.2} °C"))
                     .unwrap_or_default();
                 aborted.push((
                     wf.clone(),
@@ -279,8 +270,8 @@ impl RtlinkDaemonState {
                 self.revision += 1;
                 let detail = if let Some((_, reason)) = rt_shared::drive_error::calibration_detail(identity) {
                     let axis = match (wf_id, stage) {
-                        ("encoder_joint", Some(value)) if value == 0x36 as f64 => "输出轴端，",
-                        ("encoder_joint", Some(value)) if value == 0x3f as f64 => "电机端，",
+                        ("encoder_joint", Some(value)) if value == 0x36 as f64 => "输出轴：",
+                        ("encoder_joint", Some(value)) if value == 0x3f as f64 => "电机轴：",
                         _ => "",
                     };
                     format!("{axis}故障码 0x{error:04X}，{reason}")
@@ -396,8 +387,6 @@ impl RtlinkDaemonState {
                 continue;
             }
             if self.has_seqlock_mailbox() && parameters::address(&self.profile).is_some() {
-                // Zero and harmonic calibration install their preview in RAM.
-                // Refresh so the pending chart cannot show the previous fit.
                 self.parameters.refresh_after_calibration();
             }
             if let Some(model_id) = wf["poll"]["previewScopeModel"]

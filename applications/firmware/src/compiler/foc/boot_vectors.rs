@@ -1,7 +1,5 @@
 use object::{Object, ObjectSection};
 
-// Reuse the vendor startup unit so both tables reference precisely the same
-// weak interrupt aliases, stack symbol and Thumb reset handler.
 pub(super) fn mirror(source: &str, arm: bool) -> Result<String, String> {
     let (start, end, header, footer) = if arm {
         (

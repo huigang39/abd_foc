@@ -47,8 +47,6 @@ pub(super) fn load_csv_columns(text: &str) -> Result<LoadedColumns, String> {
         .collect();
     let mut columns: Vec<Vec<f64>> = vec![Vec::new(); headers.len()];
     for line in lines {
-        // Numeric captures normally have no quoting. Borrow the cells directly
-        // and only allocate strings for rows requiring CSV unescaping.
         if line.contains('"') {
             let cells = parse_csv_line(line);
             append(&mut columns, cells.iter().map(String::as_str));

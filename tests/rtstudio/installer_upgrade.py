@@ -1,4 +1,3 @@
-"""Run the production source upgrade hook in a disposable, non-admin Inno Setup."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -11,7 +10,6 @@ def check_upgrade(compiler: str) -> None:
         temp = Path(directory)
         (temp / "new.c").write_bytes(b"new")
         script = temp / "test.iss"
-        # Run the same handler, with a controlled stop between backup and extraction.
         hooks = (packaging / "codebase_upgrade.iss").read_text(encoding="utf-8")
         hooks = hooks.replace("procedure CurStepChanged(", "procedure UpgradeStep(", 1)
         script.write_text(rf"""

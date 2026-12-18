@@ -1,4 +1,3 @@
-//! NEO 外设引脚。编辑器和生成器共享同一份 MCU 路由、占用和端口编号规则。
 use crate::configuration;
 use serde_json::{Value, json};
 
@@ -31,8 +30,6 @@ fn route(instance: &str) -> &'static Value {
         .unwrap_or(&Value::Null)
 }
 
-/// One pin can already have multiple owners in an imported, invalid project.
-/// Keep all owners so that editing one of them cannot hide a conflict.
 struct PinUsage<'a> {
     ethercat: bool,
     owners: Vec<(&'a str, Option<&'a str>, &'a str)>,
@@ -81,8 +78,6 @@ impl<'a> PinUsage<'a> {
     }
 }
 
-// Both the editor and validator use the same MCU routes. Validation can stop at
-// the selected pin without building, labelling and sorting the whole menu.
 fn routes<'a>(
     project: &Value,
     resource: &Value,
@@ -277,7 +272,6 @@ pub(crate) fn valid(p: &Value, r: &Value) -> bool {
         })
 }
 
-// Current U/V/W, bus voltage, inverter temperature, motor temperature.
 #[derive(Default)]
 pub(crate) struct AdcPins {
     pub channels: [u8; 6],

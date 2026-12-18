@@ -49,7 +49,7 @@ fn device_messages(d: &ChannelStatistics, cfg: &Value) -> Option<String> {
     }
     if !d.status_received {
         return Some(if d.device_status & 0xff00 != 0 {
-            "外设上报异常, 等待详细诊断".into()
+            "外设上报异常，等待详细诊断".into()
         } else {
             "尚未收到外设状态".into()
         });
@@ -71,11 +71,11 @@ fn device_messages(d: &ChannelStatistics, cfg: &Value) -> Option<String> {
     let unknown = (d.device_status & 0xff) & !known_mask;
     for bit in 0..8 {
         if unknown & (1 << bit) != 0 {
-            messages.push(format!("未识别状态位 (bit {bit})"));
+            messages.push(format!("未识别状态位（bit {bit}）"));
         }
     }
     if d.device_status & 0xff00 != 0 && messages.is_empty() {
-        messages.push("外设上报异常, 诊断字未给出具体原因".into());
+        messages.push("外设上报异常，诊断字未给出具体原因".into());
     }
     Some(if messages.is_empty() {
         "正常".into()
@@ -118,7 +118,7 @@ pub(super) fn append(
                 };
                 let hz_meta = frequency(cfg, d.sample_period_us);
                 let loss_lbl = if d.estimated_loss {
-                    "丢帧数(估算)"
+                    "丢帧数（估算）"
                 } else {
                     "未响应请求数"
                 };

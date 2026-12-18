@@ -27,8 +27,6 @@ fn default_document() -> Value {
         .unwrap_or_else(|_| json!({ "schema": SCHEMA_RTSTUDIO_V1, "workspaces": [] }))
 }
 
-/// Refresh presentation only. Loading a layout must never switch the live
-/// project, profile or hardware session, even if the file contains new paths.
 pub fn presentation(path: &Path) -> Result<Value, String> {
     let doc = assemble_workbench(load_and_resolve_extends(path, 0)?, Some(path.to_owned()), None, None).doc;
     if doc["schema"] != SCHEMA_RTSTUDIO_V1
@@ -151,8 +149,6 @@ fn discover_workspace_rtstudio() -> Option<PathBuf> {
             return Some(first);
         }
     }
-    // The Windows shortcut may keep the base install as the working directory.
-    // Use the active build's embedded layout when starting without a project.
     if let Some(updates) = crate::extension::current().updates
         && cwd.join(updates.root_file).is_file()
         && (updates.installed_base)().is_some()

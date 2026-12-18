@@ -306,7 +306,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
                 &mut issues,
                 "speed-estimation-bandwidth",
                 &format!("{title}无效"),
-                format!("{title}必须为有限正数, 并低于速度环任务频率的一半"),
+                format!("{title}必须为大于 0 的有效数值, 并低于速度环任务频率的一半"),
                 &format!("{base}.{key}"),
                 "app-control",
                 "speedFeedback",

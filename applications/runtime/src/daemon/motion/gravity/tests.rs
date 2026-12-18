@@ -236,7 +236,6 @@ fn full_turn_starts_from_any_resting_angle_and_completes_model() {
     let mut s = fixture();
     s.gravity.mode = actuator_motion::gravity::GravityIdMode::FullTurn;
     s.gravity.ramp_speed_rad_s = 0.5;
-    // Stale reference far from current position must not block full-turn start.
     s.gravity.reference_rad = Some(0.1);
     let mut t = start(&mut s);
     let reject = handle_rpc_request(
@@ -276,7 +275,6 @@ fn full_turn_starts_from_any_resting_angle_and_completes_model() {
     assert_eq!(model.sample_count, actuator_motion::gravity::FULL_TURN_BINS);
     assert!((model.amplitude() - true_g).abs() < 0.01);
 
-    // Re-running full-turn identification from the new stopped angle must also work.
     s.txpdo_values.insert("statusword".into(), 33.);
     s.txpdo_values.insert("feedback_mode".into(), 9.);
     s.txpdo_values.insert("output_speed_rad_s".into(), 0.);

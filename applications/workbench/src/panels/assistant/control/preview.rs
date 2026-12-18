@@ -1,5 +1,3 @@
-//! Expanded confirmation for one local project edit. Its contents participate
-//! in Plan equality, so a different source value invalidates a pending approval.
 use super::*;
 use nsh_base::{DiffLayout, diff_view, editor};
 use rtstudio_ui::widgets::choice_bar_reactive;
@@ -12,7 +10,6 @@ pub(super) struct Preview {
     pub order: Vec<(String, String)>,
 }
 
-// Compare the complete multiset, not just rule ids or the row count.
 fn sorted_entries(items: &[Value]) -> Vec<String> {
     let mut entries: Vec<_> = items.iter().map(Value::to_string).collect();
     entries.sort_unstable();
@@ -50,7 +47,6 @@ pub(super) fn project(command: &Value, state: &Value) -> Option<Preview> {
         return None;
     };
     let prior = path.and_then(|s| state["configuration"].pointer(s));
-    // A small replacement (including an empty array) can remove a large table.
     let long = |v: &Value| v.to_string().chars().count() > 640;
     if path != Some("/design/faults") && !long(&args) && !prior.is_some_and(long) {
         return None;

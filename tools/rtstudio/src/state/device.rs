@@ -4,8 +4,6 @@ use rt_shared::diagnostics::{FRICTION_TEMP_REFUSAL, SDO_BUSY};
 const SDO_BUSY_NOTICE: &str = "link:sdo-busy";
 
 fn operation_key(method: &str, params: &Value) -> String {
-    // Reading parameters cannot confirm a failed write, and writes to distinct
-    // entries (or temporary vs staged values) are independent operations.
     let target = params
         .get("key")
         .or_else(|| params.get("workflowId"))

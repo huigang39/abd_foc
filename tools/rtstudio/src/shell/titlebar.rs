@@ -19,8 +19,6 @@ pub(super) fn render_top_titlebar(ctx: &StudioCtx) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .justify_between()
-                // TitleBar has already reserved the native caption buttons.
-                // Measure only the row left over after those insets.
                 .flex_1()
                 .min_w(px(0.0))
                 .h_full()
@@ -76,7 +74,6 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
                 let mtitle = menu_spec["title"].as_str().unwrap_or(&mid).to_owned();
                 let mkind = menu_spec["kind"].as_str().unwrap_or("items").to_owned();
                 let mut mitems = menu_spec["items"].as_array().cloned().unwrap_or_default();
-                // Older project templates already contain the product heading.
                 if mid == "help"
                     && let Some(heading) = mitems.iter_mut().find(|item| item["heading"].is_string())
                 {
@@ -307,6 +304,10 @@ fn render_declarative_menu_popover(
             let s_cp = stem.clone();
             proj_list = proj_list.child(menu_row(&stem, &note, is_cur, move || {
                 open_sig.set(None);
+                if c_sw.has_unsaved_changes() {
+                    c_sw.push_toast("warning", "请先保存当前工程", "");
+                    return;
+                }
                 c_sw.call_rtcode(
                     "project.mutate",
                     json!({"op": "open_workspace_project", "stem": s_cp}),
@@ -355,19 +356,10 @@ pub(super) fn render_window_menu_popover(
                 .to_owned();
             let c_go = c.clone();
             let cls = on_close.clone();
-            col = col
-                .child(
-                    view().px_2p5().py_1p5().child(
-                        text("配置视图为固定布局")
-                            .text_xs()
-                            .text_color(pal::TEXT_FAINT),
-                    ),
-                )
-                .child(view().h(px(1.0)).my_1().bg(pal::BORDER))
-                .child(menu_row("切换到运行视图", "", false, move || {
-                    cls();
-                    c_go.active_workspace.set(target_dock_ws.clone());
-                }));
+            col = col.child(menu_row("切换到运行视图", "", false, move || {
+                cls();
+                c_go.active_workspace.set(target_dock_ws.clone());
+            }));
             return col.into_element();
         }
 

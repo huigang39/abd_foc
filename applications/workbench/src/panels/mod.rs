@@ -101,6 +101,7 @@ pub(crate) fn bind(ctx: &StudioCtx) {
     assistant::bind(ctx);
     backup::bind(ctx);
     friction::bind(ctx);
+    midi::bind(ctx);
 }
 
 pub(crate) fn dynamic_panel(id: &str) -> Option<Value> {

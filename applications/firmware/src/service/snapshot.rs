@@ -1,5 +1,3 @@
-//! Assemble a single RPC snapshot. Reuse one normalized build view for the
-//! parameter preview, validation and matching toolchains.
 mod build;
 mod control;
 mod validation;
@@ -16,14 +14,21 @@ impl ProjectService {
         let fingerprint = changes::fingerprint(&compact_v3);
         let rebuild_pending = self.build_baseline != compact_v3
             && changes::fingerprint(&self.build_baseline) != fingerprint;
-        // Older workbench templates read displayLabel instead of the board name.
         compact_v3["board"]["displayLabel"] = compact_v3["board"]["name"].clone();
 
         let matched_toolchains = self.matching_toolchains(&view);
-        let effective_tc = self.configuration["build"]["toolchainId"]
+        let mut selected_view = view.clone();
+        crate::pipeline::select_toolchain(&mut selected_view, &self.toolchains_cache);
+        let effective_tc = selected_view["build"]["toolchainId"]
             .as_str()
-            .filter(|s| !s.is_empty())
-            .or_else(|| matched_toolchains.first().and_then(|t| t["id"].as_str()))
+            .filter(|id| {
+                !id.is_empty()
+                    && self.toolchains_cache.iter().any(|tc| {
+                        toolchains::matches_id(tc, id)
+                            && toolchains::matches_target(tc, &view)
+                            && tc["compiler"] == selected_view["build"]["compiler"]
+                    })
+            })
             .unwrap_or("");
         let effective_opt = self.configuration["build"]["optimization"]
             .as_str()

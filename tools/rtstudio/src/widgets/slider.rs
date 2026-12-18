@@ -131,8 +131,6 @@ pub fn tuning_slider(
     )
 }
 
-// The firmware reports float32 gains. Keep the shortest round-tripping decimal
-// both in the editor and on the canvas, with the unit shown by the row label.
 fn gain_text(value: f64) -> String {
     (value as f32).to_string()
 }
@@ -275,7 +273,7 @@ fn slider_impl(
                             .bg(AdaptiveColor::TRANSPARENT)
                             .placeholder("输入数值…")
                             .on_key_press(move |key: &str| {
-                                if raw_gain && key == "Escape" {
+                                if key == "Escape" {
                                     editing.set(false);
                                     interacting_sig.set(false);
                                 }

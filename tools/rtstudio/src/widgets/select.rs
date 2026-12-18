@@ -83,7 +83,6 @@ pub fn dropdown_select(
     dropdown_with_commit(current, options, placeholder, max_width, true, on_select)
 }
 
-/// An asynchronous operation like opening a project must succeed before its label changes.
 pub(crate) fn dropdown_with_commit(
     current: &Value,
     options: &[Value],
@@ -99,7 +98,7 @@ pub(crate) fn dropdown_with_commit(
             !matches!(o["value"].as_str(), Some("unselected" | "unconfirmed"))
                 && !matches!(
                     o["label"].as_str(),
-                    Some("尚未确定" | "待确定" | "尚未确认" | "未确认" | "未选择")
+                    Some("尚未确定" | "待确定" | "尚未确认" | "未确认" | "未选择" | "待选择" | "请选择")
                 )
         })
         .cloned()

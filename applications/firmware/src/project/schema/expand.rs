@@ -216,8 +216,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         if let Some(images) = firmware["memory"].get("coreImages") {
             out["memory"]["firmware"] = expand_regions(&mcu_def, images);
         } else if mcu_def["memory"]["firmware"].is_object() {
-            // Older v3 projects omitted the per-core image map. Only use a layout
-            // explicitly provided by this MCU, never an unrelated board's sectors.
             out["memory"]["firmware"] = mcu_def["memory"]["firmware"].clone();
         }
     }
@@ -521,7 +519,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         }
         crate::deployment::calibration_faults::expand_legacy(&mut faults_arr);
         if !firmware["faultTable"].is_object() {
-            // Older files may carry unused legacy labels for fixed 0xC0xx slots.
             for rule in &mut faults_arr {
                 if let Some(r) = rule["detection"]["kind"].as_str()
                     .and_then(crate::deployment::calibration_faults::reason) {

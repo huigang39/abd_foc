@@ -21,9 +21,6 @@ fn duty(cycle: i32, div: u32, phase: f64) -> [f32; 3] {
     fundamental(f64::from(start) + 0.5 * f64::from(div), phase)
 }
 
-// Each of the three PWM tracks, carrier labels and ADC arrows read the
-// same duty triplet. Compute once per control interval, plus one for the
-// next duty update at the right edge of the viewport.
 pub(super) fn duty_lookup(start: i32, end: i32, div: u32, phase: f64) -> impl Fn(i32) -> [f32; 3] {
     let first = start.div_euclid(div as i32);
     let last = end.div_euclid(div as i32) + 1;

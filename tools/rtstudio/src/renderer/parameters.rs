@@ -172,7 +172,6 @@ pub(super) fn parameter_table(
     scroll().horizontal().w_full().child(table).into_element()
 }
 
-// The configuration page and the SDO project editors use the same row selection.
 pub(super) fn project_schema_fields<'a>(
     code: &'a Value,
     spec: &'a Value,
@@ -191,7 +190,6 @@ pub(super) fn project_schema_fields<'a>(
 pub(super) fn render_param_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let items = Rc::new(block["children"].as_array().cloned().unwrap_or_default());
     let project_only = block["projectOnly"] == true;
-    // Keep aligned index columns by default, even for project-only settings.
     let columns = if block["showIndex"] == false {
         ParameterColumns::Plain
     } else {

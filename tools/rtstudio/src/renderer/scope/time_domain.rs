@@ -237,7 +237,7 @@ pub(super) fn build_time_plot(
             let mid = (hi + lo) * 0.5;
             let half = ((hi - lo) * 0.5).max(1e-6);
             curve.normalization = Some((mid, half));
-            if p.trig_ch == ch_id {
+            if p.trig_mode != "auto" && p.trig_ch == ch_id {
                 trigger_level = Some(((p.trig_lvl - mid) / half) * 90.0);
             }
             for pt in &mut pts {
@@ -331,7 +331,7 @@ pub(super) fn build_time_plot(
             }))
         }
         (Some(ca), None) => Some(json!({
-            "headline": format!("A = {:.4} s (点击波形放置游标 B)", ca),
+            "headline": format!("A = {:.4} s", ca),
             "details": ""
         })),
         _ => None,

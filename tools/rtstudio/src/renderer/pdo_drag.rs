@@ -29,7 +29,6 @@ fn hit(zones: &[(Site, Rect)], at: Point<Points>) -> Option<&(Site, Rect)> {
     })
 }
 
-// Keep drag geometry in desktop points so either side may be detached.
 fn surface_origin(window: &WindowRef) -> Point<Points> {
     window
         .state()
@@ -147,8 +146,6 @@ impl PdoDrag {
         let serial = self.serial.get();
         let c = ctx.clone();
         ctx.spawn_task(async move {
-            // Refresh at release, also covering fast drags that end before
-            // the first layout measurement has completed.
             let zones = c.pdo_drag.measure(&c).await;
             if c.pdo_drag.serial.get() != serial {
                 return;
@@ -166,7 +163,6 @@ impl PdoDrag {
                     return;
                 }
             } else if let Site::Tab(_) = site {
-                // A tab that has not yet been shown may not have a mounted plot.
                 let tab = c
                     .scope_target()
                     .and_then(|(_, root)| id.strip_prefix(&format!("{root}:")));

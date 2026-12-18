@@ -1,4 +1,3 @@
-//! A decision stays pending until the operator submits an answer or cancels.
 use super::*;
 use nsh_base::button;
 use nsh_core::element::{element_ref, scroll};
@@ -259,7 +258,7 @@ fn question(q: &Question, a: Answer) -> AnyElement {
                     .text_xs()
                     .text_color(pal::TEXT_PRIMARY)
                     .bg(AdaptiveColor::TRANSPARENT)
-                    .placeholder("自定义回答，填写后优先采用此内容"),
+                    .placeholder("自定义回答"),
             ),
     )
     .into_element()
@@ -289,8 +288,6 @@ fn submit(chat: Chat, request: &Rc<Request>, values: &[String]) {
     chat.question.set(None);
 }
 
-// Outside the chat page, so the user can switch workspaces while Codex is running.
-// This is intentionally non-modal to keep the motion controls accessible.
 pub(crate) fn task_prompt(ctx: &StudioCtx) -> AnyElement {
     let current = ctx.clone();
     let chat = ctx
@@ -396,11 +393,6 @@ pub(crate) fn task_prompt(ctx: &StudioCtx) -> AnyElement {
                         .items_center()
                         .w_full()
                         .gap_2()
-                        .child(
-                            text("回答将发送给 Codex")
-                                .text_xs()
-                                .text_color(pal::TEXT_MUTED),
-                        )
                         .child(view().flex_1())
                         .child(action_btn(
                             "取消本轮",

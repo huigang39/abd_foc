@@ -1,7 +1,3 @@
-//! Detection limits share a single mapping between the fault cards, project
-//! validation and the two firmware outputs (DriveConfig and C constants).
-//! Keep existing parameters at their original paths. New overrides belong to
-//! the detection kind, never the displayed fault number or its table position.
 use super::calibration_faults;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -116,7 +112,7 @@ const FIELDS: &[Field] = &[
     field!("phase_loss", "phaseEnergyFloor", "有效能量下限", "A²", 0.0025, 0.000001, 10.0, Define("ABD_PHASE_ENERGY_FLOOR", Double)),
     field!("phase_loss", "phaseCoverage", "角度覆盖率下限", "", 0.95, 0.5, 1.0, Define("ABD_PHASE_COVERAGE", Double)),
     field!("phase_current_offset", "adcOffsetTolerancePercent", "零偏容差", "%", 2.5, 0.0, 49.0, Module),
-    field!("adc", "adcRailPercent", "ADC量程边界", "%", 0.2, 0.001, 10.0, Policy),
+    field!("adc", "adcRailPercent", "ADC 量程边界", "%", 0.2, 0.001, 10.0, Policy),
     field!("timing", "controlIrqIntervalLimitPercent", "控制中断最大间隔", "%", 150.0, 100.0, 200.0, Module),
     field!("calibration_c0f5", "sensorLockMs", "运行锁定保持", "ms", 100.0, 50.0, 3000.0, Config("/sensorless/lock_us")),
     field!("calibration_c0f5", "sensorTimeoutMs", "启动锁定超时", "ms", 10000.0, 1000.0, 30000.0, Config("/sensorless/timeout_us")),
@@ -149,13 +145,13 @@ const FIELDS: &[Field] = &[
     field!("calibration_c050", "frictionIdleCurrent", "启动电流上限", "A", 0.1, 0.001, 0.1, Define("ABD_FRICTION_IDLE_CURRENT", Float)),
     field!("calibration_c051", "frictionTimeS", "单温点辨识超时", "s", 600.0, 10.0, 2000.0, Config("/friction_identification/timeout_us")),
     field!("calibration_c051", "frictionStepMs", "任务间隔上限", "ms", 20.0, 1.0, 20.0, Define("ABD_FRICTION_STEP_US", Millis)),
-    field!("calibration_c051", "frictionReleaseMs", "撤流超时", "ms", 2000.0, 10.0, 10000.0, Define("ABD_FRICTION_RELEASE_US", Millis)),
+    field!("calibration_c051", "frictionReleaseMs", "归零降流超时", "ms", 2000.0, 10.0, 10000.0, Define("ABD_FRICTION_RELEASE_US", Millis)),
     field!("calibration_c051", "frictionIdleMs", "停稳等待超时", "ms", 25000.0, 500.0, 120000.0, Define("ABD_FRICTION_IDLE_US", Millis)),
     field!("calibration_c052", "frictionSpeedFactor", "速度上限倍数", "倍", 1.5, 1.0, 1.5, Define("ABD_FRICTION_SPEED_FACTOR", Float)),
     field!("calibration_c052", "frictionSpeedMargin", "速度附加裕量", "rad/s", 0.02, 0.0, 0.02, Define("ABD_FRICTION_SPEED_MARGIN", Float)),
     field!("calibration_c052", "frictionStallMs", "预热堵转持续时间", "ms", 1500.0, 100.0, 1500.0, Define("ABD_FRICTION_STALL_US", Millis)),
     field!("calibration_c052", "frictionStallSpeed", "预热堵转速度", "rad/s", 0.08, 0.01, 0.2, Define("ABD_FRICTION_STALL_SPEED", Float)),
-    field!("calibration_c052", "frictionTopupMax", "补热速度上限", "rad/s", 0.77, 0.1, 0.77, Define("ABD_FRICTION_TOPUP_MAX", Float)),
+    field!("calibration_c052", "frictionTopupMax", "补充预热速度上限", "rad/s", 0.77, 0.1, 0.77, Define("ABD_FRICTION_TOPUP_MAX", Float)),
     field!("calibration_c053", "frictionFeedbackMs", "位置反馈最大间隔", "ms", 20.0, 1.0, 20.0, Define("ABD_FRICTION_FEEDBACK_US", Millis)),
     field!("calibration_c054", "frictionSettleMs", "稳定保持时间", "ms", 1500.0, 100.0, 10000.0, Config("/friction_identification/settle_us")),
     field!("calibration_c054", "frictionSampleMs", "采样时长", "ms", 2000.0, 500.0, 10000.0, Config("/friction_identification/sample_us")),
@@ -165,18 +161,18 @@ const FIELDS: &[Field] = &[
     field!("calibration_c054", "frictionAdjustS", "稳定等待下限", "s", 30.0, 1.0, 120.0, Define("ABD_FRICTION_ADJUST_US", Seconds)),
     field!("calibration_c055", "frictionPeakFactor", "峰值残差倍数", "倍", 3.0, 1.0, 10.0, Define("ABD_FRICTION_PEAK_FACTOR", Float)),
     field!("calibration_c056", "frictionResidualA", "拟合残差上限", "A", 0.15, 0.0001, 5.0, Config("/friction_identification/residual_a")),
-    field!("calibration_c057", "frictionRampS", "单次起动超时", "s", 12.0, 1.0, 12.0, Define("ABD_FRICTION_RAMP_US", Seconds)),
-    field!("calibration_c057", "frictionStartRad", "起动位移阈值", "rad", 0.001, 0.00001, 0.01, Define("ABD_FRICTION_START_RAD", Double)),
-    field!("calibration_c057", "frictionStartSpeed", "起动速度阈值", "rad/s", 0.002, 0.0001, 0.02, Define("ABD_FRICTION_START_SPEED", Float)),
-    field!("calibration_c058", "frictionSpread", "起动电流偏差比", "", 0.25, 0.001, 1.0, Define("ABD_FRICTION_SPREAD", Float)),
-    field!("calibration_c058", "frictionSpreadFactor", "起动电流残差倍数", "倍", 2.0, 0.1, 5.0, Define("ABD_FRICTION_SPREAD_FACTOR", Float)),
+    field!("calibration_c057", "frictionRampS", "单次静摩擦启动超时", "s", 12.0, 1.0, 12.0, Define("ABD_FRICTION_RAMP_US", Seconds)),
+    field!("calibration_c057", "frictionStartRad", "静摩擦启动位移阈值", "rad", 0.001, 0.00001, 0.01, Define("ABD_FRICTION_START_RAD", Double)),
+    field!("calibration_c057", "frictionStartSpeed", "静摩擦启动速度阈值", "rad/s", 0.002, 0.0001, 0.02, Define("ABD_FRICTION_START_SPEED", Float)),
+    field!("calibration_c058", "frictionSpread", "静摩擦启动电流偏差比", "", 0.25, 0.001, 1.0, Define("ABD_FRICTION_SPREAD", Float)),
+    field!("calibration_c058", "frictionSpreadFactor", "静摩擦启动电流残差倍数", "倍", 2.0, 0.1, 5.0, Define("ABD_FRICTION_SPREAD_FACTOR", Float)),
     field!("calibration_c059", "frictionHeatS", "预热总超时", "s", 1800.0, 30.0, 1800.0, Define("ABD_FRICTION_HEAT_US", Seconds)),
-    field!("calibration_c059", "frictionOverC", "预热超调上限", "℃", 8.0, 0.5, 8.0, Define("ABD_FRICTION_OVER_C", Float)),
-    field!("calibration_c05c", "frictionSoakS", "均热超时", "s", 60.0, 21.0, 600.0, Define("ABD_FRICTION_SOAK_US", Seconds)),
-    field!("calibration_c05c", "frictionSoakMinS", "最短均热时间", "s", 20.0, 1.0, 300.0, Define("ABD_FRICTION_SOAK_MIN_US", Seconds)),
+    field!("calibration_c059", "frictionOverC", "预热超调上限", "°C", 8.0, 0.5, 8.0, Define("ABD_FRICTION_OVER_C", Float)),
+    field!("calibration_c05c", "frictionSoakS", "温度稳定超时", "s", 60.0, 21.0, 600.0, Define("ABD_FRICTION_SOAK_US", Seconds)),
+    field!("calibration_c05c", "frictionSoakMinS", "最短温度稳定时间", "s", 20.0, 1.0, 300.0, Define("ABD_FRICTION_SOAK_MIN_US", Seconds)),
     field!("calibration_c05c", "frictionStableS", "稳定持续时间", "s", 5.0, 1.0, 60.0, Define("ABD_FRICTION_STABLE_US", Seconds)),
-    field!("calibration_c05c", "frictionSoakRate", "温升速率容差", "℃/s", 0.02, 0.001, 0.2, Define("ABD_FRICTION_SOAK_RATE", Float)),
-    field!("calibration_c05d", "frictionBandC", "温点允许偏差（±）", "℃", 10.0, 1.0, 10.0, Define("ABD_FRICTION_BAND_C", Float)),
+    field!("calibration_c05c", "frictionSoakRate", "温升速率容差", "°C/s", 0.02, 0.001, 0.2, Define("ABD_FRICTION_SOAK_RATE", Float)),
+    field!("calibration_c05d", "frictionBandC", "温点允许偏差（±）", "°C", 10.0, 1.0, 10.0, Define("ABD_FRICTION_BAND_C", Float)),
     field!("calibration_c090", "rippleReadyMs", "启动准备超时", "ms", 2000.0, 10.0, 10000.0, Define("ABD_RIPPLE_READY_US", Millis)),
     field!("calibration_c090", "rippleDataMs", "数据时差上限", "ms", 5.0, 0.1, 5.0, Define("ABD_RIPPLE_DATA_US", Millis)),
     field!("calibration_c091", "rippleStepMs", "采样间隔上限", "ms", 20.0, 1.0, 20.0, Define("ABD_RIPPLE_STEP_US", Millis)),
@@ -202,7 +198,7 @@ const FIELDS: &[Field] = &[
     field!("calibration_c046", "zeroGap", "正反向差值上限", "N·m", 0.1, 0.000001, 10.0, Config("/torque/zero/pair_gap_nm")),
     field!("calibration_c047", "zeroRepeat", "零点极差上限", "N·m", 0.02, 0.000001, 1.0, Config("/torque/zero/repeat_nm")),
     field!("calibration_c047", "zeroDirection", "同向极差上限", "N·m", 0.04, 0.000001, 1.0, Config("/torque/zero/direction_repeat_nm")),
-    field!("calibration_c048", "zeroCurrent", "撤流电流上限", "A", 0.05, 0.0001, 0.05, Config("/torque/zero/sample_current_a")),
+    field!("calibration_c048", "zeroCurrent", "零电流判定上限", "A", 0.05, 0.0001, 0.05, Config("/torque/zero/sample_current_a")),
     field!("calibration_c048", "zeroCurrentPeak", "瞬时电流倍数", "倍", 3.0, 1.0, 3.0, Define("ABD_ZERO_CURRENT_PEAK", Float)),
     field!("calibration_c049", "zeroRecoil", "回弹修正占差值比", "", 0.5, 0.01, 0.5, Define("ABD_ZERO_RECOIL", Float)),
 ];
@@ -279,10 +275,14 @@ impl Field {
             .as_f64()
             .filter(|n| n.is_finite() && (self.min..=self.max).contains(n))
             .ok_or_else(|| {
-                format!(
-                    "{}应在 {} 至 {} {} 之间",
-                    self.label, self.min, self.max, self.unit
-                )
+                if self.unit.is_empty() {
+                    format!("{}应在 {} 至 {} 之间", self.label, self.min, self.max)
+                } else {
+                    format!(
+                        "{}应在 {} 至 {} {} 之间",
+                        self.label, self.min, self.max, self.unit
+                    )
+                }
             })?;
         if self.unit == "点" || self.unit == "圈" {
             if n.fract() != 0. {
@@ -327,8 +327,6 @@ pub fn optional_keys(d: &Value) -> impl Iterator<Item = &'static str> + '_ {
         .map(|f| f.key)
 }
 
-/// Old projects have none of the optional keys. Restoring a default removes
-/// the override, including defaults which depend on the current actuator.
 pub fn edit(project: &mut Value, id: &str, key: &str, value: &Value) -> Result<(), String> {
     let index = crate::configuration::items(&project["design"]["faults"])
         .iter()
@@ -381,9 +379,6 @@ fn literal(format: Format, n: f64) -> String {
     }
 }
 
-/// Collect explicit overrides only. This keeps legacy projects byte-for-byte
-/// equivalent and avoids applying inactive calibration policies or creating a
-/// dummy sensorless configuration when the observer is disabled.
 #[derive(Default)]
 pub struct Overrides {
     defines: BTreeMap<&'static str, String>,
@@ -438,7 +433,6 @@ impl Overrides {
             {
                 return Err("无感控制锁定时间必须小于对应的超时".into());
             }
-            // Mirror friction_identification_validate and torque_zero_validate in the firmware.
             if 36. * (get("frictionSettleMs") + get("frictionSampleMs"))
                 + 8. * (get("frictionSettleMs") + 1000. * get("frictionRampS"))
                 >= 1000. * get("frictionTimeS")

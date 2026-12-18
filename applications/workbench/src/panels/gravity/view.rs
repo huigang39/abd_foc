@@ -16,7 +16,7 @@ pub(super) fn pendulum_view(
         } else if f.angle_rad.is_none() {
             "等待位置反馈".to_owned()
         } else {
-            format!("{} · 0 deg 取{}", f.axis, f.zero_label)
+            f.axis.to_owned()
         }
     });
     let metric = |name: &'static str, value: String| {

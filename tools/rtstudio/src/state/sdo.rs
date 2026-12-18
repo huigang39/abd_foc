@@ -1,10 +1,7 @@
 use serde_json::Value;
 
-/// Live changes take effect immediately, independently of the SDO write action.
 pub const TEMPORARY_READBACK: &str = "已从设备读回，尚未写入";
 
-/// Short names belong only inside a group. Search, logs and stand-alone
-/// controls still use the complete descriptor.
 pub fn grouped_label<'a>(group: &str, label: &'a str) -> &'a str {
     match label.strip_prefix(group).map(str::trim_start) {
         Some(short @ ("型号" | "波特率")) => short,
@@ -12,7 +9,6 @@ pub fn grouped_label<'a>(group: &str, label: &'a str) -> &'a str {
     }
 }
 
-// Manual SDO actions share one vocabulary. Background refreshes stay silent.
 #[derive(Clone, Copy)]
 pub enum SdoAction {
     Read,

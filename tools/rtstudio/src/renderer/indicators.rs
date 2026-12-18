@@ -1,7 +1,5 @@
 use super::*;
 
-// Address values are supplied by the flash plan. A stale build must never show
-// its old reset entry alongside the new jump address.
 fn boot_addresses(plan: &Value) -> Option<[(&'static str, String); 2]> {
     let base = plan["imageBase"].as_u64()?;
     if let Some(expected) = plan["expectedEntry"].as_u64() {
@@ -73,7 +71,11 @@ pub(super) fn render_boot_details(ctx: &StudioCtx) -> AnyElement {
             }
             return row.into_element();
         }
-        text(env["bootSummary"].as_str().unwrap_or_default().to_owned())
+        let summary = env["bootSummary"].as_str().unwrap_or_default();
+        if summary.is_empty() {
+            return view().into_element();
+        }
+        text(summary.to_owned())
             .text_xs()
             .text_color(if env["bootMode"] == "external" {
                 pal::WARNING
@@ -182,10 +184,7 @@ pub(super) fn render_component_updates(ctx: &StudioCtx, block: &Value) -> AnyEle
         with_tracked_data(&c, false, false, |dc| {
             let entries = dc.rows(&items);
             if entries.is_empty() {
-                return text("检查 ABD-FOC、源码库和各平台 SDK 的可用版本。")
-                    .text_xs()
-                    .text_color(pal::TEXT_MUTED)
-                    .into_element();
+                return view().into_element();
             }
             let jobs = c.component_jobs.get();
             let busy = c.active_job.get().is_some();

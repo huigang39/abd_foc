@@ -1,7 +1,6 @@
 #ifndef TEST_SDO_FIXTURE_H
 #define TEST_SDO_FIXTURE_H
 
-/* Exercise the generated dictionary with RAM-backed Flash and real SDO mailbox requests. */
 #include "parameter_internal.h"
 #include "checksum.h"
 #include "current_loop.h"

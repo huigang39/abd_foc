@@ -1,5 +1,3 @@
-//! Fold the recorded torque into one cycle of each selected order. These
-//! are measured points, independent of the coefficients stored by the drive.
 use super::{Sample, TAU, ripple_direction};
 use serde_json::{Value, json};
 
@@ -46,8 +44,6 @@ fn fold(samples: &[Sample], angle: impl Fn(&Sample) -> Option<f64>) -> Value {
         .iter()
         .map(|&[x, a, b]| [x, (a + b) / 2. - center])
         .collect();
-    // Estimate the recorded fundamental with a separate intercept per
-    // direction. Centering the basis also handles gaps in angular coverage.
     let c = rows.iter().map(|p| p[0].cos()).sum::<f64>() / count;
     let s = rows.iter().map(|p| p[0].sin()).sum::<f64>() / count;
     let (mut cc, mut ss, mut cs) = (0., 0., 0.);

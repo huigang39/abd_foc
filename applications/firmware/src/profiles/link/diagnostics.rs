@@ -135,7 +135,7 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
             "statusBits": {
                 "1": [
                     { "mask": 1, "text": "电机超速", "faultMask": 1u32 << 21 },
-                    { "mask": 4, "text": "电机端气隙异常(过近或过远)", "faultMask": 1u32 << 22 },
+                    { "mask": 4, "text": "电机轴气隙异常（过近或过远）", "faultMask": 1u32 << 22 },
                     { "mask": 16, "text": "编码器过温(超过 125 °C)", "faultMask": 1u32 << 23 }
                 ]
             }

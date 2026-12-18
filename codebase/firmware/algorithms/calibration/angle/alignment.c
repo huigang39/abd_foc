@@ -38,7 +38,6 @@ float calibration_encoder_angle(const DriveState *state) {
 }
 
 float calibration_telemetry_angle(const DriveState *state) {
-    /* Only the monitor bypasses the saved zero during electrical alignment. */
     return encoder_angle(state, state->calibrating && state->calibration_kind == 0u);
 }
 

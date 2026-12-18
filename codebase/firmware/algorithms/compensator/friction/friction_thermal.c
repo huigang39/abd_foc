@@ -32,7 +32,6 @@ void friction_thermal_begin(FrictionThermal *t, unsigned mask, const FrictionTab
     t->requested = mask;
     if (!s->active) return;
     if (!mask) {
-        /* A legacy untagged start cannot replace an installed temperature table. */
         if (saved->mask) failed(t, s, 0x5au);
         return;
     }
@@ -66,8 +65,6 @@ void friction_thermal_begin(FrictionThermal *t, unsigned mask, const FrictionTab
         failed(t, s, 0x5du);
 }
 
-/* Restart only the interrupted trial. The previous transient buffers and
- * completed plateaus, including their temperature integrals, stay intact. */
 static void resume(FrictionThermal *t, FrictionIdentificationState *s,
                    const FrictionIdentificationInput *in) {
     if (s->phase == FRICTION_RAMP) {

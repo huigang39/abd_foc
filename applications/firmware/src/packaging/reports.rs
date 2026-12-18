@@ -65,7 +65,7 @@ pub mod assembly_reports {
             let value = value
                 .as_f64()
                 .filter(|v| v.is_finite())
-                .ok_or("实例报告测量值必须是有限数字或空值")?;
+                .ok_or("实例报告测量值必须是有效数值或留空")?;
             if matches!(
                 *key,
                 "startupCurrentA" | "backdriveTorqueNm" | "busVoltageV" | "rmsNoiseNm" | "durationS"

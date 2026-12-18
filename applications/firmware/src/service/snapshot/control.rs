@@ -1,4 +1,3 @@
-//! Configuration summaries for the controller and calibration pages.
 use super::*;
 
 pub(super) fn loop_rates(config: &Value) -> Value {

@@ -68,10 +68,10 @@ impl ControlMode {
             Self::Csp => "周期同步位置",
             Self::Speed => "周期同步速度",
             Self::Current => "周期同步力矩",
-            Self::Pd => "位置阻抗",
+            Self::Pd => "力位混合",
             Self::If => "电流开环",
-            Self::Vf => "电压频率",
-            Self::Asc => "短接制动",
+            Self::Vf => "电压开环",
+            Self::Asc => "主动短路制动",
             Self::Hm => "回零",
         }
     }

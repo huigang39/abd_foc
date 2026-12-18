@@ -30,8 +30,6 @@ void friction_heat_stop(FrictionThermal *t) {
     t->phase = FT_STOP;
 }
 
-/* Only count a board-limited interval when both the commanded and measured
- * currents actually reached that limit. Voltage saturation never earns margin. */
 static void board_margin(FrictionHeater *s, const FrictionIdentificationInput *in,
                          float max_extra, float board, float configured, bool driving,
                          uint32_t us) {
@@ -78,8 +76,6 @@ static void heat_power(FrictionThermal *t, const FrictionIdentificationInput *in
     const float base = clamp(.85f * h->imax, 20, 68);
     const float automatic = fminf(22, fminf(.45f * h->imax, sqrtf(base / (1.5f * h->resistance))));
     const float configured = h->heat_limit > 0 ? fminf(automatic, h->heat_limit) : automatic;
-    /* Warning bits are informational. Derate against the actual board trip
-     * and a separate target-relative thermal ceiling. */
     const float stop = h->trip_board_c - 1;
     const float high = fminf(target + 14 + s->extra, stop);
     const float factor = clamp((stop - h->board_c - 1) / 8, 0, 1);
@@ -164,8 +160,6 @@ uint8_t friction_heat_run(FrictionThermal *t, const FrictionIdentificationInput 
     }
     if (!s->topup) {
         const bool in_band = fabsf(target - h->motor_c) <= ABD_FRICTION_BAND_C;
-        /* Reaching the measurement band early in a cold ramp must not
-         * consume the settling deadline while still warming to target. */
         if (h->motor_c >= target - 1) s->soaking = true;
         if (s->soaking) s->first_soak_us += us;
         s->soak_us = in_band && driving ? s->soak_us + us : 0;

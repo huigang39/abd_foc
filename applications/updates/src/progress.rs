@@ -1,5 +1,3 @@
-//! Process-local progress for the owner of download.lock. Reading a snapshot
-//! never writes state.json or interferes with the external download process.
 use super::*;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
@@ -33,7 +31,6 @@ struct Task {
 pub(super) struct Tracker(Arc<Mutex<Option<Task>>>);
 
 impl Tracker {
-    // The startup worker and reopened management windows use separate Store instances.
     pub(super) fn installed() -> Self {
         static TRACKER: OnceLock<Tracker> = OnceLock::new();
         TRACKER.get_or_init(Self::default).clone()

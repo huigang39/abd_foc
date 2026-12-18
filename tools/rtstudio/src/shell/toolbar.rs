@@ -8,7 +8,11 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
     let notif_pop = signal(init_notif_open);
     let cmd_search_sig = signal(String::new());
     let cmd_pop_open = signal(false);
+    let c_mod_k = ctx.clone();
     on_key_with("mod+k", KeyOptions::default(), move |_| {
+        if c_mod_k.has_blocking_modal() {
+            return;
+        }
         cmd_search_sig.set(String::new());
         cmd_pop_open.set(!cmd_pop_open.get_untracked());
     });
@@ -16,6 +20,8 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
     let c_cmd_pick = ctx.clone();
     let c_conn = ctx.clone();
     let c_notif = ctx.clone();
+    let kbd_search = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" };
+    let kbd_save = if cfg!(target_os = "macos") { "⌘S" } else { "Ctrl+S" };
 
     view()
         .flex()
@@ -28,7 +34,7 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
             cmd_search_sig,
             "搜索命令或页面…",
             196.0,
-            Some("Ctrl+K"),
+            Some(kbd_search),
             Some(cmd_pop_open),
             Some(compact_search),
             move || {
@@ -50,7 +56,49 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
                                 checked: c_cmd_list.active_workspace.get() == ws_id,
                             });
                         }
-                        if let Some(secs) = ws["sections"].as_array() {
+                        if let Some(groups) = ws["groups"].as_array() {
+                            let pages = ws["pages"].as_array();
+                            for grp in groups {
+                                let grp_t = grp["title"].as_str().unwrap_or("");
+                                let group_name = if grp_t.is_empty() {
+                                    ws_title.to_owned()
+                                } else {
+                                    format!("{ws_title} · {grp_t}")
+                                };
+                                for item in grp["items"].as_array().into_iter().flatten() {
+                                    let Some(pid) = item["id"].as_str() else {
+                                        continue;
+                                    };
+                                    let page_title = item["title"]
+                                        .as_str()
+                                        .or_else(|| {
+                                            pages
+                                                .and_then(|list| list.iter().find(|p| p["id"] == pid))
+                                                .and_then(|p| p["title"].as_str())
+                                        })
+                                        .unwrap_or(pid);
+                                    entries.push(CommandSearchEntry {
+                                        id: format!("page:{ws_id}:{pid}"),
+                                        label: page_title.to_owned(),
+                                        group: group_name.clone(),
+                                        icon: Some("configure"),
+                                        hint: String::new(),
+                                        keywords: vec![
+                                            pid.to_owned(),
+                                            grp_t.to_owned(),
+                                            ws_title.to_owned(),
+                                        ],
+                                        disabled: false,
+                                        checked: c_cmd_list.active_workspace.get() == ws_id
+                                            && c_cmd_list
+                                                .active_pages
+                                                .get()
+                                                .get(ws_id)
+                                                .is_some_and(|p| p == pid),
+                                    });
+                                }
+                            }
+                        } else if let Some(secs) = ws["sections"].as_array() {
                             for sec in secs {
                                 let sec_t = sec["title"].as_str().unwrap_or(ws_title);
                                 if let Some(pages) = sec["pages"].as_array() {
@@ -123,7 +171,7 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
                         label: "保存工程并生成固件配置".into(),
                         group: "工程与设备".into(),
                         icon: Some("save"),
-                        hint: "Ctrl+S".into(),
+                        hint: kbd_save.into(),
                         keywords: vec!["save".into(), "project".into()],
                         disabled: false,
                         checked: false,
@@ -137,6 +185,16 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
                         keywords: vec!["jlink".into(), "connect".into()],
                         disabled: false,
                         checked: false,
+                    },
+                    CommandSearchEntry {
+                        id: "act:theme_system".into(),
+                        label: "主题跟随系统".into(),
+                        group: "外观".into(),
+                        icon: Some("settings"),
+                        hint: String::new(),
+                        keywords: vec!["system".into(), "auto".into(), "theme".into()],
+                        disabled: false,
+                        checked: c_cmd_list.appearance_pref.get() == Appearance::System,
                     },
                     CommandSearchEntry {
                         id: "act:theme_dark".into(),
@@ -192,6 +250,10 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
                         }
                         "act:connect" => {
                             c_cmd_pick.call_rtlink("conn.toggle", json!({}), None);
+                        }
+                        "act:theme_system" => {
+                            c_cmd_pick.appearance_pref.set(Appearance::System);
+                            set_color_scheme(Appearance::System);
                         }
                         "act:theme_dark" => {
                             c_cmd_pick.appearance_pref.set(Appearance::Dark);
@@ -505,7 +567,7 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
                                     .hover(|h| h.bg(pal::HOVER_SURFACE))
                                     .on_press(move || {
                                         c_clr.clear_notifications();
-                                        c_clr.dismiss_all_toasts();
+                                        c_clr.dismiss_non_loading_toasts();
                                     })
                                     .child(
                                         text("清空")

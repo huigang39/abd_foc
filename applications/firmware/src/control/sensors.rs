@@ -350,7 +350,6 @@ pub mod torque_sensor {
                 }
             }
         }
-        // Discard obsolete reporting-only inertia settings when importing older projects.
         if let Some(params) = project.pointer_mut("/instances/app-control/parameters")
             .and_then(Value::as_object_mut)
         {

@@ -64,7 +64,6 @@ static void failure(uint8_t code) {
 }
 
 int main(void) {
-    // Both detail bytes must be decoded only after the matching status and checksum.
     for (uint8_t code = 0xe1; code <= 0xe7; ++code) {
         start(1u);
         reply(0x3fu, 0u, true);
@@ -98,7 +97,6 @@ int main(void) {
             assert(encoder_driver.calibration_status().stage == stage);
         }
     }
-    // A valid checksum does not turn the wrong command into a status.
     start(1u);
     operation = 1;
     reply(0x11u, 0u, true);

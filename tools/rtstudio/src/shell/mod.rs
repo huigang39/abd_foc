@@ -136,7 +136,8 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         .as_f64()
         .unwrap_or(660.0) as f32;
 
-    let (show_value_labels, position_view) = StudioCtx::load_scope_display();
+    let (show_value_labels, position_view, scope_selections, scope_groups) =
+        StudioCtx::load_scope_settings();
     let workbench = signal(Rc::new(loaded_wb.doc));
     let ctx = StudioCtx {
         orch: Arc::clone(&orch),
@@ -176,8 +177,8 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         scope_controls: Default::default(),
         floating_panels: nsh_core::element::signal_with(BTreeMap::new(), nsh_core::element::SignalEquals::Never),
         scope_spectra: Default::default(),
-        scope_selections: Default::default(),
-        scope_groups: Default::default(),
+        scope_selections: Rc::new(RefCell::new(scope_selections)),
+        scope_groups: Rc::new(RefCell::new(scope_groups)),
         active_scope_channels: signal(Vec::new()),
         media_panel: signal(String::new()),
         active_job: signal(None),
@@ -217,7 +218,6 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
 
     ctx.bind_workflow_scopes();
     (crate::extension::current().bind)(&ctx);
-    // Read the initial parameter snapshot once even if the SDO tab is never opened.
     let full = ctx.link_full;
     let reader = ctx.clone();
     let pending = computed(move || {
@@ -250,8 +250,8 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
             demo_ctx.push_toast("info", "rtlink 通信服务已就绪", "J-Link · JTAG · 4 MHz");
             demo_ctx.push_toast(
                 "warning",
-                "母线电压接近上限阈值",
-                "当前 53.6 V · 告警门限 54.0 V",
+                "母线电压接近过压阈值",
+                "当前 53.6 V · 过压阈值 54.0 V",
             );
             let code = demo_ctx.code_state.get_untracked();
             let file = code["projectPath"]
@@ -270,13 +270,15 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     {
         let save_ctx = ctx.clone();
         on_key("mod+s", move |_| {
-            save_ctx.save_project(false);
+            if !save_ctx.has_blocking_modal() {
+                save_ctx.save_project(false);
+            }
         });
     }
     {
         let open_ctx = ctx.clone();
         on_key("mod+o", move |_| {
-            if open_ctx.connection_prompt.get_untracked().is_none() {
+            if !open_ctx.has_blocking_modal() {
                 open_ctx.open_project_dialog();
             }
         });
@@ -300,8 +302,10 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     q_opts.main_window_close = true;
     desktop::set_quit_request_options(q_opts);
     desktop::on_quit_request(move || {
-        let dirty = close_ctx.code_state.get_untracked()["dirty"].as_bool() == Some(true);
-        if dirty {
+        if close_ctx.active_job.get_untracked().is_some() {
+            desktop::cancel_quit_request();
+            close_ctx.push_toast("warning", "请等待当前任务完成后再退出", "");
+        } else if close_ctx.has_unsaved_changes() {
             desktop::cancel_quit_request();
             close_ctx.show_exit_modal.set(true);
         } else {
@@ -343,8 +347,9 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
             .default_position(WindowPosition::Center)
             .attributes(attrs)
             .on_close_press(move |_| {
-                let dirty = close_w.code_state.get_untracked()["dirty"].as_bool() == Some(true);
-                if dirty {
+                if close_w.active_job.get_untracked().is_some() {
+                    close_w.push_toast("warning", "请等待当前任务完成后再退出", "");
+                } else if close_w.has_unsaved_changes() {
                     close_w.show_exit_modal.set(true);
                 } else {
                     close_w.shutdown_and_quit();

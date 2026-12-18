@@ -1,5 +1,3 @@
-//! Codex only requests typed operations. The application constructs each actual
-//! command locally. The worker never receives an execution or approval handle.
 use super::*;
 use rtstudio_ui::{
     shell::dispatch_local,
@@ -76,7 +74,6 @@ impl Request {
         if self.cancel.load(Ordering::Acquire) {
             return 0;
         }
-        // Use the original deadline even after a slow frame or a workspace switch.
         let left = LIMIT.saturating_sub(now.saturating_duration_since(self.created));
         left.as_secs() + u64::from(left.subsec_nanos() != 0)
     }
@@ -96,7 +93,7 @@ pub(super) fn request(
     mut alive: impl FnMut() -> bool,
 ) -> Result<String, String> {
     let operation: Operation =
-        serde_json::from_value(json!({(name):args})).map_err(|_| "上位机操作格式无效")?;
+        serde_json::from_value(json!({(name):args})).map_err(|_| "工作台操作格式无效")?;
     let reply = match operation {
         Operation::History(args) if args["action"] == "browse" => {
             let data = history::browse(job, &args, &mut alive)?;
@@ -130,10 +127,10 @@ fn exchange(
             cancel: job.cancel.clone(),
             created: start,
         }))
-        .map_err(|_| "上位机窗口已关闭")?;
+        .map_err(|_| "工作台窗口已关闭")?;
     loop {
         if job.cancel.load(Ordering::Acquire) {
-            return Err("已停止等待，已执行的动作请在上位机核对".into());
+            return Err("已停止等待，已执行的动作请在工作台核对".into());
         }
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(v) if v["ok"] == true => return Ok(v),
@@ -365,7 +362,6 @@ pub(super) fn receive(ctx: &StudioCtx, chat: Chat, req: Request) {
             match plan::prepare(ctx, &req.operation) {
                 Err(e) => req.reject(&e),
                 Ok(plan) if plan.command["method"] == "sdo.refresh" => {
-                    // Reading live SDO values does not modify device settings.
                     execute(ctx, &req, plan);
                 }
                 Ok(plan) => {
@@ -399,8 +395,6 @@ pub(super) fn tick_approval(chat: Chat) {
     }
 }
 
-// Only a local press can consume this instance. Never re-use approvals across
-// multiple calls, even when two consecutive operations have identical fields.
 fn consume(p: &Rc<Pending>, slot: &mut Option<Rc<Pending>>, approve: bool) -> bool {
     if !slot.as_ref().is_some_and(|live| Rc::ptr_eq(live, p)) {
         return false;
@@ -445,7 +439,6 @@ fn execute(ctx: &StudioCtx, req: &Request, now: plan::Plan) {
         return;
     }
     if now.command["cmd"] == "connection_prompt" {
-        // Keep ABD-FOC's usual device serial number picker and project checks.
         ctx.call_rtlink("conn.toggle", json!({}), None);
         let _=reply.send(json!({"ok":true,"message":"已请求连接，请在设备编号窗口完成选择。请查询状态，不能视为已连接。"}));
         return;

@@ -10,8 +10,6 @@
 #include <math.h>
 #include <stdio.h>
 
-/* Exercise the actual mailbox, post-storage guard, torque feedback, alignment
- * and setpoint paths. No other calibration may run during this test. */
 void friction_calibration_step(DriveState *drive, uint32_t dt) {
     (void)drive; (void)dt; assert(false);
 }
@@ -60,7 +58,7 @@ static void guards(void) {
     bool pending = true;
     DriveCommand cmd = {.valid = true, .calibrate = true};
     sample(&d);
-    assert(!drive_state_resume_feedback(&d, &cmd, true, &pending)); /* motor not ready */
+    assert(!drive_state_resume_feedback(&d, &cmd, true, &pending));
     sample(&d);
     assert(!d.torque.valid && d.torque.feedback_error == TORQUE_FEEDBACK_OUTPUT);
     for (unsigned k = 0; k <= 5; ++k) {
@@ -145,7 +143,6 @@ static void sweep(bool controller_enabled) {
         const unsigned stage = (d.previous_output.calibration_progress >> 16) & 0xffu;
         assert(stage >= 1 && stage <= 4);
         stages |= 1u << stage;
-        /* Ideal encoder response, opposite output sign and a 51:1 reduction. */
         const float delta = remainderf(ref.angle_rad - last_angle, 6.2831853f) / 10;
         last_angle = ref.angle_rad;
         d.sample.frame.motor_angle_rad += delta;
@@ -154,8 +151,6 @@ static void sweep(bool controller_enabled) {
     assert(false);
 }
 
-/* Feed the same physical alignment to the firmware twice, then move it slightly.
- * Only the start ramp should reference the old zero. */
 static void repeated_alignment(float motor_sign) {
     DriveState d = initial();
     const float tau = 6.283185307f;

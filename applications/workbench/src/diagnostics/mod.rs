@@ -57,7 +57,7 @@ pub(crate) fn build(data: &Value, diag_cfg: &Value) -> Value {
             diag_cfg["alertCodes"][alert.code.to_string()]
                 .as_str()
                 .map(str::to_owned)
-                .unwrap_or_else(|| format!("子系统运行异常 (诊断码 {})", alert.code))
+                .unwrap_or_else(|| format!("子系统运行异常（诊断码 {}）", alert.code))
         });
     let mut cards = Vec::new();
     timing::append(

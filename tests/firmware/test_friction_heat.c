@@ -159,7 +159,6 @@ static void simulate(unsigned mask, FrictionTable *saved, float initial, bool dr
         assert(r.in.id_a >= 0 && r.in.id_a <= old_id + .0041f);
         assert(hypot(r.in.id_a, r.in.iq_a) <= (sampling ? cfg.current_a : r.h.rated) + .0001);
         assert(!sampling || !r.t.heater.id);
-        /* First-order winding model, plus an independent continuous LuGre plant. */
         temp += .001 * (.225 * (1 + .00393 * (temp - 25)) * r.in.id_a * r.in.id_a -
                         .025 * (temp - 25)) / 150;
         for (int j = 0; j < 5; ++j) {

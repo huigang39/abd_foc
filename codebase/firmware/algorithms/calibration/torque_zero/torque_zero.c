@@ -95,9 +95,6 @@ void torque_zero_cancel(TorqueZeroState *state) {
     *state = (TorqueZeroState){0};
 }
 
-/* Reuse the return strokes. The preceding pair supplies the two torque
- * plateaus. Fit only the central ramp, never stationary samples or a
- * velocity inferred from motor rotation through the reducer. */
 static void sample_reversal(const TorqueZeroConfig *config, TorqueZeroState *state,
                             const TorqueZeroInput *input) {
     TorqueReversalFit *fit = &state->reversal;
@@ -151,7 +148,6 @@ static TorqueResidualModel residual_model(const TorqueZeroConfig *config, const 
     unsigned count[2] = {0};
     for (unsigned i = 0; i < state->pair; ++i) {
         const float gap = state->pair_means[i][0] - state->pair_means[i][1];
-        /* No repeatable sign means no directional correction. */
         if (!gap || (i && signbit(gap) != signbit(sum))) return result;
         sum += gap;
         for (unsigned d = 0; d < 2; ++d) {
@@ -163,11 +159,7 @@ static TorqueResidualModel residual_model(const TorqueZeroConfig *config, const 
             ++count[d];
         }
     }
-    /* All fitting and quality checks use output units. Only the persisted
-     * parameters use sensor units. A negative gain changes the sign of the
-     * directional residual, never that of the stiffness. */
     result.positive_raw_nm = (.5f * sum / (float)state->pair) / state->sensor_gain;
-    /* A single direction or incompatible slopes cannot identify a spring. */
     if (count[0] && count[1] && high <= 2 * low) {
         const float k = .5f * (slopes[0] / count[0] + slopes[1] / count[1]);
         const float raw = k / fabsf(state->sensor_gain);
@@ -195,8 +187,6 @@ static void move(const TorqueZeroConfig *config, TorqueZeroState *state,
     const bool arrived = s_curve_position(&state->trajectory, &state->planned_rad,
         &state->velocity, state->origin + offset, config->velocity_rad_s,
         config->acceleration_rad_s2, config->acceleration_rad_s2, .12, dt);
-    /* The reference finishes at rest. Remove the remaining tracking error
-     * without rescheduling a new point move on every encoder tick. */
     const float tracking = (float)(state->planned_rad - input->position_rad);
     const float velocity = clamp(state->velocity + 8 * tracking,
         -config->velocity_rad_s, config->velocity_rad_s);
@@ -233,9 +223,6 @@ static void move(const TorqueZeroConfig *config, TorqueZeroState *state,
     state->driving = true;
 }
 
-/* With asymmetric recoil the two stationary means are not centred on the
- * sensor zero. Reconstruct the ends of the Maxwell-Slip loop only from the
- * slopes measured on both return strokes of this calibration. */
 static bool correct_recoil(const TorqueZeroConfig *config, TorqueZeroState *state,
                            TorqueResidualModel *model, float *zero) {
     const float k = model->stiffness_raw_nm_rad * fabsf(state->sensor_gain);
@@ -247,7 +234,6 @@ static bool correct_recoil(const TorqueZeroConfig *config, TorqueZeroState *stat
         const float plus = state->pair_means[i][0] + signed_k * state->pair_recoil_rad[i][0];
         const float minus = state->pair_means[i][1] - signed_k * state->pair_recoil_rad[i][1];
         const float gap = plus - minus;
-        /* Do not extrapolate past the neutral point or relax the gap limit. */
         if (fabsf(gap) > config->pair_gap_nm ||
             k * fmaxf(state->pair_recoil_rad[i][0], state->pair_recoil_rad[i][1]) >
                 ABD_ZERO_RECOIL * fabsf(gap)) return false;

@@ -1,4 +1,3 @@
-//! Monitor source inputs only. Do not reload generated files, projects or device records.
 use super::*;
 use rtstudio_ui::theme::live::Style;
 use std::{collections::BTreeMap, fs, time::SystemTime};
@@ -138,7 +137,6 @@ impl Scanner {
                 self.pending = None;
                 return Update::default();
             }
-            // A pair of matching observations avoids catching partial editor saves.
             if self.pending.as_ref() != Some(&fresh) {
                 self.pending = Some(fresh);
                 return Update::default();
@@ -221,7 +219,6 @@ pub(super) fn bind(ctx: &StudioCtx) {
                     update(&c, change);
                     slot.replace(Some(scan));
                 } else {
-                    // Retry once the current edit/build has ended. Never use a stale result.
                     let mut retry = scan;
                     retry.deferred = Some(change);
                     slot.replace(Some(retry));

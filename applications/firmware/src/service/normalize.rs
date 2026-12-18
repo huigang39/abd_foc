@@ -83,8 +83,6 @@ impl ProjectService {
             }]);
             self.configuration["catalog"]["activeDriverId"] = json!("driver-0");
         }
-        // Some earlier projects only named the board family. Identify the model
-        // on import when its original current rating and shunt agree as well.
         if crate::project_v3::is_v3(&self.configuration)
             && self.configuration["board"]["id"] == "neo"
             && self.configuration["board"]["name"] == "NEO"
@@ -99,12 +97,10 @@ impl ProjectService {
             board["name"] = asset["name"].clone();
         }
         configuration::normalize_project(&mut self.configuration);
-        // Older NEO files used the same unlisted driver ID for every model.
         let idx = self.active_equipment_index("drivers");
         let board = &self.configuration["catalog"]["drivers"][idx];
         if matches!(board["id"].as_str(),Some("neo-driver" | "neo_driver")) {
             let old = board["id"].clone();
-            // An unmatched legacy board still uses the NEO base internally.
             let id = neo_board_variant_id(&board["name"]).unwrap_or_else(|| json!("neo"));
             let catalog = &mut self.configuration["catalog"];
             catalog["drivers"][idx]["id"] = id.clone();

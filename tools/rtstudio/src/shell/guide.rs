@@ -25,8 +25,6 @@ struct Rect {
 
 impl Guide {
     pub(super) fn new(workbench: Signal<Rc<Value>>) -> Self {
-        // Own refs at the window level. A page or tab can unmount and attach
-        // the same ref again when it returns, including after a dock change.
         let doc = workbench.get_untracked();
         let anchors = doc["guide"]
             .as_array()
@@ -49,8 +47,6 @@ impl Guide {
         self.anchors.get(key).copied()
     }
 
-    // NSH tabs and buttons already own a ref for keyboard focus. This
-    // non-interactive child measures the same frame without replacing it.
     pub(crate) fn marker(&self, key: &str) -> Option<AnyElement> {
         self.anchor(key).map(|anchor| {
             view()
@@ -90,8 +86,6 @@ impl Guide {
         json!({"id":doc["guide"][i]["target"],"bounds":bounds,"missing":self.missing.get_untracked()})
     }
 
-    // Scroll offsets, title bar width and dock positions may change without
-    // a local layout event. Only watch the active control while touring.
     fn track(&self) {
         let guide = self.clone();
         effect(move || {
@@ -116,8 +110,6 @@ impl Guide {
                 while !cancelled.get() && g.step.get_untracked() == Some(i) {
                     let node = anchor.node();
                     if node.is_some() && (node != revealed || matches!(misses, 2 | 5)) {
-                        // Selecting a dock panel can scroll its tab strip after
-                        // the initial reveal. Retry once the layout settles.
                         anchor.reveal(RevealOptions::default().animated(false));
                         revealed = node;
                     }
@@ -158,7 +150,6 @@ impl Guide {
 }
 
 fn claim_first_run(path: &Path) -> io::Result<bool> {
-    // Only the first window should offer the tour, even on concurrent launches.
     match OpenOptions::new().create_new(true).write(true).open(path) {
         Ok(_) => Ok(true),
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Ok(false),
@@ -179,7 +170,6 @@ pub(super) fn offer_once(ctx: &StudioCtx) {
         Err(err) => ctx.push_toast("warning", "无法保存新手指引偏好", err.to_string()),
         Ok(true) => {}
     }
-    // Keep the requested startup panel or restored workspace in place.
     ctx.guide.set(Some(0));
 }
 
@@ -211,7 +201,6 @@ impl StudioCtx {
         };
         let target = step["target"].as_str().unwrap_or_default();
         if action == "back" {
-            // Restore only the context in which the requested control lives.
             if let Some(panel) = step["fromPanel"].as_str() {
                 self.focus_or_open_dock_panel(Some("operate"), panel);
             } else if target.starts_with("toc:") {
@@ -226,8 +215,6 @@ impl StudioCtx {
             self.guide.set(Some(index));
             return;
         }
-        // Navigation only. In particular a missing target must never run
-        // a project's button action, a transport operation or a build.
         if target == "workspace:configure" {
             self.active_workspace.set("configure".into());
         } else if let Some(page) = step["page"].as_str() {

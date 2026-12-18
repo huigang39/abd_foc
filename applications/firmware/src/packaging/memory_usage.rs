@@ -218,7 +218,6 @@ pub(crate) fn collect(out_dir: &Path, manifest: &Value) -> Vec<Value> {
     } else {
         ""
     };
-    // A failed ELF read must not produce a report claiming zero usage.
     if combined.is_empty() {
         return result;
     }

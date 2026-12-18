@@ -4,8 +4,6 @@ use std::{
     sync::OnceLock,
 };
 
-// The starter retains this lock until the selected GUI exits. A second GUI
-// cannot consume a pending change or mark a live, slow startup as failed.
 static SESSION: OnceLock<fs::File> = OnceLock::new();
 
 impl Store {
@@ -118,7 +116,6 @@ pub fn route(tool: &str, gui: bool) -> Option<ExitCode> {
         }
     }
 }
-/// Called only by the workbench once all three services have returned.
 pub fn ready(healthy: bool) {
     let Some(store) = Store::installed() else {
         return;

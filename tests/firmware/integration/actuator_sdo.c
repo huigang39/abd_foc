@@ -2,8 +2,6 @@
 #include "calibration.h"
 #include "host.h"
 
-/* Toggling the normal torque controller and changing its feedback must
- * not alter the calibration setpoints. No normal run command is issued. */
 static void check_calibration_setpoints(void) {
     for (unsigned kind = 0; kind <= 6; ++kind) {
         const bool zero = kind == 6;
@@ -29,8 +27,6 @@ static void check_calibration_setpoints(void) {
     }
 }
 
-/* Constant rotor speed. Shift one encoder timestamp, not the rotor position.
- * The PWM voltage magnitude isolates the feedforward from phase rotation. */
 static float test_voltage(CurrentLoopState loop, DriveFrame frame, DriveSetpoint ref,
                           uint32_t jitter_us) {
     loop.config.current_divider = 1;
@@ -48,7 +44,6 @@ static float test_voltage(CurrentLoopState loop, DriveFrame frame, DriveSetpoint
 }
 
 static void replay_encoder_jitter(CurrentLoopState loop, DriveFrame frame, DriveSetpoint ref) {
-    /* 20 kHz samples immediately before a NEO_75H_KW 0x52 trip. */
     const unsigned age[] = {50,50,50,100,100,50,100,100,50,100,100,50,50,50,50,50,
                             50,50,50,50,50,50,50,100,100,50,50,100,100,50,50,50};
     const float motor[] = {
@@ -115,7 +110,6 @@ static void check_friction_trip(void) {
     for (int sample = 0; sample < 6; ++sample) {
         frame.now_us += loop.config.sample_period_us;
         frame.motor_sample_us = frame.now_us;
-        /* A single sample between two PI updates. No individual phase exceeds 2 A. */
         float peak = sample == 2 ? 1.9f : 0;
         frame.phase_adc[1] = .5f + peak / loop.config.adc_current_scale_a[1];
         frame.phase_adc[2] = .5f - peak / loop.config.adc_current_scale_a[2];

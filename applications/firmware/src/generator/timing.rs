@@ -1,9 +1,6 @@
 use crate::generator::{array, at, schedule};
 use serde_json::Value;
 
-// On NEO the master compare triggers the ADC, while timers A/B/C run the
-// carrier. Above 40 kHz keep the acquisition IRQ within the board's validated
-// 10..40 kHz window. Split only on exact carrier and microsecond boundaries.
 pub fn adc_trigger_divider(project: &Value) -> u32 {
     let hw = &project["instances"]["hw-peripherals"]["parameters"];
     let pwm = hw["pwmHz"].as_f64().unwrap_or_default();

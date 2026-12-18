@@ -13,8 +13,6 @@ static bool key_matches(const uint8_t *record, uint32_t id, uint32_t instance) {
     return byte_order_read_u32_le(record) == id && byte_order_read_u32_le(record + 4) == instance;
 }
 
-/* At most 170 records fit. Store offset + 1 so zero means unused. Even if
- * every key hashes to the same bucket, linear probing reaches a free slot. */
 _Static_assert(PARAMETER_DATA_MAX <= UINT16_MAX, "record offset too large");
 _Static_assert(PARAMETER_DATA_MAX / PARAMETER_RECORD_HEADER < PARAMETER_RECORD_BUCKETS,
                "index can fill up");
@@ -83,7 +81,6 @@ static bool write_record(ParameterRecordWriter *writer, uint16_t *slot, uint32_t
     const uint32_t new_size = PARAMETER_RECORD_HEADER + bytes;
     if (writer->size - old_size + new_size > PARAMETER_DATA_MAX)
         return false;
-    /* Only a change of length in an existing record shifts subsequent offsets. */
     if (old_size != new_size && pos + old_size < writer->size) {
         memmove(record + new_size, record + old_size, writer->size - pos - old_size);
         for (unsigned i = 0; i < PARAMETER_RECORD_BUCKETS; ++i)

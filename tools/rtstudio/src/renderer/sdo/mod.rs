@@ -2,6 +2,7 @@ use super::*;
 
 mod device;
 mod groups;
+pub(super) use device::parameter_row;
 use device::render_device_table;
 pub use device::render_backup_table;
 use groups::*;
@@ -40,24 +41,20 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
         )
         .child(dynamic(move || {
             let current = source.get();
-            let (title, hint, read) = match current.as_str() {
-                "pending" => ("正在读取设备参数…", "正在获取固件已开放的参数和范围", false),
-                "failed" => ("读取设备参数失败", "请检查设备连接后重试", true),
+            let (title, read) = match current.as_str() {
+                "pending" => ("正在读取设备参数…", false),
+                "failed" => ("读取设备参数失败", true),
                 "profile"
                     if !full.get()["sdoEntries"]
                         .as_array()
                         .is_some_and(|items| items.iter().any(is_live_entry)) =>
                 {
-                    ("读取在线参数", "从设备读取当前值后可进行调整", true)
+                    ("读取在线参数", true)
                 }
                 "offline" | "profile" | "firmware" => {
                     return render_device_table(&panel, &spec, compact.get(), &current);
                 }
-                _ => (
-                    "当前连接不支持在线调参",
-                    "请检查连接方式和固件的参数接口",
-                    false,
-                ),
+                _ => ("当前连接不支持在线调参", false),
             };
             let c = panel.clone();
             view()
@@ -76,7 +73,6 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal::TEXT_PRIMARY),
                 )
-                .child(text(hint).text_xs().text_color(pal::TEXT_MUTED))
                 .when(read, |v| {
                     v.child(action_btn(
                         "读取设备",

@@ -1,5 +1,3 @@
-//! User-visible messages, including displayed images and source snapshots.
-//! No server sessions, device handles, approvals or executable edits.
 use super::*;
 use rtstudio_ui::cli_client::ToolPathsConfig;
 use rusqlite::{Connection, params};
@@ -81,8 +79,6 @@ fn init(db: &Connection) -> rusqlite::Result<()> {
             PRIMARY KEY(chat,position)
         ) WITHOUT ROWID;",
     )?;
-    // NULL identifies legacy rows. New untagged messages explicitly store
-    // an empty task so literal brackets in a user's question are preserved.
     if !db.column_exists(None, "messages", "task")? {
         db.execute("ALTER TABLE messages ADD COLUMN task TEXT", [])?;
     }
@@ -101,8 +97,6 @@ fn append(
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64;
-    // If a different window continued the same conversation, preserve both
-    // histories rather than interleaving turns that never shared context.
     let previous = if let Some((id, offset)) = cursor
         && offset <= messages.len()
     {
@@ -237,8 +231,6 @@ fn read(db: &Connection, project: &str, id: i64) -> rusqlite::Result<Vec<Message
     .collect()
 }
 
-// This context is sent once, only after an explicit continuation and a new
-// question. No history is issued to the tool dispatcher or Codex on preview.
 fn recent(messages: &[Message]) -> Vec<Message> {
     let mut remaining = 8000;
     let mut context = Vec::new();

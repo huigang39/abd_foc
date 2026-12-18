@@ -55,8 +55,6 @@ fn changing_compiler_clears_only_the_obsolete_selection() {
 
 use rt_shared::terminal::options::{find_option, required_option, collect_options, has_flag};
 
-// The updater launches the selected binaries with the original install directory
-// as cwd. Its catalog belongs to the launcher version, not the active service.
 fn working_catalog_root() -> Option<PathBuf> {
     let cwd = std::env::current_dir().ok()?;
     if !cwd.join("catalog/project_options.json").is_file() {

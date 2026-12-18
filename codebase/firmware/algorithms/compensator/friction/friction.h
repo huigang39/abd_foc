@@ -5,11 +5,10 @@
 typedef struct {
     float gain, coulomb_a, viscous_a_s, transition_rad_s, limit_a, slew_a_s;
     float static_positive_a, static_negative_a, stribeck_rad_s;
-    /* LuGre in current units. A zero pair denotes a steady-state-only calibration. */
     float sigma0_a_rad, sigma1_a_s_rad;
 } FrictionConfig;
 typedef struct {
-    float output_a, bristle_a; /* sigma0 * z before gain, slew and saturation */
+    float output_a, bristle_a;
 } FrictionState;
 bool friction_validate(const FrictionConfig *config);
 bool friction_step(const FrictionConfig *config, FrictionState *state,

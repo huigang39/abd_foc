@@ -1,12 +1,10 @@
-//! The model can discover the same workbench functions in either mode.
-//! Only local code constructs dispatcher commands and classifies effects.
 use super::plan::Plan;
 use super::*;
 
 const MUTATIONS: &str = "set_peripheral_pin set_pointer set_observer_selections set_sensorless_param set_sensorless_child_param set_encoder_bitrate set_torque_bitrate set_mcu apply_board_preset apply_actuator_preset toggle_module toggle_child set_compiled_children set_communication_selection set_canfd_config set_angle_delay set_board_ntc set_current_offset_cal set_optional_schedule_tasks set_schedule_task_freq set_schedule_task_priority set_selected_faults move_fault set_fault_rule set_fault_detection set_calibration_features set_actuator_sensors apply_driver_device bind_sensor_interface set_flash_mode set_flash_single set_flash_start set_flash_end rescan_toolchains set_codebase set_sdk import_component check_components update_component reload_schemas recheck set_boot_jump_address set_boot_mode export_bundle";
 const LINK: &[(&str, &str)] = &[
     ("conn.set", "修改连接设置"),
-    ("conn.refresh_probes", "刷新 J-Link 探针"),
+    ("conn.refresh_probes", "刷新 J-Link 调试器"),
     ("conn.refresh_adapters", "刷新网卡"),
     ("conn.refresh_canfd", "刷新 CAN-FD 接口"),
     ("conn.scan_slaves", "扫描 EtherCAT 从站"),
@@ -25,7 +23,7 @@ const LINK: &[(&str, &str)] = &[
     ("gravity.set_params", "设置重力参数"),
     ("gravity.start_id", "启动重力辨识，关节将运动"),
     ("gravity.stop", "停止重力控制"),
-    ("gravity.toggle_comp", "切换重力补偿，启动时关节将出力"),
+    ("gravity.toggle_comp", "切换重力补偿（开启后关节将输出力矩）"),
     ("gravity.confirm", "保存重力辨识"),
     ("gravity.discard", "放弃重力辨识"),
     ("midi.demo", "载入演示乐曲"),

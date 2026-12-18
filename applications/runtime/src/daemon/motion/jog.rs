@@ -1,4 +1,3 @@
-//! One-shot commands. A timed jog is revoked by the transport loop, not by the chat or UI.
 use super::*;
 
 impl RtlinkDaemonState {
@@ -165,7 +164,6 @@ mod tests {
         s.step_gravity(Instant::now(), Some(3));
         s.rxpdo_values.insert("controlword".into(), json!(15));
         s.guarded_motion("control.jog", &p).unwrap();
-        // Even with 2 s left, a fault revokes the jog on the next tick.
         s.txpdo_values.insert("fault_bits".into(), 1.);
         s.check_jog(Instant::now());
         assert!(s.jog_deadline.is_none());

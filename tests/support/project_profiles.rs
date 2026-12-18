@@ -1,6 +1,5 @@
 use std::{fs, path::PathBuf};
 
-/// Generate the companions in a private workspace without notifying running daemons.
 pub fn yita_dir() -> PathBuf {
     thread_local! {
         static ROOT: tempfile::TempDir = make_workspace();

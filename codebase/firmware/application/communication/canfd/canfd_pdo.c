@@ -130,10 +130,6 @@ void canfd_transport_feedback(CanFdTransport *state,
     byte_order_write_u16_le(tx + 44, (uint16_t)inv_centi);
     byte_order_write_u16_le(tx + 46, (uint16_t)mot_centi);
     put_f32_le(tx + 48, id_a);
-    /* Tagged diagnostic slot. Stage bit 7 selects an error instead of
-     * progress. No sequence, echo, fault bits or target are displaced. */
-    /* Normal slot: 10-bit per-mille value and a protocol marker, so a
-     * new client cannot accidentally request old 25/45/65/85 degree slots. */
     const uint16_t progress = (uint16_t)(0x4000u | (fb.calibration_progress & 0x3ffu));
     byte_order_write_u16_le(tx + 52, fb.error_code ? fb.error_code : progress);
     tx[54] = (uint8_t)(((fb.calibration_progress >> 16) & 0x7fu) | (fb.error_code ? 0x80u : 0u));
@@ -141,7 +137,6 @@ void canfd_transport_feedback(CanFdTransport *state,
     put_f32_le(tx + 56, rx_target_echo);
     byte_order_write_u16_le(tx + 60, echo.controlword);
     tx[62] = (uint8_t)echo.mode;
-    /* Seven calibration bits and one protocol feature bit. */
     tx[63] = (uint8_t)((state->host.completed_calibrations & 0x7fu) |
                        ((echo.features & HOST_FEATURE_FRICTION_TEMPERATURE) ? 0x80u : 0u));
 

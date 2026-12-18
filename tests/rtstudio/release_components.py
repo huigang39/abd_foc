@@ -1,4 +1,3 @@
-"""Check independent component rollback, failed imports and project preservation."""
 import argparse
 import base64
 import hashlib
@@ -110,7 +109,6 @@ def check(payload, sdk, online=False):
             assert config.read_bytes() == before
             print("Three offline ZIP installs and wrong-platform rejection OK",flush=True)
 
-        # The local fixtures are copied. The second library has only its version changed.
         library = tmp / "library"
         shutil.copytree(ROOT / "codebase", library)
         choose(library)
@@ -134,8 +132,6 @@ def check(payload, sdk, online=False):
         switch("codebase")
         switch("stm32h7")
         assert active()==(c2,s2)
-        # Each RPC starts a new process. The picker must retain older versions
-        # after restart and use stable keys even when the ordering changes.
         library3 = tmp / "library-third"
         shutil.copytree(library, library3)
         doc["version"] = "9.9.10"

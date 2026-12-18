@@ -124,7 +124,7 @@
   },
   {
     "page": "app-control",
-    "title": "PD环",
+    "title": "PD 环",
     "items": [
       {"index": "4310", "storage": "4304", "field": "pdDivider"},
       {"index": "4320", "storage": "4301", "field": "pdKp"},
@@ -329,7 +329,7 @@
   },
   {
     "page": "app-calibration",
-    "title": "出轴编码器标零",
+    "title": "输出轴零位",
     "items": [
       {"index": "9610", "storage": "5101"},
       {"index": "9620", "storage": "5102"}

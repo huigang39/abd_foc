@@ -50,7 +50,6 @@ impl Store {
                 [],
             )?;
         }
-        // Keep IDs distinct across reconnects even when the user archives the log database.
         let id = chrono::Utc::now().timestamp_micros();
         db.execute(
             "INSERT INTO sessions (id,sn,project,transport,started_at) VALUES (?,?,?,?,?)",
@@ -59,8 +58,6 @@ impl Store {
         Ok(Self { db, id, saved: 0 })
     }
 
-    // The database belongs to this device. Read it once before starting the
-    // writer thread, never from the polling or waveform rendering paths.
     pub(super) fn friction_reports(&self) -> Result<FrictionReports> {
         let mut reports = FrictionReports::new();
         let mut query = self.db.prepare(

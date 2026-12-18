@@ -48,8 +48,6 @@ static void reset_measurement_filters(TorqueControlState *state) {
     torque_control_reset_output(state);
 }
 
-/* Evaluate the harmonic only once per sensor frame, including the sample
- * which commits a new zero. Both consumers need the same phase and delay. */
 static float prepare_measurement(DriveState *drive, TorqueMotion motion) {
     TorqueControlState *state = &drive->torque;
     const TorqueControlConfig *config = &drive->config.torque;
@@ -63,8 +61,6 @@ static float prepare_measurement(DriveState *drive, TorqueMotion motion) {
     state->sample_ready = true;
     state->harmonic_nm = 0;
 
-    /* Both encoder channels are latched by the same transaction. The sensor
-     * phase is independent of any user-set multi-turn position offset. */
     const float skew = (float)(int32_t)(frame->load_torque_sample_us - frame->motor_sample_us) * 1e-6f;
     const float phase = frame->motor_angle_rad * drive->encoder_direction + state->motor_speed * skew;
     const float output_phase = motion.output_ready && !frame->output_encoder_faults
@@ -215,7 +211,6 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
     const TorqueControlConfig *config = &drive_config->torque;
     TorqueControlState *state = &drive->torque;
     float friction_a = 0;
-    /* Current feedforward is independent of the torque sensor feedback loop. */
     FrictionConfig model = config->friction;
     if (drive->friction_table.mask) {
         if (drive->sample.frame.motor_temperature_valid && isfinite(drive->sample.frame.motor_temperature_c))

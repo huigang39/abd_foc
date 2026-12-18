@@ -3,8 +3,6 @@
 
 bool torque_residual_validate(const TorqueResidualConfig *c, float step_rad, float gap_nm,
                               float sensor_gain) {
-    /* Keep older raw-domain calibrations readable. With attenuation a valid
-     * output-domain fit may be larger than half the gap in storage units. */
     const float scale = fabsf(sensor_gain);
     const float raw_limit = .5f * gap_nm / (scale > 0 && scale < 1 ? scale : 1);
     return c->mode <= RESIDUAL_MAXWELL && (c->mode == RESIDUAL_OFF || step_rad > 0) &&
@@ -32,13 +30,9 @@ float torque_residual_report(const TorqueResidualConfig *c, TorqueResidualState 
         return measured_nm;
     }
     const float stiffness = c->model.stiffness_raw_nm_rad * fabsf(gain);
-    /* Track both estimates even in bypass, so changing the reporting mode
-     * at rest does not erase the last known approach. No torque is learned. */
     if (!s->tracking) {
         s->tracking = true;
         s->angle_rad = s->direction_rad = angle_rad;
-        /* After power-up or an encoder gap the initial spring deflection
-         * is unknown. Propagate both extremes until they agree. */
         s->lower = s->direction ? (float)s->direction : -1;
         s->upper = s->direction ? (float)s->direction : 1;
     }
@@ -69,7 +63,6 @@ float torque_residual_report(const TorqueResidualConfig *c, TorqueResidualState 
         s->applied_nm = positive_nm * s->direction;
     }
     const float output = measured_nm - s->applied_nm;
-    /* Optional display noise gate. Restore the full scale above 2x noise. */
     if (c->noise_nm > 0 && fabsf(output) < 2 * c->noise_nm) {
         const float t = fmaxf(0, fabsf(output) / c->noise_nm - 1);
         return output * t * t * (3 - 2 * t);

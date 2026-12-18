@@ -1,4 +1,3 @@
-//! Data-only presentation overrides. The active document never contains actions or RPCs.
 use super::pal;
 use nsh_core::prelude::AdaptiveColor;
 use serde::Deserialize;
@@ -174,8 +173,6 @@ fn block_id(b: &Value) -> &str {
         .unwrap_or_default()
 }
 
-// The native UI thread owns the shell. Keep colors accessible to callbacks
-// outside the component owner, including hover and custom drawing callbacks.
 thread_local! {static ACTIVE: RefCell<Rc<Style>>=RefCell::new(Rc::new(Style::default()));}
 pub(crate) fn install(style: Rc<Style>) {
     ACTIVE.with(|s| *s.borrow_mut() = style);

@@ -1,5 +1,3 @@
-//! 0xC0xx identifies the internal reason, independently of the reported number. Protection
-//! settings are indexed by the low byte, independently of the 32 trip bits.
 use rt_shared::drive_error::CALIBRATION_ERRORS;
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -46,12 +44,12 @@ pub static REASONS: LazyLock<Vec<Reason>> = LazyLock::new(|| {
                 0xc054 => "稳定采样不足或波动过大",
                 0xc055 => "摩擦模型拟合失败",
                 0xc056 => "正反转一致性或拟合误差超限",
-                0xc057 => "静摩擦起动确认超时",
-                0xc058 => "静摩擦起动电流不一致",
+                0xc057 => "静摩擦启动确认超时",
+                0xc058 => "静摩擦启动电流不一致",
                 0xc059 => "温度异常或预热超时",
                 0xc05a => "温点辨识配置无效",
-                0xc05b => "LuGre 动态模型无效",
-                0xc05c => "均热超时",
+                0xc05b => "动态摩擦模型（LuGre）无效",
+                0xc05c => "温度稳定超时",
                 0xc05d => "绕组温度高于所选温区",
                 0xc090 => "启动条件或传感器数据无效",
                 0xc094 => "角度覆盖不足或阶次分离失败",
@@ -65,7 +63,7 @@ pub static REASONS: LazyLock<Vec<Reason>> = LazyLock::new(|| {
                 0xc045 => "力矩采样持续漂移",
                 0xc046 => "正反向力矩差值过大",
                 0xc047 => "多次标零结果不一致",
-                0xc048 => "采样未停稳或未撤流",
+                0xc048 => "采样未停稳或电流未归零",
                 0xc049 => "回弹或零点重复性超限",
                 _ => message,
             };
@@ -82,24 +80,24 @@ pub static REASONS: LazyLock<Vec<Reason>> = LazyLock::new(|| {
 
 pub fn explanation(r: &Reason) -> &'static str {
     match r.code {
-        0xc0e1 => "弓望返回 E1，安装气隙小于允许下限",
-        0xc0e2 => "弓望返回 E2，安装气隙超过允许上限",
-        0xc0e3 => "弓望返回 E3，正弦与余弦通道的幅值比例未达标",
-        0xc0e4 => "弓望返回 E4，主码道与辅助码道的相对位置超出容差",
-        0xc0e5 => "弓望返回 E5，主码道与辅助码道测得的方向相反",
-        0xc0e6 => "弓望返回 E6，未能确认本次标定的转动方向",
-        0xc0e7 => "弓望返回 E7，编码器内部标定超过时限",
+        0xc0e1 => "弓望编码器报错 E1：安装气隙小于允许下限",
+        0xc0e2 => "弓望编码器报错 E2：安装气隙超过允许上限",
+        0xc0e3 => "弓望编码器报错 E3：正弦与余弦通道的幅值比例未达标",
+        0xc0e4 => "弓望编码器报错 E4：主码道与辅助码道的相对位置超出容差",
+        0xc0e5 => "弓望编码器报错 E5：主码道与辅助码道测得的方向相反",
+        0xc0e6 => "弓望编码器报错 E6：未能确认本次标定的转动方向",
+        0xc0e7 => "弓望编码器报错 E7：编码器内部标定超过时限",
         0xc0f6 => "运行中失去角度锁定，或估算转速与目标转速偏差过大",
-        0xc040 => "标零配置或反馈无效，或 PWM 未关闭、电流未满足撤流条件",
+        0xc040 => "标零配置或反馈无效，或 PWM 未关闭、电流未满足归零条件",
         0xc043 => "编码器或力矩数据无效，或力矩采样序号未按时更新",
-        0xc048 => "采样时 PWM 仍开启，或电流超过撤流上限",
+        0xc048 => "采样时 PWM 仍开启，或电流超过零电流判定上限",
         0xc049 => "回弹修正量超限，或修正后超出正反向差值或零点极差上限",
         0xc050 => "启动未就绪、速度或电流过高，或有效速度档位不足",
-        0xc051 => "辨识、停稳或撤流超时，或采样间隔过长",
+        0xc051 => "辨识、停稳或降流归零超时，或采样间隔过长",
         0xc052 => "超过校准页辨识电流或速度限制，或预热期间堵转",
         0xc055 => "无法求解有效摩擦模型，或偏置及峰值误差超出残差限制",
-        0xc058 => "三次起动电流极差超过中值比例和拟合残差倍数中的较大值",
-        0xc05b => "温点数据非有限值、温度越界，或 LuGre 参数不满足模型约束",
+        0xc058 => "三次静摩擦启动电流极差超过中值比例和拟合残差倍数中的较大值",
+        0xc05b => "温点数据异常、温度越界，或动态摩擦模型（LuGre）参数不满足约束",
         0xc095 => "拟合残差或补偿幅值超限，幅值上限按正反向较小可用力矩计算",
         0xc053 => "采样时未取得有效的编码器数据或相电流反馈",
         0xc054 => "稳定段样本不足，或样本波动超过辨识容差",
@@ -122,7 +120,6 @@ pub fn reason(kind: &str) -> Option<&'static Reason> {
     REASONS.iter().find(|r| r.kind == kind)
 }
 
-/// Use the same procedure switches for the selector and the generated firmware.
 pub fn procedure_enabled(project: &Value, procedure: &str) -> bool {
     let calibration = &project["instances"]["app-calibration"];
     let driver = &project["instances"]["hw-drivers"];
@@ -139,15 +136,12 @@ pub fn procedure_enabled(project: &Value, procedure: &str) -> bool {
             crate::configuration::items(&calibration["parameters"][key]).iter().any(|p| p == procedure))
 }
 
-// Inactive policies stay in the project so switching calibration methods
-// never destroys an operator's selections or their response settings.
 pub fn applicable(project: &Value, kind: &str) -> bool {
     let Some(r) = reason(kind) else { return true };
     if r.project == rt_shared::drive_error::SOFTWARE {
         let running = crate::sensorless::selection(project) != "none";
         return match r.code {
             0xc0fa => running && project["instances"]["algo-observer"]["parameters"]["sensorlessStartup"] == "hfi",
-            // Only the lock checks are also used when calibrating with sensorless feedback.
             0xc0f5 | 0xc0f6 => running || (procedure_enabled(project, "motor_encoder_nonlinear")
                 && crate::generator::foc_flux::calibration_selected(project).is_ok_and(|v| v != 0)),
             _ => running,
@@ -199,13 +193,10 @@ fn template(r: &Reason) -> Value {
     })
 }
 
-// Enrich both the installed and embedded catalogs from the same dictionary as
-// live diagnostics. Existing rules for the five alignment bits keep their ids.
 pub fn add_presets(catalog: &mut Value) {
     let Some(faults) = catalog["faults"].as_array_mut() else {
         return;
     };
-    // An installed catalog may still contain the retired blanket selection.
     faults.retain(|f| f["id"] != "sensorless");
     for r in &*REASONS {
         if faults.iter().any(|p| p["id"] == r.kind) {
@@ -240,7 +231,6 @@ pub fn legacy_axis(kind: &str) -> bool {
     matches!(kind, "calibration_c036" | "calibration_c03f")
 }
 
-// Compact legacy projects may name an enabled rule without a custom template.
 pub fn legacy_axis_rule(kind: &str) -> Option<Value> {
     if !legacy_axis(kind) {
         return None;
@@ -252,8 +242,6 @@ pub fn legacy_axis_rule(kind: &str) -> Option<Value> {
     Some(rule)
 }
 
-// Both axis markers now use the driver's invalid-reply policy. Preserve a
-// shared response, but never silently pick between different stop actions.
 pub fn merge_encoder_replies(rules: &mut Vec<Value>) {
     let kind = |rule: &Value| legacy_axis(rule["detection"]["kind"].as_str().unwrap_or(""));
     if !rules.iter().any(kind) {
@@ -277,8 +265,6 @@ pub fn merge_encoder_replies(rules: &mut Vec<Value>) {
     rules.insert(index, merged);
 }
 
-// Ordinary sensorless operation is advertised only if every protection needed
-// by the selected startup method has a response. No extra rule is exposed.
 pub const SENSORLESS_SLOTS: [usize; 5] = [0xf5, 0xf6, 0xf8, 0xf9, 0xfa];
 
 pub fn sensorless_ready(project: &Value, flags: &[u8; 256]) -> bool {
@@ -287,7 +273,6 @@ pub fn sensorless_ready(project: &Value, flags: &[u8; 256]) -> bool {
         && SENSORLESS_SLOTS.iter().all(|&i| (i == 0xfa && !hfi) || flags[i] & 1 != 0)
 }
 
-// Old compact projects may have only the active kind, without a custom rule.
 pub fn legacy_sensorless_rule(kind: &str) -> Option<Value> {
     (kind == "sensorless").then(|| json!({
         "detection":{"kind":kind}, "severity":"error", "action":"stop",
@@ -298,8 +283,6 @@ pub fn legacy_sensorless_rule(kind: &str) -> Option<Value> {
 pub fn expand_sensorless(rules: &mut Vec<Value>) {
     let Some(old) = rules.iter().find(|f| f["detection"]["kind"] == "sensorless").cloned() else { return };
     rules.retain(|f| f["detection"]["kind"] != "sensorless");
-    // Store the HFI choice as well, even in forced-start projects. Switching
-    // startup method must not lose a previously configured brake/restart.
     for r in REASONS.iter().filter(|r| SENSORLESS_SLOTS.contains(&usize::from(r.code as u8))) {
         if rules.iter().any(|f| f["detection"]["kind"] == r.kind) { continue; }
         let mut expanded = template(r);
@@ -310,8 +293,6 @@ pub fn expand_sensorless(rules: &mut Vec<Value>) {
     }
 }
 
-// Expand a previous blanket policy only on load. A saved list of individual
-// rules is authoritative, including any reasons the operator has deselected.
 pub fn expand_legacy(rules: &mut Vec<Value>) {
     merge_encoder_replies(rules);
     expand_sensorless(rules);
@@ -339,8 +320,6 @@ pub fn expand_legacy(rules: &mut Vec<Value>) {
     }
 }
 
-// Mirrors CAL_POLICY_* in fault_flags.h. A disabled protection never turns
-// an unsuccessful measurement into a successful calibration.
 pub fn policy(fault: &Value) -> u8 {
     let action = match fault["action"].as_str() {
         Some("brake") => 4,

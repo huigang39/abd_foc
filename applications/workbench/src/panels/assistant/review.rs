@@ -1,4 +1,3 @@
-//! Read-only review of staged snapshots. File navigation never changes the apply set.
 use super::*;
 use nsh_base::{DiffLayout, DiffView, DiffViewApi, button, diff_view};
 use nsh_core::{element::scroll, prelude::component_ref};

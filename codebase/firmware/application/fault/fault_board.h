@@ -1,7 +1,6 @@
 #ifndef ABD_FAULT_BOARD_H
 #define ABD_FAULT_BOARD_H
 
-/* 驱动板 | Internal to fault.c */
 static void fault_board_temperature(DriveState *drive_state) {
     const DriveConfig *drive_config = &drive_state->config;
     const DriveFrame *sample_frame = &drive_state->sample.frame;

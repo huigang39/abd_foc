@@ -13,6 +13,16 @@ pub(super) fn render_unsaved_exit_modal(ctx: &StudioCtx) -> AnyElement {
         let c_sav = c.clone();
         let c_dsc = c.clone();
         let c_can = c.clone();
+        let c_esc = c.clone();
+        on_key_with(
+            "escape",
+            KeyOptions {
+                when: nsh_core::keymap::When::Always,
+                over_focused: nsh_core::keymap::OverFocused::Always,
+                ..Default::default()
+            },
+            move |_| c_esc.show_exit_modal.set(false),
+        );
 
         view()
             .absolute()
@@ -87,6 +97,15 @@ pub(super) fn render_components_modal(ctx: &StudioCtx) -> AnyElement {
     dynamic(move || {
         if !c.show_components.get() { return view().into_element(); }
         let close = c.show_components;
+        on_key_with(
+            "escape",
+            KeyOptions {
+                when: nsh_core::keymap::When::Always,
+                over_focused: nsh_core::keymap::OverFocused::Always,
+                ..Default::default()
+            },
+            move |_| close.set(false),
+        );
         let check = c.clone();
         let release = release_section.as_ref().and_then(|render| render(&c));
         let header = view().flex().flex_row().items_center().gap_2()
@@ -121,13 +140,27 @@ pub(super) fn render_tools_settings_modal(ctx: &StudioCtx) -> AnyElement {
         let disc = c.orch.discovered();
         let cfg = c.orch.config();
         let c_cls = c.clone();
+        let c_esc = c.clone();
         let c_rec = c.clone();
+        let reconnecting = signal(false);
+        on_key_with(
+            "escape",
+            KeyOptions {
+                when: nsh_core::keymap::When::Always,
+                over_focused: nsh_core::keymap::OverFocused::Always,
+                ..Default::default()
+            },
+            move |_| c_esc.show_tools_modal.set(false),
+        );
+        let draft_rtcode = signal(cfg.rtcode.unwrap_or_default());
+        let draft_rtlink = signal(cfg.rtlink.unwrap_or_default());
+        let draft_rtscope = signal(cfg.rtscope.unwrap_or_default());
 
         let mk_row = |tool: &'static str,
                       bin: Option<PathBuf>,
                       port: Option<u16>,
-                      custom: Option<String>| {
-            let draft = signal(custom.unwrap_or_default());
+                      draft: Signal<String>| {
+            let c_err = c.clone();
             let orch_sv = Arc::clone(&c.orch);
             let status_txt = match (bin, port) {
                 (Some(b), Some(p)) => format!("127.0.0.1:{p} · {}", b.display()),
@@ -168,11 +201,13 @@ pub(super) fn render_tools_settings_modal(ctx: &StudioCtx) -> AnyElement {
                         .border_color(pal::BORDER)
                         .text_xs()
                         .text_color(pal::TEXT_PRIMARY)
-                        .placeholder("留空自动从 ~/.cargo/bin 或 PATH 发现")
+                        .placeholder("自动发现")
                         .on_blur(move || {
                             let v = draft.get_untracked();
                             let opt = (!v.trim().is_empty()).then(|| v.trim().to_owned());
-                            let _ = orch_sv.set_tool_path(tool, opt);
+                            if let Err(err) = orch_sv.set_tool_path(tool, opt) {
+                                c_err.push_toast("danger", "保存工具路径失败", err);
+                            }
                         }),
                 )
         };
@@ -221,19 +256,19 @@ pub(super) fn render_tools_settings_modal(ctx: &StudioCtx) -> AnyElement {
                         "rtcode",
                         disc.rtcode_bin,
                         disc.rtcode_port,
-                        cfg.rtcode,
+                        draft_rtcode,
                     ))
                     .child(mk_row(
                         "rtlink",
                         disc.rtlink_bin,
                         disc.rtlink_port,
-                        cfg.rtlink,
+                        draft_rtlink,
                     ))
                     .child(mk_row(
                         "rtscope",
                         disc.rtscope_bin,
                         disc.rtscope_port,
-                        cfg.rtscope,
+                        draft_rtscope,
                     ))
                     .child(
                         view()
@@ -246,71 +281,91 @@ pub(super) fn render_tools_settings_modal(ctx: &StudioCtx) -> AnyElement {
                                     .text_xs()
                                     .text_color(pal::TEXT_FAINT),
                             )
-                            .child(action_btn(
-                                "重连服务",
-                                Some("refresh"),
-                                BtnTone::Primary,
-                                false,
-                                move || {
-                                    let ctx_r = c_rec.clone();
-                                    let orch = Arc::clone(&ctx_r.orch);
-                                    spawn(async move {
-                                        let res = blocking(move || {
-                                            orch.reconnect()?;
-                                            if let Ok(prof) =
-                                                orch.call("rtcode", "project.profile", json!({}))
-                                            {
-                                                let _ = orch.call(
-                                                    "rtlink",
-                                                    "profile.apply",
-                                                    json!({"profile": prof}),
-                                                );
+                            .child(dynamic(move || {
+                                let c_rec = c_rec.clone();
+                                let disabled = reconnecting.get()
+                                    || c_rec.is_booting()
+                                    || c_rec.active_job.get().is_some();
+                                action_btn(
+                                    if reconnecting.get() { "重连中…" } else { "重连服务" },
+                                    Some("refresh"),
+                                    BtnTone::Primary,
+                                    disabled,
+                                    move || {
+                                        for (tool, sig) in [
+                                            ("rtcode", draft_rtcode),
+                                            ("rtlink", draft_rtlink),
+                                            ("rtscope", draft_rtscope),
+                                        ] {
+                                            let v = sig.get_untracked();
+                                            let opt = (!v.trim().is_empty()).then(|| v.trim().to_owned());
+                                            if let Err(err) = c_rec.orch.set_tool_path(tool, opt) {
+                                                c_rec.push_toast("danger", "保存工具路径失败", err);
+                                                return;
                                             }
-                                            if let Ok(sprof) = orch.call(
-                                                "rtcode",
-                                                "project.scope_profile",
-                                                json!({}),
-                                            ) {
-                                                let _ = orch.call(
-                                                    "rtscope",
-                                                    "scope.apply_profile",
-                                                    json!({"profile": sprof}),
-                                                );
-                                            }
-                                            let cs = orch
-                                                .call("rtcode", "project.state", json!({}))
-                                                .unwrap_or(Value::Null);
-                                            let ls = orch
-                                                .call("rtlink", "state.get", json!({}))
-                                                .unwrap_or(Value::Null);
-                                            let ss = orch
-                                                .call("rtscope", "scope.frame", json!({}))
-                                                .unwrap_or(Value::Null);
-                                            Ok::<_, String>((cs, ls, ss))
-                                        })
-                                        .await;
-                                        match res {
-                                            Ok(Ok((cs, ls, ss))) => {
-                                                ctx_r.apply_rtcode_payload(cs);
-                                                ctx_r.apply_rtlink_payload(ls, None);
-                                                ctx_r.reset_scope();
-                                                ctx_r.scope_frame.set(Rc::new(ss));
-                                            }
-                                            Ok(Err(error)) => ctx_r.push_toast(
-                                                "danger",
-                                                "配套工具检查失败",
-                                                error,
-                                            ),
-                                            Err(_) => ctx_r.push_toast(
-                                                "danger",
-                                                "重连服务失败",
-                                                "请检查工具路径",
-                                            ),
                                         }
-                                        rev.set(rev.get_untracked() + 1);
-                                    });
-                                },
-                            )),
+                                        reconnecting.set(true);
+                                        let ctx_r = c_rec.clone();
+                                        let orch = Arc::clone(&ctx_r.orch);
+                                        spawn(async move {
+                                            let res = blocking(move || {
+                                                orch.reconnect()?;
+                                                if let Ok(prof) =
+                                                    orch.call("rtcode", "project.profile", json!({}))
+                                                {
+                                                    let _ = orch.call(
+                                                        "rtlink",
+                                                        "profile.apply",
+                                                        json!({"profile": prof}),
+                                                    );
+                                                }
+                                                if let Ok(sprof) = orch.call(
+                                                    "rtcode",
+                                                    "project.scope_profile",
+                                                    json!({}),
+                                                ) {
+                                                    let _ = orch.call(
+                                                        "rtscope",
+                                                        "scope.apply_profile",
+                                                        json!({"profile": sprof}),
+                                                    );
+                                                }
+                                                let cs = orch
+                                                    .call("rtcode", "project.state", json!({}))
+                                                    .unwrap_or(Value::Null);
+                                                let ls = orch
+                                                    .call("rtlink", "state.get", json!({}))
+                                                    .unwrap_or(Value::Null);
+                                                let ss = orch
+                                                    .call("rtscope", "scope.frame", json!({}))
+                                                    .unwrap_or(Value::Null);
+                                                Ok::<_, String>((cs, ls, ss))
+                                            })
+                                            .await;
+                                            reconnecting.set(false);
+                                            match res {
+                                                Ok(Ok((cs, ls, ss))) => {
+                                                    ctx_r.apply_rtcode_payload(cs);
+                                                    ctx_r.apply_rtlink_payload(ls, None);
+                                                    ctx_r.reset_scope();
+                                                    ctx_r.scope_frame.set(Rc::new(ss));
+                                                }
+                                                Ok(Err(error)) => ctx_r.push_toast(
+                                                    "danger",
+                                                    "配套工具检查失败",
+                                                    error,
+                                                ),
+                                                Err(_) => ctx_r.push_toast(
+                                                    "danger",
+                                                    "重连服务失败",
+                                                    "请检查工具路径",
+                                                ),
+                                            }
+                                            rev.set(rev.get_untracked() + 1);
+                                        });
+                                    },
+                                )
+                            })),
                     ),
             )
             .into_element()

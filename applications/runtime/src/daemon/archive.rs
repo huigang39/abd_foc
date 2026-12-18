@@ -105,7 +105,6 @@ impl RtlinkDaemonState {
             return self.archive.cancel();
         };
         let friction = workflow::friction_report(wf);
-        // The fit and measured points arrive in a separate, paginated mailbox reply.
         if friction && self.parameters.friction.is_null() && self.parameters.running() {
             return;
         }

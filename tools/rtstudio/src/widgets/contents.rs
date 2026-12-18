@@ -7,8 +7,6 @@ fn highlight_strength(elapsed: Duration, reduced_motion: bool) -> f32 {
     if elapsed >= JUMP_TIME {
         return 0.;
     }
-    // Two soft pulses. The first crest lands after the animated scroll.
-    // Keep the color cue when Windows disables movement, at lower contrast.
     let phase = elapsed.as_secs_f32() / JUMP_TIME.as_secs_f32();
     let peak = if reduced_motion { 0.8 } else { 1. };
     peak * (phase * std::f32::consts::TAU).sin().powi(2)
@@ -80,8 +78,6 @@ impl PageTocRegistry {
         id
     }
 
-    // Keep the animation on the card. The navigation buttons themselves are
-    // replaced whenever selection changes, including during a reveal.
     pub(super) fn highlight(&self, id: u64) -> JumpHighlight {
         let jump = self.jump;
         let amount = signal(0_f32);

@@ -58,11 +58,10 @@ void parameters_respond(Parameters *parameters, const DriveState *drive,
         }
     }
     if (request[2] == PARAMETER_INFO && status == PARAMETER_OK && drive->aligned) {
-        response_words[7] = 0x314c4541u; /* AEL1 */
+        response_words[7] = 0x314c4541u;
         response_words[8] = parameter_float_bits(drive->electrical_offset_rad);
     }
     if (request[2] == PARAMETER_INFO && status == PARAMETER_OK && drive->friction_table.mask) {
-        /* Read sparse knots on connect, even after the raw sample buffers are gone. */
         response_words[9] = 0x31544600u | drive->friction_table.mask;
         for (unsigned i = 0; i < FT_POINTS; ++i)
             for (unsigned j = 0; j < FT_FIELDS; ++j)
@@ -76,7 +75,6 @@ void parameters_respond(Parameters *parameters, const DriveState *drive,
         response_words[8] = 0;
         response_words[9] = definition->type;
         response_words[10] = definition->flags;
-        /* Explicitly negotiated DESCRIBE extension. Plain SDO clients retain subindex 0. */
         if (request[4] == 0x3156494Cu) {
             response_words[10] |= 16u;
             response_words[8] = parameter_encode(definition, parameter_config_value(&drive->config, definition->id));
@@ -102,8 +100,6 @@ void parameters_respond(Parameters *parameters, const DriveState *drive,
             fit = &t->reports[i].fit;
             speed = t->reports[i].speed;
             current = t->reports[i].current;
-            /* Previously unused word between storage descriptors. Temperature
-             * is the measured mean in centidegrees, not the requested setpoint. */
             response_words[49] = 0x54000000u | (t->finished << 20) | (i << 16) |
                 (uint32_t)(t->candidate.point[i][FT_MEAN_C] * 100 + .5f);
         }
@@ -120,8 +116,6 @@ void parameters_respond(Parameters *parameters, const DriveState *drive,
             response_words[16 + i * 2] = parameter_float_bits(speed[first + i]);
             response_words[17 + i * 2] = parameter_float_bits(current[first + i]);
         }
-        /* Keep the original 12-point page layout. */
-        /* LUG + sample count. Words 44..62 are reserved for the session and storage. */
         response_words[40] = 0x0047554cu | (state->sample_count << 24);
         response_words[41] = parameter_float_bits(fit->sigma0_a_rad);
         response_words[42] = parameter_float_bits(fit->sigma1_a_s_rad);

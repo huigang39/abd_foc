@@ -435,7 +435,7 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str, project: &Value) -> Res
     schema["deviceName"] = device.into();
     schema["buildId"] = build_id.into();
     schema["synchronization"] = "SM2, minimum 1 ms; no DC".into();
-    schema["units"] = "rad, rad/s, A, N.m, V".into();
+    schema["units"] = "rad、rad/s、A、N·m、V".into();
     write_json(&schema_path, &schema)
 }
 

@@ -251,7 +251,7 @@ pub mod module_layout {
             group: Group::Hardware,
             title_key: "selection.actuator",
             modules: &[],
-            purpose: "电机与减速器参数, 机械角与电角度换算, 减速比换算及电磁转矩估算",
+            purpose: "电机与减速器参数, 机械角与电角度换算, 减速比换算及电磁力矩估算",
         },
         Page {
             id: "board",

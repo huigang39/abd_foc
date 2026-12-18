@@ -146,8 +146,6 @@ mod tests {
             aliases: &Value::Null,
         };
         let visible = [0, 21, 42, 63].map(|i| format!("ch_{i}"));
-        // Include row selection and copying text into UI-owned strings,
-        // excluding the widget renderer and platform compositor.
         let path = "$scope/statsRows";
         let labels = |rows: &[Value]| {
             visible_stats(rows, &visible)

@@ -19,7 +19,7 @@ typedef struct {
     uint32_t control_interval_limit_us, sample_period_us, current_divider, offset_samples;
     uint32_t fault_enabled_mask, fault_ignore_mask, fault_brake_mask;
     bool phase_current_protection_enabled, offset_fault_enabled;
-    uint8_t sensorless_policy[6]; /* Indexed by reason - 0xf5. Skip the encoder slot at 0xf7. */
+    uint8_t sensorless_policy[6];
     FluxObserverConfig flux_observer;
     bool flux_observer_enabled;
     SlidingModeObserverConfig sliding_mode_observer;
@@ -55,7 +55,7 @@ typedef struct DriveOutput {
     float motor_position_rad, output_position_rad;
     bool motor_position_valid, output_position_valid;
     uint16_t mode_status, error_code;
-    uint8_t fault_reason; /* Internal only. Keep the wire layout independent. */
+    uint8_t fault_reason;
 } DriveOutput;
 
 typedef struct DriveMonitor {
@@ -98,8 +98,6 @@ typedef struct DriveSetpoint {
     float observer_blend;
 } DriveSetpoint;
 
-/* A small pre-trip history for inspection after a friction sweep. This is
- * local to the current service and never crosses the setpoint mailbox. */
 typedef struct {
     uint32_t now_us, motor_sample_us;
     float alpha_a, beta_a, iq_ref_a, motor_angle_rad;

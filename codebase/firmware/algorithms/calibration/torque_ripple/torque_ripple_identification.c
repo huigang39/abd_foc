@@ -42,7 +42,6 @@ bool torque_ripple_identification_begin(const TorqueRippleIdentificationConfig *
     state->previous_position_rad = state->mean_position_rad = input->position_rad;
     state->mean_speed_rad_s = input->speed_rad_s;
     state->sequence = input->sequence;
-    /* At 1:1 and 2:1 the output second order duplicates a motor order. */
     state->use_output = input->output_valid && isfinite(input->output_phase_rad) &&
         fabsf(config->ratio - 1) > .001f && fabsf(config->ratio - 2) > .001f;
     state->active = true;
@@ -134,7 +133,6 @@ bool torque_ripple_identification_step(const TorqueRippleIdentificationConfig *c
                 state->sampling = true;
             }
             if (state->sequence != input->sequence) {
-                /* Do not identify a folded 20th order above the passband. */
                 if (config->speed_rad_s * config->ratio * 20 * elapsed * 1e-6 >= ABD_RIPPLE_STEP_TURNS * tau)
                     return fail(state, 0x94u);
                 if (state->use_output && (!input->output_valid || !isfinite(input->output_phase_rad)))
@@ -169,8 +167,6 @@ bool torque_ripple_identification_step(const TorqueRippleIdentificationConfig *c
         }
         return false;
     }
-    /* Independent offsets absorb the opposite bearing drag. Weight the
-     * two directions equally even when their sample counts differ. */
     double mean[TORQUE_FIT_DIM] = {0};
     double variance = 0, amplitude = 0;
     for (unsigned dir = 0; dir < 2; ++dir) {

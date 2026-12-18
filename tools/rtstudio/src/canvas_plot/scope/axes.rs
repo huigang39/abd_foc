@@ -135,8 +135,6 @@ impl ScopePlot {
         let mut left = axis(false);
         let right = self.curves.iter().any(|c| c.right_axis).then(|| axis(true));
         if right.is_none() && self.axes["bitfield"] == true {
-            // Label observed codes only. A fractional tick or an intermediate
-            // bit mask would suggest a device state that was never observed.
             let mut values = self
                 .curves
                 .iter()

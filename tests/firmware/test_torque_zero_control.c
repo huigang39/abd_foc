@@ -53,8 +53,6 @@ static bool advance(DriveState *drive) {
     return torque_zero_control_step(drive, ready, .001f);
 }
 
-/* Hold the synthetic encoder at the endpoint until the scheduled
- * trajectory reaches rest. The measurement fixtures below use 1 ms ticks. */
 static bool finish_leg(DriveState *drive) {
     TorqueZeroState *s = &drive->torque.zero;
     drive->config.torque.zero.timeout_us = 10000000;
@@ -175,8 +173,6 @@ static void feedback_sequence(bool noisy) {
         assert(!finish_leg(&drive) && zero->stage == TORQUE_ZERO_SETTLE);
         assert(!advance(&drive) && zero->count == 1);
         if (noisy) {
-            /* Two samples with raw standard deviation .018 pass a raw .02
-             * limit but exceed it in output units with the 75H LD gain. */
             drive.sample.frame.raw_load_torque_nm += .018f * sqrtf(2);
             assert(!advance(&drive));
             assert(zero->error == 0x44 && drive.faults == FAULT_TORQUE_ZERO);
@@ -232,7 +228,6 @@ static void paired_reversals(unsigned ramp_directions, bool reverse_sensor, bool
         drive.sample.frame.raw_load_torque_nm = .25f + sign * residual;
         assert(!finish_leg(&drive) && z->stage == TORQUE_ZERO_SETTLE);
         if (recoil) {
-            /* Unequal release distances move the apparent midpoint. */
             const double distance = leg % 2 ? .00008 : .00016;
             drive.sample.output_position_rad -= sign * distance;
             drive.sample.frame.raw_load_torque_nm -= sign * copysignf(150, residual) * distance;

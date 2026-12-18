@@ -1,4 +1,3 @@
-//! Windowing, amplitude normalization and segmented power averaging for scope channels.
 mod fft;
 pub use fft::transform;
 

@@ -116,9 +116,9 @@ pub(super) fn render(
     };
     let shape_opts = vec![
         json!({"value": "none", "label": "关闭"}),
-        json!({"value": "sine", "label": "正弦波", "note": "定频 / 动态扫频"}),
-        json!({"value": "square", "label": "方波", "note": "可调占空比"}),
-        json!({"value": "triangle", "label": "三角波", "note": "对称 / 锯齿波"}),
+        json!({"value": "sine", "label": "正弦波"}),
+        json!({"value": "square", "label": "方波"}),
+        json!({"value": "triangle", "label": "三角波"}),
     ];
     let c_sh = c.clone();
     let ch_sh = sel_ch.clone();
@@ -263,7 +263,7 @@ pub(super) fn render(
                                 Some(500.0),
                             ))
                             .child(mk_wave_num(
-                                "扫频周期 (0=定频)",
+                                "扫频周期",
                                 "sweepSeconds",
                                 sweep_v,
                                 "s",
@@ -276,7 +276,7 @@ pub(super) fn render(
                 let (label, min, max) = if cur_shape == "square" {
                     ("占空比", 1., 99.)
                 } else {
-                    ("上升占比 (100%=锯齿)", 0., 100.)
+                    ("上升占比", 0., 100.)
                 };
                 wave_col = wave_col
                     .child(

@@ -16,12 +16,31 @@ pub(super) fn copy(data: String) -> AnyElement {
 }
 
 pub(super) fn copy_with(source: impl Fn() -> String + 'static) -> AnyElement {
-    compact_icon_btn("copy", "复制", false, move || {
-        let text = source();
-        spawn(async move {
-            let _ = set_clipboard_text(text).await;
-        });
+    let source = Rc::new(source);
+    let copied = signal(false);
+    dynamic(move || {
+        let done = copied.get();
+        let source = Rc::clone(&source);
+        compact_icon_btn(
+            if done { "check" } else { "copy" },
+            if done { "已复制" } else { "复制" },
+            done,
+            move || {
+                let text = source();
+                spawn(async move {
+                    if !matches!(
+                        set_clipboard_text(text).await,
+                        nsh_core::element::ClipboardWrite::Failed
+                    ) {
+                        copied.set(true);
+                        nsh_core::element::timer(std::time::Duration::from_millis(1500)).await;
+                        copied.set(false);
+                    }
+                });
+            },
+        )
     })
+    .into_element()
 }
 pub(super) fn thumbnail(file: Arc<Attachment>, large: bool) -> AnyElement {
     view()
@@ -92,12 +111,7 @@ fn files(chat: Chat) -> AnyElement {
                 .gap_2()
                 .child(compact_btn("返回对话", false, move || {
                     chat.tab.set(Tab::Chat)
-                }))
-                .child(
-                    text("仅在点击发送后提交附件，GIF 取首帧")
-                        .text_xs()
-                        .text_color(pal::TEXT_MUTED),
-                ),
+                })),
         )
         .child(scroll().flex_1().w_full().child(dynamic(move || {
             let mut list = view().flex().flex_col().w_full();
@@ -142,7 +156,7 @@ fn files(chat: Chat) -> AnyElement {
                     );
                     if truncated {
                         list = list.child(
-                            text("预览已截断，完整资料可供本次会话查阅")
+                            text("预览已截断")
                                 .text_xs()
                                 .px_3()
                                 .text_color(pal::TEXT_MUTED),
@@ -206,21 +220,38 @@ fn changes(chat: Chat, ctx: StudioCtx, r: Rc<Review>) -> AnyElement {
                     r.diff.iter().map(|f| f.deleted).sum(),
                 ))
                 .child(view().flex_1())
-                .child(rtstudio_ui::widgets::compact_btn_with_icon(
-                    "复制补丁",
-                    Some("copy"),
-                    false,
-                    move || {
-                        let patch = patches
-                            .diff
-                            .iter()
-                            .map(|f| f.patch.as_str())
-                            .collect::<String>();
-                        spawn(async move {
-                            let _ = set_clipboard_text(patch).await;
-                        });
-                    },
-                ))
+                .child({
+                    let patch_copied = signal(false);
+                    dynamic(move || {
+                        let done = patch_copied.get();
+                        let patches = patches.clone();
+                        rtstudio_ui::widgets::compact_btn_with_icon(
+                            if done { "已复制" } else { "复制补丁" },
+                            Some(if done { "check" } else { "copy" }),
+                            done,
+                            move || {
+                                let patch = patches
+                                    .diff
+                                    .iter()
+                                    .map(|f| f.patch.as_str())
+                                    .collect::<String>();
+                                spawn(async move {
+                                    if !matches!(
+                                        set_clipboard_text(patch).await,
+                                        nsh_core::element::ClipboardWrite::Failed
+                                    ) {
+                                        patch_copied.set(true);
+                                        nsh_core::element::timer(
+                                            std::time::Duration::from_millis(1500),
+                                        )
+                                        .await;
+                                        patch_copied.set(false);
+                                    }
+                                });
+                            },
+                        )
+                    })
+                })
                 .child(preview_button)
                 .child(action_btn(
                     "放弃全部",
@@ -463,13 +494,15 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 )
             }
         }))
-        .child(action_btn(
-            "新对话",
-            Some("plus"),
-            BtnTone::Outline,
-            false,
-            move || chat.new_conversation(),
-        ));
+        .child(dynamic(move || {
+            action_btn(
+                "新对话",
+                Some("plus"),
+                BtnTone::Outline,
+                chat.busy.get(),
+                move || chat.new_conversation(),
+            )
+        }));
 
     view()
         .flex()
@@ -489,14 +522,10 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
         })
         .child(bar)
         .child(dynamic(move || {
-            let note = if chat.archive.problem.get() {
-                "对话未能保存，请检查本机存储空间和权限"
-            } else if chat.archive.resuming.get() && show_input.get() {
-                "续聊时将附上最近 12 条对话文字，最多 8000 字。需要的附件请重新添加。"
-            } else {
+            if !chat.archive.problem.get() {
                 return view().into_element();
-            };
-            text(note)
+            }
+            text("对话未能保存，请检查本机存储空间和权限")
                 .text_xs()
                 .px_4()
                 .py_1()
@@ -568,10 +597,9 @@ fn composer(ctx: &StudioCtx, chat: Chat) -> AnyElement {
                     if let Some(item) = chat.intent.get() {
                         item.placeholder().to_owned()
                     } else if chat.dev.get() {
-                        "描述开发需求，可粘贴或拖入图片，输入 / 选择任务".to_owned()
+                        "描述开发需求，输入 / 选择任务".to_owned()
                     } else {
-                        "输入问题、粘贴或拖入图片，/ 选择任务，Enter 发送，Shift + Enter 换行"
-                            .to_owned()
+                        "输入问题，/ 选择任务".to_owned()
                     }
                 })
                 .on_submit(move |s: &str| commands.submit(&submit_ctx, s)),

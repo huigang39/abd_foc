@@ -146,7 +146,6 @@ try {
             if ($tag -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw 'Invalid codebase version.' }
         }
         if ($tag) { $name += "-$tag" }
-        # The client compares ZIP hashes. A new staging timestamp must not create a false update.
         $stamp = [DateTime]::new(2000, 1, 1, 0, 0, 0, [DateTimeKind]::Local)
         Get-ChildItem -LiteralPath $payload -Recurse -Force | ForEach-Object { $_.LastWriteTime = $stamp }
         [IO.Directory]::SetLastWriteTime($payload, $stamp)

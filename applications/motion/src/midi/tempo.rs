@@ -1,5 +1,3 @@
-//! Convert absolute ticks to seconds across all tracks in one MIDI file.
-
 struct Segment {
     tick: u64,
     start_s: f64,
@@ -19,7 +17,6 @@ pub(super) struct TempoMap {
 
 impl TempoMap {
     pub(super) fn new(ppq: f64, mut changes: Vec<(u64, f64)>) -> Self {
-        // A stable sort preserves the last tempo in file order at a shared tick.
         changes.sort_by_key(|e| e.0);
         let mut segments = Vec::with_capacity(changes.len() + 1);
         segments.push(Segment {
@@ -44,7 +41,6 @@ impl TempoMap {
     }
 
     pub(super) fn seconds_at(&self, tick: u64) -> f64 {
-        // The initial 120 BPM segment starts at tick zero, even with no events.
         let end = self.segments.partition_point(|s| s.tick <= tick);
         self.segments[end - 1].seconds_at(tick, self.ppq)
     }

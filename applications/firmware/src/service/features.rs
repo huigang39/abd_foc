@@ -18,9 +18,9 @@ pub(super) fn format_freq_rate_label(hz: f64) -> String {
     } else if hz >= 1e3 {
         let v = hz / 1e3;
         if (v - v.round()).abs() < 1e-6 {
-            format!("{:.0} KHz", v)
+            format!("{:.0} kHz", v)
         } else {
-            format!("{v:.2} KHz")
+            format!("{v:.2} kHz")
         }
     } else {
         format!("{hz:.0} Hz")
@@ -73,8 +73,6 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
     let need_tq = (!has_torque).then_some("需先在「执行器」中添加力矩传感器");
     let need_enc = (!has_encoder).then_some("需先在「执行器」中添加编码器");
 
-    // Display order only. The firmware's detection order and bit positions
-    // are independent of the fault selector.
     const ACTUATOR: &[&str] = &[
         "phase_loss", "motor_overtemperature",
         "encoder_timeout", "encoder_checksum", "torque_timeout", "torque_checksum",
@@ -103,10 +101,9 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
                 let code = deployment::fault_codes::reason_code(config, r);
                 opt["codeHex"] = json!(format!("0x{code:04X}"));
                 let note = if category == "软件" && crate::sensorless::selection(config) != "none" {
-                    "。无感运行需要选齐当前启动方式的全部无感保护项"
+                    "。启用无感控制时，需同时勾选当前启动方式所需的全部保护项"
                 } else { "" };
                 opt["tooltip"] = json!(format!("0x{code:04X} · {}{note}",r.message));
-                // Keep all software reasons together, without a calibration subgroup.
                 let base = if category == "软件" {
                     presets.len() + ACTUATOR.len()
                 } else { 0 };
@@ -122,8 +119,6 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
         .collect();
     fault_ranked.sort_by_key(|(gr, idx, _)| (*gr, *idx));
     let mut fault_options: Vec<Value> = fault_ranked.into_iter().map(|(_, _, o)| o).collect();
-    // Sort only slots previously moved in the same section. New and disabled
-    // items cannot displace a different section or split its heading.
     let table = &config["design"]["faultTable"];
     let mut sections = BTreeMap::new();
     for (index, option) in fault_options.iter().enumerate() {
@@ -162,7 +157,7 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
         ],
         "controlLoops": [
             make_prereq_opt("torque", "力矩环", need_tq),
-            make_prereq_opt("pd", "PD环", None),
+            make_prereq_opt("pd", "PD 环", None),
             make_prereq_opt("speed", "速度环", None),
             make_prereq_opt(
                 "position",
@@ -409,7 +404,7 @@ pub(super) fn fault_prerequisite_reason(config: &Value, kind: &str) -> Option<&'
                 .as_str()
                 .is_some_and(|m| m.starts_with("DRV8353"))
             {
-                return Some("需在「驱动板 -> 栅极驱动器」中选择智能栅极驱动芯片 (DRV8353)");
+                return Some("需在「驱动板 → 栅极驱动器」中选择智能栅极驱动芯片（DRV8353）");
             }
         }
         _ => {}

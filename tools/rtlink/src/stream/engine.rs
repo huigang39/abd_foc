@@ -677,7 +677,7 @@ pub fn execute_stream(
 
     let mut share_host = None;
     let mut jlink_opt = if needs_any_jlink && !use_shared_jlink {
-        let probe = cfg.probe.ok_or("J-Link 通道需要连接可用探针")?;
+        let probe = cfg.probe.ok_or("J-Link 通道需要连接可用调试器")?;
         let device = cfg
             .device
             .clone()

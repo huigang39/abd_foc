@@ -1,5 +1,3 @@
-//! The timing diagram reads project settings once per snapshot change.
-
 use rtstudio_ui::data_bind::DataContext;
 use serde_json::Value;
 

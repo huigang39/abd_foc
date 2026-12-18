@@ -28,7 +28,6 @@ def measure(exe, args):
 
 
 def compare(executables, args, rounds):
-    # Exclude warmup, alternate launch order, and check every response.
     _, expected = measure(executables[0], args)
     if expected.get("rows", expected.get("windowSamples")) != 100_000:
         raise ValueError("Incomplete capture")

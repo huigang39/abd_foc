@@ -151,7 +151,7 @@ pub fn paint_value_slider_canvas(
         } else {
             trimmed.to_owned()
         };
-        let norm_u = if unit == "kHz" { "KHz" } else { unit };
+        let norm_u = if unit == "kHz" { "kHz" } else { unit };
         (clean, norm_u.to_owned())
     };
 

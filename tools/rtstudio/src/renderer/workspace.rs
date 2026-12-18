@@ -168,8 +168,6 @@ fn page_loader() -> AnyElement {
         .into_element()
 }
 
-// Keep the controls mounted when resizing. Two stacks wrap as units and the
-// document order is the same as the order of the right-hand navigation.
 fn configuration_columns(mut cards: Vec<AnyElement>, split: usize, page: Option<&StudioCtx>) -> AnyElement {
     let style = crate::theme::live::current();
     let gap = px(f32::from(style.layout.gap));
@@ -196,7 +194,6 @@ fn configuration_columns(mut cards: Vec<AnyElement>, split: usize, page: Option<
 }
 
 pub(super) fn grouped_configuration_cards(cards: Vec<(usize, AnyElement)>) -> AnyElement {
-    // Approximate the height of each card by its fields plus the title and header.
     let total: usize = cards.iter().map(|(n, _)| n + 2).sum();
     let mut left = 0;
     let split = (1..cards.len()).min_by_key(|&i| {

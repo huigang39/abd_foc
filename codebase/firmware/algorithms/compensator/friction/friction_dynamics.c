@@ -1,10 +1,6 @@
 #include "friction_identification.h"
 #include <math.h>
 
-/* A steady sliding curve contains no information about sigma0 or sigma1.
- * Replay the last part of each ramp and the unpowered release instead. For
- * fixed sigma0 the two remaining terms are linear in bristle damping and
- * reflected inertia (in current units). Inertia is not friction feedforward. */
 static void accumulate(FrictionDynamicFit *fit, const FrictionIdentificationResult *curve,
                        const FrictionTransient *trace, unsigned direction, float sigma0) {
     if (trace->count < 12) return;
@@ -12,7 +8,6 @@ static void accumulate(FrictionDynamicFit *fit, const FrictionIdentificationResu
                      FRICTION_TRANSIENT_SAMPLES;
     const FrictionInterval *prev = &trace->samples[index];
     if (fabsf(prev->velocity) > .01f) return;
-    /* The slow lead-in is approximately in equilibrium with measured Iq. */
     float force = prev->current - curve->bias_a - curve->viscous_a_s * prev->velocity;
     if ((direction ? -force : force) <= 0) return;
     fit->directions |= 1u << direction;
@@ -46,15 +41,12 @@ static void accumulate(FrictionDynamicFit *fit, const FrictionIdentificationResu
     }
 }
 
-/* Limit work per calibration tick to one 32-window trace, with no heap or
- * extra motion. Leave the dynamic pair at zero for an unobservable fit. */
 bool friction_dynamic_fit_step(FrictionIdentificationState *state, float residual_limit_a) {
     FrictionDynamicFit *fit = &state->dynamic;
     FrictionIdentificationResult *curve = &state->result;
     const unsigned step = state->fit_index++ - FRICTION_FIT_STEPS;
     const unsigned candidate = step / FRICTION_STATIC_TRIALS;
     const unsigned trial = step % FRICTION_STATIC_TRIALS;
-    /* Search characteristic deflections from 5 mrad down to 5 microrad. */
     const float peak = fmaxf(curve->static_positive_a, curve->static_negative_a);
     const float sigma0 = 200.f * peak * powf(1000.f, (float)candidate / (FRICTION_DYNAMIC_STEPS - 1));
     if (!(sigma0 > 0) || !isfinite(sigma0)) return true;
@@ -84,8 +76,6 @@ bool friction_dynamic_fit_step(FrictionIdentificationState *state, float residua
     }
     if (!candidate) fit->first = error;
     if (candidate + 1 == FRICTION_DYNAMIC_STEPS) {
-        /* Reject boundary optima, flat profiles and implausible damping.
-         * The steady-state fit is still usable on rigid/quantized axes. */
         if (fit->best <= residual_limit_a && fit->best < .95f * fminf(fit->first, error) &&
             fit->sigma0 <= 1e6f && fit->sigma1 <= .05f * fit->sigma0) {
             curve->sigma0_a_rad = fit->sigma0;

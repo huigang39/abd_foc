@@ -16,8 +16,6 @@ fn markdown_options(streaming: bool) -> MarkdownOptions {
     MarkdownOptions {
         streaming,
         math: true,
-        // The transcript may contain source or arbitrary model output.
-        // Images always use the restricted renderer below.
         html: false,
         images: true,
         preserve_line_breaks: true,
@@ -190,36 +188,30 @@ pub(super) fn recorded(msg: Message, images: Vec<Arc<Attachment>>) -> AnyElement
 fn welcome(chat: Chat) -> AnyElement {
     let dev = chat.dev.get();
     let intent = chat.intent.get();
-    let (tip, examples) = if dev {
-        (
-            "可操作上位机，也可附上手册适配源码。消息和按需读取的资料会发送给云端 Codex。",
-            [
-                (
-                    "适配驱动",
-                    "根据附件手册适配传感器驱动，同步更新选型和配置界面。",
-                ),
-                (
-                    "新增平台",
-                    "分析移植到新 MCU 所需的启动文件、外设和构建配置。",
-                ),
-                (
-                    "新增算法",
-                    "帮我新增一个控制算法，并将它的可调项放入配置页面。",
-                ),
-            ],
-        )
+    let examples = if dev {
+        [
+            (
+                "适配驱动",
+                "根据附件手册适配传感器驱动，同步更新选型和配置界面。",
+            ),
+            (
+                "新增平台",
+                "分析移植到新 MCU 所需的启动文件、外设和构建配置。",
+            ),
+            (
+                "新增算法",
+                "帮我新增一个控制算法，并将它的可调项放入配置页面。",
+            ),
+        ]
     } else {
-        (
-            "可以直接操作上位机。消息和按需读取的数据会发送给云端 Codex，设备操作逐次确认。",
-            [
-                ("打开示波器", "帮我打开示波器，显示最近 5 秒并开启频谱。"),
-                ("历史录波", "查看历史录波"),
-                (
-                    "排查故障",
-                    "请查看最近的设备日志，找出第一条异常并给出排查步骤。",
-                ),
-            ],
-        )
+        [
+            ("打开示波器", "帮我打开示波器，显示最近 5 秒并开启频谱。"),
+            ("历史录波", "查看历史录波"),
+            (
+                "排查故障",
+                "请查看最近的设备日志，找出第一条异常并给出排查步骤。",
+            ),
+        ]
     };
     view()
         .flex()
@@ -252,7 +244,6 @@ fn welcome(chat: Chat) -> AnyElement {
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(pal::TEXT_PRIMARY),
         )
-        .child(text(tip).text_sm().text_color(pal::TEXT_SECONDARY))
         .child(
             view()
                 .flex()
@@ -360,7 +351,6 @@ pub(super) fn conversation(chat: Chat) -> AnyElement {
                 if !has_stream.get() {
                     return view().into_element();
                 }
-                // Keep one TextView mounted so its incremental parser can reuse settled blocks.
                 message(
                     "Codex",
                     rich_text(move || chat.stream.get(), true),

@@ -80,7 +80,7 @@ pub fn inspect(p: &Value) -> Value {
         require(
             sensors[key] == hw["hw-drivers"][key],
             &format!("hw-drivers.{key}"),
-            "门极使能必须为 PF06 低有效, 预驱不使用 SPI 寄存器配置",
+            "栅极使能必须为 PF06 低电平有效，栅极驱动器不使用 SPI 寄存器配置",
         );
     }
 
@@ -259,7 +259,7 @@ pub fn inspect(p: &Value) -> Value {
                 && 100_000_000u64.is_multiple_of(baud.max(1))
                 && sensors["motorEncoderBitrate"].as_u64() == Some(baud),
             "hw-peripherals.resources.UART0",
-            "编码器接口须为 UART0 PC00/PC01/PC02, RS485 8N1, 波特率须与驱动参数一致且整除 100 MHz(如 6250000 或 2500000)",
+            "编码器接口须为 UART0 PC00/PC01/PC02, RS-485 8N1, 波特率须与驱动参数一致且整除 100 MHz(如 6250000 或 2500000)",
         );
         let uart_id = uart.first().map(|r| text(&r["id"])).unwrap_or("");
         for prefix in ["motorEncoder", "outputEncoder"] {
@@ -268,7 +268,7 @@ pub fn inspect(p: &Value) -> Value {
                     && sensors[format!("{prefix}Resource")] == uart_id
                     && sensors[format!("{prefix}AngleDomain")] == "mechanical",
                 "hw-drivers",
-                "双编码器须绑定至同一 UART0 RS485 资源, 且角度域为机械角",
+                "双编码器须绑定至同一 UART0 RS-485 资源, 且角度域为机械角",
             );
         }
         let m_cmds = array(&sensors["motorEncoderCommands"]);
@@ -276,7 +276,7 @@ pub fn inspect(p: &Value) -> Value {
         require(
             m_cmds.len() == 1 && o_cmds.len() == 1,
             "hw-drivers.motorEncoderCommands",
-            "请为电机侧与输出侧各配置 1 条弓望请求命令",
+            "请为电机轴与输出轴各配置 1 条弓望请求命令",
         );
         if let (Some(motor), Some(output)) = (m_cmds.first(), o_cmds.first()) {
             let one_byte = |value: &Value| {

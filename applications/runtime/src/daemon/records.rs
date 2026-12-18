@@ -41,8 +41,6 @@ enum Message {
     },
 }
 
-// Key reports by the exact firmware floats. A completed capture may have
-// been discarded, so the last record is not necessarily the installed fit.
 type FrictionKey = ([u32; 5], Option<[u32; 2]>, Option<u64>);
 type FrictionReports = BTreeMap<FrictionKey, Value>;
 
@@ -75,7 +73,7 @@ fn remember_friction(reports: &mut FrictionReports, report: &Value) -> Option<()
         bits(&report["width"])?,
     ];
     let dynamic = match &report["lugre"] {
-        Value::Null => None, // Older 24-point protocol did not include the transient fit.
+        Value::Null => None,
         model => Some([bits(&model["sigma0"])?, bits(&model["sigma1"])?]),
     };
     reports.insert((steady, dynamic, report["targetC"].as_u64()), report.clone());
@@ -229,7 +227,6 @@ impl DeviceSession {
         }
     }
 
-    // No disk I/O or compression on the hardware loop. A new channel layout starts a new block.
     pub fn sample(&mut self, channels: &[String], row: &[f64]) {
         if self.error.get().is_some() {
             return;

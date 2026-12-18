@@ -17,7 +17,6 @@
 #define HOST_CAPABILITY_OUTPUT_ZERO (1u << 4)
 #define HOST_CAPABILITY_TORQUE_ZERO (1u << 5)
 #define HOST_CAPABILITY_FRICTION (1u << 6)
-/* Byte 251 of the checked mailbox. Older hosts ignore this extension byte. */
 #define HOST_FEATURE_FRICTION_TEMPERATURE 1u
 #define HOST_FEATURE_UNIFIED_ERRORS 2u
 #define HOST_CAPABILITY_TORQUE_RIPPLE (1u << 3)
@@ -40,7 +39,7 @@ typedef struct {
     float inverter_temperature, motor_temperature;
     uint32_t calibration_progress;
     uint32_t parameter_sequence;
-    uint16_t parameter_status, error_code; /* mailbox offsets 188 and 190 */
+    uint16_t parameter_status, error_code;
 
     union {
         float parameter_values[8];

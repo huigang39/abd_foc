@@ -207,7 +207,6 @@ pub(super) fn bind(ctx: &StudioCtx) {
             chat.root.set(root);
         }
     });
-    // Keep polling on the application owner, even when the chat page is unmounted.
     let ctx = ctx.clone();
     let _ = set_interval(Duration::from_millis(65), move || {
         control::tick_approval(chat);
@@ -217,7 +216,6 @@ pub(super) fn bind(ctx: &StudioCtx) {
     });
 }
 
-// Keep conversations, account details, paths and attachment contents out of UI inspection.
 pub(super) fn snapshot(ctx: &StudioCtx) -> Value {
     let Some(chat) = ctx.app_owner.run(use_context::<Chat>) else {
         return Value::Null;
@@ -432,7 +430,6 @@ impl Chat {
                     }
                     self.stream.set(String::new());
                     match result {
-                        // Account and model checks belong in the toolbar, not the transcript.
                         Err(e) if !w.sending => self.status.set(e),
                         Err(e) => {
                             self.status.set(String::new());

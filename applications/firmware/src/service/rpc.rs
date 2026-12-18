@@ -1,7 +1,5 @@
 use super::*;
 
-// Run the same platform checks used by firmware generation, before a local
-// edit is published. This method accepts data only and cannot write files.
 fn validate_platforms(params: &Value) -> Result<Value, String> {
     let mut registry = platforms::Registry {
         platforms: platforms::registry().platforms.clone(),
@@ -70,7 +68,7 @@ fn handle_request(
             Some(p) => state
                 .load_project_inner(Path::new(p), params["syncProfiles"] != false, params["allowMissingSdk"] != true)
                 .map(|()| state.build_project_state()),
-            None => Err("缺少 path 参数".into()),
+            None => Err("缺少文件路径参数".into()),
         },
         "project.new" => {
             state.new_project();
@@ -100,7 +98,7 @@ fn handle_request(
             let view = state.profile_view();
             Ok(crate::rtscope_profile::build_rtscope_profile(&view))
         }
-        _ => Err(format!("未知 RPC 方法: {method}")),
+        _ => Err(format!("不支持的服务方法：{method}")),
     };
 
     match result {

@@ -268,7 +268,7 @@ impl RtlinkDaemonState {
 
         if let Some(p) = profile_path {
             if let Err(e) = s.load_profile_file(p) {
-                s.push_log("warn", "rtlink", format!("加载 Profile 失败: {e}"));
+                s.push_log("warn", "rtlink", format!("加载设备描述包失败：{e}"));
             }
         }
         s.push_log("info", "rtlink", "rtlink 通信服务已就绪");

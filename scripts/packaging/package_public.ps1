@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$')][string]$Version,
-    [string]$SigningKey = "$env:USERPROFILE\.rtstudio-release\RTStudio-Releases.pk8",
+    [string]$SigningKey = $(if (Test-Path -LiteralPath "$env:USERPROFILE\.abd-foc-release\ABD-FOC-Releases.pk8") { "$env:USERPROFILE\.abd-foc-release\ABD-FOC-Releases.pk8" } else { "$env:USERPROFILE\.rtstudio-release\RTStudio-Releases.pk8" }),
     [string]$Iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe",
     [switch]$UseStagedBinaries
 )

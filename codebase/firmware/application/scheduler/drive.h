@@ -46,7 +46,7 @@ typedef struct DriveConfig {
     uint32_t fault_restart_mask, fault_latched_mask;
     uint16_t fault_error_codes[32];
     uint8_t calibration_fault_policy[256];
-    const uint16_t *fault_reason_codes; /* Optional 256-entry flash table, indexed by detector. */
+    const uint16_t *fault_reason_codes;
     uint32_t task_period_us[TASK_COUNT];
     uint8_t task_priority[TASK_COUNT];
     float adc_rail;

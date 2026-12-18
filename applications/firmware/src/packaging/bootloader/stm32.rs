@@ -71,7 +71,7 @@ pub(super) fn generate(configuration: &BootConfiguration, output: &Path) -> Resu
             .checked_add(loader.bytes)
             .is_none_or(|end| end > 0x08200000 || (loader.address ^ (end - 1)) & 0x00100000 != 0)
     {
-        return Err("STM32 BootLoader 需要同一 Flash Bank 内至少 128 KiB 的连续扇区".into());
+        return Err("STM32 Bootloader 需要同一 Flash Bank 内至少 128 KiB 的连续扇区".into());
     }
     let peer = if coordinator == 1 { 2 } else { 1 };
     let main_bytes = loader.bytes - PARK_BYTES;

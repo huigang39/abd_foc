@@ -102,11 +102,12 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
         let pending_val = Rc::new(std::cell::Cell::new(None::<f64>));
         let last_sent = Rc::new(std::cell::Cell::new(None::<f64>));
         let last_commit_ts = Rc::new(RefCell::new(None::<Instant>));
+        let last_ext = Rc::new(RefCell::new(init_v));
 
         {
             let c_sync = ctx.clone();
             let vp_sync = val_path.clone();
-            let last_ext = Rc::new(RefCell::new(init_v));
+            let last_ext = Rc::clone(&last_ext);
             let inf_sync = Rc::clone(&in_flight);
             let sent_sync = Rc::clone(&last_sent);
             let ts_sync = Rc::clone(&last_commit_ts);
@@ -205,6 +206,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             let pend_in = Rc::clone(&pending_val);
             let sent_in = Rc::clone(&last_sent);
             let ts_in = Rc::clone(&last_commit_ts);
+            let ext_in = Rc::clone(&last_ext);
             let slider_ctrl = value_slider_box_opts(
                 val_sig,
                 interacting_sig,
@@ -232,6 +234,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         let pend_pump = Rc::clone(&pend_in);
                         let sent_pump = Rc::clone(&sent_in);
                         let ts_pump = Rc::clone(&ts_in);
+                        let ext_pump = Rc::clone(&ext_in);
                         nsh_core::prelude::spawn(async move {
                             while let Some(next_v) = pend_pump.take() {
                                 sent_pump.set(Some(next_v));
@@ -259,10 +262,16 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                     }
                                     Ok(Ok(_)) => (),
                                     Ok(Err(e)) => {
+                                        pend_pump.set(None);
+                                        sent_pump.set(None);
+                                        val_sig.set(*ext_pump.borrow());
                                         c_pump.push_toast("danger", "参数更新失败", e);
                                         break;
                                     }
                                     Err(_) => {
+                                        pend_pump.set(None);
+                                        sent_pump.set(None);
+                                        val_sig.set(*ext_pump.borrow());
                                         c_pump.push_toast(
                                             "danger",
                                             "参数更新失败",

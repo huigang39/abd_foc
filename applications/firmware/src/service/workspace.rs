@@ -1,5 +1,3 @@
-//! Project picker. Re-read files so a same-size edit, rename or partial write
-//! is visible on the next snapshot, but parse only new or changed documents.
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
@@ -37,7 +35,6 @@ impl ProjectList {
             }
         }
         let mut rows = Vec::new();
-        // Bound retained file contents even for a workspace with large calibration tables.
         let mut budget = 8 * 1024 * 1024;
         for (name, path) in files {
             let Ok(bytes) = fs::read(&path) else { continue };

@@ -463,7 +463,7 @@
             "type": "f32",
             "count": 1,
             "unit": "rad",
-            "meaning": "出轴侧角度; 不能替代电机侧电角度"
+            "meaning": "输出轴侧角度; 不能替代电机侧电角度"
           },
           {
             "id": "sample-frame-valid_flags",
@@ -484,7 +484,7 @@
           "algo-observer"
         ],
         "rate": "fast",
-        "description": "记录实际已生效的 PWM 与门极状态. 记录来自定时器生效结果, 不能回传尚未锁存的下一周期给定, 也不等于实测端电压",
+        "description": "记录实际已生效的 PWM 与栅极状态. 记录来自定时器生效结果, 不能回传尚未锁存的下一周期给定, 也不等于实测端电压",
         "fields": [
           {
             "id": "drive-feedback-applied_sequence",
@@ -516,7 +516,7 @@
             "type": "bool",
             "count": 1,
             "unit": "",
-            "meaning": "实际门极许可状态"
+            "meaning": "实际栅极许可状态"
           },
           {
             "id": "drive-feedback-bus_voltage",
@@ -544,7 +544,7 @@
           "algo-observer"
         ],
         "rate": "fast",
-        "description": "电压/电流模型观测器的输入提案, 按所选算法裁剪, 并非所有观测器的必需字段. 电压必须对应实际已生效输出与采样时间; 可由有效 PWM, 母线和门极状态估算, 不能使用待发送的电压指令",
+        "description": "电压/电流模型观测器的输入提案, 按所选算法裁剪, 并非所有观测器的必需字段. 电压必须对应实际已生效输出与采样时间; 可由有效 PWM, 母线和栅极状态估算, 不能使用待发送的电压指令",
         "fields": [
           {
             "id": "observer-input-sample_sequence",
@@ -917,7 +917,7 @@
             "type": "u16",
             "count": 1,
             "unit": "",
-            "meaning": "CiA402 控制字"
+            "meaning": "CiA 402 控制字"
           },
           {
             "id": "app-state-input-enable_request",
@@ -999,7 +999,7 @@
             "type": "u16",
             "count": 1,
             "unit": "",
-            "meaning": "CiA402 状态字"
+            "meaning": "CiA 402 状态字"
           },
           {
             "id": "app-state-output-run_permitted",
@@ -1057,7 +1057,7 @@
             "type": "u8",
             "count": 1,
             "unit": "",
-            "meaning": "CiA402 状态"
+            "meaning": "CiA 402 状态"
           },
           {
             "id": "app-state-state-reset_previous",
@@ -2460,7 +2460,7 @@
             "name": "encoder_output_angle",
             "type": "f32",
             "unit": "rad",
-            "meaning": "出轴侧编码器机械角度",
+            "meaning": "输出轴侧编码器机械角度",
             "count": 1
           },
           {
@@ -2484,7 +2484,7 @@
             "name": "encoder_output_time_us",
             "type": "u32",
             "unit": "μs",
-            "meaning": "出轴侧编码器测量时间戳",
+            "meaning": "输出轴侧编码器测量时间戳",
             "count": 1
           },
           {
@@ -2500,7 +2500,7 @@
             "name": "encoder_output_valid",
             "type": "bool",
             "unit": "",
-            "meaning": "出轴侧机械角度有效",
+            "meaning": "输出轴侧机械角度有效",
             "count": 1
           },
           {
@@ -2630,7 +2630,7 @@
             "name": "output_angle",
             "type": "f32",
             "unit": "rad",
-            "meaning": "跟踪后的出轴侧机械角度, 与输入保持同一参考",
+            "meaning": "跟踪后的输出轴侧机械角度, 与输入保持同一参考",
             "count": 1
           },
           {
@@ -2638,7 +2638,7 @@
             "name": "output_velocity",
             "type": "f32",
             "unit": "rad/s",
-            "meaning": "跟踪后的出轴侧机械速度",
+            "meaning": "跟踪后的输出轴侧机械速度",
             "count": 1
           },
           {
@@ -2654,7 +2654,7 @@
             "name": "output_angle_valid",
             "type": "bool",
             "unit": "",
-            "meaning": "出轴侧机械角度结果有效",
+            "meaning": "输出轴侧机械角度结果有效",
             "count": 1
           },
           {
@@ -2662,7 +2662,7 @@
             "name": "output_speed_valid",
             "type": "bool",
             "unit": "",
-            "meaning": "出轴侧机械速度结果有效",
+            "meaning": "输出轴侧机械速度结果有效",
             "count": 1
           },
           {
@@ -2702,7 +2702,7 @@
             "name": "sample_time_us",
             "type": "u32",
             "unit": "μs",
-            "meaning": "电角度, 电机侧速度, 电机侧角度, 出轴侧角度, 出轴侧速度, 扰动转矩各自的测量时间戳",
+            "meaning": "电角度, 电机侧速度, 电机侧角度, 输出轴侧角度, 输出轴侧速度, 扰动转矩各自的测量时间戳",
             "count": 6
           },
           {
@@ -2845,7 +2845,7 @@
             "type": "f32",
             "count": 1,
             "unit": "rad/s",
-            "meaning": "滤波后的出轴侧机械角速度"
+            "meaning": "滤波后的输出轴侧机械角速度"
           },
           {
             "id": "algo-filter-output-bus_voltage",
@@ -3230,7 +3230,7 @@
             "type": "bool",
             "count": 1,
             "unit": "",
-            "meaning": "门极输出许可; 实际生效由外设适配反馈"
+            "meaning": "栅极输出许可; 实际生效由外设适配反馈"
           },
           {
             "id": "hw-peripherals-output-trip_latched",
@@ -3314,7 +3314,7 @@
             "type": "u8",
             "count": 1,
             "unit": "",
-            "meaning": "通道编号: 0 电机侧编码器, 1 出轴侧编码器, 2 力矩传感器, 3 预驱(门极驱动)"
+            "meaning": "通道编号: 0 电机侧编码器, 1 输出轴侧编码器, 2 力矩传感器, 3 栅极驱动器"
           },
           {
             "id": "hw-drivers-input-now_us",
@@ -3388,7 +3388,7 @@
             "type": "f32",
             "count": 4,
             "unit": "",
-            "meaning": "主数据命令的通道换算值; 0/1 为 rad, 2 为所配置的力矩接口单位; 3 预留给预驱通道, 无测量值"
+            "meaning": "主数据命令的通道换算值; 0/1 为 rad, 2 为所配置的力矩接口单位; 3 预留给栅极驱动器通道, 无测量值"
           },
           {
             "id": "hw-drivers-output-raw",
@@ -3420,7 +3420,7 @@
             "type": "bool",
             "count": 4,
             "unit": "",
-            "meaning": "已收到有效主数据帧且未超时; 失效后不得继续用于闭环; 3 号预驱通道无主数据, valid[3] 由故障状态判定"
+            "meaning": "已收到有效主数据帧且未超时; 失效后不得继续用于闭环; 3 号栅极驱动器通道无主数据, valid[3] 由故障状态判定"
           },
           {
             "id": "hw-drivers-output-error",
@@ -3428,7 +3428,7 @@
             "type": "u32",
             "count": 4,
             "unit": "",
-            "meaning": "位标志: 1 配置, 2 帧校验, 4 数值, 8 超时, 16 传输, 32 器件状态; error[3] 承载预驱故障"
+            "meaning": "位标志: 1 配置, 2 帧校验, 4 数值, 8 超时, 16 传输, 32 器件状态; error[3] 承载栅极驱动器故障"
           },
           {
             "id": "hw-drivers-output-device_status",
@@ -3436,7 +3436,7 @@
             "type": "u32",
             "count": 4,
             "unit": "",
-            "meaning": "主数据或状态命令帧提取的器件状态字节, 不按厂商解释; device_status[3] 承载预驱故障状态"
+            "meaning": "主数据或状态命令帧提取的器件状态字节, 不按厂商解释; device_status[3] 承载栅极驱动器故障状态"
           },
           {
             "id": "hw-drivers-output-tx_data",
@@ -3863,7 +3863,7 @@
       },
       {
         "id": "link-gate",
-        "name": "门极许可",
+        "name": "栅极许可",
         "fromModule": "app-state",
         "toModule": "hw-peripherals",
         "sourceStructure": "app-state-output",
@@ -4049,7 +4049,7 @@
       },
       {
         "id": "link-tracking-output",
-        "name": "出轴侧机械角度",
+        "name": "输出轴侧机械角度",
         "fromModule": "hw-drivers",
         "toModule": "algo-observer",
         "sourceStructure": "hw-drivers-output",

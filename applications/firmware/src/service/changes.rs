@@ -1,4 +1,3 @@
-//! The last opened/compiled project and the last save are independent baselines.
 use super::*;
 
 pub(super) fn fingerprint(project: &Value) -> String {
@@ -16,8 +15,6 @@ impl ProjectService {
     }
 }
 
-// An indexed edit is applied via SDO. Advance just the affected leaves, including
-// derived values, without accepting unrelated edits to the same object or list.
 pub(super) fn accept_indexed_edit(base: &mut Value, before: &Value, after: &Value) {
     if before == after {
         return;
@@ -33,7 +30,6 @@ pub(super) fn accept_indexed_edit(base: &mut Value, before: &Value, after: &Valu
                     (_, None) => {
                         base.insert(key.clone(), value.clone());
                     }
-                    // A newly added non-indexed parent is still a build change.
                     (None, Some(_)) => {}
                 }
             }

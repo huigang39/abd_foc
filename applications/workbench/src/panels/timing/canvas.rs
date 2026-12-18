@@ -40,7 +40,7 @@ fn format_foc_freq_upper(hz: f64) -> String {
     if hz >= 1e6 {
         format!("{:.2} MHz", hz / 1e6)
     } else if hz >= 1e3 {
-        format!("{:.1} KHz", hz / 1e3)
+        format!("{:.1} kHz", hz / 1e3)
     } else {
         format!("{hz:.0} Hz")
     }
@@ -614,7 +614,7 @@ pub(super) fn paint_pwm_timing_canvas(
                         .text_baseline(CanvasTextBaseline::Middle)
                         .fill_style(rgb_c(coral[0], coral[1], coral[2]))
                         .fill_text(
-                            &format!("死区 {:.0}ns", dt_ns),
+                            &format!("死区 {:.0} ns", dt_ns),
                             (cx0 + cx1) * 0.5,
                             (pwm_hi + pwm_lo) * 0.5,
                         );
@@ -917,41 +917,15 @@ pub(super) fn paint_pwm_timing_canvas(
         .round_rect(rect_bounds(plot_x0, pad_t, plot_w, plot_h), px(5.0))
         .stroke();
 
-    for (cy, title, sub, accent_opt) in [
-        (
-            (tr1_top + tr1_bot) * 0.5,
-            "载波与三相基波",
-            "CNT × U·V·W",
-            None,
-        ),
-        (
-            (tr2_top + tr2_bot) * 0.5,
-            "PWM_U",
-            "U 相门极 + 死区",
-            Some(u_rgb),
-        ),
-        (
-            (tr3_top + tr3_bot) * 0.5,
-            "PWM_V",
-            "V 相门极 + 死区",
-            Some(v_rgb),
-        ),
-        (
-            (tr4_top + tr4_bot) * 0.5,
-            "PWM_W",
-            "W 相门极 + 死区",
-            Some(w_rgb),
-        ),
-        (
-            (tr5_top + tr5_bot) * 0.5,
-            "ADC 采样",
-            "V0(000) 零矢量",
-            None,
-        ),
+    for (cy, title, accent_opt) in [
+        ((tr1_top + tr1_bot) * 0.5, "载波与三相基波", None),
+        ((tr2_top + tr2_bot) * 0.5, "PWM_U", Some(u_rgb)),
+        ((tr3_top + tr3_bot) * 0.5, "PWM_V", Some(v_rgb)),
+        ((tr4_top + tr4_bot) * 0.5, "PWM_W", Some(w_rgb)),
+        ((tr5_top + tr5_bot) * 0.5, "ADC 采样", None),
         (
             (tr6_top + tr6_bot) * 0.5,
             labels.isr_track_title.as_str(),
-            labels.isr_track_subtitle.as_str(),
             None,
         ),
     ] {
@@ -961,10 +935,7 @@ pub(super) fn paint_pwm_timing_canvas(
             .text_align(CanvasTextAlign::Right)
             .text_baseline(CanvasTextBaseline::Middle)
             .fill_style(rgb_c(title_c[0], title_c[1], title_c[2]))
-            .fill_text(title, plot_x0 - 9.0, cy - 6.0)
-            .font("400 9.2px -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif")
-            .fill_style(rgb_c(text_mut[0], text_mut[1], text_mut[2]))
-            .fill_text(sub, plot_x0 - 9.0, cy + 6.2);
+            .fill_text(title, plot_x0 - 9.0, cy);
     }
 
     p

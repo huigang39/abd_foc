@@ -76,33 +76,67 @@ pub(super) fn render_device_table(
                 None,
                 move || {
                     let arr = entries.get();
-                    arr.iter()
-                        .map(|e| {
-                            let id = e["id"].as_str().unwrap_or("").to_owned();
-                            let lbl = e["label"].as_str().unwrap_or(&id).to_owned();
-                            let grp = module(e).1.to_owned();
-                            let sec = heading(e).to_owned();
-                            let idx_s = e["index"].as_str().unwrap_or("").to_owned();
-                            let heading = if sec.is_empty() || sec == grp {
-                                grp.clone()
-                            } else {
-                                format!("{grp} · {sec}")
-                            };
-                            CommandSearchEntry {
-                                id: format!("{grp}||{lbl}"),
-                                label: lbl,
-                                group: heading,
-                                icon: Some("sdo"),
-                                hint: idx_s.clone(),
-                                keywords: vec![id, grp, sec, idx_s],
-                                disabled: false,
-                                checked: false,
+                    let mut out = Vec::with_capacity(arr.len());
+                    for e in arr.iter() {
+                        let grp = module(e).1.to_owned();
+                        if let Some(inline) = e["inlineSdoEntries"]
+                            .as_array()
+                            .filter(|items| !items.is_empty())
+                        {
+                            for sub in inline {
+                                let id = sub["id"].as_str().unwrap_or("").to_owned();
+                                let lbl = sub["label"].as_str().unwrap_or(&id).to_owned();
+                                let sec = heading(sub).to_owned();
+                                let idx_s = sub["index"].as_str().unwrap_or("").to_owned();
+                                let fault_id = sub["faultId"].as_str().unwrap_or("");
+                                let heading = if sec.is_empty() || sec == grp {
+                                    grp.clone()
+                                } else {
+                                    format!("{grp} · {sec}")
+                                };
+                                out.push(CommandSearchEntry {
+                                    id: format!("{grp}||{lbl}||{fault_id}"),
+                                    label: lbl,
+                                    group: heading,
+                                    icon: Some("sdo"),
+                                    hint: idx_s.clone(),
+                                    keywords: vec![id, grp.clone(), sec, idx_s],
+                                    disabled: false,
+                                    checked: false,
+                                });
                             }
-                        })
-                        .collect()
+                            continue;
+                        }
+                        let id = e["id"].as_str().unwrap_or("").to_owned();
+                        let lbl = e["label"].as_str().unwrap_or(&id).to_owned();
+                        let sec = heading(e).to_owned();
+                        let idx_s = e["index"].as_str().unwrap_or("").to_owned();
+                        let heading = if sec.is_empty() || sec == grp {
+                            grp.clone()
+                        } else {
+                            format!("{grp} · {sec}")
+                        };
+                        out.push(CommandSearchEntry {
+                            id: format!("{grp}||{lbl}"),
+                            label: lbl,
+                            group: heading,
+                            icon: Some("sdo"),
+                            hint: idx_s.clone(),
+                            keywords: vec![id, grp, sec, idx_s],
+                            disabled: false,
+                            checked: false,
+                        });
+                    }
+                    out
                 },
                 move |picked| {
-                    if let Some((grp, lbl)) = picked.split_once("||") {
+                    let mut parts = picked.splitn(3, "||");
+                    if let (Some(grp), Some(lbl)) = (parts.next(), parts.next()) {
+                        if let Some(fault_id) = parts.next().filter(|s| !s.is_empty()) {
+                            let mut expanded = c_sdo_pick.fault_expanded.get_untracked();
+                            expanded.insert(fault_id.to_owned());
+                            c_sdo_pick.fault_expanded.set(expanded);
+                        }
                         c_sdo_pick.sdo_layer.set("全部".into());
                         c_sdo_pick.sdo_group.set(grp.to_owned());
                         c_sdo_pick.sdo_search.set(lbl.to_owned());
@@ -167,6 +201,8 @@ pub(super) fn render_device_table(
                 .child(search),
         )
         .when(!offline, |bar| {
+            let sdo_pending = cr.sdo_pending;
+            let conn_pending = cr.connection_pending;
             bar.child(
                 view()
                     .flex()
@@ -174,32 +210,42 @@ pub(super) fn render_device_table(
                     .items_center()
                     .gap_1p5()
                     .flex_shrink_0()
-                    .child(action_btn(
-                        "读取",
-                        Some("upload"),
-                        BtnTone::Outline,
-                        false,
-                        move || SdoAction::Read.send(&cr, json!({})),
-                    ))
+                    .child(dynamic(move || {
+                        let cr = cr.clone();
+                        let busy = sdo_pending.get().is_some() || conn_pending.get();
+                        action_btn(
+                            "读取",
+                            Some("upload"),
+                            BtnTone::Outline,
+                            busy,
+                            move || SdoAction::Read.send(&cr, json!({})),
+                        )
+                    }))
                     .child(dynamic(move || {
                         let cs = cs.clone();
-                        let pending = cs.link_full.get()["sdoEntries"].as_array()
+                        let busy = sdo_pending.get().is_some() || conn_pending.get();
+                        let pending = cs.link_full.get()["sdoEntries"]
+                            .as_array()
                             .is_some_and(|rows| rows.iter().any(|row| row["modified"] == true));
                         action_btn(
                             "写入",
                             Some("download"),
                             if pending { BtnTone::Primary } else { BtnTone::Outline },
-                            !can_store,
+                            !can_store || busy,
                             move || SdoAction::Write.send(&cs, json!({})),
                         )
                     }))
-                    .child(action_btn(
-                        "重置",
-                        Some("rotate-ccw"),
-                        BtnTone::Outline,
-                        !can_store,
-                        move || SdoAction::Reset.send(&ct, json!({})),
-                    )),
+                    .child(dynamic(move || {
+                        let ct = ct.clone();
+                        let busy = sdo_pending.get().is_some() || conn_pending.get();
+                        action_btn(
+                            "重置",
+                            Some("rotate-ccw"),
+                            BtnTone::Outline,
+                            !can_store || busy,
+                            move || SdoAction::Reset.send(&ct, json!({})),
+                        )
+                    })),
             )
         });
     view()
@@ -231,7 +277,13 @@ fn selected_page(entries: Entries, group: Signal<String>) -> Memo<String> {
         }
         let rows = entries.get();
         rows.iter()
-            .find(|e| module(e).1 == selected || heading(e) == selected)
+            .find(|e| {
+                module(e).1 == selected
+                    || heading(e) == selected
+                    || e["inlineSdoEntries"]
+                        .as_array()
+                        .is_some_and(|items| items.iter().any(|sub| heading(sub) == selected))
+            })
             .map(|e| module(e).1.to_owned())
             .unwrap_or_else(|| "全部".to_owned())
     })
@@ -332,13 +384,13 @@ fn grouped_body(
                     }
                     if buckets.is_empty() {
                         let msg = if stored {
-                            "没有匹配的记录"
+                            "无匹配记录"
                         } else if rows.is_empty() && offline {
-                            "当前工程没有可预览的运行参数"
+                            "无可预览参数"
                         } else if rows.is_empty() {
-                            "当前固件没有可在线调整的参数"
+                            "无可调参数"
                         } else {
-                            "没有匹配的参数"
+                            "无匹配参数"
                         };
                         return view()
                             .p_4()
@@ -368,6 +420,17 @@ fn grouped_body(
                                     .text_color(pal::TEXT_MUTED)
                                     .into_element()
                             });
+                        let header_right = source.or_else(|| {
+                            (!stored).then(|| {
+                                items.iter().find_map(|entry| {
+                                    let block = entry.get("projectBlock")?;
+                                    (block["kind"] == "data_table")
+                                        .then(|| block["detailCardsPath"].as_str())
+                                        .flatten()
+                                        .map(|path| render_table_details_toggle(&c_tbl, path))
+                                })
+                            }).flatten()
+                        });
                         if calibration.is_some() && title == backup::SUMMARY {
                             col = col.child(section_card(title.to_owned(), "", None, backup::summary(&items)));
                             continue;
@@ -376,7 +439,7 @@ fn grouped_body(
                             let hint = if title == backup::TORQUE_ZERO.0 {
                                 calibration.unwrap_or_default()
                             } else {
-                                "此版本暂无记录"
+                                "无记录"
                             };
                             body = body.child(text(hint).text_xs().text_color(pal::TEXT_MUTED));
                         }
@@ -384,7 +447,39 @@ fn grouped_body(
                             if stored {
                                 table.push(backup_row(entry));
                             } else if let Some(block) = entry.get("projectBlock") {
-                                body = body.child(render_block(&c_tbl, block));
+                                if block["kind"] == "data_table"
+                                    && block["detailCardsPath"].is_string()
+                                {
+                                    let by_index = entry["inlineSdoEntries"]
+                                        .as_array()
+                                        .into_iter()
+                                        .flatten()
+                                        .filter_map(|row| {
+                                            let index = row["index"]
+                                                .as_str()
+                                                .map(str::to_owned)
+                                                .or_else(|| {
+                                                    row["parameterId"]
+                                                        .as_u64()
+                                                        .map(|id| format!("0x{id:04X}"))
+                                                })?;
+                                            Some((index, row.clone()))
+                                        })
+                                        .collect();
+                                    body = body.child(render_sdo_data_table_block(
+                                        &c_tbl,
+                                        block,
+                                        SdoInlineTable {
+                                            by_index: Rc::new(by_index),
+                                            offline,
+                                            motor_enabled,
+                                            compact,
+                                            query: q.clone(),
+                                        },
+                                    ));
+                                } else {
+                                    body = body.child(render_block(&c_tbl, block));
+                                }
                             } else if let Some(field) = entry.get("projectSelection") {
                                 body = body
                                     .child(render_schema_descriptor_control(&c_tbl, field, false));
@@ -429,7 +524,7 @@ fn grouped_body(
                         col = col.child(section_card(
                             title.to_owned(),
                             "",
-                            source,
+                            header_right,
                             body.into_element(),
                         ));
                     }
@@ -453,7 +548,7 @@ fn grouped_body(
         .into_element()
 }
 
-fn parameter_row(
+pub(in crate::renderer) fn parameter_row(
     c_tbl: &StudioCtx,
     entry: &Value,
     offline: bool,
@@ -478,7 +573,7 @@ fn parameter_row(
 
     let val_cell = if offline {
         let mut label = if entry["readback"] == true {
-            "暂无设备读数".to_owned()
+            "—".to_owned()
         } else {
             format_enum_or_value(cur_val, Some(&entry["options"]))
         };
@@ -493,8 +588,13 @@ fn parameter_row(
             .into_element()
     } else if editable {
         if let Some(map) = opts_obj.filter(|m| !m.is_empty()) {
-            let dd_opts: Vec<Value> = map
-                .iter()
+            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+            entries.sort_by(|(ka, _), (kb, _)| match (ka.parse::<i64>(), kb.parse::<i64>()) {
+                (Ok(a), Ok(b)) => a.cmp(&b),
+                _ => ka.cmp(kb),
+            });
+            let dd_opts: Vec<Value> = entries
+                .into_iter()
                 .map(|(k, v)| {
                     let val_v = k
                         .parse::<i64>()

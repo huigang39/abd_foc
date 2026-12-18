@@ -88,7 +88,7 @@ choice!(Direction { Positive=>crate::tr!("model.forward_direction"), Negative=>c
 
 pub use crate::control::modes::ControlMode;
 choice!(Modulation { Svpwm=>"SVPWM", Spwm=>"SPWM" });
-choice!(CommandInterface { JlinkMailbox=>crate::tr!("model.jlink_mailbox"), Ethercat=>"EtherCAT / CiA402" });
+choice!(CommandInterface { JlinkMailbox=>crate::tr!("model.jlink_mailbox"), Ethercat=>"EtherCAT / CiA 402" });
 choice!(Toolchain { ArmGcc=>"Arm GNU Toolchain", ArmClang=>"Arm Compiler 6" });
 choice!(Optimization { Debug=>crate::tr!("model.debug_optimization"), Release=>crate::tr!("model.release_optimization") });
 

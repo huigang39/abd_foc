@@ -1,4 +1,3 @@
-//! The same read-only editor for fenced Markdown and local source snapshots.
 use super::*;
 use nsh_base::{
     EditorSearch, editor,
@@ -161,7 +160,7 @@ fn panel(files: Files, index: usize, large: bool) -> AnyElement {
                             editable_input(query, element_ref())
                                 .w_full()
                                 .text_xs()
-                                .placeholder("查找内容 · 在代码中按 F3 跳到下一处"),
+                                .placeholder("查找内容"),
                         ),
                 );
             } else {

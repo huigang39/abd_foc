@@ -200,7 +200,7 @@ fn operation(value: &Value) -> Result<(), String> {
     )?;
     strings(value, &["adapter", "address"], "operation")?;
     if !integer(&value["nodeId"], true) {
-        return Err("operation.nodeId 必须为安全整数或 null".into());
+        return Err("operation.nodeId 必须为有效整数或留空".into());
     }
     for key in [
         "periodMs",
@@ -216,7 +216,7 @@ fn operation(value: &Value) -> Result<(), String> {
             .get(key)
             .is_some_and(|v| !v.is_null() && v.as_f64().is_none())
         {
-            return Err(format!("operation.{key} 必须为有限数字或 null"));
+            return Err(format!("operation.{key} 必须为有效数值或留空"));
         }
     }
     if let Some(request) = value.get("enableRequest") {
@@ -235,7 +235,7 @@ fn operation(value: &Value) -> Result<(), String> {
                 .values()
                 .any(|v| !v.is_null() && !v.as_f64().is_some_and(|n| (0.0..=1000.0).contains(&n)))
             {
-                return Err("PID 增益必须是 0–1000 的有限数字或留空".into());
+                return Err("PID 增益必须是 0–1000 的有效数值或留空".into());
             }
         }
     }
@@ -463,7 +463,7 @@ fn performance(value: &Value) -> Result<(), String> {
             "durationS",
         ] {
             if !c[key].is_null() {
-                let n = c[key].as_f64().ok_or("测试条件必须为有限数字或 null")?;
+                let n = c[key].as_f64().ok_or("测试条件必须为有效数值或留空")?;
                 if matches!(key, "busVoltageV" | "durationS") && n <= 0.0
                     || matches!(key, "ambientTemperatureC" | "windingTemperatureC") && n < -273.15
                 {

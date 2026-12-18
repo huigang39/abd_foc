@@ -4,7 +4,6 @@
 
 #define TORQUE_FIT_DIM (TORQUE_HARMONIC_TERMS + 2u)
 typedef struct {
-    /* Upper triangle of the Gram matrix, including DC and measured torque. */
     double gram[TORQUE_FIT_DIM][TORQUE_FIT_DIM];
 } TorqueHarmonicFit;
 

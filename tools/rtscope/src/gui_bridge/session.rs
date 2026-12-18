@@ -56,7 +56,7 @@ pub(crate) fn run_gui(
     };
     let mut gui = GuiStreamClient::open(&cfg, profile_channels)?;
     if crate::is_zh() {
-        eprintln!("rtscope gui 已连接 rtstudio 上位机 (127.0.0.1:{gui_port})");
+        eprintln!("rtscope gui 已连接 RTStudio 工作台 (127.0.0.1:{gui_port})");
         eprintln!("数据源: {}", sources.join(" | "));
         eprintln!("按 Ctrl+C 停止推流");
     } else {

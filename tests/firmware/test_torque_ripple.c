@@ -55,7 +55,6 @@ int main(void) {
     assert(fabs(correction - .016) < .00001);
     assert(torque_harmonic_correction(&h, 0, 0, NAN, NAN, .001f, &correction));
     assert(fabs(correction - .056) < .00001);
-    /* Motor order 20 is beyond the sampling band, output order 2 is still observable. */
     assert(torque_harmonic_correction(&h, 0, 160, 0, 3, .001f, &correction));
     assert(fabs(correction - .069) < .00001);
     h.limit_nm = .003f;

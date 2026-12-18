@@ -4,8 +4,6 @@ mod faults;
 use super::*;
 
 impl ProjectService {
-    /// CLI initialization publishes only the final saved profiles. Use the same
-    /// preset handlers as RPC edits without rendering intermediate UI snapshots.
     pub(crate) fn for_export(
         root: PathBuf,
         template: Option<&Path>,
@@ -47,7 +45,7 @@ impl ProjectService {
             "set_pointer" => {
                 let ptr = params["pointer"]
                     .as_str()
-                    .ok_or_else(|| "缺少 pointer".to_owned())?;
+                    .ok_or_else(|| "缺少配置字段路径".to_owned())?;
                 let val = params.get("value").cloned().unwrap_or(Value::Null);
                 if let Some(tail) = ptr.strip_prefix("/extensions/") {
                     let (id, key) = tail.split_once('/').ok_or("扩展字段路径无效")?;
@@ -81,6 +79,32 @@ impl ProjectService {
                     && let Some(kind) = val.as_str()
                 {
                     crate::sensorless::select(&mut self.configuration, kind)?;
+                } else if ptr == "/build/toolchainId" {
+                    let id = val.as_str().unwrap_or("");
+                    if let Some(tc) = self
+                        .toolchains_cache
+                        .iter()
+                        .find(|tc| !id.is_empty() && toolchains::matches_id(tc, id))
+                        .cloned()
+                    {
+                        set_json_pointer(
+                            &mut self.configuration,
+                            "/build/compiler",
+                            tc["compiler"].clone(),
+                        );
+                        set_json_pointer(
+                            &mut self.configuration,
+                            "/build/version",
+                            tc["version"].clone(),
+                        );
+                        set_json_pointer(
+                            &mut self.configuration,
+                            "/build/toolchainId",
+                            tc["id"].clone(),
+                        );
+                    } else {
+                        set_json_pointer(&mut self.configuration, ptr, val);
+                    }
                 } else {
                     set_json_pointer(&mut self.configuration, ptr, val.clone());
                     self.sync_board_setting(ptr);
@@ -211,7 +235,7 @@ impl ProjectService {
                 }
             }
             "apply_board_preset" => {
-                self.apply_board_preset(params["presetId"].as_str().ok_or("缺少板卡预设")?)?
+                self.apply_board_preset(params["presetId"].as_str().ok_or("缺少驱动板预设")?)?
             }
             "apply_actuator_preset" => {
                 self.apply_actuator_preset(params["presetId"].as_str().ok_or("缺少执行器预设")?)?
@@ -831,7 +855,6 @@ impl ProjectService {
             }
             "reload_schemas" => {
                 crate::reload_schemas();
-                // SDK readiness depends on the newly loaded platform descriptors.
                 self.updates.refresh();
                 if let Some(error) = crate::configuration::catalog()["extensionError"].as_str() {
                     return Err(error.to_owned());
@@ -868,7 +891,7 @@ impl ProjectService {
                 }
                 self.last_build_status = Some(format!("已导出配置备份至 {}", out_dir.display()));
             }
-            _ => return Err(format!("未知 project.mutate 操作: {op}")),
+            _ => return Err(format!("不支持的工程修改操作：{op}")),
         }
 
         if let Some(before) = indexed_before {

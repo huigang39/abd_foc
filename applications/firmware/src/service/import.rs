@@ -1,4 +1,3 @@
-//! Select an existing folder or install one ZIP without changing the active package on failure.
 use crate::{compiler::sdk, paths};
 use serde_json::Value;
 use std::{
@@ -59,7 +58,6 @@ pub(super) fn local_version(id:&str,root:&Path)->Option<paths::ComponentVersion>
 pub(super) fn switch_component(id: &str, key: &Value) -> Result<String, String> {
     let config = paths::BuildPaths::load();
     let target = if key.is_null() {
-        // Older clients only requested the previous installation.
         config.previous.get(id)
     } else {
         let requested = key.as_str().ok_or("版本标识无效")?;
@@ -124,7 +122,7 @@ pub(super) fn install_component(
             format!("{} SDK", platform.name)
         }
     };
-    Ok(format!("已导入{label}"))
+    Ok(format!("已导入 {label}"))
 }
 
 fn validate_library(dir: &Path) -> Result<PathBuf, String> {
@@ -155,7 +153,6 @@ fn install<T>(
         .tempdir_in(store)
         .map_err(|e| e.to_string())?;
     extract(source, staging.path()).map_err(|e| format!("无法解压 ZIP，{e}"))?;
-    // Accept the package root directly, or a single enclosing release directory.
     let mut candidate = staging.path().to_owned();
     let mut result = validate(&candidate);
     for _ in 0..4 {

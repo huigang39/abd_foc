@@ -81,7 +81,7 @@ fn workbench_writes_need_plans_and_bind_session_mode_and_variant() {
         .is_err()
     );
     let start = operation("workflow.start", json!({"id":"friction_id","variant":"60"}));
-    fast["workflows"] = json!([{"id":"friction_id","title":"摩擦辨识","phase":"idle","variants":[{"id":"60","label":"60 ℃"}]}]);
+    fast["workflows"] = json!([{"id":"friction_id","title":"摩擦辨识","phase":"idle","variants":[{"id":"60","label":"60 °C"}]}]);
     assert!(build(&start, &fast, &full, &code).is_err());
     fast["enabled"] = false.into();
     fast["rxpdoValues"]["controlword"] = 6.into();
@@ -96,7 +96,7 @@ fn workbench_writes_need_plans_and_bind_session_mode_and_variant() {
     );
     let proposal = build(&start, &fast, &full, &code).unwrap();
     assert_eq!(proposal.command["params"]["variant"], "60");
-    assert!(proposal.detail.contains("60 ℃"));
+    assert!(proposal.detail.contains("60 °C"));
     fast["deviceSessionId"] = 83.into();
     full["deviceSessionId"] = 83.into();
     assert_ne!(proposal, build(&start, &fast, &full, &code).unwrap());

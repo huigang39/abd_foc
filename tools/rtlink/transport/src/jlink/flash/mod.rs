@@ -13,7 +13,7 @@ mod diagnostics {
                 || lower.contains("cannot connect to the probe"))
         {
             (
-                "J-Link 探针固件升级中断, 尚未开始烧录",
+                "J-Link 调试器固件升级中断, 尚未开始烧录",
                 "请拔插 J-Link USB 后重试, 升级期间不要断开; 若反复升级, 请关闭使用旧版 J-Link 驱动的 Ozone, Embedded Studio 等软件",
             )
         } else if !writing
@@ -27,7 +27,7 @@ mod diagnostics {
         {
             (
                 "无法连接芯片, 尚未开始烧录",
-                "请检查调试接口(SWD / JTAG)、GND、NRST 接线与目标供电, 并关闭占用探针的调试软件",
+                "请检查调试接口(SWD / JTAG)、GND、NRST 接线与目标供电, 并关闭占用调试器的软件",
             )
         } else if !writing && (lower.contains("unknown device") || lower.contains("\ndevice>")) {
             (
@@ -42,7 +42,7 @@ mod diagnostics {
         {
             (
                 "无法连接 J-Link",
-                "请检查 USB 连接, 拔插探针后刷新并重新选择调试器",
+                "请检查 USB 连接, 重新插拔调试器后刷新并选择",
             )
         } else if lower.contains("verify failed") || lower.contains("verification failed") {
             (
@@ -107,7 +107,7 @@ mod process {
                 _ => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    break Err("烧录工具长时间没有完成. 请检查探针和设备供电后重试".to_owned());
+                    break Err("烧录工具长时间没有完成. 请检查调试器和设备供电后重试".to_owned());
                 }
             }
         };

@@ -1,4 +1,3 @@
-"""Run against private catalog and project copies. No builds or device commands."""
 import argparse
 import json
 import os
@@ -13,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def verify_detached_windows(pid):
-    """Only inspect the isolated instance. A dock overlay won't have its own HWND."""
     if os.name != "nt":
         return
     import ctypes as ct
@@ -41,7 +39,6 @@ def verify_detached_windows(pid):
 
 
 def verify_manual_detach(pid, command, until, *, check_shortcuts=False):
-    """Deliver an actual tab drag to the private test window without global input."""
     if os.name != "nt":
         return
     import ctypes as ct
@@ -102,7 +99,6 @@ def verify_manual_detach(pid, command, until, *, check_shortcuts=False):
     assert restored_scope["trigger"] == {"mode": "normal", "channel": "iq_a", "edge": "falling", "level": 0.25}, restored_scope
     print("PASS drag and right-click detach, restore original dock and keep scope settings")
     if check_shortcuts:
-        # Offline only. Target the private HWND, never the foreground app.
         command("workspace", "assistant")
         until(lambda s: s["activeWorkspace"] == "assistant" and not s["assistant"]["busy"])
         x, y = rect.right // 2, rect.bottom - round(132 * scale)
@@ -121,12 +117,9 @@ def verify_manual_detach(pid, command, until, *, check_shortcuts=False):
                 key(0x28)
             key(13)
             if 1 <= index <= 3:
-                # A development shortcut must stop at local authentication.
-                # Never supply a real password to automation or the chat draft.
                 time.sleep(0.25)
                 state = command("inspect")
                 assert state["assistant"].get("task") != task
-                # Start a new conversation to dismiss the prompt and clear '/'.
                 nx, ny = rect.right - round(60 * scale), round(85 * scale)
                 mouse(0x200, 0, nx, ny)
                 mouse(0x201, 1, nx, ny)
@@ -237,7 +230,6 @@ def run(studio, temp, wide, check_codex):
             def extension_visible(s):
                 if not s["presentation"]["rebuildPending"] or s["projectRevision"] == state["projectRevision"]:
                     return False
-                # A refresh may publish a revision before the new cards reach the UI.
                 cards = command("get", "$code/extensionCards/algo-filter")["value"] or []
                 return any(c["title"] == "Test Filter" and c["fields"][0]["value"] == 53 for c in cards)
             until(extension_visible)

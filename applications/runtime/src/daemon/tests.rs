@@ -551,7 +551,6 @@ fn calibration_changes_the_stop_action_without_faking_the_drive_status() {
     for wf in &catalog {
         let id = wf["id"].as_str().unwrap();
         s.start_workflow(id, None).unwrap();
-        // Before any device acknowledgement the queued start must be cancellable.
         let snapshot = s.build_fast_state();
         assert_eq!(snapshot["enabled"], false);
         assert_eq!(snapshot["disableAvailable"], true, "{id}");
@@ -563,7 +562,6 @@ fn calibration_changes_the_stop_action_without_faking_the_drive_status() {
         assert_eq!(s.pending_flag_pulses.iter().copied().collect::<Vec<_>>(), [0, abort, 0]);
         s.pending_flag_pulses.clear();
     }
-    // Feedback can arrive when the initiating client is no longer there.
     s.txpdo_values.insert("valid_flags".into(), 16.);
     assert_eq!(s.build_full_state()["disableAvailable"], true);
     let stop = handle_rpc_request(&mut s, &json!({"method":"conn.toggle_enable"}));
@@ -571,7 +569,6 @@ fn calibration_changes_the_stop_action_without_faking_the_drive_status() {
     assert_eq!(s.rxpdo_values["controlword"], 6);
     assert_eq!(s.pending_flag_pulses.iter().copied().collect::<Vec<_>>(), [0, 2, 0]);
     s.pending_flag_pulses.clear();
-    // The workflow finished after the click. Do not enable or discard the result.
     s.txpdo_values.insert("valid_flags".into(), 0.);
     s.workflow_states.insert("electrical_zero".into(), WorkflowPhase::PendingConfirm);
     assert!(!s.disable_available());

@@ -1,5 +1,3 @@
-//! Offline, read-only queries. The caller only selects logical recordings.
-//! Use the same lossless decoder as CSV export without writing an export file.
 use super::*;
 use rusqlite::{Connection, params};
 

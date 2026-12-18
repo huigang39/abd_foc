@@ -49,7 +49,15 @@ fn cmsis_owns_startup_and_keeps_executable_loads_read_only() {
             &root.join(format!("{core}.ld")),
             &image,
         );
-        let output = match Command::new("arm-none-eabi-gcc")
+        let bundled = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.tools/arm-gcc/bin")
+            .join(format!("arm-none-eabi-gcc{}", std::env::consts::EXE_SUFFIX));
+        let gcc = if bundled.is_file() {
+            bundled.as_os_str().to_owned()
+        } else {
+            std::ffi::OsString::from("arm-none-eabi-gcc")
+        };
+        let output = match Command::new(&gcc)
             .current_dir(dir.path())
             .args(args)
             .output()

@@ -76,7 +76,6 @@ pub struct StudioCtx {
     pub code_state: Signal<Rc<Value>>,
     pub(crate) rebuild_pending: Signal<bool>,
     pub(crate) firmware_changed: Signal<bool>,
-    // Local to the field's callback. Editors backed by a device index use the SDO path.
     pub(crate) indexed_field: bool,
     pub link_full: Signal<Rc<Value>>,
     pub link_fast: Signal<Rc<Value>>,
@@ -151,6 +150,19 @@ impl StudioCtx {
             StartupStage::LoadingProject => Some("正在加载工程"),
             StartupStage::Ready => None,
         }
+    }
+
+    pub fn has_blocking_modal(&self) -> bool {
+        self.show_exit_modal.get_untracked()
+            || self.show_tools_modal.get_untracked()
+            || self.show_components.get_untracked()
+            || self.notification_detail.get_untracked().is_some()
+            || self.connection_prompt.get_untracked().is_some()
+    }
+
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.code_state.get_untracked()["dirty"].as_bool() == Some(true)
+            || self.pending_edits.get_untracked() > 0
     }
 
     pub fn spawn_task(&self, task: impl std::future::Future<Output = ()> + 'static) {

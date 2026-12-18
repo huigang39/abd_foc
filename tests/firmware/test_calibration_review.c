@@ -190,7 +190,6 @@ static void review_lugre(bool accept) {
     store->data[partial - store->data + 16] ^= 1;
     parameters_backup_init(&p, &drive, &drive.config);
     assert(!drive.friction_table.mask && !(p.completed_calibrations & 0xf00));
-    /* Legacy curve or torn dynamics: never mix two generations. */
     const uint8_t *last = parameter_record(store->data, store->length, 0x620b, 0);
     store->data[last - store->data + 16] ^= 1;
     assert(parameter_value_store(&p, 0x6202) == store);

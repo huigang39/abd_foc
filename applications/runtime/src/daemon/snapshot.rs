@@ -1,6 +1,3 @@
-//! The full and fast RPC snapshots share the same live fields. Only full
-//! snapshots include connection options and the potentially large object lists.
-
 use super::*;
 
 mod connection;
@@ -87,8 +84,6 @@ impl RtlinkDaemonState {
                 "torqueFf": self.wave_trq_ff.to_json()
             },
         });
-        // Assign prebuilt values directly. Nesting them inside json! would
-        // serialize all their strings, maps and arrays a second time.
         state["midi"] = midi;
         state["gravity"] = self.gravity.to_json(effort_unit);
         state["diagnostics"] = self.diagnostics.snapshot();

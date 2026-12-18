@@ -1,5 +1,4 @@
 #Requires -Version 5.1
-# Exercise the real manifest generator without installing drivers or running Setup.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)

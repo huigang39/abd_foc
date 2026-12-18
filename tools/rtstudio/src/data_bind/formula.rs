@@ -1,5 +1,3 @@
-//! Numeric expressions after data binding has substituted field values.
-
 pub(super) fn evaluate(expr: &str) -> Option<f64> {
     FormulaParser::new(expr)
         .parse_expr()

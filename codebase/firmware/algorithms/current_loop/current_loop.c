@@ -303,9 +303,6 @@ void current_loop_step(CurrentLoopState *realtime,
     const RotorObserverFeedback observed_feedback = current_loop_observer_feedback(
         &realtime->sample, drive_config->encoder_calibration_observer);
     realtime->current_dt_s += (float)control_elapsed * 1e-6f;
-    /* Check each phase sample, including those between controller updates.
-     * The Clarke vector has the same norm as Id/Iq. Keep the gate off until
-     * the slower calibration task has seen the trip and left this workflow. */
     FrictionCurrentMonitor *friction = &realtime->friction;
     if (!ref->friction_calibration) {
         realtime->sample.friction_overcurrent = false;
@@ -322,8 +319,6 @@ void current_loop_step(CurrentLoopState *realtime,
             friction->speed_rad_s = ref->electrical_speed_rad_s;
             friction->tracking = true;
         }
-        /* The slow S-curve needs no PWM-rate speed changes. Reject encoder
-         * timing ripple in voltage feedforward only, never in current checks. */
         friction->speed_rad_s += (float)control_elapsed / (8000.f + control_elapsed) *
             (ref->electrical_speed_rad_s - friction->speed_rad_s);
         friction->peak_squared_a = fmaxf(friction->peak_squared_a, squared);
@@ -428,9 +423,6 @@ void current_loop_step(CurrentLoopState *realtime,
         return;
     }
     if (ref->friction_calibration) {
-        /* Transport jitter can move an encoder update by a PWM period.
-         * Propagate the electrical angle continuously and correct the wrapped
-         * phase error, rather than low-pass filtering a rotating angle. */
         const float omega = friction->speed_rad_s;
         const float age = (sample_frame->now_us - sample_frame->motor_sample_us) * 1e-6f;
         const float observed = realtime->encoder_feedback.angle_rad + omega * age;

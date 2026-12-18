@@ -145,7 +145,7 @@ pub(super) fn build(
         ),
         "enable" if !in_use => (
             "使能关节",
-            "驱动器将出力。位置模式保持当前位置，其他模式使用零目标，前馈清零。请确认现场可随时停机。".into(),
+            "关节即将通电使能并输出力矩。位置模式保持当前位置，其他模式目标值与前馈均清零。请确认现场安全并可随时停机。".into(),
             rpc("control.enable_neutral", params),
         ),
         "jog" => jog(fast, *value, *ms, params)?,
@@ -295,7 +295,7 @@ fn flash(code: &Value, conn: &Value, guard: Value) -> Result<Plan, String> {
     let probe = conn["jlinkProbe"]
         .as_str()
         .filter(|s| s.parse::<u32>().is_ok_and(|v| v > 0))
-        .ok_or("请先明确选择 J-Link 探针")?;
+        .ok_or("请先选择 J-Link 调试器")?;
     let device = conn["jlinkDevice"]
         .as_str()
         .filter(|s| !s.is_empty())
@@ -342,7 +342,6 @@ fn flash(code: &Value, conn: &Value, guard: Value) -> Result<Plan, String> {
     })
 }
 
-// Never forward an RPC snapshot, dump of source paths or full device log to the model.
 pub(super) fn report(cmd: &Value, result: &Value) -> Value {
     if result["ok"] != true {
         return json!({"ok":false,"error":result["error"].as_str().unwrap_or("操作失败")});

@@ -81,8 +81,6 @@ pub(super) fn render_button_spec_opts(
             let job = job_method.and_then(|_| c.active_job.get());
             let running = job_method
                 .is_some_and(|method| c.job_progress.get().is_some_and(|p| p.method == method));
-            // Both build buttons use project.build. Keep their labels distinct
-            // while the job toast and status bar show the active build mode.
             let eff_lbl = if running && job_method != Some("project.build") {
                 job.clone().unwrap_or_else(|| raw_lbl.clone())
             } else if is_active {

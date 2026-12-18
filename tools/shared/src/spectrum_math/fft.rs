@@ -1,11 +1,7 @@
-//! In-place radix-2 FFT shared by RTStudio, RTScope and batch analysis.
 use std::sync::OnceLock;
 
 type Rotation = [f64; 2];
 
-// One table per stage, shared across windows, channels and FFT sizes.
-// Cap at the largest UI window (256 KiB in total). For longer CLI recordings,
-// stream the remaining rotations without allocating a table per recording.
 const CACHED_STAGES: usize = super::FFT_SIZES[super::FFT_SIZES.len() - 1].ilog2() as usize;
 static ROTATIONS: [OnceLock<Vec<Rotation>>; CACHED_STAGES] =
     [const { OnceLock::new() }; CACHED_STAGES];

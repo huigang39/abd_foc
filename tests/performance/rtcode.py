@@ -15,7 +15,6 @@ DEFAULT_PROJECT = ROOT / "projects/NEO_75H_LD/NEO_75H_LD.rtcode.json"
 
 
 def record_fields(digests, result):
-    # Include every response, even if the last iteration happens to undo a change.
     for key, value in result.items():
         encoded = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
         if key not in digests:
@@ -24,7 +23,6 @@ def record_fields(digests, result):
 
 
 def command(binary, args, rounds, env, output_root=None):
-    """Include process startup and JSON output for a single CLI command."""
     times, digests = [], {}
     for iteration in range(rounds + 1):
         cmd = [binary, *args, "--quiet", "--compact"]
@@ -38,7 +36,6 @@ def command(binary, args, rounds, env, output_root=None):
         if output_root:
             if result.get("status") != "emitted":
                 raise RuntimeError(result)
-            # Output directories differ, so compare all four generated documents.
             result = {
                 suffix: json.loads((output_dir / f"Bench.{suffix}.json").read_bytes())
                 for suffix in ("rtcode", "rtlink", "rtstudio", "rtscope")
@@ -145,7 +142,6 @@ def main():
     if args.rounds < 1:
         parser.error("--rounds must be positive")
     project = args.project.resolve(strict=True)
-    # Daemon discovery uses the OS temp directory. Never update an existing session.
     with tempfile.TemporaryDirectory() as sandbox:
         before = measure(args.before.resolve(), project, args.rounds, sandbox) if args.before else {}
         after = measure(args.binary.resolve(), project, args.rounds, sandbox)

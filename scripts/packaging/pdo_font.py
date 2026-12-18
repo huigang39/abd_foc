@@ -1,9 +1,7 @@
-"""Recreate the small, self-contained seven-segment display used by the PDO tiles."""
 from pathlib import Path
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-# Drawing coordinates in a 1000-unit em. A..G follow the usual segment order.
 PATTERNS = dict(zip("0123456789", (
     "abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc", "abcdefg", "abcdfg")))
 PATTERNS.update({"-":"g", "A":"abcefg", "B":"cdefg", "C":"adef", "D":"bcdeg",

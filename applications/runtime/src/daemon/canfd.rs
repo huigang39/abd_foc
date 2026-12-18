@@ -1,7 +1,5 @@
 use super::*;
 
-// Standard ABD TxPDO only. A tagged error and progress are mutually exclusive.
-// Return whether this device implements the revised temperature bands.
 fn decode_diagnostics(data: &[u8], values: &mut BTreeMap<String, f64>) -> bool {
     if data.len() < 64 || !values.contains_key("pending_calibration_confirm")
         || !values.contains_key("calibration_progress") {
@@ -187,7 +185,6 @@ impl RtlinkDaemonState {
             }
         }
 
-        // Send at most one new setpoint for a batch, using the newest TxPDO.
         if let Some(stamp) = newest_feedback {
             self.revoke_faulted_enable(
                 self.txpdo_values

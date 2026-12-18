@@ -4,7 +4,6 @@
 #include "friction.h"
 #include "friction_identification.h"
 
-/* Persisted order is part of the calibration record format. */
 enum { FT_MEAN_C, FT_COULOMB, FT_VISCOUS, FT_POSITIVE, FT_NEGATIVE,
        FT_STRIBECK, FT_SIGMA0, FT_SIGMA1, FT_FIELDS };
 enum { FT_POINTS = 4, FT_ALL = 15, FT_COMPLETED_SHIFT = 8 };
@@ -13,8 +12,6 @@ typedef struct {
     uint8_t mask;
 } FrictionTable;
 
-/* Inclusive winding-temperature band for acquisition and stored knots.
- * Independent of the heater target and hardware thermal limits. */
 #define FT_TOLERANCE_C 10.0f
 static inline float friction_target(unsigned index) { return 20.f + 20.f * index; }
 bool friction_point_valid(const float point[FT_FIELDS], unsigned index);

@@ -483,7 +483,7 @@ mod tests {
         assert!(!edits[0].confirmed(&state, session));
         let mut reply = state.clone();
         reply["sdoEntries"][2]["value"] = json!(0.);
-        assert!(edits[0].confirmed(&reply, session)); // Legacy single-value devices
+        assert!(edits[0].confirmed(&reply, session));
         reply["sdoEntries"][2]["activeValue"] = json!(30.);
         assert!(!edits[0].confirmed(&reply, session));
         reply["sdoEntries"][2]["value"] = json!(17.);

@@ -13,8 +13,6 @@ fn offset(project: &Value) -> u64 {
 }
 
 pub(crate) fn boot_vector(project: &Value) -> Option<u64> {
-    // The NEO external loader fetches MSP and Reset_Handler from Bank 1
-    // sector 4 even when the CM7 image itself starts in sector 1.
     if primary_entry_address(project)? == 0x0802_0000
         && crate::neo_pins::supported(project)
         && project["memory"]["placementMode"] == "layers"

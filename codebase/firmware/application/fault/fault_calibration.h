@@ -1,7 +1,6 @@
 #ifndef ABD_FAULT_CALIBRATION_H
 #define ABD_FAULT_CALIBRATION_H
 
-/* 校准 | Internal to fault.c */
 static void fault_calibration_check(DriveState *drive_state, FaultDiagnostics *result) {
     const DriveConfig *drive_config = &drive_state->config;
     const DriveCommand *cmd = &drive_state->command;
@@ -16,10 +15,6 @@ static void fault_calibration_check(DriveState *drive_state, FaultDiagnostics *r
         result->latched |= FAULT_ELECTRICAL_OFFSET;
 }
 
-/* A measurement failure always terminates the current operation. Only an
- * explicitly configured rule can add a latched trip or request braking.
- * Consume only the matching calibration bits, leaving simultaneous physical
- * protection events to the regular fault path. */
 static uint32_t calibration_response(DriveState *state, uint32_t events, DriveOutput *out) {
     const bool zero = (events & FAULT_TORQUE_ZERO) != 0;
     if (!zero && !(events & FAULT_CALIBRATION)) return events;

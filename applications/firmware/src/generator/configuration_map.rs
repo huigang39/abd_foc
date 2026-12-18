@@ -157,11 +157,8 @@ pub(crate) fn write_configuration(
                         if *key == "fault_error_codes" {
                             format!("#ifdef ERROR_CALIBRATION_BASE\n{line}#endif\n")
                         } else if *key == "fault_reason_codes" {
-                            // File-scope literal stays in flash. DriveConfig only carries its pointer.
                             format!("#ifndef FAULT_REASON_CODES\n#error \"Custom fault codes require ABD-FOC Codebase 2.8.8 or later\"\n#else\n    .{key} = (const uint16_t[256]){rendered},\n#endif\n")
                         } else if *key == "calibration_fault_policy" {
-                            // Older drivers used axis stages as errors and conflated a
-                            // wrong reply command with an invalid checksum.
                             let (symbol, minimum) = if crate::deployment::calibration_faults::SENSORLESS_SLOTS.iter()
                                 .any(|&i| value[i].as_u64().unwrap_or_default() != 0)
                             {

@@ -63,8 +63,6 @@ pub struct DiagnosticFrame {
     pub storage: BTreeMap<String, StorageUsage>,
 }
 
-// Wire identifiers in TorqueSensorModel. The generator, diagnostic profile
-// and live status cards must agree even for a previously generated profile.
 pub const TORQUE_SENSOR_MODELS: [(u8, &str, &str); 4] = [
     (1, "LD", "蓝点"),
     (2, "SMH", "三木禾"),

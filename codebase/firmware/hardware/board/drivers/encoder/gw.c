@@ -56,8 +56,6 @@ static void receive(uint8_t byte) {
     calibration.waiting = false;
     const uint8_t stage = calibration.response[2];
     if (calibration.operation == 0x0au) {
-        /* 0x36 and 0x3f select the axis, never a fault policy. Preserve the
-         * stage for diagnostics even if the selected detail byte is invalid. */
         const bool output = calibration.status.stage == 0x36u;
         const uint8_t error = calibration.response[output ? 5u : 2u];
         fail(error >= 0xe1u && error <= 0xe7u ? error : 0xf3u);
@@ -87,7 +85,6 @@ static void calibration_service(uint8_t instance, uint32_t now_us) {
         return;
     const uint32_t timeout_us = calibration.target == 0u ? ABD_ENCODER_BOTH_US : ABD_ENCODER_SINGLE_US;
     if (now_us - calibration.started_us >= timeout_us) {
-        /* E1..E7 are reserved for the encoder's 0x0A detail response. */
         fail(0xf7u);
         return;
     }

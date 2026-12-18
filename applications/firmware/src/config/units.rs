@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 pub fn display_label(unit: &str) -> &str {
     match unit {
         "cycle" | "cycles" => "周期",
-        "N·m/A" | "N.m/A" => "Nm/A",
+        "N·m/A" | "N.m/A" | "Nm/A" => "N·m/A",
         "N*m" | "N.m" | "Nm" => "N·m",
         "N*m/rad" => "N·m/rad",
         "N*m/(rad/s)" => "N·m/(rad/s)",
@@ -103,7 +103,7 @@ impl DisplayUnits {
         match mode {
             mode if mode.position_target() => {
                 format!(
-                    "{} 位置给定已发送: {:.3} {}",
+                    "{} 位置目标已下发：{:.3} {}",
                     mode.label(),
                     self.position.from_radians(value),
                     self.position.label()
@@ -129,7 +129,6 @@ pub mod core_policy {
     use crate::configuration::{items, mcu_definition, string};
     use serde_json::{Value, json};
 
-    // Both H745 HAL instances and the board drivers use milliseconds.
     pub const STM32H745_TICK_HZ: u32 = 1_000;
 
     pub fn fixed_tick(mcu: &str) -> Option<u32> {

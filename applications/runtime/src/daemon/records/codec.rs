@@ -4,8 +4,6 @@ use std::io::{self, Read, Write};
 pub(super) const CODEC: &str = "f64-xor-le-zlib-v1";
 pub(super) const ROWS: usize = 512;
 
-// Group channels and byte planes so steady values and repeated high bits compress together.
-// XOR preserves every bit, including the sign of zero and the payload of a NaN.
 pub(super) fn encode(values: &[f64], width: usize) -> io::Result<Vec<u8>> {
     let rows = values.len() / width;
     let mut bytes = vec![0; values.len() * 8];

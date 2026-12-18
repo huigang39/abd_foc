@@ -70,17 +70,21 @@ fn gain_row(gain: &Gain, draft: Signal<f64>, locked: Memo<bool>) -> AnyElement {
     let span = gain.visual_max();
     let dirty = computed(move || draft.get() as f32 != original);
     let interacting = signal(false);
-    let hint = format!(
-        "{}  ·  {} {}  ·  {}",
-        gain.key,
-        format_range_bounds(Some(min), false, Some(max)),
-        gain.unit,
-        if gain.preview {
-            "工程参考值"
-        } else {
-            "Shift 微调，点击输入"
-        }
-    );
+    let hint = if gain.preview {
+        format!(
+            "{}  ·  {} {}  ·  工程参考值",
+            gain.key,
+            format_range_bounds(Some(min), false, Some(max)),
+            gain.unit,
+        )
+    } else {
+        format!(
+            "{}  ·  {} {}",
+            gain.key,
+            format_range_bounds(Some(min), false, Some(max)),
+            gain.unit,
+        )
+    };
     view()
         .flex()
         .flex_row()
@@ -102,9 +106,8 @@ fn gain_row(gain: &Gain, draft: Signal<f64>, locked: Memo<bool>) -> AnyElement {
                     });
                     view()
                         .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
+                        .flex_col()
+                        .items_start()
                         .child(label)
                         .when(dirty.get(), |v| {
                             v.child(

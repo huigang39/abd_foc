@@ -100,7 +100,7 @@ pub(super) fn localize_param_schema(
             if matches!(raw_val.as_str(), Some("unselected" | "unconfirmed"))
                 || matches!(
                     raw_lbl.as_ref(),
-                    "尚未确定" | "待确定" | "尚未确认" | "未确认" | "未选择"
+                    "尚未确定" | "待确定" | "尚未确认" | "未确认" | "未选择" | "待选择" | "请选择"
                 )
             {
                 continue;

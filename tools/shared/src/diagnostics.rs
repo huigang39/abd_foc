@@ -1,4 +1,3 @@
-/// This refusal happens before a parameter command is sent to the device.
 pub const SDO_BUSY: &str = "设备参数正在读写，请稍后重试";
 pub const FRICTION_TEMP_REFUSAL: &str = "摩擦辨识未启动";
 pub const DETAIL_SEPARATOR: &str = "\n\n详情:\n";

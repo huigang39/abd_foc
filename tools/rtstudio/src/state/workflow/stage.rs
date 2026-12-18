@@ -24,8 +24,8 @@ pub(crate) fn stage_description(wf: &Value, full: &Value) -> String {
         } else { (choice.parse().unwrap_or_default(), pct) };
         if let Some(text) = stage_detail(id, spec, stage, local, ceiling) {
             let measured = full["txpdoValues"]["motor_temp_c"].as_f64().filter(|v| v.is_finite())
-                .map(|t| format!("绕组 {t:.1} ℃ / ")).unwrap_or_default();
-            return format!("{measured}{target} ℃ · {text}");
+                .map(|t| format!("绕组 {t:.1} °C / ")).unwrap_or_default();
+            return format!("{measured}{target} °C · {text}");
         }
     }
     if let Some(text) = stage_detail(id, spec, stage, pct, ceiling) {
@@ -69,9 +69,9 @@ fn stage_detail(
             }
             let k = tick.saturating_sub(preload);
             match stage {
-                83 if k == 6 => Some("起动测试完成，等待静止".into()),
+                83 if k == 6 => Some("静摩擦启动测试完成，等待静止".into()),
                 83 | 84 => Some(format!(
-                    "{}起动 · 第 {}/3 次 · {}",
+                    "{}静摩擦启动 · 第 {}/3 次 · {}",
                     direction(k),
                     k / 2 + 1,
                     if stage == 83 {
@@ -99,12 +99,12 @@ fn stage_detail(
                 }
                 96 => Some("确认静止和温度反馈".into()),
                 97 => Some("旋转预热".into()),
-                98 => Some("等待绕组均热".into()),
-                99 => Some("补热后继续测量".into()),
-                100 => Some("撤流减速，等待停稳".into()),
+                98 => Some("等待绕组温度稳定".into()),
+                99 => Some("补充预热后继续测量".into()),
+                100 => Some("停止通电，等待停稳".into()),
                 101 => Some("等待功率级退出".into()),
                 93 => Some("平滑减速，等待静止".into()),
-                85 => Some("拟合稳态摩擦与 LuGre 动态参数".into()),
+                85 => Some("拟合稳态与动态摩擦（LuGre）参数".into()),
                 _ => None,
             }
         }
@@ -169,7 +169,7 @@ mod tests {
         assert!(
             detail(84, 15.5, 5.)
                 .unwrap()
-                .contains("反向起动 · 第 3/3 次")
+                .contains("反向静摩擦启动 · 第 3/3 次")
         );
         assert!(
             detail(82, 21.6, 2.)

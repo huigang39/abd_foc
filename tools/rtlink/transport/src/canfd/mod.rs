@@ -3,11 +3,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    ffi::{CString, c_char, c_void},
     path::{Path, PathBuf},
+};
+
+#[cfg(windows)]
+use std::{
+    ffi::{CString, c_char, c_void},
     sync::Mutex,
 };
 
+#[cfg(windows)]
 static ZLG_INIT_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -642,7 +647,7 @@ mod win_zlg {
                     let dev = (api.open_device)(dev_type, dev_idx, 0);
                     if dev.is_null() {
                         return Err(format!(
-                            "无法打开 {model_name} (通道 CAN{ch_idx})，请检查 USB 连接并关闭占用设备的其他上位机 (如 ZCANPRO)"
+                            "无法打开 {model_name}（通道 CAN{ch_idx}），请检查 USB 连接并关闭占用设备的其他软件（如 ZCANPRO）"
                         ));
                     }
 
@@ -972,6 +977,57 @@ impl ZlgCanFdChannel {
         _data_bps: u32,
         _termination: bool,
     ) -> Result<Self, String> {
+        Err("CAN-FD 驱动当前仅支持 Windows x64".into())
+    }
+
+    pub fn clear_buffer(&self) {}
+
+    pub fn send_fd(
+        &self,
+        _id: u32,
+        _extended: bool,
+        _brs: bool,
+        _payload: &[u8],
+    ) -> Result<(), String> {
+        Err("CAN-FD 驱动当前仅支持 Windows x64".into())
+    }
+
+    pub fn receive_batch(&mut self, _timeout_ms: i32) -> Result<Vec<CanFdFrame>, String> {
+        Err("CAN-FD 驱动当前仅支持 Windows x64".into())
+    }
+
+    pub fn configure_stream_rate(
+        &self,
+        _node_id: u8,
+        _stream_cob_base: u16,
+        _enable: bool,
+        _sample_hz: f64,
+    ) -> Result<(), String> {
+        Err("CAN-FD 驱动当前仅支持 Windows x64".into())
+    }
+
+    pub fn scan_online_nodes(
+        &mut self,
+        _sdo_req_base: u16,
+        _sdo_resp_base: u16,
+    ) -> Vec<CanFdScannedNode> {
+        Vec::new()
+    }
+
+    pub fn request_diagnostics_slice(
+        &self,
+        _node_id: u8,
+        _sdo_req_base: u16,
+        _slice: u8,
+    ) -> Result<(), String> {
+        Err("CAN-FD 驱动当前仅支持 Windows x64".into())
+    }
+
+    pub fn send_software_reboot(
+        &self,
+        _node_id: u8,
+        _sdo_req_base: u16,
+    ) -> Result<(), String> {
         Err("CAN-FD 驱动当前仅支持 Windows x64".into())
     }
 }

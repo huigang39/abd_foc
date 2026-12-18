@@ -69,8 +69,6 @@ fn progress_label(action: Option<&Action>, progress: Option<Progress>) -> (Strin
     (label, fraction)
 }
 
-// A click replaces the button subtree immediately. Keep the operation and its
-// result alive across both that rebuild and closing/reopening the modal.
 #[derive(Clone, Copy)]
 pub(super) struct Actions {
     busy: Signal<Option<Action>>,
@@ -292,21 +290,21 @@ fn render(ctx: &StudioCtx, store: Store, actions: Actions) -> AnyElement {
         let msg = if let Some(error) = &error {
             error.clone()
         } else if switching {
-            format!("当前 v{}，确认后下次启动切换至 v{target}", state.active)
+            format!("下次启动切换至 v{target}")
         } else if state.pending.is_some() {
             format!("当前 v{}，{}", state.active, state.notice)
         } else if remote.is_none() {
             "正在获取可用版本…".into()
         } else if matches!(remote, Some(Err(_))) {
-            "在线列表暂不可用，已显示本机版本".into()
+            "仅显示本机版本".into()
         } else if !state.notice.is_empty() {
             state.notice
         } else if state.paused {
             "自动更新已暂停".into()
         } else {
-            "稳定版自动下载，下次启动时生效".into()
+            String::new()
         };
-        view()
+        let mut card = view()
             .flex()
             .flex_col()
             .gap_2()
@@ -314,9 +312,9 @@ fn render(ctx: &StudioCtx, store: Store, actions: Actions) -> AnyElement {
             .py_2()
             .rounded_md()
             .bg(pal::card_subtle())
-            .child(bar)
-            .child(if working {
-                // Refresh only this row as bytes arrive. The picker and local index stay intact.
+            .child(bar);
+        if working {
+            card = card.child(
                 dynamic(move || {
                     let (label, fraction) = progress_label(busy.get().as_ref(), progress.get());
                     view()
@@ -333,12 +331,14 @@ fn render(ctx: &StudioCtx, store: Store, actions: Actions) -> AnyElement {
                                     .rounded(px(2.))
                                     .overflow_hidden()
                                     .bg(pal::TRACK_BG)
-                                    .child(view().h(px(4.)).w(relative(f)).bg(pal::primary())),
+                                    .child(view().h(px(4.)).w(relative(f.clamp(0., 1.))).bg(pal::primary())),
                             )
                         })
                 })
-                .into_element()
-            } else {
+                .into_element(),
+            );
+        } else if !msg.is_empty() {
+            card = card.child(
                 text(msg)
                     .text_xs()
                     .text_color(if error.is_some() {
@@ -346,9 +346,10 @@ fn render(ctx: &StudioCtx, store: Store, actions: Actions) -> AnyElement {
                     } else {
                         pal::TEXT_SECONDARY
                     })
-                    .into_element()
-            })
-            .into_element()
+                    .into_element(),
+            );
+        }
+        card.into_element()
     })
     .into_element()
 }

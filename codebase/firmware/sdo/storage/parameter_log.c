@@ -246,7 +246,6 @@ void parameter_log_service(Parameters *parameters, bool disabled) {
         if (changed[i]) valid = append32(parameters, &length, 0xa021 + i, changed[i]) && valid;
     if (entry->error_code)
         valid = append32(parameters, &length, 0xa028, entry->error_code) && valid;
-    // Preserve the original detector across later project renumbering.
     if (entry->error_code && entry->error_identity != entry->error_code &&
         (entry->error_identity || (entry->error_code & 0xff00u) == ERROR_CALIBRATION_BASE))
         valid = append32(parameters, &length, 0xa029, entry->error_identity) && valid;

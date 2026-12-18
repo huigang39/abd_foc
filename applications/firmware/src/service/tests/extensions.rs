@@ -1,8 +1,6 @@
 use super::*;
 use std::{fs, process::Command};
 
-// The catalog is process-wide. Run against a disposable workspace so this test
-// never changes other projects, active daemons, or the other tests' registry.
 #[test]
 fn live_extensions_reach_configuration_and_generated_sources() {
     const VAR: &str = "RTSTUDIO_EXTENSION_TEST_ROOT";

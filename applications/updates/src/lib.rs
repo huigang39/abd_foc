@@ -1,5 +1,3 @@
-//! A signed application bundle is staged beside the installed version. The
-//! installer, firmware, SDKs and the project directory are never update targets.
 mod package;
 mod progress;
 pub use progress::{Phase, Progress};
@@ -303,7 +301,6 @@ impl Store {
     }
     fn stage_remote(&self, data: &[u8], doc: &package::Release, dir: &Path, automatic: bool) -> Result<Version> {
         self.tracker.target(&doc.version);
-        // A cancelled switch may have left the entire signed release on disk.
         if self.cached_release(doc, data)? {
             return self.schedule(doc.version.clone(), automatic);
         }

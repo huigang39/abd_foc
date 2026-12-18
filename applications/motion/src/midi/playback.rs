@@ -78,7 +78,6 @@ impl MidiRuntime {
             self.sustain.to_bits(),
             self.release_ms,
         );
-        // Always inject on the d-axis to avoid oscillating shaft torque and mechanical rattle.
         self.torque_axis = false;
         let Some(track) = self.current_track() else {
             self.harmonics = false;
@@ -94,7 +93,6 @@ impl MidiRuntime {
             return;
         }
 
-        // Sweep-line peak polyphony across the active track.
         let mut edges: Vec<(f64, i8)> = Vec::with_capacity(track.notes.len() * 2);
         for n in &track.notes {
             edges.push((n.start_s, 1));
@@ -109,13 +107,8 @@ impl MidiRuntime {
                 peak_poly = cur.min(MAX_VOICES as i32) as u8;
             }
         }
-        // Use the polyphonic synthesis protocol (min 2) so even single-voice tracks
-        // receive auto-tuned ADSR envelopes and clean same-pitch re-articulation,
-        // while still using full single-voice headroom (1 / sqrt(1) = 1.0).
         let polyphony = if peak_poly >= 3 { 4 } else { 2 };
 
-        // Enable band-limited 3rd/5th harmonics when the transposed register reaches
-        // low-to-mid pitches where motor fundamental radiation is weak.
         let mut pitches: Vec<u8> = track.notes.iter().map(|n| n.pitch).collect();
         pitches.sort_unstable();
         let median_pitch = pitches[pitches.len() / 2];
@@ -123,7 +116,6 @@ impl MidiRuntime {
         let eff_median = i32::from(median_pitch) + self.transpose;
         let harmonics = eff_min < 55 || eff_median < 64;
 
-        // Scale ADSR envelope to the effective note durations at the current playback rate.
         let rate = self.rate.clamp(0.25, 4.0);
         let mut durs_ms: Vec<f64> = track
             .notes
@@ -330,8 +322,6 @@ impl MidiRuntime {
             return Some([seq, SOUND_WIRE_MAGIC + inj as f32, hz, amp, dur_us as f32]);
         }
 
-        // Keep sounding notes pinned to their assigned firmware voice slot so
-        // chord/melody changes never shift lower voices or re-trigger attacks.
         for s in 0..MAX_VOICES {
             if let Some(old_idx) = self.voice_slots[s]
                 && (s >= max_poly || !active_notes.iter().any(|n| n.0 == old_idx))
@@ -355,8 +345,6 @@ impl MidiRuntime {
             .first()
             .map_or(0.0, |n| f64::from(self.pitch_to_hz(n.2)));
 
-        // Prioritize newly triggered notes, then explicit gate-off releases,
-        // then round-robin lease refreshes across occupied slots.
         if let Some(slot) = (0..max_poly).find(|&s| self.voice_dirty[s] && self.voice_slots[s].is_some()) {
             self.voice_dirty[slot] = false;
             return self.emit_poly_slot(slot, &active_notes, base_amp, max_a, inj);

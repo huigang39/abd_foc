@@ -99,6 +99,7 @@ pub fn num_input_box(
     } else {
         let cu_sub = canonical_unit.clone();
         let cu_blur = canonical_unit;
+        let cd_esc = Rc::clone(&committed_draft);
         let cd_sub = Rc::clone(&committed_draft);
         let cd_blur = committed_draft;
 
@@ -115,7 +116,15 @@ pub fn num_input_box(
                 } else {
                     "0".into()
                 })
+                .on_key_press(move |key: &str| {
+                    if key == "Escape" {
+                        draft.set(cd_esc.borrow().clone());
+                    }
+                })
                 .on_submit(move |s: &str| {
+                    if s.trim() == cd_sub.borrow().as_str() {
+                        return;
+                    }
                     if let Some(raw_parsed) = parse_si_input(s, scale_sig.get_untracked(), &cu_sub)
                         && let Some(parsed) = clamp_num_bounds(raw_parsed, min, exclusive_min, max)
                     {

@@ -140,7 +140,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                         lbl,
                         None,
                         calibration_tone(is_committed),
-                        !is_connected || busy,
+                        !is_connected || busy || wf["compatibility"].is_string(),
                         move || {
                             c1.call_rtlink("workflow.start", json!({"id": id1}), None);
                         },

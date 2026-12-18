@@ -23,8 +23,6 @@ impl RtlinkDaemonState {
             } else {
                 0u32
             };
-            // Classic 64-byte CAN-FD PDO carries only the low completion byte.
-            // The SDO info response supplies the four temperature slots as well.
             let cal_bits = if self.connected && wf_id == "friction_id" && self.has_canfd_pdo() {
                 self.parameters.thermal_models.iter().fold(cal_bits, |bits, p| {
                     bits | match p["targetC"].as_u64() {
@@ -135,8 +133,6 @@ impl RtlinkDaemonState {
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .unwrap_or(&default_done_lbl);
-            // Bit 4 indicates that a model exists, including pre-thermal models.
-            // Only bits 8..11 say which temperature slots have been measured.
             let has_result = calibrated || (idle && thermal && (point_count != 0 || hw_calibrated));
             let completed_lbl = if thermal && point_count != 0 {
                 format!("已辨识 {point_count}/4")

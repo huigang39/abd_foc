@@ -81,8 +81,6 @@ fn description(reply: &[u8; 256]) -> Result<Value, String> {
         }
     };
     let value = decode(11).ok_or_else(|| format!("参数 {id:#x} 的值无效"))?;
-    // The staged, persisted and active values can all differ. A temporary
-    // adjustment only affects the active value and never requires a save.
     let saved = decode(12).unwrap_or(Value::Null);
     let modified = flags & 6 == 0 && !saved.is_null() && saved != value;
     let active = if flags & 16 != 0 {
@@ -96,7 +94,6 @@ fn description(reply: &[u8; 256]) -> Result<Value, String> {
         1 => "需停机修改",
         _ => "在线调整",
     };
-    // Older firmware includes the zero-value hint in the LuGre field name.
     let label = if id == 0x82a0 {
         "LuGre 刚度 σ0"
     } else {
@@ -214,8 +211,6 @@ impl Client {
         }
     }
 
-    // The confirm pulse is queued before the firmware changes its parameter revision.
-    // Read back only after the pending flag clears, without replaying any writes.
     pub fn poll_calibration_refresh(&mut self, ready: bool) -> Option<Result<(), String>> {
         let result = self.advance_calibration_refresh(ready)?;
         if let Some(reader) = self.calibration_reader.take() {
@@ -263,8 +258,6 @@ impl Client {
         method: &str,
         params: &Value,
     ) -> Result<Receiver<Result<(), String>>, String> {
-        // Share the post-confirmation readback. Never return the pre-calibration
-        // snapshot, enqueue a second read or replay a write.
         if method == "sdo.refresh"
             && self.calibration_refresh.is_some()
             && self.calibration_reader.is_none()
@@ -322,7 +315,7 @@ impl Client {
                                 .map(|flag| if flag { 1.0 } else { 0.0 })
                         })
                         .filter(|v| v.is_finite())
-                        .ok_or("参数必须是有限数值")?;
+                        .ok_or("参数须为有效数值")?;
                     if entry["integer"] == true && value.fract() != 0. {
                         return Err("此参数必须为整数".into());
                     }
@@ -429,14 +422,9 @@ impl Client {
             self.boot = job.command[8];
             self.revision = job.command[7];
             if job.command[2] != SAVE {
-                // Legacy firmware still enumerates the retired stiffness override.
-                // DESCRIBE uses the staged length as its cursor, so filter only
-                // after the whole directory has been read.
                 job.staged.retain(|entry| entry["parameterId"] != 0x1260);
                 self.entries = Some(job.staged);
             } else if let Some(entries) = &mut self.entries {
-                // SAVE acknowledges the current revision without enumerating
-                // the directory again. Advance the baseline only on success.
                 mark_saved(entries);
             }
         } else {

@@ -184,7 +184,6 @@ fn sensorless_rule_migrates_once_and_gates_the_selected_startup_method() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let src = root.join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json");
     let mut old: Value = serde_json::from_slice(&std::fs::read(src).unwrap()).unwrap();
-    // Construct a legacy blanket rule explicitly, even if the example was upgraded.
     let keep = |kind: &Value| !matches!(kind.as_str(), Some("sensorless" |
         "calibration_c0f5" | "calibration_c0f6" | "calibration_c0f8" |
         "calibration_c0f9" | "calibration_c0fa"));
@@ -716,7 +715,7 @@ fn sdo_entries_strictly_mirror_configuration_cards_and_prerequisites() {
     let tq_loop = loop_opts.iter().find(|o| o["value"] == "torque").unwrap();
     assert_eq!(tq_loop["disabled"], true);
     let pd_loop = loop_opts.iter().find(|o| o["value"] == "pd").unwrap();
-    assert_eq!(pd_loop["label"], "PD环");
+    assert_eq!(pd_loop["label"], "PD 环");
 
     let cal_opts = st["availableOptions"]["calibration"].as_array().unwrap();
     let enc_cal = cal_opts.iter().find(|o| o["value"] == "nonlinear").unwrap();
@@ -773,7 +772,7 @@ fn sdo_entries_strictly_mirror_configuration_cards_and_prerequisites() {
     assert!(sections.contains(&"电压采样"));
     assert!(sections.contains(&"PWM"));
     assert!(sections.contains(&"温度低通滤波器"));
-    assert!(sections.contains(&"PD环"));
+    assert!(sections.contains(&"PD 环"));
 
     let first_fault_id = st["faultRows"][0]["id"].as_str().unwrap().to_owned();
     assert!(st["faultRows"].as_array().unwrap().len() >= 10);
@@ -1006,7 +1005,6 @@ fn blank_project_configures_yita_100p_field_by_field_with_zero_errors() {
         json!({"op": "set_pointer", "pointer": "/instances/algo-current/parameters/angleSource", "value": "encoder"}),
         json!({"op": "set_angle_delay", "delayCycles": 1.5}),
         json!({"op": "set_pointer", "pointer": "/instances/algo-modulation/parameters/method", "value": "svpwm"}),
-        // The board preset supplies the modulation floor without a user edit.
         json!({"op": "set_pointer", "pointer": "/instances/algo-modulation/parameters/dutyMax", "value": 0.99}),
         json!({"op": "set_compiled_children", "moduleId": "algo-filter", "types": ["temperature_low_pass"]}),
         json!({"op": "set_pointer", "pointer": "/instances/algo-filter/parameters/children/0/parameters/motorCutoffHz", "value": 0.8}),
@@ -1675,7 +1673,6 @@ fn renumber_faults_preserves_detectors_and_all_section_slots() {
     assert_eq!(app.build_project_state()["rebuildPending"], false);
     app.apply_mutation(&drag("calibration_c052","calibration_c05d")).unwrap();
     app.apply_mutation(&drag("calibration_c052","calibration_c053")).unwrap();
-    // Moving back to the row now occupying the original slot restores the layout.
     assert_eq!(app.build_project_state()["rebuildPending"], false);
     let mut expected = before.clone();
     for (a,b) in [("encoder_timeout","motor_overtemperature"),("calibration_c052","calibration_c05d"),
@@ -1753,4 +1750,38 @@ fn fault_table_has_only_one_drag_source_and_read_only_codes() {
         .unwrap()
         .iter()
         .any(|b| b["kind"] == "dynamic_cards" && b["cardsPath"] == "$code/faultThresholdCards"));
+}
+
+#[test]
+fn selecting_toolchain_syncs_compiler_and_effective_selection_matches_build() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let path = root.join("projects/NEO_125E/NEO_125E.rtcode.json");
+    let mut state = ProjectService::new(root, Some(&path)).unwrap();
+    state.toolchains_cache = vec![json!({
+        "id": "gcc-arm-13.3.1",
+        "compiler": "gcc",
+        "driver": "gcc",
+        "target": "arm-none-eabi",
+        "version": "13.3.1",
+        "supported": true,
+        "displayName": "GNU Arm GCC 13.3.1",
+    })];
+    state.configuration["build"]["compiler"] = json!("armclang");
+    state.configuration["build"]["toolchainId"] = json!("");
+    state.configuration["build"]["version"] = json!("");
+
+    let before = state.build_project_state();
+    assert_eq!(before["effectiveToolchainId"], "");
+
+    let after = state
+        .apply_mutation(&json!({
+            "op": "set_pointer",
+            "pointer": "/build/toolchainId",
+            "value": "gcc-arm-13.3.1",
+        }))
+        .unwrap();
+    assert_eq!(state.configuration["build"]["compiler"], "gcc");
+    assert_eq!(state.configuration["build"]["version"], "13.3.1");
+    assert_eq!(state.configuration["build"]["toolchainId"], "gcc-arm-13.3.1");
+    assert_eq!(after["effectiveToolchainId"], "gcc-arm-13.3.1");
 }

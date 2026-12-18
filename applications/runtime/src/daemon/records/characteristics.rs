@@ -1,4 +1,3 @@
-//! Measured characteristic points, decoded on demand off the hardware lock.
 use super::{
     export::{read, sample_blocks},
     *,
@@ -81,7 +80,6 @@ const RIPPLE: &[&str] = &[
 const EXTRA_ORDERS: &[&str] = &["param.81C0", "param.81D0", "param.81E0", "param.81F0"];
 
 fn same_orders(saved: &[Value], live: &[Value]) -> bool {
-    // An older device has no extension. A new capture must match all four words.
     let extended = saved.iter().chain(live).any(|v| {
         v["id"]
             .as_str()
@@ -136,8 +134,6 @@ fn load(
                 continue;
             }
         } else if pending.is_none() {
-            // Older torque runs store their model in the parameter history, independently of
-            // the trace. A discarded run must never be associated with a subsequent model.
             let event: Option<String> = events
                 .query_row(
                     "SELECT message FROM events WHERE session_id=? AND source='calibration'
@@ -265,7 +261,6 @@ fn transients(samples: &[Sample]) -> Value {
         }
         traces.push(rows);
     }
-    // The two preloads precede three formal pairs. Never substitute a preload for a lost trace.
     if traces.len() != 8 {
         return Value::Null;
     }

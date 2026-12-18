@@ -13,8 +13,6 @@ pub(super) fn peak_range(
     high: f64,
     zoomed_to_dc: bool,
 ) -> (f64, f64) {
-    // Keep the AC scale when a zoomed band first reaches the DC bin.
-    // The full view and a signal with only DC still include its true peak.
     let (mut dc, mut ac) = (0_f64, 0_f64);
     for curve in curves.iter().filter(|c| c.right_axis == right) {
         for &[f, a] in visible_points(curve, low, high) {
@@ -91,7 +89,6 @@ impl Columns {
                 let raw_y = map_y(c.right_axis, amp);
                 let y = raw_y.clamp(top, bottom);
                 if raw_y < top && chunk[0][0] == 0. {
-                    // Mark overflow explicitly. Hover still reports the original magnitude.
                     let label = format!("↑ 0 Hz  {}", units(chunk[0][1], &c.unit));
                     let advance = label.chars().count() as f32 * 6.5 + 14.;
                     painter = painter

@@ -79,8 +79,6 @@ pub(super) fn start_automation(ctx: &StudioCtx) {
     });
 }
 
-/// Run a host-constructed command on the current UI thread and instance.
-/// External input must be validated and translated by the caller.
 pub fn dispatch_local(ctx: &StudioCtx, cmd: &Value, reply: Reply) {
     match control::handle(ctx, cmd, &reply) {
         Ok(Some(mut result)) => {

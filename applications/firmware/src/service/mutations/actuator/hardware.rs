@@ -81,12 +81,12 @@ pub(in crate::service::mutations) fn configure(
         sensor
     };
     let gate = variant(&bindings["gateDrivers"], gate_key)
-        .ok_or_else(|| format!("当前板卡未定义门极驱动 {gate_key}"))?;
+        .ok_or_else(|| format!("当前驱动板未定义栅极驱动器 {gate_key}"))?;
     let torque = variant(&bindings["torqueSensors"], sensor_key)
         .ok_or_else(|| format!("当前板卡未定义力矩传感器 {sensor_key}"))?;
     for entry in [gate, torque] {
         if !entry["parameters"].is_object() || !entry["resources"].is_array() {
-            return Err("板卡预设缺少驱动参数或外设资源".into());
+            return Err("驱动板预设缺少驱动参数或外设资源".into());
         }
     }
     let has_tq = torque["parameters"]["torqueCapability"] == "present";

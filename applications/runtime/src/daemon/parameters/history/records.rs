@@ -3,8 +3,6 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-// The on-media key is not the SDO index. Join the two via the same catalog as
-// the firmware generator. Only label/unit metadata comes from the live device.
 fn indices() -> &'static HashMap<u32, u32> {
     static TABLE: OnceLock<HashMap<u32, u32>> = OnceLock::new();
     TABLE.get_or_init(|| {
@@ -136,11 +134,11 @@ pub(super) fn decode(mut data: &[u8], entries: &[Value]) -> Result<Vec<Value>, S
         let (name, unit) = if (0x6210..=0x622f).contains(&id) {
             let offset = id - 0x6210;
             let (field, unit) = [
-                ("采样均温", "°C"), ("库仑摩擦", "A"), ("黏性系数", "A·s/rad"),
+                ("采样均温", "°C"), ("库仑摩擦", "A"), ("黏滞系数", "A·s/rad"),
                 ("正向静摩擦", "A"), ("反向静摩擦", "A"), ("特征速度", "rad/s"),
                 ("LuGre 刚度 σ0", "A/rad"), ("LuGre 阻尼 σ1", "A·s/rad"),
             ][offset as usize % 8];
-            point_label = format!("{} ℃ · {field}", 20 + 20 * (offset / 8));
+            point_label = format!("{} °C · {field}", 20 + 20 * (offset / 8));
             (point_label.as_str(), unit)
         } else { field(id) };
         rows.push(json!({

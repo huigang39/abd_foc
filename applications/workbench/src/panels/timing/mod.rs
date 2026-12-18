@@ -14,26 +14,41 @@ use rtstudio_ui::{
 };
 use std::time::{Duration, Instant};
 
+fn timing_spans(divider: u32) -> (f64, f64, f64) {
+    let div = f64::from(divider.clamp(1, 8));
+    let micro_span = (div * 2.2).max(2.2);
+    let default_span = (div * 4.2).clamp(4.0, 8.4);
+    let default_start = -0.05 * default_span;
+    (micro_span, default_span, default_start)
+}
+
 pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let h_px = block["height"].as_f64().unwrap_or(392.0) as f32;
     let labels = Rc::new(PwmTimingLabels::from_block(block));
 
-    // Moving the cursor or the animated carrier does not change board settings.
     let paths = TimingPaths::new(block);
     let c = ctx.clone();
     let config = computed(move || with_tracked_data(&c, false, false, |dc| paths.read(dc)));
-    let init_div = f64::from(config.get_untracked().divider.min(8));
-    let micro_span = (init_div * 2.2).max(2.2);
-    let default_span = (init_div * 4.2).clamp(4.0, 8.4);
+    let init_div = config.get_untracked().divider;
+    let (_, init_default_span, init_default_start) = timing_spans(init_div);
     let env_span = 12.6_f64;
-    let default_start = -0.05 * default_span;
 
     let box_w = signal(760.0_f32);
-    let vp_sig = signal((default_start, default_span));
+    let vp_sig = signal((init_default_start, init_default_span));
     let playing_sig = signal(true);
     let dragging_sig = signal(false);
     let hover_x_sig = signal(None::<f32>);
     let anim_sig = signal((0.18_f64, 0.35_f64));
+    {
+        let last_div = std::cell::Cell::new(init_div);
+        effect(move || {
+            let div = config.get().divider;
+            if last_div.replace(div) != div {
+                let (_, default_span, default_start) = timing_spans(div);
+                vp_sig.set((default_start, default_span));
+            }
+        });
+    }
 
     spawn(async move {
         let mut last = Instant::now();
@@ -54,7 +69,7 @@ pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
         }
     });
 
-    let drag_anchor = Rc::new(std::cell::Cell::new((0.0_f32, default_start)));
+    let drag_anchor = Rc::new(std::cell::Cell::new((0.0_f32, init_default_start)));
     let da_grant = Rc::clone(&drag_anchor);
     let da_move = Rc::clone(&drag_anchor);
 
@@ -73,6 +88,7 @@ pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 .gap_1p5()
                 .child(choice_bar_reactive(
                     move || {
+                        let (micro_span, default_span, _) = timing_spans(config.get().divider);
                         let (_, sp) = vp_sig.get();
                         if (sp - micro_span).abs() < 0.35 {
                             "micro".into()
@@ -88,6 +104,8 @@ pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
                     true,
                     false,
                     move |preset| {
+                        let (micro_span, default_span, _) =
+                            timing_spans(config.get_untracked().divider);
                         let target_sp = match preset.as_str() {
                             "micro" => micro_span,
                             "env" => env_span,
@@ -125,6 +143,7 @@ pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         .border_color(pal::BORDER)
                         .child(
                             text(move || {
+                                let (_, default_span, _) = timing_spans(config.get().divider);
                                 let (_, sp) = vp_sig.get();
                                 let ratio = (default_span / sp.max(0.01)).clamp(0.1, 99.0);
                                 SharedString::from(format!("{ratio:.1}×"))
@@ -142,6 +161,8 @@ pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
                     vp_sig.set((center - next_sp * 0.5, next_sp));
                 }))
                 .child(compact_btn("复位", false, move || {
+                    let (_, default_span, default_start) =
+                        timing_spans(config.get_untracked().divider);
                     vp_sig.set((default_start, default_span));
                 })),
         )
@@ -168,6 +189,8 @@ pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 })
                 .on_press(move |e: &PressEvent| {
                     if e.clicks >= 2 {
+                        let (_, default_span, default_start) =
+                            timing_spans(config.get_untracked().divider);
                         vp_sig.set((default_start, default_span));
                     }
                 })

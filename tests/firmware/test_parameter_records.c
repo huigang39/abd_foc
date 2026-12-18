@@ -13,7 +13,6 @@ static void test_batch_update(void) {
 
     ParameterRecordWriter writer;
     assert(parameter_writer_open(&writer, data, size));
-    /* Both growth and shrinkage move the following records. */
     assert(parameter_writer_update(&writer, 8, 1, 0x1234u, 5));
     assert(parameter_writer_update(&writer, 9, 1, 0x5678u, 5));
     assert(parameter_writer_update(&writer, 10, 1, 0x64636261u, 5));
@@ -37,7 +36,6 @@ static void test_full_index(void) {
     uint8_t data[PARAMETER_DATA_MAX] = {0};
     const unsigned count = sizeof(data) / PARAMETER_RECORD_HEADER;
     const uint32_t size = count * PARAMETER_RECORD_HEADER;
-    /* Deliberately collide every key in the same bucket. */
     for (unsigned i = 0; i < count; ++i) {
         uint8_t *record = data + i * PARAMETER_RECORD_HEADER;
         byte_order_write_u32_le(record, i * 0x85ebca6bu);

@@ -11,8 +11,6 @@ bool friction_point_valid(const float p[FT_FIELDS], unsigned i) {
            p[FT_SIGMA1] <= .05f * p[FT_SIGMA0];
 }
 
-/* Sparse knots, in ascending order. Never extrapolate beyond measured temperatures.
- * Gain, limit, transition and slew remain the shared, operator-controlled settings. */
 void friction_interpolate(const FrictionTable *table, float temperature_c, FrictionConfig *model) {
     if (!table->mask || !isfinite(temperature_c)) return;
     const float *lo = NULL, *hi = NULL;
@@ -24,7 +22,6 @@ void friction_interpolate(const FrictionTable *table, float temperature_c, Frict
         lo = hi;
     }
     if (!lo) return;
-    /* Adjacent inclusive bands may share a measured endpoint. */
     const float span = hi[FT_MEAN_C] - lo[FT_MEAN_C];
     const float weight = span > 0 ? (temperature_c - lo[FT_MEAN_C]) / span : 0;
     float p[FT_FIELDS];

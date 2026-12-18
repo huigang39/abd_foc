@@ -1,8 +1,6 @@
 use super::RtscopeDaemonState;
 
 impl RtscopeDaemonState {
-    /// Prefer the most recent crossing with 25% of the window following it.
-    /// If all crossings are newer, keep the first one, as in the forward scan.
     pub(in crate::daemon) fn find_recent_trigger_crossing(
         &self,
         ch_name: &str,
@@ -28,8 +26,6 @@ impl RtscopeDaemonState {
             crossed.then(|| t0 + ((level - y0) / (y1 - y0)).clamp(0., 1.) * (t1 - t0))
         };
 
-        // Check across the split too. The first valid sample after the cutoff
-        // can interpolate to a crossing before it, even across missing rows.
         let mut newer = self.samples.range(split..).filter_map(sample);
         let first_newer = newer.next();
         let mut right = first_newer;

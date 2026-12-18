@@ -293,7 +293,7 @@ fn observer_handoff_timeout_is_logged_and_does_not_save_a_curve() {
 
 #[test]
 fn encoder_failure_stage_identifies_axis_independently_of_reason() {
-    for (stage, axis) in [(0x36, "输出轴端"), (0x3f, "电机端")] {
+    for (stage, axis) in [(0x36, "输出轴"), (0x3f, "电机轴")] {
         let (root, mut s) = setup();
         s.start_workflow("encoder_joint", Some("all")).unwrap();
         sample(&mut s, 0., true, 0., 0.);
@@ -316,7 +316,6 @@ fn torque_workflows_record_their_own_channels() {
     ] {
         let (root, mut s) = setup();
         s.start_workflow(id, None).unwrap();
-        // A previous operation can still show stage 5 and 100% while the start pulse is queued.
         sample(&mut s, 0., false, 5., 100.);
         assert!(matches!(
             s.workflow_states[id],
@@ -416,7 +415,7 @@ fn friction_start_checks_the_winding_before_sending_any_pulses() {
         for extra in [0.222263, 0.323233] {
             s.txpdo_values.insert("motor_temp_c".into(), high + extra);
             let err = s.start_workflow("friction_id", Some(point)).unwrap_err();
-            assert!(err.contains("绕组温度") && err.contains(&format!("–{high} ℃")));
+            assert!(err.contains("绕组温度") && err.contains(&format!("–{high} °C")));
             assert!(s.pending_flag_pulses.is_empty());
             assert!(s.archive.active.is_none());
             assert_eq!(s.rxpdo_values, before);

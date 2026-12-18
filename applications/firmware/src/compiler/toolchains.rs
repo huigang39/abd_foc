@@ -23,7 +23,7 @@ mod cache {
             return None;
         }
         let saved: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-        if saved["format"] != "abd-toolchains/2" || saved["bundle"] != bundle(root) {
+        if saved["format"] != "abd-toolchains/3" || saved["bundle"] != bundle(root) {
             return None;
         }
         let mut items = saved["items"].as_array()?.clone();
@@ -38,7 +38,7 @@ mod cache {
             if !Path::new(&executable).is_file() {
                 item["supported"] = false.into();
                 item["reason"] =
-                    format!("已缓存的编译器文件不存在: {executable}. 请点击\"重新扫描\"后选择可用安装")
+                    format!("已缓存的编译器文件不存在：{executable}。请点击「重新扫描」后选择可用安装")
                         .into();
             }
         }
@@ -50,7 +50,7 @@ mod cache {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let temp = parent.join(format!(".toolchains-{}.tmp", uuid::Uuid::new_v4()));
         let bytes = serde_json::to_vec(
-            &json!({"format":"abd-toolchains/2", "bundle":bundle(root), "items":items}),
+            &json!({"format":"abd-toolchains/3", "bundle":bundle(root), "items":items}),
         )
         .map_err(|error| error.to_string())?;
         let result = fs::write(&temp, bytes).and_then(|()| fs::rename(&temp, path));
@@ -451,11 +451,16 @@ fn inspect(file: &Path) -> Result<Value, String> {
         archiver.clone()
     };
     let parts: Vec<u32> = version.split('.').filter_map(|s| s.parse().ok()).collect();
+    let nano_specs_missing = driver == "gcc"
+        && version_command(file, &["-print-file-name=nano.specs"])
+            .map(|out| out.is_empty() || out == "nano.specs" || !Path::new(&out).is_file())
+            .unwrap_or(true);
     let supported = (registered_target
         || target == "arm-none-eabi"
         || (target.starts_with("riscv") && driver == "gcc"))
         && archiver.is_some()
         && !license_missing
+        && !nano_specs_missing
         && (driver == "gcc"
             || driver == "armcc" && parts[0] == 5
             || driver == "armclang" && parts[0] == 6);
@@ -476,7 +481,7 @@ fn inspect(file: &Path) -> Result<Value, String> {
         "label":format!("{} {version}",if driver=="gcc"{if target=="arm-none-eabi"{"GNU Arm GCC"}else if target.starts_with("riscv"){"RISC-V GCC"}else{target.as_str()}}else{"Arm Compiler"}),"location":file.parent().and_then(Path::parent).and_then(Path::file_name).map(|s|s.to_string_lossy()),
         "executable":path,"archiver":archiver,"ltoArchiver":lto_archiver,
         "prefix":if driver=="gcc" {Some(path.trim_end_matches("gcc.exe").trim_end_matches("gcc"))} else {None},
-        "reason":if license_missing{"Arm Compiler 尚未授权. 激活授权后重新扫描, 或选择 GNU Arm GCC"}else if supported{""}else{"编译器目标或归档工具未满足构建要求"}}),
+        "reason":if license_missing{"Arm Compiler 尚未授权，激活授权后重新扫描，或选择 GNU Arm GCC"}else if nano_specs_missing{"缺少 newlib-nano（nano.specs），请安装完整版工具链或使用内置编译器"}else if supported{""}else{"编译器目标或归档工具未满足构建要求"}}),
     )
 }
 pub fn public(item: &Value) -> Value {
@@ -554,7 +559,7 @@ pub fn resolve(root: &Path, project: &Value) -> Result<Value, String> {
         .collect();
     if items.len() != 1 {
         return Err(format!(
-            "工程选择的 {} 安装未匹配到本机缓存中的唯一安装. 请重新选择编译器; 安装或移动工具后请点击\"重新扫描\"",
+            "工程选择的 {} 安装未匹配到本机缓存中的唯一安装，请重新选择编译器；安装或移动工具后请点击「重新扫描」",
             selection_label(project)
         ));
     }
@@ -570,7 +575,7 @@ pub fn resolve(root: &Path, project: &Value) -> Result<Value, String> {
         .map_err(|error| format!("所选编译器无法使用: {executable}. {error}"))?;
     if current["id"] != items[0]["id"] || current["version"] != items[0]["version"] {
         return Err(format!(
-            "所选编译器安装或版本已变化: {executable}. 请点击\"重新扫描\"后重新选择"
+            "所选编译器安装或版本已变化：{executable}。请点击「重新扫描」后重新选择"
         ));
     }
     if current["supported"] != true {

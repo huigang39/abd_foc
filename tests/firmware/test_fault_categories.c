@@ -16,7 +16,6 @@ static void test_fault_categories(void) {
     drive.config.phase_current_protection_enabled = true;
     drive.config.current.current_limit_a = 1.0f;
 
-    /* Missing motor feedback, overcurrent, invalid command and missing alignment. */
     drive.command.mode = CONTROL_MODE_CSV;
     drive.command.enable = true;
     drive.command.valid = false;
@@ -46,7 +45,6 @@ static void test_software_overspeed(void) {
     drive.command.enable = true;
     drive.previous_output.gate_enabled = true;
 
-    /* At the limit no time accrues. Reverse rotation uses the same threshold. */
     drive.previous_output.speed_rad_s = 10.0f;
     fault_update_diagnostics(&drive, &monitor, 1000u, 1000u);
     assert(drive.overspeed_elapsed_us == 0u);
@@ -83,7 +81,6 @@ static void test_reason_policies(void) {
     d.sample.output.offset_ready = true;
     d.command.valid = true;
 
-    // Unselected protection still leaves a failed result, never active motion.
     d.previous_output.gate_enabled = d.calibrating = true;
     d.calibration_error = 0x51u;
     fault_trip(&d, FAULT_CALIBRATION, &d.previous_output);
@@ -162,7 +159,6 @@ static void test_encoder_error_sources(void) {
     d.encoder_calibration_requested = true;
     encoder_nonlinearity_step(&d, 1000u);
     assert(d.previous_output.error_code == 0xc0f7u);
-    // Waiting for the detail frame with the drive idle must not mask the encoder error.
     const uint32_t stages[] = {0x36u, 0x3fu};
     const uint32_t replies[] = {0u, 0x36u, 0x3fu, 0xe1u, 0xe7u, 0xf0u, 0xf1u, 0xf2u, 0xf3u};
     for (unsigned i = 0; i < 2; ++i) {
@@ -190,7 +186,6 @@ static void test_sensorless_software_faults(void) {
             .acceleration_rad_s2 = 100, .blend_s = .2f, .lock_us = 50000, .timeout_us = 1000000,
             .hfi = {.frequency_hz = 1000, .voltage_v = 1, .bandwidth_hz = 10, .signal_floor_a = .05f,
                     .polarity_current_a = 1, .polarity_contrast = .1f, .lock_us = 50000, .timeout_us = 1000000}};
-        // Exercise each failure at its real source and through the unified error word.
         for (unsigned item = 0; item < (hfi ? 4u : 2u); ++item) {
             SensorlessConfig test = cfg;
             SensorlessState sensor = {0};
@@ -231,7 +226,6 @@ static void test_sensorless_software_faults(void) {
             const uint8_t reason = sensorless_failure_reason(s.output.error);
             assert(reason == (lost ? SENSORLESS_LOCK_LOST : SENSORLESS_LOCK_TIMEOUT));
             const DriveMonitor m = {.events = bit, .sensorless_reason = reason};
-            // No encoder or calibration procedure, and no generic rule required.
             DriveState d = {0};
             d.command.valid = d.command.enable = d.command.sensorless = true;
             d.sample.output.offset_ready = true;
@@ -247,7 +241,6 @@ static void test_sensorless_software_faults(void) {
             fault_update_diagnostics(&d, &(DriveMonitor){0}, 2000, 1000);
             assert(!d.faults && !d.previous_output.error_code);
             d.sample.reset_sequence = d.reset_sequence;
-            // A generic brake/restart policy must not override this cause.
             d.config.fault_enabled_mask = d.config.fault_brake_mask = d.config.fault_restart_mask = bit;
             d.config.calibration_fault_policy[reason] = CAL_POLICY_ENABLED;
             fault_update_diagnostics(&d, &m, 3000, 1000);

@@ -1,5 +1,3 @@
-// Included only by the full installer. Keep the old tree intact, outside the
-// recursive source inventory. The App's component overrides live elsewhere.
 var
   PreviousLibrary: String;
 

@@ -28,15 +28,11 @@ fn polyphonic_notes_stay_pinned_to_their_voice_slots_across_melody_changes_and_r
             min_pitch: 48,
             max_pitch: 76,
             notes: vec![
-                // Held bass and inner voices from 0.00..0.24
                 MidiNote { id: 1, pitch: 48, velocity: 90, start_s: 0.00, duration_s: 0.24 },
                 MidiNote { id: 2, pitch: 60, velocity: 90, start_s: 0.00, duration_s: 0.24 },
                 MidiNote { id: 3, pitch: 64, velocity: 90, start_s: 0.00, duration_s: 0.24 },
-                // Higher melody enters at 0.04 and ends at 0.12
                 MidiNote { id: 4, pitch: 72, velocity: 100, start_s: 0.04, duration_s: 0.08 },
-                // Even higher melody enters at 0.14 and ends at 0.20
                 MidiNote { id: 5, pitch: 76, velocity: 100, start_s: 0.14, duration_s: 0.06 },
-                // Silent rest from 0.24..0.30, then a new note at 0.30..0.38
                 MidiNote { id: 6, pitch: 67, velocity: 96, start_s: 0.30, duration_s: 0.08 },
             ],
         }],

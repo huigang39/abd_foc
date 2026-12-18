@@ -444,7 +444,7 @@ fn execution(project: &Value) -> Vec<Value> {
         push(
             "shared-address",
             "error",
-            "共享 RAM 起始地址必须是非负安全整数",
+            "共享 RAM 起始地址必须是非负整数",
             "hw-platform",
         );
     }
@@ -479,7 +479,7 @@ fn execution(project: &Value) -> Vec<Value> {
             push(
                 "shared-overflow",
                 "error",
-                "共享 RAM 地址与容量之和超出安全整数范围",
+                "共享 RAM 地址与容量之和超出有效整数范围",
                 "hw-platform",
             );
         }

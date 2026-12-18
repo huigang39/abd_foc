@@ -1,9 +1,6 @@
 #ifndef ABD_FAULT_SOFTWARE_H
 #define ABD_FAULT_SOFTWARE_H
 
-/* 软件 | Internal to fault.c */
-/* Both normal running and calibration share one response per software cause.
- * Keep the original sensorless bit for control, and the detail for reporting. */
 static uint32_t sensorless_response(DriveState *state, uint32_t events, uint8_t reason) {
     const uint32_t bit = FAULT_SENSORLESS_CONTROL;
     if (!(events & bit)) return events;

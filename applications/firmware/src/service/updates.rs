@@ -1,4 +1,3 @@
-//! User-initiated updates. Only the installed application's feed can provide download URLs.
 use super::import;
 use crate::paths::{self, BuildPaths, ComponentVersion};
 use serde::Deserialize;
@@ -52,6 +51,7 @@ pub(super) struct Updates {
     pub(super) rows: Vec<Value>,
     ready: std::collections::BTreeSet<String>,
     root: PathBuf,
+    checked: bool,
 }
 
 fn read_json(path: &Path) -> Result<Value, String> {
@@ -203,9 +203,16 @@ fn signed_assets(path: &Path) -> Result<BTreeMap<String, Asset>, String> {
 }
 
 fn component_cache(app: &Path) -> PathBuf {
-    // A different bundled feed (including an app rollback) gets an independent cache.
     let digest = fs::read(app.join("catalog/components.json"))
-        .map(|data| format!("{:x}", Sha256::digest(data))).unwrap_or_else(|_| "dev".into());
+        .or_else(|_| {
+            fs::read(
+                app.parent()
+                    .unwrap_or(app)
+                    .join("Resources/catalog/components.json"),
+            )
+        })
+        .map(|data| format!("{:x}", Sha256::digest(data)))
+        .unwrap_or_else(|_| "dev".into());
     paths::data_directory().join("updates").join(format!("components-{digest}.json"))
 }
 
@@ -223,7 +230,6 @@ impl Updates {
             root: root.to_owned(),
             ..Self::default()
         };
-        // Offer the bundled, signed versions even before the first network check.
         if let Ok(app) = app_dir()
             && source(&app).is_ok_and(|url| url.as_str() == SOURCE)
         {
@@ -256,7 +262,6 @@ impl Updates {
         let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
         let path = tmp.path().join("components.json");
         fetch(&url, &path, LIMIT)?;
-        // A failed check must keep the last trusted choices intact.
         self.assets = if url.as_str() == SOURCE {
             let assets = signed_assets(&path)?;
             let dest = component_cache(&app);
@@ -272,6 +277,7 @@ impl Updates {
         } else {
             validate_manifest(read_json(&path)?, &url)?
         };
+        self.checked = true;
         self.refresh();
         let n = self.rows.iter().filter(|r| r["available"] == true).count();
         Ok(if n == 0 {
@@ -389,8 +395,6 @@ impl Updates {
         if id == "app" || !self.rows.iter().any(|r| r["id"] == id) {
             return Err("请选择有效的构建组件".into());
         }
-        // A matching release ZIP retains its signed version offline. Other local
-        // packages still go through the selected component's format validator.
         import::install_component(id, source, self.known_version(id, source))
     }
 
@@ -404,10 +408,11 @@ impl Updates {
     pub(super) fn install_batch(&mut self, params: &Value) -> Result<Vec<Value>, String> {
         let items = params["items"].as_array().filter(|a| (1..=32).contains(&a.len()))
             .ok_or("请选择 1 至 32 个组件包")?;
+        if !self.checked && items.iter().any(|item| item.get("path").is_none() && item["component"] != "app") {
+            let _ = self.check();
+        }
         self.refresh();
         let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
-        // Downloads can overlap. Activation updates a shared build-paths.json,
-        // so apply verified packages in request order, once per component.
         let mut files = std::thread::scope(|scope| {
             let mut pending = BTreeMap::new();
             for item in items {
@@ -434,7 +439,7 @@ impl Updates {
         for item in items {
             let mut id = item["component"].as_str().unwrap_or("").to_owned();
             let result = (|| -> Result<(), String> {
-                if id == "app" { return Err("请通过版本选择更新上位机".into()); }
+                if id == "app" { return Err("请通过版本列表更新工作台（RTStudio）".into()); }
                 let source = match item.get("path") {
                     Some(v) => PathBuf::from(v.as_str().filter(|s| !s.is_empty()).ok_or("请选择安装包")?),
                     None => files.remove(id.as_str()).ok_or("该组件没有可安装的更新或已选择")??,
@@ -462,6 +467,9 @@ impl Updates {
     }
 
     pub(super) fn download(&mut self, id: &str) -> Result<String, String> {
+        if !self.checked {
+            let _ = self.check();
+        }
         self.refresh();
         if !self
             .rows

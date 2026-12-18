@@ -66,7 +66,6 @@ static void release_after_motion(CanFdTransport *state) {
     canfd_transport_poll(state, NULL, &config, 2);
     assert(state->mailbox.values[0] == 1.0f && state->mailbox.values[14] == 2.0f);
     assert(host_request_checksum(&state->mailbox) == state->mailbox.reserved);
-    /* A 64-byte motion RxPDO keepalive (flags=0) must preserve values[10..14] sound slots. */
     incoming = (CanFdRawFrame){.id = 0x202, .length = 64, .data = {10, 0, 0, 0, 15, 0, 9}};
     byte_order_write_u32_le(incoming.data + 8, 0x40400000u);
     canfd_transport_poll(state, NULL, &config, 3);

@@ -1,5 +1,3 @@
-//! Independent native views share the active project and telemetry stream.
-//! Dock layout and toolbar state in the main window stay intact.
 use super::*;
 
 use nsh_core::geometry::Bounds;
@@ -38,8 +36,6 @@ impl StudioCtx {
     }
 }
 
-// The pointer and the surface frame are both expressed in logical points.
-// Keep the title bar reachable even on a display left of the primary one.
 fn placement(at: Point<Points>, size: Size<Points>, area: Bounds<Points>) -> Point<Points> {
     let x = area.origin.x.0;
     let y = area.origin.y.0;
@@ -53,7 +49,6 @@ fn placement(at: Point<Points>, size: Size<Points>, area: Bounds<Points>) -> Poi
 pub(crate) fn detach(ctx: &StudioCtx, panel: &str, at: Option<Point<Points>>) {
     let ctx = ctx.clone();
     let id = panel.to_owned();
-    // Finish the DockArea responder's drop before changing tab visibility.
     let _ = set_timeout(Duration::from_millis(1), move || {
         if let Err(reason) = open(&ctx, &id, at) {
             ctx.push_toast("warning", "无法悬浮面板", reason);

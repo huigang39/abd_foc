@@ -1,4 +1,3 @@
-//! Attachments only enter the draft through a native user gesture.
 use super::*;
 use nsh_core::{PasteEvent, access::file_url_path, element::FileDropEvent};
 
@@ -30,7 +29,6 @@ fn from_paths(uris: &[String]) -> Result<Vec<Incoming>, String> {
 }
 
 fn pasted(event: &PasteEvent) -> Result<Vec<Incoming>, String> {
-    // Explorer may offer a file and a bitmap preview of that same file.
     if !event.uris.is_empty() {
         return from_paths(&event.uris);
     }
@@ -70,7 +68,7 @@ fn dropped(event: &FileDropEvent) -> Result<Vec<Incoming>, String> {
 impl Chat {
     pub(super) fn paste(self, ctx: &StudioCtx, event: &PasteEvent) {
         match pasted(event) {
-            Ok(files) if files.is_empty() => {} // Native input inserts regular text.
+            Ok(files) if files.is_empty() => {}
             Ok(files) => self.import(ctx, Some(files)),
             Err(e) => ctx.push_toast("warning", "未添加附件", e),
         }
@@ -124,7 +122,6 @@ impl Chat {
                 .map_err(|_| "读取附件失败")?
             }
             .await;
-            // A late file dialog or decoder must not leak attachments to a new chat.
             if !Rc::ptr_eq(&worker, &self.worker.get_untracked()) {
                 return;
             }
@@ -158,8 +155,6 @@ impl Chat {
         }
     }
 
-    // Keep recent thumbnails in this chat only. The local transcript and
-    // future resumed sessions get filenames, never the uploaded image bytes.
     pub(super) fn remember_images(self, files: &[Arc<Attachment>]) {
         if files.iter().any(|f| f.image) {
             let row = self.history.with_untracked(Vec::len) - 1;

@@ -80,7 +80,15 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         let enter = ctx.clone();
         let submit = ctx.clone();
         let history = root.as_deref().map(recent_devices).unwrap_or_default();
-        on_key("escape", move |_| prompt.set(None));
+        on_key_with(
+            "escape",
+            KeyOptions {
+                when: nsh_core::keymap::When::Always,
+                over_focused: nsh_core::keymap::OverFocused::Always,
+                ..Default::default()
+            },
+            move |_| prompt.set(None),
+        );
 
         let mut card = view()
             .flex()
@@ -129,24 +137,20 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             .border_color(pal::control_border())
                             .text_sm()
                             .text_color(pal::TEXT_PRIMARY)
-                            .placeholder("输入设备编号，或留空直接连接")
+                            .placeholder("设备编号（选填）")
                             .auto_focus(true)
                             .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
                             .on_submit(move |s: &str| connect(&enter, s)),
                     )
                     .child(dynamic(move || {
                         let value = draft.get();
-                        let (hint, color) = match device_sn::normalize(&value) {
-                            Err(e) => (e.to_owned(), pal::DANGER),
-                            Ok(sn) => (
-                                format!(
-                                    "记录目录  devices/{}/",
-                                    sn.unwrap_or(device_sn::UNASSIGNED)
-                                ),
-                                pal::TEXT_SECONDARY,
-                            ),
-                        };
-                        text(hint).text_xs().text_color(color).into_element()
+                        match device_sn::normalize(&value) {
+                            Err(e) => text(e.to_owned())
+                                .text_xs()
+                                .text_color(pal::DANGER)
+                                .into_element(),
+                            Ok(_) => view().into_element(),
+                        }
                     })),
             );
         if !history.is_empty() {
@@ -160,12 +164,10 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         let value = draft.get();
                         let filter = value.trim().to_lowercase();
                         let mut list = view().flex().flex_col().gap_0p5().w_full();
-                        let mut any = false;
                         for sn in history
                             .iter()
                             .filter(|sn| sn.to_lowercase().contains(&filter))
                         {
-                            any = true;
                             let selected = value.trim() == sn;
                             let choice = sn.clone();
                             list = list.child(
@@ -203,13 +205,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                                     .text_color(pal::TEXT_FAINT),
                                             ),
                                     ),
-                            );
-                        }
-                        if !any {
-                            list = list.child(
-                                text("新编号将在连接时加入记录")
-                                    .text_xs()
-                                    .text_color(pal::TEXT_FAINT),
                             );
                         }
                         list.into_element()

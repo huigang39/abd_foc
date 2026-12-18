@@ -107,7 +107,6 @@ static bool pwm_init(void) {
     if (HAL_HRTIM_Init(&pwm) != HAL_OK)
         return false;
     HRTIM_TimeBaseCfgTypeDef base = {0};
-    // One master compare per acquisition. A/B/C keep the full PWM carrier.
     base.Period = period_ticks * configuration.adc_trigger_divider;
     base.PrescalerRatio = HRTIM_PRESCALERRATIO_DIV1;
     base.Mode = HRTIM_MODE_CONTINUOUS;

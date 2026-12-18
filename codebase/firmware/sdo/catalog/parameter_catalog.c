@@ -257,7 +257,6 @@ void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         drive_config->torque.dob.inertia_output_kg_m2 = v * drive_config->ratio * drive_config->ratio;
         break;
     case 0x7007:
-        /* Keep the electrical-zero sweep specified in output rad/s. */
         drive_config->calibration.sweep_s *= drive_config->pole_pairs / v;
         drive_config->pole_pairs = v;
         break;
@@ -302,7 +301,6 @@ void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         if (id == 0x7104) drive_config->board_amp_gain = v;
         float next = id == 0x7105 ? v : 1.0f / (drive_config->board_shunt_ohm * drive_config->board_amp_gain);
         if (old != next) {
-            // Preserve per-phase ADC reference/calibration factors.
             for (unsigned i = 0; i < 3; ++i)
                 drive_config->adc_current_scale_a[i] *= next / old;
             drive_config->phase_scale_a = next;
@@ -484,7 +482,6 @@ bool parameter_value_valid(const ParameterDefinition *definition, float v) {
 }
 
 static bool startup_settings_valid(const DriveConfig *config) {
-    /* The single-core NEO USARTs run at 100 MHz. Use the board generator's divider rules. */
     const uint32_t clock = 100000000u;
     if (config->encoder_baud && (config->encoder_baud < 9600u || config->encoder_baud > 6250000u ||
                                  clock % config->encoder_baud != 0u))
@@ -856,7 +853,7 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
         add(parameters, limits, 0x6202, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
             "摩擦补偿", "库仑摩擦", "A", 0, 1e6f);
         add(parameters, limits, 0x6203, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-            "摩擦补偿", "粘性系数", "A*s/rad", 0, 1e6f);
+            "摩擦补偿", "黏滞系数", "A*s/rad", 0, 1e6f);
         add(parameters, limits, 0x6204, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
             "摩擦补偿", "过渡速度", "rad/s", .000001f, 1e6f);
         add(parameters, limits, 0x6205, PARAMETER_FLOAT32, PARAMETER_DISABLED,
@@ -1003,8 +1000,6 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             -1e6f,
             1e6f);
         if (limits->torque.zero.output_step_rad > 0) {
-            /* The gain can be restored from flash after this catalogue is built.
-             * Enforce the gain-dependent bound in torque_residual_validate. */
             add(parameters, limits, 0x6103, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_INTEGER,
                 "力矩传感器", "上报补偿 (0关 1记忆 2滞回)", "", 0, 2);
             add(parameters, limits, 0x6104, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,

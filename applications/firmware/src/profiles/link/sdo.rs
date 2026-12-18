@@ -31,7 +31,7 @@ fn classify_sdo_entry(
             } else if key.starts_with("torque") {
                 Some("力矩环")
             } else if key.starts_with("pd") {
-                Some("PD环")
+                Some("PD 环")
             } else if matches!(
                 key,
                 "ifCurrentA" | "vfVoltsPerHz" | "vfBoostV" | "openLoopAccelerationRadS2"
@@ -452,7 +452,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
                             let lbl = crate::configuration::label(&opt["label"]);
                             if matches!(
                                 lbl.as_ref(),
-                                "尚未确定" | "待确定" | "尚未确认" | "未确认" | "未选择"
+                                "尚未确定" | "待确定" | "尚未确认" | "未确认" | "未选择" | "待选择" | "请选择"
                             ) || matches!(
                                 opt["value"].as_str(),
                                 Some("unselected" | "unconfirmed")
@@ -652,7 +652,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
             crate::sdo::catalog()[&0x7009].index,
             "actuator.rated_speed_rpm",
             "/motor/ratedSpeedRpm",
-            "额定速度",
+            "额定转速",
             "电机参数",
             "f32",
             "rpm",
@@ -663,7 +663,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
             crate::sdo::catalog()[&0x700A].index,
             "actuator.max_speed_rpm",
             "/motor/maxSpeedRpm",
-            "峰值速度",
+            "峰值转速",
             "电机参数",
             "f32",
             "rpm",
@@ -696,7 +696,7 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
             crate::sdo::catalog()[&0x700D].index,
             "actuator.max_output_torque_nm",
             "/reducer/maxOutputTorqueNm",
-            "最大输出力矩",
+            "峰值输出力矩",
             "减速器参数",
             "f32",
             "N·m",
@@ -998,7 +998,6 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
     }
     let _ = sdo_offset;
 
-    // Incomplete projects still expose the static entries as read-only.
     let preview = foc.map(preview::from_foc).unwrap_or_default();
     bind_entries(sdo_entries, preview)
 }

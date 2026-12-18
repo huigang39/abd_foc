@@ -332,8 +332,6 @@ fn verified(success: bool, text: &str, segments: &[super::image::Segment]) -> bo
                 .count()
                 == segments.len()
         } else {
-            // Commander 6.90 prints the verification file, byte count and target
-            // address, without echoing the loadfile and verifybin commands.
             let mut lines = download
                 .lines()
                 .map(str::trim)

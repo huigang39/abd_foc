@@ -1,4 +1,3 @@
-//! Build target, toolchain discovery and boot layout depend on the current environment.
 use super::*;
 
 impl ProjectService {
@@ -86,12 +85,7 @@ impl ProjectService {
             .flatten()
             .map(|address| format!("0x{address:08X}"));
         let boot_summary = match dep.boot {
-            deployment::BootMode::None => deployment::primary_entry_address(&self.configuration)
-                .map(|addr| format!("复位直启: 主核直接链接至 0x{addr:08X}，无需烧录额外引导程序"))
-                .unwrap_or_else(|| "复位直启: 无需烧录额外引导程序".into()),
-            deployment::BootMode::Managed => {
-                "ABD 生成: 自动分配引导扇区与双备份升级区，支持在线升级".into()
-            }
+            deployment::BootMode::None | deployment::BootMode::Managed => String::new(),
             deployment::BootMode::External => match flash_plan["imageBase"].as_u64() {
                 Some(base) => {
                     if let Some(vector) = flash_plan["bootVectorAddress"].as_u64() {

@@ -372,7 +372,6 @@ pub fn header(layout: &Value) -> String {
     if let Some(vector) = layout["cm7"]["bootVectorAddress"].as_u64() {
         result.push_str(&format!("#define FLASH_CM7_BOOT_VECTOR_ADDRESS 0x{vector:08X}u\n"));
     }
-    // Keep history metadata proportional to the largest configured partition.
     let mut slots = 16;
     for region in layout["backup"].as_object().into_iter().flat_map(|m| m.values()) {
         let bytes = region["maxBytes"].as_u64().unwrap_or(0);

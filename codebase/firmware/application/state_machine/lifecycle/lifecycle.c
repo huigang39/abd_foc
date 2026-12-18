@@ -89,8 +89,6 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
         }
         if (drive_state->calibration_kind == 4u) {
             ref->friction_calibration = true;
-            /* Use the filtered measured shaft speed, not a difference over a
-             * few PWM periods, for back-EMF feedforward during the sweep. */
             ref->electrical_speed_rad_s = drive_state->torque.motor_speed * drive_config->pole_pairs;
             const FrictionThermal *thermal = &drive_state->thermal;
             if (thermal->requested && thermal->phase == FT_RELEASE) {

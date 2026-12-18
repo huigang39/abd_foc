@@ -3,8 +3,6 @@
 #include "calibration.h"
 #include <math.h>
 
-/* Absolute output-shaft speeds, independent of the gear ratio and of the
- * configured ceiling. A smaller ceiling omits unsupported levels. */
 static const float levels[FRICTION_LEVELS] = {.02f, .05f, .10f, .20f, .50f, 1, 2, 3.5f, 5};
 
 static float clamp(float value, float lo, float hi) {
@@ -115,10 +113,6 @@ static bool solve(double matrix[5][6], double output[5], unsigned count) {
 
 static void fit_candidate(const FrictionIdentificationConfig *config,
                           FrictionIdentificationState *state, float stribeck) {
-    /* The two breakaway medians are observations. Elastic preload can
-     * make one of them smaller than the sliding current. Fit them jointly
-     * with the slow plateaus instead of forcing the curve through them.
-     * Columns: Fc, normalized viscosity, bias, Fs+ - Fc, Fs- - Fc. */
     double normal[5][6] = {{0}}, coefficients[5];
     float exponential[FRICTION_SPEED_SAMPLES];
     for (unsigned i = 0; i < state->sample_count + 2; ++i) {
@@ -180,8 +174,6 @@ static void fit_candidate(const FrictionIdentificationConfig *config,
     }
 }
 
-/* Keep a short, time-weighted trace around each release. Position differences
- * over 4 ms avoid differentiating individual quantized encoder updates. */
 static void capture_interval(FrictionIdentificationState *state,
                              const FrictionIdentificationInput *input, uint32_t elapsed) {
     state->current_integral += input->iq_a * elapsed;
@@ -246,14 +238,10 @@ static void static_step(const FrictionIdentificationConfig *config,
         state->moving_us = elapsed;
         state->sample_started_us = input->position_sample_us;
     } else if (state->moving_us) {
-        /* Smooth the current release, then check retained motion while
-         * unpowered. Do not require the joint to coast against static friction. */
         const uint32_t coast_us = input->position_sample_us - state->sample_started_us;
         state->effort_a *= 1 - calibration_blend(coast_us / 16000.f);
         if (coast_us < 16000u) return;
         const bool settled = coast_us >= 48000u;
-        /* Estimate the elastic part of the stroke, so reloading a spring
-         * cannot repeatedly terminate the ramp at the same deflection. */
         if (settled || travel < .0001)
             state->recoil_rad = fmaxf(state->recoil_rad,
                 clamp(state->release_travel_rad - (float)travel, 0, .0015f));
@@ -266,8 +254,6 @@ static void static_step(const FrictionIdentificationConfig *config,
             state->transient[state->trial].count = state->transient[state->trial].next = 0;
         } else if (settled) {
             ++state->trial;
-            /* The initial bearing preload is unknown. Establish both end
-             * states once before comparing three like-for-like releases. */
             if (!state->conditioned && state->trial == FRICTION_PRELOAD_TRIALS) {
                 state->conditioned = true;
                 state->trial = 0;
@@ -335,8 +321,6 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
         state->completed = true;
         return true;
     }
-    /* Measure opposite directions consecutively at each level, then repeat
-     * the sweep. Every reversal first decelerates to zero with zero slope. */
     const bool stopping = state->phase == FRICTION_STOP;
     const float target = stopping ? 0 : (state->plateau & 1u ? -1 : 1) *
         levels[(state->plateau / 2) % (state->sample_count / 4)];
@@ -378,8 +362,6 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
     if (!state->sampling && input->now_us - state->phase_started_us > adjustment_us) {
         fail(state, 0x54u); return false;
     }
-    /* Gain scheduling belongs only to the calibration controller. Increase
-     * low-speed damping and integral bandwidth without stepping its output. */
     const float scale = clamp(sqrtf(.25f / fmaxf(.02f, fabsf(state->reference_rad_s))), 1, 4);
     const float kp = config->speed_kp * scale;
     const float ki = config->speed_ki * scale * scale * sqrtf(scale);

@@ -1,4 +1,3 @@
-"""Run the real Windows installer and launcher with a disposable user profile."""
 import argparse
 import hashlib
 import json
@@ -66,7 +65,6 @@ def run(stable, candidate, online, background=False, reinstall=False):
             assert cmd("--version")["version"]==expected
         assert cmd("--version")["version"]==stable
         if reinstall:
-            # A client that assumes the old ZIP name needs a one-time setup upgrade.
             marker = temp / "ABD-FOC" / "projects" / "keep-me.txt"
             marker.parent.mkdir(parents=True, exist_ok=True)
             marker.write_bytes(b"preserve me")

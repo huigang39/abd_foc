@@ -2,8 +2,6 @@
 
 void torque_harmonic_observe(TorqueHarmonicFit *fit, unsigned n, float motor_phase,
                              float output_phase, float torque) {
-    /* Fit the actual simultaneous angles. Folding all turns onto the motor
-     * circle first would discard the output-side ripple. */
     float x[TORQUE_FIT_DIM] = {1};
     torque_harmonic_basis(motor_phase, output_phase, x + 1);
     x[n] = torque;
@@ -12,8 +10,6 @@ void torque_harmonic_observe(TorqueHarmonicFit *fit, unsigned n, float motor_pha
             fit->gram[i][j] += (double)x[i] * x[j];
 }
 
-/* Eliminate one column per tick after stopping. The last diagonal holds
- * the residual sum of squares. Reject unobservable combinations of angles. */
 bool torque_harmonic_eliminate(TorqueHarmonicFit *fit, unsigned k, unsigned n) {
     double (*a)[TORQUE_FIT_DIM] = fit->gram;
     if (!isfinite(a[k][k]) || a[k][k] <= a[0][0] * 1e-6) return false;

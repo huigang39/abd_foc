@@ -1,4 +1,3 @@
-//! Reply content. A model-supplied path or URL never selects a local file to read.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use nsh_base::text_view::CodeBlock;
@@ -191,8 +190,6 @@ fn enlarge(src: SharedString) {
 }
 
 pub(super) fn picture(src: &str, alt: &str) -> AnyElement {
-    // Use the same validation on archived content. Never hand paths, SVG or
-    // remote resources to the image loader, even inside Markdown.
     let Some(uri) = src
         .starts_with("data:image/")
         .then(|| normalize(src))

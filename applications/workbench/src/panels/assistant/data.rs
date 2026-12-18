@@ -22,8 +22,6 @@ pub fn can_send(text: &str, files: &[Arc<Attachment>]) -> bool {
     !text.trim().is_empty() || files.iter().any(|file| file.image)
 }
 
-// A Windows screenshot can arrive as a large, uncompressed DIB wrapped in a
-// BMP file. Validate before allocating pixels, and convert on the worker.
 pub fn picture(mut name: String, bytes: Vec<u8>) -> Result<Attachment, String> {
     let bad = "图片无法读取，请检查文件是否完整";
     if bytes.len() as u64 > MAX_PASTE {

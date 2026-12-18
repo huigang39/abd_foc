@@ -1,4 +1,3 @@
-//! The password is local to this view and never becomes a chat draft, RPC or history item.
 use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nsh_core::element::element_ref;
@@ -103,11 +102,6 @@ pub(super) fn prompt(chat: Chat, request: Rc<Request>) -> AnyElement {
                     text("进入开发者模式")
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal::TEXT_PRIMARY),
-                )
-                .child(
-                    text("请输入发布方提供的密码")
-                        .text_sm()
-                        .text_color(pal::TEXT_SECONDARY),
                 )
                 .child(
                     editable_input(value, field)

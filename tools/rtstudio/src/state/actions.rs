@@ -37,6 +37,10 @@ impl StudioCtx {
                 state[key] = doc["uiState"][key].clone();
             }
             self.ui_state.set(state);
+        } else if !show && target.workspace == active {
+            if let Some(api) = self.dock_ref.api::<DockAreaApi>() {
+                api.close_panel(PanelId::new(target.id.to_owned()));
+            }
         }
     }
 
@@ -90,11 +94,13 @@ impl StudioCtx {
                     .map(str::to_owned)
                     .unwrap_or_else(|| self.active_workspace.get_untracked());
                 if let Some(panel) = spec["panel"].as_str() {
-                    let has = self
-                        .dock_layouts
-                        .get_untracked()
-                        .get(&ws_id)
-                        .is_some_and(|l| layout_has_panel(l, panel));
+                    let is_active_ws = ws_id == self.active_workspace.get_untracked();
+                    let has = is_active_ws
+                        && self
+                            .dock_layouts
+                            .get_untracked()
+                            .get(&ws_id)
+                            .is_some_and(|l| layout_has_panel(l, panel));
                     if has {
                         if let Some(api) = self.dock_ref.api::<DockAreaApi>() {
                             api.close_panel(PanelId::new(panel.to_owned()));

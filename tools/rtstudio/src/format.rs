@@ -79,7 +79,7 @@ pub fn format_compact_si_num(v: f64) -> String {
     } else if abs >= 1e6 {
         (1e6, "M")
     } else if abs >= 1e3 {
-        (1e3, "K")
+        (1e3, "k")
     } else if abs > 1e-3 {
         (1.0, "")
     } else if abs >= 1e-3 - 1e-15 {
@@ -134,7 +134,7 @@ enum UnitScalingKind<'a> {
 fn classify_unit_scaling(unit: &str) -> UnitScalingKind<'_> {
     let u = unit.trim();
     match u {
-        "%" | ":1" | "°C" | "bit" | "KiB" | "MiB" | "GiB" | "KB" | "MB" | "GB" | "对" | "倍"
+        "%" | ":1" | "°C" | "℃" | "bit" | "KiB" | "MiB" | "GiB" | "KB" | "MB" | "GB" | "对" | "倍"
         | "1/s" | "1/s²" | "N·m/原始单位" => UnitScalingKind::Fixed,
         "kg·m²" => UnitScalingKind::Inertia,
         "rpm" => UnitScalingKind::Rpm,
@@ -188,7 +188,11 @@ fn classify_unit_scaling(unit: &str) -> UnitScalingKind<'_> {
 
 pub fn format_si_scaled(val: Option<f64>, canonical_unit: &str) -> (String, String, f64) {
     let u = canonical_unit.trim();
-    let norm_u = if u == "kHz" { "KHz" } else { u };
+    let norm_u = match u {
+        "KHz" => "kHz",
+        "℃" => "°C",
+        _ => u,
+    };
     let Some(v) = val else {
         return (String::new(), norm_u.to_owned(), 1.0);
     };
@@ -210,7 +214,7 @@ pub fn format_si_scaled(val: Option<f64>, canonical_unit: &str) -> (String, Stri
         }
         UnitScalingKind::Rpm => {
             if v.abs() >= 1000.0 {
-                (format_scaled_mantissa(v / 1e3), "Krpm".into(), 1e3)
+                (format_scaled_mantissa(v / 1e3), "krpm".into(), 1e3)
             } else {
                 (format_smart_num(v), "rpm".into(), 1.0)
             }
@@ -228,7 +232,7 @@ pub fn format_si_scaled(val: Option<f64>, canonical_unit: &str) -> (String, Stri
             } else if si_abs >= 1e6 {
                 ("M", 1e6)
             } else if si_abs >= 1e3 {
-                ("K", 1e3)
+                ("k", 1e3)
             } else if si_abs >= 1.0 {
                 ("", 1.0)
             } else {
@@ -463,7 +467,7 @@ mod tests {
     fn si_engineering_scaling_and_bidirectional_parsing_roundtrip() {
         assert_eq!(
             format_si_scaled(Some(20_000.0), "Hz"),
-            ("20".into(), "KHz".into(), 1000.0)
+            ("20".into(), "kHz".into(), 1000.0)
         );
         assert_eq!(
             format_si_scaled(Some(24_000_000.0), "Hz"),
@@ -478,22 +482,22 @@ mod tests {
             ("480".into(), "MHz".into(), 1_000_000.0)
         );
         assert_eq!(
-            format_si_scaled(Some(4000.0), "KHz"),
+            format_si_scaled(Some(4000.0), "kHz"),
             ("4".into(), "MHz".into(), 1000.0)
         );
         assert_eq!(
             format_si_scaled(Some(3000.0), "rpm"),
-            ("3".into(), "Krpm".into(), 1000.0)
+            ("3".into(), "krpm".into(), 1000.0)
         );
         assert_eq!(
             format_si_scaled(Some(2_500.0), ""),
-            ("2.5".into(), "K".into(), 1_000.0)
+            ("2.5".into(), "k".into(), 1_000.0)
         );
         assert_eq!(
             format_si_scaled(Some(2_500_000.0), ""),
             ("2.5".into(), "M".into(), 1_000_000.0)
         );
-        assert_eq!(format_compact_si_num(15_000.0), "15K");
+        assert_eq!(format_compact_si_num(15_000.0), "15k");
 
         assert_eq!(
             format_si_scaled(Some(0.095833333), "Ω"),

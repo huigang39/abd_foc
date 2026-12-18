@@ -23,8 +23,6 @@ impl RtlinkDaemonState {
         {
             return;
         }
-        // Stepping 0x0f down to 0x06 only on the wire would leave an enable
-        // waiting for the next non-faulted status. Keep explicit reset pulses.
         self.reset_motion_commands();
         self.last_cmd_write_at = None;
         self.push_log(
@@ -301,7 +299,7 @@ impl RtlinkDaemonState {
                                         "info",
                                         "jlink",
                                         format!(
-                                            "实时内存通道已建立 (S/N {serial} @ {actual_spd} KHz)"
+                                            "实时内存通道已建立（S/N {serial} @ {actual_spd} kHz）"
                                         ),
                                     );
                                 }
@@ -309,12 +307,12 @@ impl RtlinkDaemonState {
                                 self.last_hw_error_at = None;
                             }
                             Err(e) => {
-                                self.lost_jlink(format!("打开 J-Link 失败: {e}"));
+                                self.lost_jlink(format!("打开 J-Link 失败：{e}"));
                                 return;
                             }
                         }
                     } else {
-                        self.lost_jlink("未找到已选探针或目标芯片".into());
+                        self.lost_jlink("未找到所选 J-Link 调试器或目标芯片".into());
                         return;
                     }
                 }

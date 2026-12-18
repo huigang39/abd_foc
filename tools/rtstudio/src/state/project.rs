@@ -84,10 +84,18 @@ impl StudioCtx {
     }
 
     pub fn new_project(&self) {
+        if self.has_unsaved_changes() {
+            self.push_toast("warning", "请先保存当前工程", "");
+            return;
+        }
         self.call_rtcode("project.new", json!({}), None);
     }
 
     pub fn open_project_dialog(&self) {
+        if self.has_unsaved_changes() {
+            self.push_toast("warning", "请先保存当前工程", "");
+            return;
+        }
         let ctx = self.clone();
         self.spawn_task(async move {
             let mut dialog = OpenDialog::files().title("打开工程");
@@ -187,14 +195,27 @@ impl StudioCtx {
                 && params["op"].as_str().is_some_and(|op| {
                     op == "open_workspace_project" || crate::extension::current().sync_operations.contains(&op)
                 }));
+        let wait_edits = saving || opening || method == "project.new";
+        let started = Instant::now();
         let ctx = self.clone();
         let orch = Arc::clone(&self.orch);
         self.spawn_task(async move {
+            if wait_edits && !ctx.edits_ready(started).await {
+                if job.is_some() {
+                    ctx.active_job.set(None);
+                }
+                if let Some((key, _, fail_title)) = job {
+                    ctx.push_keyed_toast(key, "danger", fail_title, "刚才的配置修改未通过校验");
+                }
+                if let Some(tx) = reply {
+                    let _ = tx.send(json!({"ok":false,"error":"刚才的配置修改未通过校验"}));
+                }
+                return;
+            }
             let result = blocking(move || {
                 let wb = if opening {
                     let path = params["path"].as_str().ok_or("请选择工程文件")?;
                     let loaded = resolve_selection(Path::new(path))?;
-                    // Opening a configuration needs no toolchain, just like startup restore.
                     params = json!({"path":loaded.project_path,"syncProfiles":false,"allowMissingSdk":true});
                     Some(loaded)
                 } else {
@@ -222,7 +243,6 @@ impl StudioCtx {
                     }
                     let imported = importing.then(|| st["lastBuildStatus"].as_str().unwrap_or("导入完成").to_owned());
                     let name = st["projectName"].as_str().unwrap_or("当前工程").to_owned();
-                    // Profile synchronization can finish out of order after a quick revert.
                     let stale = edit.is_some()
                         && st["revision"].as_u64() < ctx.code_state.get_untracked()["revision"].as_u64();
                     if let Some(loaded) = wb {

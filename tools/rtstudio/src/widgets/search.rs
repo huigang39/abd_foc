@@ -216,12 +216,12 @@ pub(super) fn search_menu(
                 .text_color(pal::TEXT_MUTED)
         })
         .render_item(move |entry: &CommandEntry| {
-            let meta = entries_memo
-                .get_untracked()
-                .into_iter()
-                .find(|x| x.id == entry.id.as_str());
-            let ic_opt = meta.as_ref().and_then(|m| m.icon);
-            let hint_txt = meta.map(|m| m.hint).unwrap_or_default();
+            let (ic_opt, hint_txt) = entries_memo.with_untracked(|list| {
+                list.iter()
+                    .find(|x| x.id == entry.id.as_str())
+                    .map(|m| (m.icon, m.hint.clone()))
+                    .unwrap_or((None, String::new()))
+            });
             view()
                 .flex()
                 .flex_row()
@@ -403,14 +403,13 @@ pub(crate) fn searchable_commands(
                     return;
                 }
                 let current = selected.get_untracked();
-                let pos = ids
-                    .iter()
-                    .position(|id| Some(id) == current.as_ref())
-                    .unwrap_or(0);
-                let next = if step.abs() == 1 {
-                    (pos as isize + step).rem_euclid(ids.len() as isize) as usize
-                } else {
-                    pos.saturating_add_signed(step).min(ids.len() - 1)
+                let next = match ids.iter().position(|id| Some(id) == current.as_ref()) {
+                    Some(pos) if step.abs() == 1 => {
+                        (pos as isize + step).rem_euclid(ids.len() as isize) as usize
+                    }
+                    Some(pos) => pos.saturating_add_signed(step).min(ids.len() - 1),
+                    None if step < 0 => ids.len() - 1,
+                    None => 0,
                 };
                 if let Some(api) = nav.api::<nsh_base::CommandApi>() {
                     api.highlight(ids[next].to_string());
@@ -470,10 +469,8 @@ pub(crate) fn searchable_commands(
                         .bg(AdaptiveColor::TRANSPARENT)
                         .auto_focus(true)
                         .placeholder(placeholder)
-                        .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
                         .on_focus(move || focused.set(true))
-                        .on_blur(move || focused.set(false))
-                        .on_submit(move |_: &str| accept()),
+                        .on_blur(move || focused.set(false)),
                 )
                 .when_some(shortcut, |row, kbd| {
                     row.child(

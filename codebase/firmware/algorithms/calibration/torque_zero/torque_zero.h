@@ -12,11 +12,9 @@ typedef struct {
     float travel_rad, velocity_rad_s, acceleration_rad_s2;
     float position_tolerance_rad, sample_current_a, speed_kp, speed_ki;
     float pair_gap_nm, repeat_nm, direction_repeat_nm;
-    float output_step_rad; /* zero disables the optional bearing fit */
+    float output_step_rad;
 } TorqueZeroConfig;
 
-/* Stored in the same, pre-gain sensor units as zero_nm. The opposite
- * approach has residual -positive_raw_nm relative to the paired mean. */
 typedef struct {
     float positive_raw_nm, stiffness_raw_nm_rad;
 } TorqueResidualModel;
@@ -47,7 +45,7 @@ typedef struct {
     SCurve trajectory;
     bool planned;
     float velocity, integral, effort, current_square_a2;
-    float sensor_gain; /* latched for converting the accepted fit back to storage units */
+    float sensor_gain;
     float means[2], direction_min[2], direction_max[2], result_min, result_max;
     float pair_means[8][2];
     TorqueReversalFit reversal;
@@ -63,7 +61,7 @@ typedef struct {
     uint32_t now_us, sequence;
     double position_rad;
     float speed_rad_s, id_a, iq_a, minimum_effort, maximum_effort;
-    float measured_nm, sensor_gain; /* gain and harmonic applied, no previous zero */
+    float measured_nm, sensor_gain;
     bool valid, stationary, pwm_enabled;
 } TorqueZeroInput;
 

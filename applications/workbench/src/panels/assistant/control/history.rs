@@ -1,10 +1,6 @@
-//! Guided browsing uses the same read-only history requests as direct plots.
-//! Only the selected window's metadata goes to the model, never its sample rows.
 use super::*;
 use rt_shared::device_sn::UNASSIGNED;
 
-// Match complete, unqualified browse commands only. Leave detailed questions,
-// negative instructions, log requests and follow-ups to the model.
 pub(crate) fn shortcut(text: &str) -> Option<&'static str> {
     let compact = text
         .split_whitespace()

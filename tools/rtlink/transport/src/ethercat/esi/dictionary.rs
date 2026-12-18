@@ -1,11 +1,7 @@
-//! Resolve CoE object types within the containing ESI device.
-
 use super::{DataType, Node, Object, child, number, text, value};
 use std::collections::HashMap;
 
 pub(super) fn objects(device: Node<'_, '_>) -> Result<Vec<Object>, String> {
-    // Name resolution is device-local and the first definition wins. Borrow the
-    // XML nodes so each SDO lookup needs neither a tree walk nor an owned name.
     let mut types = HashMap::new();
     for ty in device.descendants().filter(|n| n.has_tag_name("DataType")) {
         if let Some(name) = child(ty, "Name").and_then(|n| n.text()) {
@@ -36,7 +32,6 @@ pub(super) fn objects(device: Node<'_, '_>) -> Result<Vec<Object>, String> {
                 continue;
             }
         }
-        // No usable subitems. A valid parent can still describe a scalar.
         if let Some(field) = field(object, index, 0, None) {
             out.push(field);
         }

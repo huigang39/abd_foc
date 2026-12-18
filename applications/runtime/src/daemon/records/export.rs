@@ -23,8 +23,6 @@ fn list(dir: &Path) -> Result<Value> {
             }))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    // A process terminated before disconnect can still have committed blocks.
-    // The session summary is only finalized on a clean close.
     if sessions.iter().any(|s| s["endedAt"].is_null()) {
         let scope = read(dir, 3)?;
         let mut counts =
@@ -58,7 +56,6 @@ fn list(dir: &Path) -> Result<Value> {
     Ok(json!({"sessions":sessions,"calibrations":runs}))
 }
 
-// A single connection can change channel layout. Keep one stable header in the exported CSV.
 pub(super) fn sample_blocks(
     db: &Connection,
     session: i64,

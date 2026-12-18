@@ -24,8 +24,6 @@ pub struct PreviousComponent {
 }
 
 impl PreviousComponent {
-    // Select by a stable identifier, not by an index that can change on refresh.
-    // A switch request cannot introduce a new directory.
     pub fn key(&self, component: &str) -> String {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
@@ -82,7 +80,6 @@ impl BuildPaths {
         saved.retain(|item| item.root != root && !installed.as_ref().is_some_and(|new| {
             !new.sha256.is_empty() && item.version.as_ref().is_some_and(|v| v.sha256 == new.sha256)
         }));
-        // Keep the most recent alternative readable by older clients, too.
         if saved.is_empty() {
             config.previous.remove(id);
         } else {
@@ -235,7 +232,6 @@ pub fn configured_sdk(platform_id: &str) -> Option<PathBuf> {
 }
 
 pub fn workspace_root() -> PathBuf {
-    // Imported firmware is a build input. Projects and the catalog stay with the app.
     let root = std::env::var_os("ABD_FOC_ROOT")
         .filter(|value| !value.is_empty())
         .or_else(|| std::env::var_os("ADB_FOC_ROOT").filter(|value| !value.is_empty()))
@@ -265,10 +261,14 @@ pub fn workspace_root() -> PathBuf {
 
 fn bundled_root(executable: &Path) -> Option<PathBuf> {
     let directory = executable.parent()?;
-    directory
+    if directory.join("catalog/project_options.json").is_file() {
+        return Some(directory.to_path_buf());
+    }
+    let resources = directory.parent()?.join("Resources");
+    resources
         .join("catalog/project_options.json")
         .is_file()
-        .then(|| directory.to_path_buf())
+        .then_some(resources)
 }
 
 pub fn renamed_directory(parent: &Path, name: &str, legacy: &str) -> PathBuf {
@@ -321,7 +321,10 @@ pub fn resolve_project_file(dir_or_file: &Path) -> PathBuf {
 }
 
 pub fn projects_directory(root:&Path)->PathBuf {
-    if actuator_updates::installed_base().is_some(){
+    let in_app_bundle = root
+        .components()
+        .any(|c| c.as_os_str().to_string_lossy().ends_with(".app"));
+    if actuator_updates::installed_base().is_some() || in_app_bundle {
         data_directory().join("projects")
     } else {
         root.join("projects")

@@ -147,7 +147,7 @@ pub fn ensure_gui_running(
             return Ok(p);
         }
         return Err(format!(
-            "无法连接指定的 rtstudio GUI 端口 127.0.0.1:{p}, 请确认上位机已启动"
+            "无法连接指定的 rtstudio GUI 端口 127.0.0.1:{p}, 请确认工作台已启动"
         ));
     }
     if let Some(p) = discover_gui_port() {
@@ -155,7 +155,7 @@ pub fn ensure_gui_running(
     }
     if !open_if_missing {
         return Err(
-            "未检测到正在运行的 rtstudio GUI 上位机(请先打开 rtstudio, 或去掉 --no-open 自动启动)"
+            "未检测到正在运行的 RTStudio 工作台(请先打开 rtstudio, 或去掉 --no-open 自动启动)"
                 .into(),
         );
     }

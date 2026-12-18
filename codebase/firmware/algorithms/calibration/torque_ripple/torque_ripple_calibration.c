@@ -69,8 +69,6 @@ void torque_ripple_calibration_step(DriveState *drive, uint32_t elapsed_us) {
             const float gain = drive->config.torque.harmonic.gain;
             drive->config.torque.harmonic = state->result;
             drive->config.torque.harmonic.gain = gain;
-            /* The moving DC component includes bearing drag. Drives with
-             * paired output-side zeroing own their tare independently. */
             if (!drive->config.torque.zero_enabled || !drive->config.torque.zero.output_step_rad)
                 drive->config.torque.zero_nm = state->zero_nm / drive->config.torque.sensor_gain;
         }

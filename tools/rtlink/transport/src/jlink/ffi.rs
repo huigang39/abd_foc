@@ -297,7 +297,7 @@ impl Jlink {
             };
             if code < 0 {
                 return Err(format!(
-                    "无法选择 J-Link {serial}. 请重新插入探针并刷新列表(错误码 {code})"
+                    "无法选择 J-Link {serial}. 请重新插拔调试器并刷新列表(错误码 {code})"
                 ));
             }
         }
@@ -309,7 +309,7 @@ impl Jlink {
             unsafe { close() };
             return Err(crate::diagnostics::message(
                 "无法打开 J-Link",
-                "请检查 USB 连接, 并关闭正在使用此探针的其他程序",
+                "请检查 USB 连接, 并关闭正在占用此调试器的其他程序",
                 detail,
             ));
         }
@@ -381,7 +381,7 @@ impl Jlink {
         let interface = unsafe { select_interface(interface_kind.id()) };
         if interface < 0 {
             return Err(format!(
-                "无法选择 {} 接口, 请检查探针支持情况",
+                "无法选择 {} 接口, 请检查调试器是否支持该接口",
                 interface_kind.name()
             ));
         }
@@ -412,7 +412,7 @@ impl Jlink {
         let code = unsafe { connect() };
         if code < 0 || unsafe { is_connected() } == 0 {
             return Err(format!(
-                "探针已打开, 但无法连接芯片. 请检查设备供电, 调试接口接线, 或降低调试速度(错误码 {code})"
+                "调试器已打开, 但无法连接芯片. 请检查设备供电, 调试接口接线, 或降低调试速度(错误码 {code})"
             ));
         }
         detail.fill(0);
@@ -621,7 +621,7 @@ impl Jlink {
             unsafe { (api.start)(blocks.as_ptr(), blocks.len() as i32, period_us as i32, 1) };
         if result < 0 {
             return Err(format!(
-                "HSS 启动失败({result}), 请减少通道, 降低采样率或检查探针是否支持 HSS"
+                "HSS 启动失败({result}), 请减少通道, 降低采样率或检查调试器是否支持 HSS"
             ));
         }
         self.hss_running = true;

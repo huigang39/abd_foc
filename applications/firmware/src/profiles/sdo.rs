@@ -44,7 +44,6 @@ pub(crate) fn catalog() -> &'static BTreeMap<u16, Parameter> {
         let mut previous = 0;
         for section in sections {
             let page = section["page"].as_str().unwrap();
-            // Keep the wire index in its original namespace when a readback moves in the UI.
             let display_page = section["displayPage"].as_str();
             assert!(display_page.is_none_or(|id| PAGES.contains(&id)));
             let title = section["title"].as_str().unwrap();

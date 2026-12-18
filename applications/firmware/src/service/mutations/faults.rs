@@ -6,7 +6,6 @@ fn assign(project: &mut Value, id: &str, code: u64, order: Option<usize>) -> Res
         .find(|f| f["id"] == id)).ok_or("找不到故障，请刷新故障表")?;
     let kind = rule["detection"]["kind"].as_str().ok_or("该行缺少检测类型")?.to_owned();
     rule["code"] = json!(code);
-    // Remember the slot even if this rule is later unchecked.
     let slot = &mut design["faultTable"][&kind];
     slot["code"] = json!(code);
     if let Some(index) = order {
@@ -18,8 +17,6 @@ fn assign(project: &mut Value, id: &str, code: u64, order: Option<usize>) -> Res
 impl ProjectService {
     fn accept_fault_layout(&mut self, mut next: Value) -> Result<(), String> {
         deployment::fault_codes::validate(&next)?;
-        // If moving back or restoring the original number, discard redundant
-        // ordering metadata so a reverted edit does not request a rebuild.
         let baseline = &self.build_baseline["firmware"];
         let original = &baseline["faultTable"];
         let mut restored = next.clone();

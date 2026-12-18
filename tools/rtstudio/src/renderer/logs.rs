@@ -96,8 +96,6 @@ pub(super) fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
         .into_element()
 }
 
-// The device sends the same log history on each fast telemetry tick.
-// Keep one snapshot to avoid rebuilding text widgets for unrelated updates.
 fn log_snapshot(previous: &mut Rc<[Value]>, rows: &[Value]) -> Rc<[Value]> {
     if previous.as_ref() != rows {
         *previous = Rc::from(rows);
@@ -134,8 +132,6 @@ fn copy_logs(ctx: &StudioCtx, rows: &[Value], selected: &LogSelection) {
     }
     let owner = ctx.clone();
     let count = if matches!(selected, LogSelection::All) { rows.len() } else { 1 };
-    // The context menu is disposed on click. Its own tasks would be cancelled
-    // before the platform clipboard request gets a chance to run.
     ctx.spawn_task(async move {
         use nsh_core::element::ClipboardWrite;
         for attempt in 0..3 {
@@ -233,16 +229,19 @@ fn log_rows(
                 .border_color(pal::BORDER)
                 .child(
                     text(ts_txt)
-                        .w(px(86.0))
+                        .w(px(104.0))
                         .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .app_class("tabular-nums")
                         .text_xs()
                         .font_family(pal::FONT_MONO)
                         .text_color(pal::TEXT_FAINT),
                 )
                 .child(
                     text(src.to_owned())
-                        .w(px(72.0))
+                        .w(px(76.0))
                         .flex_shrink_0()
+                        .truncate()
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(lvl_c),
@@ -265,10 +264,10 @@ mod tests {
     #[test]
     fn copy_uses_the_clicked_row_or_the_entire_selection_in_display_order() {
         let rows = [json!({"date":"今天","timestamp":"15:51","level":"warn","source":"jlink","message":"中断"}),
-                    json!({"message":"启动 20 ℃"})];
+                    json!({"message":"启动 20 °C"})];
         let line = "今天\t15:51\twarn\tjlink\t中断";
         assert_eq!(selected_text(&rows, &LogSelection::One(log_line(&rows[0]))), line);
-        assert_eq!(selected_text(&rows, &LogSelection::All), format!("{line}\r\n\t\t\t\t启动 20 ℃"));
+        assert_eq!(selected_text(&rows, &LogSelection::All), format!("{line}\r\n\t\t\t\t启动 20 °C"));
         assert!(selected_text(&rows, &LogSelection::None).is_empty());
     }
 

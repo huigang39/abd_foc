@@ -1,5 +1,3 @@
-//! The digest includes the manifest, schema and the ordered *contents* of every
-//! source file. A BTreeSet fixes the order even if the directory listing changes.
 use super::*;
 
 

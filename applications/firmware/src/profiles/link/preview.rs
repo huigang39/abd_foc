@@ -79,7 +79,7 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
         rows.add(0x7105, "电流采样","相电流满量程","A",number(&config["phase_scale_a"]),0.001,1e6);
     }
     let sample_ms=number(&config["sample_period_us"])*0.001;
-    rows.add(0x7107,"电流采样","零偏采集时长","ms",number(&config["offset_samples"])*sample_ms,0.001,65536.*sample_ms);
+    rows.add(0x7107,"电流采样","零偏采样时长","ms",number(&config["offset_samples"])*sample_ms,0.001,65536.*sample_ms);
     rows.boolean(0x7109,"电流采样","每次使能前采集零偏",&config["offset_on_enable"]);
     let headroom = 0.5 - number(&config["adc_offset_tolerance"]) - number(&config["adc_rail"]);
     let capacity = config["adc_current_scale_a"]
@@ -266,7 +266,7 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
         if us > 0. {
             rows.add(
                 id,
-                "温度低通",
+                "温度低通滤波器",
                 name,
                 "Hz",
                 1e6 / (TAU * us),
@@ -298,7 +298,7 @@ fn calibration(rows: &mut Catalog, c: &Value) {
         rows.add(
             0x5002,
             "电角度零位校准",
-            "强拖速度(峰值)",
+            "开环强拖峰值速度",
             "rad/s",
             scale / number(&c["calibration"]["sweep_s"]),
             scale / 30.,
@@ -536,8 +536,8 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
                 &t["residual"]["model"],
                 "力矩传感器",
                 &[
-                    (0x6104, "positive_raw_nm", "正向残余 (增益前)", "N·m", -1e6, 1e6),
-                    (0x6105, "stiffness_raw_nm_rad", "辨识刚度 (增益前)", "N·m/rad", 0., 1e6),
+                    (0x6104, "positive_raw_nm", "正向残余（增益前）", "N·m", -1e6, 1e6),
+                    (0x6105, "stiffness_raw_nm_rad", "辨识刚度（增益前）", "N·m/rad", 0., 1e6),
                 ],
             );
             rows.fields(
@@ -640,7 +640,7 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
     if number(&filter["cutoff_hz"]) > 0. {
         rows.fields(
             filter,
-            "负载力矩低通",
+            "负载力矩低通滤波器",
             &[(
                 0x6401,
                 "cutoff_hz",
@@ -654,7 +654,7 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
     if t["tracking_filter_configured"] == true {
         rows.fields(
             filter,
-            "负载力矩跟踪陷波",
+            "负载力矩动态陷波器",
             &[(0x6411, "tracking_q", "Q", "", 0.1, 1000.)],
         );
         for (idx, order) in filter["motor_orders"]
@@ -666,7 +666,7 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
         {
             rows.add(
                 0x6412 + idx as u32,
-                "负载力矩跟踪陷波",
+                "负载力矩动态陷波器",
                 &format!("倍频 {}", idx + 1),
                 "",
                 number(order),

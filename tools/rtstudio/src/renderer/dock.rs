@@ -11,8 +11,6 @@ fn outside_release(start: Point<Points>, end: Point<Points>, content: Bounds<Poi
     Some(content.origin + end)
 }
 
-// Observe the tab's original touch path. Do not claim the gesture: NSH keeps
-// handling reordering, docking and split previews for every in-window drag.
 fn detachable(tab: View, ctx: &StudioCtx, id: &str) -> View {
     let window = desktop::current_window();
     let start = std::cell::Cell::new(None);
@@ -41,8 +39,6 @@ fn detachable(tab: View, ctx: &StudioCtx, id: &str) -> View {
         }
     })
     .on_context_menu(move |_: &ContextMenuEvent| crate::shell::detach_panel(&menu,&menu_panel,None))
-    .tooltip(view().px_2().py_1().rounded(px(5.)).bg(pal::POPOVER_BG)
-        .child(text("拖出窗口或右键单击可悬浮，关闭后回到原位").text_xs().text_color(pal::TEXT_PRIMARY)))
 }
 
 pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
@@ -106,8 +102,6 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
                 .unwrap_or_default()
         })
         .panels(move || {
-            // Hidden panels retain their group and slot. Do not save a layout
-            // with the temporarily detached tabs removed.
             let mut opts = panel_opts.clone();
             floating.with(|open| {
                 for id in open.keys() {
@@ -338,7 +332,7 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
                 .size_full()
                 .bg(pal::app_bg())
                 .child(
-                    text("可从顶部「窗口」菜单打开需要显示的面板")
+                    text("无已打开面板")
                         .text_xs()
                         .text_color(pal::TEXT_FAINT),
                 )

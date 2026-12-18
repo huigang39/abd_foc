@@ -1,11 +1,15 @@
 use super::*;
+mod audio;
 mod canvas;
+mod local;
 mod settings;
+mod synth;
+use local::LocalMidi;
 use rtstudio_ui::{
     state::live_parameter,
     theme::{dark, icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, compact_icon_btn, dropdown_select,
+        BtnTone, action_btn, dropdown_select,
         instrument_panel, make_synced_slider, section_card,
     },
 };
@@ -18,10 +22,18 @@ pub(super) fn playback_snapshot(midi: &Value) -> Value {
            "durationS":midi["durationS"],"activeHz":midi["activeHz"]})
 }
 
+pub(super) fn bind(ctx: &StudioCtx) {
+    LocalMidi::bind(ctx);
+}
+
 pub(super) fn toggle(ctx: &StudioCtx) {
     let state = ctx.link_fast.get_untracked();
-    if state["connected"] == true && state["midi"]["playing"] == true {
-        ctx.call_rtlink("midi.toggle_play", json!({}), None);
+    if state["connected"] == true {
+        if state["midi"]["playing"] == true {
+            ctx.call_rtlink("midi.toggle_play", json!({}), None);
+        }
+    } else {
+        LocalMidi::get(ctx).toggle_play(ctx);
     }
 }
 
@@ -43,6 +55,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
     let scrubbing = signal(None::<(f64, f64, f64)>);
     let seek_position = live_parameter(ctx.clone(), "midi.seek", "positionS");
     let fast_sig = ctx.link_fast;
+    let local = LocalMidi::get(ctx);
 
     let connected = computed(move || fast_sig.get()["connected"] == true);
     let c_meta = ctx.clone();
@@ -78,14 +91,34 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         }
     });
 
+    let local_pb = local.state;
     let playback = computed(move || {
-        let fast = fast_sig.get();
-        let m = &fast["midi"];
-        (
-            m["positionS"].as_f64().unwrap_or(0.),
-            m["playing"] == true && m["paused"] != true,
-        )
+        if connected.get() {
+            let fast = fast_sig.get();
+            let m = &fast["midi"];
+            (
+                m["positionS"].as_f64().unwrap_or(0.),
+                m["playing"] == true && m["paused"] != true,
+            )
+        } else {
+            let st = local_pb.get();
+            (st.position_s, st.playing && !st.paused)
+        }
     });
+    {
+        let last_song = Rc::new(std::cell::RefCell::new(None::<(String, u64)>));
+        effect(move || {
+            let meta = midi_full_memo.get();
+            let key = (meta.song_name, (meta.dur_s * 1000.0).round() as u64);
+            let mut prev = last_song.borrow_mut();
+            if prev.as_ref() != Some(&key) {
+                if prev.is_some() {
+                    view_window.set((0.0, 12.0));
+                }
+                *prev = Some(key);
+            }
+        });
+    }
     let c = ctx.clone();
     instrument_panel(move || {
         let MidiViewMeta {
@@ -104,7 +137,13 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         let c_trk = c.clone();
         let c_play = c.clone();
         let c_stop = c.clone();
+        let local_demo = local.clone();
+        let local_bar = local.clone();
+        let local_btn = local.clone();
+        let local_drag = local.clone();
+        let local_seek = local.clone();
         let fast_tbar = fast_sig;
+        let has_notes = !notes_rc.is_empty();
 
         let file_controls = view()
             .flex()
@@ -119,6 +158,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 BtnTone::Outline,
                 false,
                 move || {
+                    local_demo.stop();
                     view_window.set((0.0, 12.0));
                     c_demo.call_rtlink("midi.demo", json!({}), None);
                 },
@@ -129,7 +169,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 BtnTone::Outline,
                 false,
                 move || {
-                    view_window.set((0.0, 12.0));
                     c_pick.execute_action(
                         &json!({
                             "action": "pick_path",
@@ -198,13 +237,21 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .items_center()
                     .gap_2()
                     .child(dynamic(move || {
-                        let mf = &fast_tbar.get()["midi"];
+                        let (pos_raw, dur, hz) = if is_conn {
+                            let mf = &fast_tbar.get()["midi"];
+                            (
+                                mf["positionS"].as_f64().unwrap_or(0.0),
+                                mf["durationS"].as_f64().unwrap_or(dur_s),
+                                mf["activeHz"].as_f64().unwrap_or(0.0),
+                            )
+                        } else {
+                            let st = local_bar.state.get();
+                            (st.position_s, dur_s, st.active_hz)
+                        };
                         let pos = scrubbing
                             .get()
                             .map(|(_, _, pos)| pos)
-                            .unwrap_or_else(|| mf["positionS"].as_f64().unwrap_or(0.0));
-                        let dur = mf["durationS"].as_f64().unwrap_or(dur_s);
-                        let hz = mf["activeHz"].as_f64().unwrap_or(0.0);
+                            .unwrap_or(pos_raw);
                         let txt = if hz >= 20.0 {
                             format!("{pos:05.2}s / {dur:05.2}s · {hz:.0} Hz")
                         } else {
@@ -219,17 +266,25 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     }))
                     .child({
                         let fast_btn = fast_sig;
+                        let local_state_btn = local_btn.state;
                         let play_state_memo = computed(move || {
-                            let mf = &fast_btn.get()["midi"];
-                            let pl = mf["playing"].as_bool() == Some(true);
-                            let pa = mf["paused"].as_bool() == Some(true);
-                            (pl, pa)
+                            if is_conn {
+                                let mf = &fast_btn.get()["midi"];
+                                let pl = mf["playing"].as_bool() == Some(true);
+                                let pa = mf["paused"].as_bool() == Some(true);
+                                (pl, pa)
+                            } else {
+                                let st = local_state_btn.get();
+                                (st.playing, st.paused)
+                            }
                         });
                         dynamic(move || {
                             let (playing, paused) = play_state_memo.get();
                             let active_play = playing && !paused;
                             let cp = c_play.clone();
                             let cs = c_stop.clone();
+                            let lp = local_btn.clone();
+                            let ls = local_btn.clone();
                             view()
                                 .flex()
                                 .flex_row()
@@ -240,23 +295,34 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                         "暂停"
                                     } else if playing {
                                         "继续"
-                                    } else {
+                                    } else if is_conn {
                                         "播放"
+                                    } else {
+                                        "试听"
                                     },
                                     Some(if active_play { "pause" } else { "play" }),
                                     BtnTone::Primary,
-                                    !is_conn,
+                                    !has_notes,
                                     move || {
-                                        cp.call_rtlink("midi.toggle_play", json!({}), None);
+                                        if is_conn {
+                                            cp.call_rtlink("midi.toggle_play", json!({}), None);
+                                        } else {
+                                            lp.toggle_play(&cp);
+                                        }
                                     },
                                 ))
                                 .when(playing, |row| {
-                                    row.child(compact_icon_btn(
-                                        "stop",
-                                        "停止并回到开头",
+                                    row.child(action_btn(
+                                        "停止",
+                                        Some("stop"),
+                                        BtnTone::Danger,
                                         false,
                                         move || {
-                                            cs.call_rtlink("midi.stop", json!({}), None);
+                                            if is_conn {
+                                                cs.call_rtlink("midi.stop", json!({}), None);
+                                            } else {
+                                                ls.stop();
+                                            }
                                         },
                                     ))
                                 })
@@ -287,7 +353,11 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             let pos = position_at(x, roll_size.get_untracked().0, start, span, dur_s);
             if scrubbing.get_untracked() != Some((start, span, pos)) {
                 scrubbing.set(Some((start, span, pos)));
-                drag(pos);
+                if is_conn {
+                    drag(pos);
+                } else {
+                    local_drag.seek(pos);
+                }
             }
         };
         let begin = preview_at.clone();
@@ -343,6 +413,9 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     );
                     view_window.set((start, span));
                     scrubbing.set(None);
+                    if !is_conn {
+                        local_seek.seek(pos);
+                    }
                     seek(pos);
                 }
             })

@@ -1,4 +1,3 @@
-//! A recording is an immutable snapshot. It never enters the live scope stream.
 use super::*;
 
 pub(crate) struct HistoryPlot {
@@ -36,8 +35,6 @@ fn definition(live: &ScopeSampleBuffer, id: &str) -> Value {
 
 impl HistoryPlot {
     pub(crate) fn new(data: &mut Value, live: &ScopeSampleBuffer) -> Result<Self, String> {
-        // Only metadata goes back to the assistant. Coordinates retain the
-        // measured intervals, rebased to the first sample in this window.
         let mut rows = data
             .as_object_mut()
             .and_then(|o| o.remove("points"))
@@ -95,7 +92,6 @@ impl HistoryPlot {
                 .map(|i| i + 1)
         };
         if let Some(col) = column("bus_voltage_v") {
-            // A diagnostic reference only, not the onset of a power failure.
             let mut baseline: Vec<_> = buf
                 .rows
                 .iter()
@@ -205,13 +201,7 @@ impl HistoryPlot {
                     .child(self.chart(id.clone(), range, hover, end)),
             );
         }
-        body.child(
-            text("窗口内相对时间 (s)     滚轮缩放  ·  拖动平移  ·  双击全览")
-                .text_xs()
-                .text_color(pal::TEXT_SECONDARY)
-                .px_1(),
-        )
-        .into_element()
+        body.into_element()
     }
 
     fn chart(
@@ -250,7 +240,7 @@ impl HistoryPlot {
                 },
             );
             plot.axes["alignTimeAxis"] = true.into();
-            plot.axes["emptyHint"] = "此时间段没有有效采样".into();
+            plot.axes["emptyHint"] = "无采样".into();
             if id == "fault_bits"
                 && let Some(curve) = plot.curves.first_mut()
             {

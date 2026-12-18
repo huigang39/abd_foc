@@ -52,7 +52,7 @@ fn numbers(value: &Value, keys: &[&str]) -> Result<(), String> {
             .get(*key)
             .is_some_and(|v| !v.is_null() && v.as_f64().is_none())
     }) {
-        Err("组件数值必须为有限数字或 null".into())
+        Err("组件数值必须为有效数值或留空".into())
     } else {
         Ok(())
     }

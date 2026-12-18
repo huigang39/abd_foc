@@ -88,8 +88,6 @@ fn preview(chat: Chat, project: String, entry: Entry, messages: Rc<Vec<Message>>
                         {
                             return;
                         }
-                        // Do not transfer the previous model worker, access mode or pending actions.
-                        // A mode change creates a separate branch on the first new message.
                         chat.reset();
                         chat.history.set(source.as_ref().clone());
                         chat.archive.cursor.set(Some((id, count)));
@@ -253,13 +251,7 @@ pub(crate) fn render(chat: Chat) -> AnyElement {
                 .px_2()
                 .py_1()
                 .child(icon_svg("clock", 15.).text_color(pal::brand_ink()))
-                .child(text("历史对话").text_sm().font_weight(FontWeight::SEMIBOLD))
-                .child(view().flex_1())
-                .child(
-                    text("当前工程 · 本机")
-                        .text_xs()
-                        .text_color(pal::TEXT_MUTED),
-                ),
+                .child(text("历史对话").text_sm().font_weight(FontWeight::SEMIBOLD)),
         )
         .child(
             view()
@@ -347,7 +339,7 @@ pub(crate) fn render(chat: Chat) -> AnyElement {
         .child(list)
         .child(dynamic(move || {
             let Some(item) = selected.get() else {
-                return placeholder("在左侧选择对话。历史记录保存在本机，仅包含文字和附件名。");
+                return placeholder("选择历史对话");
             };
             match transcript.get() {
                 Some(Ok(messages)) => preview(chat, project.get(), item, messages),

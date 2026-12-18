@@ -60,7 +60,6 @@ void fault_update_diagnostics(DriveState *drive_state,
     const DriveFrame *sample_frame = &drive_state->sample.frame;
     const DriveCommand *cmd = &drive_state->command;
     DriveOutput *out = &drive_state->previous_output;
-    /* Refresh both thermal interlocks before accepting a reset. */
     fault_actuator_temperature(drive_state);
     fault_board_temperature(drive_state);
     if (drive_state->reset_pending && !cmd->enable && !cmd->calibrate &&
@@ -123,7 +122,6 @@ void fault_update_diagnostics(DriveState *drive_state,
     if ((events & FAULT_CALIBRATION) && drive_state->calibrating &&
         drive_state->observer_handoff_started && drive_state->calibration_kind >= 1u &&
         drive_state->calibration_kind <= 3u) {
-        /* Invalid calibration reference, separate from losing valid feedback. */
         drive_state->calibration_error = 0xf4u;
         events = calibration_response(drive_state, events, out);
     }

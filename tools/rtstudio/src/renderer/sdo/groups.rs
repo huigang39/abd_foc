@@ -5,8 +5,6 @@ fn list(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
 }
 
-// Walk the same navigation, cards and field groups as the configuration editor.
-// Move each device row into its slot, preserving firmware values and access flags.
 pub(super) fn layout_entries(
     rows: &mut Vec<Value>,
     workbench: &Value,
@@ -58,8 +56,6 @@ pub(super) fn layout_entries(
                         let mut row = device[pos].take();
                         if !row.is_null() {
                             row["group"] = json!(title);
-                            // Offline NTC edits belong to the project. Keep the real index,
-                            // but never substitute a project editor for a live SDO row.
                             if row["preview"] == true && field["sdoEditOffline"] == true {
                                 row["projectField"] = field.clone();
                             }
@@ -93,6 +89,63 @@ pub(super) fn layout_entries(
                     editor["label"] = json!(label);
                 }
                 row[kind] = editor;
+                if kind == "projectBlock" && field["kind"] == "data_table" {
+                    let mut inline_sdo = Vec::new();
+                    let mut search_terms = Vec::new();
+                    if let Some(path) = field["rowsPath"]
+                        .as_str()
+                        .and_then(|p| p.strip_prefix("$code"))
+                        && let Some(items) = code.pointer(path).and_then(Value::as_array)
+                    {
+                        for item in items {
+                            for key in ["codeHex", "displayName", "reason"] {
+                                if let Some(s) = item[key].as_str().filter(|s| !s.is_empty()) {
+                                    search_terms.push(s.to_ascii_lowercase());
+                                }
+                            }
+                        }
+                    }
+                    if let Some(path) = field["detailCardsPath"]
+                        .as_str()
+                        .and_then(|p| p.strip_prefix("$code"))
+                        && let Some(cards) = code.pointer(path).and_then(Value::as_array)
+                    {
+                        for sub in cards {
+                            let sub_id = sub["id"].as_str().unwrap_or("");
+                            let sub_title = sub["title"].as_str().unwrap_or(title);
+                            if !sub_title.is_empty() {
+                                search_terms.push(sub_title.to_ascii_lowercase());
+                            }
+                            for item in list(&sub["fields"]).iter().filter(|f| shown(f)) {
+                                if item["projectOnly"] == true {
+                                    continue;
+                                }
+                                if let Some(lbl) = item["label"].as_str().filter(|s| !s.is_empty())
+                                {
+                                    search_terms.push(lbl.to_ascii_lowercase());
+                                }
+                                for index in item["sdoIndex"].as_str().unwrap_or_default().lines() {
+                                    if let Some(&pos) = by_index.get(index) {
+                                        let mut sdo_row = device[pos].take();
+                                        if !sdo_row.is_null() {
+                                            sdo_row["group"] = json!(sub_title);
+                                            if !sub_id.is_empty() {
+                                                sdo_row["faultId"] = json!(sub_id);
+                                            }
+                                            inline_sdo.push(sdo_row);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !inline_sdo.is_empty() {
+                        row["inlineSdoEntries"] = Value::Array(inline_sdo);
+                    }
+                    if !search_terms.is_empty() {
+                        row["inlineSearch"] = json!(search_terms.join("\n"));
+                    }
+                }
                 rows.push(row);
             };
 
@@ -181,34 +234,12 @@ pub(super) fn layout_entries(
                             Some("field") if block["kind"] == "param_table" => {
                                 emit(title, "projectField", field);
                             }
-                            Some("field") => emit(title, "projectBlock", field),
-                            Some("data_table") => {
-                                emit(title, "projectBlock", field);
-                                if let Some(path) = field["detailCardsPath"]
-                                    .as_str()
-                                    .and_then(|p| p.strip_prefix("$code"))
-                                    && let Some(cards) = code.pointer(path).and_then(Value::as_array)
-                                {
-                                    for sub in cards {
-                                        let sub_title = sub["title"].as_str().unwrap_or(title);
-                                        for item in list(&sub["fields"]).iter().filter(|f| shown(f))
-                                        {
-                                            // Keep SDO-indexed parameters paired with device rows
-                                            // without duplicating compile-time fields already inline
-                                            // inside the fault table block above.
-                                            let mut sdo_only = item.clone();
-                                            sdo_only["requiresSdo"] = json!(true);
-                                            emit(sub_title, "projectSchema", &sdo_only);
-                                        }
-                                    }
-                                }
-                            }
+                            Some("field" | "data_table") => emit(title, "projectBlock", field),
                             _ => {}
                         }
                     }
                 }
             }
-            // A firmware revision may expose additional rows without project bindings.
             for row in &mut device {
                 if row["page"] == page_name && row["layer"] == layer {
                     rows.push(row.take());
@@ -272,7 +303,6 @@ pub(super) fn order_entries(
         }
         if row["integer"] == true && row["options"].is_null() && descriptor["options"].is_object() {
             row["options"] = descriptor["options"].clone();
-            // Firmware transports integer mode selectors as f32.
             if let Some(n) = row["value"].as_f64().filter(|n| n.fract() == 0.) {
                 row["value"] = json!(n as i64);
             }
@@ -308,11 +338,19 @@ pub(super) fn heading(entry: &Value) -> &str {
     entry["group"].as_str().unwrap_or("其他")
 }
 
+fn entry_count(entry: &Value) -> u64 {
+    entry["inlineSdoEntries"]
+        .as_array()
+        .map_or(1, |items| items.len().max(1) as u64)
+}
+
 pub(super) fn navigation(entries: &[Value]) -> Vec<Value> {
+    let total: u64 = entries.iter().map(entry_count).sum();
     let mut groups = vec![
-        json!({"title":"","items":[{"id":"全部","title":"全部参数","icon":"grid","count":entries.len()}]}),
+        json!({"title":"","items":[{"id":"全部","title":"全部参数","icon":"grid","count":total}]}),
     ];
     for entry in entries {
+        let count = entry_count(entry);
         let (layer, page, icon) = module(entry);
         let index = groups
             .iter()
@@ -323,9 +361,9 @@ pub(super) fn navigation(entries: &[Value]) -> Vec<Value> {
             });
         if let Some(items) = groups[index]["items"].as_array_mut() {
             if let Some(existing) = items.iter_mut().find(|item| item["id"] == page) {
-                existing["count"] = json!(existing["count"].as_u64().unwrap_or(0) + 1);
+                existing["count"] = json!(existing["count"].as_u64().unwrap_or(0) + count);
             } else {
-                items.push(json!({"id":page,"title":page,"icon":icon,"count":1}));
+                items.push(json!({"id":page,"title":page,"icon":icon,"count":count}));
             }
         }
     }
@@ -334,18 +372,37 @@ pub(super) fn navigation(entries: &[Value]) -> Vec<Value> {
 
 pub(super) fn matches_filter(entry: &Value, layer: &str, page: &str, query: &str) -> bool {
     let (category, name, _) = module(entry);
-    (layer == "全部" || category == layer)
-        && (page == "全部" || page == name || page == heading(entry))
-        && (query.is_empty()
-            || [
-                name,
-                heading(entry),
-                entry["id"].as_str().unwrap_or(""),
-                entry["index"].as_str().unwrap_or(""),
-                entry["label"].as_str().unwrap_or(""),
-            ]
-            .into_iter()
-            .any(|s| s.to_ascii_lowercase().contains(query)))
+    if layer != "全部" && category != layer {
+        return false;
+    }
+    let inline = list(&entry["inlineSdoEntries"]);
+    let page_ok = page == "全部"
+        || page == name
+        || page == heading(entry)
+        || inline.iter().any(|sub| heading(sub) == page);
+    if !page_ok {
+        return false;
+    }
+    if query.is_empty() {
+        return true;
+    }
+    let matches_row = |row: &Value| {
+        [
+            row["group"].as_str().unwrap_or(""),
+            row["id"].as_str().unwrap_or(""),
+            row["index"].as_str().unwrap_or(""),
+            row["label"].as_str().unwrap_or(""),
+        ]
+        .into_iter()
+        .any(|s| s.to_ascii_lowercase().contains(query))
+    };
+    name.to_ascii_lowercase().contains(query)
+        || heading(entry).to_ascii_lowercase().contains(query)
+        || matches_row(entry)
+        || inline.iter().any(matches_row)
+        || entry["inlineSearch"]
+            .as_str()
+            .is_some_and(|terms| terms.contains(query))
 }
 
 #[cfg(test)]
@@ -367,7 +424,7 @@ mod tests {
             ]},
             {"id":"app-state", "params":[
                 {"key":"time","label":"延时"},
-                {"key":"cia402Modes","type":"multiselect","label":"CiA402 模式"}
+                {"key":"cia402Modes","type":"multiselect","label":"CiA 402 模式"}
             ]},
             {"id":"algo-modulation", "params":[
                 {"key":"method","label":"调制方式"},
@@ -414,7 +471,7 @@ mod tests {
         assert!(selected[6]["index"].is_null());
         assert_eq!(selected[7]["index"], "0x5120");
         let state: Vec<_> = rows.iter().filter(|r| module(r).1 == "状态机").collect();
-        assert_eq!(heading(state[0]), "CiA402 模式");
+        assert_eq!(heading(state[0]), "CiA 402 模式");
         assert!(state[0]["projectSelection"].is_object());
         assert_eq!(state[1]["label"], "延时");
     }
@@ -682,12 +739,16 @@ mod tests {
     }
 
     #[test]
-    fn fault_table_detail_cards_match_sdo_rows_without_duplicating_compile_time_fields() {
+    fn fault_table_merges_sdo_rows_inline_without_separate_threshold_cards() {
         let wb: Value = serde_json::from_str(include_str!(
             "../../../../../catalog/templates/joint-module.rtstudio.json"
         ))
         .unwrap();
         let code = json!({
+            "faultRows": [
+                {"id": "fault-phase_loss", "codeHex": "0x4001", "displayName": "电机缺相"},
+                {"id": "fault-motor_overtemperature", "codeHex": "0x4002", "displayName": "电机过温"}
+            ],
             "faultThresholdCards": [
                 {
                     "id": "fault-phase_loss",
@@ -701,7 +762,7 @@ mod tests {
                     "id": "fault-motor_overtemperature",
                     "title": "电机过温",
                     "fields": [
-                        {"key": "warningC", "label": "警告阈值", "sdoIndex": "0xD310"}
+                        {"key": "warningC", "label": "预警温度", "sdoIndex": "0xD310"}
                     ]
                 }
             ]
@@ -711,7 +772,7 @@ mod tests {
             {"parameterId": 0xD510, "moduleId": "app-fault", "group": "缺相保护"}
         ]);
         let mut rows = vec![
-            json!({"index": "0xD310", "parameterId": 0xD310, "label": "警告阈值", "writable": true, "preview": false}),
+            json!({"index": "0xD310", "parameterId": 0xD310, "label": "预警温度", "writable": true, "preview": false}),
             json!({"index": "0xD510", "parameterId": 0xD510, "label": "持续时间", "writable": true, "preview": false}),
         ];
         order_entries(&mut rows, &preview, &wb, "configure");
@@ -719,10 +780,19 @@ mod tests {
         let fault_rows: Vec<_> = rows.iter().filter(|r| module(r).1 == "故障").collect();
         assert_eq!(
             fault_rows.iter().map(|r| heading(r)).collect::<Vec<_>>(),
-            ["故障开关", "故障表", "电机缺相", "电机过温"]
+            ["故障开关", "故障表"]
         );
-        assert_eq!(fault_rows[2]["index"], "0xD510");
-        assert_eq!(fault_rows[3]["index"], "0xD310");
+        let inline = fault_rows[1]["inlineSdoEntries"].as_array().unwrap();
+        assert_eq!(inline.len(), 2);
+        assert_eq!(inline[0]["index"], "0xD510");
+        assert_eq!(inline[0]["group"], "电机缺相");
+        assert_eq!(inline[0]["faultId"], "fault-phase_loss");
+        assert_eq!(inline[1]["index"], "0xD310");
+        assert_eq!(inline[1]["group"], "电机过温");
+        assert_eq!(inline[1]["faultId"], "fault-motor_overtemperature");
+        assert!(matches_filter(fault_rows[1], "全部", "故障", "0xd310"));
+        assert!(matches_filter(fault_rows[1], "全部", "故障", "最少采样点数"));
+        assert!(matches_filter(fault_rows[1], "全部", "电机过温", ""));
         assert!(!fault_rows.iter().any(|r| r["label"] == "最少采样点数"));
     }
 }

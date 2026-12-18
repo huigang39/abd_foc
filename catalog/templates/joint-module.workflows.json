@@ -25,7 +25,6 @@
         ]
       },
       "title": "编码器标定",
-      "subtitle": "匀速旋转自动拟合编码器安装偏心误差表（请确保轴端可自由旋转）",
       "actionLabel": "标定",
       "reActionLabel": "重新标定",
       "completedLabel": "已标定",
@@ -140,7 +139,6 @@
         "firstStage": 1
       },
       "title": "电角度零位校准",
-      "subtitle": "注入微弱定位电流自动对齐编码器电角度零点（电机会轻微摆动，请保持空载）",
       "actionLabel": "校准",
       "reActionLabel": "重新校准",
       "completedLabel": "已校准",
@@ -206,13 +204,12 @@
       "id": "friction_id",
       "progressView": {
         "type": "steps",
-        "labels": ["预热", "起动测试", "双向测量", "减速", "拟合", "待确认"],
+        "labels": ["预热", "静摩擦测试", "双向测量", "减速", "拟合", "待确认"],
         "preloadTrials": 2,
         "levelsRadS": [0.02, 0.05, 0.10, 0.20, 0.50, 1, 2, 3.5, 5],
         "stageMap": { "96": 0, "97": 0, "98": 0, "99": 0, "100": 0, "83": 1, "84": 1, "81": 2, "82": 2, "93": 3, "85": 4, "101": 4, "94": 5 }
       },
       "title": "摩擦辨识",
-      "subtitle": "预热时输出轴会连续旋转，辨识时双向扫速。请固定台架并确保空载、双向连续旋转无遮挡。",
       "actionLabel": "辨识",
       "reActionLabel": "重新辨识",
       "completedLabel": "已辨识",
@@ -234,7 +231,7 @@
         },
         {
           "id": "20",
-          "label": "20 ℃",
+          "label": "20 °C",
           "completedMask": 256,
           "timeoutSeconds": 2965.0,
           "writes": {
@@ -247,7 +244,7 @@
         },
         {
           "id": "40",
-          "label": "40 ℃",
+          "label": "40 °C",
           "completedMask": 512,
           "timeoutSeconds": 2965.0,
           "writes": {
@@ -260,7 +257,7 @@
         },
         {
           "id": "60",
-          "label": "60 ℃",
+          "label": "60 °C",
           "completedMask": 1024,
           "timeoutSeconds": 2965.0,
           "writes": {
@@ -273,7 +270,7 @@
         },
         {
           "id": "80",
-          "label": "80 ℃",
+          "label": "80 °C",
           "completedMask": 2048,
           "timeoutSeconds": 2965.0,
           "writes": {
@@ -353,7 +350,6 @@
         "lastStep": 4
       },
       "title": "负载力矩倍频辨识",
-      "subtitle": "同步辨识电机轴 1、2、4、8、20 阶和输出轴 2 阶力矩波动",
       "actionLabel": "辨识",
       "reActionLabel": "重新辨识",
       "completedLabel": "已辨识",
@@ -415,12 +411,11 @@
       "id": "load_torque_zero",
       "progressView": {
         "type": "steps",
-        "labels": ["往返预热", "移至起点", "回零", "静置", "测零偏", "待确认"],
+        "labels": ["往返预热", "移至起点", "回位", "静置", "测零偏", "待确认"],
         "firstStage": 1,
         "lastStep": 4
       },
       "title": "力矩传感器标零",
-      "subtitle": "在无外力状态下自动消除力矩传感器零点漂移（请勿触碰输出轴）",
       "actionLabel": "标零",
       "reActionLabel": "重新标零",
       "completedLabel": "已标零",

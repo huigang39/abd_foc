@@ -52,7 +52,7 @@ impl RtlinkDaemonState {
             let probe = if let Some(sn) = effective_sn {
                 format!("S/N {sn}")
             } else {
-                "未连接探针".to_owned()
+                "未连接调试器".to_owned()
             };
             let dev = if self.jlink_device.trim().is_empty() {
                 "自动芯片"

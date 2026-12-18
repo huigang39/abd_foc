@@ -49,6 +49,22 @@ pub fn layout_has_panel(layout: &DockAreaLayout, target: &str) -> bool {
             .is_some_and(|r| r.open != Some(false) && node_has_panel(&r.layout, target))
 }
 
+pub(crate) fn layout_contains_panel(layout: &DockAreaLayout, target: &str) -> bool {
+    node_has_panel(&layout.center, target)
+        || layout
+            .left
+            .as_ref()
+            .is_some_and(|r| node_has_panel(&r.layout, target))
+        || layout
+            .right
+            .as_ref()
+            .is_some_and(|r| node_has_panel(&r.layout, target))
+        || layout
+            .bottom
+            .as_ref()
+            .is_some_and(|r| node_has_panel(&r.layout, target))
+}
+
 fn node_has_panel(node: &DockNode, target: &str) -> bool {
     match node {
         DockNode::Tabs { panels, .. } => panels.iter().any(|p| p.as_str() == target),
@@ -152,8 +168,6 @@ pub fn initial_workspace_states(
     (active_ws, active_pages, dock_layouts)
 }
 
-// Remove only panels explicitly retired by the template before testing compatibility.
-// Otherwise a moved tab would reset every split and size in the saved workspace.
 fn restore_dock_layout(state: &DockAreaState, ws: &Value) -> DockAreaLayout {
     let layout = DockAreaLayout::from_state(state, &mut PanelKeys);
     let (mut center, mut docks) = layout.to_trees();
@@ -186,8 +200,6 @@ fn default_fallback_dock_layout(ws_spec: &Value) -> DockAreaLayout {
     DockAreaLayout::new(tabs).normalized()
 }
 
-// New opt-in tabs join the existing group without selecting it or resetting
-// custom splits. Once the user closes a known tab, it stays closed.
 fn add_new_dock_tabs(layout: &mut DockAreaLayout, ws: &Value, known: &Value) {
     fn append(node: &mut DockNode, anchor: &str, id: &str) -> bool {
         match node {
@@ -256,16 +268,18 @@ impl StudioCtx {
             window.focus();
             return;
         }
+        let mut switched = false;
         if let Some(ws) = workspace_opt
             && self.active_workspace.get_untracked() != ws
         {
             self.active_workspace.set(ws.to_owned());
+            switched = true;
         }
         let cur_ws = self.active_workspace.get_untracked();
         let layouts = self.dock_layouts.get_untracked();
         let has = layouts
             .get(&cur_ws)
-            .is_some_and(|l| layout_has_panel(l, panel_id));
+            .is_some_and(|l| layout_contains_panel(l, panel_id));
         let pid = PanelId::new(panel_id.to_owned());
 
         let dock_ref = self.dock_ref.clone();
@@ -278,7 +292,7 @@ impl StudioCtx {
                 }
             }
         };
-        if workspace_opt.is_some() {
+        if switched {
             let _ = set_timeout(Duration::from_millis(25), run_op);
         } else {
             run_op();

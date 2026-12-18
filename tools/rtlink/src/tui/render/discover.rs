@@ -88,7 +88,7 @@ pub(super) fn draw_discover_tab(f: &mut Frame, app: &mut AppState, area: Rect) {
             "持有进程",
             "PID",
             "目标/从站",
-            "探针/网卡",
+            "调试器/网卡",
             "共享能力",
         ])
         .style(

@@ -129,16 +129,15 @@ static void residual_reporting(void) {
     f->output_angle_rad = .00025f;
     sample(&drive);
     sample(&drive);
-    /* Unknown at boot: no implicit tare even though the shaft is still. */
     assert(t->residual.active_mode == RESIDUAL_OFF);
     assert(fabsf(t->reported_nm - .3f) < 1e-6f);
-    f->output_angle_rad = 6.283185307f - .00025f; /* negative encoder, positive travel */
+    f->output_angle_rad = 6.283185307f - .00025f;
     sample(&drive);
     assert(t->residual.active_mode == RESIDUAL_MEMORY);
     assert(fabsf(f->load_torque_nm) < 1e-6f);
-    f->raw_load_torque_nm = .2f; /* -0.2 Nm applied against +0.3 Nm preload */
+    f->raw_load_torque_nm = .2f;
     for (unsigned i = 0; i < 1000; ++i) {
-        torque_control_reset_output(t); /* normal disabled control loop */
+        torque_control_reset_output(t);
         sample(&drive);
         assert(fabsf(f->load_torque_nm + .2f) < 1e-6f);
     }
@@ -148,7 +147,7 @@ static void residual_reporting(void) {
     c->residual.mode = RESIDUAL_MAXWELL;
     drive.command.enable = true;
     sample(&drive);
-    assert(t->residual.active_mode == RESIDUAL_MEMORY); /* unusable fit */
+    assert(t->residual.active_mode == RESIDUAL_MEMORY);
     assert(fabsf(f->load_torque_nm + .2f) < 1e-6f);
     c->residual.mode = RESIDUAL_OFF;
     sample(&drive);
@@ -183,7 +182,6 @@ static void maxwell_reversals(void) {
     assert(torque_residual_report(&c, &s, step, -2, .0004f, .3f) == .3f);
     assert(fabsf(torque_residual_report(&c, &s, step, -2, .003f, .3f)) < 1e-6f);
     assert(s.active_mode == RESIDUAL_MAXWELL);
-    /* +0.30 -> +0.15 residual during a partial reversal. Preserve 0.2 Nm. */
     assert(fabsf(torque_residual_report(&c, &s, step, -2, .0025f, .35f) - .2f) < 1e-6f);
     assert(fabsf(torque_residual_report(&c, &s, step, -2, .00251f, .35f) - .2f) < 1e-6f);
     assert(fabsf(torque_residual_report(&c, &s, step, -2, .002f, .2f) - .2f) < 1e-6f);
@@ -211,10 +209,10 @@ static void calibrated_report_does_not_change_current(float sensor_gain, bool us
     c->controller.kt = 1;
     c->controller.kv = 0;
     c->sensor_gain = sensor_gain;
-    c->zero_nm = -.625f; /* previous tare must not enter the new estimate */
+    c->zero_nm = -.625f;
     c->harmonic = (TorqueHarmonicConfig){
         .gain = use_harmonic ? .5f : 0, .limit_nm = 1, .cosine_nm = {0, .25f}};
-    const float correction = use_harmonic ? .125f : 0; /* cos(2 * phase) at phase 0 */
+    const float correction = use_harmonic ? .125f : 0;
     c->zero_enabled = c->zero_output_encoder = true;
     c->zero = (TorqueZeroConfig){
         .samples = 2, .timeout_us = 10000000, .settle_us = 250, .sample_us = 250, .pairs = 2,
@@ -238,8 +236,6 @@ static void calibrated_report_does_not_change_current(float sensor_gain, bool us
         const float sign = (leg % 2) ? -1.f : 1.f;
         const float residual = sign * .3f;
         TorqueZeroState *zero = &drive.torque.zero;
-        /* Follow the planned S-curve. On return the residual crosses both
-         * plateaus over 0.002 rad, giving a slope of 300 Nm/rad. */
         for (unsigned tick = 0; zero->stage == TORQUE_ZERO_PREPARE ||
                                 zero->stage == TORQUE_ZERO_APPROACH; ++tick) {
             assert(tick < 8000 && zero->active);
@@ -269,8 +265,6 @@ static void calibrated_report_does_not_change_current(float sensor_gain, bool us
     assert(drive.torque.residual.active_mode == RESIDUAL_MAXWELL);
     assert(fabsf(drive.torque.reported_nm) < 1e-6f);
     if (use_harmonic) {
-        /* A quarter turn reverses the second harmonic. It must not have
-         * been absorbed into the new zero at the calibration phase. */
         DriveState rotated = drive;
         rotated.sample.frame.motor_angle_rad = 1.570796327f;
         rotated.sample.frame.raw_load_torque_nm = .25f - correction / sensor_gain;
@@ -289,8 +283,6 @@ static void calibrated_report_does_not_change_current(float sensor_gain, bool us
     float compensated_iq, bypass_iq;
     assert(torque_control_effort(&drive, 0, .00025f, &compensated_iq));
     assert(torque_control_effort(&bypass, 0, .00025f, &bypass_iq));
-    /* The controller's default 200 Hz low-pass sees the uncompensated
-     * step -0.3 -> -0.1, irrespective of the load torque on the bus. */
     const float k = 6.283185307f * 200 * .00025f;
     const float expected_iq = (.3f - .2f * k / (1 + k)) / 2;
     assert(compensated_iq == bypass_iq);

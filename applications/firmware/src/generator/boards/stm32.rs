@@ -38,8 +38,6 @@ pub fn effective_memory_policy(_project: &Value) -> Value {
 fn issue(path: &str, message: impl Into<String>) -> Value {
     json!({"id":format!("board-{path}"),"level":"error","code":"board-binding","title":"新板级适配待完成","message":message.into(),"path":path,"moduleId":path.split('.').next().unwrap_or("target")})
 }
-// The internal lower bound must clear both dead times even after timer rounding.
-// Retain the project's stricter floor and never shorten the configured dead time.
 pub(crate) fn minimum_duty(project: &Value, floor: f64) -> f64 {
     let board = &project["instances"]["hw-peripherals"]["parameters"];
     let hz = board["pwmHz"].as_f64().unwrap_or(0.);
@@ -341,7 +339,7 @@ pub fn inspect(project: &Value) -> Value {
     {
         issues.push(issue(
             "hw-peripherals.resources.USART2",
-            "编码器接口必须为USART2 有效 TX/RX/DE 引脚, RS485 8N1, 驱动参数波特率须与外设一致且整除100MHz",
+            "编码器接口须为 USART2 有效 TX/RX/DE 引脚、RS-485 8N1，波特率须与驱动参数一致且整除 100 MHz",
         ));
     }
     let bits_key_for = |prefix: &str| -> String {

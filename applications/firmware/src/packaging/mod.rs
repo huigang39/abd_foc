@@ -20,7 +20,7 @@ pub(crate) mod bundle {
             .iter()
             .any(|issue| issue.severity == crate::Severity::Error)
         {
-            return Err("工程配置存在错误,请先在配置检查中解决后再导出".into());
+            return Err("工程配置存在错误，请先在配置检查中修复后再导出".into());
         }
         let document = crate::project_document(p);
         let configuration = serde_json::to_string_pretty(&document).map_err(|e| e.to_string())?;

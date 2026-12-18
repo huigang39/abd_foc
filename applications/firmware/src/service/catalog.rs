@@ -169,20 +169,20 @@ impl ProjectService {
                             localized["value"] = json!(active_sensorless);
                         }
                         localized["options"] = json!([
-                            { "value": "forced", "label": "强拖", "note": "" },
+                            { "value": "forced", "label": "开环强拖", "note": "" },
                             {
                                 "value": "encoder",
                                 "label": "编码器",
                                 "note": "",
                                 "disabled": !has_motor_enc,
-                                "disabledReason": if has_motor_enc { "" } else { "需先在执行器中配置电机编码器" }
+                                "disabledReason": if has_motor_enc { "" } else { "需先在「执行器」中启用电机轴编码器" }
                             },
                             {
                                 "value": active_sensorless,
                                 "label": "无感",
                                 "note": "",
                                 "disabled": !has_sensorless,
-                                "disabledReason": if has_sensorless { "" } else { "需先在观测器中添加无感控制" }
+                                "disabledReason": if has_sensorless { "" } else { "需先在「观测器」中启用无感控制" }
                             }
                         ]);
                     }
@@ -211,7 +211,7 @@ impl ProjectService {
                         "value": sf_method,
                         "options": [
                             { "value": "pll", "label": "锁相环", "note": "" },
-                            { "value": "difference", "label": "角度差分+滤波", "note": "" }
+                            { "value": "difference", "label": "角度差分 + 滤波", "note": "" }
                         ]
                     }));
                     if sf["method"].as_str() == Some("pll") {

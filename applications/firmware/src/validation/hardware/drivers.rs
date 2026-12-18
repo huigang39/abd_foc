@@ -397,7 +397,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             issues.push(issue(
                 &format!("hardware-gate-enable-{id}"),
                 level,
-                "门极使能引脚",
+                "栅极使能引脚",
                 message,
                 "hw-drivers",
                 "gateDriverEnablePin",
@@ -406,7 +406,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         if gpio.is_empty() {
             add("pin-map", "pending", "当前 MCU 尚无可用的 GPIO 引脚表");
         } else if !gpio.contains(&pin) {
-            add("pin", "error", "门极使能引脚不属于当前 MCU 维护的 GPIO");
+            add("pin", "error", "栅极使能引脚不属于当前 MCU 维护的 GPIO");
         }
         if resources.iter().any(|r| {
             r["pins"]

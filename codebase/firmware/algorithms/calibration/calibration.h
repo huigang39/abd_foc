@@ -4,8 +4,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Smooth velocity or current in normalized time with zero first and
- * second derivatives at both ends. */
 static inline float calibration_blend(float u) {
     if (u <= 0) return 0;
     if (u >= 1) return 1;

@@ -144,15 +144,28 @@ pub(super) fn spawn_daemon_for_port(bin: &Path, args: &[&str]) -> Option<(u16, C
         cmd.creation_flags(0x0800_0000);
     }
     let mut child = cmd.spawn().ok()?;
-    let stdout = child.stdout.take()?;
+    let cleanup = |mut proc: Child| {
+        let _ = proc.kill();
+        let _ = proc.wait();
+    };
+    let Some(stdout) = child.stdout.take() else {
+        cleanup(child);
+        return None;
+    };
     let mut reader = BufReader::new(stdout);
     let mut line = String::new();
-    if reader.read_line(&mut line).ok()? == 0 {
-        let _ = child.kill();
+    if reader.read_line(&mut line).ok().unwrap_or(0) == 0 {
+        cleanup(child);
         return None;
     }
-    let ready: Value = serde_json::from_str(line.trim()).ok()?;
-    let port = u16::try_from(ready["port"].as_u64()?).ok()?;
+    let Ok(ready) = serde_json::from_str::<Value>(line.trim()) else {
+        cleanup(child);
+        return None;
+    };
+    let Some(port) = ready["port"].as_u64().and_then(|p| u16::try_from(p).ok()) else {
+        cleanup(child);
+        return None;
+    };
     std::thread::spawn(move || {
         let mut sink = String::new();
         while reader.read_line(&mut sink).unwrap_or(0) > 0 {

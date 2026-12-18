@@ -1,4 +1,3 @@
-"""Exercise the shipped rtcode service in a disposable profile. Never contact a probe."""
 import argparse
 import base64
 import hashlib
@@ -43,7 +42,6 @@ def verify_boot_vectors(build, report):
     ranges = report["images"][0]["flashRanges"]
     assert any(s["address"] == vector and s["bytes"] == 664 for s in ranges)
     assert any(s["address"] == vector + 1024 for s in ranges)
-    # Reconstruct the bytes independently from the actual HEX offered for programming.
     upper = 0
     programmed = bytearray()
     for row in (build / "foc.hex").read_text(encoding="ascii").splitlines():

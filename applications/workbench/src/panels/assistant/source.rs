@@ -1,4 +1,3 @@
-//! Source tools operate on an in-memory overlay. Only a local UI action can apply it.
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -132,8 +131,6 @@ impl Edits {
     pub fn paths(&self) -> Vec<String> {
         self.0.keys().cloned().collect()
     }
-    // Only review the two snapshots used for the staged edit. A subsequent
-    // disk edit must not silently replace the old side of the comparison.
     pub fn sides(&self, path: &str) -> Option<(&str, &str)> {
         let change = self.0.get(path)?;
         Some((change.before.as_deref().unwrap_or_default(), &change.after))
@@ -398,8 +395,6 @@ impl Edits {
 
     pub fn apply(&self, root: &Path) -> Result<(), String> {
         self.validate(root)?;
-        // Preflight every member before replacing the first. Re-check immediately
-        // before each rename, preserving unrelated edits made during review.
         for (name, c) in &self.0 {
             if contents(&resolve(root, name, true)?)? != c.before {
                 return Err(format!("{name} 已被修改，请重新生成变更"));

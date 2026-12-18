@@ -1,8 +1,6 @@
 #ifndef ABD_DETECTION_LIMITS_H
 #define ABD_DETECTION_LIMITS_H
 
-/* Compile-time detection limits. RTCode writes project overrides here.
- * Standalone builds retain these defaults. Time limits are in microseconds. */
 #define ABD_PHASE_MIN_WINDOW_US 10000u
 #define ABD_PHASE_MAX_WINDOW_US 10000000u
 #define ABD_PHASE_MIN_SAMPLES 32u

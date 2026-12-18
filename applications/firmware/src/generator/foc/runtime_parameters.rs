@@ -78,7 +78,7 @@ fn fields(values: &Value) -> Vec<Field> {
     add(0x700B, "ratio", "减速器参数", "减速比", ":1", 1., 1e6, Float);
     for (id, path, label) in [
         (0x700C, "rated_output_torque_nm", "额定输出力矩"),
-        (0x700D, "max_output_torque_nm", "最大输出力矩"),
+        (0x700D, "max_output_torque_nm", "峰值输出力矩"),
     ] {
         add(id, path, "减速器参数", label, "N·m", 0., 1e6, Float);
     }
@@ -86,12 +86,12 @@ fn fields(values: &Value) -> Vec<Field> {
     add(0x710A, "board_ntc_model","驱动板选型","NTC 型号","",1.,4.,Integer);
     add(0x7112, "board_bus_scale","电压采样","母线电压转换系数","V/V",0.001,10000.,Float);
     for (bit,id,path,group,label,min) in [
-        (4,0x7231,"command_timeout_us","指令超时","指令超时时间",0.001),
-        (12,0x7232,"motor_fresh_timeout_us","编码器通信超时","电机端超时时间",0.001),
-        (12,0x7233,"output_fresh_timeout_us","编码器通信超时","输出端超时时间",0.001),
-        (13,0x7234,"checksum_failure_us","编码器校验","连续失败时间",0.),
-        (26,0x7235,"torque_fresh_us","力矩传感器超时","通信超时时间",0.001),
-        (27,0x7236,"torque_checksum_us","力矩传感器校验","连续失败时间",0.),
+        (4,0x7231,"command_timeout_us","指令超时","指令超时",0.001),
+        (12,0x7232,"motor_fresh_timeout_us","编码器通信超时","电机轴编码器超时",0.001),
+        (12,0x7233,"output_fresh_timeout_us","编码器通信超时","输出轴编码器超时",0.001),
+        (13,0x7234,"checksum_failure_us","编码器校验","持续失败时间",0.),
+        (26,0x7235,"torque_fresh_us","力矩传感器超时","通信超时",0.001),
+        (27,0x7236,"torque_checksum_us","力矩传感器校验","持续失败时间",0.),
     ] {
         if flags & (1u64<<bit)!=0 {
             add(id,path,group,label,"ms",min,2147483.5,Milliseconds);
@@ -143,7 +143,7 @@ fn fields(values: &Value) -> Vec<Field> {
         add(
             0x4304,
             "loop_dividers.pd",
-            "PD环",
+            "PD 环",
             "分频系数",
             "",
             1.,
@@ -336,8 +336,8 @@ fn fields(values: &Value) -> Vec<Field> {
         add(
             0x7206,
             "phase_loss_duration_us",
-            "缺相保护",
-            "缺相触发时间",
+            "电机缺相",
+            "缺相判定时间",
             "ms",
             0.001,
             10000.,
@@ -400,7 +400,7 @@ fn fields(values: &Value) -> Vec<Field> {
             continue;
         }
         let trip = config[sensor]["trip_c"].as_f64().unwrap_or(0.);
-        for (i, name) in ["预警温度", "保护温度", "恢复温度"].into_iter().enumerate() {
+        for (i, name) in ["预警温度", "过温阈值", "恢复温度"].into_iter().enumerate() {
             add(
                 base + i as u32 + 1,
                 paths[i],

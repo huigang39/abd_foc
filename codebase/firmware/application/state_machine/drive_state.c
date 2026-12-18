@@ -12,9 +12,6 @@ bool drive_state_resume_feedback(const DriveState *state,
         return true;
     }
 
-    /* The velocity term needs a signed output speed. Alignment establishes
-     * that sign. Admit only this calibration request, leaving normal power
-     * recovery pending until the complete feedback pipeline is ready. */
     if (!command->valid || !command->calibrate || command->calibration_kind > 3u ||
         command->enable || command->sensorless || command->reset_fault ||
         command->zero_position || command->zero_torque || command->cancel_zero ||
@@ -25,8 +22,6 @@ bool drive_state_resume_feedback(const DriveState *state,
                                   : !state->config.calibration_enabled)
         return false;
 
-    /* The first velocity update after direction detection still needs a
-     * second encoder sample. Do not restart an ongoing sweep at that edge. */
     const bool continuing = state->calibrating && state->calibration_kind == command->calibration_kind;
     const DriveFrame *frame = &state->sample.frame;
     return (!state->output_direction_ready || continuing) &&

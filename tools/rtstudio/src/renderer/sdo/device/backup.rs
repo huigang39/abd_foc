@@ -27,9 +27,6 @@ fn latest(snapshot: &Value) -> bool {
     snapshot["sequence"].is_string() && snapshot["sequence"] == snapshot["versions"][0]["sequence"]
 }
 
-// Parameter and calibration version counters are independent. Only show the
-// latest saved torque results alongside the latest calibration, with their
-// own source version. Never fill holes in a historical or partial record.
 fn calibration_view(data: &mut Rc<Value>, parameters: &Value) -> &'static str {
     let has_torque = data["rows"].as_array().is_some_and(|rows| {
         rows.iter()
@@ -39,7 +36,7 @@ fn calibration_view(data: &mut Rc<Value>, parameters: &Value) -> &'static str {
         return "";
     }
     if !latest(data) {
-        return "此版本未关联力矩标零结果，请在参数区查看历史版本";
+        return "历史版本未关联力矩传感器标零结果";
     }
     if parameters.is_null() {
         return "正在读取参数区…";
@@ -67,7 +64,7 @@ fn calibration_view(data: &mut Rc<Value>, parameters: &Value) -> &'static str {
             return "";
         }
     }
-    "参数区暂无力矩标零结果"
+    "无记录"
 }
 
 fn section(row: &mut Value, layer: &str, (title, icon): (&str, &str)) {
@@ -102,7 +99,6 @@ pub(super) fn backup_navigation(entries: &[Value], calibration: bool) -> Vec<Val
     let mut nav = navigation(entries);
     nav[0]["items"][0]["title"] = json!("全部记录");
     if calibration && let Some(items) = nav[0]["items"].as_array_mut() {
-        // Keep the summary and workflows discoverable for incomplete snapshots.
         for (i, (title, icon)) in CALIBRATIONS.iter().enumerate() {
             if !items.get(i + 1).is_some_and(|item| item["id"] == *title) {
                 items.insert(
@@ -115,8 +111,6 @@ pub(super) fn backup_navigation(entries: &[Value], calibration: bool) -> Vec<Val
     nav
 }
 
-// Only use project metadata for presentation. A historical value cannot be
-// replaced by the current device value, a project default or an editor.
 fn catalog_rows(
     data: &Value,
     code: &Value,
@@ -141,7 +135,6 @@ fn catalog_rows(
         order_entries(&mut rows, &code["sdoPreview"], wb, workspace);
     }
     if matches!(region, Some(1 | 2)) {
-        // Unlike SDO, these two tabs navigate directly by workflow / log type.
         let (groups, classify): (&[(&str, &str)], fn(&Value) -> usize) = if region == Some(1) {
             (&CALIBRATIONS, calibration_group)
         } else {
@@ -165,13 +158,26 @@ fn catalog_rows(
     }
 
     layout_entries(&mut rows, wb, workspace, code, shown);
-    // Old snapshots keep the raw record, but it no longer represents a setting.
+    let mut expanded = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        if let Some(inline) = row
+            .as_object_mut()
+            .and_then(|obj| obj.remove("inlineSdoEntries"))
+            .and_then(|v| match v {
+                Value::Array(items) => Some(items),
+                _ => None,
+            })
+        {
+            expanded.extend(inline);
+        }
+        expanded.push(row);
+    }
+    rows = expanded;
     rows.retain(|row| row["key"].is_string() && storage_key(row) != Some(0x6106));
     for row in &mut rows {
         if matches!(storage_key(row), Some(0x5101 | 0x5102)) {
             section(row, "", ("输出轴零位", "target"));
         } else if torque_result(row) {
-            // Keep the original results accessible in every parameter version.
             section(row, "应用", TORQUE_ZERO);
             row["page"] = json!("校准");
             row["icon"] = json!("app-calibration");
@@ -239,8 +245,6 @@ pub fn render_backup_table(
         .into_element()
 }
 
-// 0x9109 is the completion mask saved with this calibration snapshot. Never
-// infer temperature coverage from the general model bit or the live device.
 fn completed_mask(items: &[&Value]) -> Option<u16> {
     let row = items.iter().find(|r| storage_key(r) == Some(0x9109))?;
     u16::from_str_radix(row["value"].as_str()?.strip_prefix("0x")?, 16).ok()
@@ -287,7 +291,7 @@ pub(super) fn summary(items: &[&Value]) -> AnyElement {
                 } else if points == 0 && state == Some(true) {
                     ("无记录", "")
                 } else { ("未辨识", "") };
-                status = status.child(status_badge(format!("{} ℃ {label}", 20 + 20*i), tone));
+                status = status.child(status_badge(format!("{} °C {label}", 20 + 20*i), tone));
             }
         }
         table = table.child(view().flex().flex_row().items_center().border_t_1().border_color(pal::BORDER)
@@ -509,5 +513,34 @@ mod tests {
         let changes = snapshot(2, &[0xa021, 0xa022, 0xa023, 0xa024, 0xa027, 0xffff]);
         let rows = catalog_rows(&changes, &Value::Null, &Value::Null, "", |_| true);
         check_groups(&rows, false, &[("故障", 5), ("其他记录", 1)]);
+    }
+
+    #[test]
+    fn parameter_history_retains_fault_threshold_records_from_inline_table() {
+        let wb: Value = serde_json::from_str(include_str!(
+            "../../../../../../catalog/templates/joint-module.rtstudio.json"
+        ))
+        .unwrap();
+        let code = json!({
+            "sdoPreview": [
+                {"parameterId": 0xD310, "moduleId": "app-fault", "group": "电机过温", "label": "预警温度"}
+            ],
+            "faultThresholdCards": [
+                {
+                    "id": "fault-motor_overtemperature",
+                    "title": "电机过温",
+                    "fields": [{"key": "warningC", "label": "预警温度", "sdoIndex": "0xD310"}]
+                }
+            ]
+        });
+        let params = json!({
+            "region": 0,
+            "rows": [{"key": "0xD310", "index": "0xD310", "value": "80", "unit": "°C"}]
+        });
+        let rows = catalog_rows(&params, &code, &wb, "configure", |_| true);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["key"], "0xD310");
+        assert_eq!(module(&rows[0]).1, "故障");
+        assert_eq!(heading(&rows[0]), "电机过温");
     }
 }

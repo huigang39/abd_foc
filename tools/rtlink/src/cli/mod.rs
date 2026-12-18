@@ -37,7 +37,7 @@ pub fn schema() -> Value {
         ],
         "connectionFlags": {
             "jlink": [
-                {"flag": "--probe <serial>", "aliases": ["--serial"], "description": tr("J-Link USB serial number (auto-selects when only one probe is attached)", "J-Link USB 序列号 (仅连接单个探针时自动选择)")},
+                {"flag": "--probe <serial>", "aliases": ["--serial"], "description": tr("J-Link USB serial number (auto-selects when only one probe is attached)", "J-Link USB 序列号（仅连接单个调试器时自动选择）")},
                 {"flag": "--speed-khz <khz>", "description": tr("SWD/JTAG clock in kHz (default: 4000, auto-tunes downward on connection failure)", "SWD/JTAG 时钟频率 kHz (默认: 4000, 连接失败自动降频重试)")},
                 {"flag": "--device <chip>", "description": tr("SEGGER J-Link target device/core name", "SEGGER J-Link 目标芯片或内核型号")},
                 {"flag": "--interface <swd|jtag>", "description": tr("Debug interface (default: swd)", "调试物理接口 (默认: swd)")},
@@ -52,7 +52,7 @@ pub fn schema() -> Value {
         "commands": [
             {"name": "schema", "aliases": ["help", "--help", "-h"], "description": tr("Show CLI command reference, flags, and examples", "显示命令行参数说明, 子命令列表与调用示例")},
             {"name": "capabilities", "description": tr("Report J-Link, EtherCAT, and CAN-FD driver availability", "检测本机 J-Link, EtherCAT 与 CAN-FD 驱动可用状态")},
-            {"name": "discover", "args": ["[--transport <all|jlink|ethercat|canfd>]", "[--interface <nic>]", "[--esi <xml>...]"], "description": tr("Discover connected J-Link probes, active sessions, EtherCAT NICs, and bus slaves", "扫描已连接的 J-Link 探针, 活跃会话, EtherCAT 网卡与总线从站")},
+            {"name": "discover", "args": ["[--transport <all|jlink|ethercat|canfd>]", "[--interface <nic>]", "[--esi <xml>...]"], "description": tr("Discover connected J-Link probes, active sessions, EtherCAT NICs, and bus slaves", "扫描已连接的 J-Link 调试器、活跃会话、EtherCAT 网卡与总线从站")},
             {"name": "connect", "args": ["[--transport <jlink|ethercat>]", "[--device <chip> --confirm-core-halt | --interface <nic> [--slave <pos>]]", "[--profile <profile.json>]", "[--elf <fw.elf>]"], "description": tr("Open persistent shared J-Link or EtherCAT background session (only J-Link requires --confirm-core-halt)", "建立驻留式共享会话 (支持 J-Link 与 EtherCAT, 仅 J-Link 需 --confirm-core-halt)")},
             {"name": "disconnect", "args": ["[--transport <jlink|ethercat>]", "[--probe <serial> | --interface <nic> | --all]"], "description": tr("Close active background J-Link or EtherCAT shared session", "断开并关闭当前活跃的 J-Link 或 EtherCAT 共享会话")},
             {"name": "symbols", "args": ["--elf <fw.elf>", "[--filter <substr>]", "[--limit <n>]"], "description": tr("Extract static RAM/Flash symbols and DWARF types from any ELF/AXF", "从 ELF/AXF 提取静态变量符号, 内存地址与 DWARF 数据类型")},
@@ -281,11 +281,11 @@ pub(crate) fn resolve_jlink_probe(args: &[String]) -> Result<u32, String> {
         [sole] => Ok(*sole),
         [] => Err(crate::tr(
             "No connected USB J-Link probe detected; check USB connection or pass --probe <serial>",
-            "未检测到已连接的 USB J-Link 探针, 请检查连接或通过 --probe 指定序列号",
+            "未检测到已连接的 USB J-Link 调试器，请检查连接或通过 --probe 指定序列号",
         )
         .into()),
         _ => Err(if crate::is_zh() {
-            format!("检测到多个 J-Link 探针({probes:?}), 请通过 --probe <序列号> 明确指定")
+            format!("检测到多个 J-Link 调试器（{probes:?}），请通过 --probe <序列号> 明确指定")
         } else {
             format!("Multiple J-Link probes detected ({probes:?}); specify one via --probe <serial>")
         }),

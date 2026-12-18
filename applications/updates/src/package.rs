@@ -29,7 +29,6 @@ pub(super) struct Release {
     platform: String,
     repository: String,
     pub version: Version,
-    // Releases through 0.2.4 had an implicit filename.
     archive: Option<String>,
     pub size: u64,
     sha256: String,

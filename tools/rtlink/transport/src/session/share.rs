@@ -467,7 +467,7 @@ pub fn find_jlink_session(probe: Option<u32>) -> Result<Option<ActiveSessionInfo
         1 => Ok(jlink_sessions.into_iter().next()),
         _ => Err(crate::tr(
             "Multiple active J-Link sessions detected; specify target probe via --probe <serial>",
-            "检测到多个活动的 J-Link 会话, 请通过 --probe <序列号> 指定目标探针",
+            "检测到多个活动的 J-Link 会话, 请通过 --probe <序列号> 指定目标调试器",
         )
         .into()),
     }

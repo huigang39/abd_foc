@@ -1,12 +1,7 @@
-//! Shared by the project fault page, live status, and the workflow/device logs.
-//! The lower byte is internal to firmware, the wire value is a complete u16.
-// Bit-only reports from older firmware have no per-cause code.
 pub const SENSORLESS_CONTROL_TITLE: &str = "无感控制（未提供具体原因）";
 pub const PHASE_SAMPLING_TITLE: &str = "相电流采样异常";
 pub const PHASE_OFFSET_TITLE: &str = "相电流零偏异常";
 
-/// Old project catalogs and device profiles used different labels for this bit.
-/// Preserve custom display names and the separate, detailed observer diagnostics.
 pub fn fault_title<'a>(id: &str, title: &'a str) -> &'a str {
     if id == "adc" && matches!(title.trim(), "电流采样异常" | "ADC") {
         return PHASE_SAMPLING_TITLE;
@@ -22,8 +17,6 @@ pub fn fault_title<'a>(id: &str, title: &'a str) -> &'a str {
     title
 }
 
-// Only E1–E7 are the device's detailed calibration responses. The driver
-// and control software also report their own diagnostics over the same wire.
 pub const SOFTWARE: &str = "软件";
 pub const CALIBRATION_ERRORS: &[(u16, &str, &str)] = &[
     (0xc0e1, "编码器标定", "气隙过近"),
@@ -57,12 +50,12 @@ pub const CALIBRATION_ERRORS: &[(u16, &str, &str)] = &[
     (0xc054, "摩擦辨识", "稳定采样不足或波动过大"),
     (0xc055, "摩擦辨识", "未能拟合出有效的摩擦模型"),
     (0xc056, "摩擦辨识", "正反转一致性或拟合误差超出限制"),
-    (0xc057, "摩擦辨识", "静摩擦起动确认超时，规定时间内未检测到足够的同向位移，或撤流后回弹过大"),
-    (0xc058, "摩擦辨识", "多次测得的静摩擦起动电流不一致"),
+    (0xc057, "摩擦辨识", "静摩擦启动确认超时：规定时间内未检测到足够同向位移，或断电后回弹过大"),
+    (0xc058, "摩擦辨识", "多次测得的静摩擦启动电流不一致"),
     (0xc059, "摩擦辨识", "温度反馈异常、达到温度保护边界或预热超时"),
     (0xc05a, "摩擦辨识", "温点辨识需要完整九档速度和有效的电阻、电流及温升率配置"),
-    (0xc05b, "摩擦辨识", "该温点未获得有效的 LuGre 动态模型"),
-    (0xc05c, "摩擦辨识", "进入目标温区后未在设定时限内达到均热条件"),
+    (0xc05b, "摩擦辨识", "该温点未获得有效的动态摩擦模型（LuGre）"),
+    (0xc05c, "摩擦辨识", "进入目标温区后未在设定时限内达到温度稳定条件"),
     (0xc05d, "摩擦辨识", "当前绕组温度高于所选温区，请冷却后再启动"),
     (0xc090, "负载力矩倍频辨识", "启动条件或原始传感器数据无效"),
     (0xc091, "负载力矩倍频辨识", "采样间隔超限"),
@@ -71,7 +64,7 @@ pub const CALIBRATION_ERRORS: &[(u16, &str, &str)] = &[
     (0xc094, "负载力矩倍频辨识", "正反向采样覆盖不足或无法分离各阶分量"),
     (0xc095, "负载力矩倍频辨识", "拟合残差或补偿幅值超限"),
     (0xc006, "力矩传感器标零", "标零开始前执行器尚未停稳"),
-    (0xc040, "力矩传感器标零", "标零启动条件不满足，请检查配置、传感器反馈和撤流状态"),
+    (0xc040, "力矩传感器标零", "标零启动条件不满足，请检查配置、传感器反馈和零电流状态"),
     (0xc041, "力矩传感器标零", "运动或采样超时"),
     (0xc042, "力矩传感器标零", "未稳定回到标零采样位置"),
     (0xc043, "力矩传感器标零", "编码器或力矩传感器反馈无效"),
@@ -79,21 +72,18 @@ pub const CALIBRATION_ERRORS: &[(u16, &str, &str)] = &[
     (0xc045, "力矩传感器标零", "力矩采样持续漂移"),
     (0xc046, "力矩传感器标零", "正反方向的力矩差值过大"),
     (0xc047, "力矩传感器标零", "多次标零结果不一致"),
-    (0xc048, "力矩传感器标零", "采样时未保持停稳, 或 PWM, 电流未归零"),
-    (0xc049, "力矩传感器标零", "撤力后回弹超出轴承滞回模型的有效范围，或修正后零点重复性不足"),
+    (0xc048, "力矩传感器标零", "采样时未保持静止，或 PWM 与电流未归零"),
+    (0xc049, "力矩传感器标零", "断电后回弹超出轴承滞回模型的有效范围，或修正后零点重复性不足"),
 ];
 
 pub fn calibration_detail(code: u16) -> Option<(&'static str, &'static str)> {
-    // Old recordings can carry axis stages as errors. Never offer them as policies.
     match code {
-        0xc036 => Some(("编码器标定", "输出轴端标定失败，未读到详细原因")),
-        0xc03f => Some(("编码器标定", "电机端标定失败，未读到详细原因")),
+        0xc036 => Some(("编码器标定", "输出轴编码器标定失败，未读到详细原因")),
+        0xc03f => Some(("编码器标定", "电机轴编码器标定失败，未读到详细原因")),
         _ => CALIBRATION_ERRORS.iter().find(|row| row.0 == code).map(|&(_, group, reason)| (group, reason)),
     }
 }
 
-/// Resolve an on-wire fault number using the active firmware profile.
-/// Zero explicitly marks a former detail slot now held by an ordinary fault.
 pub fn identity(diagnostics: &serde_json::Value, code: u16) -> u16 {
     if code == 0 { return 0; }
     diagnostics["faultCodeMap"].as_object()

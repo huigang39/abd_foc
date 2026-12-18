@@ -68,7 +68,6 @@ void encoder_nonlinearity_step(DriveState *state, uint32_t elapsed_us) {
         const float timeout_s = state->calibration_kind == 1u ? ABD_ENCODER_BOTH_US * 1e-6f : ABD_ENCODER_SINGLE_US * 1e-6f;
         if (frame->encoder_calibration_failed || state->calibration_time_s > timeout_s) {
             const uint32_t reason = frame->encoder_calibration_progress >> 24;
-            /* Never index a response policy by a stage or an empty detail. */
             const bool valid_reason = (reason >= 0xe1u && reason <= 0xe7u) ||
                                       (reason >= 0xf0u && reason <= 0xf4u) ||
                                       reason == CAL_ENCODER_FLOW_TIMEOUT;
@@ -81,9 +80,6 @@ void encoder_nonlinearity_step(DriveState *state, uint32_t elapsed_us) {
             return;
         }
         if (frame->encoder_calibration_completed || state->encoder_release_us) {
-            /* De-energise smoothly after the encoder has finished measuring.
-             * With observer commutation release Iq before losing observability.
-             * Forced commutation brakes the field first, then releases Id. */
             if (!state->encoder_release_us) state->encoder_release_iq_a = state->calibration_iq_a;
             state->encoder_release_us += elapsed_us;
             const bool observer = state->calibration_observer_blend >= 1;

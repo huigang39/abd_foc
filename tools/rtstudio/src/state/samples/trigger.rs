@@ -1,6 +1,3 @@
-//! Trigger search reuses the envelope index. Only original adjacent samples
-//! determine a crossing, including at block boundaries and across missing data.
-
 use super::*;
 use std::ops::Range;
 
@@ -19,7 +16,6 @@ impl ScopeSampleBuffer {
 
         let mut right = rows.end - 1;
         while right > rows.start {
-            // Assign each pair to the block containing its right endpoint.
             let offset = self.skipped + right;
             let left = right.saturating_sub(offset % BLOCK).max(rows.start + 1);
             let mut last = right;
@@ -33,7 +29,6 @@ impl ScopeSampleBuffer {
                     continue;
                 }
                 if (rising && low >= level) || (!rising && high <= level) {
-                    // Only the previous block can supply the other endpoint.
                     last = left;
                 }
             }
@@ -76,7 +71,6 @@ mod tests {
         buf
     }
 
-    // Independent point-by-point reference for correctness and timing.
     fn scan(
         buf: &ScopeSampleBuffer,
         col: DisplayColumn,
@@ -164,13 +158,9 @@ mod tests {
         let buf = history(MAX_CLIENT_SCOPE_ROWS, |i| {
             32. + (i as f64 * 0.001).sin() * 0.2
         });
-        // A quiet position trace while waiting for a rising edge. The same
-        // signal stays below 33 rad in raw mode and 2 rad in single-turn mode.
         for single in [false, true] {
             let col = DisplayColumn { index: 1, single };
             let level = if single { 2. } else { 33. };
-            // Ten seconds at 20 kHz. A five-second display window leaves
-            // 2.5 s after the trigger. Times are expressed in sample ticks.
             let latest = (buf.rows.len() - 1 - 50_000) as f64;
             let range = 0..latest as usize + 2;
             let raw = || {

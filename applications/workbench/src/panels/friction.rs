@@ -281,14 +281,14 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         move |v| mode.set(v),
                     ))
                     .when_some(target, |row, active| {
-                        let options = [("20", "20 ℃"), ("40", "40 ℃"), ("60", "60 ℃"), ("80", "80 ℃")]
+                        let options = [("20", "20 °C"), ("40", "40 °C"), ("60", "60 °C"), ("80", "80 °C")]
                             .into_iter().filter(|(id, _)| models.iter()
                                 .any(|m| m["targetC"].as_u64() == id.parse::<u64>().ok()))
                             .collect::<Vec<_>>();
                         row.child(choice_bar_reactive(
                             move || active.to_string(), &options, true, false, move |v| temperature.set(v),
                         )).when_some(data["meanC"].as_f64(), |row, mean| {
-                            row.child(text(format!("均温 {mean:.2} ℃")).text_xs().text_color(pal::TEXT_SECONDARY))
+                            row.child(text(format!("均温 {mean:.2} °C")).text_xs().text_color(pal::TEXT_SECONDARY))
                         })
                     })
                     .child(view().flex_1().min_w(px(0.)).child(curve_caption(
@@ -306,7 +306,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
 fn curve_caption(data: &Value, dynamic: bool, trial: Signal<String>) -> AnyElement {
     if dynamic {
         return chart_header(
-            "起动与回弹 · 时间 (ms)",
+            "静摩擦启动与回弹 · 时间 (ms)",
             view()
                 .flex()
                 .flex_row()
@@ -335,11 +335,6 @@ fn curve_caption(data: &Value, dynamic: bool, trial: Signal<String>) -> AnyEleme
                     text("右轴 · 输出轴速度 (rad/s)")
                         .text_xs()
                         .text_color(AdaptiveColor::rgb(0xF47D30, 0xF47D30)),
-                )
-                .child(
-                    text("0 ms 为进入静置的时刻")
-                        .text_xs()
-                        .text_color(pal::TEXT_MUTED),
                 )
                 .into_element(),
         );
@@ -373,7 +368,7 @@ fn curve_caption(data: &Value, dynamic: bool, trial: Signal<String>) -> AnyEleme
                 if count > 0 {
                     format!("{count} 个实测点")
                 } else {
-                    "已标定参数 · 无原始采样点".into()
+                    "无采样点".into()
                 },
             ))
             .child(legend(
@@ -396,7 +391,7 @@ fn curve_caption(data: &Value, dynamic: bool, trial: Signal<String>) -> AnyEleme
             .when_some(data["lugre"]["sigma0"].as_f64(), |row, k| {
                 let model = &data["lugre"];
                 let label = if k == 0. {
-                    "LuGre 瞬态数据不足，使用估算刚度，阻尼置零".into()
+                    "LuGre 估算值".into()
                 } else {
                     let d = model["sigma1"].as_f64().unwrap_or_default();
                     let mut label = format!("LuGre   σ₀ {k:.2} A/rad    σ₁ {d:.4} A·s/rad");
@@ -466,8 +461,6 @@ fn torque_characteristic(state: &Value, zero: bool) -> Option<(String, ScopePlot
         } else {
             0.
         };
-        // Plot the identified stop operator, starting at opposite saturation
-        // on each branch. A missing slope only supports directional plateaus.
         let bound = if span > 0. { 1.5 * span } else { 0.1 };
         let branch = |sign: f64| {
             (0..=400)
@@ -581,9 +574,9 @@ fn add_measurements(plot: &mut ScopePlot, capture: &Value, zero: bool) -> String
     if count == 0 {
         capture["error"].as_str().unwrap_or("无匹配录波").to_owned()
     } else if zero {
-        format!("静置均值 {count} 点 · 去双向均值 · 回弹 {release} 点")
+        format!("静置均值 {count} 点 · 回弹 {release} 点")
     } else {
-        format!("录波实测 · 正反向分组均值 {count} 点 · 已去直流")
+        format!("录波实测 {count} 点")
     }
 }
 
@@ -770,7 +763,7 @@ pub(super) fn render_torque(ctx: &StudioCtx, zero: bool) -> AnyElement {
                     )
                     .child(
                         text(format!(
-                            "● 回弹 {} 点 · 去双向均值",
+                            "● 回弹 {} 点",
                             rows["release"].as_array().map_or(0, Vec::len)
                         ))
                         .text_xs()

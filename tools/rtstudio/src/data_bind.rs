@@ -1,6 +1,3 @@
-//! Bind workbench paths to snapshots. Borrow for drawing and conditions,
-//! take an owned value only for actions or state that outlives the snapshot.
-
 mod formula;
 
 use crate::format::format_smart_num;
@@ -73,7 +70,6 @@ impl<'a> DataContext<'a> {
         if let Some(rest) = p.strip_prefix("$code") {
             json_ptr_get(self.code, rest)
         } else if let Some(id) = p.strip_prefix("$sdo/") {
-            // A calibration readback must never fall back to a profile default.
             if self.link_full["connected"] != true || self.link_full["sdoSource"] != "firmware" {
                 return &Value::Null;
             }

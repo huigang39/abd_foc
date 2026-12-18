@@ -79,7 +79,6 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         .filter_map(Value::as_str)
         .collect();
 
-    // Use one FOC calculation for parameter defaults and calibration timeouts.
     let foc = crate::generator::foc::configuration(project).ok();
     let sdo_entries = sdo::build_entries(project, &cal_procs, foc.as_ref());
     let act = crate::model::active_equipment(project, "actuators");
@@ -545,7 +544,6 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             }
         },
     });
-    // Move the large tables into the result. json! serializes its arguments by reference.
     profile["diagnostics"] = diagnostics;
     profile["sdo"] = Value::Array(sdo_entries);
     let mut pdo = json!({"defaultHz": 1000.0, "mode": "hss"});

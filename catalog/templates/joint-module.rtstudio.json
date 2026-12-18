@@ -58,15 +58,15 @@
       "target": "page:board",
       "title": "找到驱动板配置",
       "action": "点击「驱动板」",
-      "hint": "同一系列的驱动板也可能有不同的预驱和引脚。先核对预设模板。",
+      "hint": "同一系列的驱动板也可能采用不同的栅极驱动器或引脚定义，请先核对预设模板。",
       "icon": "board",
       "page": "board"
     },
     {
       "target": "toc:时钟",
-      "title": "查看计时器",
+      "title": "查看时钟与计时器",
       "action": "点击右侧「时钟」",
-      "hint": "主频下方是微秒计时器。这里先熟悉位置，无需更改参数。",
+      "hint": "主频下方是微秒计时器。这里先了解位置，无需修改。",
       "icon": "clock",
       "page": "board"
     },
@@ -107,7 +107,7 @@
       "target": "sdo:执行器",
       "title": "区分两类参数",
       "action": "点击 SDO 左侧「执行器」",
-      "hint": "有索引的参数按设备权限读写。索引留空的工程设置需要重新编译并烧录或 OTA。",
+      "hint": "带索引的参数可直接按权限在线读写；无索引的工程配置需重新编译并烧录后生效。",
       "icon": "actuator",
       "panel": "op::sdo"
     },
@@ -586,7 +586,7 @@
                     {
                       "kind": "field",
                       "control": "number",
-                      "label": "额定速度",
+                      "label": "额定转速",
                       "valuePath": "$act/motor/ratedSpeedRpm",
                       "unit": "rpm",
                       "min": 0,
@@ -596,7 +596,7 @@
                     {
                       "kind": "field",
                       "control": "number",
-                      "label": "峰值速度",
+                      "label": "峰值转速",
                       "valuePath": "$act/motor/maxSpeedRpm",
                       "unit": "rpm",
                       "min": 0,
@@ -636,7 +636,7 @@
                     {
                       "kind": "field",
                       "control": "number",
-                      "label": "最大输出力矩",
+                      "label": "峰值输出力矩",
                       "valuePath": "$code/v3/actuator/reducer/maxOutputTorqueNm",
                       "unit": "N·m",
                       "min": 0,
@@ -1217,8 +1217,7 @@
                   "deadtimePath": "$code/v3/board/power/deadtimeNs",
                   "isrName": "FOC 中断",
                   "isrTrackTitle": "FOC 中断",
-                  "isrTrackSubtitle": "FOC 计算流水",
-                  "uFundLabel": "U 相基波 (SVPWM)",
+                  "uFundLabel": "U 相基波（SVPWM）",
                   "stages": [
                     { "title": "编码器/变换", "short": "变换" },
                     { "title": "d/q 电流 PI", "short": "PI" },
@@ -1329,7 +1328,7 @@
                   "prefixes": ["torque"]
                 },
                 {
-                  "title": "PD环",
+                  "title": "PD 环",
                   "rightText": "{{$code/loopRates/pdHz:.0}} Hz",
                   "when": { "path": "$code/configuration/instances/app-control/parameters/controlLoops", "contains": "pd" },
                   "keys": ["pdDivider", "pdKp", "pdKd"]
@@ -1405,7 +1404,7 @@
                       "maxWidth": 180,
                       "options": [
                         { "value": 1000000, "label": "1 Mbps" },
-                        { "value": 500000, "label": "500 Kbps" }
+                        { "value": 500000, "label": "500 kbps" }
                       ],
                       "onChange": {
                         "action": "rpc",
@@ -1509,7 +1508,7 @@
                       "valuePath": "$sdo/param.1240",
                       "unit": "N·m",
                       "readonly": true,
-                      "placeholder": "暂无设备读数"
+                      "placeholder": "—"
                     },
                     {
                       "kind": "field",
@@ -1519,7 +1518,7 @@
                       "valuePath": "$sdo/param.1250",
                       "unit": "N·m/rad",
                       "readonly": true,
-                      "placeholder": "暂无设备读数"
+                      "placeholder": "—"
                     }
                   ]
                 }
@@ -1562,7 +1561,7 @@
                   "rowsPath": "$code/faultRows",
                   "detailCardsPath": "$code/faultThresholdCards",
                   "reorderable": true,
-                  "minWidth": 810,
+                  "minWidth": 826,
                   "groupBy": "group",
                   "subgroupBy": "subgroup",
                   "columns": [
@@ -1588,12 +1587,12 @@
                     {
                       "key": "actionUi",
                       "title": "触发",
-                      "width": 94,
+                      "width": 110,
                       "control": "select",
                       "options": [
                         { "value": "none", "label": "无动作" },
-                        { "value": "stop", "label": "SPO" },
-                        { "value": "brake", "label": "ASC" }
+                        { "value": "stop", "label": "关断输出" },
+                        { "value": "brake", "label": "短路制动" }
                       ],
                       "onChange": {
                         "action": "rpc",
@@ -1716,7 +1715,7 @@
                       "placeholder": "未检测到匹配工具链",
                       "maxWidth": 280,
                       "trailingAction": {
-                        "label": "扫描",
+                        "label": "重新扫描",
                         "icon": "refresh",
                         "onClick": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "rescan_toolchains" } }
                       },
@@ -1729,17 +1728,17 @@
                       "valuePath": "$code/effectiveOptimization",
                       "maxWidth": 200,
                       "options": [
-                        { "value": "O2", "label": "O2", "note": "均衡优化" },
-                        { "value": "O3", "label": "O3", "note": "速度优先" },
-                        { "value": "Os", "label": "Os", "note": "体积优先" },
-                        { "value": "Og", "label": "Og", "note": "便于调试" }
+                        { "value": "O2", "label": "O2" },
+                        { "value": "O3", "label": "O3" },
+                        { "value": "Os", "label": "Os" },
+                        { "value": "Og", "label": "Og" }
                       ],
                       "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "/build/optimization", "value": "$value" } }
                     },
                     {
                       "kind": "field",
                       "control": "boolean",
-                      "label": "链接优化 (LTO)",
+                      "label": "链接时优化（LTO）",
                       "valuePath": "$code/configuration/build/lto",
                       "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "/build/lto", "value": "$value" } }
                     },
@@ -1769,12 +1768,12 @@
               "title": "RAM 占用",
               "startColumn": true,
               "children": [
-                { "kind": "usage_meters", "itemsPath": "$code/flashPlan/ramRegions", "emptyText": "编译后显示 RAM 占用" }
+                { "kind": "usage_meters", "itemsPath": "$code/flashPlan/ramRegions", "emptyText": "待编译" }
               ]
             },
             {
               "kind": "card",
-              "title": "FLASH 占用",
+              "title": "Flash 占用",
               "headerActions": [
                 {
                   "label": "编辑分区", "icon": "sliders", "tone": "ghost",
@@ -1835,7 +1834,7 @@
                     {
                       "kind": "field",
                       "control": "button",
-                      "label": "固件镜像文件 (.hex / .bin / .elf)",
+                      "label": "固件镜像文件（.hex / .bin / .elf）",
                       "valuePath": "$link/connection/firmwareFile",
                       "buttonLabel": "选择固件…",
                       "buttonIcon": "folder",
@@ -1865,7 +1864,7 @@
                     {
                       "kind": "field",
                       "control": "text",
-                      "label": "芯片型号",
+                      "label": "目标芯片",
                       "valuePath": "$link/connection/jlinkDevice",
                       "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkDevice": "$value" } }
                     },
@@ -1886,7 +1885,7 @@
                       "control": "slider_number",
                       "label": "调试速度",
                       "valuePath": "$link/connection/jlinkSpeedKhz",
-                      "unit": "KHz",
+                      "unit": "kHz",
                       "min": 100,
                       "max": 50000,
                       "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkSpeedKhz": "$value" } }
@@ -1999,7 +1998,7 @@
                   "icon": "refresh",
                   "tone": "outline",
                   "disabledWhen": { "path": "$link/connected", "ne": true },
-                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已重启目标设备" }
+                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已发送设备重启指令" }
                 }
               ]
             },
@@ -2020,7 +2019,7 @@
                 "key": "param.42C0",
                 "label": "力矩闭环",
                 "testId": "motion-torque-loop",
-                "tooltip": "立即写入 RAM。关闭后将绕过力矩环限幅和扰动补偿，切换时出力可能突变。"
+                "tooltip": "立即写入 RAM 生效。关闭后将绕过力矩环限幅与扰动补偿，切换瞬间输出力矩可能突变。"
               },
               "tuning": [
                 {
@@ -2163,17 +2162,17 @@
                 { "label": "SDO", "icon": "sdo", "tone": "outline", "onClick": { "action": "open_panel", "workspace": "operate", "panel": "op::sdo" } },
                 { "label": "变量监视", "icon": "variables", "tone": "outline", "onClick": { "action": "open_panel", "workspace": "operate", "panel": "op::variables" } },
                 {
-                  "label": "刷新探针",
+                  "label": "刷新调试器",
                   "icon": "refresh",
                   "tone": "outline",
-                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.refresh_probes", "params": {}, "toast": "探针列表已刷新" }
+                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.refresh_probes", "params": {}, "toast": "调试器列表已刷新" }
                 },
                 {
                   "label": "重启设备",
                   "icon": "refresh",
                   "tone": "outline",
                   "disabledWhen": { "path": "$link/connected", "ne": true },
-                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已重启目标设备" }
+                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已发送设备重启指令" }
                 }
               ],
               "children": [
@@ -2201,19 +2200,19 @@
                       "valuePath": "$link/connection/jlinkMode",
                       "maxWidth": 200,
                       "options": [
-                        { "value": "dmr", "label": "DMR", "note": "内存直读" },
-                        { "value": "hss", "label": "HSS", "note": "高速异步采样" },
-                        { "value": "rtt", "label": "RTT", "note": "实时传输" },
-                        { "value": "rtt-plus", "label": "RTT-Plus", "note": "高速同步采集" }
+                        { "value": "dmr", "label": "DMR" },
+                        { "value": "hss", "label": "HSS" },
+                        { "value": "rtt", "label": "RTT" },
+                        { "value": "rtt-plus", "label": "RTT-Plus" }
                       ],
                       "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkMode": "$value" } }
                     },
-                    { "kind": "field", "control": "slider_number", "label": "调试速度", "valuePath": "$link/connection/jlinkSpeedKhz", "unit": "KHz", "min": 100, "max": 50000, "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkSpeedKhz": "$value" } } },
+                    { "kind": "field", "control": "slider_number", "label": "调试速度", "valuePath": "$link/connection/jlinkSpeedKhz", "unit": "kHz", "min": 100, "max": 50000, "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkSpeedKhz": "$value" } } },
                     { "kind": "field", "control": "slider_number", "label": "采样频率", "valuePath": "$link/connection/sampleHz", "unit": "Hz", "min": 10, "max": 50000, "defaultMax": 5000, "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "sampleHz": "$value" } } },
                     {
                       "kind": "field",
                       "control": "text",
-                      "label": "固件符号文件 (.elf)",
+                      "label": "固件符号文件（.elf）",
                       "valuePath": "$link/connection/elfPath",
                       "trailingAction": {
                         "label": "浏览…",
@@ -2286,7 +2285,7 @@
                   "icon": "refresh",
                   "tone": "outline",
                   "disabledWhen": { "path": "$link/connected", "ne": true },
-                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已发送重启指令" }
+                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已发送设备重启指令" }
                 }
               ],
               "children": [
@@ -2324,7 +2323,7 @@
                       "maxWidth": 180,
                       "options": [
                         { "value": 1000000, "label": "1 Mbps" },
-                        { "value": 500000, "label": "500 Kbps" }
+                        { "value": 500000, "label": "500 kbps" }
                       ],
                       "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "canfdNominalBitrate": "$value" } }
                     },
@@ -2396,13 +2395,13 @@
               "kind": "stats_table",
               "rowsPath": "$scope/statsRows",
               "headers": [
-                "通道 (Channel)",
-                "最新值 (Latest)",
-                "平均值 (Mean)",
+                "通道",
+                "最新值",
+                "平均值",
                 "有效值 (RMS)",
-                "峰峰值 (Pk-Pk)",
-                "最大值 (Max)",
-                "最小值 (Min)"
+                "峰峰值",
+                "最大值",
+                "最小值"
               ]
             }
           ]

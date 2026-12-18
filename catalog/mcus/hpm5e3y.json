@@ -286,7 +286,7 @@
         "type": "number",
         "unit": "Hz",
         "phase": "init",
-        "description": "目标频率须满足共享时钟树, 供电档位与 FLASH 等待周期约束",
+        "description": "目标频率须满足共享时钟树，供电档位与 Flash 等待周期约束",
         "required": true,
         "defaultValue": null,
         "min": 1,

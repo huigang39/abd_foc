@@ -1,4 +1,3 @@
-//! Release discovery only. URLs and signature keys always come from Store.
 use super::*;
 use std::collections::BTreeSet;
 
@@ -41,7 +40,6 @@ impl Store {
                 && let Ok(feed) = limited(&item.path().join(FEED), MAX_FEED)
                 && self.decode_release(&feed).is_ok_and(|doc| doc.version == v)
             {
-                // Full file verification runs again before scheduling and launching.
                 versions.insert(v);
             }
         }
@@ -50,8 +48,6 @@ impl Store {
 
     pub fn online_versions(&self) -> Result<BTreeSet<Version>> {
         let tmp = tempfile::tempdir().map_err(err)?;
-        // An anonymous GitHub API quota can be exhausted even while the signed
-        // stable channel on github.com is available. Discovery never stages it.
         self.list_releases(&tmp.path().join("releases.json")).or_else(|_| {
             let (_, stable) = self.stable_manifest(tmp.path())?;
             Ok(BTreeSet::from([stable.version]))

@@ -45,7 +45,6 @@ uint32_t parameter_calibration_context(const DriveConfig *limits, const DriveCon
     uint8_t identity[12];
     byte_order_write_u32_le(identity, parameter_float_bits(config->pole_pairs));
     byte_order_write_u32_le(identity + 4, parameter_float_bits(config->ratio));
-    /* Preserve the firmware identity across resistance tuning. */
     byte_order_write_u32_le(identity + 8, parameter_float_bits(limits->current.resistance_ohm));
     return checksum_crc32(identity, sizeof(identity));
 }
@@ -108,8 +107,6 @@ static void calibration_saved(Parameters *parameters) {
     parameters->backup_parameter_cleanup = true;
 }
 
-/* 6210..622f hold only occupied slots. All fields, the validity mask and
- * the legacy base curve are committed in the same calibration snapshot. */
 static FrictionTable load_table(const ParameterStore *store, unsigned mask) {
     FrictionTable table = {0};
     if (!mask || !parameter_model_complete(store, 0x6202u, 0x620bu)) return table;
@@ -346,10 +343,6 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
         parameters->review_position_zero = true;
         parameters->review_awaiting = true;
     }
-    /* The host polls the progress stage for acknowledgement. A completed
-     * identification leaves 0x5e (or the harmonic stage) latched until the
-     * review pulse. Release it for both commit and rollback, keeping the
-     * completed calibration mask and the result samples independent. */
     if ((parameters->review_commit_pending || parameters->review_discard_pending) &&
         parameters->review_awaiting && !drive->calibrating && !drive->torque.zero.active) {
         if (drive->calibration_kind == 4u || drive->calibration_kind == 5u)

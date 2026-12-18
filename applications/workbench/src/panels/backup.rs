@@ -1,9 +1,11 @@
-//! Viewer for committed snapshots. This panel never stages or restores values.
 use super::*;
 use nsh_core::element::blocking;
 use rtstudio_ui::{
     theme::pal,
-    widgets::{BtnTone, action_btn, choice_bar_reactive, dropdown_select, text_input_box},
+    widgets::{
+        BtnTone, action_btn, choice_bar_reactive, dropdown_select, readonly_dropdown,
+        text_input_box,
+    },
 };
 use std::time::Duration;
 
@@ -47,8 +49,6 @@ fn source(fast: &Value, full: &Value) -> Source {
 struct Cache {
     source: Memo<Source>,
     pages: [Signal<Rc<Value>>; 3],
-    // The device stores torque zero results with parameters. Browsing an older
-    // parameter version must not change the latest calibration view.
     latest_parameters: Signal<Rc<Value>>,
     loading: Signal<Option<usize>>,
     request: Signal<Option<(usize, Option<String>)>>,
@@ -84,7 +84,6 @@ impl Cache {
         self.loading.set(Some(index));
         let orch = ctx.orch.clone();
         let args = json!({"session":attached.0,"region":index,"sequence":sequence});
-        // A just-completed calibration or SDO read may still own the mailbox.
         let result=blocking(move || {
             let call=||orch.call("rtlink","sdo.history",args.clone());
             let mut reply=call();
@@ -114,7 +113,6 @@ impl Cache {
     }
 }
 
-// Bind once at app startup, independent of which dock tab is currently mounted.
 pub(super) fn bind(ctx: &StudioCtx) {
     let fast = ctx.link_fast;
     let full = ctx.link_full;
@@ -220,6 +218,9 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 return view().into_element();
             }
             let latest = data["versions"][0]["sequence"].clone();
+            if cache.loading.get().is_some() {
+                return readonly_dropdown(&data["sequence"], &options, "选择版本", 185.);
+            }
             dropdown_select(
                 &data["sequence"],
                 &options,

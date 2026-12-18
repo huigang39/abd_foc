@@ -12,15 +12,12 @@ pub(super) fn feedback_error(buf: &[u8; 256]) -> u16 {
     if buf[251] & 2 != 0 {
         u16::from_le_bytes([buf[190], buf[191]])
     } else if buf[183] != 0 {
-        // Receive-only conversion for a board not yet updated by its owner.
         0xc000 | u16::from(buf[183])
     } else {
         0
     }
 }
 
-// Keep the same transport for the handshake, cyclic exchange and release.
-// A shared probe must not be reopened directly by the sampling thread.
 pub(super) enum Link<'a> {
     Direct(&'a Jlink),
     Shared(&'a share::ActiveSessionInfo),
@@ -69,8 +66,6 @@ impl CommandTiming for MailboxProtocolSpec {
     }
 
     fn command_deadline(&self) -> Duration {
-        // Firmware expires ownership at the earlier deadline. Leave room for
-        // polling jitter and retries, even for older profiles without a timeout.
         let lease = self.effective_lease_us();
         let deadline = match self.command_timeout_us {
             Some(0) => lease,
@@ -149,8 +144,6 @@ impl RtlinkDaemonState {
             parameters::read_header(params, &read)?;
         }
 
-        // Only the drive's accepted_commit belongs to this boot. The request
-        // slot can still contain an unaccepted sequence from a previous boot.
         let start = Instant::now();
         let mut sent = None;
         while start.elapsed() < Duration::from_millis(500) {
@@ -172,8 +165,6 @@ impl RtlinkDaemonState {
                 {
                     return Err("设备未接受失能握手，请检查控制模式与会话占用".into());
                 }
-                // The board, not the uploaded project or a local ELF, determines
-                // whether it accepts temperature-specific commands 0x90..0x94.
                 self.thermal_friction_supported = buf[251] & 3 == 3;
                 self.last_mbox_feedback = Some((word(&buf, 100), Instant::now()));
                 return Ok(());
@@ -257,7 +248,7 @@ impl RtlinkDaemonState {
         self.last_mbox_feedback = None;
         self.thermal_friction_supported = false;
         if let Err(reason) = self.claim_mailbox(read, write) {
-            let message = format!("J-Link 探针可用，关节连接失败。{reason}");
+            let message = format!("已检测到 J-Link 调试器，但连接关节失败：{reason}");
             self.push_log("warn", "connect", &message);
             return Err(message);
         }
@@ -291,8 +282,6 @@ impl RtlinkDaemonState {
         !crc
     }
 
-    // The feedback CRC starts at byte 104. Position targets at byte 40 and
-    // the other request fields have a separate CRC in v4 (host_mailbox.c).
     fn checked_request(
         snapshot: &mut [u8; 256],
         reread: impl FnOnce(&mut [u8]) -> Result<(), String>,
@@ -305,8 +294,6 @@ impl RtlinkDaemonState {
         if valid(request) {
             return true;
         }
-        // A retry may belong to the next commit. Never combine its target
-        // with the controlword and mode from the original feedback frame.
         let mut retry = [0; 88];
         if reread(&mut retry).is_ok() && retry[..4] == request[..4] && valid(&retry) {
             request.copy_from_slice(&retry);
@@ -330,12 +317,10 @@ impl RtlinkDaemonState {
 
         if word(mbox_snapshot, 0) != expected_magic {
             return Err(format!(
-                "目标邮箱魔数不匹配 (0x{:08X})",
+                "设备固件通信协议标识不匹配（0x{:08X}），请核对工程与固件版本",
                 word(mbox_snapshot, 0)
             ));
         }
-        // Never advance from the unprotected request word at offset 12.
-        // During one session, retain the local sequence for in-flight writes.
         if request == Request::Claim {
             self.mbox_commit = word(mbox_snapshot, 112);
         }
@@ -602,8 +587,6 @@ impl RtlinkDaemonState {
             let Some(off) = entry.effective_mailbox_offset().map(|v| v as usize) else {
                 continue;
             };
-            // Keep the channel layout stable. Missing samples are NaN in the
-            // recorder and null in JSON, never a zero or a stale setpoint.
             let value = buf
                 .get(off..)
                 .filter(|_| request_ok || !(12..100).contains(&off))
@@ -669,7 +652,6 @@ impl RtlinkDaemonState {
         update_value(&mut self.txpdo_values, "valid_flags", f64::from(buf[127]));
         let mut got_any = false;
         for entry in &self.profile.pdo.txpdo {
-            // A parameter reply temporarily reuses the calibration mask slot.
             if word(&buf, 184) != 0 && entry.key() == "completed_calibrations" {
                 continue;
             }
@@ -685,7 +667,6 @@ impl RtlinkDaemonState {
                 }
             }
         }
-        // Also decode for profiles generated before the error_code PDO existed.
         update_value(&mut self.txpdo_values, "error_code", f64::from(feedback_error(&buf)));
         let request_ok =
             version < 4 || Self::checked_request(&mut buf, |out| jl.read(mbox_base + 12, out));
@@ -1100,7 +1081,7 @@ mod tests {
         assert!(RtlinkDaemonState::checked_request(&mut buf, |_| panic!(
             "unneeded read"
         )));
-        buf[43] ^= 0x20; // 1.82 rad becomes a finite, near-zero float.
+        buf[43] ^= 0x20;
         assert!(RtlinkDaemonState::checked_request(&mut buf, |out| {
             out.copy_from_slice(&good[12..100]);
             Ok(())
@@ -1205,7 +1186,6 @@ mod tests {
         state.last_cmd_write_at = Some(start);
         assert!(state.command_due(&spec, signature ^ 1, start));
         assert!(!state.command_due(&spec, signature, start + Duration::from_millis(32)));
-        // A slow poll can miss a 95 ms refresh point on a 100 ms watchdog.
         for poll in 1..=120 {
             let now = start + Duration::from_micros(10_738 * poll);
             assert!(
@@ -1242,8 +1222,6 @@ mod tests {
         let sig_before = s.desired_command_signature(0x27, &spec);
         s.write_seqlock_mailbox_command(write, 0, &spec, &snap, Request::Command, 0.0)
             .unwrap();
-        // Active sound frame stays latched so the very next 1 kHz poll keeps the same signature
-        // instead of writing zeros that clear host_state->sound on the MCU.
         assert_eq!(s.pending_sound_frame, Some(frame));
         assert!(!s.sound_frame_dirty);
         assert_eq!(s.desired_command_signature(0x27, &spec), sig_before);
@@ -1253,7 +1231,6 @@ mod tests {
             assert_eq!(got, *expected);
         }
 
-        // Pause emits a stop pulse, after which pending_sound_frame is cleared.
         s.midi.pause();
         let stop_frame = s.midi.step_mailbox_sound(0.004, 5.0).unwrap();
         s.pending_sound_frame = Some(stop_frame);

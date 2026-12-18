@@ -28,7 +28,7 @@
               "name": "now_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "任务调度时间"
             }
           ]
@@ -43,7 +43,7 @@
               "type": "u32",
               "count": 1,
               "unit": "",
-              "meaning": "本次释放的任务位图, 按优先级依次处理"
+              "meaning": "本次释放的任务位图，按优先级依次处理"
             }
           ]
         },
@@ -56,7 +56,7 @@
               "name": "next_release_us",
               "type": "u32",
               "count": 16,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "各任务下一次释放时间"
             },
             {
@@ -85,7 +85,7 @@
           "type": "boolean",
           "phase": "compile",
           "defaultValue": false,
-          "description": "统计 MCU 各模块调用次数, 最近/最小/最大/累计耗时和超期次数. 关闭后不生成测量代码"
+          "description": "统计 MCU 各模块调用次数，最近/最小/最大/累计耗时和超期次数。关闭后不生成测量代码"
         },
         {
           "key": "eventLogEnabled",
@@ -93,7 +93,7 @@
           "type": "boolean",
           "phase": "compile",
           "defaultValue": false,
-          "description": "记录故障, 复位, 通信源切换, 使能状态与存储结果; 中断和前台各保留最近 64 条 RAM 事件, 不在控制中断中写 Flash"
+          "description": "记录故障，复位，通信源切换，使能状态与存储结果；中断和前台各保留最近 64 条 RAM 事件，不在控制中断中写 Flash"
         },
         {
           "key": "scheduler",
@@ -134,7 +134,7 @@
             }
           ],
           "phase": "compile",
-          "description": "固定优先级沿用任务设置; 周期优先按周期从短到长排序, 同周期依次优先安排故障诊断, 控制环, 再安排其他任务. 电流环中断独立执行",
+          "description": "固定优先级沿用任务设置；周期优先按周期从短到长排序，同周期依次优先安排故障诊断，控制环，再安排其他任务。电流环中断独立执行",
           "required": true,
           "defaultValue": "fixed_priority",
           "hidden": true
@@ -166,7 +166,7 @@
             }
           ],
           "phase": "init",
-          "description": "内部保留选型来源以兼容已有工程, 由选型流程维护, 不作为调度器参数展示",
+          "description": "内部保留选型来源以兼容已有工程，由选型流程维护，不作为调度器参数展示",
           "required": false,
           "defaultValue": "custom",
           "hidden": true
@@ -183,11 +183,11 @@
       "layer": "app",
       "order": 2,
       "title": "状态机",
-      "summary": "驱动状态 · CiA402 · 运行许可",
-      "role": "管理待机, 运行与故障状态, 根据使能, 就绪和故障条件更新运行许可",
+      "summary": "驱动状态 · CiA 402 · 运行许可",
+      "role": "管理待机，运行与故障状态，根据使能，就绪和故障条件更新运行许可",
       "inputs": "使能请求, 就绪状态, 故障与复位请求",
       "outputs": "运行许可, 故障锁存与状态反馈",
-      "boundary": "复位不自动使能; CiA402 与通信状态机分别管理",
+      "boundary": "复位不自动使能; CiA 402 与通信状态机分别管理",
       "required": true,
       "runtimeSwitchable": false,
       "executionDomain": "application",
@@ -209,7 +209,7 @@
               "type": "u16",
               "count": 1,
               "unit": "",
-              "meaning": "CiA402 控制字"
+              "meaning": "CiA 402 控制字"
             },
             {
               "id": "app-state-input-enable_request",
@@ -225,7 +225,7 @@
               "type": "bool",
               "count": 1,
               "unit": "",
-              "meaning": "配置, 校准和平台都已就绪"
+              "meaning": "配置，校准和平台都已就绪"
             },
             {
               "id": "app-state-input-fault",
@@ -287,7 +287,7 @@
               "type": "u16",
               "count": 1,
               "unit": "",
-              "meaning": "CiA402 状态字"
+              "meaning": "CiA 402 状态字"
             },
             {
               "id": "app-state-output-run_permitted",
@@ -319,7 +319,7 @@
               "type": "u8",
               "count": 1,
               "unit": "",
-              "meaning": "0 待机, 1 运行, 2 故障"
+              "meaning": "0 待机，1 运行，2 故障"
             },
             {
               "id": "app-state-output-fault_flags",
@@ -341,7 +341,7 @@
               "type": "u8",
               "count": 1,
               "unit": "",
-              "meaning": "CiA402 状态"
+              "meaning": "CiA 402 状态"
             },
             {
               "id": "app-state-state-reset_previous",
@@ -399,13 +399,13 @@
             }
           ],
           "phase": "compile",
-          "description": "CiA402 管理驱动使能, 快停与故障; 与 EtherCAT 通信状态分别处理",
+          "description": "CiA 402 管理驱动使能，快停与故障；与 EtherCAT 通信状态分别处理",
           "required": true,
           "defaultValue": "unselected"
         },
         {
           "key": "cia402Modes",
-          "label": "CiA402 模式",
+          "label": "CiA 402 模式",
           "type": "multiselect",
           "options": [
             {
@@ -574,7 +574,7 @@
             }
           ],
           "phase": "init",
-          "description": "仅定义模式选择; 上电仍保持输出关闭, 主站需完成状态机使能",
+          "description": "仅定义模式选择；上电仍保持输出关闭，主站需完成状态机使能",
           "required": false,
           "defaultValue": "none"
         },
@@ -722,7 +722,7 @@
           "profileModes": [
             "hm"
           ],
-          "description": "无需运动或限位开关; 控制字 bit 4 上升沿将当前位置设为回零偏置"
+          "description": "无需运动或限位开关；控制字 bit 4 上升沿将当前位置设为回零偏置"
         },
         {
           "key": "homeOffsetRad",
@@ -734,7 +734,7 @@
           "profileModes": [
             "hm"
           ],
-          "description": "回零后当前位置对应的输出轴坐标; 重新上电需再次回零"
+          "description": "回零后当前位置对应的输出轴坐标；重新上电需再次回零"
         },
         {
           "key": "profileVelocityRadS",
@@ -747,7 +747,7 @@
           "profileModes": [
             "pp"
           ],
-          "description": "输出轴速度上限, 不超过执行器的最高输出轴速度"
+          "description": "输出轴速度上限，不超过执行器的最高输出轴速度"
         }
       ],
       "firmware": {
@@ -794,8 +794,8 @@
       "order": 3,
       "title": "控制环",
       "summary": "力矩环 · PD 环 · 速度环 · 位置环",
-      "role": "在正常控制与校准来源之间选择唯一给定源; 按模式执行位置, 速度, 力矩或 PD 控制, 动态限值及模式切换",
-      "inputs": "有效命令, 校准给定请求, 电机侧与出轴侧反馈, 状态许可",
+      "role": "在正常控制与校准来源之间选择唯一给定源；按模式执行位置，速度，力矩或 PD 控制，动态限值及模式切换",
+      "inputs": "有效命令, 校准给定请求, 电机侧与输出轴侧反馈, 状态许可",
       "outputs": "正常模式的 Id/Iq 给定, 或校准模式的受限激励请求; 同时带动态限值与有效期",
       "boundary": "电机转子角度, 输出轴角度与电角度分别定义; 力矩传感器闭环为可选, 控制环按模式组合",
       "required": true,
@@ -1093,7 +1093,7 @@
               "type": "f32",
               "count": 1,
               "unit": "rad",
-              "meaning": "上次原始位置测量, 用于微分"
+              "meaning": "上次原始位置测量，用于微分"
             },
             {
               "id": "app-control-state-filtered_torque",
@@ -1101,7 +1101,7 @@
               "type": "f32",
               "count": 1,
               "unit": "N·m",
-              "meaning": "上次原始力矩测量, 用于微分"
+              "meaning": "上次原始力矩测量，用于微分"
             },
             {
               "id": "app-control-state-position_active",
@@ -1133,7 +1133,7 @@
               "type": "f32",
               "count": 1,
               "unit": "rad/s",
-              "meaning": "上次原始输出轴速度, 用于微分"
+              "meaning": "上次原始输出轴速度，用于微分"
             },
             {
               "id": "app-control-state-integral",
@@ -1189,7 +1189,7 @@
           "hidden": true,
           "required": false,
           "defaultValue": [],
-          "description": "按需包含控制环; 添加配置不会向设备发送运行命令"
+          "description": "按需包含控制环；添加配置不会向设备发送运行命令"
         },
         {
           "key": "torqueKp",
@@ -1333,11 +1333,11 @@
             },
             {
               "value": "output_encoder",
-              "label": "出轴编码器"
+              "label": "输出轴编码器"
             }
           ],
           "phase": "init",
-          "description": "出轴位置与电机换相角度分别选择",
+          "description": "输出轴位置与电机换相角度分别选择",
           "required": false,
           "defaultValue": "unselected",
           "hidden": true
@@ -1350,7 +1350,7 @@
           "phase": "init",
           "required": false,
           "defaultValue": "default",
-          "description": "仅保留旧项目的自选信号连接; 须显式移除后使用固定功能配置"
+          "description": "仅保留旧项目的自选信号连接；须显式移除后使用固定功能配置"
         },
         {
           "key": "speedFeedbackSignal",
@@ -1360,7 +1360,7 @@
           "phase": "init",
           "required": false,
           "defaultValue": "default",
-          "description": "仅保留旧项目的自选信号连接; 须显式移除后使用固定功能配置"
+          "description": "仅保留旧项目的自选信号连接；须显式移除后使用固定功能配置"
         },
         {
           "key": "torqueFeedbackSignal",
@@ -1370,7 +1370,7 @@
           "phase": "init",
           "required": false,
           "defaultValue": "default",
-          "description": "仅保留旧项目的自选信号连接; 须显式移除后使用固定功能配置"
+          "description": "仅保留旧项目的自选信号连接；须显式移除后使用固定功能配置"
         },
         {
           "key": "activeMode",
@@ -1407,7 +1407,7 @@
             }
           ],
           "phase": "runtime",
-          "description": "用于检查依赖关系, 不会向设备发送运行命令",
+          "description": "用于检查依赖关系，不会向设备发送运行命令",
           "required": false,
           "defaultValue": "unselected",
           "hidden": true
@@ -1431,7 +1431,7 @@
             }
           ],
           "phase": "init",
-          "description": "通信来源要求启用通信模块; 校准激励仍经过统一仲裁",
+          "description": "通信来源要求启用通信模块；校准激励仍经过统一仲裁",
           "required": false,
           "defaultValue": "unselected",
           "hidden": true
@@ -1442,7 +1442,7 @@
           "type": "number",
           "unit": "Hz",
           "phase": "init",
-          "description": "控制任务须慢于电流环; 预算和截止时间还需板上验证",
+          "description": "控制任务须慢于电流环；预算和截止时间还需板上验证",
           "required": false,
           "defaultValue": null,
           "min": 0,
@@ -1468,7 +1468,7 @@
           "operationModes": [
             "if"
           ],
-          "description": "I/F, V/F 的速度指令为输出轴机械速度; 电角频率按减速比和极对数换算"
+          "description": "I/F, V/F 的速度指令为输出轴机械速度；电角频率按减速比和极对数换算"
         },
         {
           "key": "vfVoltsPerHz",
@@ -1481,7 +1481,7 @@
           "operationModes": [
             "vf"
           ],
-          "description": "I/F, V/F 的速度指令为输出轴机械速度; 电角频率按减速比和极对数换算"
+          "description": "I/F, V/F 的速度指令为输出轴机械速度；电角频率按减速比和极对数换算"
         },
         {
           "key": "vfBoostV",
@@ -1494,7 +1494,7 @@
           "operationModes": [
             "vf"
           ],
-          "description": "I/F, V/F 的速度指令为输出轴机械速度; 电角频率按减速比和极对数换算"
+          "description": "I/F, V/F 的速度指令为输出轴机械速度；电角频率按减速比和极对数换算"
         },
         {
           "key": "openLoopAccelerationRadS2",
@@ -1508,7 +1508,7 @@
             "if",
             "vf"
           ],
-          "description": "I/F, V/F 的速度指令为输出轴机械速度; 电角频率按减速比和极对数换算"
+          "description": "I/F, V/F 的速度指令为输出轴机械速度；电角频率按减速比和极对数换算"
         },
         {
           "key": "torqueKt",
@@ -1559,7 +1559,7 @@
         },
         {
           "key": "torqueReferenceCutoffHz",
-          "label": "指令低通(0 关闭)",
+          "label": "指令低通",
           "unit": "Hz",
           "type": "number",
           "defaultValue": 0,
@@ -1569,7 +1569,7 @@
         },
         {
           "key": "torqueMeasurementCutoffHz",
-          "label": "测量低通(0 默认200)",
+          "label": "测量低通",
           "unit": "Hz",
           "type": "number",
           "defaultValue": 200,
@@ -1579,7 +1579,7 @@
         },
         {
           "key": "torqueRateCutoffHz",
-          "label": "微分低通(0 默认100)",
+          "label": "微分低通",
           "unit": "Hz",
           "type": "number",
           "defaultValue": 100,
@@ -1676,7 +1676,7 @@
       "order": 4,
       "title": "通信",
       "summary": "协议适配 · 命令校验 · 遥测",
-      "role": "解码命令并校验来源, 序号和有效期; 隔离具体总线, 发布标准命令和遥测. 升级接收与启动管理协作, 停机后执行镜像事务",
+      "role": "解码命令并校验来源，序号和有效期；隔离具体总线，发布标准命令和遥测。升级接收与启动管理协作，停机后执行镜像事务",
       "inputs": "总线消息, 运行状态, 升级数据",
       "outputs": "标准命令, 遥测消息, 升级请求",
       "boundary": "通信回调不直接操作 PWM; 命令必须经过状态与仲裁检查, 遥测读取反馈快照",
@@ -1704,7 +1704,7 @@
               "name": "receive_time_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "命令接收时刻"
             },
             {
@@ -1712,7 +1712,7 @@
               "name": "now_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "当前时刻"
             },
             {
@@ -1788,7 +1788,7 @@
               "name": "last_receive_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "最近一次接受命令的时间"
             },
             {
@@ -1830,7 +1830,7 @@
             },
             {
               "value": "uart",
-              "label": "RS485"
+              "label": "RS-485"
             },
             {
               "value": "ethercat",
@@ -1912,7 +1912,7 @@
       "order": 5,
       "title": "校准",
       "summary": "编码器校准 · 摩擦辨识",
-      "role": "编排编码器校准和摩擦辨识, 检查运动范围与结果, 处理取消及故障. 电角度零位和方向保存到校准区, 摩擦辨识结果保存到参数区",
+      "role": "编排编码器校准和摩擦辨识，检查运动范围与结果，处理取消及故障。电角度零位和方向保存到校准区，摩擦辨识结果保存到参数区",
       "inputs": "校准请求, 传感器反馈, 已有校准数据",
       "outputs": "校准给定请求, 候选结果, 摩擦参数与有效校准版本",
       "boundary": "与正常控制互斥; 复用统一给定入口并受保护约束. 失败保留上一份有效结果, 不直接越过门控写 PWM. 方向, 电角度偏置与电机编码器非线性已有受限扫描实现; 持久化由目标平台负责",
@@ -2037,7 +2037,7 @@
               "type": "u32",
               "count": 1,
               "unit": "",
-              "meaning": "1 取消/禁止, 2 反馈/时基, 3 行程/方向, 4 偏置离散, 5 超时"
+              "meaning": "1 取消/禁止，2 反馈/时基，3 行程/方向，4 偏置离散，5 超时"
             },
             {
               "id": "app-calibration-output-phase",
@@ -2045,7 +2045,7 @@
               "type": "u32",
               "count": 1,
               "unit": "",
-              "meaning": "0 空闲, 1 对齐, 2 正扫, 3 反扫, 4 稳定, 5 偏置采集"
+              "meaning": "0 空闲，1 对齐，2 正扫，3 反扫，4 稳定，5 偏置采集"
             }
           ]
         },
@@ -2164,11 +2164,11 @@
             },
             {
               "value": "motor_encoder_nonlinear",
-              "label": "编码器校准 · 电机侧非线性"
+              "label": "编码器校准 · 电机轴非线性"
             },
             {
               "value": "output_encoder_nonlinear",
-              "label": "编码器校准 · 出轴侧非线性"
+              "label": "编码器校准 · 输出轴非线性"
             },
             {
               "value": "hall",
@@ -2184,7 +2184,7 @@
             }
           ],
           "phase": "compile",
-          "description": "选择需要的校准功能. 配置不会立即执行校准",
+          "description": "选择需要的校准功能。配置不会立即执行校准",
           "required": true,
           "defaultValue": [],
           "hidden": true
@@ -2200,11 +2200,11 @@
             },
             {
               "value": "motor_encoder_nonlinear",
-              "label": "编码器校准 · 电机侧非线性"
+              "label": "编码器校准 · 电机轴非线性"
             },
             {
               "value": "output_encoder_nonlinear",
-              "label": "编码器校准 · 出轴侧非线性"
+              "label": "编码器校准 · 输出轴非线性"
             },
             {
               "value": "hall",
@@ -2220,7 +2220,7 @@
             }
           ],
           "phase": "runtime",
-          "description": "仅允许已编译的项目, 关闭后保留配置. 允许运行不等于立即执行; 校准请求仍需检查停机条件, 模式互斥和运动范围",
+          "description": "仅允许已编译的项目，关闭后保留配置。允许运行不等于立即执行；校准请求仍需检查停机条件，模式互斥和运动范围",
           "required": false,
           "defaultValue": [],
           "hidden": true
@@ -2230,7 +2230,7 @@
           "label": "校准方式",
           "type": "text",
           "phase": "compile",
-          "description": "强拖使用本项电流; 观测器须提供独立电角度, 引用随工程保存",
+          "description": "强拖使用本项电流；观测器须提供独立电角度，引用随工程保存",
           "required": false,
           "defaultValue": "forced",
           "hidden": true
@@ -2241,7 +2241,7 @@
           "type": "number",
           "unit": "A",
           "phase": "init",
-          "description": "仅用于本校准项的强拖激励, 仍受控制与保护电流边界约束",
+          "description": "仅用于本校准项的强拖激励，仍受控制与保护电流边界约束",
           "required": false,
           "defaultValue": null,
           "min": 0,
@@ -2252,7 +2252,7 @@
           "label": "校准方式",
           "type": "text",
           "phase": "compile",
-          "description": "强拖使用本项电流; 观测器须提供独立电角度, 引用随工程保存",
+          "description": "强拖使用本项电流；观测器须提供独立电角度，引用随工程保存",
           "required": false,
           "defaultValue": "forced",
           "hidden": true
@@ -2263,7 +2263,7 @@
           "type": "number",
           "unit": "A",
           "phase": "init",
-          "description": "仅用于本校准项的强拖激励, 仍受控制与保护电流边界约束",
+          "description": "仅用于本校准项的强拖激励，仍受控制与保护电流边界约束",
           "required": false,
           "defaultValue": null,
           "min": 0,
@@ -2349,7 +2349,7 @@
       "order": 6,
       "title": "备份",
       "summary": "参数字典 · 标零 · 数据恢复",
-      "role": "管理参数类型, 单位, 范围和修改条件, 以及出轴标零, 力矩标零; 为校准, 参数, 日志提供独立的数据格式, 提交与恢复策略",
+      "role": "管理参数类型，单位，范围和修改条件，以及输出轴标零，力矩标零；为校准，参数，日志提供独立的数据格式，提交与恢复策略",
       "inputs": "参数请求, 校准结果, 诊断记录",
       "outputs": "分层配置事务, 参数快照, 保存与恢复状态",
       "boundary": "每层拥有自己的校验规则; 运行时生效与 Flash 保存分别确认, 恢复默认参数保留校准区",
@@ -2472,7 +2472,7 @@
               "type": "u32",
               "count": 1,
               "unit": "",
-              "meaning": "1 非法长度, 2 存储失败"
+              "meaning": "1 非法长度，2 存储失败"
             }
           ]
         },
@@ -2508,7 +2508,7 @@
           "options": [
             {
               "value": "output_zero",
-              "label": "出轴标零"
+              "label": "输出轴标零"
             },
             {
               "value": "torque_zero",
@@ -2517,7 +2517,7 @@
           ],
           "defaultValue": [],
           "required": false,
-          "description": "仅生成已选标零命令及持久化补偿; 取消选择后不再应用已保存的对应标零值. 配置功能不代表向设备发起标零"
+          "description": "仅生成已选标零命令及持久化补偿；取消选择后不再应用已保存的对应标零值。配置功能不代表向设备发起标零"
         },
         {
           "key": "zeroSamples",
@@ -2525,7 +2525,7 @@
           "type": "number",
           "unit": "",
           "phase": "init",
-          "description": "NEO_75H_KW 目前使用一个有效样本; 多样本平均尚未接入. 标零结果保存到参数区",
+          "description": "NEO_75H_KW 目前使用一个有效样本；多样本平均尚未接入。标零结果保存到参数区",
           "required": false,
           "defaultValue": 1,
           "min": 1,
@@ -2538,7 +2538,7 @@
           "type": "number",
           "unit": "KiB",
           "phase": "init",
-          "description": "编码器校准(含电角度零位), 摩擦辨识等校准结果; 容量包含记录头与提交标记",
+          "description": "编码器校准（含电角度零位），摩擦辨识等校准结果；容量包含记录头与提交标记",
           "required": true,
           "defaultValue": null,
           "min": 0
@@ -2549,7 +2549,7 @@
           "type": "number",
           "unit": "KiB",
           "phase": "init",
-          "description": "配置参数及出轴, 力矩标零; 与编码器校准数据分开保存",
+          "description": "配置参数及输出轴，力矩标零；与编码器校准数据分开保存",
           "required": true,
           "defaultValue": null,
           "min": 0
@@ -2560,7 +2560,7 @@
           "type": "number",
           "unit": "KiB",
           "phase": "init",
-          "description": "快照与日志分别管理; 不能承诺突然失电时完成最后一次保存",
+          "description": "快照与日志分别管理；不能承诺突然失电时完成最后一次保存",
           "required": true,
           "defaultValue": null,
           "min": 0
@@ -2584,7 +2584,7 @@
             }
           ],
           "phase": "compile",
-          "description": "追加记录以校验和提交标记识别完整写入; 单扇区写满后的擦除需单独执行",
+          "description": "追加记录以校验和提交标记识别完整写入；单扇区写满后的擦除需单独执行",
           "required": true,
           "defaultValue": "unselected"
         }
@@ -2601,7 +2601,7 @@
       "order": 7,
       "title": "故障",
       "summary": "全程有效 · 故障锁存 · 恢复",
-      "role": "监控温度, 行程, 通信超时等运行条件; 汇总算法与硬件故障, 决定降额, 停机, 锁存与恢复. 按策略捕获诊断上下文",
+      "role": "监控温度，行程，通信超时等运行条件；汇总算法与硬件故障，决定降额，停机，锁存与恢复。按策略捕获诊断上下文",
       "inputs": "运行反馈, 硬件故障, 算法故障, 任务健康状态",
       "outputs": "限值收紧, 停机请求, 诊断记录, 恢复许可",
       "boundary": "在所有运行阶段持续有效; 必要保护不开放普通关闭开关. 快速故障由下层即时处理, 故障落盘在允许窗口执行",
@@ -2720,7 +2720,7 @@
           "phase": "compile",
           "defaultValue": false,
           "hidden": true,
-          "description": "使用当前驱动器的最低与最高母线电压; 越限禁止输出, 运行期间越限锁存故障"
+          "description": "使用当前驱动器的最低与最高母线电压；越限禁止输出，运行期间越限锁存故障"
         },
         {
           "key": "phaseCurrentProtectionEnabled",
@@ -2729,7 +2729,7 @@
           "phase": "compile",
           "defaultValue": false,
           "hidden": true,
-          "description": "使用当前驱动器的峰值相电流; 越限失能并锁存. ADC 饱和检测独立于此开关"
+          "description": "使用当前驱动器的峰值相电流；越限失能并锁存。ADC 饱和检测独立于此开关"
         },
         {
           "key": "adcOffsetTolerancePercent",
@@ -2737,7 +2737,7 @@
           "type": "number",
           "unit": "%",
           "phase": "compile",
-          "description": "零偏相对 ADC 半量程的最大允许偏差, 占完整量程的百分比",
+          "description": "零偏相对 ADC 半量程的最大允许偏差，占完整量程的百分比",
           "required": true,
           "defaultValue": 2.5,
           "min": 0,
@@ -2756,7 +2756,7 @@
             },
             {
               "value": "derate_then_disable",
-              "label": "允许降额, 严重故障关断"
+              "label": "允许降额，严重故障关断"
             }
           ],
           "phase": "init",
@@ -2771,7 +2771,7 @@
           "type": "number",
           "unit": "%",
           "phase": "compile",
-          "description": "单次控制中断处理耗时上限, 以正常采样中断周期为 100%",
+          "description": "单次控制中断处理耗时上限，以正常采样中断周期为 100%",
           "required": true,
           "defaultValue": 80,
           "min": 0,
@@ -2785,7 +2785,7 @@
           "type": "number",
           "unit": "%",
           "phase": "compile",
-          "description": "相邻两次控制中断间隔上限, 以正常采样中断周期为 100%",
+          "description": "相邻两次控制中断间隔上限，以正常采样中断周期为 100%",
           "required": true,
           "defaultValue": 150,
           "min": 100,
@@ -2814,7 +2814,7 @@
       "order": 1,
       "title": "电流环",
       "summary": "带宽配置 · 电压限幅 · 抗积分饱和",
-      "role": "根据带宽和电机参数配置电流闭环, 执行积分管理, 限幅, 模式切换; 故障策略由算法故障模块统一管理; 电压前馈按需启用",
+      "role": "根据带宽和电机参数配置电流闭环，执行积分管理，限幅，模式切换；故障策略由算法故障模块统一管理；电压前馈按需启用",
       "inputs": "d/q 电流, Id/Iq 给定, 电机 R/Ld/Lq, 母线与动态限值, 采样和给定有效性",
       "outputs": "d/q 电压指令, 限幅状态, 电流环故障锁存, 无效输出标志与关断请求",
       "boundary": "控制器保留数值有效性检查与安全返回, 故障判定和关断策略归算法故障模块; 角度尚未校准时仅允许受限校准路径. 内部 PI 参数由带宽计算, 实际离散化, 延迟及限幅需要实现验证; 不写 Flash, 硬件独立关断始终有效",
@@ -2868,7 +2868,7 @@
               "name": "now_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "当前时刻"
             },
             {
@@ -2876,7 +2876,7 @@
               "name": "reference_time_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "给定生成时刻"
             },
             {
@@ -2901,7 +2901,7 @@
               "type": "f32",
               "count": 1,
               "unit": "rad",
-              "meaning": "电机侧单圈机械角"
+              "meaning": "电机轴单圈机械角"
             },
             {
               "id": "algo-current-input-output_angle",
@@ -2909,14 +2909,14 @@
               "type": "f32",
               "count": 1,
               "unit": "rad",
-              "meaning": "输出轴侧机械角"
+              "meaning": "输出轴机械角"
             },
             {
               "id": "algo-current-input-sample_time_us",
               "name": "sample_time_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "角度采样时刻"
             },
             {
@@ -2925,7 +2925,7 @@
               "type": "bool",
               "count": 1,
               "unit": "",
-              "meaning": "电机侧角度有效"
+              "meaning": "电机轴角度有效"
             },
             {
               "id": "algo-current-input-output_valid",
@@ -2963,7 +2963,7 @@
               "type": "u32",
               "count": 1,
               "unit": "",
-              "meaning": "1 非法输入, 2 过流, 4 给定超时"
+              "meaning": "1 非法输入，2 过流，4 给定超时"
             },
             {
               "id": "algo-current-output-saturated",
@@ -3025,7 +3025,7 @@
               "type": "u32",
               "count": 1,
               "unit": "",
-              "meaning": "电流环故障锁存; 禁止输出后清除"
+              "meaning": "电流环故障锁存；禁止输出后清除"
             },
             {
               "id": "algo-current-state-last_angle",
@@ -3048,7 +3048,7 @@
               "name": "last_time_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "上次有效采样时刻"
             },
             {
@@ -3069,7 +3069,7 @@
           "type": "number",
           "unit": "Hz",
           "phase": "runtime",
-          "description": "决定电流跟随速度, 系统据此计算 PI 参数",
+          "description": "决定电流跟随速度，系统据此计算 PI 参数",
           "required": true,
           "defaultValue": 1000
         },
@@ -3088,7 +3088,7 @@
           "type": "number",
           "unit": "V/A",
           "phase": "runtime",
-          "description": "保留旧项目原值, 仅供兼容导入; 当前内部参数由带宽和电机参数计算",
+          "description": "保留旧项目原值，仅供兼容导入；当前内部参数由带宽和电机参数计算",
           "required": false,
           "defaultValue": null,
           "hidden": true,
@@ -3100,7 +3100,7 @@
           "type": "number",
           "unit": "V/(A·s)",
           "phase": "runtime",
-          "description": "保留旧项目原值, 仅供兼容导入; 不反推带宽",
+          "description": "保留旧项目原值，仅供兼容导入；不反推带宽",
           "required": false,
           "defaultValue": null,
           "hidden": true,
@@ -3112,7 +3112,7 @@
           "type": "number",
           "unit": "V/A",
           "phase": "runtime",
-          "description": "保留旧项目原值, 仅供兼容导入; 当前内部参数由带宽和电机参数计算",
+          "description": "保留旧项目原值，仅供兼容导入；当前内部参数由带宽和电机参数计算",
           "required": false,
           "defaultValue": null,
           "hidden": true,
@@ -3124,7 +3124,7 @@
           "type": "number",
           "unit": "V/(A·s)",
           "phase": "runtime",
-          "description": "保留旧项目原值, 仅供兼容导入; 不反推带宽",
+          "description": "保留旧项目原值，仅供兼容导入；不反推带宽",
           "required": false,
           "defaultValue": null,
           "hidden": true,
@@ -3163,7 +3163,7 @@
           "type": "number",
           "unit": "rad",
           "phase": "runtime",
-          "description": "旧工程的角度记录; 新工程的强拖角度由运行指令提供",
+          "description": "旧工程的角度记录；新工程的强拖角度由运行指令提供",
           "required": false,
           "defaultValue": 0,
           "min": 0,
@@ -3189,7 +3189,7 @@
       "order": 2,
       "title": "调制器",
       "summary": "Clarke / Park · 调制 · 约束",
-      "role": "在电流环前后完成相应坐标变换与反变换, 并生成归一化占空比; 处理调制约束, 匹配采样拓扑及允许采样窗口",
+      "role": "在电流环前后完成相应坐标变换与反变换，并生成归一化占空比；处理调制约束，匹配采样拓扑及允许采样窗口",
       "inputs": "相电流, 转子角度, 电压指令, 母线信息",
       "outputs": "变换结果, PWM 指令, 可用输出信息",
       "boundary": "具体变换穿插于电流环中, 模块编号不代表调用次序; 不访问定时器, 采样触发与最终 PWM 提交由硬件层实施",
@@ -3311,7 +3311,7 @@
             }
           ],
           "phase": "compile",
-          "description": "调制与采样拓扑, 有效采样窗口必须匹配",
+          "description": "调制与采样拓扑，有效采样窗口必须匹配",
           "required": true,
           "defaultValue": "unselected"
         },
@@ -3321,7 +3321,7 @@
           "type": "number",
           "unit": "",
           "phase": "init",
-          "description": "保留已有项目的调制下限, 由硬件与采样窗口约束",
+          "description": "保留已有项目的调制下限，由硬件与采样窗口约束",
           "required": false,
           "defaultValue": null,
           "hidden": true,
@@ -3335,7 +3335,7 @@
           "type": "number",
           "unit": "",
           "phase": "init",
-          "description": "归一化范围 0–1, 实际可用上限由采样窗口和硬件决定",
+          "description": "归一化范围 0–1，实际可用上限由采样窗口和硬件决定",
           "required": true,
           "defaultValue": 0.99,
           "min": 0,
@@ -3361,7 +3361,7 @@
       "order": 3,
       "title": "观测器",
       "summary": "状态估算 · 相位提取 · 结果选择",
-      "role": "按链路估计电气或机械状态. 滑模估计反电动势, 磁链观测估计转子磁链; 各链路独立选择 PLL 或反正切提取角度与速度. 结果可单独发布或融合, 启用观测不自动接管控制",
+      "role": "按链路估计电气或机械状态。滑模估计反电动势，磁链观测估计转子磁链；各链路独立选择 PLL 或反正切提取角度与速度。结果可单独发布或融合，启用观测不自动接管控制",
       "inputs": "采样, 历史状态, 与采样时刻对应的已生效 PWM 和母线信息",
       "outputs": "估算状态, 置信状态与异常标志",
       "boundary": "启用后与电流环同频; 执行先后和使用本周期或上周期数据由算法依赖确定, 不能用尚未生效的输出冒充实际输出",
@@ -3382,7 +3382,7 @@
               "name": "encoder_motor_angle",
               "type": "f32",
               "unit": "rad",
-              "meaning": "电机侧编码器机械角度",
+              "meaning": "电机轴编码器机械角度",
               "count": 1
             },
             {
@@ -3390,7 +3390,7 @@
               "name": "encoder_output_angle",
               "type": "f32",
               "unit": "rad",
-              "meaning": "出轴侧编码器机械角度",
+              "meaning": "输出轴编码器机械角度",
               "count": 1
             },
             {
@@ -3406,7 +3406,7 @@
               "name": "encoder_motor_time_us",
               "type": "u32",
               "unit": "μs",
-              "meaning": "电机侧编码器测量时间戳",
+              "meaning": "电机轴编码器测量时间戳",
               "count": 1
             },
             {
@@ -3414,7 +3414,7 @@
               "name": "encoder_output_time_us",
               "type": "u32",
               "unit": "μs",
-              "meaning": "出轴侧编码器测量时间戳",
+              "meaning": "输出轴编码器测量时间戳",
               "count": 1
             },
             {
@@ -3422,7 +3422,7 @@
               "name": "encoder_motor_valid",
               "type": "bool",
               "unit": "",
-              "meaning": "电机侧机械角度有效",
+              "meaning": "电机轴机械角度有效",
               "count": 1
             },
             {
@@ -3430,7 +3430,7 @@
               "name": "encoder_output_valid",
               "type": "bool",
               "unit": "",
-              "meaning": "出轴侧机械角度有效",
+              "meaning": "输出轴机械角度有效",
               "count": 1
             },
             {
@@ -3438,7 +3438,7 @@
               "name": "valid",
               "type": "bool",
               "unit": "",
-              "meaning": "已换算电角度有效, 不代表其他输入有效",
+              "meaning": "已换算电角度有效，不代表其他输入有效",
               "count": 1
             },
             {
@@ -3478,7 +3478,7 @@
               "name": "motor_velocity",
               "type": "f32",
               "unit": "rad/s",
-              "meaning": "电机侧机械速度, 供机械状态观测",
+              "meaning": "电机轴机械速度，供机械状态观测",
               "count": 1
             },
             {
@@ -3486,7 +3486,7 @@
               "name": "electromagnetic_torque",
               "type": "f32",
               "unit": "N·m",
-              "meaning": "实际电流对应的电磁转矩, 不是转矩给定",
+              "meaning": "实际电流对应的电磁力矩，不是力矩给定",
               "count": 1
             },
             {
@@ -3494,7 +3494,7 @@
               "name": "mechanical_input_valid",
               "type": "bool",
               "unit": "",
-              "meaning": "机械速度及转矩估计有效",
+              "meaning": "机械速度及力矩估计有效",
               "count": 1
             },
             {
@@ -3532,7 +3532,7 @@
               "name": "angle",
               "type": "f32",
               "unit": "rad",
-              "meaning": "选定链路的转子电角度, 不是机械绝对位置",
+              "meaning": "选定链路的转子电角度，不是机械绝对位置",
               "count": 1
             },
             {
@@ -3540,7 +3540,7 @@
               "name": "motor_velocity",
               "type": "f32",
               "unit": "rad/s",
-              "meaning": "独立选择的电机侧机械速度",
+              "meaning": "独立选择的电机轴机械速度",
               "count": 1
             },
             {
@@ -3548,7 +3548,7 @@
               "name": "motor_angle",
               "type": "f32",
               "unit": "rad",
-              "meaning": "跟踪后的电机侧机械角度, 与输入保持同一参考",
+              "meaning": "跟踪后的电机轴机械角度，与输入保持同一参考",
               "count": 1
             },
             {
@@ -3556,7 +3556,7 @@
               "name": "output_angle",
               "type": "f32",
               "unit": "rad",
-              "meaning": "跟踪后的出轴侧机械角度, 与输入保持同一参考",
+              "meaning": "跟踪后的输出轴机械角度，与输入保持同一参考",
               "count": 1
             },
             {
@@ -3564,7 +3564,7 @@
               "name": "output_velocity",
               "type": "f32",
               "unit": "rad/s",
-              "meaning": "跟踪后的出轴侧机械速度",
+              "meaning": "跟踪后的输出轴机械速度",
               "count": 1
             },
             {
@@ -3572,7 +3572,7 @@
               "name": "motor_angle_valid",
               "type": "bool",
               "unit": "",
-              "meaning": "电机侧机械角度结果有效",
+              "meaning": "电机轴机械角度结果有效",
               "count": 1
             },
             {
@@ -3580,7 +3580,7 @@
               "name": "output_angle_valid",
               "type": "bool",
               "unit": "",
-              "meaning": "出轴侧机械角度结果有效",
+              "meaning": "输出轴机械角度结果有效",
               "count": 1
             },
             {
@@ -3588,7 +3588,7 @@
               "name": "output_speed_valid",
               "type": "bool",
               "unit": "",
-              "meaning": "出轴侧机械速度结果有效",
+              "meaning": "输出轴机械速度结果有效",
               "count": 1
             },
             {
@@ -3596,7 +3596,7 @@
               "name": "disturbance_torque",
               "type": "f32",
               "unit": "N·m",
-              "meaning": "包含负载, 摩擦及模型误差的电机侧扰动估计",
+              "meaning": "包含负载，摩擦及模型误差的电机轴扰动估计",
               "count": 1
             },
             {
@@ -3620,7 +3620,7 @@
               "name": "torque_valid",
               "type": "bool",
               "unit": "",
-              "meaning": "扰动转矩结果有效",
+              "meaning": "扰动力矩结果有效",
               "count": 1
             },
             {
@@ -3628,7 +3628,7 @@
               "name": "sample_time_us",
               "type": "u32",
               "unit": "μs",
-              "meaning": "电角度, 电机侧速度, 电机侧角度, 出轴侧角度, 出轴侧速度, 扰动转矩各自的测量时间戳",
+              "meaning": "电角度，电机轴速度，电机轴角度，输出轴角度，输出轴速度，扰动力矩各自的测量时间戳",
               "count": 6
             },
             {
@@ -3636,7 +3636,7 @@
               "name": "source_id",
               "type": "u8",
               "unit": "",
-              "meaning": "六类发布结果各自的来源, 与时间戳顺序一致",
+              "meaning": "六类发布结果各自的来源，与时间戳顺序一致",
               "count": 6
             },
             {
@@ -3644,7 +3644,7 @@
               "name": "electrical_velocity",
               "type": "f32",
               "unit": "rad/s",
-              "meaning": "独立选择的转子电角速度, 不是机械角速度",
+              "meaning": "独立选择的转子电角速度，不是机械角速度",
               "count": 1
             },
             {
@@ -3660,7 +3660,7 @@
               "name": "electrical_speed_time_us",
               "type": "u32",
               "unit": "μs",
-              "meaning": "电角速度结果的独立采样时间戳, 不占用六类既有结果的时间戳槽",
+              "meaning": "电角速度结果的独立采样时间戳，不占用六类既有结果的时间戳槽",
               "count": 1
             },
             {
@@ -3668,7 +3668,7 @@
               "name": "electrical_speed_source_id",
               "type": "u8",
               "unit": "",
-              "meaning": "电角速度结果的独立来源, 不占用六类既有结果的来源槽",
+              "meaning": "电角速度结果的独立来源，不占用六类既有结果的来源槽",
               "count": 1
             }
           ]
@@ -3682,7 +3682,7 @@
               "name": "chain_initialized",
               "type": "bool",
               "unit": "",
-              "meaning": "各链路初始化状态; 内部估算状态由各自子模块持有",
+              "meaning": "各链路初始化状态；内部估算状态由各自子模块持有",
               "count": 6
             },
             {
@@ -3738,13 +3738,13 @@
             }
           ],
           "phase": "runtime",
-          "description": "选择发布的观测结果; 角度域与轴侧必须匹配, 且对应链路已编译并启用运行",
+          "description": "选择发布的观测结果；角度域与轴侧必须匹配，且对应链路已编译并启用运行",
           "required": false,
           "defaultValue": "none"
         },
         {
           "key": "speedOutput",
-          "label": "发布电机侧机械速度",
+          "label": "发布电机轴机械速度",
           "type": "select",
           "options": [
             {
@@ -3757,15 +3757,15 @@
             },
             {
               "value": "encoder_tracking_motor.speed",
-              "label": "跟踪后的电机侧机械速度"
+              "label": "跟踪后的电机轴机械速度"
             },
             {
               "value": "smo.speed",
-              "label": "滑模速度(按转子极对数换算)"
+              "label": "滑模速度（按转子极对数换算）"
             },
             {
               "value": "flux.speed",
-              "label": "磁链速度(按转子极对数换算)"
+              "label": "磁链速度（按转子极对数换算）"
             },
             {
               "value": "speed_fusion.speed",
@@ -3773,13 +3773,13 @@
             }
           ],
           "phase": "runtime",
-          "description": "选择发布的观测结果; 角度域与轴侧必须匹配, 且对应链路已编译并启用运行",
+          "description": "选择发布的观测结果；角度域与轴侧必须匹配，且对应链路已编译并启用运行",
           "required": false,
           "defaultValue": "none"
         },
         {
           "key": "motorAngleOutput",
-          "label": "发布电机侧机械角度",
+          "label": "发布电机轴机械角度",
           "type": "select",
           "options": [
             {
@@ -3792,17 +3792,17 @@
             },
             {
               "value": "encoder_tracking_motor.angle",
-              "label": "跟踪后的电机侧机械角度"
+              "label": "跟踪后的电机轴机械角度"
             }
           ],
           "phase": "runtime",
-          "description": "选择发布的观测结果; 角度域与轴侧必须匹配, 且对应链路已编译并启用运行",
+          "description": "选择发布的观测结果；角度域与轴侧必须匹配，且对应链路已编译并启用运行",
           "required": false,
           "defaultValue": "none"
         },
         {
           "key": "outputAngleOutput",
-          "label": "发布出轴侧机械角度",
+          "label": "发布输出轴机械角度",
           "type": "select",
           "options": [
             {
@@ -3811,21 +3811,21 @@
             },
             {
               "value": "output_pll.angle",
-              "label": "出轴速度锁相环 · 角度"
+              "label": "输出轴速度锁相环 · 角度"
             },
             {
               "value": "encoder_tracking_output.angle",
-              "label": "跟踪后的出轴侧机械角度"
+              "label": "跟踪后的输出轴机械角度"
             }
           ],
           "phase": "runtime",
-          "description": "选择发布的观测结果; 角度域与轴侧必须匹配, 且对应链路已编译并启用运行",
+          "description": "选择发布的观测结果；角度域与轴侧必须匹配，且对应链路已编译并启用运行",
           "required": false,
           "defaultValue": "none"
         },
         {
           "key": "outputSpeedOutput",
-          "label": "发布出轴侧机械速度",
+          "label": "发布输出轴机械速度",
           "type": "select",
           "options": [
             {
@@ -3834,21 +3834,21 @@
             },
             {
               "value": "output_pll.speed",
-              "label": "出轴速度锁相环 · 速度"
+              "label": "输出轴速度锁相环 · 速度"
             },
             {
               "value": "encoder_tracking_output.speed",
-              "label": "跟踪后的出轴侧机械速度"
+              "label": "跟踪后的输出轴机械速度"
             }
           ],
           "phase": "runtime",
-          "description": "选择发布的观测结果; 角度域与轴侧必须匹配, 且对应链路已编译并启用运行",
+          "description": "选择发布的观测结果；角度域与轴侧必须匹配，且对应链路已编译并启用运行",
           "required": false,
           "defaultValue": "none"
         },
         {
           "key": "torqueOutput",
-          "label": "发布扰动转矩",
+          "label": "发布扰动力矩",
           "type": "select",
           "options": [
             {
@@ -3857,11 +3857,11 @@
             },
             {
               "value": "load_torque.torque",
-              "label": "电机侧扰动转矩"
+              "label": "电机轴扰动力矩"
             }
           ],
           "phase": "runtime",
-          "description": "选择发布的观测结果; 角度域与轴侧必须匹配, 且对应链路已编译并启用运行",
+          "description": "选择发布的观测结果；角度域与轴侧必须匹配，且对应链路已编译并启用运行",
           "required": false,
           "defaultValue": "none"
         },
@@ -3888,7 +3888,7 @@
             }
           ],
           "phase": "init",
-          "description": "使用估算角度时, 需要明确低速, 启动及失锁退出方案",
+          "description": "使用估算角度时，需要明确低速，启动及失锁退出方案",
           "required": false,
           "defaultValue": "unselected"
         },
@@ -4002,7 +4002,7 @@
       "order": 4,
       "title": "滤波器",
       "summary": "信号选择 · 独立滤波参数",
-      "role": "对选定信号配置滤波实例, 保持信号的物理量, 角度域和轴侧",
+      "role": "对选定信号配置滤波实例，保持信号的物理量，角度域和轴侧",
       "inputs": "所选输入信号, 采样时间, 计算周期与有效标志",
       "outputs": "与输入保持相同物理量的滤波结果",
       "boundary": "滤波实例与状态的固件适配尚未实现; 配置不会隐式替换控制链路输入",
@@ -4059,7 +4059,7 @@
               "type": "f32",
               "count": 1,
               "unit": "rad/s",
-              "meaning": "滤波后的电机侧机械角速度"
+              "meaning": "滤波后的电机轴机械角速度"
             },
             {
               "id": "algo-filter-output-output_velocity",
@@ -4067,7 +4067,7 @@
               "type": "f32",
               "count": 1,
               "unit": "rad/s",
-              "meaning": "滤波后的出轴侧机械角速度"
+              "meaning": "滤波后的输出轴机械角速度"
             },
             {
               "id": "algo-filter-output-bus_voltage",
@@ -4146,7 +4146,7 @@
       "order": 5,
       "title": "补偿器",
       "summary": "角度修正 · 电流修正 · 摩擦补偿 · 负载力矩补偿 · 振动抑制",
-      "role": "按补偿对象启用角度, 电流或摩擦子模块; 明确反馈修正与给定叠加位置, 并保留有效性与限幅状态",
+      "role": "按补偿对象启用角度，电流或摩擦子模块；明确反馈修正与给定叠加位置，并保留有效性与限幅状态",
       "inputs": "输出轴机械角速度, 摩擦辨识参数, 补偿开关与电流限值",
       "outputs": "摩擦补偿电流, 限幅状态与数据有效性",
       "boundary": "摩擦辨识由应用校准管理完成, 补偿模块只使用参数. 电机侧力矩到电流的换算, 控制注入点与真实电流环实现仍需定义; 不把手填系数视为已校准结果",
@@ -4196,8 +4196,8 @@
               "name": "torque",
               "type": "f32",
               "count": 1,
-              "unit": "N.m",
-              "meaning": "限幅后的摩擦补偿电流"
+              "unit": "N·m",
+              "meaning": "限幅后的摩擦补偿力矩"
             },
             {
               "id": "algo-compensator-output-valid",
@@ -4218,8 +4218,8 @@
               "name": "last_torque",
               "type": "f32",
               "count": 1,
-              "unit": "N.m",
-              "meaning": "最近一次补偿电流"
+              "unit": "N·m",
+              "meaning": "最近一次补偿力矩"
             }
           ]
         }
@@ -4246,11 +4246,11 @@
             },
             {
               "value": "coulomb_viscous",
-              "label": "库仑 + 黏性摩擦"
+              "label": "库仑 + 黏滞摩擦"
             }
           ],
           "phase": "compile",
-          "description": "先使用库仑与黏性摩擦模型; 系数和速度均以电机侧机械量定义",
+          "description": "先使用库仑与黏滞摩擦模型；系数和速度均以电机轴机械量定义",
           "required": true,
           "defaultValue": "unselected"
         },
@@ -4273,28 +4273,28 @@
             }
           ],
           "phase": "init",
-          "description": "选择已有数据不要求编译校准模块; 本次辨识需启用校准管理中的摩擦辨识",
+          "description": "选择已有数据不要求编译校准模块；本次辨识需启用校准管理中的摩擦辨识",
           "required": true,
           "defaultValue": "unselected"
         },
         {
           "key": "viscousNmPerRadS",
-          "label": "黏性摩擦系数",
+          "label": "黏滞摩擦系数",
           "type": "number",
           "unit": "N·m/(rad/s)",
           "phase": "runtime",
-          "description": "对应出轴机械角速度的黏性摩擦电流系数",
+          "description": "对应输出轴机械角速度的黏滞摩擦力矩系数",
           "required": true,
           "defaultValue": null,
           "min": 0
         },
         {
           "key": "coulombNm",
-          "label": "库仑摩擦电流",
+          "label": "库仑摩擦力矩",
           "type": "number",
           "unit": "N·m",
           "phase": "runtime",
-          "description": "正反转共用的摩擦电流幅值, 填写非负数; 零速附近按平滑带处理",
+          "description": "正反转共用的摩擦力矩幅值，填写非负数；零速附近按平滑带处理",
           "required": true,
           "defaultValue": null,
           "min": 0
@@ -4305,18 +4305,18 @@
           "type": "number",
           "unit": "rad/s",
           "phase": "runtime",
-          "description": "出轴机械角速度的过零平滑带, 必须大于零",
+          "description": "输出轴机械角速度的过零平滑带，必须大于零",
           "required": true,
           "defaultValue": null,
           "min": 0
         },
         {
           "key": "maxCompensationNm",
-          "label": "摩擦补偿电流上限",
+          "label": "摩擦补偿力矩上限",
           "type": "number",
           "unit": "N·m",
           "phase": "runtime",
-          "description": "限制补偿输出电流幅值, 必须大于零; 与主控制给定合成后仍需执行总电流限幅",
+          "description": "限制补偿输出力矩幅值，必须大于零；与主控制给定合成后仍需执行总电流限幅",
           "required": true,
           "defaultValue": null,
           "min": 0
@@ -4339,8 +4339,8 @@
       "layer": "hw",
       "order": 1,
       "title": "启动服务",
-      "summary": "时钟 · 中断 · RAM / FLASH · 核间协作",
-      "role": "适配 MCU 启动与公共时钟, 提供各核中断, 时基, 浮点与自动缓存; 管理 RAM, FLASH, 模块分工, 核间协作, 看门狗和复位原因等系统资源",
+      "summary": "时钟 · 中断 · RAM / Flash · 核间协作",
+      "role": "适配 MCU 启动与公共时钟，提供各核中断，时基，浮点与自动缓存；管理 RAM, Flash，模块分工，核间协作，看门狗和复位原因等系统资源",
       "inputs": "芯片与各核配置, 资源需求, 存储与系统服务请求",
       "outputs": "平台能力, 存储完成事件, 时基与系统状态",
       "boundary": "隔离 MCU 差异, 上层不包含寄存器或 HAL 类型. 存储驱动只操作介质, 校准, 参数, 日志的保存策略与看门狗健康判定由应用负责",
@@ -4358,8 +4358,8 @@
               "name": "now_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
-              "meaning": "平台单调时钟, 按无符号差处理回绕"
+              "unit": "μs",
+              "meaning": "平台单调时钟，按无符号差处理回绕"
             },
             {
               "id": "hw-platform-input-boot_ready",
@@ -4404,7 +4404,7 @@
               "name": "elapsed_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "本次与上次调用的间隔"
             },
             {
@@ -4434,7 +4434,7 @@
               "name": "last_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "上次调用时刻"
             },
             {
@@ -4472,7 +4472,7 @@
             }
           ],
           "phase": "compile",
-          "description": "由 MCU 型号自动识别并随构建使用; 界面不单独展示",
+          "description": "由 MCU 型号自动识别并随构建使用；界面不单独展示",
           "required": true,
           "defaultValue": "unselected",
           "hidden": true
@@ -4573,7 +4573,7 @@
           "type": "number",
           "unit": "KiB",
           "phase": "init",
-          "description": "填写可用于固件与数据的容量; 配置具体扇区后由扇区表管理",
+          "description": "填写可用于固件与数据的容量；配置具体扇区后由扇区表管理",
           "required": true,
           "defaultValue": null,
           "min": 0,
@@ -4585,7 +4585,7 @@
           "type": "number",
           "unit": "KiB",
           "phase": "init",
-          "description": "按统一擦除粒度规划; 大小不同的扇区需在部署配置中分别设置",
+          "description": "按统一擦除粒度规划；大小不同的扇区需在部署配置中分别设置",
           "required": true,
           "defaultValue": null,
           "min": 0,
@@ -4597,7 +4597,7 @@
           "type": "number",
           "unit": "KiB",
           "phase": "init",
-          "description": "包含代码, 启动与升级恢复空间; 不是编译得到的实际占用",
+          "description": "包含代码，启动与升级恢复空间；不是编译得到的实际占用",
           "required": true,
           "defaultValue": null,
           "min": 0,
@@ -4618,7 +4618,7 @@
             }
           ],
           "phase": "init",
-          "description": "CPU 异常时先关闭输出, 再保持停机或复位",
+          "description": "CPU 异常时先关闭输出，再保持停机或复位",
           "required": false,
           "defaultValue": "halt",
           "exceptionCore": "cm7"
@@ -4631,7 +4631,7 @@
           "defaultValue": true,
           "required": false,
           "exceptionCore": "cm7",
-          "description": "记录故障时的寄存器, 重启后保存到日志"
+          "description": "记录故障时的寄存器，重启后保存到日志"
         },
         {
           "key": "cm4FaultAction",
@@ -4648,7 +4648,7 @@
             }
           ],
           "phase": "init",
-          "description": "CPU 异常时先关闭输出, 再保持停机或复位",
+          "description": "CPU 异常时先关闭输出，再保持停机或复位",
           "required": false,
           "defaultValue": "halt",
           "exceptionCore": "cm4"
@@ -4661,7 +4661,7 @@
           "defaultValue": true,
           "required": false,
           "exceptionCore": "cm4",
-          "description": "记录故障时的寄存器, 重启后保存到日志"
+          "description": "记录故障时的寄存器，重启后保存到日志"
         },
         {
           "key": "rv32FaultAction",
@@ -4678,7 +4678,7 @@
             }
           ],
           "phase": "init",
-          "description": "CPU 异常时先关闭输出, 再保持停机或复位",
+          "description": "CPU 异常时先关闭输出，再保持停机或复位",
           "required": false,
           "defaultValue": "halt",
           "exceptionCore": "rv32"
@@ -4691,7 +4691,7 @@
           "defaultValue": true,
           "required": false,
           "exceptionCore": "rv32",
-          "description": "记录故障时的寄存器, 重启后保存到日志"
+          "description": "记录故障时的寄存器，重启后保存到日志"
         },
         {
           "key": "cm33FaultAction",
@@ -4708,7 +4708,7 @@
             }
           ],
           "phase": "init",
-          "description": "CPU 异常时先关闭输出, 再保持停机或复位",
+          "description": "CPU 异常时先关闭输出，再保持停机或复位",
           "required": false,
           "defaultValue": "halt",
           "exceptionCore": "cm33"
@@ -4721,7 +4721,7 @@
           "defaultValue": false,
           "required": false,
           "exceptionCore": "cm33",
-          "description": "记录故障时的寄存器, 重启后保存到日志"
+          "description": "记录故障时的寄存器，重启后保存到日志"
         }
       ],
       "firmware": {
@@ -4736,7 +4736,7 @@
       "order": 2,
       "title": "外设",
       "summary": "PCBA · 引脚 · ADC / PWM · 通信接口",
-      "role": "按 PCBA 分配外设实例与输入输出引脚, 配置板级测量链和 SPI, UART 等接口; 统一管理 PWM, ADC, DMA 的触发, 采样与输出提交时序",
+      "role": "按 PCBA 分配外设实例与输入输出引脚，配置板级测量链和 SPI, UART 等接口；统一管理 PWM, ADC, DMA 的触发，采样与输出提交时序",
       "inputs": "板级电气配置, 外设事件, 调制指令与采样窗口约束",
       "outputs": "同步采样帧, 实际周期, 功率级状态与输出生效序号",
       "boundary": "依照 MCU 能力实施引脚复用与时序, 上电和复位默认关闭输出. 采样拓扑需与调制兼容; 中断通过装配入口调用算法, 外设代码不包含算法实现",
@@ -4772,7 +4772,7 @@
               "name": "sample_time_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "硬件触发采样时间"
             },
             {
@@ -4805,7 +4805,7 @@
               "type": "u32",
               "count": 1,
               "unit": "",
-              "meaning": "比较器, 制动输入或 nFAULT 触发位"
+              "meaning": "比较器，制动输入或 nFAULT 触发位"
             },
             {
               "id": "hw-peripherals-input-reset_request",
@@ -4850,7 +4850,7 @@
               "name": "sample_time_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "采样时刻"
             },
             {
@@ -4883,7 +4883,7 @@
               "type": "bool",
               "count": 1,
               "unit": "",
-              "meaning": "门极输出许可; 实际生效由外设适配反馈"
+              "meaning": "栅极输出许可；实际生效由外设适配反馈"
             },
             {
               "id": "hw-peripherals-output-trip_latched",
@@ -4955,7 +4955,7 @@
           "key": "resources",
           "label": "PCBA 外设资源",
           "type": "resource-list",
-          "description": "按 MCU 与封装分配外设实例, 信号引脚与参数",
+          "description": "按 MCU 与封装分配外设实例，信号引脚与参数",
           "phase": "init",
           "required": false,
           "defaultValue": [],
@@ -4988,7 +4988,7 @@
             }
           ],
           "phase": "init",
-          "description": "由相电流采样的 1 / 2 / 3 个通道派生; 单电阻等方案需要额外的调制与重构时序验证",
+          "description": "由相电流采样的 1 / 2 / 3 个通道派生；单电阻等方案需要额外的调制与重构时序验证",
           "required": false,
           "defaultValue": "three_shunt",
           "hidden": true
@@ -4999,7 +4999,7 @@
           "type": "number",
           "unit": "V",
           "phase": "init",
-          "description": "设计输入, 不能代替运行时母线采样和过欠压检查",
+          "description": "设计输入，不能代替运行时母线采样和过欠压检查",
           "required": false,
           "defaultValue": null,
           "min": 0,
@@ -5011,7 +5011,7 @@
           "type": "number",
           "unit": "V/A",
           "phase": "init",
-          "description": "仅保留旧配置; 各 ADC 的电流测量链增益在外设参数中设置",
+          "description": "仅保留旧配置；各 ADC 的电流测量链增益在外设参数中设置",
           "required": false,
           "defaultValue": null,
           "hidden": true
@@ -5022,7 +5022,7 @@
           "type": "number",
           "unit": "ms",
           "phase": "compile",
-          "description": "输出关闭时采集相电流零偏的持续时间; 样本数按实际 ADC 触发频率计算",
+          "description": "输出关闭时采集相电流零偏的持续时间；样本数按实际 ADC 触发频率计算",
           "required": true,
           "defaultValue": 51.2,
           "min": 0,
@@ -5034,7 +5034,7 @@
           "type": "number",
           "unit": "V",
           "phase": "init",
-          "description": "相电流 ADC 实际参考电压, 与各相测量增益共同决定电流换算",
+          "description": "相电流 ADC 实际参考电压，与各相测量增益共同决定电流换算",
           "required": true,
           "defaultValue": null,
           "min": 0,
@@ -5048,7 +5048,7 @@
           "type": "number",
           "unit": "Hz",
           "phase": "init",
-          "description": "时序的唯一来源; 电流环频率按分频派生",
+          "description": "时序的唯一来源；电流环频率按分频派生",
           "required": true,
           "defaultValue": null,
           "min": 0,
@@ -5059,7 +5059,7 @@
           "label": "电流环分频",
           "type": "integer",
           "phase": "init",
-          "description": "每 N 个 PWM 周期执行一次电流环; 观测器跟随电流环",
+          "description": "每 N 个 PWM 周期执行一次电流环；观测器跟随电流环",
           "required": true,
           "defaultValue": null,
           "min": 1,
@@ -5071,7 +5071,7 @@
           "label": "ADC 分辨率",
           "type": "integer",
           "phase": "init",
-          "description": "保留旧工程值; 各 ADC 的分辨率在采样资源中配置",
+          "description": "保留旧工程值；各 ADC 的分辨率在采样资源中配置",
           "required": false,
           "defaultValue": null,
           "min": 1,
@@ -5086,7 +5086,7 @@
           "type": "number",
           "unit": "Hz",
           "phase": "init",
-          "description": "保留旧工程值; 实际 ADC 时钟由板级时钟适配自动确定",
+          "description": "保留旧工程值；实际 ADC 时钟由板级时钟适配自动确定",
           "required": false,
           "defaultValue": null,
           "min": 0,
@@ -5124,7 +5124,7 @@
             }
           ],
           "phase": "init",
-          "description": "表示设计中的传感器能力声明; 仍需以实际硬件确认",
+          "description": "表示设计中的传感器能力声明；仍需以实际硬件确认",
           "required": false,
           "defaultValue": "unconfirmed",
           "hidden": true
@@ -5145,7 +5145,7 @@
           "label": "复位时默认关闭输出",
           "type": "boolean",
           "phase": "init",
-          "description": "架构必需约束, 不允许配置为自动输出",
+          "description": "架构必需约束，不允许配置为自动输出",
           "required": true,
           "defaultValue": true
         }
@@ -5163,10 +5163,10 @@
       "order": 3,
       "title": "驱动",
       "summary": "编码器 · 力矩传感器 · 通信与解析",
-      "role": "绑定电机侧编码器, 出轴侧编码器与力矩传感器, 定义通信方式, 收发帧格式, 数值解析与有效性检查",
+      "role": "绑定电机轴编码器，输出轴编码器与力矩传感器，定义通信方式，收发帧格式，数值解析与有效性检查",
       "inputs": "传感器原始数据, 接口配置",
       "outputs": "传感器读数, 时间戳, 新鲜度与有效位",
-      "boundary": "电角度解释属于算法层, 出轴与力矩标零属于参数管理; 异步传感器不得假设与 ADC 同时采样",
+      "boundary": "电角度解释属于算法层, 输出轴与力矩标零属于参数管理; 异步传感器不得假设与 ADC 同时采样",
       "required": true,
       "runtimeSwitchable": false,
       "executionDomain": "hardware",
@@ -5185,15 +5185,15 @@
               "type": "u8",
               "count": 1,
               "unit": "",
-              "meaning": "通道编号: 0 电机侧编码器, 1 出轴侧编码器, 2 力矩传感器, 3 预驱(门极驱动)"
+              "meaning": "通道编号：0 电机轴编码器，1 输出轴编码器，2 力矩传感器，3 栅极驱动器"
             },
             {
               "id": "hw-drivers-input-now_us",
               "name": "now_us",
               "type": "u32",
               "count": 1,
-              "unit": "us",
-              "meaning": "单调时钟, 按无符号差值处理回绕"
+              "unit": "μs",
+              "meaning": "单调时钟，按无符号差值处理回绕"
             },
             {
               "id": "hw-drivers-input-rx_data",
@@ -5201,7 +5201,7 @@
               "type": "u8",
               "count": 64,
               "unit": "byte",
-              "meaning": "本次交付的接收字节; 支持分段和连续多帧"
+              "meaning": "本次交付的接收字节；支持分段和连续多帧"
             },
             {
               "id": "hw-drivers-input-rx_length",
@@ -5209,7 +5209,7 @@
               "type": "u16",
               "count": 1,
               "unit": "byte",
-              "meaning": "本次有效接收字节数, 最大 64"
+              "meaning": "本次有效接收字节数，最大 64"
             },
             {
               "id": "hw-drivers-input-request",
@@ -5233,7 +5233,7 @@
               "type": "i32",
               "count": 1,
               "unit": "",
-              "meaning": "发送提交结果, 0 成功, 非 0 失败; 失败后可重试"
+              "meaning": "发送提交结果，0 成功，非 0 失败；失败后可重试"
             },
             {
               "id": "hw-drivers-input-reset",
@@ -5241,7 +5241,7 @@
               "type": "bool",
               "count": 1,
               "unit": "",
-              "meaning": "复位当前通道的接收, 发送和有效性状态"
+              "meaning": "复位当前通道的接收，发送和有效性状态"
             }
           ]
         },
@@ -5255,7 +5255,7 @@
               "type": "f32",
               "count": 4,
               "unit": "",
-              "meaning": "主数据命令的通道换算值; 0/1 为 rad, 2 为所配置的力矩接口单位; 3 预留给预驱通道, 无测量值"
+              "meaning": "主数据命令的通道换算值；0/1 为 rad, 2 为所配置的力矩接口单位；3 预留给栅极驱动器通道，无测量值"
             },
             {
               "id": "hw-drivers-output-raw",
@@ -5270,7 +5270,7 @@
               "name": "sample_time_us",
               "type": "u32",
               "count": 4,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "最近一次通过校验的主数据接收时刻"
             },
             {
@@ -5287,7 +5287,7 @@
               "type": "bool",
               "count": 4,
               "unit": "",
-              "meaning": "已收到有效主数据帧且未超时; 失效后不得继续用于闭环; 3 号预驱通道无主数据, valid[3] 由故障状态判定"
+              "meaning": "已收到有效主数据帧且未超时；失效后不得继续用于闭环；3 号栅极驱动器通道无主数据，valid[3] 由故障状态判定"
             },
             {
               "id": "hw-drivers-output-error",
@@ -5295,7 +5295,7 @@
               "type": "u32",
               "count": 4,
               "unit": "",
-              "meaning": "位标志: 1 配置, 2 帧校验, 4 数值, 8 超时, 16 传输, 32 器件状态; error[3] 承载预驱故障"
+              "meaning": "位标志：1 配置，2 帧校验，4 数值，8 超时，16 传输，32 器件状态；error[3] 承载栅极驱动故障"
             },
             {
               "id": "hw-drivers-output-device_status",
@@ -5303,7 +5303,7 @@
               "type": "u32",
               "count": 4,
               "unit": "",
-              "meaning": "主数据或状态命令帧提取的器件状态字节, 不按厂商解释; device_status[3] 承载预驱故障状态"
+              "meaning": "主数据或状态命令帧提取的器件状态字节，不按厂商解释；device_status[3] 承载栅极驱动故障状态"
             },
             {
               "id": "hw-drivers-output-tx_data",
@@ -5311,7 +5311,7 @@
               "type": "u8",
               "count": 32,
               "unit": "byte",
-              "meaning": "通用引擎生成的待发送字节, 提交给所绑定的外设"
+              "meaning": "通用引擎生成的待发送字节，提交给所绑定的外设"
             },
             {
               "id": "hw-drivers-output-tx_length",
@@ -5335,7 +5335,7 @@
               "type": "bool",
               "count": 1,
               "unit": "",
-              "meaning": "本次产生发送请求; 外设提交后反馈 tx_complete"
+              "meaning": "本次产生发送请求；外设提交后反馈 tx_complete"
             }
           ]
         },
@@ -5364,7 +5364,7 @@
               "name": "last_tx_us",
               "type": "u32",
               "count": 4,
-              "unit": "us",
+              "unit": "μs",
               "meaning": "最近一次成功提交发送的时刻"
             },
             {
@@ -5372,8 +5372,8 @@
               "name": "start_us",
               "type": "u32",
               "count": 4,
-              "unit": "us",
-              "meaning": "通道复位时刻, 用于启动等待"
+              "unit": "μs",
+              "meaning": "通道复位时刻，用于启动等待"
             },
             {
               "id": "hw-drivers-state-tx_pending",
@@ -5389,7 +5389,7 @@
               "type": "bool",
               "count": 4,
               "unit": "",
-              "meaning": "请求已发送, 等待应答或超时"
+              "meaning": "请求已发送，等待应答或超时"
             },
             {
               "id": "hw-drivers-state-command_started",
@@ -5397,7 +5397,7 @@
               "type": "bool",
               "count": 16,
               "unit": "",
-              "meaning": "各命令是否已成功提交; 主动上传与其他指令只发一次"
+              "meaning": "各命令是否已成功提交；主动上传与其他指令只发一次"
             },
             {
               "id": "hw-drivers-state-received",
@@ -5413,7 +5413,7 @@
               "type": "u32",
               "count": 4,
               "unit": "",
-              "meaning": "校验, 数值或器件状态不合格的帧数"
+              "meaning": "校验，数值或器件状态不合格的帧数"
             },
             {
               "id": "hw-drivers-state-dropped_bytes",
@@ -5421,7 +5421,7 @@
               "type": "u32",
               "count": 4,
               "unit": "byte",
-              "meaning": "寻找帧头或重同步时丢弃的字节数; 空闲无流式命令时全部计入"
+              "meaning": "寻找帧头或重同步时丢弃的字节数；空闲无流式命令时全部计入"
             },
             {
               "id": "hw-drivers-state-active_command",
@@ -5429,15 +5429,15 @@
               "type": "i8",
               "count": 4,
               "unit": "",
-              "meaning": "各通道在途命令下标; -1 空闲, 空闲时按主动上传主数据命令流式解析"
+              "meaning": "各通道在途命令下标; -1 空闲，空闲时按主动上传主数据命令流式解析"
             },
             {
               "id": "hw-drivers-state-last_status_us",
               "name": "last_status_us",
               "type": "u32",
               "count": 4,
-              "unit": "us",
-              "meaning": "最近一次状态命令应答时刻, 按执行周期轮询"
+              "unit": "μs",
+              "meaning": "最近一次状态命令应答时刻，按执行周期轮询"
             }
           ]
         }
@@ -5563,7 +5563,7 @@
           "label": "器件型号",
           "type": "text",
           "phase": "init",
-          "description": "用于记录选型, 不参与代码分支; 通信行为由下方帧格式配置决定",
+          "description": "用于记录选型，不参与代码分支；通信行为由下方帧格式配置决定",
           "required": false,
           "defaultValue": "",
           "sensorRole": "motor",
@@ -5834,7 +5834,7 @@
           "label": "有效幅值下限",
           "type": "number",
           "phase": "init",
-          "description": "使用归一化幅值; 偏置与增益由运动校准记录提供",
+          "description": "使用归一化幅值；偏置与增益由运动校准记录提供",
           "required": false,
           "defaultValue": null,
           "sensorRole": "motor",
@@ -5860,7 +5860,7 @@
           "label": "使用状态",
           "type": "select",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的使用状态配置",
+          "description": "角度编码器（输出轴）的使用状态配置",
           "required": false,
           "defaultValue": "absent",
           "sensorRole": "output",
@@ -5885,7 +5885,7 @@
           "label": "编码器类型",
           "type": "select",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的编码器类型配置",
+          "description": "角度编码器（输出轴）的编码器类型配置",
           "required": false,
           "defaultValue": "unselected",
           "sensorRole": "output",
@@ -5919,7 +5919,7 @@
           "label": "厂商 / 方案",
           "type": "select",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的厂商 / 方案配置",
+          "description": "角度编码器（输出轴）的厂商 / 方案配置",
           "required": false,
           "defaultValue": "unselected",
           "sensorRole": "output",
@@ -5948,7 +5948,7 @@
           "label": "霍尔方案",
           "type": "select",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的霍尔方案配置",
+          "description": "角度编码器（输出轴）的霍尔方案配置",
           "required": false,
           "defaultValue": "unselected",
           "sensorRole": "output",
@@ -5975,7 +5975,7 @@
           "label": "器件型号",
           "type": "text",
           "phase": "init",
-          "description": "用于记录选型, 不参与代码分支; 通信行为由下方帧格式配置决定",
+          "description": "用于记录选型，不参与代码分支；通信行为由下方帧格式配置决定",
           "required": false,
           "defaultValue": "",
           "sensorRole": "output",
@@ -5987,7 +5987,7 @@
           "label": "通信方式",
           "type": "select",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的通信方式配置",
+          "description": "角度编码器（输出轴）的通信方式配置",
           "required": false,
           "defaultValue": "unselected",
           "sensorRole": "output",
@@ -6057,7 +6057,7 @@
           "label": "接收命令",
           "type": "command-list",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的接收命令配置",
+          "description": "角度编码器（输出轴）的接收命令配置",
           "required": false,
           "defaultValue": [],
           "sensorRole": "output",
@@ -6068,7 +6068,7 @@
           "label": "输出角度语义",
           "type": "select",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的输出角度语义配置",
+          "description": "角度编码器（输出轴）的输出角度语义配置",
           "required": false,
           "defaultValue": "unselected",
           "sensorRole": "output",
@@ -6093,7 +6093,7 @@
           "label": "有效分辨率",
           "type": "integer",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的有效分辨率配置",
+          "description": "角度编码器（输出轴）的有效分辨率配置",
           "required": false,
           "defaultValue": null,
           "sensorRole": "output",
@@ -6109,7 +6109,7 @@
           "label": "每圈有效计数",
           "type": "integer",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的每圈有效计数配置",
+          "description": "角度编码器（输出轴）的每圈有效计数配置",
           "required": false,
           "defaultValue": null,
           "sensorRole": "output",
@@ -6123,7 +6123,7 @@
           "label": "方向处理",
           "type": "select",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的方向处理配置",
+          "description": "角度编码器（输出轴）的方向处理配置",
           "required": false,
           "defaultValue": "calibration",
           "sensorRole": "output",
@@ -6148,7 +6148,7 @@
           "label": "更新方式",
           "type": "select",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的更新方式配置",
+          "description": "角度编码器（输出轴）的更新方式配置",
           "required": false,
           "defaultValue": "unselected",
           "sensorRole": "output",
@@ -6179,7 +6179,7 @@
           "label": "更新频率",
           "type": "number",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的更新频率配置",
+          "description": "角度编码器（输出轴）的更新频率配置",
           "required": false,
           "defaultValue": null,
           "sensorRole": "output",
@@ -6222,7 +6222,7 @@
           "label": "sin 采样通道",
           "type": "text",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的sin 采样通道配置",
+          "description": "角度编码器（输出轴）的sin 采样通道配置",
           "required": false,
           "defaultValue": "",
           "sensorRole": "output",
@@ -6234,7 +6234,7 @@
           "label": "cos 采样通道",
           "type": "text",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的cos 采样通道配置",
+          "description": "角度编码器（输出轴）的cos 采样通道配置",
           "required": false,
           "defaultValue": "",
           "sensorRole": "output",
@@ -6246,7 +6246,7 @@
           "label": "有效幅值下限",
           "type": "number",
           "phase": "init",
-          "description": "使用归一化幅值; 偏置与增益由运动校准记录提供",
+          "description": "使用归一化幅值；偏置与增益由运动校准记录提供",
           "required": false,
           "defaultValue": null,
           "sensorRole": "output",
@@ -6259,7 +6259,7 @@
           "label": "有效幅值上限",
           "type": "number",
           "phase": "init",
-          "description": "角度编码器(出轴侧)的有效幅值上限配置",
+          "description": "角度编码器（输出轴）的有效幅值上限配置",
           "required": false,
           "defaultValue": null,
           "sensorRole": "output",
@@ -6297,7 +6297,7 @@
           "label": "器件型号",
           "type": "text",
           "phase": "init",
-          "description": "用于记录选型, 不参与代码分支; 通信行为由下方帧格式配置决定",
+          "description": "用于记录选型，不参与代码分支；通信行为由下方帧格式配置决定",
           "required": false,
           "defaultValue": "",
           "sensorRole": "torque",
@@ -6513,7 +6513,7 @@
           "label": "使用状态",
           "type": "select",
           "phase": "init",
-          "description": "门极驱动器的使用状态配置",
+          "description": "栅极驱动器的使用状态配置",
           "required": false,
           "defaultValue": "absent",
           "sensorRole": "gate",
@@ -6538,7 +6538,7 @@
           "label": "器件型号",
           "type": "text",
           "phase": "init",
-          "description": "用于记录选型, 不参与代码分支; 通信行为由下方帧格式配置决定",
+          "description": "用于记录选型，不参与代码分支；通信行为由下方帧格式配置决定",
           "required": false,
           "defaultValue": "",
           "sensorRole": "gate",
@@ -6550,7 +6550,7 @@
           "label": "使能引脚",
           "type": "text",
           "phase": "init",
-          "description": "门极驱动使能信号的 MCU GPIO 引脚; 只记录配置, 不会操作实际输出",
+          "description": "栅极驱动使能信号的 MCU GPIO 引脚；只记录配置，不会操作实际输出",
           "required": false,
           "defaultValue": "",
           "sensorRole": "gate",
@@ -6561,7 +6561,7 @@
           "label": "使能有效电平",
           "type": "select",
           "phase": "init",
-          "description": "门极驱动器的使能有效电平配置",
+          "description": "栅极驱动器的使能有效电平配置",
           "required": false,
           "defaultValue": "unselected",
           "sensorRole": "gate",
@@ -6572,11 +6572,11 @@
             },
             {
               "value": "high",
-              "label": "高有效"
+              "label": "高电平有效"
             },
             {
               "value": "low",
-              "label": "低有效"
+              "label": "低电平有效"
             }
           ],
           "hidden": true
@@ -6898,7 +6898,7 @@
           "label": "通信方式",
           "type": "select",
           "phase": "init",
-          "description": "门极驱动器的通信方式配置",
+          "description": "栅极驱动器的通信方式配置",
           "required": false,
           "defaultValue": "unselected",
           "sensorRole": "gate",
@@ -6968,7 +6968,7 @@
           "label": "接收命令",
           "type": "command-list",
           "phase": "init",
-          "description": "门极驱动器的接收命令配置",
+          "description": "栅极驱动器的接收命令配置",
           "required": false,
           "defaultValue": [],
           "sensorRole": "gate",
@@ -7066,7 +7066,7 @@
         },
         {
           "key": "gateDriverDeadtimeNs",
-          "label": "门极死区",
+          "label": "栅极死区",
           "type": "select",
           "phase": "init",
           "required": false,
@@ -7183,19 +7183,19 @@
           "options": [
             {
               "value": "1",
-              "label": "1 us"
+              "label": "1 μs"
             },
             {
               "value": "2",
-              "label": "2 us"
+              "label": "2 μs"
             },
             {
               "value": "4",
-              "label": "4 us"
+              "label": "4 μs"
             },
             {
               "value": "8",
-              "label": "8 us"
+              "label": "8 μs"
             }
           ]
         }
@@ -7481,12 +7481,12 @@
           "options": [
             {
               "value": "high",
-              "label": "高有效",
+              "label": "高电平有效",
               "disabled": false
             },
             {
               "value": "low",
-              "label": "低有效",
+              "label": "低电平有效",
               "disabled": false
             }
           ]
@@ -8499,7 +8499,7 @@
             "min": 0,
             "exclusiveMin": true,
             "group": "反电动势估算",
-            "description": "按电压注入形式定义滑模项, 增益单位为 V; 具体离散实现须与此定义一致",
+            "description": "按电压注入形式定义滑模项，增益单位为 V；具体离散实现须与此定义一致",
             "defaultValue": 5
           },
           {
@@ -8589,7 +8589,7 @@
       },
       {
         "id": "encoder_tracking_motor",
-        "title": "电机侧编码器跟踪",
+        "title": "电机轴编码器跟踪",
         "fields": [
           {
             "key": "extraction",
@@ -8608,7 +8608,7 @@
               ]
             ],
             "group": "角度与速度提取",
-            "description": "输入固定为电机侧编码器的单圈机械角度, 按 2π 处理回绕; 在该机械角度域内跟踪, 无需反正切. 输出角速度与输入同域; 不隐式换算极对数",
+            "description": "输入固定为电机轴编码器的单圈机械角度，按 2π 处理回绕；在该机械角度域内跟踪，无需反正切。输出角速度与输入同域；不隐式换算极对数",
             "options": [
               {
                 "value": "pll",
@@ -8669,7 +8669,7 @@
       },
       {
         "id": "encoder_tracking_output",
-        "title": "输出轴侧编码器跟踪",
+        "title": "输出轴编码器跟踪",
         "fields": [
           {
             "key": "extraction",
@@ -8688,7 +8688,7 @@
               ]
             ],
             "group": "角度与速度提取",
-            "description": "输入固定为输出轴侧编码器的单圈机械角度, 按 2π 处理回绕; 在该机械角度域内跟踪, 无需反正切. 输出角速度与输入同域; 不隐式换算减速比",
+            "description": "输入固定为输出轴编码器的单圈机械角度，按 2π 处理回绕；在该机械角度域内跟踪，无需反正切。输出角速度与输入同域；不隐式换算减速比",
             "options": [
               {
                 "value": "pll",
@@ -8749,11 +8749,11 @@
       },
       {
         "id": "load_torque",
-        "title": "扰动转矩观测",
+        "title": "扰动力矩观测",
         "fields": [
           {
             "key": "inertia",
-            "label": "电机侧等效惯量",
+            "label": "电机轴等效惯量",
             "unit": "kg·m²",
             "type": "number",
             "defaultValue": null,
@@ -8771,7 +8771,7 @@
             "exclusiveMin": true,
             "rateLimited": true,
             "group": "机械模型",
-            "description": "基于机械模型估计总扰动, 不直接对含噪速度做裸差分. 未扣除摩擦与模型误差, 不能等同输出轴负载转矩"
+            "description": "基于机械模型估计总扰动，不直接对含噪速度做裸差分。未扣除摩擦与模型误差，不能等同输出轴负载力矩"
           }
         ],
         "template": {
@@ -8826,7 +8826,7 @@
             "exclusiveMin": true,
             "max": 3.141592653589793,
             "group": "有效性",
-            "description": "按最短圆弧计算差值. 来源不一致超过限值时撤销融合有效性, 禁止把相差半圈的两个方向直接平均"
+            "description": "按最短圆弧计算差值。来源不一致超过限值时撤销融合有效性，禁止把相差半圈的两个方向直接平均"
           }
         ],
         "template": {
@@ -9057,7 +9057,7 @@
           },
           {
             "key": "slewNmS",
-            "label": "补偿变化率(0 自动)",
+            "label": "补偿变化率",
             "unit": "N·m/s",
             "type": "number",
             "defaultValue": 0,
@@ -9451,7 +9451,7 @@
             "unit": "",
             "type": "boolean",
             "defaultValue": false,
-            "description": "每次从未使能进入使能流程时采集一次, 复用采样与 PWM 设置; 采集成功后才允许正常驱动输出. 失败或取消保持输出关闭, 不覆盖原零偏"
+            "description": "每次从未使能进入使能流程时采集一次，复用采样与 PWM 设置；采集成功后才允许正常驱动输出。失败或取消保持输出关闭，不覆盖原零偏"
           },
           {
             "key": "pwmEnabled",
@@ -10297,28 +10297,28 @@
       "title": "角度编码器",
       "capability": "encoderCapability",
       "prefix": "motorEncoder",
-      "description": "转子角度, 供电角度计算与换相使用"
+      "description": "转子角度，供电角度计算与换相使用"
     },
     {
       "id": "output",
-      "title": "角度编码器(出轴侧)",
+      "title": "角度编码器（输出轴）",
       "capability": "outputEncoderCapability",
       "prefix": "outputEncoder",
-      "description": "减速机输出轴位置, 供全闭环位置控制使用"
+      "description": "减速器输出轴位置，供全闭环位置控制使用"
     },
     {
       "id": "torque",
       "title": "力矩传感器",
       "capability": "torqueCapability",
       "prefix": "torqueSensor",
-      "description": "测量输出负载力矩, 与电流估计力矩分别记录"
+      "description": "测量输出负载力矩，与电流估计力矩分别记录"
     },
     {
       "id": "gate",
-      "title": "门极驱动器",
+      "title": "栅极驱动器",
       "capability": "gateDriverCapability",
       "prefix": "gateDriver",
-      "description": "三相门极驱动器; 提供功率级故障状态, 参与通道有效性与内核分配"
+      "description": "三相栅极驱动器；提供功率级故障状态，参与通道有效性与内核分配"
     }
   ],
   "motionLoops": [
@@ -10539,7 +10539,7 @@
     },
     {
       "id": "nonlinear",
-      "title": "非线性校准",
+      "title": "编码器标定",
       "procedures": [
         "motor_encoder_nonlinear",
         "output_encoder_nonlinear"
@@ -10559,7 +10559,7 @@
         "friction"
       ],
       "icon": "rotor",
-      "description": "按出轴空载多段正反角速度匀速运行，直接拟合实测 q 轴电流 (A) — 出轴角速度库仑+粘滞摩擦模型",
+      "description": "按输出轴空载多段正反角速度匀速运行，直接拟合实测 q 轴电流 (A) — 输出轴角速度库仑+黏滞摩擦模型",
       "fields": [
         "frictionCurrentA",
         "frictionSpeedRadS"
@@ -10567,7 +10567,7 @@
     },
     {
       "id": "torque_ripple",
-      "title": "齿槽与力矩脉动辨识",
+      "title": "负载力矩倍频辨识",
       "procedures": [
         "torque_ripple"
       ],
@@ -10588,7 +10588,7 @@
     },
     {
       "id": "motor_encoder_nonlinear",
-      "title": "非线性校准",
+      "title": "编码器标定",
       "sourceKey": "nonlinearSource",
       "currentKey": "nonlinearCurrentA"
     }
@@ -10724,7 +10724,7 @@
         "action": "stop",
         "latched": true,
         "recovery": "command",
-        "description": "电角度零位尚未校准, 或偏置, 方向数据无效",
+        "description": "电角度零位尚未校准，或偏置，方向数据无效",
         "detection": {
           "kind": "encoder_electrical_offset"
         }
@@ -10745,7 +10745,7 @@
         "action": "stop",
         "latched": true,
         "recovery": "command",
-        "description": "上电测量的电流 ADC 零点偏离半量程, 超过配置容差",
+        "description": "上电测量的电流 ADC 零点偏离半量程，超过配置容差",
         "detection": {
           "kind": "phase_current_offset"
         }
@@ -10753,7 +10753,7 @@
     },
     {
       "id": "predriver",
-      "title": "预驱",
+      "title": "栅极驱动故障",
       "source": "hw-peripherals",
       "icon": "shield",
       "fields": [
@@ -11179,7 +11179,7 @@
     },
     {
       "id": "hardware",
-      "title": "未接入的硬件保护(旧条目)",
+      "title": "未接入的硬件保护（旧条目）",
       "source": "hw-peripherals",
       "icon": "shield",
       "fields": [],
@@ -11193,7 +11193,7 @@
       "fields": [
         {
           "key": "warningC",
-          "label": "警告阈值",
+          "label": "预警温度",
           "type": "number",
           "unit": "°C",
           "min": -50,
@@ -11245,7 +11245,7 @@
       "fields": [
         {
           "key": "warningC",
-          "label": "警告阈值",
+          "label": "预警温度",
           "type": "number",
           "unit": "°C",
           "min": -50,
@@ -11340,7 +11340,7 @@
     },
     {
       "id": "gw_airgap",
-      "title": "电机端气隙异常",
+      "title": "电机轴气隙异常",
       "source": "hw-drivers",
       "icon": "encoder",
       "requiresDriver": {
@@ -11438,7 +11438,7 @@
     },
     {
       "id": "torque_zero",
-      "title": "力矩传感器标零",
+      "title": "力矩传感器标零失败",
       "source": "hw-drivers",
       "icon": "torque",
       "requiresDriver": {
@@ -11580,7 +11580,7 @@
     },
     {
       "value": "rs485",
-      "label": "RS485",
+      "label": "RS-485",
       "disabled": false
     }
   ],
@@ -11617,7 +11617,7 @@
     "rs485": [
       {
         "value": "uart",
-        "label": "RS485",
+        "label": "RS-485",
         "disabled": false
       }
     ]
@@ -11690,7 +11690,7 @@
     },
     {
       "id": "fault-records",
-      "label": "故障记录区",
+      "label": "日志区",
       "kind": "data",
       "moduleId": "app-params",
       "parameterKey": "runtimeRecordsKiB",
@@ -11746,7 +11746,7 @@
       {
         "key": "resistanceOhm",
         "label": "相电阻",
-        "unit": "Ohm",
+        "unit": "Ω",
         "type": "number",
         "defaultValue": null,
         "required": true,
@@ -11763,7 +11763,7 @@
         "required": true,
         "min": 0,
         "exclusiveMin": true,
-        "description": "电机直轴 (d 轴) 电感 Ld，用于 d 轴电流环增益与交直轴解耦计算"
+        "description": "电机直轴（d 轴） 电感 Ld，用于 d 轴电流环增益与交直轴解耦计算"
       },
       {
         "key": "inductanceQH",
@@ -11774,7 +11774,7 @@
         "required": true,
         "min": 0,
         "exclusiveMin": true,
-        "description": "电机交轴 (q 轴) 电感 Lq，用于 q 轴电流环增益与交直轴解耦计算"
+        "description": "电机交轴（q 轴） 电感 Lq，用于 q 轴电流环增益与交直轴解耦计算"
       },
       {
         "key": "fluxWb",
@@ -11784,17 +11784,17 @@
         "defaultValue": null,
         "required": false,
         "min": 0,
-        "description": "永磁体转子磁链 ψf (可切换 Wb 或线反电势常数 Vrms/Krpm)"
+        "description": "永磁体转子磁链 ψf（支持按 Wb 或线反电势常数 Vrms/krpm 换算）"
       },
       {
         "key": "torqueConstantNmA",
-        "label": "标称力矩常数(非标定值)",
+        "label": "标称力矩常数（未标定）",
         "unit": "N·m/A",
         "type": "number",
         "defaultValue": null,
         "required": false,
         "min": 0,
-        "description": "电机轴电磁力矩常数 Kt (未启用力矩标定表时用于电流—力矩换算)"
+        "description": "电机轴电磁力矩常数 Kt（未启用力矩标定表时用于电流—力矩换算）"
       },
       {
         "key": "ratedCurrentA",
@@ -11931,7 +11931,7 @@
         "required": true,
         "min": 0,
         "exclusiveMin": true,
-        "description": "减速器传动比 (电机轴转速 / 出轴转速)，无减速器直驱填 1"
+        "description": "减速器传动比（电机轴转速 / 输出轴转速），无减速器直驱填 1"
       },
       {
         "key": "efficiency",
@@ -11954,7 +11954,7 @@
         "scale": 60,
         "min": 0,
         "required": false,
-        "description": "减速器出轴机械回差"
+        "description": "减速器输出轴机械回差"
       },
       {
         "key": "ratedOutputTorqueNm",
@@ -11964,7 +11964,7 @@
         "defaultValue": null,
         "required": false,
         "min": 0,
-        "description": "关节出轴额定连续输出力矩"
+        "description": "关节输出轴额定连续输出力矩"
       },
       {
         "key": "maxOutputTorqueNm",
@@ -11974,7 +11974,7 @@
         "defaultValue": null,
         "required": false,
         "min": 0,
-        "description": "关节出轴允许的最大峰值力矩"
+        "description": "关节输出轴允许的最大峰值力矩"
       },
       {
         "key": "peakTorqueMargin",
@@ -12006,7 +12006,7 @@
         "placeholder": "x-x",
         "defaultValue": null,
         "required": true,
-        "description": "驱动板允许的正常工作母线电压上下限范围 (欠压-过压，单位 V)"
+        "description": "驱动板允许的正常工作母线电压上下限范围（欠压-过压，单位 V）"
       },
       {
         "key": "maxCurrentA",
@@ -12029,7 +12029,7 @@
         "min": 0,
         "required": false,
         "exclusiveMin": true,
-        "description": "相电流采样锰铜分流电阻阻值"
+        "description": "相电流采样锰铜采样电阻阻值"
       },
       {
         "key": "currentAmplifierGain",
@@ -12051,7 +12051,7 @@
         "required": false,
         "min": 0,
         "exclusiveMin": true,
-        "description": "三相端电压分压采样换算系数 (实际电压 / ADC 引脚电压)"
+        "description": "三相端电压分压采样换算系数（实际电压 / ADC 引脚电压）"
       },
       {
         "key": "busVoltageScale",
@@ -12062,7 +12062,7 @@
         "required": false,
         "min": 0,
         "exclusiveMin": true,
-        "description": "直流母线电压分压采样换算系数 (实际母线电压 / ADC 引脚电压)"
+        "description": "直流母线电压分压采样换算系数（实际母线电压 / ADC 引脚电压）"
       }
     ],
     "actuatorTemplate": {
@@ -12351,7 +12351,7 @@
         {
           "id": "board",
           "title": "驱动板",
-          "description": "配置驱动板型号与芯片、时钟频率、电流/电压/温度采样引脚、PWM、FLASH 扇区分配及外设传感器驱动",
+          "description": "配置驱动板型号与芯片、时钟频率、电流/电压/温度采样引脚、PWM、Flash 扇区分配及外设传感器驱动",
           "sections": [
             "driver-preset",
             "clocks",
@@ -12397,12 +12397,12 @@
         {
           "id": "algo-compensator",
           "title": "补偿器",
-          "description": "配置角度延迟、死区电压、齿槽转矩、摩擦电流及零偏补偿器"
+          "description": "配置角度延迟、死区电压、齿槽力矩、摩擦电流及零偏补偿器"
         },
         {
           "id": "app-calibration",
           "title": "校准",
-          "description": "配置电角度零位、编码器非线性、摩擦辨识与力矩脉动辨识流程及限幅参数"
+          "description": "配置电角度零位、编码器非线性、摩擦辨识与负载力矩倍频辨识流程及限幅参数"
         }
       ]
     },
@@ -12422,7 +12422,7 @@
         {
           "id": "app-communication",
           "title": "通信",
-          "description": "配置外部实时控制总线 (EtherCAT / 共享内存) 与通信超时保护"
+          "description": "配置外部实时控制总线（EtherCAT / 共享内存） 与通信超时保护"
         },
         {
           "id": "app-fault",

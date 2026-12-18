@@ -4,7 +4,6 @@ fn workflow_percent(pct: f64) -> String {
     format!("{pct:.1}%")
 }
 
-// Reuse the profile-specific names and masking from the device status panel.
 fn diagnostic_summary(diagnostics: &Value, card_id: &str) -> String {
     let names = diagnostics["cards"]
         .as_array()
@@ -221,7 +220,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 jump_page = Some(err_pg);
                 if !first_err.is_empty() {
                     if errs > 1 {
-                        parts.push(format!("{first_err} (共 {errs} 项)"));
+                        parts.push(format!("{first_err}（共 {errs} 项）"));
                     } else {
                         parts.push(first_err);
                     }
@@ -310,8 +309,6 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
 
         let mut detail_id = None;
         if let Some((rank, title, brief, id, has_details, rebuild)) = notices.get()
-            // The reminder has its own text. Keep the underlying status stable
-            // when its short-lived notification appears or expires.
             && !rebuild
             && (rank == 3
                 || (rank == 2 && tone != "danger")
@@ -603,7 +600,6 @@ fn intensity(seconds: f32, period_ms: u32) -> f32 {
 }
 
 fn thinking_color(mut base: AdaptiveColor, amount: f32) -> AdaptiveColor {
-    // Briefly hold both ends, including on displays with a low refresh rate.
     let mix = ((amount - 0.04) / 0.92).clamp(0., 1.);
     if mix >= 1. { return base; }
     for color in [&mut base.light, &mut base.dark] {
@@ -732,7 +728,7 @@ mod tests {
             "stage":83,"progressPct":18.9
         }]});
         let detail = |fast:&Value| workflow_progress(fast,&full).unwrap().1;
-        assert_eq!(detail(&fast), "反向起动 · 第 3/3 次 · 等待静止");
+        assert_eq!(detail(&fast), "反向静摩擦启动 · 第 3/3 次 · 等待静止");
         fast["workflows"][0]["stage"] = json!(82);
         fast["workflows"][0]["progressPct"] = json!(94.5);
         assert_eq!(detail(&fast), "第 2/2 轮 · 第 7/7 档 · 反向 2.00 rad/s · 采集电流");

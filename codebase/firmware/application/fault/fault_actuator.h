@@ -2,7 +2,6 @@
 #ifndef ABD_FAULT_ACTUATOR_H
 #define ABD_FAULT_ACTUATOR_H
 
-/* 执行器 | Internal to fault.c */
 static void phase_window_clear(DriveState *drive_state) {
     drive_state->phase_span = 0.0f;
     drive_state->phase_samples = 0;

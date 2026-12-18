@@ -17,6 +17,7 @@ pub(super) struct ScopeToolbar {
     pub cursor_a_sig: Signal<Option<f64>>,
     pub cursor_b_sig: Signal<Option<f64>>,
     pub next_cursor_b: Signal<bool>,
+    pub show_channels: Signal<bool>,
     pub frozen_samples: Memo<Option<Rc<ScopeSampleBuffer>>>,
     pub time_plot_memo: Memo<(Rc<ScopePlot>, Option<Value>, std::ops::Range<usize>)>,
 }
@@ -39,6 +40,7 @@ impl ScopeToolbar {
             cursor_a_sig,
             cursor_b_sig,
             next_cursor_b,
+            show_channels,
             frozen_samples,
             time_plot_memo,
         } = self;
@@ -55,7 +57,6 @@ impl ScopeToolbar {
         let link_full_sig = ctx.link_full;
         let win_interacting = signal(false);
         let options_open = signal(false);
-        let show_channels = signal(true);
         let sample_hz_sig = signal(
             ctx.link_full.get_untracked()["connection"]["sampleHz"]
                 .as_f64()
@@ -83,6 +84,7 @@ impl ScopeToolbar {
         let win_unit_memo = computed(move || "s".to_owned());
         let set_hz = live_parameter(ctx.clone(), "conn.set", "sampleHz");
         let c_csv_cb = ctx.clone();
+        let c_cur_toast = ctx.clone();
         let labels = ctx.scope_value_labels;
         let position_ctx = ctx.clone();
         let position_view = ctx.position_view;
@@ -385,8 +387,22 @@ impl ScopeToolbar {
                         26.0,
                         win_unit_memo,
                         move |v| {
-                            win_s_sig.set(v.max(MIN_TIME_SPAN_S));
-                            view_mode_sig.set(ScopeViewMode::Follow);
+                            let span = v.max(MIN_TIME_SPAN_S);
+                            win_s_sig.set(span);
+                            match view_mode_sig.get_untracked() {
+                                ScopeViewMode::Manual { x_min, x_max }
+                                    if paused_sig.get_untracked() =>
+                                {
+                                    let center = (x_min + x_max) * 0.5;
+                                    view_mode_sig.set(ScopeViewMode::Manual {
+                                        x_min: center - span * 0.5,
+                                        x_max: center + span * 0.5,
+                                    });
+                                }
+                                _ => {
+                                    view_mode_sig.set(ScopeViewMode::Follow);
+                                }
+                            }
                         },
                     )))
                     .child(choice_bar_reactive(
@@ -412,12 +428,13 @@ impl ScopeToolbar {
                     .child(settings)
                     .child(dynamic(move || {
                         let cur_on = show_cursors_sig.get();
+                        let c_cur_toast = c_cur_toast.clone();
                         compact_icon_btn(
                             "cursors",
                             if cur_on {
                                 "关闭 A/B 游标"
                             } else {
-                                "冻结当前波形并测量 A/B"
+                                "A/B 游标"
                             },
                             cur_on,
                             move || {
@@ -434,6 +451,11 @@ impl ScopeToolbar {
                                     let (doc, _, _) = time_plot_memo.get_untracked();
                                     let (lo, hi) = doc.x_range();
                                     let Some(latest) = doc.axes["fullXMax"].as_f64() else {
+                                        c_cur_toast.push_toast(
+                                            "info",
+                                            "暂无波形数据",
+                                            "开始采样后再启用 A/B 游标测量",
+                                        );
                                         return;
                                     };
                                     let freeze = !paused_sig.get_untracked();

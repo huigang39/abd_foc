@@ -3,8 +3,6 @@ mod midi;
 
 use super::*;
 
-// Recheck while holding the daemon lock. An approval in a window can be
-// followed by a reconnect, a manual mode change, or a loss of feedback.
 pub(super) fn check_assistant_context(state: &RtlinkDaemonState, method: &str, p: &Value) -> Result<(), String> {
     let Some(connected) = p.get("expectedConnected") else { return Ok(()) };
     if connected.as_bool() != Some(state.connected) {
@@ -196,9 +194,10 @@ pub(super) fn handle_with_progress(
         "conn.disconnect" if !state.connected => Ok(state.build_fast_state()),
         "conn.connect" if state.connected => Ok(state.build_fast_state()),
         "conn.toggle" | "conn.connect" | "conn.disconnect" => {
-            if !state.connected {
-                state.reset_gravity_session();
+            let was_connected = state.connected;
+            if !was_connected {
                 state.begin_records(&params["deviceSn"])?;
+                state.reset_gravity_session();
             }
             let mut notice = Value::Null;
             if state.connected {
@@ -218,10 +217,13 @@ pub(super) fn handle_with_progress(
                     .flatten()
                 {
                     let link = mailbox::Link::Shared(&shared);
-                    state.begin_jlink_session(
+                    if let Err(e) = state.begin_jlink_session(
                         |addr, out| link.read(addr, out),
                         |addr, data| link.write(addr, data),
-                    )?;
+                    ) {
+                        state.finish_records();
+                        return Err(e);
+                    }
                     if state.has_seqlock_mailbox() {
                         state.shared_jlink = Some(shared);
                     }
@@ -250,10 +252,13 @@ pub(super) fn handle_with_progress(
                             attach,
                         ) {
                             Ok((probe_jl, tuned_khz)) => {
-                                state.begin_jlink_session(
+                                if let Err(e) = state.begin_jlink_session(
                                     |addr, out| probe_jl.read(addr, out),
                                     |addr, data| probe_jl.write(addr, data),
-                                )?;
+                                ) {
+                                    state.finish_records();
+                                    return Err(e);
+                                }
                                 if state.has_seqlock_mailbox() {
                                     state.live_jlink = Some(probe_jl);
                                 }
@@ -262,13 +267,13 @@ pub(super) fn handle_with_progress(
                                     "info",
                                     "connect",
                                     format!(
-                                        "已连接 J-Link (S/N {serial} · {} @ {} KHz)",
+                                        "已连接 J-Link（S/N {serial} · {} @ {} kHz）",
                                         state.jlink_device, state.jlink_speed_khz
                                     ),
                                 );
                             }
                             Err(e) => {
-                                let msg = format!("无法连接目标芯片 ({}): {e}", state.jlink_device);
+                                let msg = format!("无法连接目标芯片（{}）：{e}", state.jlink_device);
                                 state.push_log("warn", "connect", &msg);
                                 notice = json!({
                                     "tone": "warning",
@@ -279,10 +284,10 @@ pub(super) fn handle_with_progress(
                         }
                     }
                 } else {
-                    let msg = "未检测到 J-Link 探针，请检查 USB 连接与目标板供电";
+                    let msg = "未检测到 J-Link 调试器，请检查 USB 连接与目标板供电";
                     state.push_log("warn", "connect", msg);
                     notice =
-                        json!({"tone": "warning", "title": "未检测到 J-Link 探针", "detail": msg});
+                        json!({"tone": "warning", "title": "未检测到 J-Link 调试器", "detail": msg});
                 }
             } else if state.transport == "canfd" {
                 if state.canfd_adapter.trim().is_empty() {
@@ -323,7 +328,7 @@ pub(super) fn handle_with_progress(
                                 "info",
                                 "connect",
                                 format!(
-                                    "已连接 CAN-FD ({lbl} · {}M/{}M · 节点 #{})",
+                                    "已连接 CAN-FD（{lbl} · {}M/{}M · 节点 #{}）",
                                     state.canfd_nominal_bps / 1_000_000,
                                     state.canfd_data_bps / 1_000_000,
                                     state.canfd_node_id
@@ -331,7 +336,7 @@ pub(super) fn handle_with_progress(
                             );
                         }
                         Err(e) => {
-                            state.push_log("warn", "connect", format!("连接 CAN-FD 失败: {e}"));
+                            state.push_log("warn", "connect", format!("连接 CAN-FD 失败：{e}"));
                             notice = json!({"tone": "warning", "title": "连接 CAN-FD 失败", "detail": e});
                         }
                     }
@@ -350,14 +355,14 @@ pub(super) fn handle_with_progress(
                         "info",
                         "connect",
                         format!(
-                            "已连接 EtherCAT (网卡 {} · 从站 #{})",
+                            "已连接 EtherCAT（网卡 {} · 从站 #{}）",
                             state.ethercat_nic, state.ethercat_slave
                         ),
                     );
                 } else {
-                    let msg = "请先在「连接设置」面板选择专用网卡接口";
+                    let msg = "请先在「连接设置」面板选择有线网卡接口";
                     state.push_log("warn", "connect", msg);
-                    notice = json!({"tone": "warning", "title": "未选择专用网卡", "detail": msg});
+                    notice = json!({"tone": "warning", "title": "未选择有线网卡", "detail": msg});
                 }
             }
             if state.connected {
@@ -386,17 +391,13 @@ pub(super) fn handle_with_progress(
                 return Err("设备已切换，请重新确认".into());
             }
             let mut writes = serde_json::Map::new();
-            // A click on the red stop button must never become an enable,
-            // even if the workflow finished while the RPC was in flight.
             if method == "conn.disable" || state.disable_available() {
                 state.jog_deadline = None;
                 state.waveform_running = false;
                 if let Some(id) = state.running_calibration().map(str::to_owned) {
-                    // Do not send a queued start/hold after an immediate stop.
                     state.pending_flag_pulses.clear();
                     state.discard_workflow(&id);
                 } else if state.feedback_calibrating() {
-                    // Calibration may already be active when attaching to a device.
                     state.pending_flag_pulses.clear();
                     writes.insert("rxpdo.cal_command".into(), json!(2));
                 }
@@ -404,7 +405,6 @@ pub(super) fn handle_with_progress(
                     state.stop_gravity();
                 }
                 writes.insert("rxpdo.controlword".into(), json!(6));
-                // Loss of position feedback must never block a disable.
                 if let Ok(target) = state.neutral_target(state.motion_mode()) {
                     writes.insert("rxpdo.target".into(), json!(target));
                 }
@@ -516,7 +516,7 @@ pub(super) fn handle_with_progress(
             state.push_log(
                 "info",
                 "jlink",
-                format!("已刷新探针列表（检测到 {count} 台 J-Link）"),
+                format!("已刷新调试器列表（检测到 {count} 台 J-Link）"),
             );
             state.revision += 1;
             Ok(json!({
@@ -665,11 +665,10 @@ pub(super) fn handle_with_progress(
                 state.waveform_started = Instant::now();
                 state.pp_hold = Default::default();
                 state.waveform_running = true;
-                state.push_log("info", "waveform", "已启动参数化波形发生器");
+                state.push_log("info", "waveform", "已启动波形激励");
             } else {
                 let mode = state.motion_mode();
                 if state.waveform_running && state.motion_catalog.position_target(mode) {
-                    // Stopping a position waveform must not jump to its old base target.
                     match state.neutral_target(mode) {
                         Ok(position) => state.apply_neutral_target(mode, position, false),
                         Err(reason) => {
@@ -684,7 +683,7 @@ pub(super) fn handle_with_progress(
                     state.motion_reset_revision = state.revision + 1;
                 }
                 state.waveform_running = false;
-                state.push_log("info", "waveform", "已停止参数化波形发生器");
+                state.push_log("info", "waveform", "已停止波形激励");
             }
             state.revision += 1;
             Ok(state.build_full_state())
@@ -800,7 +799,7 @@ pub(super) fn handle_with_progress(
             Some(p) => state
                 .load_profile_file(Path::new(p))
                 .map(|()| state.build_full_state()),
-            None => Err("缺少 path 参数".into()),
+            None => Err("缺少文件路径参数".into()),
         },
         "profile.apply" => {
             let prof_val = params
@@ -812,7 +811,7 @@ pub(super) fn handle_with_progress(
                     state.apply_profile(prof, None);
                     Ok(state.build_full_state())
                 }
-                Err(e) => Err(format!("解析内联 Profile 失败: {e}")),
+                Err(e) => Err(format!("解析设备描述配置失败：{e}")),
             }
         }
         "pdo.inject" => {
@@ -868,7 +867,7 @@ pub(super) fn handle_with_progress(
             "txpdo": state.txpdo_values,
             "rxpdo": state.rxpdo_values
         })),
-        _ => Err(format!("未知 rtlink RPC 方法: {method}")),
+        _ => Err(format!("不支持的通信服务方法：{method}")),
     })();
 
     match result {

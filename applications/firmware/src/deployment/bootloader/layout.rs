@@ -49,7 +49,7 @@ impl BootPlatform {
                 .any(|(bank, size)| bank.is_empty() || *size == 0 || !512u32.is_multiple_of(*size))
             || matches!(self.entry, BootEntry::OptionBytes { alignment } if alignment == 0 || !alignment.is_power_of_two())
         {
-            return Err("BootLoader 平台描述的内核, 编程粒度或启动约束无效".into());
+            return Err("Bootloader 平台描述的内核, 编程粒度或启动约束无效".into());
         }
         Ok(())
     }
@@ -99,7 +99,7 @@ pub fn settings(project: &Value) -> Result<BootSettings, String> {
     match project["build"].get("bootloader") {
         None => Ok(BootSettings::default()),
         Some(value) => {
-            serde_json::from_value(value.clone()).map_err(|e| format!("BootLoader 配置无效: {e}"))
+            serde_json::from_value(value.clone()).map_err(|e| format!("Bootloader 配置无效: {e}"))
         }
     }
 }
@@ -191,11 +191,11 @@ pub fn resolve(project: &Value) -> Result<Option<BootConfiguration>, String> {
     if !settings.enabled {
         return Ok(None);
     }
-    let platform = platforms::for_project(project).ok_or("BootLoader 需要 MCU 适配包")?;
+    let platform = platforms::for_project(project).ok_or("Bootloader 需要 MCU 适配包")?;
     let profile = platform
         .bootloader
         .as_ref()
-        .ok_or("MCU 适配包未声明 BootLoader 启动和 Flash 能力")?;
+        .ok_or("MCU 适配包未声明 Bootloader 启动和 Flash 能力")?;
     profile.validate()?;
     let mcu = mcu_definition(string(&project["target"]["mcu"]));
     let core = profile
@@ -204,7 +204,7 @@ pub fn resolve(project: &Value) -> Result<Option<BootConfiguration>, String> {
         .find(|c| {
             c.id == settings.core && items(&mcu["cores"]).iter().any(|entry| entry["id"] == c.id)
         })
-        .ok_or("BootLoader 运行内核不属于当前 MCU")?
+        .ok_or("Bootloader 运行内核不属于当前 MCU")?
         .clone();
     let names = ["loader", "journal-a", "journal-b", "package-a", "package-b"];
     if settings.regions.len() != names.len()
@@ -212,7 +212,7 @@ pub fn resolve(project: &Value) -> Result<Option<BootConfiguration>, String> {
             .iter()
             .any(|name| !settings.regions.contains_key(*name))
     {
-        return Err("请配置 BootLoader, 两份升级状态和两份升级包的存储分区".into());
+        return Err("请配置 Bootloader, 两份升级状态和两份升级包的存储分区".into());
     }
     let regions = names
         .iter()
@@ -228,7 +228,7 @@ pub fn resolve(project: &Value) -> Result<Option<BootConfiguration>, String> {
         .collect::<Result<Vec<_>, _>>()?;
     match profile.entry {
         BootEntry::OptionBytes { alignment } if !regions[0].address.is_multiple_of(alignment) => {
-            return Err("BootLoader 地址不符合芯片启动地址对齐要求".into());
+            return Err("Bootloader 地址不符合芯片启动地址对齐要求".into());
         }
         BootEntry::Fixed { address } if regions[0].address != address => {
             return Err(format!("当前平台启动入口必须位于 0x{address:08X}"));
@@ -236,12 +236,12 @@ pub fn resolve(project: &Value) -> Result<Option<BootConfiguration>, String> {
         _ => {}
     }
     if project["memory"]["placementMode"] == "layers" {
-        return Err("BootLoader 需要按内核划分应用镜像分区".into());
+        return Err("Bootloader 需要按内核划分应用镜像分区".into());
     }
     if project["memory"]["layout"]["mcu"] != project["target"]["mcu"]
         || project["memory"]["layout"]["board"] != project["target"]["board"]
     {
-        return Err("BootLoader 分区表与当前芯片或驱动板不一致".into());
+        return Err("Bootloader 分区表与当前芯片或驱动板不一致".into());
     }
     let mut applications = Vec::new();
     for (id, value) in project["memory"]["firmware"]

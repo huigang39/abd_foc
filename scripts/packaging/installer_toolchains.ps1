@@ -1,6 +1,4 @@
 #Requires -Version 5.1
-# Partition the existing inventory without copying or modifying the compiler trees.
-# C, assembly, all target ABIs, LTO, debug tools and license notices stay in the default install.
 function Test-ExtraToolchainFile([string]$Path) {
     $name = [IO.Path]::GetFileName($Path)
     if ($name -match 'license|licence|copying|copyright|notice|authors|readme|manifest') {
@@ -48,7 +46,6 @@ function New-InstallerToolchainList([string]$Payload) {
     }
     if ($standard.Count -eq 0) { throw 'Missing the default compiler files.' }
 
-    # Keep each installation's file list and SHA-256 consistent with its selection.
     $utf8 = [Text.UTF8Encoding]::new($false)
     $manifest = Join-Path $directory 'build-files.json'
     [IO.File]::WriteAllText($manifest, (ConvertTo-Json -InputObject $standard.ToArray() -Depth 5), $utf8)
@@ -57,7 +54,6 @@ function New-InstallerToolchainList([string]$Payload) {
     $lines.Add('Source: "{#PayloadDir}-setup\build-files.json"; DestDir: "{app}\runtime"; Flags: ignoreversion; Tasks: not toolchainextras')
     $lines.Add('Source: "{#PayloadDir}-setup\build-environment.json"; DestDir: "{app}\runtime"; Flags: ignoreversion; Tasks: not toolchainextras')
 
-    # Start a separate stream and leave it last so Setup can skip it without inflating it.
     $lines.Add('Source: "{#PayloadDir}\runtime\build-files.json"; DestDir: "{app}\runtime"; Flags: ignoreversion solidbreak; Tasks: toolchainextras')
     $lines.Add('Source: "{#PayloadDir}\runtime\build-environment.json"; DestDir: "{app}\runtime"; Flags: ignoreversion; Tasks: toolchainextras')
     $lines.AddRange($extra)

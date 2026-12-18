@@ -2,7 +2,6 @@
 #include "parameter_internal.h"
 #include <stdatomic.h>
 
-/* Rebuild from SDO values, never from the live tuning session. */
 static void staged_config(DriveConfig *candidate, const DriveConfig *limits, const Parameters *parameters) {
     *candidate = *limits;
     for (unsigned i = 0; i < parameters->count; ++i) {
@@ -12,16 +11,12 @@ static void staged_config(DriveConfig *candidate, const DriveConfig *limits, con
     }
 }
 
-/* These independent SDO inputs are stored in different units in DriveConfig.
- * Reconstructing them from a new gear ratio, pole count or inductance can
- * introduce float roundoff even when the input was never edited. Keep the
- * exact wire value. Quantized settings and linked fields still use readback. */
 static bool scaled_input(uint32_t id) {
     switch (id) {
-    case 0x7002: /* motor inertia */
-    case 0x5002: /* electrical zero sweep speed */
-    case 0x1001: /* current-loop bandwidth */
-    case 0x6605: /* sensorless acceleration */
+    case 0x7002:
+    case 0x5002:
+    case 0x1001:
+    case 0x6605:
         return true;
     default:
         return false;
@@ -34,7 +29,7 @@ static bool tuning_index(uint16_t index) {
     case 0x4320: case 0x4330: case 0x4340: case 0x4350:
     case 0x4420: case 0x4430: case 0x4440: case 0x4450: case 0x4460: case 0x4470:
     case 0x4520: case 0x4530: case 0x4540:
-    case 0x9320: /* Identification ceiling, PARAMETER_DISABLED still applies. */
+    case 0x9320:
         return true;
     default:
         return false;
@@ -166,7 +161,7 @@ void parameters_service(Parameters *parameters,
         const bool reset = op == PARAMETER_DEFAULTS || op == PARAMETER_RESTORE;
         DriveConfig candidate;
         uint32_t batch[44];
-        uint8_t selected[PARAMETER_MAX] = {0}; /* one-based batch offset */
+        uint8_t selected[PARAMETER_MAX] = {0};
         if (reset) {
             candidate = *limits;
             if (!disabled) status = PARAMETER_BUSY;
@@ -222,7 +217,6 @@ void parameters_service(Parameters *parameters,
                 const ParameterDefinition *def = &parameters->definitions[i];
                 float v = parameter_config_value(&candidate, def->id);
                 if (live) {
-                    /* The regular change detector must not import temporary gains into Flash. */
                     parameters->observed[i] = v;
                 } else if (!(def->flags & (PARAMETER_READ_ONLY | PARAMETER_CALIBRATION))) {
                     if (scaled_input(def->id)) {

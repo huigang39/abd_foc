@@ -1,7 +1,5 @@
 use super::*;
 
-// A profile-position drive latches the new absolute target on a rising edge.
-// Never queue an enable word: decorate only an already enabled PP command.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
 pub(in crate::daemon) enum PositionEdge {
     #[default]
@@ -30,7 +28,6 @@ impl RtlinkDaemonState {
             .get("output_position_rad")
             .copied()
             .ok_or("未读取到输出轴位置，未修改目标")?;
-        // Use unwrapped output-shaft feedback, independent of single-turn display.
         let target = match self.motion_catalog.target(mode).0 {
             "rad" | "" => position,
             "deg" => position.to_degrees(),
@@ -115,7 +112,6 @@ impl RtlinkDaemonState {
                 .get("controlword")
                 .and_then(as_f64)
                 .unwrap_or(6.) as u16;
-            // Clear relative, immediate and new-setpoint bits on the base word.
             let absolute = word & !0x70;
             if word != absolute {
                 writes.insert("rxpdo.controlword".into(), json!(absolute));
@@ -133,7 +129,6 @@ impl RtlinkDaemonState {
                 };
             }
         }
-        // Stop generators and replace the base command in one daemon operation.
         self.waveform_running = false;
         self.excitation_shape = "none".into();
         self.apply_declarative_writes(&writes);

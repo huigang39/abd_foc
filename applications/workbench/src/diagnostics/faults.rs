@@ -19,8 +19,6 @@ pub(super) fn append(cards: &mut Vec<Value>, defs: &Value, eff_faults: u32, eff_
         if has_error {
             active_items.push(json!({"text": rt_shared::drive_error::describe_mapped(error, identity, 0, 0), "tone": tone}));
         }
-        // The detail already identifies this bit. A warning may also be
-        // reported alongside a stop, so retain its reason in that card too.
         if sensorless && mask & sensorless_bit != 0 {
             remaining &= !sensorless_bit;
             if !has_error {

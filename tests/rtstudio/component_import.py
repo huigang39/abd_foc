@@ -1,4 +1,3 @@
-"""Exercise app-wide component imports with a private user profile and the packaged rtcode."""
 import argparse
 import json
 import os
