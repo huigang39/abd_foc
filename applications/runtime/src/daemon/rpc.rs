@@ -2,6 +2,39 @@ mod gravity;
 mod midi;
 
 use super::*;
+
+// Recheck while holding the daemon lock. An approval in a window can be
+// followed by a reconnect, a manual mode change, or a loss of feedback.
+pub(super) fn check_assistant_context(state: &RtlinkDaemonState, method: &str, p: &Value) -> Result<(), String> {
+    let Some(connected) = p.get("expectedConnected") else { return Ok(()) };
+    if connected.as_bool() != Some(state.connected) {
+        return Err("连接状态已变化，请重新核对".into());
+    }
+    if !state.connected { return Ok(()) }
+    if p["expectedSessionId"].as_i64().is_none()
+        || state.device_session.as_ref().map(|s| s.id) != p["expectedSessionId"].as_i64()
+        || p["expectedMode"].as_i64() != Some(state.motion_mode())
+        || p["expectedEnabled"].as_bool() != Some(state.is_drive_enabled())
+        || state.jog_deadline.is_some()
+    {
+        return Err("会话、模式或运动状态已变化，未执行".into());
+    }
+    if matches!(method, "conn.reboot" | "control.zero" | "workflow.start" | "sdo.restore_defaults")
+        && (state.disable_available() || state.rxpdo_values.get("controlword").and_then(as_f64) == Some(15.)) {
+        return Err("需要先失能".into());
+    }
+    if matches!(method, "control.write" | "workflow.start")
+        && (!state.motion_ready(Instant::now()) || (method == "control.write" &&
+            (!state.is_drive_enabled() || state.rxpdo_values.get("controlword").and_then(as_f64) != Some(15.)))) {
+        return Err("设备反馈无效或有其他运动任务，未执行".into());
+    }
+    if (method == "waveform.toggle" && p["expectedRunning"].as_bool() != Some(state.waveform_running))
+        || (method == "midi.toggle_play" && p["expectedPlaying"].as_bool() != Some(state.midi.playing && !state.midi.paused))
+        || (method == "gravity.toggle_comp" && p["expectedCompensating"].as_bool() != Some(state.gravity.compensating())) {
+        return Err("执行状态已变化，未切换".into());
+    }
+    Ok(())
+}
 pub fn handle_rpc_request(state: &mut RtlinkDaemonState, req: &Value) -> Value {
     handle_with_progress(state, req, &|_| {})
 }
@@ -14,6 +47,9 @@ pub(super) fn handle_with_progress(
     let id = req.get("id").cloned().unwrap_or(Value::Null);
     let method = req["method"].as_str().unwrap_or("");
     let params = req.get("params").unwrap_or(&Value::Null);
+    if let Err(err) = check_assistant_context(state, method, params) {
+        return json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":err}});
+    }
 
     let result: Result<Value, String> = (|| match method {
         "ping" | "daemon.info" => Ok(json!({
@@ -28,8 +64,13 @@ pub(super) fn handle_with_progress(
         })),
         "state.get" | "state.full" => Ok(state.build_full_state()),
         "state.fast" => Ok(state.build_fast_state()),
+        "workflow.start" | "gravity.start_id" | "gravity.toggle_comp" | "midi.toggle_play"
+        | "waveform.toggle" if state.jog_deadline.is_some() => {
+            Err("限时试转尚未结束，请先失能停机".into())
+        }
         "conn.set"
         | "conn.toggle_enable"
+        | "control.zero"
         | "workflow.start"
         | "gravity.start_id"
         | "gravity.toggle_comp"
@@ -73,6 +114,7 @@ pub(super) fn handle_with_progress(
             }
             if let Some(t) = params["transport"].as_str() {
                 state.transport = t.to_owned();
+                state.ethercat_pdo_unsupported = false;
             }
             if let Some(p) = params["jlinkProbe"].as_str() {
                 state.jlink_probe = p.to_owned();
@@ -115,12 +157,14 @@ pub(super) fn handle_with_progress(
             if let Some(nic) = params["ethercatNic"].as_str() {
                 let changed = state.ethercat_nic != nic;
                 state.ethercat_nic = nic.to_owned();
+                state.ethercat_pdo_unsupported = false;
                 if changed && !state.connected && !nic.trim().is_empty() {
                     let _ = state.scan_ethercat_slaves();
                 }
             }
             if let Some(slv) = as_f64(&params["ethercatSlave"]) {
                 state.ethercat_slave = (slv.round() as u16).clamp(1, 255);
+                state.ethercat_pdo_unsupported = false;
             }
             if let Some(adp) = params["canfdAdapter"].as_str() {
                 state.canfd_adapter = adp.to_owned();
@@ -142,6 +186,12 @@ pub(super) fn handle_with_progress(
             }
             state.revision += 1;
             Ok(state.build_full_state())
+        }
+        "conn.disconnect" if params.get("expectedSessionId").is_some()
+            && (state.disable_available() || state.jog_deadline.is_some()
+                || state.device_session.as_ref().map(|s| s.id) != params["expectedSessionId"].as_i64()) =>
+        {
+            Err("设备状态已变化，请先失能并重新确认".into())
         }
         "conn.disconnect" if !state.connected => Ok(state.build_fast_state()),
         "conn.connect" if state.connected => Ok(state.build_fast_state()),
@@ -294,6 +344,7 @@ pub(super) fn handle_with_progress(
                 .flatten()
                 .is_some();
                 if has_shared || !state.ethercat_nic.trim().is_empty() {
+                    state.ethercat_pdo_unsupported = false;
                     state.connected = true;
                     state.push_log(
                         "info",
@@ -321,28 +372,64 @@ pub(super) fn handle_with_progress(
                 "state": state.build_full_state()
             }))
         }
-        "conn.toggle_enable" => {
+        "control.enable_neutral" | "control.jog" => {
+            state.guarded_motion(method, params)?;
+            Ok(state.build_fast_state())
+        }
+        "conn.toggle_enable" | "conn.disable" => {
             if !state.connected {
                 return Err("尚未连接关节设备".into());
             }
+            if let Some(id) = params.get("expectedSessionId")
+                && state.device_session.as_ref().map(|s| s.id) != Some(id.as_i64().ok_or("设备会话无效")?)
+            {
+                return Err("设备已切换，请重新确认".into());
+            }
             let mut writes = serde_json::Map::new();
-            if state.is_drive_enabled() || state.gravity_running() {
+            // A click on the red stop button must never become an enable,
+            // even if the workflow finished while the RPC was in flight.
+            if method == "conn.disable" || state.disable_available() {
+                state.jog_deadline = None;
                 state.waveform_running = false;
+                if let Some(id) = state.running_calibration().map(str::to_owned) {
+                    // Do not send a queued start/hold after an immediate stop.
+                    state.pending_flag_pulses.clear();
+                    state.discard_workflow(&id);
+                } else if state.feedback_calibrating() {
+                    // Calibration may already be active when attaching to a device.
+                    state.pending_flag_pulses.clear();
+                    writes.insert("rxpdo.cal_command".into(), json!(2));
+                }
                 if state.gravity_running() {
                     state.stop_gravity();
                 }
                 writes.insert("rxpdo.controlword".into(), json!(6));
-                writes.insert("rxpdo.target".into(), json!(0.0));
+                // Loss of position feedback must never block a disable.
+                if let Ok(target) = state.neutral_target(state.motion_mode()) {
+                    writes.insert("rxpdo.target".into(), json!(target));
+                }
                 writes.insert("rxpdo.velocity_ff".into(), json!(0.0));
                 writes.insert("rxpdo.torque_ff".into(), json!(0.0));
                 state.apply_declarative_writes(&writes);
                 state.push_log("info", "control", "下发失能停机指令");
             } else {
+                let mode = state.motion_mode();
+                if state.motion_catalog.position_target(mode) {
+                    let target = state.neutral_target(mode)?;
+                    writes.insert("rxpdo.target".into(), json!(target));
+                    writes.insert("rxpdo.velocity_ff".into(), json!(0.));
+                    writes.insert("rxpdo.torque_ff".into(), json!(0.));
+                    state.waveform_running = false;
+                    state.excitation_shape = "none".into();
+                }
                 writes.insert("rxpdo.controlword".into(), json!(15));
                 state.apply_declarative_writes(&writes);
                 state.push_log("info", "control", "下发使能指令 (0x0F)");
             }
             state.revision += 1;
+            if state.motion_catalog.position_target(state.motion_mode()) {
+                state.motion_reset_revision = state.revision;
+            }
             Ok(state.build_full_state())
         }
         "conn.refresh_adapters" => {
@@ -374,7 +461,11 @@ pub(super) fn handle_with_progress(
             if state.ethercat_nic.trim().is_empty() {
                 return Err("请先选择有线网卡接口，再扫描从站".into());
             }
-            let count = state.scan_ethercat_slaves()?;
+            let count = if state.connected && state.ethercat_pdo_active {
+                state.scanned_slaves.len()
+            } else {
+                state.scan_ethercat_slaves()?
+            };
             state.revision += 1;
             Ok(json!({
                 "count": count,
@@ -463,9 +554,27 @@ pub(super) fn handle_with_progress(
             }))
         }
         "conn.flash" => programming::flash(state, params, progress),
+        "control.zero" => {
+            state.reset_target(params)?;
+            Ok(state.build_full_state())
+        }
         "control.write" => {
             if !state.connected {
                 return Err("尚未连接关节设备，无法下发控制指令".into());
+            }
+            if state.jog_deadline.is_some() {
+                let writes = &params["writes"];
+                let word = writes.get("rxpdo.controlword").or_else(|| writes.get("controlword")).and_then(as_f64);
+                let zero = writes.get("rxpdo.target").or_else(|| writes.get("target")).and_then(as_f64) == Some(0.);
+                if !matches!(word, Some(0.0 | 6.0)) && !zero {
+                    return Err("限时试转中，请先失能停机再更改指令".into());
+                }
+                state.reset_link_commands();
+                if word == Some(0.) {
+                    state.rxpdo_values.insert("controlword".into(), json!(0));
+                }
+                state.revision += 1;
+                return Ok(state.build_fast_state());
             }
             if state.gravity_running() {
                 let writes = &params["writes"];
@@ -479,9 +588,14 @@ pub(super) fn handle_with_progress(
                 }
             }
             if let Some(writes) = params["writes"].as_object() {
-                if writes.contains_key("rxpdo.mode") || writes.contains_key("mode") {
+                if let Some(mode) = writes.get("rxpdo.mode").or_else(|| writes.get("mode")) {
+                    let mode = as_f64(mode).filter(|m| m.fract() == 0.).ok_or("控制模式无效")? as i64;
+                    if !writes.contains_key("rxpdo.target") && !writes.contains_key("target") {
+                        let target = state.neutral_target(mode)?;
+                        state.rxpdo_values.insert("target".into(), json!(target));
+                    }
                     state.waveform_running = false;
-                    state.rxpdo_values.insert("target".into(), json!(0.0));
+                    state.excitation_shape = "none".into();
                     state.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
                     state.rxpdo_values.insert("torque_ff".into(), json!(0.0));
                 }
@@ -549,9 +663,26 @@ pub(super) fn handle_with_progress(
                     return Err("请至少为「目标」或「前馈」通道选择一种波形".into());
                 }
                 state.waveform_started = Instant::now();
+                state.pp_hold = Default::default();
                 state.waveform_running = true;
                 state.push_log("info", "waveform", "已启动参数化波形发生器");
             } else {
+                let mode = state.motion_mode();
+                if state.waveform_running && state.motion_catalog.position_target(mode) {
+                    // Stopping a position waveform must not jump to its old base target.
+                    match state.neutral_target(mode) {
+                        Ok(position) => state.apply_neutral_target(mode, position, false),
+                        Err(reason) => {
+                            state.waveform_running = false;
+                            state.excitation_shape = "none".into();
+                            let disable = json!({"rxpdo.controlword":6,"rxpdo.velocity_ff":0.,"rxpdo.torque_ff":0.});
+                            state.apply_declarative_writes(disable.as_object().unwrap());
+                            state.revision += 1;
+                            return Err(format!("{reason}，已停止波形并请求失能"));
+                        }
+                    }
+                    state.motion_reset_revision = state.revision + 1;
+                }
                 state.waveform_running = false;
                 state.push_log("info", "waveform", "已停止参数化波形发生器");
             }
@@ -567,7 +698,7 @@ pub(super) fn handle_with_progress(
             if method == "sdo.write" && parameters::guarded_write(params) {
                 return Err("当前接口不支持在线调参，请重新连接设备".into());
             }
-            if state.has_canfd_pdo() || state.has_seqlock_mailbox() {
+            if state.has_canfd_pdo() || state.has_seqlock_mailbox() || state.has_ethercat_pdo() {
                 return Err("当前接口不支持直接访问 SDO 对象".into());
             }
             if method == "sdo.write" {

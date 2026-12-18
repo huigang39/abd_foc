@@ -62,7 +62,7 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
                                     ? (uint32_t)FAULT_ELECTRICAL_OFFSET
                                     : 0u);
     if (blocking) {
-        if (fault_requests_brake(blocking, drive_config->fault_brake_mask) &&
+        if (fault_requests_brake(blocking, drive_brake_mask(drive_state)) &&
             !drive_state->reset_pending && !drive_state->sample.frame.hardware_fault &&
             drive_state->sample.output.offset_ready) {
             ref->enabled = ref->forced = ref->short_circuit = true;
@@ -88,9 +88,22 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
             return;
         }
         if (drive_state->calibration_kind == 4u) {
+            ref->friction_calibration = true;
+            /* Use the filtered measured shaft speed, not a difference over a
+             * few PWM periods, for back-EMF feedforward during the sweep. */
+            ref->electrical_speed_rad_s = drive_state->torque.motor_speed * drive_config->pole_pairs;
+            const FrictionThermal *thermal = &drive_state->thermal;
+            if (thermal->requested && thermal->phase == FT_RELEASE) {
+                ref->enabled = false;
+                return;
+            }
+            const bool heating = thermal->requested && thermal->phase != FT_MEASURE;
+            ref->current.current_limit_a = fminf(ref->current.current_limit_a,
+                heating ? thermal->heater.vector_limit : drive_config->friction_identification.current_a);
+            ref->id_a = heating ? drive_state->calibration_id_a : 0;
             ref->iq_a = drive_state->calibration_iq_a;
-            ref->enabled = drive_state->aligned && drive_state->friction_identification.active &&
-                           isfinite(ref->iq_a);
+            ref->enabled = drive_state->aligned && drive_state->friction_identification.active && isfinite(ref->id_a) &&
+                           isfinite(ref->iq_a) && isfinite(ref->electrical_speed_rad_s);
             return;
         }
         ref->forced = true;

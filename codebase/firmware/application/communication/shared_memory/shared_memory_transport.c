@@ -142,7 +142,8 @@ void shared_memory_transport_feedback(SharedMemoryTransport *state,
     if (state->combined_stage == 1u || state->combined_stage == 4u) {
         state->combined_started |= output->calibrating;
         if ((feedback->faults & ~(uint32_t)FAULT_ELECTRICAL_OFFSET) ||
-            (feedback->calibration_progress >> 24)) {
+            output->fault_reason || (!config->fault_reason_codes &&
+            (feedback->error_code & 0xff00u) == ERROR_CALIBRATION_BASE)) {
             state->combined_stage = 0;
         } else if (state->combined_started && !output->calibrating) {
             state->combined_stage = state->combined_stage == 1u &&
@@ -171,8 +172,8 @@ void shared_memory_transport_feedback(SharedMemoryTransport *state,
         progress = 500u;
     else if (state->combined_stage == 4u)
         progress = 500u + progress / 2u;
-    put(state, 0x1038, feedback->valid | (state->combined_stage ? 16u : 0u) | (progress << 8) |
-                           (feedback->calibration_progress & 0xff000000u));
+    put(state, 0x1038, feedback->valid | (state->combined_stage ? 16u : 0u) | (progress << 8));
+    put(state, od(0x603f), feedback->error_code);
     put(state, 0x103c, state->mailbox.command_echo.reserved_word);
     put(state, 0x1040, SHARED_MEMORY_PROTOCOL);
     put(state, 0x1048, feedback->sample_us);

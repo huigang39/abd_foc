@@ -27,6 +27,17 @@ fn default_document() -> Value {
         .unwrap_or_else(|_| json!({ "schema": SCHEMA_RTSTUDIO_V1, "workspaces": [] }))
 }
 
+/// Refresh presentation only. Loading a layout must never switch the live
+/// project, profile or hardware session, even if the file contains new paths.
+pub fn presentation(path: &Path) -> Result<Value, String> {
+    let doc = assemble_workbench(load_and_resolve_extends(path, 0)?, Some(path.to_owned()), None, None).doc;
+    if doc["schema"] != SCHEMA_RTSTUDIO_V1
+        || !doc["workspaces"].as_array().is_some_and(|w| !w.is_empty() && w.iter().all(|a| a["id"].is_string())) {
+        return Err("工作台缺少有效页面，已保留当前布局".into());
+    }
+    Ok(doc)
+}
+
 pub(crate) fn empty_workbench() -> LoadedWorkbench {
     assemble_workbench(default_document(), None, None, None)
 }
@@ -140,6 +151,14 @@ fn discover_workspace_rtstudio() -> Option<PathBuf> {
             return Some(first);
         }
     }
+    // The Windows shortcut may keep the base install as the working directory.
+    // Use the active build's embedded layout when starting without a project.
+    if let Some(updates) = crate::extension::current().updates
+        && cwd.join(updates.root_file).is_file()
+        && (updates.installed_base)().is_some()
+    {
+        return None;
+    }
     let tpl = cwd.join(crate::extension::current().template_path);
     tpl.is_file().then_some(tpl)
 }
@@ -162,7 +181,18 @@ fn load_and_resolve_extends(path: &Path, depth: usize) -> Result<Value, String> 
 
     let parent_dir = path.parent().unwrap_or_else(|| Path::new("."));
     let ext_path = parent_dir.join(ext_rel);
-    let mut base = if ext_path.exists() {
+    let installed_template = crate::extension::current()
+        .updates
+        .and_then(|u| (u.installed_base)())
+        .is_some_and(|base| {
+            ext_path.ends_with(crate::extension::current().template_path)
+                && ext_path.canonicalize().is_ok_and(|p| {
+                    base.join(crate::extension::current().template_path)
+                        .canonicalize()
+                        .is_ok_and(|old| old == p)
+                })
+        });
+    let mut base = if !installed_template && ext_path.exists() {
         load_and_resolve_extends(&ext_path, depth + 1)?
     } else {
         serde_json::from_str(crate::extension::current().template).map_err(|e| e.to_string())?

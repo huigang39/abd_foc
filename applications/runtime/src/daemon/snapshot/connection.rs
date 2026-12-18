@@ -65,7 +65,7 @@ impl RtlinkDaemonState {
                 "rtt-plus" => "RTT-Plus",
                 _ => "DMR",
             };
-            format!("J-Link · {probe} · {dev} · {mode_txt}")
+            format!("J-Link {probe} · {dev} · {mode_txt}")
         }
     }
 

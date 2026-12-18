@@ -131,10 +131,10 @@ pub(crate) fn segment_tabs(
             .p(px(3.0))
             .gap(px(1.0))
             .rounded(px(track_radius))
-            .bg(pal::TAB_TRACK)
+            .bg(pal::tab_track())
             .when(fill && fit != Fit::Scroll, |s| s.w_full())
             .indicator_class("inset-y-[3px] shadow-2xs")
-            .indicator_style(move |s| s.bg(pal::THUMB_BG).rounded(px(thumb_radius)));
+            .indicator_style(move |s| s.bg(pal::primary()).rounded(px(thumb_radius)));
         for item in &items {
             let cur = current.clone();
             let value = item.value.clone();
@@ -143,7 +143,7 @@ pub(crate) fn segment_tabs(
             let hover = selected.clone();
             let color = move || {
                 if check() {
-                    pal::TEXT_PRIMARY
+                    pal::primary_fg()
                 } else {
                     pal::TEXT_MUTED
                 }
@@ -245,7 +245,7 @@ pub fn underline_tabs_bar_reactive(
         .pt(px(2.0))
         .when(fill, |s| s.w_full())
         .indicator_class("bottom-0 h-[2px] rounded-[1px]")
-        .indicator_style(|s| s.bg(pal::BRAND_INK));
+        .indicator_style(|s| s.bg(pal::brand_ink()));
 
     for (val, lbl) in options {
         let v_sel = (*val).to_owned();

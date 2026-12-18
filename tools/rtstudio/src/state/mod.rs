@@ -1,4 +1,5 @@
 mod actions;
+mod components;
 pub mod workflow;
 mod device;
 mod jobs;
@@ -54,7 +55,7 @@ use std::{
 
 pub(crate) type ScopeControl = Rc<dyn Fn(&Value) -> Result<Value, String>>;
 pub(crate) const REBUILD_NOTICE_KEY: &str = "project:rebuild";
-pub(crate) const REBUILD_NOTICE: &str = "修改此项参数需要重新编译并烧录或OTA";
+pub(crate) const REBUILD_NOTICE: &str = "需要重新编译固件";
 
 #[derive(Clone)]
 pub struct StudioCtx {
@@ -63,6 +64,9 @@ pub struct StudioCtx {
     pub(crate) startup: Signal<StartupStage>,
 
     pub workbench: Signal<Rc<Value>>,
+    pub design: Signal<Rc<crate::theme::live::Style>>,
+    pub preview_design: Signal<Option<Rc<crate::theme::live::Style>>>,
+    pub(crate) page_columns: Rc<std::cell::Cell<(f32,f32)>>,
     pub workbench_path: Signal<Option<PathBuf>>,
     pub active_workspace: Signal<String>,
     pub active_pages: Signal<BTreeMap<String, String>>,
@@ -71,6 +75,7 @@ pub struct StudioCtx {
 
     pub code_state: Signal<Rc<Value>>,
     pub(crate) rebuild_pending: Signal<bool>,
+    pub(crate) firmware_changed: Signal<bool>,
     // Local to the field's callback. Editors backed by a device index use the SDO path.
     pub(crate) indexed_field: bool,
     pub link_full: Signal<Rc<Value>>,
@@ -85,8 +90,11 @@ pub struct StudioCtx {
     pub pdo_gen: Signal<u64>,
     pub scope_value_labels: Signal<bool>,
     pub(crate) position_view: Signal<PositionView>,
+    pub(crate) pdo_drag: crate::renderer::pdo_drag::PdoDrag,
     pub(crate) scope_controls: Rc<RefCell<BTreeMap<String, ScopeControl>>>,
+    pub(crate) floating_panels: Signal<BTreeMap<String, desktop::WindowRef>>,
     pub(crate) scope_spectra: Rc<RefCell<SpectrumViews>>,
+    pub(crate) scope_groups: Rc<RefCell<BTreeMap<String, (Vec<u32>, bool)>>>,
     pub(crate) scope_selections: Rc<RefCell<BTreeMap<String, ScopeSelection>>>,
     pub active_scope_channels: Signal<Vec<String>>,
     pub media_panel: Signal<String>,
@@ -105,9 +113,11 @@ pub struct StudioCtx {
     pub sdo_collapsed: Signal<std::collections::BTreeSet<String>>,
     pub sdo_search: Signal<String>,
     pub table_search: Signal<String>,
+    pub fault_expanded: Signal<std::collections::BTreeSet<String>>,
     pub show_exit_modal: Signal<bool>,
     pub show_tools_modal: Signal<bool>,
     pub show_components: Signal<bool>,
+    pub(crate) component_jobs: Signal<components::ComponentJobs>,
     pub(crate) guide: crate::shell::guide::Guide,
 
     pub dock_layouts: Signal<BTreeMap<String, DockAreaLayout>>,
@@ -117,6 +127,8 @@ pub struct StudioCtx {
     pub notifications: Signal<Vec<ToastItem>>,
     pub toast_manager: Rc<RefCell<ToastManager<u64, ()>>>,
     pub toast_contents: Signal<BTreeMap<u64, ToastItem>>,
+    pub assistant_quota: Signal<String>,
+    pub assistant_thinking: Signal<bool>,
     pub keyed_toast_ids: Rc<RefCell<BTreeMap<String, u64>>>,
     pub lingering_timeouts: Rc<RefCell<BTreeMap<u64, Duration>>>,
     pub visible_toasts: Signal<Vec<(u64, ToastTransitionStatus)>>,

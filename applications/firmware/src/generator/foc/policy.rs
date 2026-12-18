@@ -116,8 +116,6 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
     config["calibration"] = json!({
         "start_s":p("calibrationStartS"), "ramp_s":p("calibrationRampS"),
         "sweep_s":p("calibrationSweepS"), "hold_s":p("calibrationHoldS"),
-        "travel_min_rad":p("calibrationTravelMinPi") * std::f64::consts::PI,
-        "travel_max_rad":p("calibrationTravelMaxPi") * std::f64::consts::PI,
         "repeat_tolerance_rad":p("calibrationRepeatDeg").to_radians(),
         "reverse_tolerance_rad":p("calibrationReverseDeg").to_radians(),
         "output_min_ratio":p("calibrationOutputMinRatio"),
@@ -125,25 +123,9 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
         "coherence_min":p("calibrationCoherence")
     });
     let calibration = &project["instances"]["app-calibration"];
-    config["calibration_enabled"] = json!(
-        calibration["enabled"] == true
-            && calibration["runtimeEnabled"] == true
-            && array(&calibration["parameters"]["procedures"])
-                .iter()
-                .any(|p| p == "electrical_zero")
-            && array(&calibration["parameters"]["enabledProcedures"])
-                .iter()
-                .any(|p| p == "electrical_zero")
-    );
-    let nonlinear = calibration["enabled"] == true
-        && calibration["runtimeEnabled"] == true
-        && array(&calibration["parameters"]["procedures"])
-            .iter()
-            .any(|p| p == "motor_encoder_nonlinear")
-        && array(&calibration["parameters"]["enabledProcedures"])
-            .iter()
-            .any(|p| p == "motor_encoder_nonlinear")
-        && project["instances"]["hw-drivers"]["parameters"]["motorEncoderVendor"] == "gongwang";
+    use crate::deployment::calibration_faults::procedure_enabled;
+    config["calibration_enabled"] = json!(procedure_enabled(project, "electrical_zero"));
+    let nonlinear = procedure_enabled(project, "motor_encoder_nonlinear");
     config["encoder_calibration_enabled"] = json!(nonlinear);
     config["encoder_calibration_observer"] = json!(0);
     config["encoder_calibration_current_a"] = json!(0);
@@ -327,11 +309,13 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
         "acceleration":number("app-control",control,"openLoopAccelerationRadS2",open,true)?,
         "speed_limit_rad_s":crate::model::max_output_speed_rad_s(project)?
     });
+    crate::deployment::fault_limits::Overrides::read(project)?.apply(config)?;
     Ok(policy)
 }
 
 pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
-    let faults: Vec<_> = crate::firmware_policy::FAULTS.iter()
+    let mut faults: Vec<_> = crate::firmware_policy::FAULTS.iter()
+        .filter(|(_, kind, _)| *kind != "sensorless")
         .filter(|(_, kind, _)| crate::firmware_policy::fault_unavailable_reason(kind).is_none())
         .map(|(mask, kind, title)| {
         let entry = array(&project["design"]["faults"]).iter().find(|f| f["detection"]["kind"] == *kind);
@@ -345,6 +329,24 @@ pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
             "detection":entry.map(|f| &f["detection"]),
             "action":entry.map_or("stop", |f| text(&f["action"]))})
     }).collect();
+    for reason in crate::deployment::calibration_faults::REASONS.iter().filter(|r|
+        crate::firmware_policy::fault_mask(&r.kind).is_none()
+        && crate::deployment::calibration_faults::applicable(project, &r.kind))
+    {
+        let entry = array(&project["design"]["faults"]).iter().find(|f| f["detection"]["kind"] == reason.kind);
+        faults.push(json!({
+            "kind":reason.kind, "name":reason.label, "category":reason.project,
+            "firmwareMask":if reason.project == rt_shared::drive_error::SOFTWARE {
+                crate::firmware_policy::fault_mask("sensorless")
+            } else { None },
+            "projectCode":crate::deployment::fault_codes::reason_code(project, reason),
+            "condition":reason.message, "source":"project", "configured":entry.is_some(),
+            "enabled":config["calibration_fault_policy"][usize::from(reason.code as u8)].as_u64().unwrap_or(0) & 1 != 0,
+            "latched":entry.is_some_and(|f| f["latched"] == true),
+            "recovery":entry.map(|f| &f["recovery"]), "detection":entry.map(|f| &f["detection"]),
+            "action":entry.map(|f| &f["action"])
+        }));
+    }
     let temperature_channels: Vec<_> =
         array(&project["instances"]["hw-peripherals"]["parameters"]["resources"])
             .iter()
@@ -354,12 +356,21 @@ pub fn report(project: &Value, config: &Value, policy: &Value) -> Value {
             )
             .collect();
     let mut fixed_rules = crate::firmware_policy::fixed_rules();
+    // The report must describe the compiled thresholds, including defaults.
+    let limits = array(&project["design"]["faults"]).iter()
+        .filter(|r| crate::deployment::calibration_faults::applicable(project, text(&r["detection"]["kind"])))
+        .filter_map(|r| {
+            let fields = crate::deployment::fault_limits::cards(project, r);
+            let values = fields.iter().map(|f| (text(&f["key"]).to_owned(),f["value"].clone()))
+                .collect::<serde_json::Map<String, Value>>();
+            (!values.is_empty()).then(|| (text(&r["detection"]["kind"]).to_owned(),Value::Object(values)))
+        }).collect::<serde_json::Map<String, Value>>();
     if crate::generator::hpm_board::is_target(project) {
         fixed_rules["watchdog"] =
             json!({"instance":"EWDG0","timeoutUs":250000,"feed":"completed-control-frame"});
         fixed_rules.as_object_mut().unwrap().remove("ethercat");
     }
-    json!({"version":1,"settings":policy,"settingsSource":if project.get("firmwarePolicy").is_some(){"project"}else{"documented-defaults"},
+    json!({"version":1,"settings":policy,"detectionLimits":limits,"settingsSource":if project.get("firmwarePolicy").is_some(){"project"}else{"documented-defaults"},
         "temperatureChannels":temperature_channels,
         "temperatureTask":array(&project["design"]["schedule"]["tasks"]).iter().find(|task| task["id"] == crate::schedule::TEMPERATURE_TASK),
         "temperaturePeriodUs":crate::schedule::temperature_period_us(project).unwrap(),

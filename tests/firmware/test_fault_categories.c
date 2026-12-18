@@ -1,0 +1,290 @@
+#include "drive.h"
+#include "calibration.h"
+#include "drive_state.h"
+#include "fault.h"
+#include <assert.h>
+#include <math.h>
+
+static void test_fault_categories(void) {
+    static DriveState drive;
+    const DriveMonitor monitor = {.phase_peak_a = 2.0f};
+    const uint32_t policy = FAULT_CURRENT | FAULT_ELECTRICAL_OFFSET;
+    drive.config.fault_enabled_mask = FAULT_ENCODER_TIMEOUT | policy | FAULT_COMMAND;
+    drive.config.fault_ignore_mask = FAULT_COMMAND;
+    drive.config.angle_source = ANGLE_ENCODER;
+    drive.config.electrical_fault_enabled = true;
+    drive.config.phase_current_protection_enabled = true;
+    drive.config.current.current_limit_a = 1.0f;
+
+    /* Missing motor feedback, overcurrent, invalid command and missing alignment. */
+    drive.command.mode = CONTROL_MODE_CSV;
+    drive.command.enable = true;
+    drive.command.valid = false;
+    drive.sample.frame.motor_valid = false;
+    drive.aligned = false;
+    drive.previous_output.gate_enabled = true;
+    fault_update_diagnostics(&drive, &monitor, 1000u, 1000u);
+
+    assert(drive.faults == FAULT_ENCODER_TIMEOUT);
+    assert(drive.policy_faults == policy);
+    assert(drive.previous_output.faults == (FAULT_ENCODER_TIMEOUT | policy));
+    assert(drive.previous_output.warnings == FAULT_COMMAND);
+    assert(!drive.previous_output.gate_enabled);
+}
+
+static void test_software_overspeed(void) {
+    static DriveState drive;
+    const DriveMonitor monitor = {0};
+    drive.config.selected_fault_policies = true;
+    drive.config.fault_enabled_mask = FAULT_OVERSPEED | FAULT_GW_OVERSPEED;
+    drive.config.overspeed_enabled = true;
+    drive.config.overspeed_latched = true;
+    drive.config.overspeed_limit_rad_s = 10.0f;
+    drive.config.overspeed_duration_us = 2000u;
+    drive.command.mode = CONTROL_MODE_CST;
+    drive.command.valid = true;
+    drive.command.enable = true;
+    drive.previous_output.gate_enabled = true;
+
+    /* At the limit no time accrues. Reverse rotation uses the same threshold. */
+    drive.previous_output.speed_rad_s = 10.0f;
+    fault_update_diagnostics(&drive, &monitor, 1000u, 1000u);
+    assert(drive.overspeed_elapsed_us == 0u);
+    drive.previous_output.speed_rad_s = -11.0f;
+    fault_update_diagnostics(&drive, &monitor, 2000u, 1000u);
+    assert(drive.previous_output.faults == 0u);
+    assert(drive.previous_output.gate_enabled);
+    fault_update_diagnostics(&drive, &monitor, 3000u, 1000u);
+    assert(drive.previous_output.faults == FAULT_OVERSPEED);
+    assert(!drive.previous_output.gate_enabled);
+
+    drive.previous_output.speed_rad_s = 0.0f;
+    drive.command.enable = false;
+    fault_update_diagnostics(&drive, &monitor, 4000u, 1000u);
+    assert(drive.previous_output.faults == FAULT_OVERSPEED);
+    drive.reset_pending = true;
+    fault_update_diagnostics(&drive, &monitor, 5000u, 1000u);
+    assert(!drive.overspeed_active && drive.overspeed_elapsed_us == 0u);
+    assert(drive.previous_output.faults == 0u);
+    assert(!drive.previous_output.gate_enabled);
+}
+
+static void test_reason_policies(void) {
+    static DriveState d;
+    const DriveMonitor monitor = {0};
+    DriveSetpoint ref;
+    d.config.selected_fault_policies = true;
+    d.config.fault_enabled_mask = FAULT_HARDWARE;
+    d.config.calibration_fault_policy[0x44] = CAL_POLICY_ENABLED | CAL_POLICY_BRAKE;
+    d.config.calibration_fault_policy[0x45] = CAL_POLICY_ENABLED | CAL_POLICY_REPORT;
+    d.config.calibration_fault_policy[0x46] = CAL_POLICY_ENABLED | CAL_POLICY_RESTART;
+    d.config.calibration_fault_policy[0x52] = CAL_POLICY_ENABLED;
+    d.config.calibration_fault_policy[0xf6] = CAL_POLICY_ENABLED | CAL_POLICY_WARNING;
+    d.sample.output.offset_ready = true;
+    d.command.valid = true;
+
+    // Unselected protection still leaves a failed result, never active motion.
+    d.previous_output.gate_enabled = d.calibrating = true;
+    d.calibration_error = 0x51u;
+    fault_trip(&d, FAULT_CALIBRATION, &d.previous_output);
+    assert(!d.faults && !d.calibrating && !d.previous_output.gate_enabled);
+    assert(d.previous_output.error_code == 0xc051u);
+    d.calibration_error = 0x52u;
+    fault_trip(&d, FAULT_CALIBRATION, &d.previous_output);
+    assert(d.faults == FAULT_CALIBRATION && d.previous_output.error_code == 0xc052u);
+    drive_state_setpoint(&d, &ref);
+    assert(!ref.enabled && !ref.short_circuit);
+    d.reset_pending = true;
+    fault_update_diagnostics(&d, &monitor, 1000u, 1000u);
+    assert(!d.faults && !d.previous_output.error_code);
+
+    d.torque.zero.failed = true;
+    d.torque.zero.error = 0x45u;
+    fault_trip(&d, FAULT_TORQUE_ZERO, &d.previous_output);
+    assert(!d.faults && d.previous_output.warnings == FAULT_TORQUE_ZERO);
+    assert(d.previous_output.error_code == 0xc045u);
+    d.torque.zero.error = 0x44u;
+    fault_trip(&d, FAULT_TORQUE_ZERO, &d.previous_output);
+    assert(d.faults == FAULT_TORQUE_ZERO && d.previous_output.error_code == 0xc044u);
+    drive_state_setpoint(&d, &ref);
+    assert(ref.enabled && ref.short_circuit);
+    fault_trip(&d, FAULT_HARDWARE, &d.previous_output);
+    drive_state_setpoint(&d, &ref);
+    assert(!ref.enabled && !ref.short_circuit && (d.faults & FAULT_HARDWARE));
+    d.reset_pending = true;
+    fault_update_diagnostics(&d, &monitor, 2000u, 1000u);
+    assert(!d.faults && !d.calibration_brake_mask && !d.previous_output.warnings);
+    d.calibration_error = 0xf6u;
+    fault_trip(&d, FAULT_CALIBRATION, &d.previous_output);
+    assert(d.faults == FAULT_SENSORLESS_CONTROL && d.previous_output.warnings == FAULT_SENSORLESS_CONTROL);
+    d.reset_pending = true;
+    fault_update_diagnostics(&d, &monitor, 3000u, 1000u);
+    d.torque.zero.failed = true;
+    d.torque.zero.error = 0x46u;
+    fault_trip(&d, FAULT_TORQUE_ZERO, &d.previous_output);
+    d.reset_pending = true;
+    fault_update_diagnostics(&d, &monitor, 4000u, 1000u);
+    drive_state_setpoint(&d, &ref);
+    assert(d.faults == FAULT_TORQUE_ZERO && !ref.enabled && !ref.short_circuit);
+    assert(d.previous_output.error_code == 0xc046u);
+}
+
+static DriveState encoder_test_state(void) {
+    DriveState d = {0};
+    d.command.valid = d.command.calibrate = d.config.encoder_calibration_enabled = true;
+    d.command.calibration_kind = d.calibration_kind = 2u;
+    d.calibrating = d.was_calibrate = true;
+    d.previous_output.offset_ready = d.sample.output.offset_ready = true;
+    d.config.encoder_calibration_observer = ROTOR_OBSERVER_FLUX;
+    d.config.current.current_limit_a = 2;
+    d.config.encoder_calibration_current_a = d.config.encoder_calibration_speed_rad_s = 1;
+    d.config.pole_pairs = d.config.ratio = d.config.calibration.ramp_s = 1;
+    d.calibration_time_s = 2;
+    return d;
+}
+
+static void test_encoder_error_sources(void) {
+    DriveState d = encoder_test_state();
+    d.was_calibrate = false;
+    d.config.encoder_calibration_current_a = 0;
+    encoder_nonlinearity_step(&d, 1000u);
+    assert(d.previous_output.error_code == 0xc0f4u);
+    d = encoder_test_state();
+    d.calibration_time_s = 20;
+    encoder_nonlinearity_step(&d, 1000u);
+    assert(d.previous_output.error_code == 0xc0f5u);
+    d = encoder_test_state();
+    d.encoder_calibration_requested = d.observer_handoff_started = true;
+    encoder_nonlinearity_step(&d, 1000u);
+    assert(d.previous_output.error_code == 0xc0f6u);
+    d = encoder_test_state();
+    d.calibration_time_s = 181;
+    d.encoder_calibration_requested = true;
+    encoder_nonlinearity_step(&d, 1000u);
+    assert(d.previous_output.error_code == 0xc0f7u);
+    // Waiting for the detail frame with the drive idle must not mask the encoder error.
+    const uint32_t stages[] = {0x36u, 0x3fu};
+    const uint32_t replies[] = {0u, 0x36u, 0x3fu, 0xe1u, 0xe7u, 0xf0u, 0xf1u, 0xf2u, 0xf3u};
+    for (unsigned i = 0; i < 2; ++i) {
+        for (unsigned j = 0; j < sizeof replies / sizeof *replies; ++j) {
+            d = encoder_test_state();
+            d.encoder_calibration_requested = d.observer_handoff_started = true;
+            d.sample.frame.encoder_calibration_progress = stages[i] << 16;
+            encoder_nonlinearity_step(&d, 1000u);
+            assert(d.calibrating && !d.calibration_error);
+            d.sample.frame.encoder_calibration_failed = true;
+            d.sample.frame.encoder_calibration_progress |= replies[j] << 24;
+            encoder_nonlinearity_step(&d, 1000u);
+            assert(!d.calibrating && !d.previous_output.gate_enabled);
+            assert(d.previous_output.error_code == (0xc000u | (j < 3 ? 0xf3u : replies[j])));
+            assert((d.previous_output.calibration_progress >> 16) == stages[i]);
+        }
+    }
+}
+
+static void test_sensorless_software_faults(void) {
+    const uint32_t bit = FAULT_SENSORLESS_CONTROL;
+    for (unsigned hfi = 0; hfi <= 1; ++hfi) {
+        const SensorlessConfig cfg = {
+            .source = 1, .startup = hfi, .current_a = 1, .switch_rad_s = 20,
+            .acceleration_rad_s2 = 100, .blend_s = .2f, .lock_us = 50000, .timeout_us = 1000000,
+            .hfi = {.frequency_hz = 1000, .voltage_v = 1, .bandwidth_hz = 10, .signal_floor_a = .05f,
+                    .polarity_current_a = 1, .polarity_contrast = .1f, .lock_us = 50000, .timeout_us = 1000000}};
+        // Exercise each failure at its real source and through the unified error word.
+        for (unsigned item = 0; item < (hfi ? 4u : 2u); ++item) {
+            SensorlessConfig test = cfg;
+            SensorlessState sensor = {0};
+            if (item == 0) test.current_a = 0;
+            if (item == 3) {
+                sensor.hfi_active = true;
+                sensor.hfi.stage = 2;
+                sensor.hfi.stage_us = 40000;
+            }
+            assert(!sensorless_drive_step(&test, &sensor, (RotorObserverFeedback){0},
+                                          item == 2 ? NAN : 0, 0, item == 1 ? NAN : 100, 0, 50));
+            static const uint8_t errors[] = {4, 2, 10, 12};
+            static const uint8_t reasons[] = {0xf8, 0xf9, 0xf9, 0xfa};
+            assert(sensor.output.error == errors[item]);
+            const uint8_t reason = sensorless_failure_reason(sensor.output.error);
+            assert(reason == reasons[item]);
+            DriveState d = {0};
+            d.config.fault_enabled_mask = bit;
+            d.config.calibration_fault_policy[reason] = CAL_POLICY_ENABLED | CAL_POLICY_BRAKE;
+            const DriveMonitor m = {.events = bit, .sensorless_reason = reason};
+            fault_update_diagnostics(&d, &m, 1000, 1000);
+            assert(d.faults == bit && drive_brake_mask(&d) == bit);
+            assert(d.previous_output.error_code == (0xc000u | reason));
+        }
+        for (unsigned lost = 0; lost <= 1; ++lost) {
+            SensorlessState s = {0};
+            if (hfi) {
+                s.hfi_active = true;
+                s.hfi.elapsed_us = cfg.hfi.timeout_us;
+                s.hfi.acquired = lost;
+                s.hfi.lost_us = 50000u;
+            } else if (lost) {
+                s.blend = 1;
+                s.lost_us = 9950u;
+            } else s.startup_us = cfg.timeout_us;
+            assert(!sensorless_drive_step(&cfg, &s, (RotorObserverFeedback){0}, 0, 0, 100, 0, 50));
+            assert(s.output.error == (hfi ? 10u : 0u) + (lost ? 3u : 1u));
+            const uint8_t reason = sensorless_failure_reason(s.output.error);
+            assert(reason == (lost ? SENSORLESS_LOCK_LOST : SENSORLESS_LOCK_TIMEOUT));
+            const DriveMonitor m = {.events = bit, .sensorless_reason = reason};
+            // No encoder or calibration procedure, and no generic rule required.
+            DriveState d = {0};
+            d.command.valid = d.command.enable = d.command.sensorless = true;
+            d.sample.output.offset_ready = true;
+            d.config.calibration_fault_policy[reason] = CAL_POLICY_ENABLED | CAL_POLICY_BRAKE;
+            fault_update_diagnostics(&d, &m, 1000, 1000);
+            assert(!d.calibration_error && d.faults == bit && !d.calibrating);
+            assert(d.previous_output.error_code == (0xc000u | reason));
+            DriveSetpoint ref;
+            drive_state_setpoint(&d, &ref);
+            assert(ref.enabled && ref.short_circuit);
+            d.command.enable = false;
+            d.reset_pending = true;
+            fault_update_diagnostics(&d, &(DriveMonitor){0}, 2000, 1000);
+            assert(!d.faults && !d.previous_output.error_code);
+            d.sample.reset_sequence = d.reset_sequence;
+            // A generic brake/restart policy must not override this cause.
+            d.config.fault_enabled_mask = d.config.fault_brake_mask = d.config.fault_restart_mask = bit;
+            d.config.calibration_fault_policy[reason] = CAL_POLICY_ENABLED;
+            fault_update_diagnostics(&d, &m, 3000, 1000);
+            drive_state_setpoint(&d, &ref);
+            assert(d.faults == bit && !ref.enabled && !ref.short_circuit);
+            d.reset_pending = true;
+            fault_update_diagnostics(&d, &(DriveMonitor){0}, 4000, 1000);
+            assert(!d.faults);
+            d.sample.reset_sequence = d.reset_sequence;
+            d.config.calibration_fault_policy[reason] = CAL_POLICY_ENABLED | CAL_POLICY_REPORT;
+            fault_update_diagnostics(&d, &m, 5000, 1000);
+            assert(!d.faults && d.previous_output.warnings == bit);
+            assert(d.previous_output.error_code == (0xc000u | reason));
+            d = (DriveState){0};
+            d.config.calibration_fault_policy[reason] = CAL_POLICY_ENABLED | CAL_POLICY_RESTART;
+            fault_update_diagnostics(&d, &m, 6000, 1000);
+            d.reset_pending = true;
+            fault_update_diagnostics(&d, &(DriveMonitor){0}, 7000, 1000);
+            assert(d.faults == bit && d.previous_output.error_code == (0xc000u | reason));
+            d = (DriveState){0};
+            d.config.fault_enabled_mask = bit;
+            d.config.fault_error_codes[30] = 0x4005;
+            fault_update_diagnostics(&d, &(DriveMonitor){.events = bit}, 8000, 1000);
+            assert(d.faults == bit && d.previous_output.error_code == 0x4005);
+        }
+    }
+    assert(!sensorless_failure_reason(0) && !sensorless_reason(CAL_ENCODER_FLOW_TIMEOUT));
+}
+
+int main(void) {
+    test_sensorless_software_faults();
+    test_encoder_error_sources();
+    test_reason_policies();
+    assert(FAULT_SENSORLESS_CONTROL == (1u << 30));
+    assert(FAULT_SENSORLESS == FAULT_SENSORLESS_CONTROL);
+    assert((FAULT_ALL & FAULT_SENSORLESS_CONTROL) != 0u);
+    test_fault_categories();
+    test_software_overspeed();
+    return 0;
+}

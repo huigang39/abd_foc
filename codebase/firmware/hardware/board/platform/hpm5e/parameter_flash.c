@@ -179,7 +179,7 @@ static bool hpm_select_region(void *ctx, unsigned index, ParameterStorage *stora
     const BackupFlashRegion selected = hpm_region(index);
     if (!storage || index >= 3u || !hpm_sector_range(selected.address, selected.capacity_bytes))
         return false;
-    const uint32_t slot_bytes = selected.capacity_bytes >= PARAMETER_SLOT_BYTES
+    const uint32_t slot_bytes = selected.capacity_bytes % PARAMETER_SLOT_BYTES == 0
                                     ? PARAMETER_SLOT_BYTES
                                     : HPM_XPI0_SECTOR_BYTES;
     *storage = (ParameterStorage){

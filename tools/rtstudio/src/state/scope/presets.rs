@@ -1,11 +1,27 @@
 use super::*;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum ScopeViewMode {
+    #[default]
+    Follow,
+    All,
+    Manual { x_min: f64, x_max: f64 },
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) struct ScopeTimeView {
+    pub generation: (u64, u64),
+    pub mode: ScopeViewMode,
+    pub frozen_t: Option<f64>,
+}
+
 #[derive(Default, Clone, PartialEq)]
 pub(crate) struct ScopeSelection {
     pub channels: Vec<String>,
     pub hidden: std::collections::BTreeSet<String>,
     pub from: Option<(u64, f64)>,
     pub window: Option<f64>,
+    pub time_view: ScopeTimeView,
     pub scale_mode: Option<String>,
     pub trigger: Value,
 }

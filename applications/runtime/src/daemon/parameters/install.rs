@@ -46,6 +46,8 @@ impl Job {
                     return Err("固件未提供可写工程参数".into());
                 }
                 self.expected = std::mem::take(&mut self.staged);
+                // Compare the full readback against the expected post-save table.
+                mark_saved(&mut self.expected);
                 (Readback::SavedProject, SAVE)
             }
             Readback::SavedProject => {

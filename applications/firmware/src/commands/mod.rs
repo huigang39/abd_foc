@@ -55,17 +55,23 @@ fn changing_compiler_clears_only_the_obsolete_selection() {
 
 use rt_shared::terminal::options::{find_option, required_option, collect_options, has_flag};
 
+// The updater launches the selected binaries with the original install directory
+// as cwd. Its catalog belongs to the launcher version, not the active service.
+fn working_catalog_root() -> Option<PathBuf> {
+    let cwd = std::env::current_dir().ok()?;
+    if !cwd.join("catalog/project_options.json").is_file() {
+        return None;
+    }
+    if cwd.join(actuator_updates::ROOT_FILE).is_file() && actuator_updates::installed_base().is_some() {
+        return None;
+    }
+    Some(cwd)
+}
+
 pub fn resolve_root(args: &[String]) -> Result<PathBuf, String> {
     let candidate = match find_option(args, "--root") {
         Some(path) => PathBuf::from(path),
-        None => {
-            let cwd = std::env::current_dir().unwrap_or_else(|_| crate::workspace_root());
-            if cwd.join("catalog/project_options.json").is_file() {
-                cwd
-            } else {
-                crate::workspace_root()
-            }
-        }
+        None => working_catalog_root().unwrap_or_else(crate::workspace_root),
     };
     candidate.canonicalize().map_err(|error| error.to_string())
 }
@@ -197,9 +203,7 @@ pub fn run_command(
 ) -> Result<Value, String> {
     if find_option(args, "--root").is_some() {
         crate::config::catalog::set_cli_root(&resolve_root(args)?);
-    } else if let Ok(cwd) = std::env::current_dir()
-        && cwd.join("catalog/project_options.json").is_file()
-    {
+    } else if let Some(cwd) = working_catalog_root() {
         crate::config::catalog::set_cli_root(&cwd);
     }
     run(args, progress)

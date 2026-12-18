@@ -51,6 +51,15 @@ def run(bin_dir, project, work):
         else:
             raise RuntimeError("RTStudio did not open the test project")
         assert not state["linkConnected"]
+        data = command("rpc", "rtscope", "scope.poll_samples", '{"maxRows":1}')["result"]
+        live = {tab["id"]: tab for tab in data["presetTabs"] if tab["id"].startswith("live-")}
+        for key in ("electrical_zero", "encoder_joint", "friction_id", "torque_ripple", "load_torque_zero"):
+            assert live["live-" + key]["title"].endswith(" · 实时观测"), key
+        friction = live["live-friction_id"]
+        assert friction["title"] == "摩擦辨识 · 实时观测"
+        assert friction["channels"] == [
+            "iq_a", "output_speed_rad_s", "id_a", "motor_temp_c", "inverter_temp_c"
+        ]
         check(False, 2048)
         command("scope", "fft", "on")
         command("scope", "points", "4096")
@@ -72,7 +81,7 @@ def run(bin_dir, project, work):
         assert not command("inspect")["linkConnected"]
         command("quit")
         assert app.wait(timeout=15) == 0
-    print("PASS scope navigation and FFT panel isolation")
+    print("PASS calibration live tabs, scope navigation and FFT panel isolation")
 
 
 if __name__ == "__main__":

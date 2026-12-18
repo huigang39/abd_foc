@@ -572,7 +572,7 @@
           "nonlinearCurrentA": 1.2,
           "nonlinearSpeedRadS": 0.3,
           "frictionCurrentA": 2.0,
-          "frictionSpeedRadS": 0.5,
+          "frictionSpeedRadS": 5.0,
           "rippleCurrentA": 2.0,
           "rippleSpeedRadS": 0.08726646259971647
         }
@@ -790,43 +790,43 @@
         "hw": {
           "bankId": "internal-flash-1",
           "sectorRange": [
-            "bank1-sector4",
-            "bank1-sector4"
+            "bank1-sector1",
+            "bank1-sector1"
           ]
         },
         "algo": {
-          "bankId": "internal-flash-1",
-          "sectorRange": [
-            "bank1-sector5",
-            "bank1-sector5"
-          ]
-        },
-        "app": {
-          "bankId": "internal-flash-1",
-          "sectorRange": [
-            "bank1-sector6",
-            "bank1-sector6"
-          ]
-        },
-        "motion-calibration": {
           "bankId": "internal-flash-1",
           "sectorRange": [
             "bank1-sector2",
             "bank1-sector2"
           ]
         },
+        "app": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector3",
+            "bank1-sector4"
+          ]
+        },
+        "motion-calibration": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector6",
+            "bank1-sector6"
+          ]
+        },
         "parameters": {
           "bankId": "internal-flash-1",
           "sectorRange": [
-            "bank1-sector1",
-            "bank1-sector1"
+            "bank1-sector5",
+            "bank1-sector5"
           ]
         },
         "fault-records": {
           "bankId": "internal-flash-1",
           "sectorRange": [
-            "bank1-sector3",
-            "bank1-sector3"
+            "bank1-sector7",
+            "bank1-sector7"
           ]
         }
       }
@@ -1086,17 +1086,157 @@
         }
       },
       {
-        "id": "fault-torque_zero",
-        "code": 25001,
-        "name": "TORQUE_ZERO",
-        "source": "hw-drivers",
+        "id": "fault-calibration_c006",
+        "name": "标零前未停稳",
+        "code": 49158,
+        "source": "app-calibration",
         "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
-        "description": "",
+        "description": "标零开始前执行器尚未停稳",
         "detection": {
-          "kind": "torque_zero"
+          "kind": "calibration_c006"
+        }
+      },
+      {
+        "id": "fault-calibration_c040",
+        "name": "标零启动条件不满足",
+        "code": 49216,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "标零启动条件不满足，请检查配置、传感器反馈和撤流状态",
+        "detection": {
+          "kind": "calibration_c040"
+        }
+      },
+      {
+        "id": "fault-calibration_c041",
+        "name": "运动或采样超时",
+        "code": 49217,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "运动或采样超时",
+        "detection": {
+          "kind": "calibration_c041"
+        }
+      },
+      {
+        "id": "fault-calibration_c042",
+        "name": "未稳定回到标零位置",
+        "code": 49218,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "未稳定回到标零采样位置",
+        "detection": {
+          "kind": "calibration_c042"
+        }
+      },
+      {
+        "id": "fault-calibration_c043",
+        "name": "编码器或力矩反馈无效",
+        "code": 49219,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "编码器或力矩传感器反馈无效",
+        "detection": {
+          "kind": "calibration_c043"
+        }
+      },
+      {
+        "id": "fault-calibration_c044",
+        "name": "力矩采样波动过大",
+        "code": 49220,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "力矩采样波动过大",
+        "detection": {
+          "kind": "calibration_c044"
+        }
+      },
+      {
+        "id": "fault-calibration_c045",
+        "name": "力矩采样持续漂移",
+        "code": 49221,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "力矩采样持续漂移",
+        "detection": {
+          "kind": "calibration_c045"
+        }
+      },
+      {
+        "id": "fault-calibration_c046",
+        "name": "正反向力矩差值过大",
+        "code": 49222,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "正反方向的力矩差值过大",
+        "detection": {
+          "kind": "calibration_c046"
+        }
+      },
+      {
+        "id": "fault-calibration_c047",
+        "name": "多次标零结果不一致",
+        "code": 49223,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "多次标零结果不一致",
+        "detection": {
+          "kind": "calibration_c047"
+        }
+      },
+      {
+        "id": "fault-calibration_c048",
+        "name": "采样未停稳或未撤流",
+        "code": 49224,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "采样时未保持停稳, 或 PWM, 电流未归零",
+        "detection": {
+          "kind": "calibration_c048"
+        }
+      },
+      {
+        "id": "fault-calibration_c049",
+        "name": "回弹或零点重复性超限",
+        "code": 49225,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "撤力后回弹超出轴承滞回模型的有效范围，或修正后零点重复性不足",
+        "detection": {
+          "kind": "calibration_c049"
         }
       },
       {
@@ -1130,17 +1270,733 @@
         }
       },
       {
-        "id": "fault-sensorless",
-        "code": 16389,
-        "name": "SENSORLESS",
-        "source": "algo-observer",
+        "id": "fault-calibration_c0f5",
+        "name": "无感控制锁定超时",
+        "code": 49397,
+        "source": "app-fault",
         "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
-        "description": "",
+        "description": "无感控制锁定超时，未能在规定时间内稳定锁定",
         "detection": {
-          "kind": "sensorless"
+          "kind": "calibration_c0f5"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f6",
+        "name": "无感控制失锁或转速超差",
+        "code": 49398,
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "无感控制失锁或转速超差",
+        "detection": {
+          "kind": "calibration_c0f6"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f8",
+        "name": "无感控制配置无效",
+        "code": 49400,
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "无感控制配置无效，启动参数或高频注入参数未通过检查",
+        "detection": {
+          "kind": "calibration_c0f8"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f9",
+        "name": "无感控制输入无效",
+        "code": 49401,
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "无感控制输入无效，控制周期、目标转速、电流指令或高频注入电流采样无效",
+        "detection": {
+          "kind": "calibration_c0f9"
+        }
+      },
+      {
+        "id": "fault-calibration_c0fa",
+        "name": "高频注入极性辨识失败",
+        "code": 49402,
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "无感控制高频注入极性辨识失败，正反向有效样本不足或电流响应对比度过低",
+        "detection": {
+          "kind": "calibration_c0fa"
+        }
+      },
+      {
+        "id": "fault-phase-loss",
+        "code": 16401,
+        "name": "电机缺相",
+        "source": "hw-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "输出使能且电机转动时, 某相电流能量持续明显低于其余两相, 达到配置的检测时间后报错. 检测需要完整电角周期和足够电流, 不能用于判断静止堵转",
+        "detection": {
+          "kind": "phase_loss",
+          "durationMs": 50.0
+        }
+      },
+      {
+        "id": "fault-gw_overspeed",
+        "code": 16394,
+        "name": "电机超速",
+        "source": "hw-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "弓望 0x3B 回复的状态字节 bit0: 电机超速. 检查转速限制与反馈; 异常消失后手动清除",
+        "detection": {
+          "kind": "gw_overspeed"
+        }
+      },
+      {
+        "id": "fault-gw_airgap",
+        "code": 16395,
+        "name": "电机端气隙异常",
+        "source": "hw-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "弓望 0x3B 回复的状态字节 bit2: 电机端气隙过近或过远. 检查编码器安装间隙; 异常消失后手动清除",
+        "detection": {
+          "kind": "gw_airgap"
+        }
+      },
+      {
+        "id": "fault-gw_overtemperature",
+        "code": 16396,
+        "name": "编码器过温",
+        "source": "hw-drivers",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "弓望 0x3B 回复的状态字节 bit4: 编码器温度超过 125 °C. 检查散热; 异常消失后手动清除",
+        "detection": {
+          "kind": "gw_overtemperature"
+        }
+      },
+      {
+        "id": "fault-adc",
+        "code": 16397,
+        "name": "相电流采样异常",
+        "source": "hw-peripherals",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "电流 ADC 转换未完成, 发生溢出, 或采样值无效, 达到配置的量程边界. 检查采样通道, 采样时序和电流检测电路",
+        "detection": {
+          "kind": "adc"
+        }
+      },
+      {
+        "id": "fault-command",
+        "code": 16398,
+        "name": "控制指令超时或无效",
+        "source": "app-communication",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "使能或校准期间控制指令超过配置的有效期, 或请求了无效的控制模式, 互相冲突的使能与校准操作. 检查指令更新周期及请求状态",
+        "detection": {
+          "kind": "command",
+          "timeoutMs": 100
+        }
+      },
+      {
+        "id": "fault-numeric",
+        "code": 16399,
+        "name": "控制数值异常",
+        "source": "app-scheduler",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "指令, 采样换算, 电流环, 速度环或调制运算出现无效数值(NaN, 无穷大), 或 PWM 占空比超出允许范围. 检查参数, 输入数据和计算结果",
+        "detection": {
+          "kind": "numeric"
+        }
+      },
+      {
+        "id": "fault-timing",
+        "code": 16400,
+        "name": "控制周期异常",
+        "source": "app-scheduler",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "执行预算限制一次控制中断的处理耗时; 最大间隔限制相邻两次控制中断的间隔. 100% 为一个 PWM 触发的采样中断周期, 不乘电流环分频",
+        "detection": {
+          "kind": "timing"
+        }
+      },
+      {
+        "id": "fault-calibration_c0e1",
+        "name": "气隙过近",
+        "code": 49377,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "气隙过近",
+        "detection": {
+          "kind": "calibration_c0e1"
+        }
+      },
+      {
+        "id": "fault-calibration_c0e2",
+        "name": "气隙过远",
+        "code": 49378,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "气隙过远",
+        "detection": {
+          "kind": "calibration_c0e2"
+        }
+      },
+      {
+        "id": "fault-calibration_c0e3",
+        "name": "正余弦幅值比例过低",
+        "code": 49379,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "正余弦幅值比例过低",
+        "detection": {
+          "kind": "calibration_c0e3"
+        }
+      },
+      {
+        "id": "fault-calibration_c0e4",
+        "name": "主辅码道相对位置偏差过大",
+        "code": 49380,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "主辅码道相对位置偏差过大",
+        "detection": {
+          "kind": "calibration_c0e4"
+        }
+      },
+      {
+        "id": "fault-calibration_c0e5",
+        "name": "主辅码道方向相反",
+        "code": 49381,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "主辅码道方向相反",
+        "detection": {
+          "kind": "calibration_c0e5"
+        }
+      },
+      {
+        "id": "fault-calibration_c0e6",
+        "name": "转动方向未锁定",
+        "code": 49382,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "转动方向未锁定",
+        "detection": {
+          "kind": "calibration_c0e6"
+        }
+      },
+      {
+        "id": "fault-calibration_c0e7",
+        "name": "编码器报告标定超时",
+        "code": 49383,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "编码器报告标定超时",
+        "detection": {
+          "kind": "calibration_c0e7"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f0",
+        "name": "状态查询超时",
+        "code": 49392,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "状态查询超时，查询状态或失败原因后超过 1 秒未收到完整回包",
+        "detection": {
+          "kind": "calibration_c0f0"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f1",
+        "name": "标定通信中断",
+        "code": 49393,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "标定通信中断或硬件服务无响应",
+        "detection": {
+          "kind": "calibration_c0f1"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f2",
+        "name": "标定帧校验失败",
+        "code": 49394,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "标定应答帧异或校验失败",
+        "detection": {
+          "kind": "calibration_c0f2"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f3",
+        "name": "标定应答异常",
+        "code": 49395,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "标定应答异常，命令不匹配、状态未知或失败原因无效",
+        "detection": {
+          "kind": "calibration_c0f3"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f4",
+        "name": "驱动或标定配置不可用",
+        "code": 49396,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "标定驱动不可用、启动请求被拒绝或标定配置无效",
+        "detection": {
+          "kind": "calibration_c0f4"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f7",
+        "name": "标定流程超时",
+        "code": 49399,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "标定流程超时，单轴限时 180 秒，双轴限时 360 秒",
+        "detection": {
+          "kind": "calibration_c0f7"
+        }
+      },
+      {
+        "id": "fault-calibration_travel",
+        "code": 49153,
+        "name": "转动反馈无效",
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "校准转动反馈无效",
+        "detection": {
+          "kind": "calibration_travel"
+        }
+      },
+      {
+        "id": "fault-calibration_direction",
+        "code": 49154,
+        "name": "编码器方向不一致",
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "校准编码器方向不一致",
+        "detection": {
+          "kind": "calibration_direction"
+        }
+      },
+      {
+        "id": "fault-calibration_angle",
+        "code": 49155,
+        "name": "电角度偏差超限",
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "校准电角度偏差超限",
+        "detection": {
+          "kind": "calibration_angle"
+        }
+      },
+      {
+        "id": "fault-calibration_output",
+        "code": 49156,
+        "name": "输出轴运动不匹配",
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "校准输出轴运动不匹配",
+        "detection": {
+          "kind": "calibration_output"
+        }
+      },
+      {
+        "id": "fault-calibration_coherence",
+        "code": 49157,
+        "name": "测量结果过于分散",
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "校准测量结果过于分散",
+        "detection": {
+          "kind": "calibration_coherence"
+        }
+      },
+      {
+        "id": "fault-calibration_c007",
+        "name": "编码器反馈持续无效",
+        "code": 49159,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "编码器反馈持续无效，请检查编码器通信",
+        "detection": {
+          "kind": "calibration_c007"
+        }
+      },
+      {
+        "id": "fault-calibration_c050",
+        "name": "辨识启动条件不满足",
+        "code": 49232,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "启动条件不满足，请检查停机状态、编码器校准和辨识速度上限（至少 0.10 rad/s）",
+        "detection": {
+          "kind": "calibration_c050"
+        }
+      },
+      {
+        "id": "fault-calibration_c051",
+        "name": "稳定采样超时",
+        "code": 49233,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "未能在规定时间内完成稳定采样",
+        "detection": {
+          "kind": "calibration_c051"
+        }
+      },
+      {
+        "id": "fault-calibration_c052",
+        "name": "电流或速度超限",
+        "code": 49234,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "电流或速度超过辨识限制",
+        "detection": {
+          "kind": "calibration_c052"
+        }
+      },
+      {
+        "id": "fault-calibration_c053",
+        "name": "编码器或电流反馈无效",
+        "code": 49235,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "编码器或电流反馈无效",
+        "detection": {
+          "kind": "calibration_c053"
+        }
+      },
+      {
+        "id": "fault-calibration_c054",
+        "name": "稳定采样不足或波动过大",
+        "code": 49236,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "稳定采样不足或波动过大",
+        "detection": {
+          "kind": "calibration_c054"
+        }
+      },
+      {
+        "id": "fault-calibration_c055",
+        "name": "摩擦模型拟合失败",
+        "code": 49237,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "未能拟合出有效的摩擦模型",
+        "detection": {
+          "kind": "calibration_c055"
+        }
+      },
+      {
+        "id": "fault-calibration_c056",
+        "name": "正反转一致性或拟合误差超限",
+        "code": 49238,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "正反转一致性或拟合误差超出限制",
+        "detection": {
+          "kind": "calibration_c056"
+        }
+      },
+      {
+        "id": "fault-calibration_c057",
+        "name": "静摩擦起动确认超时",
+        "code": 49239,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "静摩擦起动确认超时，12 秒内未检测到足够的同向位移，或撤流后回弹过大",
+        "detection": {
+          "kind": "calibration_c057"
+        }
+      },
+      {
+        "id": "fault-calibration_c058",
+        "name": "静摩擦起动电流不一致",
+        "code": 49240,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "多次测得的静摩擦起动电流不一致",
+        "detection": {
+          "kind": "calibration_c058"
+        }
+      },
+      {
+        "id": "fault-calibration_c059",
+        "name": "温度异常或预热超时",
+        "code": 49241,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "温度反馈异常、达到温度保护边界或预热超时",
+        "detection": {
+          "kind": "calibration_c059"
+        }
+      },
+      {
+        "id": "fault-calibration_c05a",
+        "name": "温点辨识配置无效",
+        "code": 49242,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "温点辨识需要完整九档速度和有效的电阻、电流及温升率配置",
+        "detection": {
+          "kind": "calibration_c05a"
+        }
+      },
+      {
+        "id": "fault-calibration_c05b",
+        "name": "LuGre 动态模型无效",
+        "code": 49243,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "该温点未获得有效的 LuGre 动态模型",
+        "detection": {
+          "kind": "calibration_c05b"
+        }
+      },
+      {
+        "id": "fault-calibration_c05c",
+        "name": "均热超时",
+        "code": 49244,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "进入目标温区后 60 秒内未达到均热条件",
+        "detection": {
+          "kind": "calibration_c05c"
+        }
+      },
+      {
+        "id": "fault-calibration_c05d",
+        "name": "绕组温度高于所选温区",
+        "code": 49245,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "当前绕组温度高于所选温区，请冷却后再启动",
+        "detection": {
+          "kind": "calibration_c05d"
+        }
+      },
+      {
+        "id": "fault-calibration_c090",
+        "name": "启动条件或传感器数据无效",
+        "code": 49296,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "启动条件或原始传感器数据无效",
+        "detection": {
+          "kind": "calibration_c090"
+        }
+      },
+      {
+        "id": "fault-calibration_c091",
+        "name": "采样间隔超限",
+        "code": 49297,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "采样间隔超限",
+        "detection": {
+          "kind": "calibration_c091"
+        }
+      },
+      {
+        "id": "fault-calibration_c092",
+        "name": "正反转扫描超时",
+        "code": 49298,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "正反转扫描超时",
+        "detection": {
+          "kind": "calibration_c092"
+        }
+      },
+      {
+        "id": "fault-calibration_c093",
+        "name": "扫描速度超限",
+        "code": 49299,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "扫描速度超限",
+        "detection": {
+          "kind": "calibration_c093"
+        }
+      },
+      {
+        "id": "fault-calibration_c094",
+        "name": "角度覆盖不足或阶次分离失败",
+        "code": 49300,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "正反向采样覆盖不足或无法分离各阶分量",
+        "detection": {
+          "kind": "calibration_c094"
+        }
+      },
+      {
+        "id": "fault-calibration_c095",
+        "name": "拟合残差或补偿幅值超限",
+        "code": 49301,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "拟合残差或补偿幅值超限",
+        "detection": {
+          "kind": "calibration_c095"
         }
       }
     ],
@@ -1182,10 +2038,71 @@
       "encoder_checksum",
       "overspeed",
       "control_oscillation",
-      "torque_zero",
+      "calibration_c006",
+      "calibration_c040",
+      "calibration_c041",
+      "calibration_c042",
+      "calibration_c043",
+      "calibration_c044",
+      "calibration_c045",
+      "calibration_c046",
+      "calibration_c047",
+      "calibration_c048",
+      "calibration_c049",
       "torque_timeout",
       "torque_checksum",
-      "sensorless"
+      "calibration_c0f5",
+      "calibration_c0f6",
+      "calibration_c0f8",
+      "calibration_c0f9",
+      "calibration_c0fa",
+      "phase_loss",
+      "gw_overspeed",
+      "gw_airgap",
+      "gw_overtemperature",
+      "adc",
+      "command",
+      "numeric",
+      "timing",
+      "calibration_c0e1",
+      "calibration_c0e2",
+      "calibration_c0e3",
+      "calibration_c0e4",
+      "calibration_c0e5",
+      "calibration_c0e6",
+      "calibration_c0e7",
+      "calibration_c0f0",
+      "calibration_c0f1",
+      "calibration_c0f2",
+      "calibration_c0f3",
+      "calibration_c0f4",
+      "calibration_c0f7",
+      "calibration_travel",
+      "calibration_direction",
+      "calibration_angle",
+      "calibration_output",
+      "calibration_coherence",
+      "calibration_c007",
+      "calibration_c050",
+      "calibration_c051",
+      "calibration_c052",
+      "calibration_c053",
+      "calibration_c054",
+      "calibration_c055",
+      "calibration_c056",
+      "calibration_c057",
+      "calibration_c058",
+      "calibration_c059",
+      "calibration_c05a",
+      "calibration_c05b",
+      "calibration_c05c",
+      "calibration_c05d",
+      "calibration_c090",
+      "calibration_c091",
+      "calibration_c092",
+      "calibration_c093",
+      "calibration_c094",
+      "calibration_c095"
     ],
     "protocol": {
       "transport": "shared_memory",

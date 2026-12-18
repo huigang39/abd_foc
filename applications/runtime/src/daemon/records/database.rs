@@ -59,6 +59,24 @@ impl Store {
         Ok(Self { db, id, saved: 0 })
     }
 
+    // The database belongs to this device. Read it once before starting the
+    // writer thread, never from the polling or waveform rendering paths.
+    pub(super) fn friction_reports(&self) -> Result<FrictionReports> {
+        let mut reports = FrictionReports::new();
+        let mut query = self.db.prepare(
+            "SELECT friction_json FROM calibration.runs WHERE friction_json IS NOT NULL ORDER BY id",
+        )?;
+        let mut rows = query.query([])?;
+        while let Some(row) = rows.next()? {
+            if let Ok(raw) = row.get::<_, String>(0)
+                && let Ok(report) = serde_json::from_str(&raw)
+            {
+                remember_friction(&mut reports, &report);
+            }
+        }
+        Ok(reports)
+    }
+
     fn write(&mut self, msg: Message) -> Result<()> {
         let id = self.id;
         match msg {

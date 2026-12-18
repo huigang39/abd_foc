@@ -133,6 +133,7 @@ fn command_issues(p: &Value, role: &Value) -> Vec<Value> {
     let commands_key = format!("{prefix}Commands");
     if p[text(&role["capability"])] != "present"
         || role["id"] == "gate" && matches!(text(&p["gateDriverModel"]), "discrete" | "DRV8353" | "DRV8353S")
+        || prefix == "torqueSensor" && crate::config::catalog::external_device("torque", text(&p["torqueSensorModel"])).is_some()
         || prefix == "torqueSensor"
             && matches!(
                 text(&p["torqueSensorModel"]).trim_start_matches("MC_TOR_SENSOR_"),

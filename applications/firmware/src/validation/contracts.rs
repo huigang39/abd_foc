@@ -42,19 +42,22 @@ pub(super) fn native(project: &Value) -> bool {
 }
 pub(super) fn check_shape(project: &Value) -> Result<(), String> {
     let design = &project["design"];
-    required(
-        design,
-        &[
-            "structures",
-            "faults",
-            "protocol",
-            "moduleContracts",
-            "layerInterfaces",
-            "privateStructures",
-            "schedule",
-        ],
-        "design",
-    )?;
+    let mut keys = vec![
+        "structures", "faults", "protocol", "moduleContracts", "layerInterfaces",
+        "privateStructures", "schedule",
+    ];
+    if let Some(table) = design.get("faultTable") {
+        keys.push("faultTable");
+        for entry in table.as_object().ok_or("故障表必须是对象")?.values() {
+            super::shape::exact(entry, &["code", "order"], "故障表行")?;
+            if entry["code"].as_u64().is_none()
+                || entry.get("order").is_some_and(|v| v.as_u64().is_none()) {
+                return Err("故障表的编号或顺序无效".to_owned());
+            }
+        }
+        crate::deployment::fault_codes::validate(project)?;
+    }
+    required(design, &keys, "design")?;
     let ids = array(&catalog()["modules"])
         .iter()
         .map(|m| text(&m["id"]))
@@ -132,6 +135,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
             let fields = array(&preset["fields"]);
             let mut keys = vec!["kind"];
             keys.extend(fields.iter().map(|f| text(&f["key"])));
+            keys.extend(crate::deployment::fault_limits::optional_keys(d));
             required(d, &keys, "故障检测")?;
             for field in fields {
                 let value = &d[text(&field["key"])];
@@ -606,7 +610,7 @@ fn design(project: &Value) -> Vec<Value> {
             );
         }
     }
-    for (key, label) in [("id", "故障 ID"), ("code", "错误码"), ("name", "故障名称")] {
+    for (key, label) in [("id", "故障 ID"), ("code", "故障码"), ("name", "名称")] {
         duplicate(&mut issues, faults, key, "faults", label, "fault", "");
     }
     for (i, f) in faults.iter().enumerate() {
@@ -626,8 +630,8 @@ fn design(project: &Value) -> Vec<Value> {
                 "design",
                 &format!("{prefix}-code-negative"),
                 "error",
-                "错误码不能为负数",
-                "请使用非负整数错误码",
+                "故障码不能为负数",
+                "请使用非负整数故障码",
                 "faults",
                 "",
                 id,

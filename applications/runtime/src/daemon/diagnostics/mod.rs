@@ -76,6 +76,12 @@ impl DeviceDiagnostics {
             self.accept(frame);
         }
     }
+
+    pub(super) fn receive_ethercat(&mut self, payload: &[u8]) {
+        if let Ok(frame) = codec::decode(0, payload) {
+            self.accept(frame);
+        }
+    }
 }
 
 #[cfg(test)]

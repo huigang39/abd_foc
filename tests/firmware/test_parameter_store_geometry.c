@@ -4,7 +4,7 @@
 #include "parameter_store.h"
 
 typedef struct {
-    uint8_t flash[PARAMETER_SECTOR_BYTES];
+    uint8_t flash[PARAMETER_SECTOR_BYTES * 3];
     uint32_t capacity;
     uint32_t erase_calls;
 } FakeFlash;
@@ -136,6 +136,8 @@ int main(void) {
     run_geometry_case(4096u, 4096u, 1u);
     run_geometry_case(8192u, 4096u, 2u);
     run_geometry_case(131072u, 0u, 16u);
+    run_geometry_case(262144u, 0u, 32u);
+    run_geometry_case(393216u, 0u, 48u);
     printf("test_parameter_store_geometry: PASS\n");
     return 0;
 }

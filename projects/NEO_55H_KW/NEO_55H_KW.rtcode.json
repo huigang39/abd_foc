@@ -816,43 +816,43 @@
         "hw": {
           "bankId": "internal-flash-1",
           "sectorRange": [
-            "bank1-sector4",
-            "bank1-sector4"
+            "bank1-sector1",
+            "bank1-sector1"
           ]
         },
         "algo": {
-          "bankId": "internal-flash-1",
-          "sectorRange": [
-            "bank1-sector5",
-            "bank1-sector5"
-          ]
-        },
-        "app": {
-          "bankId": "internal-flash-1",
-          "sectorRange": [
-            "bank1-sector6",
-            "bank1-sector6"
-          ]
-        },
-        "motion-calibration": {
           "bankId": "internal-flash-1",
           "sectorRange": [
             "bank1-sector2",
             "bank1-sector2"
           ]
         },
+        "app": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector3",
+            "bank1-sector4"
+          ]
+        },
+        "motion-calibration": {
+          "bankId": "internal-flash-1",
+          "sectorRange": [
+            "bank1-sector6",
+            "bank1-sector6"
+          ]
+        },
         "parameters": {
           "bankId": "internal-flash-1",
           "sectorRange": [
-            "bank1-sector1",
-            "bank1-sector1"
+            "bank1-sector5",
+            "bank1-sector5"
           ]
         },
         "fault-records": {
           "bankId": "internal-flash-1",
           "sectorRange": [
-            "bank1-sector3",
-            "bank1-sector3"
+            "bank1-sector7",
+            "bank1-sector7"
           ]
         }
       }

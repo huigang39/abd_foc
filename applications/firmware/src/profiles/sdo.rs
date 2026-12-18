@@ -28,6 +28,7 @@ pub(crate) fn page_base(page: &str) -> Option<u16> {
 pub(crate) struct Parameter {
     pub index: u16,
     page: String,
+    display_page: Option<String>,
     title: String,
     field: Option<String>,
     profile: Option<String>,
@@ -43,6 +44,9 @@ pub(crate) fn catalog() -> &'static BTreeMap<u16, Parameter> {
         let mut previous = 0;
         for section in sections {
             let page = section["page"].as_str().unwrap();
+            // Keep the wire index in its original namespace when a readback moves in the UI.
+            let display_page = section["displayPage"].as_str();
+            assert!(display_page.is_none_or(|id| PAGES.contains(&id)));
             let title = section["title"].as_str().unwrap();
             for item in section["items"].as_array().unwrap() {
                 let code =
@@ -57,6 +61,7 @@ pub(crate) fn catalog() -> &'static BTreeMap<u16, Parameter> {
                 let entry = Parameter {
                     index,
                     page: page.into(),
+                    display_page: display_page.map(str::to_owned),
                     title: title.into(),
                     field: item["field"].as_str().map(str::to_owned),
                     profile: item["profile"].as_str().map(str::to_owned).or_else(|| {
@@ -91,7 +96,7 @@ pub(crate) fn order_preview(mut rows: Vec<Value>) -> Vec<Value> {
         row["parameterId"] = json!(index);
         row["id"] = json!(format!("param.{index:04X}"));
         row["index"] = json!(format!("0x{index:04X}"));
-        row["moduleId"] = json!(param.page);
+        row["moduleId"] = json!(param.display_page.as_ref().unwrap_or(&param.page));
         row["group"] = json!(param.title);
         if matches!(storage, 0x6601 | 0x6602) {
             let mut options = if storage == 0x6601 {

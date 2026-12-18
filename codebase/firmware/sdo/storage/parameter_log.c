@@ -53,6 +53,8 @@ static bool enqueue(Parameters *parameters, uint32_t kind, uint32_t added, uint3
         .enabled_us = parameters->backup_enabled_us,
         .boot = parameters->boot,
         .faults = parameters->backup_faults,
+        .error_code = parameters->backup_error_code,
+        .error_identity = parameters->backup_error_identity,
         .warnings = parameters->backup_warnings,
         .faults_added = added,
         .faults_cleared = cleared,
@@ -101,6 +103,10 @@ void parameter_log_capture(Parameters *parameters, const DriveState *drive, uint
     const uint32_t warnings = drive->previous_output.warnings;
     const uint32_t old_faults = parameters->backup_faults;
     const uint32_t old_warnings = parameters->backup_warnings;
+    const uint16_t old_error = parameters->backup_error_code;
+    parameters->backup_error_code = drive->previous_output.error_code;
+    parameters->backup_error_identity = drive->previous_output.fault_reason
+        ? (uint16_t)(ERROR_CALIBRATION_BASE | drive->previous_output.fault_reason) : 0u;
     parameters->backup_faults = faults;
     parameters->backup_warnings = warnings;
     parameters->backup_torque_reason = (faults | warnings) & (FAULT_NUMERIC | FAULT_TIMING)
@@ -109,7 +115,7 @@ void parameter_log_capture(Parameters *parameters, const DriveState *drive, uint
         parameters->backup_log_enabled = enabled;
         (void)enqueue(parameters, enabled ? LOG_ENABLE : LOG_DISABLE, 0, 0, 0, 0);
     }
-    if (faults != old_faults || warnings != old_warnings)
+    if (faults != old_faults || warnings != old_warnings || parameters->backup_error_code != old_error)
         (void)enqueue(parameters, LOG_FAULT, faults & ~old_faults, old_faults & ~faults,
                       warnings & ~old_warnings, old_warnings & ~warnings);
     if (!enabled && !parameters->backup_log_requested && !parameters->backup_log_count &&
@@ -238,6 +244,12 @@ void parameter_log_service(Parameters *parameters, bool disabled) {
                                entry->warnings_added, entry->warnings_cleared};
     for (unsigned i = 0; i < 4; ++i)
         if (changed[i]) valid = append32(parameters, &length, 0xa021 + i, changed[i]) && valid;
+    if (entry->error_code)
+        valid = append32(parameters, &length, 0xa028, entry->error_code) && valid;
+    // Preserve the original detector across later project renumbering.
+    if (entry->error_code && entry->error_identity != entry->error_code &&
+        (entry->error_identity || (entry->error_code & 0xff00u) == ERROR_CALIBRATION_BASE))
+        valid = append32(parameters, &length, 0xa029, entry->error_identity) && valid;
     if (entry->torque_reason)
         valid = append32(parameters, &length, 0xa027, entry->torque_reason) && valid;
     const bool armed = parameters->backup_log_requested &&

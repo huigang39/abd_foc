@@ -1,6 +1,7 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    if let Some(code) = actuator_updates::route("rtcode", false) { return code; }
     let raw: Vec<_> = std::env::args().skip(1).collect();
     let opts = rtcode::terminal::parse("rtcode", &raw);
     if !opts.help && opts.command() == "serve" {

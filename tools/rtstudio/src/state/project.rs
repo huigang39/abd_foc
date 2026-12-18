@@ -2,21 +2,6 @@ use super::*;
 use crate::workbench::resolve_selection;
 use std::sync::mpsc::Sender;
 
-fn changed_build_field(previous: &Value, next: &Value, indexed: bool) -> bool {
-    !indexed && previous["v3"].is_object() && next["v3"].is_object()
-        && previous["v3"] != next["v3"]
-}
-
-#[test]
-fn rebuild_notice_requires_a_changed_project_field_without_an_index() {
-    let old = json!({"v3":{"clock":"TIM2"},"revision":1});
-    let new = json!({"v3":{"clock":"TIM5"},"revision":2});
-    assert!(changed_build_field(&old, &new, false));
-    assert!(!changed_build_field(&old, &new, true));
-    assert!(!changed_build_field(&old, &json!({"v3":old["v3"],"revision":2}), false));
-    assert!(!changed_build_field(&old, &Value::Null, false));
-}
-
 fn sync_profiles(orch: &SharedOrchestrator) -> (Option<Value>, Option<Value>) {
     if let Ok(prof) = orch.call("rtcode", "project.profile", json!({})) {
         let _ = orch.call("rtlink", "profile.apply", json!({"profile": prof}));
@@ -30,6 +15,33 @@ fn sync_profiles(orch: &SharedOrchestrator) -> (Option<Value>, Option<Value>) {
 }
 
 impl StudioCtx {
+    fn sync_rebuild_notice(&self, configuration_changed: bool) {
+        let pending = configuration_changed || self.firmware_changed.get_untracked();
+        if pending == self.rebuild_pending.get_untracked() {
+            return;
+        }
+        self.rebuild_pending.set(pending);
+        if pending {
+            self.push_keyed_toast(REBUILD_NOTICE_KEY, "warning", REBUILD_NOTICE, "");
+        } else {
+            let id = self.keyed_toast_ids.borrow().get(REBUILD_NOTICE_KEY).copied();
+            if let Some(id) = id {
+                self.dismiss_toast(id);
+            }
+        }
+    }
+
+    fn reset_rebuild_notice(&self) {
+        self.firmware_changed.set(false);
+        self.sync_rebuild_notice(false);
+    }
+
+    pub fn mark_firmware_changed(&self) {
+        self.firmware_changed.set(true);
+        self.rebuild_pending.set(true);
+        self.push_keyed_toast(REBUILD_NOTICE_KEY, "warning", "固件源码已变更", "请重新构建固件");
+    }
+
     fn apply_profiles(&self, link: Option<Value>, scope: Option<Value>, reset: bool) {
         if let Some(link) = link {
             self.apply_rtlink_payload(link, None);
@@ -48,10 +60,17 @@ impl StudioCtx {
         } else {
             raw
         };
+        let prev_path = self.code_state.get_untracked()["projectPath"].clone();
+        if prev_path != next["projectPath"] {
+            self.fault_expanded.set(Default::default());
+        }
         if let Some(path) = next["projectPath"].as_str()
-            && self.code_state.get_untracked()["projectPath"] != path
+            && prev_path != path
         {
             self.reload_workbench_for_project_path(path);
+        }
+        if let Some(pending) = next["rebuildPending"].as_bool() {
+            self.sync_rebuild_notice(pending);
         }
         self.code_state.set(Rc::new(next));
     }
@@ -126,6 +145,9 @@ impl StudioCtx {
                 }
                 return;
             }
+            if self.indexed_field {
+                params["indexedField"] = json!(true);
+            }
             self.pending_edits.update(|count| *count += 1);
         }
         let opening = method == "project.open";
@@ -134,6 +156,7 @@ impl StudioCtx {
             _ if importing => Some(match method.as_str() {
                 "components.check" => ("job:import", "正在检查组件更新…", "检查更新失败"),
                 "components.update" => ("job:import", "正在下载并校验组件…", "更新失败"),
+                "components.switch" => ("job:import", "正在验证并切换组件…", "切换版本失败"),
                 _ => ("job:import", "正在导入并校验…", "导入失败"),
             }),
             "project.open" => Some(("job:open", "正在打开工程…", "打开工程失败")),
@@ -171,7 +194,8 @@ impl StudioCtx {
                 let wb = if opening {
                     let path = params["path"].as_str().ok_or("请选择工程文件")?;
                     let loaded = resolve_selection(Path::new(path))?;
-                    params = json!({"path":loaded.project_path,"syncProfiles":false});
+                    // Opening a configuration needs no toolchain, just like startup restore.
+                    params = json!({"path":loaded.project_path,"syncProfiles":false,"allowMissingSdk":true});
                     Some(loaded)
                 } else {
                     None
@@ -193,22 +217,24 @@ impl StudioCtx {
                 Ok((st, wb, link, scope)) => {
                     if let Some(key) = &edit {
                         ctx.resolve_errors(key);
-                        if changed_build_field(&ctx.code_state.get_untracked(), &st, ctx.indexed_field) {
-                            ctx.rebuild_pending.set(true);
-                            ctx.push_keyed_toast(REBUILD_NOTICE_KEY, "warning", REBUILD_NOTICE, "");
-                        }
                     } else if opening || (job.is_some() && !saving && !importing) {
-                        ctx.rebuild_pending.set(false);
+                        ctx.reset_rebuild_notice();
                     }
                     let imported = importing.then(|| st["lastBuildStatus"].as_str().unwrap_or("导入完成").to_owned());
                     let name = st["projectName"].as_str().unwrap_or("当前工程").to_owned();
+                    // Profile synchronization can finish out of order after a quick revert.
+                    let stale = edit.is_some()
+                        && st["revision"].as_u64() < ctx.code_state.get_untracked()["revision"].as_u64();
                     if let Some(loaded) = wb {
+                        ctx.fault_expanded.set(Default::default());
                         ctx.replace_workbench(loaded);
                         ctx.code_state.set(Rc::new(st));
-                    } else if st["projectName"].is_string() {
+                    } else if !stale && st["projectName"].is_string() {
                         ctx.apply_rtcode_payload(st);
                     }
-                    ctx.apply_profiles(link, scope, !saving);
+                    if !stale {
+                        ctx.apply_profiles(link, scope, !saving);
+                    }
                     let message = if let Some(message) = imported {
                         message
                     } else if opening {
@@ -288,7 +314,12 @@ impl StudioCtx {
         })
     }
 
-    pub fn generate_or_build(&self, compile: bool) {
+    pub fn generate_or_build(&self, compile: bool, full: bool) {
+        if compile && self.code_state.get_untracked()["platformMissing"] == true {
+            self.show_components.set(true);
+            self.push_toast("warning", "请先安装工程所需的 SDK", "");
+            return;
+        }
         let ctx = self.clone();
         let orch = Arc::clone(&self.orch);
         let method = if compile {
@@ -296,8 +327,10 @@ impl StudioCtx {
         } else {
             "project.generate"
         };
-        let job_label = if compile {
-            "正在编译固件…"
+        let job_label = if compile && full {
+            "正在全量编译…"
+        } else if compile {
+            "正在增量编译…"
         } else {
             "正在生成源码…"
         };
@@ -312,7 +345,7 @@ impl StudioCtx {
                 return;
             }
             let res = blocking(move || {
-                let mut out = orch.run_job(method, json!({}), &updates)?;
+                let mut out = orch.run_job(method, json!({"full": full}), &updates)?;
                 let next_st = if out["state"].is_object() {
                     out["state"].take()
                 } else {
@@ -331,7 +364,7 @@ impl StudioCtx {
             match res {
                 Ok((out, st, link, scope)) => {
                     if compile {
-                        ctx.rebuild_pending.set(false);
+                        ctx.reset_rebuild_notice();
                     }
                     ctx.apply_rtcode_payload(st);
                     ctx.apply_profiles(link, scope, true);

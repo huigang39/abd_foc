@@ -5,7 +5,7 @@ use rtstudio_ui::{
     state::live_parameter,
     theme::{dark, icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, choice_bar_reactive, compact_icon_btn, dropdown_select,
+        BtnTone, action_btn, compact_icon_btn, dropdown_select,
         instrument_panel, make_synced_slider, section_card,
     },
 };
@@ -170,7 +170,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             .px_3()
             .py_2()
             .gap_2()
-            .bg(pal::CARD_SUBTLE)
+            .bg(pal::card_subtle())
             .border_b_1()
             .border_color(pal::BORDER)
             .child(

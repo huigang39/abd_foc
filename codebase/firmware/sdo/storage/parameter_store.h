@@ -7,7 +7,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PARAMETER_MAX_SLOTS (PARAMETER_SECTOR_BYTES / PARAMETER_SLOT_BYTES)
+#if __has_include("flash_layout.h")
+#include "flash_layout.h"
+#endif
+#ifndef FLASH_STORAGE_MAX_SLOTS
+#define FLASH_STORAGE_MAX_SLOTS 256u
+#endif
+#define PARAMETER_MAX_SLOTS FLASH_STORAGE_MAX_SLOTS
 
 typedef struct {
     BackupFlashRegion regions[3];
@@ -39,7 +45,7 @@ typedef struct {
     uint64_t generation;
     uint32_t tag, context, flags, pending_tag, pending_context, pending_flags;
     int32_t latest_slot;
-    uint32_t occupied, written_bytes, valid_bytes;
+    uint32_t occupied[(PARAMETER_MAX_SLOTS + 31u) / 32u], written_bytes, valid_bytes;
     ParameterSnapshot snapshots[PARAMETER_MAX_SLOTS];
     BackupFlashUsage backup;
     unsigned phase;

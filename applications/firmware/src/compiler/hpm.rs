@@ -146,6 +146,7 @@ pub(crate) fn compile(
     project: &Value,
     spec: &Value,
     report: &Value,
+    full: bool,
     progress: &(dyn Fn(&str) + Sync),
 ) -> Result<Value, String> {
     if !array(&spec["driverModules"]).is_empty() {
@@ -334,7 +335,7 @@ pub(crate) fn compile(
         args.extend(["-c".into(), external(source), "-o".into(), external(&obj)]);
         let uses_depfile = source.extension().is_some_and(|e| e == "c" || e == "S");
         let (dep_path, sig_path) = crate::incremental::dep_and_sig_paths(&obj_dir, name);
-        let was_cached = if crate::incremental::is_up_to_date(
+        let was_cached = if !full && crate::incremental::is_up_to_date(
             &file_cache,
             &obj,
             uses_depfile.then_some(dep_path.as_path()),
@@ -416,7 +417,7 @@ pub(crate) fn compile(
             ]);
             args.extend(group.iter().map(|p| external(p)));
             args.extend(["-o".into(), external(&combined)]);
-            if crate::incremental::is_link_up_to_date(
+            if !full && crate::incremental::is_link_up_to_date(
                 &file_cache,
                 &combined,
                 &combined,
@@ -588,7 +589,7 @@ pub(crate) fn compile(
         .map(str::to_owned),
     );
     args.push(external(&elf));
-    if crate::incremental::is_link_up_to_date(
+    if !full && crate::incremental::is_link_up_to_date(
         &file_cache,
         &elf,
         &elf,

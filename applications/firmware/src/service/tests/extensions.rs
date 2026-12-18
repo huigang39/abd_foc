@@ -1,0 +1,210 @@
+use super::*;
+use std::{fs, process::Command};
+
+// The catalog is process-wide. Run against a disposable workspace so this test
+// never changes other projects, active daemons, or the other tests' registry.
+#[test]
+fn live_extensions_reach_configuration_and_generated_sources() {
+    const VAR: &str = "RTSTUDIO_EXTENSION_TEST_ROOT";
+    if let Some(root) = std::env::var_os(VAR) {
+        exercise(&PathBuf::from(root));
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "service::tests::extensions::live_extensions_reach_configuration_and_generated_sources",
+            "--nocapture",
+        ])
+        .env(VAR, &root)
+        .env("ABD_FOC_ROOT", &root)
+        .env("ABD_FOC_CATALOG_DIR", root.join("catalog"))
+        .env("ABD_FOC_CODEBASE", root.join("codebase"))
+        .env("ABD_FOC_PLATFORMS_DIR", root.join("platforms"))
+        .env("APPDATA", &root)
+        .env("LOCALAPPDATA", &root)
+        .env("TMP", &root)
+        .env("TEMP", &root)
+        .env("TMPDIR", &root)
+        .env("XDG_CONFIG_HOME", &root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn copy_tree(src: &Path, dst: &Path) {
+    fs::create_dir_all(dst).unwrap();
+    for entry in fs::read_dir(src).unwrap().flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            copy_tree(&p, &dst.join(entry.file_name()));
+        } else if p.is_file() {
+            fs::copy(&p, dst.join(entry.file_name())).unwrap();
+        }
+    }
+}
+fn exercise(root: &Path) {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let catalog = root.join("catalog");
+    let library = root.join("codebase");
+    copy_tree(&repo.join("catalog"), &catalog);
+    copy_tree(&repo.join("codebase"), &library);
+    let project = root.join("NEO_75H_KW.rtcode.json");
+    fs::copy(
+        repo.join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"),
+        &project,
+    )
+    .unwrap();
+    let mut state = ProjectService::initialize(root.to_owned(), Some(&project), true).unwrap();
+    let t0 = state.build_project_state();
+    assert!(
+        !t0["extensionCards"]["algo-filter"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|v| v["title"] == "测试滤波器"))
+    );
+    let mut sensor = configuration::catalog()["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "kw")
+        .unwrap()
+        .clone();
+    sensor["id"] = json!("demo");
+    sensor["title"] = json!("测试传感器");
+    sensor["wireId"] = json!(9);
+    sensor["aliases"] = json!(["MC_TOR_SENSOR_DEMO"]);
+    sensor["model"] = json!("MC_TOR_SENSOR_DEMO");
+    sensor["parameters"]["torqueSensorModel"] = sensor["model"].clone();
+    let doc = json!({"schema":1,"id":"fixture","title":"测试滤波器","page":"algo-filter","device":sensor,
+        "fields":[{"key":"hz","label":"中心频率","type":"number","default":10,"min":1,"max":250}]});
+    fs::create_dir_all(catalog.join("extensions")).unwrap();
+    fs::write(catalog.join("extensions/fixture.json"), doc.to_string()).unwrap();
+    let mut mcu: Value =
+        serde_json::from_slice(&fs::read(catalog.join("mcus/stm32h745.json")).unwrap()).unwrap();
+    mcu["prefix"] = json!("STM32H7TEST");
+    mcu["mcu"] = json!("STM32H7TEST");
+    fs::write(catalog.join("mcus/example.json"), mcu.to_string()).unwrap();
+    let mut platform: Value =
+        serde_json::from_slice(&fs::read(catalog.join("platforms/psc3.json")).unwrap()).unwrap();
+    platform["id"] = json!("fixture");
+    platform["sourceFeature"] = json!("fixture-mcu");
+    let preflight = |state: &mut ProjectService, doc: &Value| {
+        handle_rpc_request(
+            state,
+            &json!({
+        "method":"extensions.validatePlatforms","params":{"platforms":[{"after":doc}]}}),
+        )
+    };
+    assert!(preflight(&mut state, &platform)["error"]["message"].is_string());
+    platform["mcuPrefixes"] = json!(["FIXTURE"]);
+    platform["name"] = json!("Fixture");
+    platform["build"]["sdkEnvironment"] = Value::Null;
+    platform["build"]["sdkDirectory"] = json!("vendor/fixture");
+    platform["build"]["sdkSources"] = json!(["startup.c"]);
+    platform["build"]["sdkIncludeDirs"] = json!([]);
+    platform["build"]["armclang"] = Value::Null;
+    fs::create_dir_all(root.join("vendor/fixture")).unwrap();
+    fs::write(root.join("vendor/fixture/startup.c"), "/* test */").unwrap();
+    let mut target: Value =
+        serde_json::from_slice(&fs::read(catalog.join("mcus/psc3m5.json")).unwrap()).unwrap();
+    target["prefix"] = json!("FIXTURE");
+    target["mcu"] = json!("FIXTURE01");
+    fs::write(catalog.join("mcus/fixture.json"), target.to_string()).unwrap();
+    let valid = preflight(&mut state, &platform);
+    assert_eq!(valid["result"]["valid"], true, "{valid}");
+    fs::write(catalog.join("platforms/fixture.json"), platform.to_string()).unwrap();
+    let manifest = library.join("library.json");
+    let mut lib: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    let files = lib["files"].as_array_mut().unwrap();
+    let mut demo = files
+        .iter()
+        .find(|f| f["vendor"] == "kw" && f["path"].as_str().unwrap().ends_with("kw.c"))
+        .unwrap()
+        .clone();
+    let file = demo["path"].as_str().unwrap();
+    let code = fs::read_to_string(library.join(file))
+        .unwrap()
+        .replace("torque_sensor_driver_kw", "torque_sensor_driver_demo")
+        .replace("TORQUE_SENSOR_KW", "(TorqueSensorModel)9");
+    let new_file = file.replace("kw.c", "demo.c");
+    fs::write(library.join(&new_file), code).unwrap();
+    demo["path"] = json!(new_file);
+    demo["vendor"] = json!("demo");
+    files.push(demo);
+    fs::write(manifest, lib.to_string()).unwrap();
+
+    let loaded = state
+        .apply_mutation(&json!({"op":"reload_schemas"}))
+        .unwrap();
+    assert_eq!(platforms::for_mcu("FIXTURE01").unwrap().id, "fixture");
+    assert!(
+        loaded["presets"]["mcus"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["value"] == "FIXTURE01")
+    );
+    assert!(
+        loaded["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["id"] == "fixture" && x["ready"] == true)
+    );
+    assert!(
+        loaded["driverDevices"]["torqueOptions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|o| o["value"] == "demo")
+    );
+    assert_eq!(
+        configuration::mcu_definition("STM32H7TEST")["mcu"],
+        "STM32H7TEST"
+    );
+    let field = &loaded["extensionCards"]["algo-filter"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["title"] == "测试滤波器")
+        .unwrap()["fields"][0];
+    assert_eq!(field["value"], 10);
+    assert!(
+        state
+            .apply_mutation(&json!({"op":"set_pointer","pointer":field["pointer"],"value":300}))
+            .is_err()
+    );
+    let result = state
+        .apply_mutation(&json!({"op":"set_pointer","pointer":field["pointer"],"value":47}))
+        .unwrap();
+    assert_eq!(result["v3"]["firmware"]["extensions"]["fixture"]["hz"], 47);
+    state
+        .apply_mutation(&json!({"op":"apply_driver_device","role":"torque","deviceId":"demo"}))
+        .unwrap();
+    let view = state.profile_view();
+    assert_eq!(
+        view["instances"]["hw-drivers"]["parameters"]["torqueSensorModel"],
+        "MC_TOR_SENSOR_DEMO"
+    );
+    assert_eq!(view["extensions"]["fixture"]["hz"], 47);
+    let out = root.join("output");
+    crate::generator::foc::write_project(&library, &out, &view).unwrap();
+    let header =
+        fs::read_to_string(out.join("firmware/hardware/board/config/rt_extensions.h")).unwrap();
+    assert!(header.contains("RT_EXT_FIXTURE_HZ (47)"));
+    let table =
+        fs::read_to_string(out.join("firmware/hardware/board/drivers/driver_project_config.c"))
+            .unwrap();
+    assert!(
+        table.contains("[9] = &torque_sensor_driver_demo"),
+        "{table}"
+    );
+    assert!(out.join(new_file).is_file());
+}

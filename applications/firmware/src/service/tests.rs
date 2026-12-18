@@ -1,4 +1,270 @@
 use super::*;
+mod extensions;
+mod fault_limits;
+
+#[test]
+fn fault_views_share_selector_order_without_rewriting_rules() {
+    let options = build_available_feature_options(&json!({}));
+    let faults = options["faults"].as_array().unwrap();
+    let kinds: Vec<_> = faults.iter().map(|o| o["value"].as_str().unwrap()).collect();
+    let groups: Vec<_> = faults.iter().map(|o| o["group"].as_str().unwrap()).collect();
+    let mut categories = groups.clone();
+    categories.dedup();
+    assert_eq!(categories, ["执行器", "驱动板", "软件", "校准"]);
+    assert_eq!(faults.iter().find(|o| o["value"] == "overspeed").unwrap()["group"], "软件");
+    let actuator = &kinds[..groups.iter().take_while(|g| **g == "执行器").count()];
+    assert!(actuator.ends_with(&[
+        "encoder_timeout", "encoder_checksum", "torque_timeout", "torque_checksum",
+        "gw_overspeed", "gw_airgap", "gw_overtemperature",
+    ]));
+    let gw: Vec<_> = faults.iter().filter(|o| o["subgroup"] == "弓望").collect();
+    assert_eq!(gw.len(), 3);
+    for option in gw {
+        assert_eq!(option["group"], "执行器");
+        assert!(option["value"].as_str().unwrap().starts_with("gw_"));
+        assert!(!option["label"].as_str().unwrap().contains("弓望"));
+    }
+
+    let mut rules: Vec<_> = kinds.iter().enumerate().rev().map(|(i, kind)| json!({
+        "id": format!("custom-{i}"), "code": 0x4100 + i, "description": "原有说明",
+        "detection": {"kind": kind, "failureDurationMs": 11 + i}
+    })).collect();
+    for kind in ["legacy-b", "legacy-a"] {
+        rules.push(json!({"id":kind, "detection":{"kind":kind}}));
+    }
+    let config = json!({"design":{"faults":rules}});
+    let (selected, rows, cards) = build_fault_views(&config, &options["faults"]);
+    assert_eq!(config["design"]["faults"], json!(rules));
+    assert_eq!(&selected[..kinds.len()], json!(kinds).as_array().unwrap());
+    assert_eq!(&selected[kinds.len()..], &[json!("legacy-b"), json!("legacy-a")]);
+    assert_eq!(rows.len(), selected.len());
+    for (i, row) in rows.iter().enumerate() {
+        assert_eq!(row["kind"], selected[i]);
+        if i < kinds.len() {
+            assert_eq!(row["group"], groups[i]);
+            assert_eq!(row["id"], format!("custom-{i}"));
+            assert_eq!(row["subgroup"], faults[i]["subgroup"]);
+            assert_eq!(row["code"], 0x4100 + i);
+            assert!(row["reason"].as_str().is_some_and(|v| !v.is_empty()));
+        }
+    }
+    assert!(!cards.is_empty());
+    let mut remaining = rows.iter();
+    for card in cards {
+        let row = remaining.find(|r| r["kind"] == card["kind"]).unwrap();
+        assert_eq!(card["id"], row["id"]);
+        for field in card["fields"].as_array().unwrap() {
+            assert_eq!(field["faultId"], row["id"]);
+        }
+    }
+}
+
+#[test]
+fn calibration_policies_are_independent_and_survive_project_roundtrip() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let sandbox = tempfile::tempdir().unwrap();
+    let project = sandbox.path().join("NEO_75H_KW.rtcode.json");
+    std::fs::copy(root.join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"), &project).unwrap();
+    let mut service = ProjectService::new(root, Some(&project)).unwrap();
+    let doc = service.build_project_state();
+    let options = configuration::items(&doc["availableOptions"]["faults"]);
+    let detailed: Vec<_> = options.iter().filter(|o| o["codeHex"].is_string()).collect();
+    assert_eq!(detailed.len(), 54);
+    assert!(!options.iter().any(|o| o["value"] == "sensorless"));
+    for (kind, title) in [("phase_current_offset", "相电流零偏异常"), ("adc", "相电流采样异常")] {
+        assert!(options.iter().any(|o| o["value"] == kind && o["label"] == title));
+    }
+    assert!(!configuration::items(&doc["faultRows"]).iter().any(|r| r["kind"] == "sensorless"));
+    let mut groups = detailed.iter().filter_map(|o|o["subgroup"].as_str()).collect::<Vec<_>>();
+    groups.dedup();
+    assert_eq!(groups, ["编码器标定","电角度零位校准","摩擦辨识","负载力矩倍频辨识","力矩传感器标零"]);
+    let encoder: Vec<_> = detailed.iter().filter(|o| o["subgroup"] == "编码器标定")
+        .map(|o| o["codeHex"].as_str().unwrap()).collect();
+    assert_eq!(encoder, [
+        "0xC0E1","0xC0E2","0xC0E3","0xC0E4","0xC0E5","0xC0E6","0xC0E7",
+        "0xC0F0","0xC0F1","0xC0F2","0xC0F3","0xC0F4","0xC0F7"
+    ]);
+    assert!(doc.get("softwareFaultRows").is_none() && doc.get("calibrationFaultRows").is_none());
+    let software: Vec<_> = detailed.iter().filter(|o| o["group"] == "软件").collect();
+    assert_eq!(software.iter().map(|r| r["codeHex"].as_str().unwrap()).collect::<Vec<_>>(), ["0xC0F5","0xC0F6","0xC0F8","0xC0F9"]);
+    assert_eq!(detailed.len() - software.len(), 50);
+    for o in &detailed {
+        let local = software.iter().any(|r| r["codeHex"] == o["codeHex"]);
+        assert_eq!(o["group"], if local { "软件" } else { "校准" });
+        if local { assert!(o.get("subgroup").is_none()); }
+        assert_ne!(o["disabled"], true);
+    }
+    let initial = configuration::items(&doc["faultRows"]);
+    assert!(!options.iter().any(|o| o["value"] == "torque_zero"));
+    assert_eq!(initial.iter().filter(|o| o["subgroup"] == "力矩传感器标零").count(), 11);
+    let mut selected = configuration::items(&doc["selectedFaultKinds"]).to_vec();
+    for option in &detailed {
+        if !selected.contains(&option["value"]) {
+            selected.push(option["value"].clone());
+        }
+    }
+    service.apply_mutation(&json!({"op":"set_selected_faults","kinds":selected})).unwrap();
+    let all = service.build_project_state();
+    let rules = configuration::items(&all["faultRows"]);
+    for opt in &detailed {
+        let row = rules.iter().find(|row| row["kind"] == opt["value"]).unwrap();
+        assert_eq!(row["codeHex"], opt["codeHex"]);
+        assert_eq!(row["group"], opt["group"]);
+        assert_eq!(row["subgroup"], opt["subgroup"]);
+        assert!(row.get("fixedCode").is_none());
+        assert!(row["reason"].as_str().is_some_and(|s| !s.is_empty()));
+    }
+    for (hex, action, severity, recovery) in [
+        ("0xC0E7","stop","error","command"), ("0xC0F7","none","warning","command"),
+        ("0xC044","brake","error","command"), ("0xC045","none","warning","command"),
+        ("0xC046","stop","error","power_cycle"), ("0xC052","brake","error","power_cycle"),
+    ] {
+        let row = rules.iter().find(|row| row["codeHex"] == hex).unwrap();
+        service.apply_mutation(&json!({"op":"set_fault_rule","faultId":row["id"],
+            "action":action, "severity":severity, "recovery":recovery})).unwrap();
+    }
+    selected.retain(|o| o != "calibration_c047");
+    service.apply_mutation(&json!({"op":"set_selected_faults","kinds":selected})).unwrap();
+    let compact = crate::project_v3::compact_to_v3(&service.configuration);
+    let mut reopened = crate::project_v3::expand_v3_to_internal(&compact);
+    configuration::normalize_project(&mut reopened);
+    let view = crate::build_view(&reopened);
+    let generated = crate::generator::foc::configuration(&view).unwrap();
+    let policies = configuration::items(&generated["config"]["calibration_fault_policy"]);
+    assert_eq!(policies.len(), 256);
+    assert_eq!(policies.iter().filter(|v| **v != 0).count(), 53);
+    assert_eq!(policies[0x36], 0);
+    assert_eq!(policies[0x3f], 0);
+    assert_eq!(policies[0xf3], 1);
+    assert_eq!(policies[0xe7], 1);
+    assert_eq!(policies[0xf7], 19);
+    for (index, expected) in [(0x44,5),(0x45,19),(0x46,9),(0x47,0),(0x52,13)] {
+        assert_eq!(policies[index], expected);
+    }
+}
+
+#[test]
+fn sensorless_policies_are_independent_of_encoder_calibration() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("NEO_75H_KW.rtcode.json");
+    std::fs::copy(root.join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"), &project).unwrap();
+    let mut service = ProjectService::new(root, Some(&project)).unwrap();
+    let mut selected = service.build_project_state()["selectedFaultKinds"].clone();
+    for kind in ["calibration_c0f3", "calibration_c0f5", "calibration_c0f6"] {
+        selected.as_array_mut().unwrap().push(json!(kind));
+    }
+    service.apply_mutation(&json!({"op":"set_selected_faults","kinds":selected})).unwrap();
+    let cal = &mut service.configuration["instances"]["app-calibration"]["parameters"];
+    cal["nonlinearSource"] = json!("forced");
+    for key in ["procedures", "enabledProcedures"] {
+        cal[key].as_array_mut().unwrap().retain(|v| v != "motor_encoder_nonlinear");
+    }
+    let state = service.build_project_state();
+    for key in ["/faultRows", "/availableOptions/faults"] {
+        let rows = configuration::items(state.pointer(key).unwrap());
+        assert!(!rows.iter().any(|r| r["codeHex"] == "0xC0F3"));
+        for code in ["0xC0F5", "0xC0F6"] {
+            assert!(rows.iter().any(|r| r["codeHex"] == code && r["group"] == "软件" && r["subgroup"].is_null()));
+        }
+    }
+    service.apply_mutation(&json!({"op":"set_selected_faults","kinds":state["selectedFaultKinds"]})).unwrap();
+    let generate = |c: &Value| crate::generator::foc::configuration(&crate::build_view(c)).unwrap()["config"]["calibration_fault_policy"].clone();
+    let enabled = generate(&service.configuration);
+    assert_eq!(enabled[0xf3], 0);
+    assert_eq!(enabled[0xf5], 1);
+    assert_eq!(enabled[0xf6], 1);
+    assert_eq!(enabled[0xf8], 1);
+    assert_eq!(enabled[0xf9], 1);
+    assert_eq!(enabled[0xfa], 0);
+}
+
+#[test]
+fn sensorless_rule_migrates_once_and_gates_the_selected_startup_method() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let src = root.join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(src).unwrap()).unwrap();
+    // Construct a legacy blanket rule explicitly, even if the example was upgraded.
+    let keep = |kind: &Value| !matches!(kind.as_str(), Some("sensorless" |
+        "calibration_c0f5" | "calibration_c0f6" | "calibration_c0f8" |
+        "calibration_c0f9" | "calibration_c0fa"));
+    let rules = old["firmware"]["faultRules"].as_array_mut().unwrap();
+    rules.retain(|r| keep(&r["detection"]["kind"]));
+    let mut rule = crate::deployment::calibration_faults::legacy_sensorless_rule("sensorless").unwrap();
+    rule["action"] = json!("brake");
+    rule["recovery"] = json!("power_cycle");
+    rules.push(rule);
+    if let Some(active) = old["firmware"]["activeFaultKinds"].as_array_mut() {
+        active.retain(keep);
+        active.push(json!("sensorless"));
+    }
+    let mut p = crate::project_v3::expand_v3_to_internal(&old);
+    configuration::normalize_project(&mut p);
+    let build = |p:&Value| crate::generator::foc::configuration(&crate::build_view(p)).unwrap();
+    let ready = |v:&Value| v["config"]["fault_enabled_mask"].as_u64().unwrap() & (1 << 30) != 0;
+    for hfi in [false, true] {
+        p["instances"]["algo-observer"]["parameters"]["sensorlessStartup"] = json!(if hfi {"hfi"} else {"forced"});
+        let actual = build(&p);
+        assert!(ready(&actual));
+        assert!(!configuration::items(&actual["policy"]["faults"]).iter().any(|f| f["kind"]=="sensorless"));
+        for i in [0xf5usize,0xf6,0xf8,0xf9,0xfa] {
+            assert_eq!(actual["config"]["calibration_fault_policy"][i], if i==0xfa && !hfi {0} else {13});
+            let mut removed = p.clone();
+            let kind = format!("calibration_c0{i:02x}");
+            removed["design"]["faults"].as_array_mut().unwrap().retain(|f| f["detection"]["kind"] != kind);
+            let saved = crate::project_v3::compact_to_v3(&removed);
+            let restored = crate::project_v3::expand_v3_to_internal(&saved);
+            let after = build(&restored);
+            assert_eq!(ready(&after), i==0xfa && !hfi, "{kind} hfi={hfi}");
+        }
+    }
+    let mut legacy = crate::deployment::calibration_faults::legacy_sensorless_rule("sensorless").unwrap();
+    legacy["action"] = json!("brake");
+    let mut rules = vec![legacy, json!({"detection":{"kind":"calibration_c0f6"},"action":"stop"})];
+    for _ in 0..2 { crate::deployment::calibration_faults::expand_sensorless(&mut rules); }
+    assert_eq!(rules.len(),5);
+    assert_eq!(rules[0]["action"],"stop");
+    assert!(rules[1..].iter().all(|r| r["action"]=="brake"));
+}
+
+#[test]
+fn old_axis_stages_merge_only_with_consistent_responses() {
+    use crate::deployment::calibration_faults::{legacy_axis_rule, merge_encoder_replies};
+    let left = legacy_axis_rule("calibration_c036").unwrap();
+    let right = legacy_axis_rule("calibration_c03f").unwrap();
+    let mut rules = vec![left, right];
+    rules[0]["action"] = json!("brake");
+    let mut conflicts = rules.clone();
+    merge_encoder_replies(&mut conflicts);
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0]["legacyReplyRules"], json!(rules));
+    rules[1]["action"] = json!("brake");
+    merge_encoder_replies(&mut rules);
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0]["detection"]["kind"], "calibration_c0f3");
+    assert_eq!(rules[0]["code"], 0xc0f3);
+    assert_eq!(rules[0]["action"], "brake");
+    assert!(rules[0].get("legacyReplyRules").is_none());
+    for code in [0xc036, 0xc03f] {
+        assert!(rt_shared::drive_error::calibration_detail(code).is_some());
+        assert!(!rt_shared::drive_error::CALIBRATION_ERRORS.iter().any(|r| r.0 == code));
+    }
+}
+
+#[test]
+fn legacy_fault_labels_accept_both_colons_without_changing_other_titles() {
+    use crate::deployment::calibration_faults::title;
+    for label in ["弓望: 电机超速", "弓望：电机超速","电机超速"] {
+        assert_eq!(title("gw_overspeed", label), "电机超速");
+    }
+    assert_eq!(title("overspeed","自定义: 超速"),"自定义: 超速");
+    assert_eq!(title("sensorless", "无感启动 / 失锁"), rt_shared::drive_error::SENSORLESS_CONTROL_TITLE);
+    assert_eq!(title("sensorless", "自定义故障名"), "自定义故障名");
+    assert_eq!(title("phase_current_offset", "电流采样零偏超限"), "相电流零偏异常");
+    assert_eq!(title("phase_current_offset", "自定义零偏"), "自定义零偏");
+    assert_eq!(title("adc", "电流采样异常"), "相电流采样异常");
+    assert_eq!(title("adc", "自定义采样"), "自定义采样");
+}
 
 #[test]
 fn cli_export_preserves_blank_read_only_entries_and_preset_configuration() {
@@ -113,6 +379,33 @@ fn serve_emits_pure_project_data_without_subnormal_floats_or_ui_bloat() {
 }
 
 #[test]
+fn reverting_edits_compares_against_build_and_save_independently() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let path = root.join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json");
+    let mut state = ProjectService::initialize(root, Some(&path), true).unwrap();
+    let name = state.configuration["name"].clone();
+    let kv = "/instances/app-control/parameters/torqueKv";
+    let gain = state.configuration.pointer(kv).unwrap().clone();
+    let edit = |s: &mut ProjectService, key: &str, value: Value, indexed: bool| {
+        let result = s.apply_mutation(&json!({
+            "op":"set_pointer", "pointer":key, "value":value, "indexedField":indexed
+        })).unwrap();
+        (result["dirty"].as_bool().unwrap(), result["rebuildPending"].as_bool().unwrap())
+    };
+    let changed = json!("TEST_REVERT");
+    assert_eq!(edit(&mut state, "/name", changed.clone(), false), (true, true));
+    assert_eq!(edit(&mut state, kv, json!(12.25), true), (true, true));
+    assert_eq!(edit(&mut state, "/name", name.clone(), false), (true, false));
+    assert_eq!(edit(&mut state, kv, gain, true), (false, false));
+    assert_eq!(edit(&mut state, "/name", changed.clone(), false), (true, true));
+    state.accept_build();
+    assert_eq!(edit(&mut state, "/name", name, false), (false, true));
+    assert_eq!(edit(&mut state, "/name", changed, false), (true, false));
+    assert_eq!(changes::fingerprint(&json!({"b":[1],"a":0})),
+               changes::fingerprint(&json!({"a":-0.0,"b":[1.0]})));
+}
+
+#[test]
 fn loop_tables_use_selected_controller_fields_and_put_dividers_first() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let path = root.join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json");
@@ -124,6 +417,8 @@ fn loop_tables_use_selected_controller_fields_and_put_dividers_first() {
     };
     let current = &rows("algo-current")[0];
     assert_eq!(current["key"], "currentLoopDivider");
+    assert_eq!(current["label"], "PWM 分频系数");
+    assert!(!rows("algo-current").iter().any(|field| field["key"] == "pwmHz"));
     assert_eq!(
         current["pointer"],
         "/instances/hw-peripherals/parameters/currentLoopDivider"
@@ -351,7 +646,11 @@ fn profile_objects_follow_the_device_indices_and_configuration_pages() {
             let hex = wire.strip_suffix(":0x00").unwrap();
             let index = u16::from_str_radix(hex.strip_prefix("0x").unwrap(), 16).unwrap();
             assert!(index > previous, "{name} {id}");
-            assert_eq!(entry["group"], groups[(index >> 12) as usize - 1], "{name} {id}");
+            let page = match index {
+                0x1240 | 0x1250 => "校准",
+                _ => groups[(index >> 12) as usize - 1],
+            };
+            assert_eq!(entry["group"], page, "{name} {id}");
             assert!(by_id.insert(id, hex).is_none(), "{name} {id}");
             if !preview.iter().any(|row| row["index"] == hex) {
                 assert_eq!(entry["writable"], false, "{name} {id}");
@@ -846,7 +1145,7 @@ fn all_sixteen_neo_actuators_pair_cleanly_from_blank_project() {
 }
 
 #[test]
-fn torque_sensor_card_binds_ld_project_controls_and_device_readbacks() {
+fn torque_sensor_controls_and_calibration_readbacks_have_separate_cards() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let path = root.join("projects/NEO_75H_LD/NEO_75H_LD.rtcode.json");
     let mut service = ProjectService::new(root, Some(&path)).unwrap();
@@ -861,20 +1160,41 @@ fn torque_sensor_card_binds_ld_project_controls_and_device_readbacks() {
         .find(|b| b["title"] == "力矩传感器").unwrap();
     assert!(configuration::items(&initial["actuatorSensors"]).contains(&json!("torque")));
     let fields = configuration::items(&card["children"][0]["children"]);
-    for (index, value) in [
-        ("0x1230", json!(2)), ("0x1240", Value::Null), ("0x1250", Value::Null),
-        ("0x1260", json!(45.5)), ("0x1270", json!(0.01)),
-    ] {
+    assert!(configuration::items(&initial["driverDevices"]["gateOptions"]).iter()
+        .any(|opt| opt["value"] == "discrete" && opt["label"] == "分立驱动"));
+    let calibration = configuration::items(&template["workspaces"]).iter()
+        .flat_map(|w| configuration::items(&w["pages"]))
+        .find(|p| p["id"] == "app-calibration").unwrap();
+    let results = configuration::items(&calibration["blocks"]).iter()
+        .find(|b| b["title"] == "力矩传感器标零").unwrap();
+    let gate = &results["when"];
+    let path = gate["path"].as_str().unwrap().strip_prefix("$code").unwrap();
+    assert_eq!(gate["contains"], "torque_zero");
+    assert!(configuration::items(initial.pointer(path).unwrap()).contains(&gate["contains"]));
+    for index in ["0x1240", "0x1250"] {
+        let path = format!("$sdo/param.{}", &index[2..]);
+        let rows = configuration::items(&results["children"][0]["children"]);
+        let field = rows.iter().find(|f| f["valuePath"] == path).unwrap();
+        assert!(!fields.iter().any(|f| f["valuePath"] == path));
+        assert_eq!(initial["sdoFieldIndices"][&path], index);
+        assert_eq!(field["requiresSdo"], true);
+        assert_eq!(field["readonly"], true);
+        assert!(field["onChange"].is_null());
+        let preview = configuration::items(&initial["sdoPreview"]).iter()
+            .find(|e| e["index"] == index).unwrap();
+        assert_eq!(preview["moduleId"], "app-calibration");
+        assert_eq!(preview["group"], results["title"]);
+        assert_eq!(preview["writable"], false);
+    }
+    let retired = "torqueSensorResidualStiffnessNmRad";
+    assert!(!template.to_string().contains(retired));
+    assert!(initial["configuration"]["instances"]["hw-drivers"]["parameters"].get(retired).is_none());
+    assert!(!initial["sdoFieldIndices"].as_object().unwrap().values().any(|v| v == "0x1260"));
+    for (index, value) in [("0x1230", json!(2)), ("0x1270", json!(0.01))] {
         let field = fields.iter().find(|f| f["valuePath"].as_str().is_some_and(
             |p| initial["sdoFieldIndices"][p] == index
         )).unwrap_or_else(|| panic!("missing {index} on torque sensor card"));
         assert_eq!(field["requiresSdo"], true);
-        if value.is_null() {
-            assert_eq!(field["readonly"], true);
-            assert!(field["onChange"].is_null());
-            assert_eq!(field["valuePath"], format!("$sdo/param.{}", &index[2..]));
-            continue;
-        }
         let mut action = field["onChange"]["params"].clone();
         let pointer = action["pointer"].as_str().unwrap();
         assert_eq!(field["valuePath"], format!("$code/configuration{pointer}"));
@@ -886,13 +1206,18 @@ fn torque_sensor_card_binds_ld_project_controls_and_device_readbacks() {
     let sensor = &project["actuator"]["sensors"]["torqueSensor"];
     assert_eq!(sensor["torqueSensorGain"], -1.1939);
     assert_eq!(sensor["torqueSensorResidualMode"], 2);
+    let mut project = project;
+    project["actuator"]["sensors"]["torqueSensor"][retired] = json!(45.5);
     let reopened = crate::project_v3::expand_v3_to_internal(&project);
+    assert!(reopened["instances"]["hw-drivers"]["parameters"].get(retired).is_none());
     let view = crate::build_view(&reopened);
     let generated = crate::generator::foc::configuration(&view).unwrap();
     let config = &generated["config"]["torque"]["residual"];
     let entries = rtlink_profile::runtime_preview(&view);
+    assert!(config.get("stiffness_nm_rad").is_none());
+    assert!(!entries.iter().any(|e| e["index"] == "0x1260"));
     for (idx, key, value) in [
-        ("0x1230", "mode", 2.), ("0x1260", "stiffness_nm_rad", 45.5), ("0x1270", "noise_nm", 0.01),
+        ("0x1230", "mode", 2.), ("0x1270", "noise_nm", 0.01),
     ] {
         assert_eq!(config[key].as_f64(), Some(value));
         assert!(entries.iter().any(|e| e["index"] == idx && e["value"].as_f64() == Some(value)));
@@ -920,7 +1245,8 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
             && e["writable"] == false
             && e["parameterId"].is_number()));
         assert_eq!(rows.iter().any(|e| e["parameterId"] == 0x42C0), torque);
-        for index in (0x1230..=0x1270).step_by(16) {
+        assert!(!rows.iter().any(|e| e["parameterId"] == 0x1260));
+        for index in [0x1230, 0x1240, 0x1250, 0x1270] {
             let entry = rows.iter().find(|r| r["parameterId"] == index);
             assert_eq!(entry.is_some(), torque, "{name} {index:#x}");
             if let Some(row) = entry {
@@ -984,7 +1310,7 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
         }
         assert!(
             rows.iter()
-                .all(|e| e["label"] != "控制环" && e["label"] != "控制环选择")
+                .all(|e| e["label"] != "控制环" && e["label"] != "控制环开关")
         );
     }
 }
@@ -1064,6 +1390,12 @@ fn external_stm32_jump_is_the_application_vector_table() {
     state
         .apply_mutation(&json!({"op":"set_boot_mode","mode":"external"}))
         .unwrap();
+    let neo = state
+        .apply_mutation(&json!({"op":"set_boot_jump_address","value":"0x08080000"}))
+        .unwrap();
+    assert_eq!(neo["buildEnv"]["bootJumpAddress"], "0x08080000");
+    assert_eq!(neo["flashPlan"]["imageBase"], 0x0802_0000u64);
+    assert_eq!(neo["flashPlan"]["bootVectorAddress"], 0x0808_0000u64);
     let snapshot = state
         .apply_mutation(&json!({"op":"set_boot_jump_address","value":"0x08040000"}))
         .unwrap();
@@ -1308,4 +1640,117 @@ fn neo_pwm_divider_preserves_the_actual_current_period() {
     let values = crate::generator::foc::configuration(&state.configuration).unwrap();
     assert_eq!(values["config"]["current_divider"],2);
     assert_eq!(values["config"]["sample_period_us"],25);
+}
+
+#[test]
+fn renumber_faults_preserves_detectors_and_all_section_slots() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("NEO_75H_KW.rtcode.json");
+    std::fs::copy(root.join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"), &path).unwrap();
+    let mut app = ProjectService::new(root, Some(&path)).unwrap();
+    let state = app.build_project_state();
+    let wanted: Vec<_> = configuration::items(&state["availableOptions"]["faults"]).iter()
+        .filter(|r| r["disabled"] != true).map(|r| &r["value"]).collect();
+    app.apply_mutation(&json!({"op":"set_selected_faults","kinds":wanted})).unwrap();
+    let table = |p: &Value| build_fault_views(p, &build_available_feature_options(p)["faults"]).1;
+    let before = table(&app.configuration);
+    let row = |kind: &str| before.iter().find(|r|r["kind"]==kind).unwrap();
+    for r in &before {
+        assert!(r["reason"].as_str().is_some_and(|s| !s.is_empty() && s != "—"), "{r}");
+    }
+    let change = |kind: &str, value: &str| json!({"op":"set_fault_rule","faultId":row(kind)["id"],"code":value});
+    let drag = |kind: &str, target: &str| json!({"op":"move_fault","faultId":row(kind)["id"],"targetId":row(target)["id"]});
+    for bad in ["0", "65536", "0xC036", "0xF020", "1.5", "0xC044", "xyz"] {
+        assert!(app.apply_mutation(&change("calibration_c052", bad)).is_err());
+    }
+    for target in ["gw_airgap","calibration_c0f5","calibration_c040"] {
+        assert!(app.apply_mutation(&drag("calibration_c052",target)).is_err());
+    }
+    assert_eq!(before, table(&app.configuration));
+    let original = crate::generator::foc::configuration(&crate::build_view(&app.configuration)).unwrap();
+    app.start_tracking();
+    app.apply_mutation(&change("calibration_c052","0x55AB")).unwrap();
+    app.apply_mutation(&change("calibration_c052","0xC052")).unwrap();
+    assert_eq!(app.build_project_state()["rebuildPending"], false);
+    app.apply_mutation(&drag("calibration_c052","calibration_c05d")).unwrap();
+    app.apply_mutation(&drag("calibration_c052","calibration_c053")).unwrap();
+    // Moving back to the row now occupying the original slot restores the layout.
+    assert_eq!(app.build_project_state()["rebuildPending"], false);
+    let mut expected = before.clone();
+    for (a,b) in [("encoder_timeout","motor_overtemperature"),("calibration_c052","calibration_c05d"),
+                  ("calibration_c0f5","timing"),("encoder_electrical_offset","calibration_travel")] {
+        let from = expected.iter().position(|r| r["kind"] == a).unwrap();
+        let to = expected.iter().position(|r| r["kind"] == b).unwrap();
+        let moved = expected.remove(from);
+        expected.insert(to,moved);
+        app.apply_mutation(&drag(a,b)).unwrap();
+    }
+    let validation = app.build_project_state()["validation"].clone();
+    assert_eq!(validation["totalErrors"], 0, "{validation}");
+    let after = table(&app.configuration);
+    for ((old, new), wanted) in before.iter().zip(&after).zip(&expected) {
+        assert_eq!(old["code"], new["code"]);
+        for field in ["id","kind","severityUi","actionUi","recovery","reason"] {
+            assert_eq!(new[field],wanted[field]);
+        }
+    }
+    app.apply_mutation(&change("calibration_c044","0x55AB")).unwrap();
+    let subset: Vec<_> = wanted.iter().filter(|k| ***k != "calibration_c044").collect();
+    for selection in [json!(subset), json!(wanted)] {
+        app.apply_mutation(&json!({"op":"set_selected_faults","kinds":selection})).unwrap();
+        assert!(app.apply_mutation(&change("timing","0x55AB")).is_err());
+    }
+    let compact = crate::project_v3::compact_to_v3(&app.configuration);
+    let mut reopened = crate::project_v3::expand_v3_to_internal(&compact);
+    configuration::normalize_project(&mut reopened);
+    assert_eq!(table(&reopened),table(&app.configuration));
+    let view = crate::build_view(&reopened);
+    let generated = crate::generator::foc::configuration(&view).unwrap();
+    for field in ["fault_enabled_mask","fault_brake_mask","calibration_fault_policy","fault_latched_mask"] {
+        assert_eq!(original["config"][field], generated["config"][field]);
+    }
+    let codes = &generated["config"]["fault_reason_codes"];
+    assert_eq!(codes[0x44],0x55ab);
+    assert_eq!(codes[0xf5],row("timing")["code"]);
+    assert_eq!(codes[0x01],row("encoder_electrical_offset")["code"]);
+    let profile = crate::rtlink_profile::build_rtlink_profile(&view,None);
+    let id = |number| rt_shared::drive_error::identity(&profile["diagnostics"], number);
+    assert_eq!(id(0x55ab),0xc044);
+    assert_eq!(id(0xc001),0);
+    assert_eq!(id(0xc05d),0xc052);
+    assert_eq!(id(row("timing")["code"].as_u64().unwrap() as u16),0xc0f5);
+}
+
+#[test]
+fn fault_table_has_only_one_drag_source_and_read_only_codes() {
+    let doc: Value = serde_json::from_str(include_str!(
+        "../../../../catalog/templates/joint-module.rtstudio.json"
+    )).unwrap();
+    fn collect<'a>(v: &'a Value, found: &mut Vec<&'a Value>) {
+        if v["rowsPath"] == "$code/faultRows" { found.push(v); }
+        if let Some(map) = v.as_object() { for item in map.values() { collect(item, found); } }
+        if let Some(list) = v.as_array() { for item in list { collect(item, found); } }
+    }
+    let mut tables = vec![];
+    collect(&doc, &mut tables);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0]["reorderable"], true);
+    assert_eq!(tables[0]["detailCardsPath"], "$code/faultThresholdCards");
+    let cols = tables[0]["columns"].as_array().unwrap();
+    assert_eq!(cols.iter().map(|v| v["title"].as_str().unwrap()).collect::<Vec<_>>(),
+        ["故障码", "名称", "原因", "等级", "触发", "恢复"]);
+    assert_eq!(cols[0]["key"], "codeHex");
+    assert!(cols[0].get("control").is_none() && cols[0].get("onChange").is_none());
+    let fault_page = doc["workspaces"][0]["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "app-fault")
+        .unwrap();
+    assert!(!fault_page["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|b| b["kind"] == "dynamic_cards" && b["cardsPath"] == "$code/faultThresholdCards"));
 }

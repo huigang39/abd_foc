@@ -1,0 +1,225 @@
+#include "friction_temperature.h"
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+static const FrictionIdentificationConfig cfg = {
+    .current_a = 2, .speed_rad_s = 5, .acceleration_rad_s2 = .5f,
+    .speed_kp = 2.23f, .speed_ki = 4.46f, .residual_a = .15f,
+    .settle_us = 1500000, .sample_us = 2000000, .timeout_us = 600000000
+};
+
+typedef struct {
+    FrictionThermal t;
+    FrictionIdentificationState s;
+    FrictionIdentificationInput in;
+    FrictionHeatInput h;
+} Rig;
+
+static Rig start(unsigned mask, float temp, const FrictionTable *saved) {
+    Rig r = {
+        .h = {.motor_c = temp, .board_c = 30, .trip_motor_c = 120, .trip_board_c = 105,
+              .resistance = .15f, .imax = 33, .rated = 10.889f, .speed_limit = 23,
+              .heat_rate = .18f, .temperatures_valid = true, .gate = true},
+        .in = {.now_us = UINT32_MAX - 4000000, .position_sample_us = UINT32_MAX - 4000000,
+               .limit_a = 2, .valid = true}
+    };
+    assert(friction_identification_begin(&cfg, &r.s, &r.in));
+    friction_thermal_begin(&r.t, mask, saved, &r.s, &r.h);
+    return r;
+}
+
+static bool tick(Rig *r, unsigned us) {
+    r->in.now_us += us;
+    r->in.position_sample_us = r->in.now_us;
+    r->in.sequence++;
+    return friction_thermal_step(&r->t, &cfg, &r->s, &r->in, &r->h);
+}
+
+static void point_boundaries(void) {
+    const FrictionTable empty = {0};
+    for (unsigned i = 0; i < 4; ++i) {
+        const float target = friction_target(i);
+        assert(target == 20.f + i * 20.f);
+        float p[FT_FIELDS] = {0, .25f, .01f, .3f, .3f, .2f, 500, 1};
+        for (int side = -1; side <= 1; ++side) {
+            p[FT_MEAN_C] = target + side * 10;
+            assert(friction_point_valid(p, i));
+            Rig r = start(1u << i, p[FT_MEAN_C], &empty);
+            for (int k = 0; k < 220; ++k) tick(&r, 1000);
+            assert(r.s.active && !r.s.error && r.t.phase == FT_MEASURE);
+            assert(r.t.heater.id == 0);
+            r.h.motor_c = target + 10.01f;
+            tick(&r, 1000);
+            assert(!r.s.active && r.s.error == 0x5d && !r.t.finished);
+        }
+        p[FT_MEAN_C] = target - 10.01f;
+        assert(!friction_point_valid(p, i));
+        Rig cold = start(1u << i, p[FT_MEAN_C], &empty);
+        for (int k = 0; k < 220; ++k) tick(&cold, 1000);
+        assert(cold.s.active && cold.t.phase == FT_WARM);
+        p[FT_MEAN_C] = target + 10.01f;
+        assert(!friction_point_valid(p, i));
+        Rig hot = start(1u << i, p[FT_MEAN_C], &empty);
+        assert(!hot.s.active && hot.s.error == 0x5d);
+    }
+}
+
+static void protections(void) {
+    const FrictionTable empty = {0};
+    Rig r = start(4, 49, &empty);
+    for (int i = 0; i < 201; ++i) tick(&r, 1000);
+    assert(r.t.index == 2 && r.t.phase == FT_WARM);
+    const Rig warm = r;
+    tick(&r, 20001);
+    assert(r.s.error == 0x59 && !r.s.active);
+    r = warm;
+    r.h.temperatures_valid = false;
+    tick(&r, 1000);
+    assert(r.s.error == 0x59);
+    r = warm;
+    r.in.valid = false;
+    tick(&r, 1000);
+    assert(r.s.error == 0x53);
+    r = warm;
+    r.h.board_c = 104;
+    tick(&r, 1000);
+    assert(r.s.error == 0x59);
+    r = warm;
+    r.t.budget_us = 1800000000;
+    tick(&r, 1000);
+    assert(r.s.error == 0x59 && !r.t.finished);
+    r = warm;
+    r.in.speed_rad_s = .95f;
+    r.h.motor_c = 60;
+    r.t.heater.first_soak_us = 59999999;
+    tick(&r, 1000);
+    assert(r.s.error == 0x5c);
+    r = warm;
+    for (int i = 0; i < 4000 && r.s.active; ++i) {
+        tick(&r, 1000);
+        assert(!r.t.heater.id);
+    }
+    assert(r.s.error == 0x52 && !r.t.heater.iq);
+    r = start(1, 33, &empty);
+    tick(&r, 1000);
+    assert(!r.s.active);
+    r = start(4, 35, &empty);
+    r.h.modulation = .92f;
+    for (int i = 0; i < 4000; ++i) {
+        r.in.speed_rad_s = r.t.heater.reference;
+        tick(&r, 1000);
+        assert(r.t.heater.id <= .501f);
+    }
+    assert(r.t.heater.id > .4f);
+    r.h.modulation = .60f;
+    for (int i = 0; i < 4000; ++i) tick(&r, 1000);
+    assert(r.t.heater.id > 3);
+    r.h.motor_c = NAN;
+    tick(&r, 1000);
+    assert(!r.t.heater.id && !r.t.heater.iq && r.s.error == 0x59);
+}
+
+static void simulate(unsigned mask, FrictionTable *saved, float initial, bool dropout) {
+    Rig r = start(mask, initial, saved);
+    double temp = initial, v = 0, bristle = 0;
+    bool interrupted = false, reheated = false, released = false;
+    unsigned resume_at = 0;
+    for (unsigned k = 0; k < 5000000 && r.s.active; ++k) {
+        if (dropout && !interrupted && r.s.sampling && r.s.plateau == 6) {
+            interrupted = true;
+            resume_at = r.s.plateau;
+            temp -= 12;
+        }
+        const FrictionHeatPhase phase = r.t.phase;
+        const float old_id = r.in.id_a;
+        r.h.motor_c = (float)temp;
+        r.h.board_c = 25 + .55f * (r.h.motor_c - 25);
+        r.in.speed_rad_s = (float)v;
+        const bool complete = tick(&r, 1000);
+        if (r.t.phase == FT_RELEASE && !complete) {
+            assert(!r.s.completed && r.s.active);
+            r.h.gate = false;
+            released = true;
+        }
+        if (r.s.error) {
+            printf("error %x after %u ms, phase %d T=%.3f speed %.4f trial %u plateau %u k %.2f best %.5f\n",
+                r.s.error, k, phase, temp, v, r.s.trial, r.s.plateau, r.s.result.sigma0_a_rad, r.s.dynamic.best);
+            fflush(stdout);
+            break;
+        }
+        if (r.t.phase == FT_REHEAT) {
+            reheated = true;
+            assert(r.s.plateau == resume_at);
+        }
+        const bool sampling = r.t.phase == FT_MEASURE;
+        r.in.id_a = sampling ? 0 : r.t.heater.id;
+        r.in.iq_a = sampling ? r.s.effort_a : r.t.heater.iq;
+        assert(r.in.id_a >= 0 && r.in.id_a <= old_id + .0041f);
+        assert(hypot(r.in.id_a, r.in.iq_a) <= (sampling ? cfg.current_a : r.h.rated) + .0001);
+        assert(!sampling || !r.t.heater.id);
+        /* First-order winding model, plus an independent continuous LuGre plant. */
+        temp += .001 * (.225 * (1 + .00393 * (temp - 25)) * r.in.id_a * r.in.id_a -
+                        .025 * (temp - 25)) / 150;
+        for (int j = 0; j < 5; ++j) {
+            const double g = .25 + (v < 0 ? .15 : .17) * exp(-v * v / (.35 * .35));
+            const double decay = .0002 * fabs(v) * 550 / g;
+            const double dz = (copysign(g / 550, v) - bristle) * -expm1(-decay) / .0002;
+            const double force = 550 * bristle + 1.7 * dz + .028 * v;
+            bristle += .0002 * dz;
+            v += .0002 * (r.in.iq_a - force) / .025;
+            r.in.position_rad += .0002 * v;
+        }
+    }
+    assert(released && r.s.completed && !r.s.error && r.t.finished == mask);
+    assert(!dropout || reheated);
+    for (unsigned i = 0; i < 4; ++i) {
+        if (mask & (1u << i)) {
+            assert(friction_point_valid(r.t.candidate.point[i], i));
+            assert(r.t.reports[i].fit.sigma0_a_rad > 0);
+            for (int j = 0; j < 36; ++j) assert(fabsf(r.t.reports[i].speed[j]) > .014f);
+            printf("T%.0f: %.3f degC, k %.1f d %.3f\n", friction_target(i),
+                r.t.candidate.point[i][0], r.t.reports[i].fit.sigma0_a_rad, r.t.reports[i].fit.sigma1_a_s_rad);
+        } else assert(!memcmp(saved->point[i], r.t.candidate.point[i], sizeof(saved->point[i])));
+    }
+    *saved = r.t.candidate;
+}
+
+int main(void) {
+    point_boundaries();
+    protections();
+    FrictionTable sparse = {0};
+    simulate(4, &sparse, 26, true);
+    assert(sparse.mask == 4);
+    Rig legacy = start(0, 25, &sparse);
+    assert(!legacy.s.active && legacy.s.error == 0x5a);
+    Rig hot = start(1, 35, &sparse);
+    assert(!hot.s.active && hot.s.error == 0x5d);
+    FrictionConfig model = {.gain = .7f, .limit_a = 1};
+    friction_interpolate(&sparse, 5, &model);
+    assert(model.sigma0_a_rad == sparse.point[2][FT_SIGMA0]);
+    simulate(1, &sparse, 28, false);
+    assert(sparse.mask == 5);
+    sparse.point[0][FT_SIGMA0] = 200;
+    sparse.point[2][FT_SIGMA0] = 600;
+    friction_interpolate(&sparse, .5f * (sparse.point[0][0] + sparse.point[2][0]), &model);
+    assert(fabsf(model.sigma0_a_rad - 400) < .001f && model.gain == .7f && model.limit_a == 1);
+    friction_interpolate(&sparse, 100, &model);
+    assert(model.sigma0_a_rad == 600);
+    simulate(FT_ALL, &sparse, 25, false);
+    assert(sparse.mask == FT_ALL);
+    simulate(4, &sparse, 70, false);
+    assert(sparse.point[2][FT_MEAN_C] > 66);
+    simulate(4, &sparse, 65, false);
+    assert(sparse.mask == FT_ALL);
+    for (unsigned i = 1; i < FT_POINTS; ++i) {
+        const float edge = 10 + 20 * i;
+        sparse.mask = 3u << (i - 1);
+        sparse.point[i - 1][0] = sparse.point[i][0] = edge;
+        for (int j = -1; j <= 1; ++j) {
+            friction_interpolate(&sparse, edge + .01f * j, &model);
+            assert(isfinite(model.sigma0_a_rad) && model.sigma0_a_rad > 0);
+        }
+    }
+}

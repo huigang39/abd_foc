@@ -2,7 +2,7 @@ use super::*;
 use nsh_core::element::blocking;
 use serde_json::Value;
 
-fn read(bin: &Path, dir: &Path, export: Option<(&str, i64)>) -> Result<Value, String> {
+pub(crate) fn read(bin: &Path, dir: &Path, export: Option<(&str, i64)>) -> Result<Value, String> {
     let mut cmd = std::process::Command::new(bin);
     cmd.arg("records").arg("--dir").arg(dir).arg("--compact");
     if let Some((flag, id)) = export {

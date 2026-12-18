@@ -31,7 +31,7 @@ void torque_control_reset_output(TorqueControlState *state) {
     state->controller.reference_nm = 0;
     state->controller.filtered_reference_nm = 0;
     state->controller.limited = false;
-    state->friction.output_a = 0;
+    state->friction = (FrictionState){0};
     state->compensation_nm = 0;
     state->damping_nm = 0;
     state->report_harmonics = (ReportHarmonics){0};
@@ -63,17 +63,20 @@ static float prepare_measurement(DriveState *drive, TorqueMotion motion) {
     state->sample_ready = true;
     state->harmonic_nm = 0;
 
-    const float phase =
-        frame->motor_angle_rad * drive->encoder_direction +
-        state->motor_speed *
-            (float)(int32_t)(frame->load_torque_sample_us - frame->motor_sample_us) * 1e-6f;
+    /* Both encoder channels are latched by the same transaction. The sensor
+     * phase is independent of any user-set multi-turn position offset. */
+    const float skew = (float)(int32_t)(frame->load_torque_sample_us - frame->motor_sample_us) * 1e-6f;
+    const float phase = frame->motor_angle_rad * drive->encoder_direction + state->motor_speed * skew;
+    const float output_phase = motion.output_ready && !frame->output_encoder_faults
+        ? frame->output_angle_rad * drive->output_encoder_direction + state->output_speed * skew : NAN;
     state->feedback_error =
         (!elapsed || elapsed >= 0x80000000u ? TORQUE_FEEDBACK_TIME : 0u) |
         (!sensorless && config->harmonic.gain != 0 && !motion.motor_ready ? TORQUE_FEEDBACK_MOTOR
                                                                           : 0u);
     if (!sensorless && !state->feedback_error &&
         !algorithm_harmonic_correction(
-            &config->harmonic, phase, state->motor_speed, state->sample_dt, &state->harmonic_nm))
+            &config->harmonic, phase, state->motor_speed, output_phase, state->output_speed,
+            state->sample_dt, &state->harmonic_nm))
         state->feedback_error = TORQUE_FEEDBACK_HARMONIC;
     return phase;
 }
@@ -212,18 +215,19 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
     const TorqueControlConfig *config = &drive_config->torque;
     TorqueControlState *state = &drive->torque;
     float friction_a = 0;
-    const bool apply_compensation =
-        config->controller.enabled || !project_config.torque.controller.enabled;
-    if (apply_compensation) {
-        if (!algorithm_friction_step(&config->friction,
-                                     &state->friction,
-                                     state->motor_speed / drive_config->ratio,
-                                     state->reference_speed_rad_s,
-                                     state->motion_reference_valid,
-                                     dt,
-                                     &friction_a))
-            return false;
+    /* Current feedforward is independent of the torque sensor feedback loop. */
+    FrictionConfig model = config->friction;
+    if (drive->friction_table.mask) {
+        if (drive->sample.frame.motor_temperature_valid && isfinite(drive->sample.frame.motor_temperature_c))
+            friction_interpolate(&drive->friction_table, drive->sample.frame.motor_temperature_c, &model);
+        else
+            model.gain = 0;
     }
+    if (!algorithm_friction_step(&model, &state->friction,
+                                 state->motor_speed / drive_config->ratio,
+                                 state->reference_speed_rad_s, state->motion_reference_valid,
+                                 dt, &friction_a))
+        return false;
     if (config->controller.enabled) {
         if (!state->valid || !drive_config->torque_calibration.count)
             return false;
@@ -249,7 +253,8 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
                 return false;
             effort = fmaxf(minimum, fminf(maximum, damped_nm));
         }
-    } else if (apply_compensation && state->valid && config->vibration_damping.gain > 0.0f) {
+    } else if (!project_config.torque.controller.enabled && state->valid &&
+               config->vibration_damping.gain > 0.0f) {
         effort += state->damping_nm;
     }
     float base_iq_a = 0;

@@ -5,6 +5,8 @@
 bool torque_harmonic_correction(const TorqueHarmonicConfig *config,
                                 float phase_rad,
                                 float motor_speed_rad_s,
+                                float output_phase_rad,
+                                float output_speed_rad_s,
                                 float sample_dt,
                                 float *correction_nm) {
     *correction_nm = 0;
@@ -14,19 +16,22 @@ bool torque_harmonic_correction(const TorqueHarmonicConfig *config,
         sample_dt <= 0)
         return false;
     float sum = 0, amplitude = 0;
-    const float phase = remainderf(phase_rad - motor_speed_rad_s * config->delay_us * 1e-6f, TAU);
-    float cosine = cosf(phase), sine = sinf(phase);
+    const float delay_s = config->delay_us * 1e-6f;
+    const float phase = remainderf(phase_rad - motor_speed_rad_s * delay_s, TAU);
+    const bool output_valid = isfinite(output_phase_rad) && isfinite(output_speed_rad_s) &&
+        (config->cosine_nm[TORQUE_OUTPUT_SECOND] != 0 || config->sine_nm[TORQUE_OUTPUT_SECOND] != 0);
+    const float output = output_valid ? output_phase_rad - output_speed_rad_s * delay_s : NAN;
+    float basis[TORQUE_HARMONIC_TERMS];
+    torque_harmonic_basis(phase, output, basis);
+    static const unsigned orders[TORQUE_HARMONIC_ORDERS] = {1, 2, 4, 8, 20, 2};
     for (unsigned i = 0; i < TORQUE_HARMONIC_ORDERS; ++i) {
-        const float order = (float)(1u << i);
-
-        const float frequency = fabsf(motor_speed_rad_s) / TAU * order * sample_dt;
+        const float c = config->cosine_nm[i], s = config->sine_nm[i];
+        amplitude += hypotf(c, s);
+        if (i == TORQUE_OUTPUT_SECOND && !output_valid) continue;
+        const float speed = i == TORQUE_OUTPUT_SECOND ? output_speed_rad_s : motor_speed_rad_s;
+        const float frequency = fabsf(speed) / TAU * orders[i] * sample_dt;
         const float fade = fmaxf(0, fminf(1, (0.45f - frequency) / 0.1f));
-        sum += fade * (config->cosine_nm[i] * cosine +
-                       config->sine_nm[i] * sine);
-        amplitude += hypotf(config->cosine_nm[i], config->sine_nm[i]);
-        const float next_cosine = cosine * cosine - sine * sine;
-        sine = 2 * sine * cosine;
-        cosine = next_cosine;
+        sum += fade * (c * basis[2 * i] + s * basis[2 * i + 1]);
     }
     const float gain = amplitude > 0 ? fminf(config->gain, config->limit_nm / amplitude) : 0;
     *correction_nm = sum * gain;

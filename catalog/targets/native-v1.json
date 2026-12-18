@@ -1161,7 +1161,7 @@
             "type": "u32",
             "count": 1,
             "unit": "",
-            "meaning": "对应错误码表"
+            "meaning": "对应故障码表"
           },
           {
             "id": "fault-event-time_us",

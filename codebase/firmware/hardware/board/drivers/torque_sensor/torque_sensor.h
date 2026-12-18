@@ -59,7 +59,8 @@ typedef struct {
 
 extern const TorqueSensorDriver torque_sensor_driver_ld, torque_sensor_driver_smh;
 extern const TorqueSensorDriver torque_sensor_driver_kw, torque_sensor_driver_xh;
-extern const TorqueSensorDriver *const torque_sensor_drivers[TORQUE_SENSOR_XH + 1];
+extern const TorqueSensorDriver *const torque_sensor_drivers[];
+extern const size_t torque_sensor_driver_count;
 
 typedef struct {
     TorqueSensorModel model;

@@ -2,7 +2,7 @@ use super::*;
 use rusqlite::{Connection, OpenFlags, params};
 use std::io::BufWriter;
 
-fn read(dir: &Path, file: usize) -> Result<Connection> {
+pub(super) fn read(dir: &Path, file: usize) -> Result<Connection> {
     let (_, category, name) = database::FILES[file];
     Ok(Connection::open_with_flags(
         dir.join(category).join(name),
@@ -59,7 +59,7 @@ fn list(dir: &Path) -> Result<Value> {
 }
 
 // A single connection can change channel layout. Keep one stable header in the exported CSV.
-fn sample_blocks(
+pub(super) fn sample_blocks(
     db: &Connection,
     session: i64,
     first: i64,

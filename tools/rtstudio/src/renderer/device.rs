@@ -106,7 +106,7 @@ fn diagnostic_card(
         .p_2()
         .gap_2p5()
         .rounded_lg()
-        .bg(pal::CARD_BG)
+        .bg(pal::card_bg())
         .border_1()
         .border_color(card_border)
         .child(
@@ -161,7 +161,7 @@ fn diagnostic_card(
                         .bg(if prob {
                             pal::DANGER_SOFT
                         } else {
-                            pal::CARD_SUBTLE
+                            pal::card_subtle()
                         })
                         .border_1()
                         .border_color(if prob {

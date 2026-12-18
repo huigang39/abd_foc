@@ -38,6 +38,18 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
                     for ws in wss {
                         let ws_id = ws["id"].as_str().unwrap_or("");
                         let ws_title = ws["title"].as_str().unwrap_or(ws_id);
+                        if ws["kind"] == "single_page" {
+                            entries.push(CommandSearchEntry {
+                                id: format!("workspace:{ws_id}"),
+                                label: ws_title.to_owned(),
+                                group: "视图与面板".into(),
+                                icon: Some("window-panels"),
+                                hint: String::new(),
+                                keywords: vec![ws_id.to_owned(), ws_title.to_owned()],
+                                disabled: false,
+                                checked: c_cmd_list.active_workspace.get() == ws_id,
+                            });
+                        }
                         if let Some(secs) = ws["sections"].as_array() {
                             for sec in secs {
                                 let sec_t = sec["title"].as_str().unwrap_or(ws_title);
@@ -151,7 +163,9 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
             },
             move |picked| {
                 cmd_search_sig.set(String::new());
-                if let Some(rest) = picked.strip_prefix("page:") {
+                if let Some(ws) = picked.strip_prefix("workspace:") {
+                    c_cmd_pick.active_workspace.set(ws.to_owned());
+                } else if let Some(rest) = picked.strip_prefix("page:") {
                     if let Some((ws, pg)) = rest.split_once(':') {
                         c_cmd_pick.navigate_page(Some(ws), pg);
                     }
@@ -413,15 +427,15 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
                                     .items_center()
                                     .justify_center()
                                     .rounded_full()
-                                    .bg(pal::PRIMARY)
+                                    .bg(pal::primary())
                                     .border_1()
-                                    .border_color(pal::PRIMARY_BORDER)
+                                    .border_color(pal::primary_border())
                                     .child(
                                         text(badge_txt)
                                             .app_class("tabular-nums")
                                             .text_size(px(9.5))
                                             .font_weight(FontWeight::BOLD)
-                                            .text_color(pal::PRIMARY_FG),
+                                            .text_color(pal::primary_fg()),
                                     )
                                     .into_element()
                             } else {
@@ -465,7 +479,7 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
                                             .items_center()
                                             .justify_center()
                                             .rounded_full()
-                                            .bg(pal::CARD_SUBTLE)
+                                            .bg(pal::card_subtle())
                                             .border_1()
                                             .border_color(pal::BORDER)
                                             .child(
@@ -535,7 +549,7 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
                                     .px_3p5()
                                     .py_2p5()
                                     .when(idx > 0, |r| r.border_t_1().border_color(pal::BORDER))
-                                    .hover(|h| h.bg(pal::CARD_SUBTLE))
+                                    .hover(|h| h.bg(pal::card_subtle()))
                                     .child(
                                         view()
                                             .mt(px(1.5))
@@ -624,7 +638,7 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
                         .overflow_hidden()
                         .bg(pal::POPOVER_BG)
                         .border_1()
-                        .border_color(pal::CONTROL_BORDER)
+                        .border_color(pal::control_border())
                         .app_class("shadow-lg")
                         .child(header)
                         .child(body)

@@ -1,3 +1,6 @@
+mod assistant;
+pub(crate) use assistant::task_prompt;
+mod backup;
 mod flash;
 mod friction;
 mod gravity;
@@ -13,6 +16,18 @@ use std::rc::Rc;
 use rtstudio_ui::extension::Panel;
 
 pub(crate) const PANELS: &[Panel] = &[
+    Panel {
+        kind: "assistant_panel",
+        render: assistant::render,
+        active: None,
+        toggle: None,
+    },
+    Panel {
+        kind: "backup_panel",
+        render: backup::render,
+        active: None,
+        toggle: None,
+    },
     Panel {
         kind: "flash_partitions",
         render: flash::render,
@@ -55,6 +70,18 @@ pub(crate) const PANELS: &[Panel] = &[
         toggle: None,
     },
     Panel {
+        kind: "ripple_result",
+        render: |ctx, _| friction::render_torque(ctx, false),
+        active: None,
+        toggle: None,
+    },
+    Panel {
+        kind: "zero_result",
+        render: |ctx, _| friction::render_torque(ctx, true),
+        active: None,
+        toggle: None,
+    },
+    Panel {
         kind: "friction_result",
         render: |ctx, _| friction::render(ctx),
         active: None,
@@ -65,10 +92,14 @@ pub(crate) const PANELS: &[Panel] = &[
 pub(crate) fn snapshot(ctx: &StudioCtx, link: &Value, out: &mut Value) {
     flash::apply_usage(&mut out["flashPlan"], flash::live_storage(link));
     out["pendulum"] = json!(gravity::Pendulum::from_link(link));
+    out["backup"] = backup::snapshot(ctx);
+    out["assistant"] = assistant::snapshot(ctx);
     out["pendulumPaints"] = json!(ctx.paint_counter("pendulum").get());
 }
 
 pub(crate) fn bind(ctx: &StudioCtx) {
+    assistant::bind(ctx);
+    backup::bind(ctx);
     friction::bind(ctx);
 }
 
@@ -78,6 +109,8 @@ pub(crate) fn dynamic_panel(id: &str) -> Option<Value> {
 
 pub const FAST_FIELDS: &[&str] = &[
     "effectiveMode",
+    "motionResetRevision",
+    "jogActive",
     "targetUnit",
     "targetMax",
     "modeHasVelFf",

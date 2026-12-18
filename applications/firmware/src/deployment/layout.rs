@@ -697,29 +697,27 @@ fn reallocate_flash_for_spec(
                 .and_then(|c| c.split_once(':').map(|(_, s)| s.to_owned()))
                 .and_then(|sec| b1_secs.iter().position(|id| id == &sec))
                 .filter(|p| *p > 0);
-            let default_pos = if banks.len() >= 2 && b1_secs.len() >= 8 {
+            let default_pos = if spec.has_external_core() && banks.len() >= 2 && b1_secs.len() >= 8 {
+                1
+            } else if banks.len() >= 2 && b1_secs.len() >= 8 {
                 4
             } else {
                 loader_sector_count(bank1).min(b1_secs.len().saturating_sub(1))
             };
             let entry_idx = explicit_entry_index.or(current_pos).unwrap_or(default_pos);
 
-            if spec.has_external_core() && banks.len() >= 2 && b1_secs.len() >= 8 && entry_idx == 4
+            if spec.has_external_core() && banks.len() >= 2 && b1_secs.len() >= 8 && entry_idx == 1
             {
                 if let Some(mem) = project["memory"].as_object_mut() {
                     mem.remove("firmware");
                 }
                 project["memory"]["placementMode"] = json!("layers");
-                for (name, sec_idx) in [
-                    ("hw", 4usize),
-                    ("algo", 5),
-                    ("app", 6),
-                    ("parameters", 1),
-                    ("motion-calibration", 2),
-                    ("fault-records", 3),
+                for (name, first, last) in [
+                    ("hw", 1, 1), ("algo", 2, 2), ("app", 3, 4),
+                    ("parameters", 5, 5), ("motion-calibration", 6, 6), ("fault-records", 7, 7),
                 ] {
                     project["memory"]["placements"][name] =
-                        mk_placement(&b1_id, &b1_secs[sec_idx..=sec_idx], true);
+                        mk_placement(&b1_id, &b1_secs[first..=last], true);
                 }
             } else {
                 project["memory"]["placementMode"] = json!("firmware");
@@ -1419,7 +1417,7 @@ mod tests {
         let initial = inspect(&project);
         assert_eq!(initial.boot, BootMode::External);
         assert!(initial.is_core_external("cm4"));
-        assert_eq!(primary_entry_address(&project), Some(0x0808_0000));
+        assert_eq!(primary_entry_address(&project), Some(0x0802_0000));
         let p_collab = save_profile(&mut project, "外部协同").unwrap();
 
         apply_template(&mut project, "full-direct").unwrap();
@@ -1446,7 +1444,7 @@ mod tests {
         let back_collab = inspect(&project);
         assert_eq!(back_collab.boot, BootMode::External);
         assert!(back_collab.is_core_external("cm4"));
-        assert_eq!(primary_entry_address(&project), Some(0x0808_0000));
+        assert_eq!(primary_entry_address(&project), Some(0x0802_0000));
         let protected = protected_flash_ranges(&project);
         assert!(
             protected

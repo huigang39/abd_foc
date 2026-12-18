@@ -12,12 +12,29 @@ static void staged_config(DriveConfig *candidate, const DriveConfig *limits, con
     }
 }
 
+/* These independent SDO inputs are stored in different units in DriveConfig.
+ * Reconstructing them from a new gear ratio, pole count or inductance can
+ * introduce float roundoff even when the input was never edited. Keep the
+ * exact wire value. Quantized settings and linked fields still use readback. */
+static bool scaled_input(uint32_t id) {
+    switch (id) {
+    case 0x7002: /* motor inertia */
+    case 0x5002: /* electrical zero sweep speed */
+    case 0x1001: /* current-loop bandwidth */
+    case 0x6605: /* sensorless acceleration */
+        return true;
+    default:
+        return false;
+    }
+}
+
 static bool tuning_index(uint16_t index) {
     switch (index) {
     case 0x4220: case 0x4230: case 0x4240: case 0x42C0:
     case 0x4320: case 0x4330: case 0x4340: case 0x4350:
     case 0x4420: case 0x4430: case 0x4440: case 0x4450: case 0x4460: case 0x4470:
     case 0x4520: case 0x4530: case 0x4540:
+    case 0x9320: /* Identification ceiling, PARAMETER_DISABLED still applies. */
         return true;
     default:
         return false;
@@ -59,7 +76,7 @@ void parameters_service(Parameters *parameters,
         const float current = parameter_config_value(&drive->config, parameters->definitions[i].id);
         if (current != parameters->observed[i]) {
             parameters->values[i] = parameters->observed[i] = current;
-            parameters->edited[i] = true;
+            parameters->edited[i] = current != parameters->saved[i];
             parameters->reset_to_default[i] = false;
             changed = true;
         }
@@ -112,10 +129,13 @@ void parameters_service(Parameters *parameters,
     } else if (request_words[2] == PARAMETER_INFO) {
     } else if (request_words[2] == PARAMETER_FRICTION) {
         const FrictionIdentificationState *result = &drive->friction_identification;
-        if (!limits->friction_identification_enabled || request_words[3] > 1u)
+        const unsigned groups = drive->thermal.finished == FT_ALL ? FT_POINTS : 1u;
+        if (!limits->friction_identification_enabled ||
+            request_words[3] >= groups * ((FRICTION_SPEED_SAMPLES + 11u) / 12u))
             status = PARAMETER_UNSUPPORTED;
         else if (!result->completed || result->error || result->active ||
-                 result->plateau != FRICTION_SPEED_SAMPLES)
+                 result->plateau != result->sample_count || !result->sample_count ||
+                 result->sample_count > FRICTION_SPEED_SAMPLES || (request_words[3] % 3u) * 12u >= result->sample_count)
             status = PARAMETER_BUSY;
     } else if (request_words[2] == PARAMETER_DIAGNOSTICS) {
         if (parameters->diagnostics[0] != 0x31474444u) status = PARAMETER_UNSUPPORTED;
@@ -145,7 +165,8 @@ void parameters_service(Parameters *parameters,
         const bool live = op == PARAMETER_TUNE;
         const bool reset = op == PARAMETER_DEFAULTS || op == PARAMETER_RESTORE;
         DriveConfig candidate;
-        bool selected[PARAMETER_MAX] = {0};
+        uint32_t batch[44];
+        uint8_t selected[PARAMETER_MAX] = {0}; /* one-based batch offset */
         if (reset) {
             candidate = *limits;
             if (!disabled) status = PARAMETER_BUSY;
@@ -159,7 +180,6 @@ void parameters_service(Parameters *parameters,
                 selected[i] = !calibrated;
             }
         } else {
-            uint32_t batch[44];
             const uint32_t count = op == PARAMETER_APPLY ? request_words[3] : 1u;
             if (live) candidate = drive->config;
             else staged_config(&candidate, limits, parameters);
@@ -190,7 +210,7 @@ void parameters_service(Parameters *parameters,
                 else if ((def->flags & PARAMETER_DISABLED) && !disabled)
                     status = PARAMETER_BUSY;
                 else {
-                    selected[i] = true;
+                    selected[i] = (uint8_t)(n + 1u);
                     parameter_config_assign(&candidate, def->id, v);
                 }
             }
@@ -200,14 +220,21 @@ void parameters_service(Parameters *parameters,
             if (live) parameter_config_apply(drive, &candidate);
             for (unsigned i = 0; i < parameters->count; ++i) {
                 const ParameterDefinition *def = &parameters->definitions[i];
-                const float v = parameter_config_value(&candidate, def->id);
+                float v = parameter_config_value(&candidate, def->id);
                 if (live) {
                     /* The regular change detector must not import temporary gains into Flash. */
                     parameters->observed[i] = v;
                 } else if (!(def->flags & (PARAMETER_READ_ONLY | PARAMETER_CALIBRATION))) {
+                    if (scaled_input(def->id)) {
+                        if (!selected[i]) continue;
+                        if (reset)
+                            v = op == PARAMETER_RESTORE ? parameters->saved[i] : def->default_value;
+                        else
+                            v = parameter_decode(def, batch[4u * (selected[i] - 1u) + 3u]);
+                    }
                     parameters->values[i] = v;
                     if (selected[i]) {
-                        parameters->edited[i] = op != PARAMETER_RESTORE;
+                        parameters->edited[i] = v != parameters->saved[i];
                         parameters->reset_to_default[i] = op == PARAMETER_DEFAULTS;
                         if (op != PARAMETER_RESTORE) parameters->rejected[i] = false;
                     }

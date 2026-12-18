@@ -35,11 +35,21 @@
       "writable": false
     },
     {
+      "id": "error_code",
+      "name": "故障码",
+      "group": "状态",
+      "address": "0x380001BE",
+      "index": "0x603F:0x00",
+      "type": "u16",
+      "format": "hex",
+      "writable": false
+    },
+    {
       "id": "faults",
       "name": "故障位掩码",
       "group": "状态",
       "address": "0x38000180",
-      "index": "0x603F:0x00",
+      "index": "0x2604:0x04",
       "type": "u32",
       "format": "hex",
       "writable": false
@@ -97,11 +107,21 @@
         "writable": false
       },
       {
+        "id": "error_code",
+        "name": "故障码",
+        "group": "状态",
+        "address": "0x380001BE",
+        "index": "0x603F:0x00",
+        "type": "u16",
+        "format": "hex",
+        "writable": false
+      },
+      {
         "id": "faults",
         "name": "故障位掩码",
         "group": "状态",
         "address": "0x38000180",
-        "index": "0x603F:0x00",
+        "index": "0x2604:0x04",
         "type": "u32",
         "format": "hex",
         "writable": false

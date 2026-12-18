@@ -1,5 +1,38 @@
 use serde_json::Value;
 
+/// Live changes take effect immediately, independently of the SDO write action.
+pub const TEMPORARY_READBACK: &str = "已从设备读回，尚未写入";
+
+/// Short names belong only inside a group. Search, logs and stand-alone
+/// controls still use the complete descriptor.
+pub fn grouped_label<'a>(group: &str, label: &'a str) -> &'a str {
+    match label.strip_prefix(group).map(str::trim_start) {
+        Some(short @ ("型号" | "波特率")) => short,
+        _ => label,
+    }
+}
+
+// Manual SDO actions share one vocabulary. Background refreshes stay silent.
+#[derive(Clone, Copy)]
+pub enum SdoAction {
+    Read,
+    Stage,
+    Write,
+    Reset,
+}
+
+impl SdoAction {
+    pub fn send(self, ctx: &super::StudioCtx, params: Value) {
+        let (method, message) = match self {
+            Self::Read => ("sdo.refresh", "SDO 已读取"),
+            Self::Stage => ("sdo.write", "SDO 已暂存并读回"),
+            Self::Write => ("sdo.save_flash", "SDO 已写入"),
+            Self::Reset => ("sdo.restore_defaults", "SDO 已暂存默认值"),
+        };
+        ctx.call_rtlink(method, params, Some(message));
+    }
+}
+
 pub fn is_live_entry(entry: &Value) -> bool {
     visible_sdo_entry(entry, false) && entry["writable"] == true && entry["readback"] != true
 }
@@ -56,4 +89,16 @@ mod tests {
         }
         assert!(!is_live_entry(&json!({"writable":true})));
     }
+}
+
+#[test]
+fn grouped_sensor_rows_omit_only_the_repeated_device_name() {
+    for group in ["编码器", "力矩传感器"] {
+        for short in ["型号", "波特率"] {
+            assert_eq!(grouped_label(group, &format!("{group}{short}")), short);
+            assert_eq!(grouped_label(group, short), short);
+        }
+    }
+    assert_eq!(grouped_label("电机参数", "NTC 型号"), "NTC 型号");
+    assert_eq!(grouped_label("编码器", "编码器方向"), "编码器方向");
 }

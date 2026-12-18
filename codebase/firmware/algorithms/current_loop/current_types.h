@@ -19,6 +19,7 @@ typedef struct {
     uint32_t control_interval_limit_us, sample_period_us, current_divider, offset_samples;
     uint32_t fault_enabled_mask, fault_ignore_mask, fault_brake_mask;
     bool phase_current_protection_enabled, offset_fault_enabled;
+    uint8_t sensorless_policy[6]; /* Indexed by reason - 0xf5. Skip the encoder slot at 0xf7. */
     FluxObserverConfig flux_observer;
     bool flux_observer_enabled;
     SlidingModeObserverConfig sliding_mode_observer;
@@ -53,22 +54,24 @@ typedef struct DriveOutput {
     float position_rad;
     float motor_position_rad, output_position_rad;
     bool motor_position_valid, output_position_valid;
-    uint16_t mode_status;
+    uint16_t mode_status, error_code;
+    uint8_t fault_reason; /* Internal only. Keep the wire layout independent. */
 } DriveOutput;
 
 typedef struct DriveMonitor {
     float bus_min_v, bus_max_v, adc_min, adc_max, phase_peak_a;
     uint32_t events;
     bool sampled;
+    uint8_t sensorless_reason;
 } DriveMonitor;
 
 typedef struct DriveSample {
     DriveFrame frame;
     DriveOutput output;
     double motor_position_rad, output_position_rad;
-    float phase_a[3], offset[3], angle_rad;
+    float phase_a[3], offset[3], angle_rad, modulation_fraction;
     uint32_t elapsed_us, reset_sequence, parameter_revision;
-    bool offset_fault;
+    bool offset_fault, friction_overcurrent;
     FluxObserverOutput flux_observer;
     SlidingModeObserverOutput sliding_mode_observer;
     SensorlessOutput sensorless;
@@ -90,12 +93,31 @@ typedef struct DriveSetpoint {
     bool enabled, forced, output_feedback_required;
     bool voltage_mode, short_circuit;
     bool encoder_calibration;
-    bool capture_offset;
+    bool capture_offset, friction_calibration;
     float voltage_v, electrical_speed_rad_s;
     float observer_blend;
 } DriveSetpoint;
 
+/* A small pre-trip history for inspection after a friction sweep. This is
+ * local to the current service and never crosses the setpoint mailbox. */
+typedef struct {
+    uint32_t now_us, motor_sample_us;
+    float alpha_a, beta_a, iq_ref_a, motor_angle_rad;
+    float speed_rad_s, filtered_rad_s, duty_a, duty_b, duty_c, bus_v;
+} FrictionCurrentSample;
+
+enum { FRICTION_HISTORY = 32 };
+typedef struct {
+    uint32_t count;
+    float peak_squared_a, speed_rad_s;
+    bool tracking;
+    FrictionCurrentSample samples[FRICTION_HISTORY];
+    float angle_rad;
+    bool angle_ready;
+} FrictionCurrentMonitor;
+
 typedef struct CurrentLoopState {
+    FrictionCurrentMonitor friction;
     SensorlessState sensorless;
     HighFrequencyInjection sound;
     PositionTracker motor_position, output_position;
@@ -107,6 +129,7 @@ typedef struct CurrentLoopState {
     float offset[3], current_dt_s;
     uint32_t offset_count, previous_us, divider_count, reset_sequence, mode_sequence,
         pending_faults;
+    uint8_t pending_sensorless_reason;
     bool have_time, offset_fault;
     bool capture_requested;
     float forced_angle_rad;

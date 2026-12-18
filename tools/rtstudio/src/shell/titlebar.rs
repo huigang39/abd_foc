@@ -10,7 +10,7 @@ pub(super) fn render_top_titlebar(ctx: &StudioCtx) -> AnyElement {
         .min_h(px(46.0))
         .h(px(46.0))
         .rounded_lg()
-        .bg(pal::CARD_BG)
+        .bg(pal::card_bg())
         .border_1()
         .border_color(pal::BORDER)
         .child(
@@ -75,7 +75,16 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
                     .to_owned();
                 let mtitle = menu_spec["title"].as_str().unwrap_or(&mid).to_owned();
                 let mkind = menu_spec["kind"].as_str().unwrap_or("items").to_owned();
-                let mitems = menu_spec["items"].as_array().cloned().unwrap_or_default();
+                let mut mitems = menu_spec["items"].as_array().cloned().unwrap_or_default();
+                // Older project templates already contain the product heading.
+                if mid == "help"
+                    && let Some(heading) = mitems.iter_mut().find(|item| item["heading"].is_string())
+                {
+                    if matches!(heading["heading"].as_str(), Some("ABD-FOC · RTStudio" | "RTStudio")) {
+                        heading["heading"] = json!("ABD-FOC");
+                    }
+                    heading["showVersion"] = Value::Bool(true);
+                }
                 let inc_projects = menu_spec["includeWorkspaceProjects"]
                     .as_bool()
                     .unwrap_or(false);
@@ -249,12 +258,20 @@ fn render_declarative_menu_popover(
         }
         if let Some(hdr) = item["heading"].as_str() {
             col = col.child(
-                view().px_2p5().py_1().child(
+                view().flex().flex_row().items_center().gap_2().px_2p5().py_1().child(
                     text(hdr.to_owned())
+                        .flex_1()
+                        .min_w(px(0.))
+                        .truncate()
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(pal::TEXT_FAINT),
-                ),
+                        .text_color(pal::TEXT_MUTED),
+                ).when(item["showVersion"] == true, |row| {
+                    row.child(text(format!("v{}", crate::APP_VERSION))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(pal::brand_ink()))
+                }),
             );
             continue;
         }
@@ -504,7 +521,7 @@ fn window_menu_item(
                 }),
         )
         .when(active, |b| {
-            b.child(icon_svg("check", 13.).text_color(pal::BRAND_INK))
+            b.child(icon_svg("check", 13.).text_color(pal::brand_ink()))
         })
         .into_element()
 }
@@ -528,7 +545,7 @@ fn menu_row(
         .rounded(px(5.0))
         .cursor(Cursor::Pointer)
         .bg(if selected {
-            pal::SIDEBAR_ACTIVE
+            pal::sidebar_active()
         } else {
             AdaptiveColor::TRANSPARENT
         })

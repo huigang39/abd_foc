@@ -1,4 +1,28 @@
 use super::*;
+
+// Run the same platform checks used by firmware generation, before a local
+// edit is published. This method accepts data only and cannot write files.
+fn validate_platforms(params: &Value) -> Result<Value, String> {
+    let mut registry = platforms::Registry {
+        platforms: platforms::registry().platforms.clone(),
+        errors: Vec::new(),
+    };
+    for doc in params["platforms"].as_array().ok_or("缺少平台定义")? {
+        let platform: platforms::Platform = serde_json::from_value(doc["after"].clone())
+            .map_err(|e| format!("平台描述无效，{e}"))?;
+        platform.validate()?;
+        if let Some(id) = doc["before"].as_str() {
+            if id != platform.id { return Err("不能更改现有平台的标识".into()); }
+            registry.platforms.retain(|p| p.id != id);
+        } else if platform.backend != platforms::Backend::Generic {
+            return Err("新增平台应使用现有 generic 构建接口".into());
+        }
+        registry.check_unique(&platform)?;
+        registry.platforms.push(platform);
+    }
+    Ok(json!({"valid":true}))
+}
+
 pub fn handle_rpc_request(state: &mut ProjectService, req: &Value) -> Value {
     handle_request(state, req, &|_| {})
 }
@@ -22,18 +46,29 @@ fn handle_request(
             Ok(Value::Null)
         }
         "project.state" => Ok(state.build_project_state()),
-        "components.import" | "components.check" | "components.update" => {
+        "extensions.validatePlatforms" => validate_platforms(params),
+        "components.install" => state.updates.install_batch(params).map(|results| {
+            state.library_check.clear();
+            let count = results.iter().filter(|r| r["ok"] == true).count();
+            let title = format!("组件安装成功 {count}/{}", results.len());
+            state.last_build_status = Some(title.clone());
+            state.revision += 1;
+            json!({"title":title, "results":results, "state":state.build_project_state()})
+        }),
+        "components.import" | "components.check" | "components.update" | "components.switch" => {
             let op = match req["method"].as_str() {
                 Some("components.check") => "check_components",
                 Some("components.update") => "update_component",
+                Some("components.switch") => "switch_component",
                 _ => "import_component",
             };
-            state.apply_mutation(&json!({"op":op,"path":params["path"],"component":params["component"]}))
+            state.apply_mutation(&json!({"op":op,"path":params["path"],"component":params["component"],
+                                         "versionId":params["versionId"]}))
         }
         "project.mutate" => state.apply_mutation(params),
         "project.open" => match params["path"].as_str() {
             Some(p) => state
-                .load_project(Path::new(p), params["syncProfiles"] != false)
+                .load_project_inner(Path::new(p), params["syncProfiles"] != false, params["allowMissingSdk"] != true)
                 .map(|()| state.build_project_state()),
             None => Err("缺少 path 参数".into()),
         },
@@ -51,7 +86,7 @@ fn handle_request(
             })
         }
         "project.generate" | "project.build" => {
-            state.execute_with_progress(method == "project.build", progress)
+            state.execute_with_progress(method == "project.build", params["full"] == true, progress)
         }
         "project.profile" => {
             let name = state.configuration["name"].as_str().unwrap_or("project");

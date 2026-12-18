@@ -344,6 +344,7 @@ pub(super) fn build_flash_sector_options(mcu_def: &Value) -> Vec<Value> {
                     opts.push(json!({
                         "value": format!("{bank_id}:{sid}"),
                         "label": label,
+                        "hideNoteInTrigger": true,
                         "note": note
                     }));
                 }

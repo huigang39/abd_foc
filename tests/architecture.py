@@ -36,8 +36,8 @@ class ModuleBoundaries(TestCase):
         return reached
 
     def test_tools_do_not_depend_on_applications(self):
-        expected = {"rt-shared", "rtlink-transport", "rtcode-engine", "rtlink-cli", "rtstudio-ui", "rtscope"}
-        self.assertLessEqual(expected, self.tools)
+        expected = {"rt-shared", "rtlink-transport", "rtcode-engine", "rtlink-cli", "rtstudio-ui", "rtscope-cli"}
+        self.assertEqual(self.tools, expected)
         for name in self.tools:
             with self.subTest(package=name):
                 for dep in self.packages[name]["dependencies"]:
@@ -46,17 +46,19 @@ class ModuleBoundaries(TestCase):
                 self.assertLessEqual(self.reachable(name), self.tools)
 
     def test_backends_do_not_call_tool_frontends(self):
-        frontends = {"rtstudio", "rtstudio-ui", "rtlink", "rtlink-cli", "rtcode", "rtscope"}
-        for name in ("actuator-firmware", "actuator-model", "actuator-motion", "actuator-runtime"):
+        frontends = {"rtstudio", "rtstudio-ui", "rtlink", "rtlink-cli", "rtcode", "rtscope", "rtscope-cli"}
+        for name in ("actuator-firmware", "actuator-model", "actuator-motion", "actuator-runtime", "actuator-updates"):
             with self.subTest(package=name):
                 self.assertFalse(self.reachable(name) & frontends)
 
     def test_entrypoints_assemble_the_right_backends(self):
-        self.assertLessEqual({"rtcode-engine", "actuator-firmware"}, self.reachable("rtcode"))
-        self.assertLessEqual({"rtlink-cli", "actuator-runtime"}, self.reachable("rtlink"))
+        self.assertLessEqual({"rtcode-engine", "actuator-firmware", "actuator-updates"}, self.reachable("rtcode"))
+        self.assertLessEqual({"rtlink-cli", "actuator-runtime", "actuator-updates"}, self.reachable("rtlink"))
         self.assertLessEqual(self.reachable("rtlink", disable_optional=True), self.tools)
+        self.assertLessEqual({"rtscope-cli", "actuator-updates"}, self.reachable("rtscope"))
+        self.assertLessEqual(self.reachable("rtscope", disable_optional=True), self.tools)
         self.assertLessEqual(
-            {"rtstudio-ui", "actuator-motion", "actuator-model"}, self.reachable("rtstudio")
+            {"rtstudio-ui", "actuator-motion", "actuator-model", "actuator-updates"}, self.reachable("rtstudio")
         )
 
     def test_firmware_inventory_is_complete(self):

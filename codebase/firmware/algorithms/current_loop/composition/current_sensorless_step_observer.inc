@@ -36,7 +36,8 @@
         if (!sensorless_drive_step(&ref->sensorless_config, &realtime->sensorless, observer,
             alpha, beta, ref->sensorless_speed_rad_s, iq_a, (uint32_t)(dt * 1e6f + 0.5f))) {
             const SensorlessOutput failed = realtime->sensorless.output;
-            invalid(realtime, FAULT_SENSORLESS);
+            realtime->pending_sensorless_reason = sensorless_failure_reason(failed.error);
+            invalid(realtime, FAULT_SENSORLESS_CONTROL);
             realtime->sample.sensorless = failed;
             realtime->sample.output.sensorless_error = failed.error;
             return;

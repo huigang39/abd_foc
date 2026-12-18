@@ -1,0 +1,113 @@
+"""Package a reviewed, pinned firmware snapshot and verified vendor source subsets."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+CACHE = ROOT / "target" / "public-components"
+LIBRARY = "2.8.9"
+LIBRARY_SHA256 = "46ebbb3fe41cf09e517de8f4a38ef6d93d38e8e1669674c4aa5e2b784018e260"
+UPSTREAM = {
+    "stm": ("STMicroelectronics/STM32CubeH7", "4a358b8aad71369e1af744ad54e28235c578882f"),
+    "cmsis": ("STMicroelectronics/cmsis_device_h7", "277b283ad9ab79ea85ee42920e371b019d7defb0"),
+    "hal": ("STMicroelectronics/stm32h7xx_hal_driver", "65e5c7e40456f4d76d79f972738a16cb3a17762c"),
+    "hpm": ("hpmicro/hpm_sdk", "ccc5ec467a047f3ea85cd2fa4565e91db7135a38"),
+}
+ST = [
+    ("stm", "", ("Drivers/CMSIS/Include/", "Drivers/CMSIS/Core/", "Drivers/CMSIS/LICENSE.txt", "package.xml", "LICENSE.md")),
+    ("cmsis", "Drivers/CMSIS/Device/ST/STM32H7xx/", ("Include/", "Source/", "LICENSE.md")),
+    ("hal", "Drivers/STM32H7xx_HAL_Driver/", ("Inc/", "Src/", "LICENSE.md")),
+]
+HPM = [("hpm", "", ("soc/HPM5E00/", "drivers/", "arch/", "VERSION", "LICENSE"))]
+
+
+def vendor_files(folder, packages):
+    for key, prefix, include in packages:
+        repo, revision = UPSTREAM[key]
+        cache = CACHE / (key + ".json")
+        if not cache.exists():
+            cache.write_bytes(subprocess.check_output(["gh", "api", f"repos/{repo}/git/trees/{revision}?recursive=1"]))
+        tree = json.loads(cache.read_bytes())
+        if tree["sha"] != revision or tree["truncated"]:
+            raise ValueError(f"Bad upstream tree for {repo}")
+        for blob in tree["tree"]:
+            name = blob["path"]
+            if blob["type"] != "blob" or not name.startswith(include):
+                continue
+            path = ROOT / ".tools" / folder / prefix / name
+            if not path.is_file():
+                path = CACHE / blob["sha"]
+                if not path.is_file():
+                    url = f"https://raw.githubusercontent.com/{repo}/{revision}/{name}"
+                    subprocess.run(["curl.exe", "-q", "-fsSL", "--retry", "3", "--proto", "=https",
+                                    "--max-time", "60", "-o", path, url], check=True)
+            data = path.read_bytes()
+            if len(data) != blob["size"]:
+                data = data.replace(b"\r\n", b"\n")
+            digest = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+            if digest != blob["sha"]:
+                raise ValueError(f"Does not match upstream {repo} {name}")
+            yield prefix + name, data
+
+
+def public_files():
+    root = (ROOT / "codebase").resolve()
+    manifest = json.loads((root / "library.json").read_bytes())
+    if manifest["version"] != LIBRARY:
+        raise ValueError("Unexpected library version")
+    files = {".clang-format", "library.json"}
+    for item in manifest["files"]:
+        name = item["path"]
+        if not name.startswith(("bootloader/", "firmware/")) or Path(name).suffix not in {
+            ".c", ".h", ".inc", ".ld", ".sct"
+        } or name in files:
+            raise ValueError(f"Unexpected source path {name}")
+        files.add(name)
+    digest = hashlib.sha256()
+    for name in sorted(files):
+        path = root / name
+        if path.resolve().relative_to(root).as_posix() != name:
+            raise ValueError(f"Invalid source path {name}")
+        data = path.read_bytes().replace(b"\r\n", b"\n")
+        digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
+        yield name, data
+    if digest.hexdigest() != LIBRARY_SHA256:
+        raise ValueError("Firmware has changed since review")
+
+
+def package(version, out, publisher, secret):
+    CACHE.mkdir(exist_ok=True, parents=True)
+    out.mkdir(exist_ok=True, parents=True)
+    assets = {}
+    for component, name, release, files in (
+        ("codebase", "Codebase", LIBRARY, public_files()),
+        ("stm32h7", "SDK-stm32h7", "1.13.1", vendor_files("stm32h7-sdk", ST)),
+        ("hpm5e", "SDK-hpm5e", "1.13.0", vendor_files("hpm-sdk", HPM)),
+    ):
+        path = out / f"ABD-FOC-{name}-{release.replace('+', '-')}.zip"
+        with zipfile.ZipFile(path, "w") as z:
+            for filename, data in sorted(files):
+                entry = zipfile.ZipInfo(filename)
+                entry.create_system = 3
+                entry.external_attr = 0o100644 << 16
+                z.writestr(entry, data, zipfile.ZIP_DEFLATED, compresslevel=9)
+            if len(z.filelist) < 100 or (component != "codebase" and not any(n.startswith("LICENSE") for n in z.namelist())):
+                raise ValueError(f"Incomplete vendor package {name}")
+        assets[component] = dict(version=release, size=path.stat().st_size,
+                                 sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                                 url=f"https://github.com/huigang39/ABD-FOC-Releases/releases/download/v{version}/{path.name}")
+        print(path.name, len(z.filelist), path.stat().st_size)
+    manifest = CACHE / "components-unsigned.json"
+    manifest.write_text(json.dumps(dict(schema_version=1, components=assets), sort_keys=True), encoding="utf-8")
+    subprocess.run([publisher, "sign-components", manifest, out / "components.json", secret], check=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("version")
+    for arg in ("out", "publisher", "secret"):
+        parser.add_argument(arg, type=Path)
+    package(**vars(parser.parse_args()))

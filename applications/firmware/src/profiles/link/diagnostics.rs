@@ -80,22 +80,19 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
         .as_str()
         .or_else(|| hw_drv["torqueSensorModel"].as_str())
         .unwrap_or("");
-    let (trq_name, trq_model_id) = if trq_vendor.eq_ignore_ascii_case("kunwei")
-        || trq_model_str.to_ascii_uppercase().contains("KW")
-    {
-        ("坤维力矩传感器", 2u8)
-    } else if trq_vendor.eq_ignore_ascii_case("xinjingcheng")
-        || trq_model_str.to_ascii_uppercase().contains("XJC")
-    {
-        ("鑫精诚力矩传感器", 3u8)
-    } else if trq_vendor.eq_ignore_ascii_case("sanmuhe")
-        || trq_vendor.eq_ignore_ascii_case("songminghe")
-        || trq_model_str.to_ascii_uppercase().contains("SMH")
-    {
-        ("三木禾力矩传感器", 4u8)
-    } else {
-        ("蓝点力矩传感器", 1u8)
-    };
+    use actuator_model::status::{TORQUE_SENSOR_MODELS, torque_sensor_id};
+    let trq_model_id = torque_sensor_id(trq_model_str).unwrap_or_else(|| match trq_vendor.to_ascii_lowercase().as_str() {
+        "kunwei" => 3,
+        "sanmuhe" | "songminghe" => 2,
+        "xinghui" => 4,
+        "landian" => 1,
+        _ => 0,
+    });
+    let mut trq_models = json!({});
+    for (id, _, label) in TORQUE_SENSOR_MODELS {
+        trq_models[id.to_string()] = json!(format!("{label}力矩传感器"));
+    }
+    let trq_name = trq_models[trq_model_id.to_string()].as_str().unwrap_or("力矩传感器");
     let trq_hz = trq_v3["torqueRateHz"]
         .as_u64()
         .or_else(|| hw_drv["torqueRateHz"].as_u64())
@@ -153,12 +150,7 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
             "present": true,
             "reportHz": trq_hz,
             "defaultFaultMask": (1u32 << 26) | (1u32 << 27),
-            "models": {
-                "1": "蓝点力矩传感器",
-                "2": "坤维力矩传感器",
-                "3": "鑫精诚力矩传感器",
-                "4": "三木禾力矩传感器"
-            },
+            "models": trq_models,
             "statusBits": {
                 "2": [
                     { "mask": 2, "text": "传感器过热" },
@@ -173,6 +165,28 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
         }));
     }
 
+    for card in &mut drivers {
+        let (category, model, suffix) = if card["id"] == "encoder" {
+            ("encoder", enc_model_str, "编码器")
+        } else {
+            ("torque", trq_model_str, "力矩传感器")
+        };
+        for d in crate::config::catalog::extensions().iter().filter_map(|e| e.get("device"))
+            .filter(|d| d["category"] == category)
+        {
+            let wire = d["wireId"].to_string();
+            let label = d["title"].as_str().unwrap_or("").trim_end_matches(suffix);
+            card["models"][&wire] = json!(format!("{label}{suffix}"));
+            if d["statusBits"].is_array() {
+                card["statusBits"][&wire] = d["statusBits"].clone();
+            }
+            if d["model"] == model || d["aliases"].as_array().is_some_and(|a| a.iter().any(|s|s==model)) {
+                card["name"] = card["models"][&wire].clone();
+                card["model"] = d["wireId"].clone();
+                if d["reportHz"].is_u64() { card["reportHz"] = d["reportHz"].clone(); }
+            }
+        }
+    }
     json!({
         "modalTitle": "状态",
         "polePairs": crate::model::active_equipment(project, "actuators")["motor"]["polePairs"],
@@ -185,8 +199,24 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
             "periodUs": (period_us * 100.0).round() / 100.0,
             "budgetUs": budget_us
         },
+        "faultCodeMap": crate::deployment::fault_codes::reverse_map(project),
         "alertCodes": alert_codes,
         "drivers": drivers,
         "faults": faults
     })
+}
+
+#[test]
+fn torque_diagnostics_follow_firmware_model_ids() {
+    for (id, key, name) in [(1,"LD","蓝点"), (2,"SMH","三木禾"), (3,"KW","坤维"), (4,"XH","星汇")] {
+        let project = json!({"actuator":{"sensors":{"torqueSensor":{
+            "torqueCapability":"present","torqueSensorModel":format!("MC_TOR_SENSOR_{key}")
+        }}}});
+        let profile = build_diagnostics_descriptor(&project, "");
+        let driver = profile["drivers"].as_array().unwrap().iter()
+            .find(|v| v["id"] == "torque_sensor").unwrap();
+        assert_eq!(driver["model"], id);
+        assert_eq!(driver["name"], format!("{name}力矩传感器"));
+        assert_eq!(driver["name"], driver["models"][id.to_string()]);
+    }
 }

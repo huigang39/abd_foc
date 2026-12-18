@@ -54,7 +54,7 @@ bool parameter_store_snapshot(const ParameterStore *store, unsigned slot, uint64
     *sequence = 0;
     *length = 0;
     *written = 0;
-    if (!(store->occupied & (1u << slot))) return true;
+    if (!(store->occupied[slot / 32u] & (1u << (slot % 32u)))) return true;
     *written = UINT32_MAX;
     if (!store->io.read(store->io.context, base, header, 32) ||
         !store->io.read(store->io.context, base + commit_offset, commit, 32) ||
@@ -111,7 +111,7 @@ void parameter_store_init(ParameterStore *store, ParameterStorage io) {
                                 raw_capacity >= slot_bytes && (raw_capacity % slot_bytes) == 0u;
     uint32_t slot_count = geometry_valid ? (raw_capacity / slot_bytes) : 0u;
     if (slot_count > PARAMETER_MAX_SLOTS)
-        slot_count = PARAMETER_MAX_SLOTS;
+        slot_count = 0;
     store->slot_bytes = slot_bytes;
     store->slot_count = slot_count;
     store->capacity_bytes = geometry_valid ? (slot_count * slot_bytes) : 0u;
@@ -148,7 +148,7 @@ void parameter_store_init(ParameterStore *store, ParameterStorage io) {
         if (blank)
             continue;
         snapshot->valid = false;
-        store->occupied |= 1u << slot;
+        store->occupied[slot / 32u] |= 1u << (slot % 32u);
         if (snapshot->problem || !io.read(io.context, base + commit_offset, commit, 32) ||
             !io.read(io.context, base, header, 32)) {
             snapshot->problem = PARAMETER_SNAPSHOT_READ_ERROR;
@@ -228,8 +228,9 @@ bool parameter_store_usage(const ParameterStore *store, ParameterFlashUsage *usa
         return false;
     const uint32_t slot_bytes = store_slot_bytes(store);
     uint32_t occupied_bytes = 0;
-    for (uint32_t slots = store->occupied; slots; slots &= slots - 1)
-        occupied_bytes += slot_bytes;
+    for (unsigned i = 0; i < (store_slot_count(store) + 31u) / 32u; ++i)
+        for (uint32_t slots = store->occupied[i]; slots; slots &= slots - 1)
+            occupied_bytes += slot_bytes;
     *usage = (ParameterFlashUsage){
         .written_bytes = store->written_bytes,
         .capacity_bytes = store->capacity_bytes ? store->capacity_bytes : PARAMETER_SECTOR_BYTES,
@@ -275,7 +276,7 @@ bool parameter_store_begin_tagged(ParameterStore *store, const uint8_t *data, ui
     store->crc = checksum_crc32(data, size);
     const uint32_t slot_count = store_slot_count(store);
     for (unsigned i = 0; i < slot_count; ++i) {
-        if (!(store->occupied & (1u << i))) {
+        if (!(store->occupied[i / 32u] & (1u << (i % 32u)))) {
             store->slot = i;
             store->phase = 4;
             store->cursor = 0;
@@ -325,7 +326,7 @@ int parameter_store_poll(ParameterStore *store) {
     const uint32_t slot_bytes = store_slot_bytes(store);
     const uint32_t commit_offset = store_commit_offset(store);
     if (store->phase == 1) {
-        store->occupied = 0;
+        memset(store->occupied, 0, sizeof(store->occupied));
         store->written_bytes = 0;
         store->valid_bytes = 0;
         store->usage_valid = true;
@@ -350,7 +351,7 @@ int parameter_store_poll(ParameterStore *store) {
             const uint32_t left = store->pending_length - (store->cursor - 32);
             memcpy(word, store->pending + store->cursor - 32, left < 32 ? left : 32);
         }
-        store->occupied |= 1u << store->slot;
+        store->occupied[store->slot / 32u] |= 1u << (store->slot % 32u);
         if (!store->io.program(store->io.context, base + store->cursor, word))
             return fail(store);
 

@@ -9,7 +9,7 @@ pub fn instrument_panel(
         .size_full()
         .min_w(px(0.))
         .min_h(px(0.))
-        .bg(pal::APP_BG)
+        .bg(pal::app_bg())
         .on_layout(
             move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
                 let next = b.size.width.0 < MIN_WIDTH;
@@ -36,7 +36,7 @@ pub fn instrument_panel(
                         .rounded_lg()
                         .border_1()
                         .border_color(pal::BORDER)
-                        .bg(pal::CARD_BG)
+                        .bg(pal::card_bg())
                         .overflow_hidden()
                         .child(visual),
                 )

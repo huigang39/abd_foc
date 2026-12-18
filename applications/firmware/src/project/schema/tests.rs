@@ -75,3 +75,11 @@ fn yita_100p_v3_validates_strict_and_preserves_custom_blocks() {
     assert_eq!(link_after["custom"]["sdo"][0]["id"], "user.gain");
     assert_eq!(scope_after["custom"]["channels"][0]["id"], "user_ch");
 }
+#[test]
+fn extension_values_round_trip_without_requiring_the_provider() {
+    let mut internal = crate::configuration::load_empty_template();
+    internal["extensions"] = serde_json::json!({"notch":{"hz":123.5,"enable":false}});
+    let saved = super::compact_to_v3(&internal);
+    assert_eq!(saved["firmware"]["extensions"],internal["extensions"]);
+    assert_eq!(super::expand_v3_to_internal(&saved)["extensions"],internal["extensions"]);
+}

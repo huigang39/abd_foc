@@ -1,7 +1,7 @@
 use crate::state::StudioCtx;
 use nsh_core::prelude::AnyElement;
 use serde_json::{Map, Value};
-use std::sync::OnceLock;
+use std::{path::PathBuf, sync::OnceLock};
 
 pub struct Panel {
     pub kind: &'static str,
@@ -22,6 +22,14 @@ pub struct Diagnostics {
     pub build: fn(&Value, &Value) -> Value,
 }
 
+#[derive(Clone, Copy)]
+pub struct Updates {
+    pub root_file: &'static str,
+    pub installed_base: fn() -> Option<PathBuf>,
+    pub ready: fn(bool),
+    pub modal_section: fn() -> Box<dyn Fn(&StudioCtx) -> Option<AnyElement>>,
+}
+
 pub struct Extension {
     pub template: &'static str,
     pub template_path: &'static str,
@@ -29,6 +37,7 @@ pub struct Extension {
     pub sync_operations: &'static [&'static str],
     pub link_protocol: u64,
     pub connection_prompt: Option<fn(&StudioCtx) -> AnyElement>,
+    pub task_prompt: Option<fn(&StudioCtx) -> AnyElement>,
     pub tab_icon: fn(&str) -> Option<&'static str>,
     pub icon_alias: fn(&str) -> Option<&'static str>,
     pub panels: &'static [Panel],
@@ -39,6 +48,7 @@ pub struct Extension {
     pub fast_fields: &'static [&'static str],
     pub project_fast: fn(&Value, &mut Map<String, Value>),
     pub diagnostics: Option<Diagnostics>,
+    pub updates: Option<Updates>,
 }
 
 impl Extension {
@@ -49,6 +59,7 @@ impl Extension {
         sync_operations: &[],
         link_protocol: 1,
         connection_prompt: None,
+        task_prompt: None,
         tab_icon: |_| None,
         icon_alias: |_| None,
         panels: &[],
@@ -59,6 +70,7 @@ impl Extension {
         fast_fields: &[],
         project_fast: |_, _| {},
         diagnostics: None,
+        updates: None,
     };
 
     pub fn panel(&self, kind: &str) -> Option<&'static Panel> {

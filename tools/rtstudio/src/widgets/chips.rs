@@ -22,9 +22,8 @@ fn render_single_multi_chip_reactive(
         format!("{lbl} · {note}")
     };
 
-    if disabled {
-        let tip_open = signal(false);
-        let disabled_chip = view()
+    let chip = if disabled {
+        view()
             .flex()
             .flex_row()
             .items_center()
@@ -37,106 +36,112 @@ fn render_single_multi_chip_reactive(
             .border_1()
             .border_color(pal::BORDER)
             .opacity(0.65)
-            .on_mouse_enter(move |_: &MouseEvent| tip_open.set(true))
-            .on_mouse_leave(move |_: &MouseEvent| tip_open.set(false))
             .child(
                 text(disp)
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(pal::TEXT_FAINT),
-            );
-        if tip_reason.is_empty() {
-            return disabled_chip.into_element();
-        }
-        return popover()
-            .open(move || tip_open.get())
-            .placement(Placement::Top)
-            .align(Align::Center)
-            .offset(px(6.0))
-            .trigger(disabled_chip)
-            .child(
-                view()
-                    .pointer_events(PointerEvents::None)
-                    .app_class("shadow-md")
-                    .px_2p5()
-                    .py_1p5()
-                    .rounded(px(6.0))
-                    .bg(pal::POPOVER_BG)
-                    .border_1()
-                    .border_color(pal::CONTROL_BORDER)
-                    .child(text(tip_reason).text_xs().text_color(pal::TEXT_PRIMARY)),
             )
-            .into_element();
-    }
+            .into_element()
+    } else {
+        let val_active = val.clone();
+        let is_active = computed(move || {
+            sel_sig
+                .get()
+                .iter()
+                .any(|v| values_loose_eq(v, &val_active))
+        });
 
-    let val_active = val.clone();
-    let is_active = computed(move || {
-        sel_sig
-            .get()
-            .iter()
-            .any(|v| values_loose_eq(v, &val_active))
-    });
-
-    button()
-        .selected(move || is_active.get())
-        .app_class("shadow-2xs transition duration-150 ease-out active:scale-[0.97]")
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap_1p5()
-        .h(px(28.0))
-        .px_3()
-        .rounded(px(7.0))
-        .cursor(Cursor::Pointer)
-        .bg(move || {
-            if is_active.get() {
-                pal::PRIMARY
-            } else {
-                pal::RAISED_BG
-            }
-        })
-        .border_1()
-        .border_color(move || {
-            if is_active.get() {
-                pal::PRIMARY_BORDER
-            } else {
-                pal::CONTROL_BORDER
-            }
-        })
-        .hover(move |h| {
-            h.bg(move || {
+        button()
+            .selected(move || is_active.get())
+            .app_class("shadow-2xs transition duration-150 ease-out active:scale-[0.97]")
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1p5()
+            .h(px(28.0))
+            .px_3()
+            .rounded(px(7.0))
+            .cursor(Cursor::Pointer)
+            .bg(move || {
                 if is_active.get() {
-                    pal::PRIMARY_HOVER
+                    pal::primary()
                 } else {
-                    pal::HOVER_SURFACE
+                    pal::RAISED_BG
                 }
             })
-        })
-        .on_press(move || {
-            let mut next = sel_sig.get_untracked();
-            if let Some(pos) = next.iter().position(|x| values_loose_eq(x, &val)) {
-                next.remove(pos);
-            } else {
-                next.push(val.clone());
-            }
-            sel_sig.set(next.clone());
-            cb(next);
-        })
-        .child(when(
-            move || is_active.get(),
-            move || icon_svg("check", 12.0).text_color(pal::PRIMARY_FG),
-        ))
-        .child(
-            text(disp)
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(move || {
+            .border_1()
+            .border_color(move || {
+                if is_active.get() {
+                    pal::primary_border()
+                } else {
+                    pal::control_border()
+                }
+            })
+            .hover(move |h| {
+                h.bg(move || {
                     if is_active.get() {
-                        pal::PRIMARY_FG
+                        pal::primary_hover()
                     } else {
-                        pal::TEXT_SECONDARY
+                        pal::HOVER_SURFACE
                     }
-                }),
+                })
+            })
+            .on_press(move || {
+                let mut next = sel_sig.get_untracked();
+                if let Some(pos) = next.iter().position(|x| values_loose_eq(x, &val)) {
+                    next.remove(pos);
+                } else {
+                    next.push(val.clone());
+                }
+                sel_sig.set(next.clone());
+                cb(next);
+            })
+            .child(when(
+                move || is_active.get(),
+                move || icon_svg("check", 12.0).text_color(pal::primary_fg()),
+            ))
+            .child(
+                text(disp)
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(move || {
+                        if is_active.get() {
+                            pal::primary_fg()
+                        } else {
+                            pal::TEXT_SECONDARY
+                        }
+                    }),
+            )
+            .into_element()
+    };
+    if tip_reason.is_empty() {
+        return chip;
+    }
+    let tip_open = signal(false);
+    popover()
+        .open(move || tip_open.get())
+        .placement(Placement::Top)
+        .align(Align::Center)
+        .offset(px(6.0))
+        .trigger(
+            view()
+                .on_mouse_enter(move |_: &MouseEvent| tip_open.set(true))
+                .on_mouse_leave(move |_: &MouseEvent| tip_open.set(false))
+                .child(chip),
+        )
+        .child(
+            view()
+                .pointer_events(PointerEvents::None)
+                .app_class("shadow-md")
+                .max_w(px(340.0))
+                .px_2p5()
+                .py_1p5()
+                .rounded(px(6.0))
+                .bg(pal::POPOVER_BG)
+                .border_1()
+                .border_color(pal::control_border())
+                .child(text(tip_reason).text_xs().text_color(pal::TEXT_PRIMARY)),
         )
         .into_element()
 }
@@ -211,16 +216,49 @@ pub fn multi_chip_selector_reactive(
                 .count()
         });
 
-        let mut pill_row = view()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .flex_1()
-            .min_w(px(180.0))
-            .gap_1p5();
-        for opt in grp_opts {
-            pill_row = pill_row.child(render_single_multi_chip_reactive(opt, sel_sig, &on_change));
+        let mut contents = view().flex().flex_col().flex_1().min_w(px(0.0)).gap_2();
+        for (index, section) in grp_opts
+            .chunk_by(|a, b| a["subgroup"] == b["subgroup"])
+            .enumerate()
+        {
+            let mut pills = view()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap_1p5();
+            for opt in section {
+                pills = pills.child(render_single_multi_chip_reactive(opt, sel_sig, &on_change));
+            }
+            let mut row = view()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_start()
+                .flex_wrap()
+                .gap_1p5()
+                .when(index > 0, |v| {
+                    v.border_t_1().border_color(pal::BORDER).pt_2()
+                });
+            if let Some(title) = section[0]["subgroup"].as_str().filter(|s| !s.is_empty()) {
+                row = row.child(
+                    view()
+                        .min_h(px(28.0))
+                        .w(px(108.0))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .child(
+                            text(title.to_owned())
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(pal::TEXT_SECONDARY),
+                        ),
+                );
+            }
+            contents = contents.child(row.child(pills));
         }
 
         table = table.child(
@@ -231,7 +269,7 @@ pub fn multi_chip_selector_reactive(
                 .w_full()
                 .px_3()
                 .py_2()
-                .when(g_idx % 2 == 1, |v| v.bg(pal::CARD_SUBTLE))
+                .when(g_idx % 2 == 1, |v| v.bg(pal::card_subtle()))
                 .when(g_idx + 1 < total_groups, |v| {
                     v.border_b_1().border_color(pal::BORDER)
                 })
@@ -258,14 +296,14 @@ pub fn multi_chip_selector_reactive(
                                 .font_family(pal::FONT_MONO)
                                 .text_color(move || {
                                     if active_cnt_memo.get() > 0 {
-                                        pal::BRAND_INK
+                                        pal::brand_ink()
                                     } else {
                                         pal::TEXT_FAINT
                                     }
                                 }),
                         ),
                 )
-                .child(pill_row),
+                .child(contents),
         );
     }
 

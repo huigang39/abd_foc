@@ -136,7 +136,7 @@ pub(super) fn channel_picker(
                                 .items_center()
                                 .justify_center()
                                 .when(entry.checked, |ck| {
-                                    ck.child(icon_svg("check", 12.5).text_color(pal::BRAND_INK))
+                                    ck.child(icon_svg("check", 12.5).text_color(pal::brand_ink()))
                                 }),
                         ),
                 )
@@ -174,7 +174,7 @@ pub(super) fn channel_picker(
                 .cursor(Cursor::Pointer)
                 .bg(pal::RAISED_BG)
                 .border_1()
-                .border_color(pal::CONTROL_BORDER)
+                .border_color(pal::control_border())
                 .hover(|h| h.bg(pal::HOVER_SURFACE))
                 .child(icon_svg("plus", 11.0).text_color(pal::TEXT_SECONDARY))
                 .child(
@@ -194,7 +194,7 @@ pub(super) fn channel_picker(
                 .rounded(px(10.0))
                 .bg(pal::POPOVER_BG)
                 .border_1()
-                .border_color(pal::CONTROL_BORDER)
+                .border_color(pal::control_border())
                 .overflow_hidden()
                 .child(crate::widgets::searchable_commands(
                     add_ch_query,

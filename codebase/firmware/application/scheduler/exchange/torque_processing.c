@@ -84,7 +84,8 @@ bool torque_processing_execute(void *context,
         memcpy(&request, input, sizeof(request));
         if (!torque_harmonic_validate(&request.config) ||
             !torque_harmonic_correction(
-                &request.config, request.phase, request.speed, request.dt, &response))
+                &request.config, request.phase, request.speed, request.output_phase,
+                request.output_speed, request.dt, &response))
             return false;
         memcpy(output, &response, sizeof(response));
         *output_bytes = sizeof(response);

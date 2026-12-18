@@ -6,6 +6,7 @@ license = "MIT OR Apache-2.0"
 description = "Schema-driven embedded firmware configuration server, real-time validator, C code generator, and cross-compiler CLI"
 
 [dependencies]
+actuator-updates.workspace = true
 rt-shared = { workspace = true, features = ["tui"] }
 ratatui.workspace = true
 crossterm.workspace = true

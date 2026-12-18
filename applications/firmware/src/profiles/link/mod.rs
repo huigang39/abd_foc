@@ -176,6 +176,11 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 164, "index": "0x6077:0x00" }
         }),
         json!({
+            "id": "em_torque_nm", "name": "em_torque_nm", "label": "电磁力矩",
+            "group": "输出轴", "type": "f32", "unit": "N·m", "writable": false,
+            "binding": { "mailboxOffset": 160, "index": "0x2602:0x01" }
+        }),
+        json!({
             "id": "motor_position_rad", "name": "motor_position_rad", "label": "电机轴位置",
             "group": "电机轴", "type": "f32", "unit": "rad", "writable": false,
             "binding": { "mailboxOffset": 140, "index": "0x2600:0x01" }
@@ -189,11 +194,6 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "id": "electrical_angle_rad", "name": "electrical_angle_rad", "label": "电角度",
             "group": "电机轴", "type": "f32", "unit": "rad", "writable": false,
             "binding": { "index": "0x2601:0x01" }
-        }),
-        json!({
-            "id": "em_torque_nm", "name": "em_torque_nm", "label": "电磁力矩",
-            "group": "电机轴", "type": "f32", "unit": "N·m", "writable": false,
-            "binding": { "mailboxOffset": 160, "index": "0x2602:0x01" }
         }),
         json!({
             "id": "id_a", "name": "id_a", "label": "d 轴电流",
@@ -232,9 +232,14 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 124, "index": "0x6041:0x00" }
         }),
         json!({
-            "id": "fault_bits", "name": "fault_bits", "label": "故障码",
+            "id": "error_code", "name": "error_code", "label": "故障码",
+            "group": "状态", "type": "u16", "unit": "", "format": "hex", "writable": false,
+            "binding": { "mailboxOffset": 190, "index": "0x603F:0x00" }
+        }),
+        json!({
+            "id": "fault_bits", "name": "fault_bits", "label": "故障字",
             "group": "状态", "type": "u32", "unit": "", "format": "hex", "writable": false,
-            "binding": { "mailboxOffset": 128, "index": "0x603F:0x00" }
+            "binding": { "mailboxOffset": 128, "index": "0x2604:0x04" }
         }),
         json!({
             "id": "calibration_progress", "name": "calibration_progress", "label": "校准进度",
@@ -460,6 +465,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "speedKhz": 4000,
             "elf": elf_path,
             "flashAddress": image_addr,
+            "bootVectorAddress": crate::deployment::external::boot_vector(project).map(|v| format!("0x{v:08X}")),
             "protectedRegions": protected_regions,
             "mailboxAddress": mailbox,
             "parametersAddress": parameters,
@@ -558,6 +564,34 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_channels_keep_both_torques_together_without_rescaling() {
+        let raw: Value = serde_json::from_str(include_str!(
+            "../../../../../projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"
+        )).unwrap();
+        let view = crate::build_view(&crate::project_v3::expand_v3_to_internal(&raw));
+        let link = build_rtlink_profile(&view, None);
+        let scope = crate::rtscope_profile::build_rtscope_profile(&view);
+        for (channels, group) in [
+            (&link["pdo"]["txpdo"], "输出轴"),
+            (&scope["channels"], "TxPDO · 输出轴"),
+        ] {
+            let rows = channels.as_array().unwrap();
+            let load = rows.iter().position(|c| c["id"] == "load_torque_nm").unwrap();
+            let em = &rows[load + 1];
+            assert_eq!(rows[load]["group"], group);
+            assert_eq!(em["id"], "em_torque_nm");
+            assert_eq!(em["group"], group);
+            assert_eq!(em["unit"], "N·m");
+            assert!(em["scale"].is_null());
+            assert_eq!(rows.iter().filter(|c| c["id"] == "em_torque_nm").count(), 1);
+            if group == "输出轴" {
+                assert_eq!(em["binding"]["mailboxOffset"], 160);
+                assert_eq!(em["binding"]["index"], "0x2602:0x01");
+            }
+        }
+    }
 
     #[test]
     fn stm32_mailboxes_follow_the_active_communication_layout() {

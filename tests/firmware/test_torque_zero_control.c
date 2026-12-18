@@ -23,7 +23,7 @@ static DriveState fixture(void) {
                 .zero = {
                     .samples = 2, .timeout_us = 100000, .settle_us = 1000, .sample_us = 1000,
                     .pairs = 2, .max_speed_rad_s = .01f, .max_std_nm = .02f,
-                    .max_drift_nm = .1f, .travel_rad = .02f, .travel_limit_rad = .04f,
+                    .max_drift_nm = .1f, .travel_rad = .02f,
                     .velocity_rad_s = .1f, .acceleration_rad_s2 = 2,
                     .position_tolerance_rad = .001f, .sample_current_a = .1f,
                     .speed_kp = 2000, .pair_gap_nm = .1f, .repeat_nm = .1f,
@@ -32,6 +32,7 @@ static DriveState fixture(void) {
             },
         },
         .sample = {
+            .output_position_rad = 2, .motor_position_rad = 25,
             .frame = {.load_torque_valid = true, .raw_load_torque_nm = .25f,
                       .now_us = UINT32_MAX - 1700u, .load_torque_sequence = UINT32_MAX},
             .output = {.offset_ready = true, .motor_position_valid = true,
@@ -52,6 +53,20 @@ static bool advance(DriveState *drive) {
     return torque_zero_control_step(drive, ready, .001f);
 }
 
+/* Hold the synthetic encoder at the endpoint until the scheduled
+ * trajectory reaches rest. The measurement fixtures below use 1 ms ticks. */
+static bool finish_leg(DriveState *drive) {
+    TorqueZeroState *s = &drive->torque.zero;
+    drive->config.torque.zero.timeout_us = 10000000;
+    const TorqueZeroStage before = s->stage;
+    for (unsigned tick = 0; tick < 1000; ++tick) {
+        if (advance(drive)) return true;
+        if (s->stage != before || !s->active) return false;
+    }
+    assert(0);
+    return false;
+}
+
 static void prepare_and_cancel(void) {
     DriveState drive = fixture();
     drive.config.offset_on_enable = true;
@@ -62,8 +77,9 @@ static void prepare_and_cancel(void) {
     assert(drive.torque.zero.active && drive.torque.zero.origin == .5f);
     assert(drive.torque.zero_prepare_us == 2000);
     assert(!advance(&drive) && drive.torque.zero_current_a == 0);
-    assert(!advance(&drive) && drive.torque.zero_current_a == -1);
-    assert(drive.torque.zero.effort == -2);
+    assert(!advance(&drive) && drive.torque.zero_current_a < 0);
+    assert(drive.torque.zero_current_a > -.05f);
+    assert(drive.torque.zero.effort > -.1f);
     for (unsigned i = 0; i < 4; ++i) {
         DriveState stop = drive;
         stop.command.cancel_zero = i == 0;
@@ -127,11 +143,11 @@ static void pair_gap_in_output_units(float gain, float raw_half_gap, bool pass) 
     assert(!advance(&drive));
     for (unsigned leg = 0; leg < 4; ++leg) {
         const float sign = leg % 2 ? -1.f : 1.f;
-        drive.sample.output.output_position_rad = 2 - sign * .02f;
+        drive.sample.output_position_rad = 2 - sign * .02f;
         drive.sample.frame.raw_load_torque_nm = .25f + sign * raw_half_gap;
-        assert(!advance(&drive));
-        drive.sample.output.output_position_rad = 2;
-        assert(!advance(&drive));
+        assert(!finish_leg(&drive));
+        drive.sample.output_position_rad = 2;
+        assert(!finish_leg(&drive));
         assert(!advance(&drive));
         assert(advance(&drive) == (leg == 3));
         if (!pass && leg == 1) {
@@ -153,10 +169,10 @@ static void feedback_sequence(bool noisy) {
     TorqueZeroState *zero = &drive.torque.zero;
     assert(zero->active && zero->origin == 2);
     for (unsigned leg = 0; leg < 4; ++leg) {
-        drive.sample.output.output_position_rad = zero->origin + (leg % 2 ? .02f : -.02f);
-        assert(!advance(&drive) && zero->stage == TORQUE_ZERO_APPROACH);
-        drive.sample.output.output_position_rad = zero->origin;
-        assert(!advance(&drive) && zero->stage == TORQUE_ZERO_SETTLE);
+        drive.sample.output_position_rad = zero->origin + (leg % 2 ? .02f : -.02f);
+        assert(!finish_leg(&drive) && zero->stage == TORQUE_ZERO_APPROACH);
+        drive.sample.output_position_rad = zero->origin;
+        assert(!finish_leg(&drive) && zero->stage == TORQUE_ZERO_SETTLE);
         assert(!advance(&drive) && zero->count == 1);
         if (noisy) {
             /* Two samples with raw standard deviation .018 pass a raw .02
@@ -178,7 +194,7 @@ static void feedback_sequence(bool noisy) {
     assert(!advance(&drive));
 }
 
-static void paired_reversals(unsigned ramp_directions, bool reverse_sensor) {
+static void paired_reversals(unsigned ramp_directions, bool reverse_sensor, bool recoil) {
     DriveState drive = fixture();
     TorqueControlConfig *t = &drive.config.torque;
     t->zero_output_encoder = true;
@@ -186,18 +202,19 @@ static void paired_reversals(unsigned ramp_directions, bool reverse_sensor) {
     t->zero.pair_gap_nm = 1.2f;
     t->sensor_gain = reverse_sensor ? -2 : 2;
     t->harmonic.gain = 1;
+    if (recoil) drive.sample.output_position_rad = 13027.125;
     assert(!advance(&drive));
     TorqueZeroState *z = &drive.torque.zero;
     const float residual = reverse_sensor ? -.15f : .15f;
     for (unsigned leg = 0; leg < 4; ++leg) {
         const float sign = leg % 2 ? -1.f : 1.f;
-        const float start = z->origin - sign * .02f;
-        drive.sample.output.output_position_rad = start;
+        const double start = z->origin - sign * .02;
+        drive.sample.output_position_rad = start;
         drive.sample.frame.raw_load_torque_nm = .25f - sign * residual;
-        assert(!advance(&drive) && z->stage == TORQUE_ZERO_APPROACH);
+        assert(!finish_leg(&drive) && z->stage == TORQUE_ZERO_APPROACH);
         if ((leg % 2) < ramp_directions) {
             for (unsigned i = 1; i <= 10; ++i) {
-                drive.sample.output.output_position_rad = start + sign * i * .0002f;
+                drive.sample.output_position_rad = start + sign * i * .0002f;
                 drive.torque.harmonic_nm = .015f * i;
                 drive.sample.frame.raw_load_torque_nm = .25f + sign * residual * (.2f * i - 1)
                     + drive.torque.harmonic_nm / t->sensor_gain;
@@ -210,10 +227,16 @@ static void paired_reversals(unsigned ramp_directions, bool reverse_sensor) {
                 }
             }
         }
-        drive.sample.output.output_position_rad = z->origin;
+        drive.sample.output_position_rad = z->origin;
         drive.torque.harmonic_nm = 0;
         drive.sample.frame.raw_load_torque_nm = .25f + sign * residual;
-        assert(!advance(&drive) && z->stage == TORQUE_ZERO_SETTLE);
+        assert(!finish_leg(&drive) && z->stage == TORQUE_ZERO_SETTLE);
+        if (recoil) {
+            /* Unequal release distances move the apparent midpoint. */
+            const double distance = leg % 2 ? .00008 : .00016;
+            drive.sample.output_position_rad -= sign * distance;
+            drive.sample.frame.raw_load_torque_nm -= sign * copysignf(150, residual) * distance;
+        }
         assert(!advance(&drive) && z->count == 1);
         assert(advance(&drive) == (leg == 3));
     }
@@ -222,6 +245,11 @@ static void paired_reversals(unsigned ramp_directions, bool reverse_sensor) {
     assert(drive.torque.residual.direction == -1);
     const float expected_k = ramp_directions == 2 ? 150 : 0;
     assert(fabsf(t->residual.model.stiffness_raw_nm_rad - expected_k) < .1f);
+    if (recoil) {
+        assert(drive.torque.residual.tracking);
+        assert(fabsf(drive.torque.residual.lower + .92f) < 1e-4f);
+        assert(drive.torque.residual.lower == drive.torque.residual.upper);
+    }
 }
 
 int main(void) {
@@ -232,9 +260,11 @@ int main(void) {
     pair_gap_in_output_units(.9559f, .62f, true);
     feedback_sequence(false);
     feedback_sequence(true);
-    paired_reversals(2, true);
-    paired_reversals(2, false);
-    paired_reversals(1, false);
-    paired_reversals(0, true);
+    paired_reversals(2, true, false);
+    paired_reversals(2, false, false);
+    paired_reversals(1, false, false);
+    paired_reversals(0, true, false);
+    paired_reversals(2, true, true);
+    paired_reversals(2, false, true);
     return 0;
 }

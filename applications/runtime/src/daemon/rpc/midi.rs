@@ -39,12 +39,14 @@ pub(super) fn handle(
             if !state.connected {
                 return Err("尚未连接关节设备，无法播放 MIDI".into());
             }
+            if state.transport == "ethercat" && !state.has_ethercat_pdo() {
+                return Err("当前 EtherCAT 设备不支持周期 PDO 发声".into());
+            }
             if state.gravity_running() {
                 return Err("重力控制进行中，无法播放 MIDI".into());
             }
             if state.midi.playing && !state.midi.paused {
-                state.midi.paused = true;
-                state.midi.stop_pulse_pending = true;
+                state.midi.pause();
                 state.push_log("info", "midi", "已暂停 MIDI 播放");
             } else {
                 if state.midi.position_s >= state.midi.duration_s() - 0.02 {
@@ -75,8 +77,7 @@ pub(super) fn handle(
         }
         "midi.seek" => {
             if let Some(pos) = params.get("positionS").and_then(as_f64) {
-                let dur = state.midi.duration_s();
-                state.midi.position_s = pos.clamp(0.0, dur.max(0.0));
+                state.midi.seek(pos);
             }
             state.revision += 1;
             Ok(state.build_fast_state())

@@ -1,3 +1,5 @@
+mod boot_vectors;
+
 use super::stm32::{Startup, gcc_link_args};
 use crate::terminal::{tr, tr_format};
 use crate::{
@@ -125,6 +127,7 @@ pub fn compile(
     root: &Path,
     manifest: &mut Value,
     project: &Value,
+    full: bool,
     progress: &(dyn Fn(&str) + Sync),
 ) -> Result<Value, String> {
     let root = root.canonicalize().map_err(|e| e.to_string())?;
@@ -148,6 +151,7 @@ pub fn compile(
         return Err("当前分层编译包仅适用于 STM32H745, 请为此平台选择源代码编译".into());
     }
     let flash_layout = crate::generator::flash::resolve(project)?;
+    let boot_vector = flash_layout["cm7"]["bootVectorAddress"].as_u64();
     let boot_config = crate::bootloader::resolve(project)?;
     let dep_spec = crate::deployment::inspect(project);
     let cm4_external = dep_spec.is_core_external("cm4");
@@ -166,12 +170,12 @@ pub fn compile(
     }
     if crate::generator::hpm_board::is_target(project) {
         return crate::compiler_hpm::compile(
-            workspace, &root, manifest, project, &spec, &report, progress,
+            workspace, &root, manifest, project, &spec, &report, full, progress,
         );
     }
     if platform.backend == crate::platforms::Backend::Generic {
         return crate::compiler_generic::compile(
-            workspace, &root, manifest, project, &spec, platform, progress,
+            workspace, &root, manifest, project, &spec, platform, full, progress,
         );
     }
     let (mailbox_address, parameters_address) = platform.mailbox_addresses(project);
@@ -210,7 +214,7 @@ pub fn compile(
     let output = root.join("build");
     fs::create_dir_all(&output).map_err(|e| e.to_string())?;
     if lto && arm {
-        for layer in ["hw", "algo", "app", "realtime"] {
+        for layer in ["hw", "algo", "app", "apphi", "realtime"] {
             fs::write(output.join(format!("lto_{layer}.h")),format!("#pragma clang section text=\".abd_{layer}_text\" rodata=\".abd_{layer}_rodata\"\n")).map_err(|e|e.to_string())?;
         }
     }
@@ -352,7 +356,7 @@ pub fn compile(
         }
         tools.insert(stem, executable);
     }
-    let startup = if arm {
+    let mut startup = if arm {
         let original =
             fs::read_to_string(device.join("Source/Templates/arm/startup_stm32h745xx.s"))
                 .map_err(|e| e.to_string())?;
@@ -370,6 +374,11 @@ pub fn compile(
     } else {
         device.join("Source/Templates/gcc/startup_stm32h745xx.s")
     };
+    if boot_vector.is_some() {
+        let source = fs::read_to_string(&startup).map_err(|e| e.to_string())?;
+        startup = output.join("foc_startup_neo_cm7.s");
+        fs::write(&startup, boot_vectors::mirror(&source, arm)?).map_err(|e| e.to_string())?;
+    }
     let mut images = Vec::new();
     let mut symbols = json!({});
     let cores: &[&str] = if shared_memory || cm4_external {
@@ -394,7 +403,16 @@ pub fn compile(
             u["core"] == core && (arm || !text(&u["source"]).ends_with("/arm_runtime.c"))
         }) {
             let layer = crate::layer_packages::module_layer(text(&unit["moduleId"]));
-            let module = format!("{layer}_{}", text(&unit["moduleId"]).replace('-', "_"));
+            let module_id = text(&unit["moduleId"]);
+            // Split application objects on either side of the fixed NEO boot vectors.
+            // Both groups still belong to the same application layer and archive.
+            let module = if boot_vector.is_some() && core == "cm7"
+                && matches!(module_id, "app-calibration" | "app-params")
+            {
+                format!("apphi_{}", module_id.trim_start_matches("app-"))
+            } else {
+                format!("{layer}_{}", module_id.replace('-', "_"))
+            };
             units.push(Unit {
                 source: contained(&root, text(&unit["source"]))?,
                 name: format!(
@@ -602,6 +620,8 @@ pub fn compile(
                             "realtime"
                         } else if unit.name.contains("_algo_") {
                             "algo"
+                        } else if unit.name.contains("_apphi_") {
+                            "apphi"
                         } else if unit.name.contains("_app_") {
                             "app"
                         } else {
@@ -635,7 +655,7 @@ pub fn compile(
                 .is_some_and(|v| v == "c" || v == "S");
             let (dep_path, sig_path) =
                 crate::incremental::dep_and_sig_paths(&cache_dir, &format!("{core}_{}", unit.name));
-            if crate::incremental::is_up_to_date(
+            if !full && crate::incremental::is_up_to_date(
                 &file_cache,
                 &object,
                 uses_depfile.then_some(dep_path.as_path()),
@@ -713,7 +733,7 @@ pub fn compile(
             let asm_key = format!("{}:{version}", external(&tools["armasm"]));
             let (_, sig_path) =
                 crate::incremental::dep_and_sig_paths(&cache_dir, &format!("{core}_startup"));
-            if crate::incremental::is_up_to_date(
+            if !full && crate::incremental::is_up_to_date(
                 &file_cache,
                 &object,
                 None,
@@ -764,6 +784,8 @@ pub fn compile(
                     "realtime"
                 } else if name.contains("_algo_") {
                     "algo"
+                } else if name.contains("_apphi_") {
+                    "apphi"
                 } else if name.contains("_app_") {
                     "app"
                 } else {
@@ -813,6 +835,9 @@ pub fn compile(
                 format!("--list={}", external(&output.join(format!("{core}.map")))),
                 format!("--output={}", external(&elf)),
             ];
+            if core == "cm7" && boot_vector.is_some() {
+                args.push("--keep=*(ABD_BOOT_VECTOR)".into());
+            }
             if lto {
                 args.extend([
                     "--lto".into(),
@@ -823,7 +848,7 @@ pub fn compile(
                 ]);
             }
             args.extend(objects.iter().map(|p| external(p)));
-            if crate::incremental::is_link_up_to_date(
+            if !full && crate::incremental::is_link_up_to_date(
                 &file_cache,
                 &elf,
                 &binary,
@@ -870,7 +895,7 @@ pub fn compile(
                 ]);
             }
             let args = gcc_link_args(args, Startup::Cmsis, &objects, &linker_script, &elf);
-            if crate::incremental::is_link_up_to_date(
+            if !full && crate::incremental::is_link_up_to_date(
                 &file_cache,
                 &elf,
                 &binary,
@@ -946,6 +971,9 @@ pub fn compile(
             return Err(format!("{core} ELF entry与向量Reset_Handler不一致"));
         }
         if core == "cm7" && flash_layout.get("layers").is_some() {
+            if let Some(vector) = boot_vector {
+                boot_vectors::verify(&object, &data, address, vector, arm)?;
+            }
             for (id, arm_name) in [("algo", "ER_ALGO"), ("app", "ER_APP")] {
                 let section_name = if arm {
                     arm_name.to_owned()
@@ -1336,7 +1364,7 @@ pub fn compile(
             "boot": dep_spec.boot.as_str(),
             "externalCores": dep_spec.cores.iter().filter(|c| c.ownership == crate::deployment::CoreOwnership::External).map(|c| &c.id).collect::<Vec<_>>(),
             "preserved": flash_layout.get("preserved").cloned().unwrap_or(Value::Null),
-            "applicationAddress": flash_layout["cm7"]["address"]
+            "applicationAddress": boot_vector.unwrap_or(flash_layout["cm7"]["address"].as_u64().unwrap_or_default())
         })
     } else {
         Value::Null
@@ -1350,6 +1378,9 @@ pub fn compile(
         .find(|image| image["core"] == "cm7")
         .ok_or("缺少 CM7 镜像")?;
     updates["identity"]["imageAddress"] = cm7_image["address"].clone();
+    if let Some(vector) = boot_vector {
+        updates["identity"]["bootVectorAddress"] = json!(vector);
+    }
     updates["identity"]["resetHandler"] = cm7_image["resetVector"].clone();
     updates["operationTransports"] = json!({"jlink":true,"ethercat":ethercat || shared_memory,"sharedMemory":shared_memory,"exclusiveControl":true,"revision":1});
     updates["flashLayout"] = flash_layout;

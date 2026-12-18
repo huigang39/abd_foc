@@ -1,10 +1,10 @@
 ﻿function Write-PortableArchive([string]$Payload, [string]$OutputDirectory, [string]$Version, [string]$Edition) {
     $guide = @(
-        "RTStudio $Version | Windows 10 / 11 x64"
+        "ABD-FOC $Version | Windows 10 / 11 x64"
         ''
-        '将整个 RTStudio 文件夹解压到可写目录，双击 rtstudio.exe。'
+        '将整个 ABD-FOC 文件夹解压到可写目录，双击 rtstudio.exe。'
         '请保留同目录的辅助程序和资源。工程位于 projects，打开对应的 .rtcode.json 文件。'
-        '首次使用建议解压到较短的路径，例如 D:\RTStudio。更新前请备份自己的工程和记录。'
+        '首次使用建议解压到较短的路径，例如 D:\ABD-FOC。更新前请备份自己的工程和记录。'
         ''
         '应用不含源码库和平台 SDK。在“构建 → 检查环境”中，分别导入源码库及当前平台的 ZIP 或目录。'
         '使用 EtherCAT 的 STM32H7 工程还需单独导入 SSC。更新应用后可以继续使用已导入的组件。'
@@ -20,7 +20,7 @@
         '启动软件和查看工程无需安装这些驱动。'
     )
     $guide | Set-Content -LiteralPath (Join-Path $Payload 'README.txt') -Encoding UTF8
-    $name = "RTStudio-$Version-Windows-x64-$Edition.zip"
+    $name = "ABD-FOC-$Version-Windows-x64-$Edition.zip"
     Write-PackageArchive $Payload $OutputDirectory $name
 }
 

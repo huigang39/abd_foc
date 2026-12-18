@@ -5,6 +5,7 @@ mod connection;
 mod diagnostics;
 mod panels;
 mod registration;
+mod releases;
 
 #[cfg(test)]
 #[path = "../../../tests/support/project_profiles.rs"]
@@ -96,8 +97,8 @@ fn build_root(config: LaunchConfig) -> Root {
     let mut root = Root::new::<StudioApp>(StudioAppProps::default)
         .app_id("dev.rtstudio.app")
         .appearance(Appearance::System)
-        .font(include_bytes!("../../../assets/fonts/Digital-7-Mono.ttf").as_slice())
         .main_window(mw);
+    root = root.font(include_bytes!("../../../assets/fonts/ABD-LCD.ttf").as_slice());
     if let Ok(toks) = nsh_base::tokens_of(Some(rtstudio_ui::theme::GALLERY_THEME_JSON)) {
         root = root.tokens(toks);
     }
@@ -113,7 +114,7 @@ fn launch(config: LaunchConfig) -> std::process::ExitCode {
     let root = build_root(config);
     let options = AppOptions {
         app_id: "dev.rtstudio.app".into(),
-        title: "rtstudio".into(),
+        title: "ABD-FOC".into(),
         appearance: WinAppearance::System,
         size: (1380, 860),
         limits: Limits::standalone(),
@@ -130,7 +131,7 @@ fn launch(config: LaunchConfig) -> std::process::ExitCode {
     let root = build_root(config);
     let options = AppOptions {
         app_id: "dev.rtstudio.app".into(),
-        title: "rtstudio".into(),
+        title: "ABD-FOC".into(),
         appearance: MacAppearance::System,
         size: (1380, 860),
         limits: Limits::standalone(),
@@ -149,7 +150,7 @@ fn launch(config: LaunchConfig) -> std::process::ExitCode {
     let root = build_root(config);
     let options = AppOptions {
         app_id: "dev.rtstudio.app".into(),
-        title: "rtstudio".into(),
+        title: "ABD-FOC".into(),
         appearance: LinuxAppearance::System,
         size: (1380, 860),
         limits: Limits::standalone(),
@@ -160,11 +161,50 @@ fn launch(config: LaunchConfig) -> std::process::ExitCode {
 }
 
 fn main() -> std::process::ExitCode {
-    install();
     let raw: Vec<_> = std::env::args().skip(1).collect();
+    if raw.first().is_some_and(|s| s == "update") {
+        return update_command(&raw[1..]);
+    }
     let opts = rtstudio_ui::terminal::parse("rtstudio", &raw);
+    if let Some(code) = actuator_updates::route("rtstudio", cli::is_gui(&opts)) {
+        return code;
+    }
+    install();
     if cli::is_gui(&opts) {
         return launch(parse_launch_config(&opts.args));
     }
     cli::run(&opts)
+}
+
+fn update_command(args: &[String]) -> std::process::ExitCode {
+    let result = (|| -> Result<_, String> {
+        let store = actuator_updates::Store::installed().ok_or("当前目录未配置签名更新")?;
+        let v: Vec<_> = args
+            .iter()
+            .map(String::as_str)
+            .filter(|a| *a != "--json")
+            .collect();
+        match v.as_slice(){
+            [] | ["status"]=>{},
+            ["pause"]=>store.pause(true)?,
+            ["resume"]=>store.pause(false)?,
+            ["rollback"]=>store.rollback()?,
+            ["cancel"]=>store.cancel()?,
+            ["check"]=>store.check(false)?,
+            ["stage",tag]=>{store.stage_tag(tag)?;},
+            ["import",file]=>{store.import(std::path::Path::new(file))?;},
+            _=>return Err("update status | check | pause | resume | rollback | cancel | stage <版本> | import <清单>".into())
+        }
+        store.status()
+    })();
+    match result {
+        Ok(s) => {
+            println!("{}", serde_json::json!(s));
+            std::process::ExitCode::SUCCESS
+        }
+        Err(e) => {
+            println!("{}", serde_json::json!({"error":e}));
+            std::process::ExitCode::FAILURE
+        }
+    }
 }

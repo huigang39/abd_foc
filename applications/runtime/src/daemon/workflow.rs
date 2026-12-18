@@ -1,4 +1,5 @@
 use super::*;
+use rt_shared::diagnostics::FRICTION_TEMP_REFUSAL;
 
 pub(super) fn state_channel(wf: &Value) -> &str {
     wf["poll"]["stateChannel"]
@@ -16,8 +17,24 @@ pub(super) fn friction_report(wf: &Value) -> bool {
 }
 
 impl RtlinkDaemonState {
+    pub(super) fn legacy_friction(&self) -> bool {
+        self.connected
+            && (self.has_seqlock_mailbox() || self.has_canfd_pdo() || self.has_ethercat_pdo())
+            && !self.thermal_friction_supported
+    }
+
     pub(super) fn apply_declarative_writes(&mut self, writes_obj: &serde_json::Map<String, Value>) {
-        let use_seqlock = self.has_seqlock_mailbox() || self.has_canfd_pdo();
+        // A newer motion request supersedes a pending position hold.
+        if writes_obj.keys().any(|key| {
+            matches!(
+                key.strip_prefix("rxpdo.").unwrap_or(key),
+                "target" | "controlword" | "mode"
+            )
+        }) {
+            self.pp_hold = Default::default();
+        }
+        let use_seqlock =
+            self.has_seqlock_mailbox() || self.has_canfd_pdo() || self.has_ethercat_pdo();
         let mut hold_pulse: Option<u8> = None;
         let mut cmd_pulses: Vec<u8> = Vec::new();
 
@@ -84,10 +101,45 @@ impl RtlinkDaemonState {
         }
     }
 
+    pub(super) fn running_calibration(&self) -> Option<&str> {
+        self.workflow_states.iter().find_map(|(id, phase)| {
+            matches!(phase, WorkflowPhase::Running { .. }).then_some(id.as_str())
+        })
+    }
+
+    pub(super) fn disable_available(&self) -> bool {
+        self.connected
+            && (self.is_drive_enabled()
+                || self.gravity_running()
+                || self.feedback_calibrating()
+                || self.running_calibration().is_some())
+    }
+
     pub(super) fn feedback_calibrating(&self) -> bool {
         self.txpdo_values
             .get("valid_flags")
             .is_some_and(|flags| *flags as u32 & 16 != 0)
+    }
+
+    // The all-points command starts at 20 C. A cold winding can preheat.
+    // Only a valid reading above the band can rule out starting this point.
+    fn friction_temperature_refusal(&self, command: u8) -> Option<String> {
+        let target = match command {
+            0x90 | 0x91 => 20,
+            0x92 => 40,
+            0x93 => 60,
+            0x94 => 80,
+            _ => return None,
+        };
+        let flags = *self.txpdo_values.get("valid_flags")? as u8;
+        let motor = *self.txpdo_values.get("motor_temp_c")?;
+        let (low, high) = (target - 10, target + 10);
+        if flags & 64 == 0 || !motor.is_finite() || motor <= f64::from(high) {
+            return None;
+        }
+        Some(format!(
+            "绕组温度 {motor:.2} ℃，高于 {target} ℃ 档的辨识范围 {low}–{high} ℃，请冷却后重试"
+        ))
     }
 
     pub fn poll_workflows(&mut self) {
@@ -110,10 +162,11 @@ impl RtlinkDaemonState {
             .unwrap_or_default() as u32;
         let error = self
             .txpdo_values
-            .get("calibration_error")
+            .get("error_code")
             .copied()
-            .unwrap_or_default() as u8;
-        let mut timed_out = Vec::new();
+            .unwrap_or_default() as u16;
+        let identity = rt_shared::drive_error::identity(&self.profile.diagnostics, error);
+        let mut aborted = Vec::new();
 
         for wf in &self.profile.workflows {
             let wf_id = wf["id"].as_str().unwrap_or("");
@@ -121,6 +174,7 @@ impl RtlinkDaemonState {
                 started,
                 progress_tenths,
                 feedback_seen,
+                prior_error,
             }) = self.workflow_states.get(wf_id).copied()
             else {
                 continue;
@@ -144,11 +198,23 @@ impl RtlinkDaemonState {
                 timeout_s.min(15.0)
             };
             if started.elapsed().as_secs_f64() > timeout_s {
-                timed_out.push((wf.clone(), feedback_seen || active));
+                let reason = if feedback_seen || active {
+                    "校准超时"
+                } else if wf_id == "electrical_zero" {
+                    "等待设备响应超时，未检测到通电对齐"
+                } else {
+                    "等待硬件响应超时"
+                };
+                aborted.push((wf.clone(), reason.to_owned()));
                 continue;
             }
 
-            if !friction_report(wf)
+            // A stationary encoder can fill the scatter buffer with noise
+            // while the device is still waiting to start calibration.
+            let needs_feedback = poll["requireFeedback"] == true;
+            let seen = feedback_seen || active || !needs_feedback;
+            if seen
+                && !friction_report(wf)
                 && let Some(cap) = poll["captureScatter"].as_object()
                 && let (Some(x_ch), Some(y_ch)) = (
                     cap.get("xChannel").and_then(Value::as_str),
@@ -183,28 +249,65 @@ impl RtlinkDaemonState {
                 .copied()
                 .filter(|v| v.is_finite());
             let stage = self.txpdo_values.get(state_ch).copied();
-            let needs_feedback = poll["requireFeedback"] == true;
-            let seen = feedback_seen || active || !needs_feedback;
-            if needs_feedback && (faults & !ELECTRICAL_OFFSET != 0 || (feedback_seen && error != 0))
+            // A thermal check can reject a start before the active bit is ever set.
+            // The failure stage and code can both persist from a previous run.
+            if !seen
+                && friction_report(wf)
+                && stage == Some(0x5f as f64)
+                && identity & 0xff00 == 0xc000
+                && error != prior_error
+            {
+                let detail = rt_shared::drive_error::calibration_detail(identity)
+                    .map_or("设备拒绝启动", |(_, reason)| reason);
+                let temperature = self
+                    .txpdo_values
+                    .get("motor_temp_c")
+                    .filter(|v| identity == 0xc05d && v.is_finite())
+                    .map(|v| format!("，绕组温度 {v:.2} ℃"))
+                    .unwrap_or_default();
+                aborted.push((
+                    wf.clone(),
+                    format!("未启动，{detail}{temperature}（故障码 0x{error:04X}）"),
+                ));
+                continue;
+            }
+            if needs_feedback && (faults & !ELECTRICAL_OFFSET != 0
+                || (identity & 0xff00 == 0xc000 && (feedback_seen || error != prior_error)))
             {
                 self.workflow_states
                     .insert(wf_id.to_owned(), WorkflowPhase::Idle);
                 self.revision += 1;
-                let detail = poll["errors"][error.to_string()]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .map(|s| format!("，{s}"))
-                    .unwrap_or_default();
+                let detail = if let Some((_, reason)) = rt_shared::drive_error::calibration_detail(identity) {
+                    let axis = match (wf_id, stage) {
+                        ("encoder_joint", Some(value)) if value == 0x36 as f64 => "输出轴端，",
+                        ("encoder_joint", Some(value)) if value == 0x3f as f64 => "电机端，",
+                        _ => "",
+                    };
+                    format!("{axis}故障码 0x{error:04X}，{reason}")
+                } else {
+                    rt_shared::drive_error::describe_mapped(error, identity, faults, 0)
+                };
                 finished.push((
                     "error",
                     format!(
-                        "{}失败，故障码 0x{faults:04X}，校准码 0x{error:02X}{detail}",
+                        "「{}」失败，{detail}",
                         wf["title"].as_str().unwrap_or(wf_id)
                     ),
                 ));
                 continue;
             }
             if !seen {
+                if prior_error != error {
+                    self.workflow_states.insert(
+                        wf_id.to_owned(),
+                        WorkflowPhase::Running {
+                            started,
+                            progress_tenths,
+                            feedback_seen,
+                            prior_error: error,
+                        },
+                    );
+                }
                 continue;
             }
             let is_ready = stage.is_some_and(|v| {
@@ -235,7 +338,7 @@ impl RtlinkDaemonState {
                                 .as_str()
                         })
                         .unwrap_or(title);
-                    finished.push(("info", format!("{label}完成")));
+                    finished.push(("info", format!("「{label}」完成")));
                     WorkflowPhase::Committed
                 };
                 self.workflow_states.insert(wf_id.to_owned(), phase);
@@ -247,6 +350,7 @@ impl RtlinkDaemonState {
                         started,
                         progress_tenths: tenths,
                         feedback_seen: seen,
+                        prior_error: error,
                     },
                 );
             }
@@ -255,7 +359,7 @@ impl RtlinkDaemonState {
             self.push_log(level, "calibration", message);
         }
 
-        for (wf, responded) in timed_out {
+        for (wf, reason) in aborted {
             let wf_id = wf["id"].as_str().unwrap_or("");
             let title = wf["title"].as_str().unwrap_or(wf_id);
             if let Some(disc_writes) = wf["onDiscard"]["writes"].as_object().cloned() {
@@ -264,11 +368,6 @@ impl RtlinkDaemonState {
             self.workflow_states
                 .insert(wf_id.to_owned(), WorkflowPhase::Idle);
             self.revision += 1;
-            let reason = if responded {
-                "校准超时"
-            } else {
-                "等待硬件响应超时"
-            };
             self.push_log(
                 "warn",
                 "workflow",
@@ -285,7 +384,7 @@ impl RtlinkDaemonState {
                 "info",
                 "workflow",
                 format!(
-                    "{title} 采集完成，请核对特性曲线后点击「{confirm_lbl}」或「{discard_lbl}」"
+                    "「{title}」采集完成，请核对特性曲线后点击「{confirm_lbl}」或「{discard_lbl}」"
                 ),
             );
             if friction_report(&wf) {
@@ -295,6 +394,11 @@ impl RtlinkDaemonState {
                     self.parameters.friction = json!({"error":"当前连接没有提供摩擦辨识实测点"});
                 }
                 continue;
+            }
+            if self.has_seqlock_mailbox() && parameters::address(&self.profile).is_some() {
+                // Zero and harmonic calibration install their preview in RAM.
+                // Refresh so the pending chart cannot show the previous fit.
+                self.parameters.refresh_after_calibration();
             }
             if let Some(model_id) = wf["poll"]["previewScopeModel"]
                 .as_str()
@@ -339,6 +443,48 @@ impl RtlinkDaemonState {
             .and_then(|v| v["writes"].as_object().cloned())
             .or_else(|| wf["onStart"]["writes"].as_object().cloned());
         if let Some(writes) = writes_opt {
+            let command = writes
+                .get("rxpdo.cal_command")
+                .or_else(|| writes.get("rxpdo.flags"))
+                .and_then(as_f64)
+                .map(|v| v.round() as u8);
+            if matches!(command, Some(0x90..=0x94)) && self.legacy_friction() {
+                let reason = "当前固件不支持分温辨识，请更新源码库并重新编译、烧录固件";
+                self.push_log(
+                    "warn",
+                    "calibration",
+                    format!("「摩擦辨识」未启动，{reason}"),
+                );
+                return Err(reason.into());
+            }
+            if matches!(command, Some(0x80 | 0x81 | 0x90..=0x94))
+                && (self.has_seqlock_mailbox() || self.has_canfd_pdo() || self.has_ethercat_pdo())
+            {
+                if self
+                    .txpdo_values
+                    .get("valid_flags")
+                    .is_some_and(|v| *v as u8 & 8 == 0)
+                {
+                    return Err("请先完成电角度零位校准，确认驱动就绪后再辨识".into());
+                }
+                if self
+                    .txpdo_values
+                    .get("statusword")
+                    .is_some_and(|v| *v as u16 & 4 != 0)
+                {
+                    return Err("请先失能，再启动辨识".into());
+                }
+            }
+            if friction_report(&wf)
+                && let Some(reason) = command.and_then(|cmd| self.friction_temperature_refusal(cmd))
+            {
+                self.push_log(
+                    "warn",
+                    "calibration",
+                    format!("「摩擦辨识」未启动，{reason}"),
+                );
+                return Err(format!("{FRICTION_TEMP_REFUSAL}，{reason}"));
+            }
             self.apply_declarative_writes(&writes);
         }
         if let Some(ref mv) = matched_variant
@@ -362,6 +508,11 @@ impl RtlinkDaemonState {
                 started: Instant::now(),
                 progress_tenths: 0,
                 feedback_seen: false,
+                prior_error: self
+                    .txpdo_values
+                    .get("error_code")
+                    .copied()
+                    .unwrap_or_default() as u16,
             },
         );
         let title = wf["title"].as_str().unwrap_or(wf_id);
@@ -402,11 +553,7 @@ impl RtlinkDaemonState {
         self.workflow_states
             .insert(wf_id.to_owned(), WorkflowPhase::Committed);
         let title = wf["title"].as_str().unwrap_or(wf_id).to_owned();
-        self.push_log(
-            "info",
-            "calibration",
-            format!("已确认「{title}」结果并写入 Flash"),
-        );
+        self.push_log("info", "calibration", format!("「{title}」已确认写入"));
         if !friction_report(&wf)
             && let Some(model_id) = wf["onConfirm"]["commitScopeModel"]
                 .as_str()
@@ -426,15 +573,23 @@ impl RtlinkDaemonState {
         if !running && self.workflow_states.get(wf_id) != Some(&WorkflowPhase::PendingConfirm) {
             return;
         }
-        if let Some(wf) = self
+        let workflow = self
             .profile
             .workflows
             .iter()
             .find(|w| w["id"].as_str() == Some(wf_id))
-            .cloned()
+            .cloned();
+        let title = workflow
+            .as_ref()
+            .and_then(|wf| wf["title"].as_str())
+            .unwrap_or(wf_id);
+        if let Some(wf) = &workflow
             && let Some(writes) = wf["onDiscard"]["writes"].as_object().cloned()
         {
             self.apply_declarative_writes(&writes);
+            if friction_report(wf) {
+                self.parameters.clear_friction();
+            }
             if !running
                 && self.has_seqlock_mailbox()
                 && parameters::address(&self.profile).is_some()
@@ -445,12 +600,12 @@ impl RtlinkDaemonState {
         self.workflow_states
             .insert(wf_id.to_owned(), WorkflowPhase::Idle);
         self.archive.cancel();
-        let action = if running {
-            "已中止校准"
+        let message = if running {
+            format!("已中止「{title}」")
         } else {
-            "已放弃校准结果"
+            format!("已放弃「{title}」的校准结果")
         };
-        self.push_log("warn", "calibration", format!("{action} ({wf_id})"));
+        self.push_log("warn", "calibration", message);
         self.revision += 1;
     }
 }

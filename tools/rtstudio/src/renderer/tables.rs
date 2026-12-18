@@ -1,14 +1,126 @@
 use super::*;
+use std::collections::{BTreeSet, HashMap};
+
+fn collect_detail_cards(cards: &[Value]) -> HashMap<String, Vec<Value>> {
+    cards
+        .iter()
+        .filter_map(|card| {
+            let id = card["id"].as_str()?;
+            let fields = card["fields"].as_array()?;
+            if fields.is_empty() {
+                return None;
+            }
+            Some((id.to_owned(), fields.clone()))
+        })
+        .collect()
+}
+
+fn toggle_expanded(sig: Signal<BTreeSet<String>>, id: &str) {
+    let mut set = sig.get_untracked();
+    if !set.remove(id) {
+        set.insert(id.to_owned());
+    }
+    sig.set(set);
+}
+
+pub(super) fn render_table_details_toggle(ctx: &StudioCtx, cards_path: &str) -> AnyElement {
+    let path = cards_path.to_owned();
+    let c = ctx.clone();
+    dynamic(move || {
+        let ids: Vec<String> = with_tracked_data(&c, false, false, |dc| {
+            dc.rows(&path)
+                .iter()
+                .filter(|card| card["fields"].as_array().is_some_and(|f| !f.is_empty()))
+                .filter_map(|card| card["id"].as_str().map(str::to_owned))
+                .collect()
+        });
+        if ids.is_empty() {
+            return view().into_element();
+        }
+        let expanded = c.fault_expanded.get();
+        let open_count = ids.iter().filter(|id| expanded.contains(*id)).count();
+        let all_open = open_count == ids.len();
+        let sig = c.fault_expanded;
+        let mut bar = view().flex().flex_row().items_center().gap_1p5();
+        if open_count > 0 {
+            let ids_collapse = ids.clone();
+            bar = bar.child(action_btn(
+                "收起全部",
+                Some("minimize"),
+                BtnTone::Ghost,
+                false,
+                move || {
+                    let mut next = sig.get_untracked();
+                    for id in &ids_collapse {
+                        next.remove(id);
+                    }
+                    sig.set(next);
+                },
+            ));
+        }
+        if !all_open {
+            bar = bar.child(action_btn(
+                "展开全部参数",
+                Some("sliders"),
+                BtnTone::Ghost,
+                false,
+                move || {
+                    let mut next = sig.get_untracked();
+                    for id in &ids {
+                        next.insert(id.clone());
+                    }
+                    sig.set(next);
+                },
+            ));
+        }
+        bar.into_element()
+    })
+    .into_element()
+}
 
 pub(super) fn render_data_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let rows_path = block["rowsPath"].as_str().unwrap_or("").to_owned();
+    let detail_cards_path = block["detailCardsPath"].as_str().map(str::to_owned);
     let cols = block["columns"].as_array().cloned().unwrap_or_default();
     let c = ctx.clone();
+    let group_by = block["groupBy"].as_str().map(str::to_owned);
+    let subgroup_by = block["subgroupBy"].as_str().map(str::to_owned);
+    let saved_toc = use_context::<PageTocRegistry>();
+    let reorder = block["reorderable"] == true;
     let min_width = block["minWidth"].as_f64().unwrap_or_default() as f32;
 
     dynamic(move || {
+        if let Some(toc) = &saved_toc {
+            provide_context(toc.clone());
+        }
         let table = with_tracked_data(&c, false, false, |dc| {
-            build_table_view(&c, &cols, dc.rows(&rows_path))
+            let rows = dc.rows(&rows_path);
+            let details = detail_cards_path
+                .as_deref()
+                .map(|path| collect_detail_cards(dc.rows(path)));
+            let Some(key) = group_by.as_deref() else {
+                return build_table_view(&c, &cols, rows, reorder, details.as_ref());
+            };
+            // Keep the service's display order and stable row ids for edited rules.
+            let mut groups = view().flex().flex_col().w_full().gap_3();
+            for group in rows.chunk_by(|a, b| a[key] == b[key]) {
+                let mut section = view().flex().flex_col().w_full().gap_1p5()
+                    .child(text(group[0][key].as_str().unwrap_or("其他").to_owned())
+                        .text_xs().font_weight(FontWeight::SEMIBOLD).text_color(pal::TEXT_PRIMARY));
+                if let Some(sub) = subgroup_by.as_deref() {
+                    for part in group.chunk_by(|a, b| a[sub] == b[sub]) {
+                        if let Some(title) = part[0][sub].as_str() {
+                            section = section.child(text(title.to_owned()).text_xs().pt_1()
+                                .font_weight(FontWeight::MEDIUM).text_color(pal::TEXT_SECONDARY));
+                        }
+                        section = section.child(build_table_view(&c, &cols, part, reorder, details.as_ref()));
+                    }
+                } else {
+                    section = section.child(build_table_view(&c, &cols, group, reorder, details.as_ref()));
+                }
+                groups = groups.child(section);
+            }
+            groups.into_element()
         });
         if min_width > 0.0 {
             scroll()
@@ -88,7 +200,7 @@ pub(super) fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> A
         .flex_col()
         .w_full()
         .h_full()
-        .bg(pal::APP_BG)
+        .bg(pal::app_bg())
         .child(
             view()
                 .flex()
@@ -96,7 +208,7 @@ pub(super) fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> A
                 .items_center()
                 .px_3()
                 .py_2()
-                .bg(pal::CARD_SUBTLE)
+                .bg(pal::card_subtle())
                 .border_b_1()
                 .border_color(pal::BORDER)
                 .child(search_bar_el),
@@ -113,7 +225,7 @@ pub(super) fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> A
                                 .is_some_and(|s| s.to_ascii_lowercase().contains(&q))
                         })
                 });
-                build_flat_rows_view(&c, &cols, rows)
+                build_flat_rows_view(&c, &cols, rows, None, None, false)
             })
         })))
         .into_element()
@@ -148,17 +260,31 @@ fn substitute_row_placeholders(template: &Value, row: &Value) -> Value {
     }
 }
 
-fn build_table_view(ctx: &StudioCtx, cols: &[Value], rows: &[Value]) -> AnyElement {
+fn build_table_view(
+    ctx: &StudioCtx,
+    cols: &[Value],
+    rows: &[Value],
+    reorder: bool,
+    details: Option<&HashMap<String, Vec<Value>>>,
+) -> AnyElement {
+    let drag = reorder.then(|| FaultDrag::new(rows));
+    let has_any_details = details.is_some_and(|map| {
+        rows.iter()
+            .any(|r| r["id"].as_str().is_some_and(|id| map.contains_key(id)))
+    });
     let mut hdr = view()
         .flex()
         .flex_row()
         .items_center()
         .px_3()
         .py_2()
-        .bg(pal::CARD_SUBTLE)
+        .bg(pal::card_subtle())
         .border_b_1()
         .border_color(pal::BORDER);
 
+    if reorder {
+        hdr = hdr.child(view().w(px(26.)).flex_shrink_0());
+    }
     for col in cols {
         let title = col["title"].as_str().unwrap_or("").to_owned();
         let is_flex = col["flex"].as_bool().unwrap_or(false);
@@ -183,27 +309,210 @@ fn build_table_view(ctx: &StudioCtx, cols: &[Value], rows: &[Value]) -> AnyEleme
         .border_color(pal::BORDER)
         .overflow_hidden()
         .child(hdr)
-        .child(build_flat_rows_view(ctx, cols, rows.iter()))
+        .child(build_flat_rows_view(
+            ctx,
+            cols,
+            rows.iter(),
+            drag,
+            details,
+            has_any_details,
+        ))
         .into_element()
+}
+
+fn render_expandable_name_cell(
+    expanded_sig: Signal<BTreeSet<String>>,
+    row_id: String,
+    label: String,
+    count: usize,
+    fg: AdaptiveColor,
+) -> AnyElement {
+    let id_state = row_id.clone();
+    let is_open = computed(move || expanded_sig.get().contains(&id_state));
+    button()
+        .selected(move || is_open.get())
+        .flex()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .gap_1()
+        .px_1()
+        .py_1()
+        .rounded(px(5.0))
+        .cursor(Cursor::Pointer)
+        .hover(|h| h.bg(pal::HOVER_WHISPER))
+        .tooltip(
+            view()
+                .px_2()
+                .py_1()
+                .rounded(px(5.0))
+                .bg(pal::POPOVER_BG)
+                .border_1()
+                .border_color(pal::control_border())
+                .child(
+                    text(format!("展开/收起 {count} 项检测参数"))
+                        .text_xs()
+                        .text_color(pal::TEXT_PRIMARY),
+                ),
+        )
+        .on_press(move || {
+            toggle_expanded(expanded_sig, &row_id);
+        })
+        .child(dynamic(move || {
+            let open = is_open.get();
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .w_full()
+                .gap_1()
+                .child(
+                    view().flex_shrink_0().child(
+                        icon_svg(if open { "chevron-down" } else { "chevron-right" }, 13.0)
+                            .text_color(if open {
+                                pal::brand_ink()
+                            } else {
+                                pal::TEXT_MUTED
+                            }),
+                    ),
+                )
+                .child(
+                    text(label.clone())
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(fg),
+                )
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .flex_shrink_0()
+                        .gap_0p5()
+                        .h(px(18.0))
+                        .px_1p5()
+                        .rounded_full()
+                        .bg(if open {
+                            pal::brand_soft()
+                        } else {
+                            pal::MUTED_BG
+                        })
+                        .border_1()
+                        .border_color(if open {
+                            pal::brand_border()
+                        } else {
+                            pal::BORDER
+                        })
+                        .child(icon_svg("sliders", 10.0).text_color(if open {
+                            pal::brand_ink()
+                        } else {
+                            pal::TEXT_MUTED
+                        }))
+                        .child(
+                            text(count.to_string())
+                                .app_class("tabular-nums")
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(if open {
+                                    pal::brand_ink()
+                                } else {
+                                    pal::TEXT_MUTED
+                                }),
+                        ),
+                )
+                .into_element()
+        }))
+        .into_element()
+}
+
+fn render_inline_detail_panel(
+    expanded_sig: Signal<BTreeSet<String>>,
+    row_id: String,
+    indent: f32,
+    body: impl Fn() -> AnyElement + 'static,
+) -> AnyElement {
+    let is_open = computed(move || expanded_sig.get().contains(&row_id));
+    dynamic(move || {
+        if !is_open.get() {
+            return view().into_element();
+        }
+        view()
+            .flex()
+            .flex_row()
+            .w_full()
+            .bg(pal::card_subtle())
+            .border_t_1()
+            .border_color(pal::BORDER)
+            .pl(px(indent))
+            .pr_3()
+            .py_2()
+            .gap_2p5()
+            .child(
+                view()
+                    .w(px(2.0))
+                    .flex_shrink_0()
+                    .rounded_full()
+                    .bg(pal::primary_border()),
+            )
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .rounded_md()
+                    .bg(pal::card_bg())
+                    .overflow_hidden()
+                    .child(body()),
+            )
+            .into_element()
+    })
+    .into_element()
 }
 
 fn build_flat_rows_view<'a>(
     ctx: &StudioCtx,
     cols: &[Value],
     rows: impl Iterator<Item = &'a Value>,
+    drag: Option<FaultDrag>,
+    details: Option<&HashMap<String, Vec<Value>>>,
+    has_any_details: bool,
 ) -> AnyElement {
     let mut body = view().flex().flex_col().w_full();
     let mut rows = rows.peekable();
+    let mut index = 0;
     while let Some(r) = rows.next() {
+        let row_id = r["id"].as_str().unwrap_or("");
+        let row_details = details
+            .and_then(|map| map.get(row_id))
+            .map(|fields| Rc::new(fields.clone()));
+        let mut row_item = view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .when(rows.peek().is_some(), |v| {
+                v.border_b_1().border_color(pal::BORDER)
+            });
         let mut row_v = view()
             .flex()
             .flex_row()
             .items_center()
             .px_3()
-            .py_1p5()
-            .when(rows.peek().is_some(), |v| {
-                v.border_b_1().border_color(pal::BORDER)
+            .py_1p5();
+        if let Some(drag) = &drag {
+            let heights = drag.heights.clone();
+            let main_heights = drag.main_heights.clone();
+            let i = index;
+            row_item = row_item.on_layout(move |b: &nsh_core::geometry::Bounds<Points>| {
+                heights.borrow_mut()[i] = b.size.height.0;
             });
+            row_v = row_v
+                .on_layout(move |b: &nsh_core::geometry::Bounds<Points>| {
+                    main_heights.borrow_mut()[i] = b.size.height.0;
+                })
+                .child(drag.handle(ctx, i));
+            index += 1;
+        }
         for col in cols {
             let key = col["key"].as_str().unwrap_or("");
             let is_flex = col["flex"].as_bool().unwrap_or(false);
@@ -220,13 +529,50 @@ fn build_flat_rows_view<'a>(
                 _ => pal::TEXT_PRIMARY,
             };
 
-            let cell_el: AnyElement = if !control.is_empty() && !row_readonly {
+            let cell_el: AnyElement = if key == "displayName"
+                && let Some(fields) = &row_details
+            {
+                let label = value_to_plain_str(&r[key]);
+                render_expandable_name_cell(
+                    ctx.fault_expanded,
+                    row_id.to_owned(),
+                    label,
+                    fields.len(),
+                    fg,
+                )
+            } else if key == "displayName" && has_any_details {
+                let label = value_to_plain_str(&r[key]);
+                view()
+                    .pl(px(21.0))
+                    .child(
+                        text(if label.is_empty() { "-".into() } else { label })
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(fg),
+                    )
+                    .into_element()
+            } else if key == "displayName"
+                && details.is_none()
+                && let Some(title) = r["thresholdTitle"].as_str()
+                && let Some(toc) = use_context::<PageTocRegistry>()
+            {
+                let target = title.to_owned();
+                button().flex().flex_row().items_center().gap_1().cursor(Cursor::Pointer)
+                    .rounded(px(4.)).py_1()
+                    .hover(|h| h.bg(pal::HOVER_WHISPER))
+                    .tooltip(view().px_2().py_1().rounded(px(5.)).bg(pal::POPOVER_BG)
+                        .child(text("查看检测参数").text_xs().text_color(pal::TEXT_PRIMARY)))
+                    .on_press(move || toc.reveal_title(&target))
+                    .child(text(title.to_owned()).text_xs().font_weight(FontWeight::MEDIUM).text_color(fg))
+                    .child(text("↓").text_xs().text_color(pal::primary_border()))
+                    .into_element()
+            } else if !control.is_empty() && !row_readonly {
                 let row_act = substitute_row_placeholders(&col["onChange"], r);
                 let c_act = ctx.clone();
                 let ctrl_w = (w - 10.0).max(72.0);
                 match control {
                     "select" => {
-                        let opts = col["rowOptionsKey"]
+                        let mut opts = col["rowOptionsKey"]
                             .as_str()
                             .and_then(|ok| r[ok].as_array().cloned())
                             .or_else(|| col["options"].as_array().cloned())
@@ -238,6 +584,13 @@ fn build_flat_rows_view<'a>(
                                 })
                             })
                             .unwrap_or_default();
+                        if let Some(start) = col["rangeStartKey"].as_str().and_then(|k|r[k].as_str())
+                            && let Some((bank, _)) = start.split_once(':')
+                            && let Some(first) = opts.iter().position(|opt| opt["value"] == start)
+                        {
+                            opts.drain(..first);
+                            opts.retain(|opt| opt["value"].as_str().and_then(|s|s.split_once(':')).is_some_and(|(b,_)|b==bank));
+                        }
                         dropdown_select(&r[key], &opts, "-", ctrl_w, move |v| {
                             c_act.execute_action(&row_act, v, None);
                         })
@@ -316,7 +669,230 @@ fn build_flat_rows_view<'a>(
                 view().w(px(w)).flex_shrink_0().pr_2().child(cell_el)
             });
         }
-        body = body.child(row_v);
+        row_item = row_item.child(row_v);
+        if let Some(fields) = row_details {
+            let c_detail = ctx.clone();
+            let indent = if drag.is_some() { 38.0 } else { 12.0 };
+            row_item = row_item.child(render_inline_detail_panel(
+                ctx.fault_expanded,
+                row_id.to_owned(),
+                indent,
+                move || build_schema_param_table(&c_detail, fields.iter(), false),
+            ));
+        }
+        body = body.child(row_item);
     }
     body.into_element()
+}
+
+// Each subgroup owns its drop targets. Column controls retain ordinary clicks
+// and scrolling. The fault's id moves, its destination code stays in place.
+#[derive(Clone)]
+struct FaultDrag {
+    ids: Rc<Vec<String>>,
+    heights: Rc<RefCell<Vec<f32>>>,
+    main_heights: Rc<RefCell<Vec<f32>>>,
+    selection: Signal<Option<(usize, Option<usize>)>>,
+}
+
+#[cfg(test)]
+fn fault_target(heights: &[f32], start: usize, dy: f32) -> Option<usize> {
+    fault_target_with_handles(heights, heights, start, dy)
+}
+
+fn fault_target_with_handles(
+    heights: &[f32],
+    main_heights: &[f32],
+    start: usize,
+    dy: f32,
+) -> Option<usize> {
+    let y = heights[..start].iter().sum::<f32>() + main_heights[start] * 0.5 + dy;
+    if y < 0. {
+        return None;
+    }
+    let mut end = 0.;
+    heights.iter().position(|h| {
+        end += h;
+        y < end
+    })
+}
+
+impl FaultDrag {
+    fn new(rows: &[Value]) -> Self {
+        Self {
+            ids: Rc::new(rows.iter().map(|r| r["id"].as_str().unwrap_or_default().to_owned()).collect()),
+            heights: Rc::new(RefCell::new(vec![42.; rows.len()])),
+            main_heights: Rc::new(RefCell::new(vec![42.; rows.len()])),
+            selection: signal(None),
+        }
+    }
+
+    fn handle(&self, ctx: &StudioCtx, index: usize) -> AnyElement {
+        let handle = view().w(px(26.)).h(px(28.)).flex_shrink_0().justify_center();
+        if self.ids.len() < 2 { return handle.into_element(); }
+        let selected = self.selection;
+        let heights = self.heights.clone();
+        let main_heights = self.main_heights.clone();
+        let drop = self.clone();
+        let c = ctx.clone();
+        handle.cursor(Cursor::Grab)
+            .tooltip(view().px_2().py_1().rounded(px(5.)).bg(pal::POPOVER_BG)
+                .child(text("组内拖动排序，故障码随位置分配").text_xs().text_color(pal::TEXT_PRIMARY)))
+            .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| req.claim()))
+            .keep_touches(true)
+            .on_responder_grant(move |_: &ResponderEvent| selected.set(Some((index, Some(index)))))
+            .on_responder_move(move |e: &ResponderEvent| {
+                let to = fault_target_with_handles(
+                    &heights.borrow(),
+                    &main_heights.borrow(),
+                    index,
+                    e.gesture.delta.y.0,
+                );
+                if selected.get_untracked() != Some((index, to)) {
+                    selected.set(Some((index, to)));
+                }
+            })
+            .on_responder_terminate(move |_: &ResponderEvent| selected.set(None))
+            .on_responder_release(move |e: &ResponderEvent| {
+                let target = fault_target_with_handles(
+                    &drop.heights.borrow(),
+                    &drop.main_heights.borrow(),
+                    index,
+                    e.gesture.delta.y.0,
+                );
+                selected.set(None);
+                if let Some(to) = target.filter(|&to| to != index) {
+                    c.execute_action(&json!({
+                        "action":"rpc","service":"rtcode","method":"project.mutate",
+                        "params":{"op":"move_fault","faultId":drop.ids[index],"targetId":drop.ids[to]}
+                    }), Value::Null, None);
+                }
+            })
+            .child(dynamic(move || {
+                let active = selected.get();
+                let source = active.is_some_and(|(i, _)| i == index);
+                let target = active.is_some_and(|(_, to)| to == Some(index));
+                view().w(px(20.)).h(px(24.)).rounded(px(4.)).items_center().justify_center()
+                    .when(target, |v| v.bg(pal::primary()))
+                    .child(icon_svg(if target && !source { "arrow-right" } else { "grip" }, 15.)
+                        .text_color(if target { pal::primary_fg() } else if source { pal::primary_border() } else { pal::TEXT_MUTED }))
+            })).into_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fault_drag_uses_wrapped_row_heights_and_cancels_outside() {
+        let rows = [42., 80., 48.];
+        assert_eq!(fault_target(&rows, 0, 100.), Some(1));
+        assert_eq!(fault_target(&rows, 0, 102.), Some(2));
+        assert_eq!(fault_target(&rows, 2, -120.), Some(0));
+        assert_eq!(fault_target(&rows, 0, -22.), None);
+        assert_eq!(fault_target(&rows, 2, 25.), None);
+    }
+
+    #[test]
+    fn fault_drag_accounts_for_expanded_detail_panel_heights() {
+        let totals = [42., 240., 42.];
+        let mains = [42., 42., 42.];
+        assert_eq!(fault_target_with_handles(&totals, &mains, 1, -25.), Some(0));
+        assert_eq!(fault_target_with_handles(&totals, &mains, 1, 20.), Some(1));
+        assert_eq!(fault_target_with_handles(&totals, &mains, 1, 230.), Some(2));
+        assert_eq!(fault_target_with_handles(&totals, &mains, 0, 30.), Some(1));
+        assert_eq!(fault_target_with_handles(&totals, &mains, 0, 270.), Some(2));
+        assert_eq!(fault_target_with_handles(&totals, &mains, 2, -30.), Some(1));
+        assert_eq!(fault_target_with_handles(&totals, &mains, 2, -270.), Some(0));
+    }
+
+    #[test]
+    fn inline_fault_detail_row_toggles_parameter_panel_on_press() {
+        use nsh_core::{
+            ApproxTextEngine, Core, EventKind, EventPayload, MountItem, NodeId, PressEvent,
+            ViewKind, element::Root,
+        };
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct TestFaultRowProps {}
+
+        #[component]
+        fn TestFaultRow(_props: TestFaultRowProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let expanded = signal(BTreeSet::new());
+            view()
+                .flex()
+                .flex_col()
+                .child(render_expandable_name_cell(
+                    expanded,
+                    "fault-motor_overtemperature".into(),
+                    "电机过温".into(),
+                    3,
+                    pal::TEXT_PRIMARY,
+                ))
+                .child(render_inline_detail_panel(
+                    expanded,
+                    "fault-motor_overtemperature".into(),
+                    38.0,
+                    || {
+                        parameter_table(
+                            vec![ParameterRow {
+                                index: Some("0xD310".into()),
+                                name: "警告阈值".into(),
+                                field: text("80").text_xs().into_element(),
+                                range: "[-50, 300]".into(),
+                                disabled: false,
+                            }],
+                            ParameterColumns::Indexed { compact: false },
+                            "数值",
+                        )
+                    },
+                ))
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(900.0), px(600.0)));
+        let root = Root::new::<TestFaultRow>(TestFaultRowProps::default);
+        core.mount_root(&root);
+        let has_text = |items: &[MountItem], wanted: &str| {
+            items
+                .iter()
+                .any(|item| matches!(item, MountItem::Text { text, .. } if text.text.as_str() == wanted))
+        };
+
+        let batch0 = core.commit().expect("initial mount");
+        assert!(has_text(&batch0.items, "电机过温"));
+        assert!(has_text(&batch0.items, "3"));
+        assert!(!has_text(&batch0.items, "警告阈值"));
+
+        let trigger_id: NodeId = batch0
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::View,
+                    ..
+                } if core.listens(*id, EventKind::Press) => Some(*id),
+                _ => None,
+            })
+            .expect("expandable fault name button");
+
+        assert!(core.component_event(
+            trigger_id,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        ));
+        let opened = core.commit().expect("expanded mount");
+        assert!(has_text(&opened.items, "0xD310"));
+        assert!(has_text(&opened.items, "警告阈值"));
+        assert!(has_text(&opened.items, "[-50, 300]"));
+
+        assert!(core.component_event(
+            trigger_id,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        ));
+        let collapsed = core.commit().expect("collapsed mount");
+        assert!(!has_text(&collapsed.items, "警告阈值"));
+    }
 }

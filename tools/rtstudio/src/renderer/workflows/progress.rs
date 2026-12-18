@@ -17,7 +17,7 @@ fn cycle_rows(progress: ProgressSegments, labels: &[String]) -> AnyElement {
             for i in start..(start + 24).min(progress.per_row) {
                 let current = active && i == completed;
                 let color = if i < completed {
-                    pal::PRIMARY
+                    pal::primary()
                 } else if current {
                     pal::SUCCESS
                 } else {
@@ -123,7 +123,7 @@ fn step_row(labels: &[String], stage: usize) -> AnyElement {
             view()
                 .flex_1()
                 .h(px(2.))
-                .bg(if filled { pal::PRIMARY } else { pal::BORDER })
+                .bg(if filled { pal::primary() } else { pal::BORDER })
         };
         let mut line = view().flex().flex_row().w_full().items_center();
         line = if idx == 0 {
@@ -137,16 +137,16 @@ fn step_row(labels: &[String], stage: usize) -> AnyElement {
                 .rounded_full()
                 .border_1()
                 .border_color(if current || done {
-                    pal::PRIMARY_BORDER
+                    pal::primary_border()
                 } else {
-                    pal::CONTROL_BORDER
+                    pal::control_border()
                 })
-                .bg(if done { pal::PRIMARY } else { pal::CARD_BG })
+                .bg(if done { pal::primary() } else { pal::card_bg() })
                 .flex()
                 .items_center()
                 .justify_center()
                 .when(done, |dot| {
-                    dot.child(icon_svg("check", 11.).text_color(pal::PRIMARY_FG))
+                    dot.child(icon_svg("check", 11.).text_color(pal::primary_fg()))
                 })
                 .when(current, |dot| {
                     dot.child(view().size(px(7.)).rounded_full().bg(pal::SUCCESS))

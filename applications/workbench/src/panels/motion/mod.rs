@@ -29,6 +29,18 @@ pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
         .into_element()
 }
 
+fn reset_command(ctx: &StudioCtx, selected_mode: Option<Value>) {
+    let state = ctx.link_fast.get_untracked();
+    // Resolve the position at the daemon, in the same operation that stops
+    // any waveform and sets both feedforwards to zero.
+    ctx.call_rtlink(
+        "control.zero",
+        json!({"expectedMode":state["effectiveMode"], "deviceSessionId":state["deviceSessionId"],
+               "mode":selected_mode}),
+        None,
+    );
+}
+
 fn command_card(ctx: &StudioCtx, switch: Value) -> AnyElement {
     let input_mode = signal("manual".to_owned());
     let wave_ch = signal("target".to_owned());
@@ -37,6 +49,21 @@ fn command_card(ctx: &StudioCtx, switch: Value) -> AnyElement {
 
     let fast = ctx.link_fast;
     let full = ctx.link_full;
+    let reset = computed(move || {
+        let state = fast.get();
+        (
+            state["connected"] == true,
+            state["deviceSessionId"].as_i64(),
+            state["effectiveMode"].as_i64(),
+            state["motionResetRevision"].as_u64(),
+        )
+    });
+    effect(move || {
+        let (connected, _, _, _) = reset.get();
+        if connected {
+            draft.sync(&fast.get_untracked()["rxpdoValues"]);
+        }
+    });
     let connected = computed(move || fast.get()["connected"] == true);
     let meta_memo = computed(move || Rc::new(MotionMeta::read(&full.get(), connected.get())));
     let c = ctx.clone();
@@ -45,32 +72,14 @@ fn command_card(ctx: &StudioCtx, switch: Value) -> AnyElement {
         let is_conn = meta.is_conn;
         let eff_mode = &meta.eff_mode;
         let mode_opts = &meta.mode_opts;
-        let wave_running = meta.waveforms["running"] == true;
 
         let c_zero = c.clone();
         let hdr_right = Some(action_btn(
             "归零",
-            None,
+            Some("target"),
             BtnTone::Outline,
             !is_conn,
-            move || {
-                draft.reset();
-                if wave_running {
-                    c_zero.call_rtlink("waveform.toggle", json!({"running": false}), None);
-                }
-                c_zero.call_rtlink(
-                    "control.write",
-                    json!({
-                        "writes": {
-                            "rxpdo.target": 0.0,
-                            "rxpdo.velocity_ff": 0.0,
-                            "rxpdo.torque_ff": 0.0
-                        },
-                        "log": "目标与前馈已归零"
-                    }),
-                    None,
-                );
-            },
+            move || reset_command(&c_zero, None),
         ));
 
         let mode_ctrl = if !is_conn {
@@ -78,19 +87,7 @@ fn command_card(ctx: &StudioCtx, switch: Value) -> AnyElement {
         } else {
             let c_mode = c.clone();
             dropdown_select(eff_mode, mode_opts, "选择控制模式", 0.0, move |v| {
-                draft.reset();
-                c_mode.call_rtlink(
-                    "control.write",
-                    json!({
-                        "writes": {
-                            "rxpdo.mode": v,
-                            "rxpdo.target": 0.0,
-                            "rxpdo.velocity_ff": 0.0,
-                            "rxpdo.torque_ff": 0.0
-                        }
-                    }),
-                    None,
-                );
+                reset_command(&c_mode, Some(v));
             })
         };
 

@@ -61,7 +61,6 @@ pub(super) fn build_fft_plot(
 pub(super) fn panel(data: Memo<Option<Rc<ScopePlot>>>, window: Signal<Band>) -> AnyElement {
     let size = signal((820., 240.));
     let hover = signal(None::<f64>);
-    let last = Rc::new(std::cell::Cell::new(None::<f64>));
     let dimensions = computed(move || {
         let doc = data.get()?;
         let (_, limit) = doc.x_range();
@@ -81,70 +80,54 @@ pub(super) fn panel(data: Memo<Option<Rc<ScopePlot>>>, window: Signal<Band>) -> 
         let range = dimensions
             .get()
             .map(|(_, _, _, _, band)| (band.start, band.start + band.span));
-        crate::canvas_plot::paint_spectrum(&plot, w, h, dark(), hover.get(), range).finish()
+        crate::canvas_plot::paint_scope_range(&plot, w, h, dark(), hover.get(), range).finish()
     });
-    let moving = Rc::clone(&last);
-    view()
-        .relative()
-        .flex_1()
-        .w_full()
-        .min_h(px(0.))
-        .rounded_lg()
-        .overflow_hidden()
-        .test_id("scope-spectrum")
-        .cursor(Cursor::Crosshair)
-        .on_layout(
-            move |bounds: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
-                let next = (
-                    f64::from(bounds.size.width.0.round()).max(260.),
-                    f64::from(bounds.size.height.0.round()).max(100.),
-                );
-                if size.get_untracked() != next {
-                    size.set(next);
-                }
-            },
-        )
-        .on_wheel(move |e: &WheelEvent| {
-            let (_, dy) = e.delta.xy();
-            if dy.abs() < 0.15 {
-                return;
-            }
-            if let Some((left, width, limit, bin, band)) = dimensions.get_untracked() {
-                let focus = (f64::from(e.position.x.0) - left) / width;
-                let factor = if dy < 0. { 1.22 } else { 1. / 1.22 };
-                let next = band.zoom(focus, factor, limit, bin);
-                window.set(if next.span >= limit {
-                    Band::default()
-                } else {
-                    next
-                });
-            }
-        })
-        .on_mouse_move(move |e: &MouseEvent| {
-            let x = f64::from(e.position.x.0);
-            if hover.get_untracked() != Some(x) {
-                hover.set(Some(x));
-            }
-            let pressed = e.pressed_button == Some(MouseButton::Left);
-            if let Some(previous) = moving.replace(pressed.then_some(x))
-                && pressed
-                && let Some((_, width, limit, bin, band)) = dimensions.get_untracked()
+    pannable_plot(
+        hover,
+        0.,
+        move |dx| {
+            if let Some((_, width, limit, bin, band)) = dimensions.get_untracked()
                 && band.span < limit
             {
-                window.set(band.pan((x - previous) / width, limit, bin));
+                window.set(band.pan(dx / width, limit, bin));
             }
-        })
-        .on_mouse_leave(move |_: &MouseEvent| {
-            hover.set(None);
-            last.set(None);
-        })
-        .on_press(move |e: &PressEvent| {
+        },
+        move |e: &PressEvent| {
             if e.clicks == 2 {
                 window.set(Band::default());
             }
-        })
-        .child(canvas(move || Painter::from(drawing.get())).size_full())
-        .into_element()
+        },
+    )
+    .test_id("scope-spectrum")
+    .on_layout(
+        move |bounds: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+            let next = (
+                f64::from(bounds.size.width.0.round()).max(260.),
+                f64::from(bounds.size.height.0.round()).max(100.),
+            );
+            if size.get_untracked() != next {
+                size.set(next);
+            }
+        },
+    )
+    .on_wheel(move |e: &WheelEvent| {
+        let (_, dy) = e.delta.xy();
+        if dy.abs() < 0.15 {
+            return;
+        }
+        if let Some((left, width, limit, bin, band)) = dimensions.get_untracked() {
+            let focus = (f64::from(e.position.x.0) - left) / width;
+            let factor = if dy < 0. { 1.22 } else { 1. / 1.22 };
+            let next = band.zoom(focus, factor, limit, bin);
+            window.set(if next.span >= limit {
+                Band::default()
+            } else {
+                next
+            });
+        }
+    })
+    .child(canvas(move || Painter::from(drawing.get())).size_full())
+    .into_element()
 }
 
 #[cfg(test)]

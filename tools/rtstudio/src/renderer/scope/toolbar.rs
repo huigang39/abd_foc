@@ -22,7 +22,7 @@ pub(super) struct ScopeToolbar {
 }
 
 impl ScopeToolbar {
-    pub(super) fn render(self, ctx: &StudioCtx) -> AnyElement {
+    pub(super) fn render(self, ctx: &StudioCtx, pane_controls: AnyElement) -> AnyElement {
         let Self {
             controls,
             win_s_sig,
@@ -115,7 +115,7 @@ impl ScopeToolbar {
                     .cursor(Cursor::Pointer)
                     .bg(pal::RAISED_BG)
                     .border_1()
-                    .border_color(pal::CONTROL_BORDER)
+                    .border_color(pal::control_border())
                     .hover(|h| h.bg(pal::HOVER_SURFACE))
                     .child(icon_svg("sliders", 13.0).text_color(pal::TEXT_SECONDARY))
                     .child(dynamic(move || {
@@ -142,7 +142,7 @@ impl ScopeToolbar {
                     .app_class("shadow-xl")
                     .bg(pal::POPOVER_BG)
                     .border_1()
-                    .border_color(pal::CONTROL_BORDER)
+                    .border_color(pal::control_border())
                     .child(
                         view()
                             .flex()
@@ -347,7 +347,7 @@ impl ScopeToolbar {
             .flex_shrink_0()
             .py_1()
             .gap_1()
-            .bg(pal::CARD_BG)
+            .bg(pal::card_bg())
             .border_b_1()
             .border_color(pal::BORDER)
             .child(
@@ -355,6 +355,8 @@ impl ScopeToolbar {
                     .flex()
                     .flex_row()
                     .flex_wrap()
+                    .min_w(px(0.))
+                    .max_w(relative(1.))
                     .items_center()
                     .gap(px(3.0))
                     .child(dynamic(move || {
@@ -377,13 +379,13 @@ impl ScopeToolbar {
                         win_s_sig,
                         win_interacting,
                         win_span_memo,
-                        Some(0.05),
+                        Some(MIN_TIME_SPAN_S),
                         None,
                         None,
                         26.0,
                         win_unit_memo,
                         move |v| {
-                            win_s_sig.set(v.max(0.05));
+                            win_s_sig.set(v.max(MIN_TIME_SPAN_S));
                             view_mode_sig.set(ScopeViewMode::Follow);
                         },
                     )))
@@ -526,7 +528,8 @@ impl ScopeToolbar {
                         move || {
                             self.clear(&bclr.borrow());
                         },
-                    )),
+                    ))
+                    .child(pane_controls),
             )
             .child(dynamic(move || {
                 if show_channels.get() {

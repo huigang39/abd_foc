@@ -5,6 +5,9 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
     let board = &v3["board"];
     let actuator = &v3["actuator"];
     let firmware = &v3["firmware"];
+    if firmware["extensions"].is_object() {
+        out["extensions"] = firmware["extensions"].clone();
+    }
 
     let mcu = crate::configuration::canonical_mcu(board["mcu"].as_str().unwrap_or("HPM5E3Y"))
         .to_owned();
@@ -472,6 +475,9 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
     }
 
     {
+        if firmware["faultTable"].is_object() {
+            out["design"]["faultTable"] = firmware["faultTable"].clone();
+        }
         let reserved_codes: Vec<u64> = firmware["faultRules"]
             .as_array()
             .into_iter()
@@ -505,9 +511,21 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
                 if !faults_arr
                     .iter()
                     .any(|ef| ef["detection"]["kind"].as_str() == Some(kind))
-                    && let Some(inst) = instantiate_catalog_fault(&out, &faults_arr, &[], kind)
+                    && let Some(inst) = crate::deployment::calibration_faults::legacy_axis_rule(kind)
+                        .or_else(|| crate::deployment::calibration_faults::legacy_sensorless_rule(kind))
+                        .or_else(|| instantiate_catalog_fault(&out, &faults_arr, &[], kind))
                 {
                     faults_arr.push(inst);
+                }
+            }
+        }
+        crate::deployment::calibration_faults::expand_legacy(&mut faults_arr);
+        if !firmware["faultTable"].is_object() {
+            // Older files may carry unused legacy labels for fixed 0xC0xx slots.
+            for rule in &mut faults_arr {
+                if let Some(r) = rule["detection"]["kind"].as_str()
+                    .and_then(crate::deployment::calibration_faults::reason) {
+                    rule["code"] = json!(r.code);
                 }
             }
         }

@@ -118,7 +118,7 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
                 }
             }
 
-            let mut stack = view().flex().flex_col().w_full().gap_3p5();
+            let mut stack = Vec::new();
 
             if !only_grouped {
                 for &mp in &multiselect_params {
@@ -126,12 +126,12 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
                         .as_str()
                         .filter(|s| !s.is_empty())
                         .unwrap_or(title);
-                    stack = stack.child(section_card(
+                    stack.push((1, section_card(
                         mp_title,
                         "",
                         None,
                         render_schema_descriptor_control(&c, mp, false),
-                    ));
+                    )));
                 }
             }
 
@@ -151,25 +151,26 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
                             .text_color(pal::TEXT_MUTED)
                             .into_element()
                     });
-                    stack = stack.child(section_card(
+                    stack.push((matched.len(), section_card(
                         g_title,
                         "",
                         g_right,
                         build_schema_param_table(&c, matched, false),
-                    ));
+                    )));
                 }
 
                 if !only_grouped && !unclaimed.is_empty() {
-                    stack = stack.child(section_card(
+                    stack.push((unclaimed.len(), section_card(
                         title,
                         "",
                         None,
                         build_schema_param_table(&c, unclaimed, false),
-                    ));
+                    )));
                 }
             } else if !only_grouped
                 && (!params.is_empty() || (children.is_empty() && multiselect_params.is_empty()))
             {
+                let count = params.len();
                 let body = if params.is_empty() {
                     text("无可调参数")
                         .text_xs()
@@ -178,7 +179,7 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
                 } else {
                     build_schema_param_table(&c, params, false)
                 };
-                stack = stack.child(section_card(title, "", None, body));
+                stack.push((count, section_card(title, "", None, body)));
             }
 
             for ch in children {
@@ -192,10 +193,10 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
                 } else {
                     build_schema_param_table(&c, c_fields, false)
                 };
-                stack = stack.child(section_card(c_title, "", None, body));
+                stack.push((c_fields.len(), section_card(c_title, "", None, body)));
             }
 
-            stack.into_element()
+            grouped_configuration_cards(stack)
         })
     })
     .into_element()

@@ -93,7 +93,7 @@ fn spotlight(target: Rect, card: Rect) -> AnyElement {
                 .inset(px(-6.))
                 .rounded(px(11.))
                 .border_2()
-                .border_color(pal::PRIMARY.opacity(0.6))
+                .border_color(pal::primary().opacity(0.6))
                 .animate_pulse(),
         )
         .child(
@@ -102,7 +102,7 @@ fn spotlight(target: Rect, card: Rect) -> AnyElement {
                 .inset(px(-2.))
                 .rounded(px(8.))
                 .border_2()
-                .border_color(pal::PRIMARY),
+                .border_color(pal::primary()),
         )
         .child(
             view()
@@ -114,11 +114,11 @@ fn spotlight(target: Rect, card: Rect) -> AnyElement {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(pal::PRIMARY)
+                .bg(pal::primary())
                 .app_class("shadow-lg")
                 .child(
                     icon_svg(if right { "guide-left" } else { "guide-right" }, 16.)
-                        .text_color(pal::PRIMARY_FG),
+                        .text_color(pal::primary_fg()),
                 ),
         )
         .into_element()
@@ -139,9 +139,9 @@ fn instructions(ctx: &StudioCtx, index: usize, steps: &[Value], missing: bool) -
     let mut track = view().flex().flex_row().w_full().gap(px(3.));
     for i in 0..steps.len() {
         track = track.child(view().flex_1().h(px(4.)).rounded_full().bg(if i < index {
-            pal::BRAND_INK
+            pal::brand_ink()
         } else if i == index {
-            pal::PRIMARY
+            pal::primary()
         } else {
             pal::TRACK_BG
         }));
@@ -155,11 +155,11 @@ fn instructions(ctx: &StudioCtx, index: usize, steps: &[Value], missing: bool) -
             view()
                 .size(px(30.))
                 .rounded(px(8.))
-                .bg(pal::BRAND_SOFT)
+                .bg(pal::brand_soft())
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icon_svg(icon, 17.).text_color(pal::BRAND_INK)),
+                .child(icon_svg(icon, 17.).text_color(pal::brand_ink())),
         )
         .child(
             text("新手指引")
@@ -212,9 +212,9 @@ fn instructions(ctx: &StudioCtx, index: usize, steps: &[Value], missing: bool) -
         .gap_2p5()
         .p_3p5()
         .rounded(px(12.))
-        .bg(pal::CARD_BG)
+        .bg(pal::card_bg())
         .border_1()
-        .border_color(pal::CONTROL_BORDER)
+        .border_color(pal::control_border())
         .app_class("shadow-lg")
         .child(header)
         .child(track)
@@ -237,7 +237,7 @@ fn instructions(ctx: &StudioCtx, index: usize, steps: &[Value], missing: bool) -
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .child(icon_svg("guide-click", 17.).text_color(pal::BRAND_INK))
+                    .child(icon_svg("guide-click", 17.).text_color(pal::brand_ink()))
                     .child(
                         text(
                             if missing && step["panel"].is_string() {

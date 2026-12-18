@@ -1,3 +1,4 @@
+#include "../../application/fault/detection_limits.h"
 #include "drive.h"
 #include "drive_state.h"
 #include "fault.h"
@@ -40,8 +41,7 @@ static bool positive(float value) {
 
 bool calibration_validate(const CalibrationConfig *cal) {
     if (!cal || !positive(cal->ramp_s) || !positive(cal->start_s) || cal->start_s < cal->ramp_s ||
-        !positive(cal->sweep_s) || !positive(cal->hold_s) || !positive(cal->travel_min_rad) ||
-        !positive(cal->travel_max_rad) || cal->travel_max_rad <= cal->travel_min_rad ||
+        !positive(cal->sweep_s) || !positive(cal->hold_s) ||
         !positive(cal->repeat_tolerance_rad) || !positive(cal->reverse_tolerance_rad) ||
         !positive(cal->output_min_ratio) || !positive(cal->output_max_ratio) ||
         cal->output_max_ratio < cal->output_min_ratio || !positive(cal->coherence_min) ||
@@ -92,12 +92,12 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
                                                         sample_frame->motor_encoder_faults);
     if (!sample_frame->motor_valid || !isfinite(sample_frame->motor_angle_rad)) {
         drive_state->calibration_id_a = 0;
-        if (elapsed_us < 5000u - drive_state->calibration_feedback_wait_us) {
+        if (elapsed_us < ABD_ANGLE_WAIT_US - drive_state->calibration_feedback_wait_us) {
             drive_state->calibration_feedback_wait_us += elapsed_us;
             drive_state_update(drive_state, out);
             return;
         }
-        drive_state->calibration_feedback_wait_us = 5000u;
+        drive_state->calibration_feedback_wait_us = ABD_ANGLE_WAIT_US;
         drive_state->calibration_error = 7u;
         calibration_failed(drive_state, encoder_faults | FAULT_CALIBRATION, out);
         return;
@@ -152,7 +152,7 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
     id_ref = drive_config->calibration_current_a;
     if (drive_state->calibration_time_s < 0) {
         const float u = fminf(1.0f, (drive_state->calibration_time_s + cal->start_s) / cal->ramp_s);
-        id_ref *= u * u * (3.0f - 2.0f * u);
+        id_ref *= calibration_blend(u);
         const float phase = fmaxf(0.0f, (u - 0.25f) / 0.75f);
         float speed;
         const float progress = sweep_profile(phase, &speed);
@@ -160,7 +160,7 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
         omega = -drive_state->calibration_start_angle_rad * speed / (0.75f * cal->ramp_s);
     } else if (drive_state->calibration_cycles == total) {
         const float u = fminf(1.0f, drive_state->calibration_time_s / cal->ramp_s);
-        id_ref *= 1.0f - u * u * (3.0f - 2.0f * u);
+        id_ref *= 1.0f - calibration_blend(u);
         angle = 0;
         if (u >= 1.0f) {
             drive_state->electrical_offset_rad =
@@ -185,7 +185,7 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
             omega = direction * (speed / cal->sweep_s) * TAU;
         if (drive_state->calibration_time_s >= cal->sweep_s + cal->hold_s) {
             const float travel = fabsf(drive_state->calibration_motion) * drive_config->pole_pairs;
-            if (!isfinite(travel) || travel < cal->travel_min_rad || travel > cal->travel_max_rad) {
+            if (!isfinite(travel) || travel <= ABD_ANGLE_MIN_TRAVEL) {
                 drive_state->calibration_error = 1u;
                 calibration_failed(drive_state, FAULT_CALIBRATION_TRAVEL | FAULT_CALIBRATION, out);
                 return;
@@ -224,7 +224,7 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
             const float output_direction =
                 drive_state->calibration_output_motion * direction > 0 ? 1.0f : -1.0f;
             const bool output_ok = drive_state->calibration_output_valid &&
-                                   isfinite(output_travel) && output_travel > 1e-6f &&
+                                   isfinite(output_travel) && output_travel > ABD_OUTPUT_MIN_TRAVEL &&
                                    output_travel >= expected_output * cal->output_min_ratio &&
                                    output_travel <= expected_output * cal->output_max_ratio;
             if (drive_state->calibration_cycles == 0) {

@@ -21,11 +21,11 @@ async fn write_group(
         let orch = ctx.orch.clone();
         let reply = blocking(move || orch.call("rtlink", "sdo.write", params))
             .await
-            .map_err(|_| "参数通信任务异常退出")??;
+            .map_err(|_| "SDO 通信任务异常退出")??;
         if Session::read(&ctx.link_fast.get_untracked()) != Some(session)
             || Session::read(&reply) != Some(session)
         {
-            return Err("设备或模式已切换，请重新读取参数".into());
+            return Err("设备或模式已切换，请重新读取 SDO".into());
         }
         let ok = change.confirmed(&reply, session);
         ctx.apply_rtlink_payload(reply, None);
@@ -50,8 +50,8 @@ fn apply(ctx: &StudioCtx, label: String, session: Session, changes: Vec<Change>)
         match result {
             Ok(()) => c.push_toast(
                 "success",
-                format!("{label}参数已更新"),
-                format!("{confirmed} 项已从设备读回，未保存到 Flash"),
+                format!("{label}已更新"),
+                format!("{confirmed} 项{}", sdo::TEMPORARY_READBACK),
             ),
             Err(error) => c.push_toast(
                 "danger",
@@ -272,7 +272,7 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
                 true,
                 move || {
                     if !preview && source.get_untracked() == Some(src) {
-                        reader.call_rtlink("sdo.refresh", json!({}), Some("已读取设备参数"));
+                        rtstudio_ui::state::sdo::SdoAction::Read.send(&reader, json!({}));
                     }
                 },
             )
@@ -281,7 +281,7 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
         let mut body = view().flex().flex_col().gap_3().w_full();
         if read_failed {
             body = body.child(
-                text("读取失败，请重新读取设备参数")
+                text("读取失败，请重新读取 SDO")
                     .text_xs()
                     .text_color(pal::DANGER),
             );

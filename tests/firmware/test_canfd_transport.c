@@ -66,16 +66,23 @@ static void release_after_motion(CanFdTransport *state) {
     canfd_transport_poll(state, NULL, &config, 2);
     assert(state->mailbox.values[0] == 1.0f && state->mailbox.values[14] == 2.0f);
     assert(host_request_checksum(&state->mailbox) == state->mailbox.reserved);
+    /* A 64-byte motion RxPDO keepalive (flags=0) must preserve values[10..14] sound slots. */
+    incoming = (CanFdRawFrame){.id = 0x202, .length = 64, .data = {10, 0, 0, 0, 15, 0, 9}};
+    byte_order_write_u32_le(incoming.data + 8, 0x40400000u);
+    canfd_transport_poll(state, NULL, &config, 3);
+    assert(state->mailbox.request && state->mailbox.values[0] == 3.0f);
+    assert(state->mailbox.values[14] == 2.0f);
+    assert(host_request_checksum(&state->mailbox) == state->mailbox.reserved);
     state->host.owner = CANFD_SESSION_MAGIC;
     state->host.enable_requested = true;
     state->host.last_commit = state->mailbox.commit;
     state->host.lease_us = 500000;
     incoming = (CanFdRawFrame){.id = 0x202, .length = 24, .data = {[7] = 0xff}};
-    canfd_transport_poll(state, NULL, &config, 3);
+    canfd_transport_poll(state, NULL, &config, 4);
     assert(!state->mailbox.request && !state->mailbox.mode && !state->mailbox.controlword);
     assert(!state->mailbox.values[0] && !state->mailbox.values[14]);
     assert(host_request_checksum(&state->mailbox) == state->mailbox.reserved);
-    const DriveCommand command = host_command(&state->host, &state->mailbox, 4, &config, &previous);
+    const DriveCommand command = host_command(&state->host, &state->mailbox, 5, &config, &previous);
     assert(!state->host.owner && !state->host.enable_requested && !command.enable);
 }
 
@@ -149,5 +156,17 @@ int main(void) {
     release_after_motion(&state);
     parameter_bridge(&state, &parameters);
     storage_diagnostics(&state, &parameters);
+    state.streaming_active = true;
+    state.mailbox.feedback.calibration_progress = (95u << 16);
+    state.mailbox.feedback.error_code = 0xc05d;
+    state.mailbox.feedback.faults = 0x80000080u;
+    canfd_transport_feedback(&state, NULL, NULL, NULL, 1000001);
+    assert(outgoing.length == 64 && outgoing.data[54] == 0xdf);
+    assert(byte_order_read_u16_le(outgoing.data + 52) == 0xc05du);
+    assert(byte_order_read_u32_le(outgoing.data + 4) == 0x80000080u);
+    state.mailbox.feedback.error_code = 0;
+    state.mailbox.feedback.calibration_progress = (94u << 16) | 1000;
+    canfd_transport_feedback(&state, NULL, NULL, NULL, 2000001);
+    assert(outgoing.data[54] == 94 && byte_order_read_u16_le(outgoing.data + 52) == 0x43e8u);
     return 0;
 }

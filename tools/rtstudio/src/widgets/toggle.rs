@@ -22,7 +22,7 @@ pub fn toggle(
                 .h(px(18.))
                 .rounded_full()
                 .bg(if checked && !locked {
-                    pal::PRIMARY
+                    pal::primary()
                 } else {
                     pal::TEXT_FAINT
                 })
@@ -32,9 +32,9 @@ pub fn toggle(
                 .rounded_full()
                 .ml(px(if checked { 16. } else { 2. }))
                 .bg(if checked && !locked {
-                    pal::PRIMARY_FG
+                    pal::primary_fg()
                 } else {
-                    pal::CARD_BG
+                    pal::card_bg()
                 })
         })
         .on_change(on_change)

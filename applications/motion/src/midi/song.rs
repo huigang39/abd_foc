@@ -5,6 +5,10 @@ use std::path::Path;
 
 const DEMO_NOKIA_MID: &[u8] = include_bytes!("../../../../assets/midi/nokia.mid");
 
+fn wire_note_id(seq: u16) -> u16 {
+    ((seq.saturating_sub(1)) % 1023) + 1
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MidiNote {
     pub id: u16,
@@ -55,7 +59,7 @@ impl Default for MidiSong {
             let mut notes = Vec::with_capacity(pitches.len());
             for (i, (&p, &d)) in pitches.iter().zip(durs.iter()).enumerate() {
                 notes.push(MidiNote {
-                    id: (i as u16) & 1023,
+                    id: wire_note_id((i as u16) + 1),
                     pitch: p,
                     velocity: 108,
                     start_s: t,
@@ -135,7 +139,7 @@ impl MidiSong {
                                         && cur_s > st + 0.004
                                     {
                                         notes.push(MidiNote {
-                                            id: note_seq & 1023,
+                                            id: wire_note_id(note_seq),
                                             pitch: k,
                                             velocity: old_v,
                                             start_s: st,
@@ -148,7 +152,7 @@ impl MidiSong {
                                     && cur_s > st + 0.004
                                 {
                                     notes.push(MidiNote {
-                                        id: note_seq & 1023,
+                                        id: wire_note_id(note_seq),
                                         pitch: k,
                                         velocity: old_v,
                                         start_s: st,
@@ -164,7 +168,7 @@ impl MidiSong {
                                     && cur_s > st + 0.004
                                 {
                                     notes.push(MidiNote {
-                                        id: note_seq & 1023,
+                                        id: wire_note_id(note_seq),
                                         pitch: k,
                                         velocity: old_v,
                                         start_s: st,
@@ -210,7 +214,7 @@ impl MidiSong {
         if tracks_out.len() > 1 {
             all_notes_merged.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
             for (idx, n) in all_notes_merged.iter_mut().enumerate() {
-                n.id = ((idx as u16) + 1) & 1023;
+                n.id = wire_note_id((idx as u16).wrapping_add(1));
             }
             let dur = all_notes_merged
                 .iter()

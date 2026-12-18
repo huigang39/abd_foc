@@ -4,7 +4,7 @@ impl RtlinkDaemonState {
     fn sdo_source(&self) -> &'static str {
         if !self.connected {
             "offline"
-        } else if self.has_canfd_pdo() {
+        } else if self.has_canfd_pdo() || self.has_ethercat_pdo() {
             "unsupported"
         } else if !self.has_seqlock_mailbox() {
             "profile"
@@ -79,6 +79,22 @@ impl RtlinkDaemonState {
                 .map(|entry| self.profile_sdo(entry, source))
                 .collect()
         };
+        if source == "firmware" && !self.parameters.thermal_models.is_empty()
+            && let Some(session) = &self.device_session
+        {
+            let view = session.thermal_report(&self.parameters.thermal_models, &self.parameters.friction);
+            if self.parameters.friction.is_null() {
+                snapshot["savedFrictionResult"] = view;
+            } else if self.parameters.friction["temperatures"].is_array() {
+                snapshot["frictionResult"] = view;
+            }
+        } else if source == "firmware"
+            && self.parameters.friction.is_null()
+            && let Some(session) = &self.device_session
+            && let Some(report) = session.saved_friction(&sdo_entries)
+        {
+            snapshot["savedFrictionResult"] = report.clone();
+        }
         let pdo = &self.profile.pdo;
         let txpdo_entries = visible_pdos(&pdo.txpdo, "反馈");
         let rxpdo_entries = visible_pdos(&pdo.rxpdo, "指令");
@@ -113,6 +129,7 @@ impl RtlinkDaemonState {
         };
 
         snapshot["sdoSource"] = source.into();
+        snapshot["sdoVersion"] = json!([self.parameters.boot, self.parameters.revision]);
         snapshot["sdoEntries"] = Value::Array(sdo_entries);
         snapshot["txpdoEntries"] = Value::Array(txpdo_entries);
         snapshot["rxpdoEntries"] = Value::Array(rxpdo_entries);

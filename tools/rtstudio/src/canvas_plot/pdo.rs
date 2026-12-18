@@ -20,7 +20,7 @@ fn draw_digital_lcd_text_right(
     let mut x = (right_x - total_w).max(min_left_x);
     let font_px = (size * 1.66).clamp(11.0, 36.0);
     let font_spec = format!(
-        "400 {font_px:.1}px Digital-7, 'Digital-7 Mono', -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif"
+        "400 {font_px:.1}px 'ABD LCD', -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif"
     );
 
     p = p

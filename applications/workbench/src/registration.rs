@@ -1,5 +1,5 @@
-use crate::{diagnostics, panels};
-use rtstudio_ui::extension::{self, Axis, Diagnostics, Extension};
+use crate::{diagnostics, panels, releases};
+use rtstudio_ui::extension::{self, Axis, Diagnostics, Extension, Updates};
 
 static WORKBENCH: Extension = Extension {
     template: include_str!("../../../catalog/templates/joint-module.rtstudio.json"),
@@ -8,6 +8,7 @@ static WORKBENCH: Extension = Extension {
     sync_operations: &["apply_actuator_preset", "apply_board_preset", "set_mcu"],
     link_protocol: actuator_model::status::RTLINK_PROTOCOL_VERSION,
     connection_prompt: Some(crate::connection::render),
+    task_prompt: Some(panels::task_prompt),
     tab_icon,
     icon_alias,
     panels: panels::PANELS,
@@ -40,6 +41,12 @@ static WORKBENCH: Extension = Extension {
         decorate: diagnostics::decorate,
         changed: diagnostics::changed,
         build: diagnostics::build,
+    }),
+    updates: Some(Updates {
+        root_file: actuator_updates::ROOT_FILE,
+        installed_base: actuator_updates::installed_base,
+        ready: actuator_updates::ready,
+        modal_section: releases::modal_section,
     }),
 };
 

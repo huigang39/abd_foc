@@ -29,9 +29,7 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
         else {
             continue;
         };
-        if ch["hidden"].as_bool() == Some(true) {
-            continue;
-        }
+        // Even a channel hidden from the picker needs a chip when explicitly added.
         let clbl = ch["label"].as_str().unwrap_or(cid).to_owned();
         let pal_idx = ch["colorIndex"]
             .as_u64()
@@ -82,7 +80,7 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
                         if hidden_channels.get().contains(&cid_bg) {
                             pal::MUTED_BG
                         } else {
-                            pal::CARD_BG
+                            pal::card_bg()
                         }
                     })
                     .border_1()
@@ -325,7 +323,7 @@ fn style_menu(
         .rounded(px(10.0))
         .bg(pal::POPOVER_BG)
         .border_1()
-        .border_color(pal::CONTROL_BORDER)
+        .border_color(pal::control_border())
         .child(
             view()
                 .flex()
@@ -390,19 +388,19 @@ fn style_menu(
                 .rounded(px(6.5))
                 .cursor(Cursor::Pointer)
                 .bg(if is_trig {
-                    pal::BRAND_SOFT
+                    pal::brand_soft()
                 } else {
                     pal::RAISED_BG
                 })
                 .border_1()
                 .border_color(if is_trig {
-                    pal::BRAND_BORDER
+                    pal::brand_border()
                 } else {
-                    pal::CONTROL_BORDER
+                    pal::control_border()
                 })
                 .hover(|h| {
                     h.bg(if is_trig {
-                        pal::BRAND_SOFT
+                        pal::brand_soft()
                     } else {
                         pal::HOVER_SURFACE
                     })
@@ -428,7 +426,7 @@ fn style_menu(
                         .items_center()
                         .gap_1p5()
                         .child(icon_svg("zap", 12.5).text_color(if is_trig {
-                            pal::BRAND_INK
+                            pal::brand_ink()
                         } else {
                             pal::WARNING
                         }))
@@ -441,14 +439,14 @@ fn style_menu(
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(if is_trig {
-                                pal::BRAND_INK
+                                pal::brand_ink()
                             } else {
                                 pal::TEXT_PRIMARY
                             }),
                         ),
                 )
                 .when(is_trig, |b| {
-                    b.child(icon_svg("check", 12.5).text_color(pal::BRAND_INK))
+                    b.child(icon_svg("check", 12.5).text_color(pal::brand_ink()))
                 })
                 .into_element()
         }))
@@ -489,15 +487,15 @@ fn style_menu(
                                 .rounded(px(5.0))
                                 .cursor(Cursor::Pointer)
                                 .bg(if auto_active {
-                                    pal::PRIMARY
+                                    pal::primary()
                                 } else {
                                     pal::RAISED_BG
                                 })
                                 .border_1()
                                 .border_color(if auto_active {
-                                    pal::PRIMARY_BORDER
+                                    pal::primary_border()
                                 } else {
-                                    pal::CONTROL_BORDER
+                                    pal::control_border()
                                 })
                                 .on_press(move || {
                                     let mut map = channel_styles.get_untracked();
@@ -510,7 +508,7 @@ fn style_menu(
                                         .text_size(px(11.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(if auto_active {
-                                            pal::PRIMARY_FG
+                                            pal::primary_fg()
                                         } else {
                                             pal::TEXT_SECONDARY
                                         }),
@@ -544,7 +542,7 @@ fn style_menu(
                                     channel_styles.set(map);
                                 })
                                 .when(sw_sel, |b| {
-                                    b.child(view().size(px(6.0)).rounded_full().bg(pal::CARD_BG))
+                                    b.child(view().size(px(6.0)).rounded_full().bg(pal::card_bg()))
                                 }),
                         );
                     }
@@ -561,7 +559,7 @@ fn style_menu(
                                 .rounded(px(5.))
                                 .cursor(Cursor::Pointer)
                                 .border_1()
-                                .border_color(pal::CONTROL_BORDER)
+                                .border_color(pal::control_border())
                                 .bg(pal::RAISED_BG)
                                 .hover(|s| s.bg(pal::HOVER_SURFACE))
                                 .on_press(move || picking.set(true))
@@ -682,15 +680,15 @@ fn style_menu(
                 .rounded(px(6.0))
                 .cursor(Cursor::Pointer)
                 .bg(if show_pts {
-                    pal::BRAND_SOFT
+                    pal::brand_soft()
                 } else {
                     pal::RAISED_BG
                 })
                 .border_1()
                 .border_color(if show_pts {
-                    pal::BRAND_BORDER
+                    pal::brand_border()
                 } else {
-                    pal::CONTROL_BORDER
+                    pal::control_border()
                 })
                 .on_press(move || {
                     let mut map = channel_styles.get_untracked();
@@ -703,7 +701,7 @@ fn style_menu(
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(if show_pts {
-                            pal::BRAND_INK
+                            pal::brand_ink()
                         } else {
                             pal::TEXT_PRIMARY
                         }),
@@ -715,7 +713,7 @@ fn style_menu(
                         .items_center()
                         .justify_center()
                         .when(show_pts, |ck| {
-                            ck.child(icon_svg("check", 12.0).text_color(pal::BRAND_INK))
+                            ck.child(icon_svg("check", 12.0).text_color(pal::brand_ink()))
                         }),
                 )
                 .into_element()

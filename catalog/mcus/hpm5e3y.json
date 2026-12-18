@@ -1,5 +1,11 @@
 {
   "prefix": "HPM5E3Y",
+  "ramRegions": [
+    {"name": "ILM", "address": 0, "sizeBytes": 131072},
+    {"name": "DLM", "address": 2097152, "sizeBytes": 131072},
+    {"name": "AXI_SRAM", "address": 18874368, "sizeBytes": 262144},
+    {"name": "AHB_SRAM", "address": 4028628992, "sizeBytes": 32768}
+  ],
   "linkerRegionNames": { "AXI_SRAM_NONCACHEABLE": "NONCACHEABLE_RAM" },
   "vendor": "hpmicro",
   "architecture": "riscv",

@@ -19,6 +19,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 crc32fast = "1"
 
 [dev-dependencies]
-rtscope = { path = "../../tools/rtscope" }
+rtscope-cli.workspace = true
 actuator-firmware.workspace = true
 tempfile = "3"

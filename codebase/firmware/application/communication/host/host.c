@@ -54,7 +54,11 @@ static void accept(HostState *host_state,
                    request = mailbox->request;
     const uint16_t word = mailbox->controlword;
     const int8_t mode = mailbox->mode;
-    const uint8_t flags = mailbox->flags;
+    /* Older firmware rejects these dedicated pulses. Authenticate the original
+     * byte before decoding the friction request and its temperature selection. */
+    const uint8_t raw_flags = mailbox->flags;
+    const bool thermal = raw_flags >= 0x90u && raw_flags <= 0x94u;
+    const uint8_t flags = thermal ? 128u : raw_flags;
     const bool review_commit = flags == 130u;
     const bool review_discard = flags == 131u;
     const bool review_hold = flags == 132u;
@@ -80,7 +84,7 @@ static void accept(HostState *host_state,
                                 .request = request,
                                 .controlword = word,
                                 .mode = mode,
-                                .flags = flags,
+                                .flags = raw_flags,
                                 .sequence = sequence};
         for (unsigned i = 0; i < 15; ++i)
             snapshot.values[i] = values[i];
@@ -134,7 +138,7 @@ static void accept(HostState *host_state,
         valid = valid && isfinite(values[i]);
     const bool sensorless = (word & 0x0800u) != 0;
     if (sensorless) valid = valid && drive_config->sensorless.source &&
-        (drive_config->fault_enabled_mask & FAULT_SENSORLESS) &&
+        (drive_config->fault_enabled_mask & FAULT_SENSORLESS_CONTROL) &&
         (mode == 9 || mode == 3 || drive_config->sensorless.startup == 1) &&
         mode != -126 && mode != -125 && mode != -124 && mode != 6;
     const bool sound_voice = values[11] >= 14000000.0f && values[11] <= 14016383.0f;
@@ -284,6 +288,8 @@ static void accept(HostState *host_state,
             (host_state->previous_flags & 9u) == 0u && previous->offset_ready) {
             host_state->calibration_requested = true;
             host_state->calibration_kind = calibration_kind;
+            host_state->friction_points = !thermal ? 0u : raw_flags == 0x90u ? FT_ALL :
+                (uint8_t)(1u << (raw_flags - 0x91u));
             host_state->calibration_started = false;
         }
     } else {
@@ -300,6 +306,8 @@ static void accept(HostState *host_state,
             !host_state->enable_requested && previous->offset_ready) {
             host_state->calibration_requested = true;
             host_state->calibration_kind = calibration_kind;
+            host_state->friction_points = !thermal ? 0u : raw_flags == 0x90u ? FT_ALL :
+                (uint8_t)(1u << (raw_flags - 0x91u));
             host_state->calibration_started = false;
         }
     }
@@ -407,6 +415,7 @@ DriveCommand host_command(HostState *host_state,
                             .cancel_zero = !live || (host_state->previous_flags & 2u) != 0,
                             .enable = host_state->enable_requested,
                             .calibrate = host_state->calibration_requested,
+                            .friction_points = host_state->friction_points,
                             .calibration_kind = host_state->calibration_requested
                                                     ? host_state->calibration_kind : 0u,
                             .reset_fault = live && host_state->reset_pending,

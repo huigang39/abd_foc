@@ -31,10 +31,10 @@ pub fn action_btn_flex(
     let lbl = label.into();
     let (bg, fg, border_c, hover_bg) = match tone {
         BtnTone::Primary => (
-            pal::PRIMARY,
-            pal::PRIMARY_FG,
-            pal::PRIMARY_BORDER,
-            pal::PRIMARY_HOVER,
+            pal::primary(),
+            pal::primary_fg(),
+            pal::primary_border(),
+            pal::primary_hover(),
         ),
         BtnTone::Danger => (
             pal::DANGER_SOFT,
@@ -45,7 +45,7 @@ pub fn action_btn_flex(
         BtnTone::Subtle => (
             pal::MUTED_BG,
             pal::TEXT_PRIMARY,
-            pal::CONTROL_BORDER,
+            pal::control_border(),
             pal::HOVER_SURFACE,
         ),
         BtnTone::Ghost => (
@@ -57,7 +57,7 @@ pub fn action_btn_flex(
         BtnTone::Outline => (
             pal::RAISED_BG,
             pal::TEXT_PRIMARY,
-            pal::CONTROL_BORDER,
+            pal::control_border(),
             pal::HOVER_SURFACE,
         ),
     };
@@ -126,8 +126,10 @@ pub fn compact_icon_btn(
     on_click: impl Fn() + 'static,
 ) -> AnyElement {
     let tip_str = tip.into();
-    let fg = if active {
-        pal::PRIMARY_FG
+    let fg = if icon == "trash" {
+        pal::DANGER
+    } else if active {
+        pal::primary_fg()
     } else {
         pal::TEXT_SECONDARY
     };
@@ -141,16 +143,16 @@ pub fn compact_icon_btn(
         .size(px(26.0))
         .rounded(px(6.0))
         .cursor(Cursor::Pointer)
-        .bg(if active { pal::PRIMARY } else { pal::RAISED_BG })
+        .bg(if active { pal::primary() } else { pal::RAISED_BG })
         .border_1()
         .border_color(if active {
-            pal::PRIMARY_BORDER
+            pal::primary_border()
         } else {
-            pal::CONTROL_BORDER
+            pal::control_border()
         })
         .hover(|h| {
             h.bg(if active {
-                pal::PRIMARY_HOVER
+                pal::primary_hover()
             } else {
                 pal::HOVER_SURFACE
             })
@@ -165,7 +167,7 @@ pub fn compact_icon_btn(
                 .rounded(px(5.5))
                 .bg(pal::POPOVER_BG)
                 .border_1()
-                .border_color(pal::CONTROL_BORDER)
+                .border_color(pal::control_border())
                 .app_class("shadow-md")
                 .child(
                     text(tip_str)
@@ -194,7 +196,7 @@ pub fn compact_btn_with_icon(
 ) -> AnyElement {
     let lbl = label.into();
     let fg = if active {
-        pal::PRIMARY_FG
+        pal::primary_fg()
     } else {
         pal::TEXT_SECONDARY
     };
@@ -208,16 +210,16 @@ pub fn compact_btn_with_icon(
         .px_2()
         .rounded(px(6.0))
         .cursor(Cursor::Pointer)
-        .bg(if active { pal::PRIMARY } else { pal::RAISED_BG })
+        .bg(if active { pal::primary() } else { pal::RAISED_BG })
         .border_1()
         .border_color(if active {
-            pal::PRIMARY_BORDER
+            pal::primary_border()
         } else {
-            pal::CONTROL_BORDER
+            pal::control_border()
         })
         .hover(|h| {
             h.bg(if active {
-                pal::PRIMARY_HOVER
+                pal::primary_hover()
             } else {
                 pal::HOVER_SURFACE
             })

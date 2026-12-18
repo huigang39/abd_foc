@@ -13,6 +13,9 @@ impl ProjectService {
         let mcu_def = configuration::mcu_definition(mcu);
         let view = crate::build_view(&self.configuration);
         let mut compact_v3 = crate::project_v3::compact_to_v3(&self.configuration);
+        let fingerprint = changes::fingerprint(&compact_v3);
+        let rebuild_pending = self.build_baseline != compact_v3
+            && changes::fingerprint(&self.build_baseline) != fingerprint;
         // Older workbench templates read displayLabel instead of the board name.
         compact_v3["board"]["displayLabel"] = compact_v3["board"]["name"].clone();
 
@@ -31,7 +34,7 @@ impl ProjectService {
             .map(|p| p.id.as_str())
             .unwrap_or_default();
         let core_fields = localize_core_fields(mcu_def);
-        let sector_range_mode = mcu_def["memory"]["flashRules"]["firmwareSelection"].as_str()
+        let sector_range_mode = mcu_def["flashRules"]["firmwareSelection"].as_str()
             == Some("sector_range")
             || mcu_def["memory"]["layout"]["banks"]
                 .as_array()
@@ -87,8 +90,9 @@ impl ProjectService {
         );
         let (schedule_rows, schedule_task_fields, optional_schedule_tasks) =
             build_schedule_view(&self.configuration);
+        let available_options = build_available_feature_options(&self.configuration);
         let (selected_fault_kinds, fault_rows, fault_threshold_cards) =
-            build_fault_views(&self.configuration);
+            build_fault_views(&self.configuration, &available_options["faults"]);
         let out_dir = out_dir_path
             .display()
             .to_string()
@@ -111,11 +115,13 @@ impl ProjectService {
             "tool": "rtcode",
             "revision": self.revision,
             "projectName": name,
+            "catalogPath": crate::config::catalog::directory(),
             "projectPath": self.project_path.as_ref().map(|p| p.display().to_string().trim_start_matches(r"\\?\").to_owned()),
             "outputDir": out_dir,
-            "dirty": self.is_dirty(),
+            "dirty": self.saved_fingerprint != fingerprint,
+            "rebuildPending": rebuild_pending,
             "lastBuildStatus": match self.last_build_status.as_deref() {
-                Some(status) if status.starts_with("固件编译成功") && flash_plan["layoutChanged"] == true => None,
+                Some(status) if status.contains("编译成功") && flash_plan["layoutChanged"] == true => None,
                 status => status,
             },
             "activeDriverIndex": self.active_equipment_index("drivers"),
@@ -131,7 +137,7 @@ impl ProjectService {
         state["canfdConfig"] = control::canfd_config(config);
         state["currentLoopExtras"] = control::current_loop_extras(config);
         state["currentSamplingExtras"] = control::current_sampling_extras(config);
-        state["availableOptions"] = build_available_feature_options(config);
+        state["availableOptions"] = available_options;
         state["optionalScheduleTasks"] = Value::Array(optional_schedule_tasks);
         state["scheduleTaskFields"] = Value::Array(schedule_task_fields);
         state["selectedFaultKinds"] = Value::Array(selected_fault_kinds);
@@ -141,6 +147,8 @@ impl ProjectService {
         state["boardNtcModel"] = Value::String(board_ntc_model);
         state["boardPresetId"] = selected_board_preset(&compact_v3["board"]);
         state["driverDevices"] = build_driver_device_state(config);
+        state["extensionCards"] = actuator_model::extensions::cards(crate::config::catalog::extensions(), config);
+        state["extensionError"] = crate::configuration::catalog()["extensionError"].clone();
         let pins = crate::neo_pins::fields(config, &peripheral_rows);
         state["peripheralRows"] = Value::Array(peripheral_rows);
         state["pinFields"] = Value::Array(pins);
@@ -176,8 +184,23 @@ impl ProjectService {
         boards.retain(|b| b["mcu"].as_str().is_none_or(|m| self.updates.supports(m)));
         let mut mcus = available_mcu_options();
         mcus.retain(|v| v["value"].as_str().is_some_and(|m| self.updates.supports(m)));
+        let mut projects = self.discover_workspace_projects();
+        let active = self.project_path.as_ref().and_then(|p| p.canonicalize().ok());
+        let mut choices: Vec<_> = projects.iter().map(|row| {
+            let mcu = row["note"].as_str().unwrap_or_default();
+            let ready = self.updates.supports(mcu);
+            let note = if ready { mcu.to_owned() } else { format!("{mcu} · 未安装 SDK") };
+            let current = active.as_ref().is_some_and(|p| row["path"] == p.to_string_lossy().trim_start_matches(r"\\?\"));
+            let path = if current { &state["projectPath"] } else { &row["path"] };
+            json!({"label": row["label"], "note": note, "value": path, "sdkReady": ready})
+        }).collect();
+        if state["projectPath"].is_string() && !choices.iter().any(|item| item["value"] == state["projectPath"]) {
+            choices.insert(0, json!({"label":state["projectName"], "note":"当前工程", "value":state["projectPath"]}));
+        }
+        projects.retain(|row| row["note"].as_str().is_some_and(|mcu|self.updates.supports(mcu)));
         state["presets"] = json!({
-            "workspaceProjects": self.discover_workspace_projects(),
+            "workspaceProjects": projects,
+            "projectChoices": choices,
             "boards": boards,
             "actuators": build_actuator_preset_list(),
             "mcus": mcus

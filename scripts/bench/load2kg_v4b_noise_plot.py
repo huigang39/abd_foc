@@ -58,7 +58,7 @@ def main():
     axes[0].plot(t, ref, color='#1f77b4', lw=1.2, alpha=0.9, label='参考力矩(11.00·sinθ - 1.20·ω)')
     axes[0].plot(t, load, color='#ff7f0e', lw=0.8, alpha=0.85, label='实测输出力矩 (Nm)')
     axes[0].axvspan(20, 40, color='#ffebcc', alpha=0.35, label='大幅拖动分析段 (20–40 s)')
-    axes[0].axvspan(44, 56, color='#d9f2d9', alpha=0.45, label='水平 +90° 悬停段 (44–56 s, dp=0.0°)')
+    axes[0].axvspan(44, 56, color='#d9f2d9', alpha=0.45, label='水平 +90 deg 悬停段 (44–56 s, dp=0.0 deg)')
     axes[0].set_title(f'2 kg 负载 — PD 零蠕动版 v4b(DOB=0.85, sin=11.00, Kt=0.15, Kv=15, 采样/前馈 {fs:.0f} Hz): 60 秒全景')
     axes[0].set_ylabel('力矩 (Nm)')
     axes[0].set_xlabel('时间 (s)')
@@ -82,7 +82,7 @@ def main():
     axes[2].plot(hov['host_s'], hov['hf_nm'], color='#1f77b4', lw=0.8, alpha=0.8,
                  label=f"悬停高频噪声(>25 Hz): RMS = {hov['hf_nm'].std():.4f} Nm")
     axes[2].axhline(0, color='gray', ls='--', lw=0.8)
-    axes[2].set_title('水平 +90° 松手悬停 12 秒(44–56 s, 位移 0.0°): 2 kg 满载静态力矩本底噪声')
+    axes[2].set_title('水平 +90 deg 松手悬停 12 秒(44–56 s, 位移 0.0 deg): 2 kg 满载静态力矩本底噪声')
     axes[2].set_ylabel('力矩波动 (Nm)')
     axes[2].set_xlabel('时间 (s)')
     axes[2].set_ylim(-0.35, 0.35)
@@ -91,7 +91,7 @@ def main():
 
     for sig, fs_s, lbl, col, lw in [
         (drag['err_nm'].values, fs, '大幅拖动段力矩误差(20–40 s, 957 Hz)', '#1f77b4', 1.8),
-        (hov['load_nm'].values, fs, '水平 +90° 悬停段力矩噪声(44–56 s, 957 Hz)', '#2ca02c', 1.6),
+        (hov['load_nm'].values, fs, '水平 +90 deg 悬停段力矩噪声(44–56 s, 957 Hz)', '#2ca02c', 1.6),
     ]:
         y = sig - np.mean(sig)
         f = np.fft.rfftfreq(len(y), 1.0 / fs_s)

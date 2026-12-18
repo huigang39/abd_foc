@@ -40,11 +40,16 @@ pub(super) fn build_schedule_view(config: &Value) -> (Vec<Value>, Vec<Value>, Ve
             if tid == crate::schedule::SOUND_TASK {
                 optional_ids.push(json!("sound"));
             }
-            let raw_tname = t["name"].as_str().unwrap_or(tid);
-            let tname = if tid == "diagnostics" {
-                "故障检测"
-            } else {
-                raw_tname
+            let name = t["name"].as_str().unwrap_or_default().trim();
+            let tname = match tid {
+                "diagnostics" => "故障检测",
+                _ if !name.is_empty() && !name.starts_with("$i18n:") => name,
+                "control" => "运动控制",
+                "communication" => "通信",
+                "calibration" => "校准",
+                "temperature" => "温度采样",
+                "sound" => "提示音",
+                _ => tid,
             };
             let prio = t["priority"].as_i64().unwrap_or(1).clamp(1, 15);
             let hz = t["frequencyHz"]
@@ -110,7 +115,21 @@ pub(super) fn build_schedule_view(config: &Value) -> (Vec<Value>, Vec<Value>, Ve
     (rows, fields, optional_ids)
 }
 
-pub(super) fn build_fault_views(config: &Value) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+#[test]
+fn scheduler_resolves_template_names_without_editing_the_project() {
+    let mut tasks: Vec<_> = ["control", "communication", "calibration"].into_iter()
+        .map(|id| json!({"id":id,"name":"$i18n:reference.example.design.schedule.tasks.1.name"}))
+        .collect();
+    tasks.push(json!({"id":"custom","name":"自定义任务"}));
+    let config = json!({"design":{"schedule":{"tasks":tasks}}});
+    let (rows, fields, _) = build_schedule_view(&config);
+    for expected in ["运动控制", "通信", "校准", "自定义任务"] {
+        assert!(rows.iter().any(|row| row["name"] == expected));
+        assert!(fields.iter().any(|field| field["label"] == format!("{expected}频率")));
+    }
+}
+
+pub(super) fn build_fault_views(config: &Value, options: &Value) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
     let catalog_faults = configuration::catalog()["faults"]
         .as_array()
         .cloned()
@@ -120,17 +139,28 @@ pub(super) fn build_fault_views(config: &Value) -> (Vec<Value>, Vec<Value>, Vec<
     let mut threshold_cards = Vec::new();
 
     if let Some(faults) = config["design"]["faults"].as_array() {
-        for r in faults {
+        // Reorder references only. Preserve all ids and complete rules in
+        // configuration, including unknown rules from older project files.
+        let options = options.as_array().map(Vec::as_slice).unwrap_or_default();
+        let mut ordered: Vec<_> = faults.iter().collect();
+        ordered.sort_by_key(|rule| options.iter()
+            .position(|o| o["value"] == rule["detection"]["kind"])
+            .unwrap_or(usize::MAX));
+        for r in ordered {
             let fid = r["id"].as_str().unwrap_or("");
             let kind = r["detection"]["kind"].as_str().unwrap_or("");
+            if !crate::deployment::calibration_faults::applicable(config, kind) {
+                continue;
+            }
             if !kind.is_empty() {
                 selected_kinds.push(json!(kind));
             }
             let preset_opt = catalog_faults
                 .iter()
                 .find(|p| p["id"].as_str() == Some(kind));
-            let display_name = preset_opt
-                .map(|p| configuration::label(&p["title"]).to_owned())
+            let opt = options.iter().find(|o| o["value"] == kind);
+            let display_name = opt.and_then(|o| o["label"].as_str()).map(str::to_owned).or_else(|| preset_opt
+                .map(|p| configuration::label(&p["title"]).to_owned()))
                 .or_else(|| {
                     firmware_policy::FAULTS
                         .iter()
@@ -139,7 +169,28 @@ pub(super) fn build_fault_views(config: &Value) -> (Vec<Value>, Vec<Value>, Vec<
                 })
                 .unwrap_or_else(|| r["name"].as_str().unwrap_or("保护规则").to_owned());
 
+            let reason = crate::deployment::calibration_faults::reason(kind);
             let code = r["code"].as_u64().unwrap_or(0x4001);
+            let explanation = match kind {
+                "phase_current" => "相电流超过电机峰值、驱动板峰值和 ADC 可测电流三者中的最小值",
+                "phase_current_offset" => "静态零偏偏离 ADC 中点超过设定的满量程百分比",
+                "adc" => "相电流采样进入 ADC 上下量程边界或采样无效",
+                "timing" => "相邻控制中断间隔超限，或控制所需的反馈、指令或通信数据过期",
+                "foc_interrupt_timeout" => "单次 FOC 中断执行耗时超过设定预算",
+                "gw_overspeed" => "编码器状态帧 0x3B 的电机超速标志置位",
+                "gw_airgap" => "编码器状态帧 0x3B 指示电机端气隙过近或过远",
+                "gw_overtemperature" => "编码器状态帧 0x3B 指示温度超过 125 ℃",
+                _ => match reason {
+                    Some(r) if (0xc001..=0xc005).contains(&r.code) => firmware_policy::fault_description(kind),
+                    Some(r) => crate::deployment::calibration_faults::explanation(r),
+                    None => firmware_policy::fault_description(kind),
+                },
+            };
+            let explanation = if explanation.is_empty() {
+                r["description"].as_str().unwrap_or("—")
+            } else { explanation };
+            let explanation = explanation.split(". ").next().unwrap_or_default()
+                .split(", 立即执行").next().unwrap_or_default().replace(", ", "，");
             let sev_ui = match r["severity"].as_str().unwrap_or("error") {
                 "warning" | "info" => "warning",
                 _ => "error",
@@ -165,7 +216,12 @@ pub(super) fn build_fault_views(config: &Value) -> (Vec<Value>, Vec<Value>, Vec<
                 json!({ "value": "power_cycle", "label": "复位恢复" }),
             ];
 
+            let group = opt
+                .and_then(|o| o["group"].as_str()).unwrap_or("其他");
             rows.push(json!({
+                "group": group,
+                "subgroup": crate::deployment::calibration_faults::subgroup(kind),
+                "reason": explanation,
                 "id": fid,
                 "kind": kind,
                 "code": code,
@@ -177,11 +233,11 @@ pub(super) fn build_fault_views(config: &Value) -> (Vec<Value>, Vec<Value>, Vec<
                 "recoveryOptions": rec_opts
             }));
 
+            let mut f_list = Vec::new();
             if let Some(preset) = preset_opt
                 && let Some(p_fields) = preset["fields"].as_array()
                 && !p_fields.is_empty()
             {
-                let mut f_list = Vec::new();
                 for pf in p_fields {
                     let fkey = pf["key"].as_str().unwrap_or("");
                     if fkey.is_empty() {
@@ -208,14 +264,13 @@ pub(super) fn build_fault_views(config: &Value) -> (Vec<Value>, Vec<Value>, Vec<
                         "op": "set_fault_detection"
                     }));
                 }
-                if !f_list.is_empty() {
-                    threshold_cards.push(json!({
-                        "id": fid,
-                        "kind": kind,
-                        "title": display_name,
-                        "fields": f_list
-                    }));
-                }
+            }
+            f_list.extend(crate::deployment::fault_limits::cards(config, r));
+            if !f_list.is_empty() {
+                rows.last_mut().unwrap()["thresholdTitle"] = json!(display_name);
+                threshold_cards.push(json!({
+                    "id": fid, "kind": kind, "title": display_name, "fields": f_list
+                }));
             }
         }
     }

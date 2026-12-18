@@ -6,9 +6,12 @@ use std::{
     sync::{OnceLock, mpsc},
 };
 
+pub(super) mod characteristics;
 mod codec;
 mod database;
 mod export;
+mod history;
+pub use history::recording_history;
 #[cfg(test)]
 mod tests;
 pub use export::recordings;
@@ -38,11 +41,53 @@ enum Message {
     },
 }
 
+// Key reports by the exact firmware floats. A completed capture may have
+// been discarded, so the last record is not necessarily the installed fit.
+type FrictionKey = ([u32; 5], Option<[u32; 2]>, Option<u64>);
+type FrictionReports = BTreeMap<FrictionKey, Value>;
+
+fn bits(value: &Value) -> Option<u32> {
+    let x = value.as_f64()? as f32;
+    x.is_finite().then(|| x.to_bits())
+}
+
+fn remember_friction(reports: &mut FrictionReports, report: &Value) -> Option<()> {
+    if let Some(points) = report["temperatures"].as_array() {
+        for point in points { remember_friction(reports, point); }
+        return Some(());
+    }
+    let samples = report["samples"].as_array()?;
+    if samples.is_empty()
+        || report["sampleCount"]
+            .as_u64()
+            .is_some_and(|n| n != samples.len() as u64)
+        || !samples
+            .iter()
+            .all(|xy| xy[0].is_number() && xy[1].is_number())
+    {
+        return None;
+    }
+    let steady = [
+        bits(&report["coulomb"])?,
+        bits(&report["viscous"])?,
+        bits(&report["positive"])?,
+        bits(&report["negative"])?,
+        bits(&report["width"])?,
+    ];
+    let dynamic = match &report["lugre"] {
+        Value::Null => None, // Older 24-point protocol did not include the transient fit.
+        model => Some([bits(&model["sigma0"])?, bits(&model["sigma1"])?]),
+    };
+    reports.insert((steady, dynamic, report["targetC"].as_u64()), report.clone());
+    Some(())
+}
+
 pub(super) struct DeviceSession {
     pub sn: Option<String>,
     pub dir: PathBuf,
     pub id: i64,
     pub count: i64,
+    friction_reports: FrictionReports,
     channels: Vec<String>,
     buffer: Vec<f64>,
     tx: Option<mpsc::SyncSender<Message>>,
@@ -77,6 +122,7 @@ impl DeviceSession {
         checked_directory(&dir)?;
         let store = database::Store::open(&dir, sn, project, transport)?;
         let id = store.id;
+        let friction_reports = store.friction_reports()?;
         let (tx, rx) = mpsc::sync_channel(128);
         let error = Arc::new(OnceLock::new());
         let writer_error = error.clone();
@@ -88,12 +134,62 @@ impl DeviceSession {
             dir,
             id,
             count: 0,
+            friction_reports,
             channels: Vec::new(),
             buffer: Vec::new(),
             tx: Some(tx),
             error,
             worker: Some(worker),
         })
+    }
+
+    pub fn saved_friction(&self, entries: &[Value]) -> Option<&Value> {
+        if self.friction_reports.is_empty() {
+            return None;
+        }
+        let parameter = |id: &str| {
+            let e = entries
+                .iter()
+                .find(|e| e["id"] == id && e["preview"] != true)?;
+            bits(&e["activeValue"]).or_else(|| bits(&e["value"]))
+        };
+        let steady = [
+            parameter("param.8230")?,
+            parameter("param.8240")?,
+            parameter("param.8270")?,
+            parameter("param.8280")?,
+            parameter("param.8290")?,
+        ];
+        let dynamic = parameter("param.82A0")
+            .zip(parameter("param.82B0"))
+            .map(|(k, d)| [k, d]);
+        self.friction_reports
+            .get(&(steady, dynamic, None))
+            .or_else(|| self.friction_reports.get(&(steady, None, None)))
+    }
+
+    pub fn thermal_report(&self, saved: &[Value], current: &Value) -> Value {
+        let mut points = Vec::new();
+        for target in [20, 40, 60, 80] {
+            if let Some(point) = current["temperatures"].as_array().and_then(|v|
+                v.iter().find(|p| p["targetC"] == target)) {
+                points.push(point.clone());
+                continue;
+            }
+            let Some(p) = saved.iter().find(|p| p["targetC"] == target) else { continue; };
+            let capture = || {
+                let steady = [bits(&p["coulomb"])?, bits(&p["viscous"])?, bits(&p["positive"])?,
+                              bits(&p["negative"])?, bits(&p["width"])?];
+                let dynamic = [bits(&p["lugre"]["sigma0"])?, bits(&p["lugre"]["sigma1"])?];
+                let raw = self.friction_reports.get(&(steady, Some(dynamic), p["targetC"].as_u64()))?;
+                ((raw["meanC"].as_f64()? - p["meanC"].as_f64()?).abs() < 0.006).then_some(raw)
+            };
+            points.push(capture().unwrap_or(p).clone());
+        }
+        let mut view = points.iter().find(|p| p["targetC"] == current["targetC"])
+            .or_else(|| points.first()).cloned().unwrap_or_default();
+        if view.is_object() { view["temperatures"] = Value::Array(points); }
+        view
     }
 
     pub fn error(&self) -> Option<&str> {
@@ -164,6 +260,9 @@ impl DeviceSession {
     ) {
         self.flush();
         if self.error.get().is_none() {
+            if let Some(report) = &friction {
+                remember_friction(&mut self.friction_reports, report);
+            }
             self.send(Message::Curve {
                 workflow,
                 variant,
@@ -298,15 +397,11 @@ impl RtlinkDaemonState {
             .copied()
             .unwrap_or_default() as u32
             | diag;
-        let calibration = self
-            .txpdo_values
-            .get("calibration_error")
-            .copied()
-            .unwrap_or_default() as u8;
-        let next = (faults, warnings, calibration);
+        let error = self.txpdo_values.get("error_code").copied().unwrap_or_default() as u16;
+        let next = (faults, warnings, error);
         if self.last_device_faults != next {
             self.last_device_faults = next;
-            let level = if faults != 0 || calibration != 0 {
+            let level = if faults != 0 || error != 0 {
                 "error"
             } else if warnings != 0 {
                 "warn"
@@ -316,9 +411,8 @@ impl RtlinkDaemonState {
             self.push_log(
                 level,
                 "device",
-                format!(
-                    "故障码 0x{faults:04X}，警告码 0x{warnings:04X}，校准码 0x{calibration:02X}"
-                ),
+                rt_shared::drive_error::describe_mapped(error,
+                    rt_shared::drive_error::identity(&self.profile.diagnostics, error), faults, warnings),
             );
         }
     }

@@ -4,8 +4,10 @@ use std::time::Instant;
 
 pub(super) fn start_telemetry(ctx: &StudioCtx) {
     let workspace = ctx.active_workspace;
+    let floating = ctx.floating_panels;
     let workbench = ctx.workbench;
     let dock = computed(move || {
+        if floating.with(|panels| !panels.is_empty()) { return true; }
         let active = workspace.get();
         workbench.get()["workspaces"]
             .as_array()

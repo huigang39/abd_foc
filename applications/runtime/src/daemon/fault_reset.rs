@@ -24,7 +24,7 @@ impl RtlinkDaemonState {
         if self.fault_reset.is_some() || self.reboot_requested {
             return Err("正在复位，请等待设备反馈".into());
         }
-        if self.transport == "ethercat" {
+        if self.transport == "ethercat" && !self.ethercat_pdo_active {
             return Err("当前 EtherCAT 会话仅支持 SDO，复位需要周期 PDO 主站确认".into());
         }
         if self.parameters.mutating() {
@@ -35,7 +35,7 @@ impl RtlinkDaemonState {
         self.workflow_active_variant.clear();
         self.workflow_scatter.clear();
         self.archive.cancel();
-        if self.has_canfd_pdo() {
+        if self.has_canfd_pdo() || self.ethercat_pdo_active {
             self.pending_ctrl_pulses.push_back(0);
         }
         self.pending_ctrl_pulses.extend([6, 128, 6]);
@@ -64,12 +64,13 @@ impl RtlinkDaemonState {
             self.pending_flag_pulses.pop_front();
         }
         self.last_pulse_step_at = Some(now);
-        let has_echo = self
-            .profile
-            .connection
-            .canfd
-            .as_ref()
-            .is_some_and(|spec| spec.tx_pdo.entries.iter().any(|e| e.id == "rx_controlword"));
+        let has_echo = self.ethercat_pdo_active
+            || self
+                .profile
+                .connection
+                .canfd
+                .as_ref()
+                .is_some_and(|spec| spec.tx_pdo.entries.iter().any(|e| e.id == "rx_controlword"));
         if has_echo && let Some(reset) = self.fault_reset.as_mut() {
             reset.can_echo = control;
         } else {
@@ -197,6 +198,7 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
         let (tx, rx) = mpsc::channel();
         let session = {
             let mut state = shared.lock().map_err(|_| "通信服务不可用")?;
+            super::rpc::check_assistant_context(&state, "conn.clear_fault", &req["params"])?;
             state.begin_fault_reset(Some(tx))?;
             state.device_session.as_ref().map(|s| s.id)
         };

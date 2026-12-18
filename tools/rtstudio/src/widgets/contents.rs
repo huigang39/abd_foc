@@ -1,4 +1,37 @@
 use super::*;
+use std::time::{Duration, Instant};
+
+const JUMP_TIME: Duration = Duration::from_millis(1560);
+
+fn highlight_strength(elapsed: Duration, reduced_motion: bool) -> f32 {
+    if elapsed >= JUMP_TIME {
+        return 0.;
+    }
+    // Two soft pulses. The first crest lands after the animated scroll.
+    // Keep the color cue when Windows disables movement, at lower contrast.
+    let phase = elapsed.as_secs_f32() / JUMP_TIME.as_secs_f32();
+    let peak = if reduced_motion { 0.8 } else { 1. };
+    peak * (phase * std::f32::consts::TAU).sin().powi(2)
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct JumpHighlight(Signal<f32>);
+
+impl JumpHighlight {
+    pub(super) fn tint(
+        self,
+        mut base: AdaptiveColor,
+        color: AdaptiveColor,
+        strength: f32,
+    ) -> AdaptiveColor {
+        let mix = self.0.get() * strength;
+        if mix > 0. {
+            base.light = color.light.mix_oklab(base.light, mix);
+            base.dark = color.dark.mix_oklab(base.dark, mix);
+        }
+        base
+    }
+}
 
 #[derive(Clone)]
 pub struct TocItem {
@@ -14,6 +47,7 @@ pub struct PageTocRegistry {
     next_id: Rc<Cell<u64>>,
     version_counter: Rc<Cell<u64>>,
     active_cache: Rc<Cell<Option<u64>>>,
+    jump: Signal<Option<(u64, Instant)>>,
     pub(super) block_order: u32,
     items: Rc<RefCell<Vec<TocItem>>>,
     pub version: Signal<u64>,
@@ -26,6 +60,7 @@ impl PageTocRegistry {
             next_id: Rc::new(Cell::new(1)),
             version_counter: Rc::new(Cell::new(0)),
             active_cache: Rc::new(Cell::new(None)),
+            jump: signal(None),
             block_order: 0,
             items: Rc::new(RefCell::new(Vec::new())),
             version: signal(0u64),
@@ -43,6 +78,34 @@ impl PageTocRegistry {
         let id = self.next_id.get();
         self.next_id.set(id + 1);
         id
+    }
+
+    // Keep the animation on the card. The navigation buttons themselves are
+    // replaced whenever selection changes, including during a reveal.
+    pub(super) fn highlight(&self, id: u64) -> JumpHighlight {
+        let jump = self.jump;
+        let amount = signal(0_f32);
+        effect(move || {
+            let Some((_, started)) = jump.get().filter(|(target, _)| *target == id) else {
+                amount.set(0.);
+                return;
+            };
+            let reduced = nsh_core::element::reduce_motion();
+            let stopped = Rc::new(Cell::new(false));
+            let stop = stopped.clone();
+            cleanup(move || stop.set(true));
+            spawn(async move {
+                while !stopped.get() && jump.get_untracked() == Some((id, started)) {
+                    let elapsed = started.elapsed();
+                    amount.set(highlight_strength(elapsed, reduced));
+                    if elapsed >= JUMP_TIME {
+                        break;
+                    }
+                    next_frame().await;
+                }
+            });
+        });
+        JumpHighlight(amount)
     }
 
     pub fn register_mounted(&self, id: u64, block_order: u32, title: String, el_ref: ElementRef) {
@@ -92,6 +155,18 @@ impl PageTocRegistry {
         }
     }
 
+    pub(crate) fn reveal_title(&self, title: &str) {
+        let Some(item) = self.sorted_items().into_iter().find(|item| item.title == title) else {
+            return;
+        };
+        self.active_cache.set(Some(item.id));
+        let _ = self.active_id.try_set(Some(item.id));
+        item.el_ref.reveal(
+            RevealOptions::default().animated(!nsh_core::element::reduce_motion()),
+        );
+        let _ = self.jump.try_set(Some((item.id, Instant::now())));
+    }
+
     pub fn sorted_items(&self) -> Vec<TocItem> {
         let mut list = self.items.borrow().clone();
         list.sort_by_key(|x| (x.block_order, x.seq));
@@ -129,6 +204,8 @@ pub(crate) fn render_page_toc_rail_guided(
             let id_click = item.id;
             let ref_click = item.el_ref;
             let active_sig = toc.active_id;
+            let active_cache = toc.active_cache.clone();
+            let jump = toc.jump;
             let key = format!("toc:{}", item.title);
             let guide = guide.clone();
 
@@ -147,15 +224,21 @@ pub(crate) fn render_page_toc_rail_guided(
                     .rounded_r(px(6.0))
                     .cursor(Cursor::Pointer)
                     .bg(if is_sel {
-                        pal::SIDEBAR_ACTIVE
+                        pal::sidebar_active()
                     } else {
                         AdaptiveColor::TRANSPARENT
                     })
                     .hover(|h| if !is_sel { h.bg(pal::HOVER_WHISPER) } else { h })
-                    .when_some(guide.as_ref().and_then(|g| g.marker(&key)), |b, marker| b.child(marker))
+                    .when_some(guide.as_ref().and_then(|g| g.marker(&key)), |b, marker| {
+                        b.child(marker)
+                    })
                     .on_press(move || {
+                        active_cache.set(Some(id_click));
                         let _ = active_sig.try_set(Some(id_click));
-                        ref_click.reveal(RevealOptions::default());
+                        ref_click.reveal(
+                            RevealOptions::default().animated(!nsh_core::element::reduce_motion()),
+                        );
+                        let _ = jump.try_set(Some((id_click, Instant::now())));
                         if let Some(guide) = &guide {
                             guide.hit(&key);
                         }
@@ -169,7 +252,7 @@ pub(crate) fn render_page_toc_rail_guided(
                                 .bottom(px(5.0))
                                 .w(px(2.5))
                                 .rounded_full()
-                                .bg(pal::BRAND_INK),
+                                .bg(pal::brand_ink()),
                         )
                     })
                     .child(
@@ -192,10 +275,12 @@ pub(crate) fn render_page_toc_rail_guided(
         }
 
         scroll()
-            .w(px(164.0))
+            .w(px(f32::from(
+                crate::theme::live::current().layout.toc_width,
+            )))
             .h_full()
             .flex_shrink_0()
-            .bg(pal::APP_BG)
+            .bg(pal::app_bg())
             .child(
                 view()
                     .flex()
@@ -218,4 +303,28 @@ pub(crate) fn render_page_toc_rail_guided(
             .into_element()
     })
     .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jump_pulses_twice_and_returns_to_normal() {
+        let value = |ms| highlight_strength(Duration::from_millis(ms), false);
+        assert_eq!(value(0), 0.);
+        assert!(value(390) > 0.99 && value(1170) > 0.99);
+        assert!(value(780) < 0.001);
+        assert_eq!(value(1560), 0.);
+        assert_eq!(value(2000), 0.);
+    }
+
+    #[test]
+    fn reduced_motion_keeps_the_color_cue_at_lower_contrast() {
+        let value = |ms| highlight_strength(Duration::from_millis(ms), true);
+        assert!((0.7..0.9).contains(&value(390)));
+        assert!(value(780) < 0.001);
+        assert!((0.7..0.9).contains(&value(1170)));
+        assert_eq!(value(1560), 0.);
+    }
 }

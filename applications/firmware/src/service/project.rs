@@ -2,8 +2,7 @@ use super::*;
 
 impl ProjectService {
     pub fn current_fingerprint(&self) -> String {
-        let bytes = serde_json::to_vec(&self.configuration).unwrap_or_default();
-        crate::compiler::sha256(&bytes)
+        changes::fingerprint(&crate::project_v3::compact_to_v3(&self.configuration))
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -23,6 +22,9 @@ impl ProjectService {
         let bytes = std::fs::read(&resolved).map_err(|e| format!("读取工程失败: {e}"))?;
         let parsed: Value =
             serde_json::from_slice(&bytes).map_err(|e| format!("解析工程 JSON 失败: {e}"))?;
+        if parsed["schemaVersion"].as_u64().is_some_and(|v|v>3) {
+            return Err("此工程格式较新，请切换到支持该格式的版本，原文件已保留".into());
+        }
         if !crate::project_v3::is_v3(&parsed) {
             return Err("请选择 .rtcode.json 工程文件".into());
         }
@@ -33,7 +35,7 @@ impl ProjectService {
         self.project_path = Some(resolved);
         self.configuration = parsed;
         self.normalize_current();
-        self.saved_fingerprint = self.current_fingerprint();
+        self.start_tracking();
         self.revision += 1;
         if notify {
             self.sync_local_daemons();
@@ -57,7 +59,7 @@ impl ProjectService {
             tasks.retain(|t| t["id"].as_str() != Some("sound"));
         }
         self.normalize_current();
-        self.saved_fingerprint = self.current_fingerprint();
+        self.start_tracking();
         self.revision += 1;
     }
 
@@ -91,7 +93,7 @@ impl ProjectService {
             Some(p) => p,
             None => {
                 let name = self.configuration["name"].as_str().unwrap_or("NewProject");
-                let dir = self.root.join("projects").join(name);
+                let dir = paths::projects_directory(&self.root).join(name);
                 dir.join(format!("{name}.rtcode.json"))
             }
         };
@@ -112,17 +114,36 @@ impl ProjectService {
         }
         let compact_v3 = crate::project_v3::compact_to_v3(&self.configuration);
         let bytes = serde_json::to_vec_pretty(&compact_v3).map_err(|e| e.to_string())?;
-        std::fs::write(target, bytes).map_err(|e| e.to_string())
+        let parent=target.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        if target.try_exists().map_err(|e|e.to_string())? {
+            let previous=std::fs::read(target).map_err(|e|e.to_string())?;
+            if previous == bytes {return Ok(());}
+            if let Ok(doc)=serde_json::from_slice::<Value>(&previous)
+                && doc["schemaVersion"].as_u64().is_some_and(|v|v>3) {
+                return Err("不能覆盖较新格式的工程，请另存为旧版副本".into());
+            }
+            if let Some(store)=actuator_updates::Store::installed(){
+                let version=store.status()?.active;
+                let dir=parent.join(".rtstudio-backups").join(version.to_string());
+                let backup=dir.join(target.file_name().ok_or("工程名无效")?);
+                if !backup.try_exists().map_err(|e|e.to_string())? {
+                    std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
+                    atomic_project_write(&backup,&previous,false)?;
+                }
+            }
+        }
+        atomic_project_write(target,&bytes,true)
     }
 
     pub(super) fn execute_with_progress(
         &mut self,
         compile: bool,
+        full: bool,
         report: &(dyn Fn(&str) + Send + Sync),
     ) -> Result<Value, String> {
         report("[准备] 校验工程配置与构建环境");
         self.library_check.clear();
-        let result = self.run_codegen_or_build(compile, report).map_err(|err| crate::friendly_error(&err));
+        let result = self.run_codegen_or_build(compile, full, report).map_err(|err| crate::friendly_error(&err));
         if let Err(err) = &result {
             self.last_build_status = Some(format!("构建未通过 · {}",err.lines().next().unwrap_or_default()));
             self.revision += 1;
@@ -133,24 +154,32 @@ impl ProjectService {
     fn run_codegen_or_build(
         &mut self,
         compile: bool,
+        full: bool,
         report: &(dyn Fn(&str) + Send + Sync),
     ) -> Result<Value, String> {
         let name = self.configuration["name"].as_str().unwrap_or("project");
         let out_dir = paths::project_output(name, self.project_path.as_deref());
         let document = self.build_document()?;
-        let action = if compile {
+        let action = if compile && full {
+            crate::pipeline::Action::Rebuild
+        } else if compile {
             crate::pipeline::Action::Build
         } else {
             crate::pipeline::Action::Generate
         };
         crate::pipeline::run_at(action, &document, &self.root, &out_dir, Some(report))?;
+        if compile {
+            self.accept_build();
+        }
         if compile && let Some(tools) = toolchains::cached(&self.root) {
             self.toolchains_cache = tools;
             self.toolchains_pending = false;
         }
         report("[完成] 刷新工程状态");
-        let label = if compile {
-            "固件编译成功"
+        let label = if compile && full {
+            "全量编译成功"
+        } else if compile {
+            "增量编译成功"
         } else {
             "固件源码已生成"
         };
@@ -207,8 +236,28 @@ impl ProjectService {
     }
 
     pub(super) fn discover_workspace_projects(&self) -> Vec<Value> {
-        let mut projects = self.workspace_projects.list(&self.root.join("projects"));
-        projects.retain(|row| row["note"].as_str().is_some_and(|mcu|self.updates.supports(mcu)));
-        projects
+        let mut dirs = vec![paths::projects_directory(&self.root), self.root.join("projects"), self.root.join("project")];
+        if let Some(folder) = self.project_path.as_deref().and_then(Path::parent) {
+            for dir in [Some(folder), folder.parent()].into_iter().flatten() {
+                if dir.file_name().and_then(|n| n.to_str()).is_some_and(|n|
+                    n.eq_ignore_ascii_case("projects") || n.eq_ignore_ascii_case("project")) {
+                    dirs.push(dir.to_owned());
+                    break;
+                }
+            }
+        }
+        dirs.sort();
+        dirs.dedup();
+        self.workspace_projects.list(&dirs)
     }
+}
+
+fn atomic_project_write(target:&Path,bytes:&[u8],overwrite:bool)->Result<(),String>{
+    use std::io::Write;
+    let parent=target.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut file=tempfile::NamedTempFile::new_in(parent).map_err(|e|e.to_string())?;
+    file.write_all(bytes).map_err(|e|e.to_string())?;
+    file.as_file().sync_all().map_err(|e|e.to_string())?;
+    let saved=if overwrite { file.persist(target) } else {file.persist_noclobber(target)};
+    saved.map(|_|()).map_err(|e|format!("未覆盖原工程，{e}"))
 }

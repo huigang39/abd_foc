@@ -3,12 +3,25 @@ use actuator_model::status::{ChannelStatistics, DiagnosticFrame};
 use serde_json::{Value, json};
 
 fn name(cfg: &Value, model: u8, slot: usize) -> String {
+    if cfg["id"] == "torque_sensor"
+        && let Some((_, _, label)) = actuator_model::status::TORQUE_SENSOR_MODELS
+            .iter().find(|m| m.0 == model)
+    {
+        return format!("{label}力矩传感器");
+    }
     [&cfg["models"][model.to_string()], &cfg["name"]]
         .into_iter()
         .filter_map(Value::as_str)
         .find(|s| !s.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| format!("通道 #{slot}"))
+}
+
+fn frequency(cfg: &Value, period_us: u32) -> String {
+    let hz = 1_000_000u32.checked_div(period_us).map(u64::from)
+        .or_else(|| cfg["reportHz"].as_u64()).filter(|&n| n > 0);
+    let label = if cfg["id"] == "encoder" { "请求频率" } else { "上报频率" };
+    hz.map(|hz| format!("{label} {hz} Hz")).unwrap_or_default()
 }
 
 fn status_bits<'a>(d: &ChannelStatistics, cfg: &'a Value) -> &'a [Value] {
@@ -103,10 +116,7 @@ pub(super) fn append(
                 } else {
                     ("反馈无效", "danger")
                 };
-                let hz_meta = 1_000_000u32
-                    .checked_div(d.sample_period_us)
-                    .map(|hz| format!("上报频率 {hz} Hz"))
-                    .unwrap_or_default();
+                let hz_meta = frequency(cfg, d.sample_period_us);
                 let loss_lbl = if d.estimated_loss {
                     "丢帧数(估算)"
                 } else {
@@ -159,7 +169,6 @@ pub(super) fn append(
                 }));
             } else {
                 let name = cfg["name"].as_str().unwrap_or("外设通道");
-                let report_hz = cfg["reportHz"].as_u64().unwrap_or(1_000);
                 let (pill_lbl, pill_tone) = if connected {
                     ("等待统计", "info")
                 } else {
@@ -168,7 +177,7 @@ pub(super) fn append(
                 cards.push(json!({
                     "id": format!("driver-{slot}"),
                     "title": name,
-                    "meta": format!("上报频率 {report_hz} Hz"),
+                    "meta": frequency(cfg, 0),
                     "badgeLabel": pill_lbl,
                     "badgeTone": pill_tone,
                     "metrics": [

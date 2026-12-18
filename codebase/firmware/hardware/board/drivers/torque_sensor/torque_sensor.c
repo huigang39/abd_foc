@@ -136,7 +136,7 @@ bool torque_sensor_init(TorqueSensorState *state, const TorqueSensorConfig *conf
     if (!state)
         return false;
     memset(state, 0, sizeof(*state));
-    if (!config || (unsigned)config->model > TORQUE_SENSOR_XH ||
+    if (!config || (unsigned)config->model >= torque_sensor_driver_count ||
         !(state->driver = torque_sensor_drivers[config->model]))
         return false;
     if (!config->fresh_us || config->fresh_us >= 0x80000000U ||

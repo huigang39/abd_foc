@@ -14,10 +14,10 @@ use std::{
 use url::Url;
 
 const SOURCE: &str =
-    "https://github.com/huigang39/abd_foc/releases/latest/download/components.json";
+    "https://github.com/huigang39/ABD-FOC-Releases/releases/latest/download/components.json";
 const LIMIT: u64 = 256 * 1024;
 const COMPONENTS: [(&str, &str); 6] = [
-    ("app", "RTStudio 与命令行工具"),
+    ("app", "ABD-FOC"),
     ("codebase", "源码库"),
     ("stm32h7", "STM32H7 SDK"),
     ("hpm5e", "HPM5E SDK"),
@@ -77,7 +77,7 @@ fn secure_url(raw: &str) -> Result<Url, String> {
 
 fn source(app: &Path) -> Result<Url, String> {
     let path = app.join("update-source.json");
-    if !path.exists() {
+    if actuator_updates::installed_base().is_some() || !path.exists() {
         return secure_url(SOURCE);
     }
     let config = read_json(&path)?;
@@ -181,6 +181,34 @@ fn verify(path: &Path, asset: &Asset) -> Result<(), String> {
     Ok(())
 }
 
+fn signed_assets(path: &Path) -> Result<BTreeMap<String, Asset>, String> {
+    if fs::metadata(path).map_err(|e| e.to_string())?.len() > LIMIT {
+        return Err("组件清单过大".into());
+    }
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > LIMIT {
+        return Err("组件清单过大".into());
+    }
+    let raw = actuator_updates::verify_components(&bytes)?;
+    let assets = validate_manifest(
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())?, &secure_url(SOURCE)?
+    )?;
+    if assets.iter().any(|(id, asset)| {
+        !matches!(id.as_str(), "codebase" | "stm32h7" | "hpm5e")
+            || !asset.url.starts_with("https://github.com/huigang39/ABD-FOC-Releases/releases/download/v")
+    }) {
+        return Err("组件清单含未授权的发布地址或组件".into());
+    }
+    Ok(assets)
+}
+
+fn component_cache(app: &Path) -> PathBuf {
+    // A different bundled feed (including an app rollback) gets an independent cache.
+    let digest = fs::read(app.join("catalog/components.json"))
+        .map(|data| format!("{:x}", Sha256::digest(data))).unwrap_or_else(|_| "dev".into());
+    paths::data_directory().join("updates").join(format!("components-{digest}.json"))
+}
+
 fn app_dir() -> Result<PathBuf, String> {
     std::env::current_exe()
         .map_err(|e| e.to_string())?
@@ -195,6 +223,15 @@ impl Updates {
             root: root.to_owned(),
             ..Self::default()
         };
+        // Offer the bundled, signed versions even before the first network check.
+        if let Ok(app) = app_dir()
+            && source(&app).is_ok_and(|url| url.as_str() == SOURCE)
+        {
+            result.assets = signed_assets(&component_cache(&app))
+                .or_else(|_| signed_assets(&app.join("catalog/components.json")))
+                .or_else(|_| signed_assets(&root.join("catalog/components.json")))
+                .unwrap_or_default();
+        }
         result.refresh();
         result
     }
@@ -210,21 +247,35 @@ impl Updates {
         let name = crate::platforms::for_mcu(mcu)
             .map(|p| label(&p.id))
             .unwrap_or(mcu);
-        Err(format!("此工程需要 {name}，请在「组件管理」中导入后再打开"))
+        Err(format!("此工程需要 {name}，请先在「组件管理」中安装或导入"))
     }
 
     pub(super) fn check(&mut self) -> Result<String, String> {
-        self.assets.clear();
         let app = app_dir()?;
         let url = source(&app)?;
         let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
         let path = tmp.path().join("components.json");
         fetch(&url, &path, LIMIT)?;
-        self.assets = validate_manifest(read_json(&path)?, &url)?;
+        // A failed check must keep the last trusted choices intact.
+        self.assets = if url.as_str() == SOURCE {
+            let assets = signed_assets(&path)?;
+            let dest = component_cache(&app);
+            if let Some(parent) = dest.parent()
+                && fs::create_dir_all(parent).is_ok()
+                && let Ok(mut cache) = tempfile::NamedTempFile::new_in(parent)
+                && let Ok(mut input) = fs::File::open(&path)
+                && io::copy(&mut input, &mut cache).is_ok()
+            {
+                let _ = cache.persist(dest);
+            }
+            assets
+        } else {
+            validate_manifest(read_json(&path)?, &url)?
+        };
         self.refresh();
         let n = self.rows.iter().filter(|r| r["available"] == true).count();
         Ok(if n == 0 {
-            "所有组件均为最新版本".into()
+            "在线组件均为最新版本".into()
         } else {
             format!("有 {n} 个组件可以下载")
         })
@@ -242,7 +293,7 @@ impl Updates {
         for platform in &crate::platforms::registry().platforms {
             let present = if let Some(dir) = paths::configured_sdk(&platform.id) {
                 crate::compiler::sdk::validate_for_platform(platform, &dir).is_ok()
-            } else if dev {
+            } else if dev || platform.backend == crate::platforms::Backend::Generic {
                 match platform.backend {
                     crate::platforms::Backend::Stm32h7 => {
                         crate::compiler::sdk::cube_sdk(&self.root).is_ok()
@@ -270,7 +321,12 @@ impl Updates {
             .and_then(|p| read_json(&p.join("components-installed.json")).ok())
             .unwrap_or_default();
         self.rows.clear();
-        for (id, label) in COMPONENTS {
+        let extra = crate::platforms::registry().platforms.iter()
+            .filter(|p| !COMPONENTS.iter().any(|(id, _)| *id == p.id))
+            .filter(|p| p.build.as_ref().is_some_and(|b| b.sdk_environment.is_some() || b.sdk_directory.is_some()))
+            .map(|p| (p.id.as_str(), format!("{} SDK", p.name)))
+            .collect::<Vec<_>>();
+        for (id, label) in COMPONENTS.into_iter().chain(extra.iter().map(|(id, name)| (*id, name.as_str()))) {
             let asset = self.assets.get(id);
             let ready = self.ready.contains(id);
             let path = if id == "codebase" {
@@ -285,7 +341,7 @@ impl Updates {
                 }
             } else if id == "app" {
                 ComponentVersion {
-                    version: env!("CARGO_PKG_VERSION").into(),
+                    version: actuator_updates::Store::installed().and_then(|s|s.status().ok()).map(|s|s.active.to_string()).unwrap_or_else(||env!("CARGO_PKG_VERSION").into()),
                     sha256: String::new(),
                 }
             } else if path.is_some_and(|p| p.is_dir()) {
@@ -293,6 +349,7 @@ impl Updates {
                     .components
                     .get(id)
                     .cloned()
+                    .or_else(|| path.and_then(|p| import::local_version(id, p)))
                     .unwrap_or_else(|| ComponentVersion {
                         version: "本地导入".into(),
                         sha256: String::new(),
@@ -311,11 +368,97 @@ impl Updates {
                     !asset.sha256.eq_ignore_ascii_case(&installed.sha256)
                 }
             });
+            let versions = config.saved_versions(id).into_iter().map(|item| {
+                let saved = item.version.clone().or_else(|| import::local_version(id, &item.root))
+                    .unwrap_or_else(|| ComponentVersion { version: "本地导入".into(), sha256: String::new() });
+                let online = asset.is_some_and(|a| a.sha256.eq_ignore_ascii_case(&saved.sha256));
+                json!({"value":item.key(id), "label":saved.version,
+                       "note":if saved.sha256.is_empty() { "本地" } else { "已安装" },
+                       "latest":online})
+            }).collect::<Vec<_>>();
             self.rows.push(json!({
-                "id":id, "label":label, "ready":ready, "installed":installed.version,
+                "id":id, "label":label, "ready":ready, "installed":installed.version, "versions":versions,
+                "local": ready && installed.sha256.is_empty(),
+                "previous":config.previous.get(id).and_then(|v|v.version.as_ref().map(|x|x.version.clone()).or_else(||Some("上一版".into()))),
                 "version":asset.map(|a|&a.version), "size":asset.map(|a|a.size), "available":available
             }));
         }
+    }
+
+    pub(super) fn import_local(&mut self, id: &str, source: &Path) -> Result<String, String> {
+        if id == "app" || !self.rows.iter().any(|r| r["id"] == id) {
+            return Err("请选择有效的构建组件".into());
+        }
+        // A matching release ZIP retains its signed version offline. Other local
+        // packages still go through the selected component's format validator.
+        import::install_component(id, source, self.known_version(id, source))
+    }
+
+    fn known_version(&self, id: &str, source: &Path) -> Option<ComponentVersion> {
+        self.assets.get(id)
+            .filter(|asset| source.metadata().is_ok_and(|m| m.is_file() && m.len() == asset.size))
+            .filter(|asset| verify(source, asset).is_ok())
+            .map(|asset| ComponentVersion { version: asset.version.clone(), sha256: asset.sha256.clone() })
+    }
+
+    pub(super) fn install_batch(&mut self, params: &Value) -> Result<Vec<Value>, String> {
+        let items = params["items"].as_array().filter(|a| (1..=32).contains(&a.len()))
+            .ok_or("请选择 1 至 32 个组件包")?;
+        self.refresh();
+        let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+        // Downloads can overlap. Activation updates a shared build-paths.json,
+        // so apply verified packages in request order, once per component.
+        let mut files = std::thread::scope(|scope| {
+            let mut pending = BTreeMap::new();
+            for item in items {
+                let id = item["component"].as_str().unwrap_or("");
+                if item.get("path").is_some() || id == "app" || pending.contains_key(id)
+                    || !self.rows.iter().any(|r| r["id"] == id && r["available"] == true)
+                {
+                    continue;
+                }
+                let Some(asset) = self.assets.get(id) else { continue };
+                let file = temp.path().join(format!("{}.zip", pending.len()));
+                pending.insert(id, scope.spawn(move || {
+                    fetch(&secure_url(&asset.url)?, &file, asset.size)?;
+                    verify(&file, asset)?;
+                    Ok::<_, String>(file)
+                }));
+            }
+            pending.into_iter().map(|(id, job)| {
+                (id, job.join().unwrap_or_else(|_| Err("组件下载中断".into())))
+            }).collect::<BTreeMap<_, _>>()
+        });
+        let mut done = std::collections::BTreeSet::new();
+        let mut results = Vec::with_capacity(items.len());
+        for item in items {
+            let mut id = item["component"].as_str().unwrap_or("").to_owned();
+            let result = (|| -> Result<(), String> {
+                if id == "app" { return Err("请通过版本选择更新上位机".into()); }
+                let source = match item.get("path") {
+                    Some(v) => PathBuf::from(v.as_str().filter(|s| !s.is_empty()).ok_or("请选择安装包")?),
+                    None => files.remove(id.as_str()).ok_or("该组件没有可安装的更新或已选择")??,
+                };
+                if id.is_empty() {
+                    import::install_detected(&source, |detected| {
+                        id = detected.to_owned();
+                        if done.contains(&id) { return Err("本批次已安装同一组件".into()); }
+                        Ok(self.known_version(&id, &source))
+                    })?;
+                } else {
+                    if done.contains(&id) { return Err("本批次已安装同一组件".into()); }
+                    self.import_local(&id, &source)?;
+                }
+                done.insert(id.clone());
+                Ok(())
+            })();
+            let name = if id.is_empty() {
+                item["path"].as_str().and_then(|s| Path::new(s).file_name()?.to_str()).unwrap_or("安装包")
+            } else { label(&id) };
+            results.push(json!({"component":id,"label":name,"ok":result.is_ok(),"error":result.err()}));
+        }
+        self.refresh();
+        Ok(results)
     }
 
     pub(super) fn download(&mut self, id: &str) -> Result<String, String> {
@@ -375,6 +518,19 @@ mod tests {
             "version":"2.7.1","size":3,"sha256":format!("{:x}", Sha256::digest(b"abc")),
             "url":"https://example.com/a/codebase.zip"
         }}})
+    }
+
+    #[test]
+    fn bundled_components_are_signed_and_tampering_is_rejected() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/components.json");
+        let assets = signed_assets(&path).unwrap();
+        assert_eq!(assets.keys().map(String::as_str).collect::<Vec<_>>(), ["codebase", "hpm5e", "stm32h7"]);
+        let temp = tempfile::tempdir().unwrap();
+        let mut signed = read_json(&path).unwrap();
+        signed["body"] = json!("e30=");
+        let bad = temp.path().join("bad.json");
+        fs::write(&bad, signed.to_string()).unwrap();
+        assert!(signed_assets(&bad).is_err());
     }
 
     #[test]

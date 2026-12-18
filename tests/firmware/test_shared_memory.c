@@ -17,6 +17,8 @@ void host_feedback(HostState *state, volatile HostMailbox *mailbox, const DriveF
     mailbox->feedback.sequence = 5;
     mailbox->feedback.sample_us = frame->now_us;
     mailbox->feedback.position = 1.5f;
+    mailbox->feedback.error_code = 0xc05d;
+    mailbox->feedback.calibration_progress = (95u << 16) | 125u;
 }
 
 int main(void) {
@@ -52,6 +54,8 @@ int main(void) {
     shared_memory_transport_feedback(&state, &frame, &config, &output);
     assert(byte_order_read_u32_le(memory + 0x1044) == 5);
     assert(byte_order_read_u32_le(memory + 0x1048) == 77);
+    assert(byte_order_read_u32_le(memory + 0x30fc) == 0xc05du);
+    assert(byte_order_read_u32_le(memory + 0x1038) == (125u << 8));
     assert(byte_order_read_u32_le(memory + 0x3190) == 1500000);
     return 0;
 }

@@ -1,3 +1,4 @@
+#include "../../../application/fault/detection_limits.h"
 #include "torque_zero.h"
 #include <math.h>
 
@@ -19,8 +20,6 @@ bool torque_zero_validate(const TorqueZeroConfig *config) {
     return isfinite(config->output_step_rad) && config->output_step_rad >= 0 &&
            positive(config->max_speed_rad_s) && positive(config->max_std_nm) &&
            positive(config->max_drift_nm) && positive(config->travel_rad) &&
-           positive(config->travel_limit_rad) &&
-           config->travel_rad < config->travel_limit_rad &&
            positive(config->velocity_rad_s) && positive(config->acceleration_rad_s2) &&
            positive(config->position_tolerance_rad) &&
            config->position_tolerance_rad < config->travel_rad * .25f &&
@@ -45,7 +44,7 @@ bool torque_zero_stationary(const TorqueZeroConfig *config, TorqueZeroMotion *st
         ? state->output_speed_rad_s + alpha * (output_speed_rad_s - state->output_speed_rad_s) : 0;
     return fabsf(state->motor_speed_rad_s) <= config->max_speed_rad_s &&
            fabsf(state->output_speed_rad_s) <= config->max_speed_rad_s &&
-           fabsf(motor_speed_rad_s) <= 10 * config->max_speed_rad_s;
+           fabsf(motor_speed_rad_s) <= ABD_ZERO_SPEED_PEAK * config->max_speed_rad_s;
 }
 
 static void fail(TorqueZeroState *state, uint8_t error) {
@@ -68,7 +67,7 @@ static bool unpowered(const TorqueZeroConfig *config, const TorqueZeroState *sta
                       const TorqueZeroInput *input) {
     return !input->pwm_enabled && input->stationary &&
            state->current_square_a2 <= config->sample_current_a * config->sample_current_a &&
-           hypotf(input->id_a, input->iq_a) <= 3 * config->sample_current_a;
+           hypotf(input->id_a, input->iq_a) <= ABD_ZERO_CURRENT_PEAK * config->sample_current_a;
 }
 
 bool torque_zero_begin(const TorqueZeroConfig *config, TorqueZeroState *state,
@@ -76,6 +75,10 @@ bool torque_zero_begin(const TorqueZeroConfig *config, TorqueZeroState *state,
     if (!state) return false;
     *state = (TorqueZeroState){0};
     if (input) state->current_square_a2 = input->id_a * input->id_a + input->iq_a * input->iq_a;
+    if (feedback_valid(input) && !input->stationary) {
+        fail(state, 0x06u);
+        return false;
+    }
     if (!torque_zero_validate(config) || !feedback_valid(input) || !unpowered(config, state, input)) {
         fail(state, 0x40u);
         return false;
@@ -106,7 +109,7 @@ static void sample_reversal(const TorqueZeroConfig *config, TorqueZeroState *sta
     const float *last = state->pair_means[state->pair - 1];
     const float gap = last[d] - last[1 - d];
     if (fabsf(gap) <= 2 * config->max_std_nm) return;
-    const float x = (d ? -1.f : 1.f) * (input->position_rad - fit->start_rad);
+    const float x = (d ? -1.f : 1.f) * (float)(input->position_rad - fit->start_rad);
     if (x < 0 && !fit->count) fit->start_rad = input->position_rad;
     if (x <= 0 || x < fit->last_rad + .5f * config->output_step_rad) return;
     const float y = (input->measured_nm - last[1 - d]) * copysignf(1, gap);
@@ -179,27 +182,35 @@ static void move(const TorqueZeroConfig *config, TorqueZeroState *state,
         ? (state->warmup_leg & 1u ? -config->travel_rad : config->travel_rad)
         : state->stage == TORQUE_ZERO_PREPARE
             ? (state->direction ? config->travel_rad : -config->travel_rad) : 0;
-    const float error = state->origin + offset - input->position_rad;
+    const float error = (float)(state->origin - input->position_rad) + offset;
     const float tolerance = state->stage == TORQUE_ZERO_APPROACH
         ? .5f * config->position_tolerance_rad
         : fminf(.0001f, .2f * config->position_tolerance_rad);
-    float target = 0;
-    if (fabsf(error) > tolerance) {
-        const float velocity = fminf(config->velocity_rad_s,
-            fminf(sqrtf(2 * config->acceleration_rad_s2 * fabsf(error)), 10 * fabsf(error)));
-        target = copysignf(velocity, error);
+    if (!state->planned) {
+        state->planned_rad = input->position_rad;
+        state->velocity = 0;
+        state->trajectory = (SCurve){0};
+        state->planned = true;
     }
-    const float step = config->acceleration_rad_s2 * dt;
-    state->velocity += clamp(target - state->velocity, -step, step);
+    const bool arrived = s_curve_position(&state->trajectory, &state->planned_rad,
+        &state->velocity, state->origin + offset, config->velocity_rad_s,
+        config->acceleration_rad_s2, config->acceleration_rad_s2, .12, dt);
+    /* The reference finishes at rest. Remove the remaining tracking error
+     * without rescheduling a new point move on every encoder tick. */
+    const float tracking = (float)(state->planned_rad - input->position_rad);
+    const float velocity = clamp(state->velocity + 8 * tracking,
+        -config->velocity_rad_s, config->velocity_rad_s);
     const float arrival_speed = fminf(config->velocity_rad_s,
         sqrtf(2 * config->acceleration_rad_s2 * config->position_tolerance_rad));
-    if (fabsf(error) <= tolerance && fabsf(input->speed_rad_s) <= arrival_speed) {
+    if (arrived && fabsf(error) <= tolerance && fabsf(input->speed_rad_s) <= arrival_speed) {
+        state->planned = false;
         if (state->stage == TORQUE_ZERO_WARMUP) {
             if (++state->warmup_leg == 2u * config->warmup_cycles)
                 state->stage = TORQUE_ZERO_PREPARE;
         } else if (state->stage == TORQUE_ZERO_PREPARE) {
             state->reversal = (TorqueReversalFit){.start_rad = input->position_rad,
                                                 .sequence = input->sequence};
+            state->approach_extreme = input->position_rad;
             state->stage = TORQUE_ZERO_APPROACH;
         } else {
             state->slopes[state->direction] = reversal_slope(config, state);
@@ -210,7 +221,7 @@ static void move(const TorqueZeroConfig *config, TorqueZeroState *state,
             return;
         }
     }
-    const float velocity_error = state->velocity - input->speed_rad_s;
+    const float velocity_error = velocity - input->speed_rad_s;
     const float integral = clamp(state->integral + config->speed_ki * velocity_error * dt,
                                  input->minimum_effort, input->maximum_effort);
     const float output = config->speed_kp * velocity_error + integral;
@@ -220,6 +231,36 @@ static void move(const TorqueZeroConfig *config, TorqueZeroState *state,
     state->effort = clamp(config->speed_kp * velocity_error + state->integral,
                            input->minimum_effort, input->maximum_effort);
     state->driving = true;
+}
+
+/* With asymmetric recoil the two stationary means are not centred on the
+ * sensor zero. Reconstruct the ends of the Maxwell-Slip loop only from the
+ * slopes measured on both return strokes of this calibration. */
+static bool correct_recoil(const TorqueZeroConfig *config, TorqueZeroState *state,
+                           TorqueResidualModel *model, float *zero) {
+    const float k = model->stiffness_raw_nm_rad * fabsf(state->sensor_gain);
+    if (k == 0 || model->positive_raw_nm == 0) return true;
+    const float signed_k = copysignf(k, model->positive_raw_nm * state->sensor_gain);
+    double sum = 0, gap_sum = 0;
+    float lo = INFINITY, hi = -INFINITY;
+    for (unsigned i = 0; i < state->pair; ++i) {
+        const float plus = state->pair_means[i][0] + signed_k * state->pair_recoil_rad[i][0];
+        const float minus = state->pair_means[i][1] - signed_k * state->pair_recoil_rad[i][1];
+        const float gap = plus - minus;
+        /* Do not extrapolate past the neutral point or relax the gap limit. */
+        if (fabsf(gap) > config->pair_gap_nm ||
+            k * fmaxf(state->pair_recoil_rad[i][0], state->pair_recoil_rad[i][1]) >
+                ABD_ZERO_RECOIL * fabsf(gap)) return false;
+        const float mean = .5f * (plus + minus);
+        lo = fminf(lo, mean);
+        hi = fmaxf(hi, mean);
+        sum += mean;
+        gap_sum += gap;
+    }
+    if (hi - lo > config->repeat_nm) return false;
+    *zero = (float)(sum / state->pair / state->sensor_gain);
+    model->positive_raw_nm = (float)(.5 * gap_sum / state->pair / state->sensor_gain);
+    return true;
 }
 
 static bool pair_complete(const TorqueZeroConfig *config, TorqueZeroState *state, float *zero_raw_nm) {
@@ -233,12 +274,14 @@ static bool pair_complete(const TorqueZeroConfig *config, TorqueZeroState *state
             for (unsigned direction = 0; direction < 2; ++direction) {
                 state->pair_means[pair - 1][direction] = state->pair_means[pair][direction];
                 state->pair_slopes[pair - 1][direction] = state->pair_slopes[pair][direction];
+                state->pair_recoil_rad[pair - 1][direction] = state->pair_recoil_rad[pair][direction];
             }
         --state->pair;
     }
     for (unsigned direction = 0; direction < 2; ++direction) {
         state->pair_means[state->pair][direction] = state->means[direction];
         state->pair_slopes[state->pair][direction] = state->slopes[direction];
+        state->pair_recoil_rad[state->pair][direction] = state->recoil_rad[direction];
         state->direction_min[direction] = state->direction_max[direction] = state->means[direction];
     }
     ++state->pair;
@@ -260,8 +303,12 @@ static bool pair_complete(const TorqueZeroConfig *config, TorqueZeroState *state
             state->direction_max[i] - state->direction_min[i] <= config->direction_repeat_nm;
     state->repeat_pending = state->pair == config->pairs && !consistent;
     if (state->pair == config->pairs && consistent) {
-        const float raw = (float)(state->result_sum / config->pairs / state->sensor_gain);
-        const TorqueResidualModel model = residual_model(config, state);
+        float raw = (float)(state->result_sum / config->pairs / state->sensor_gain);
+        TorqueResidualModel model = residual_model(config, state);
+        if (!correct_recoil(config, state, &model, &raw)) {
+            fail(state, 0x49u);
+            return false;
+        }
         if (!isfinite(raw) || fabsf(raw) > 1e6f ||
             !isfinite(model.positive_raw_nm) || fabsf(model.positive_raw_nm) > 1e6f) {
             fail(state, 0x43u);
@@ -291,14 +338,15 @@ bool torque_zero_step(const TorqueZeroConfig *config, TorqueZeroState *state,
     if (input->now_us - state->started_us >= config->timeout_us) {
         fail(state, state->repeat_pending ? 0x47u : 0x41u); return false;
     }
-    if (elapsed > 20000u) { fail(state, 0x41u); return false; }
-    if (fabsf(input->position_rad - state->origin) > config->travel_limit_rad) {
-        fail(state, 0x42u); return false;
-    }
+    if (elapsed > ABD_ZERO_STEP_US) { fail(state, 0x41u); return false; }
     if (!elapsed) return false;
     const float alpha = (float)elapsed / (20000.0f + (float)elapsed);
     const float square = input->id_a * input->id_a + input->iq_a * input->iq_a;
     state->current_square_a2 += alpha * (square - state->current_square_a2);
+    if (state->stage >= TORQUE_ZERO_APPROACH && config->output_step_rad > 0)
+        state->approach_extreme = state->direction
+            ? fmin(state->approach_extreme, input->position_rad)
+            : fmax(state->approach_extreme, input->position_rad);
     if (state->stage <= TORQUE_ZERO_APPROACH) {
         if (state->stage == TORQUE_ZERO_APPROACH)
             sample_reversal(config, state, input);
@@ -310,10 +358,11 @@ bool torque_zero_step(const TorqueZeroConfig *config, TorqueZeroState *state,
     if (state->stage == TORQUE_ZERO_SETTLE) {
         state->settled_us = unpowered(config, state, input) ? state->settled_us + elapsed : 0;
         if (state->settled_us < config->settle_us) return false;
-        if (fabsf(input->position_rad - state->origin) > config->position_tolerance_rad) {
+        if (fabs(input->position_rad - state->origin) > config->position_tolerance_rad) {
             fail(state, 0x42u); return false;
         }
         state->stage = TORQUE_ZERO_SAMPLE;
+        state->sample_position = input->position_rad;
         state->sample_started_us = state->last_sample_us = input->now_us;
         state->count = 0;
         state->mean = state->square = state->time_mean = state->time_square = state->time_torque = 0;
@@ -322,7 +371,7 @@ bool torque_zero_step(const TorqueZeroConfig *config, TorqueZeroState *state,
     if (!unpowered(config, state, input)) {
         if (input->pwm_enabled ||
             state->current_square_a2 > config->sample_current_a * config->sample_current_a ||
-            hypotf(input->id_a, input->iq_a) > 3 * config->sample_current_a) {
+            hypotf(input->id_a, input->iq_a) > ABD_ZERO_CURRENT_PEAK * config->sample_current_a) {
             fail(state, 0x48u);
         } else {
             state->stage = TORQUE_ZERO_SETTLE;
@@ -330,11 +379,17 @@ bool torque_zero_step(const TorqueZeroConfig *config, TorqueZeroState *state,
         }
         return false;
     }
-    if (fabsf(input->position_rad - state->origin) > config->position_tolerance_rad) {
+    if (fabs(input->position_rad - state->origin) > config->position_tolerance_rad) {
         fail(state, 0x42u); return false;
     }
+    if (config->output_step_rad > 0 &&
+        fabs(input->position_rad - state->sample_position) >= 8 * config->output_step_rad) {
+        state->stage = TORQUE_ZERO_SETTLE;
+        state->settled_us = state->count = 0;
+        return false;
+    }
     if (state->have_sequence && input->sequence == state->previous_sequence) {
-        if (input->now_us - state->last_sample_us > 20000u) fail(state, 0x43u);
+        if (input->now_us - state->last_sample_us > ABD_ZERO_FRAME_US) fail(state, 0x43u);
         return false;
     }
     state->previous_sequence = input->sequence;
@@ -359,6 +414,9 @@ bool torque_zero_step(const TorqueZeroConfig *config, TorqueZeroState *state,
         fail(state, 0x45u); return false;
     }
     state->means[state->direction] = (float)state->mean;
+    const float recoil = (float)fabs(input->position_rad - state->approach_extreme);
+    state->recoil_rad[state->direction] =
+        config->output_step_rad > 0 && recoil >= 2 * config->output_step_rad ? recoil : 0;
     if (!state->direction) {
         state->direction = 1;
         state->stage = TORQUE_ZERO_PREPARE;
@@ -368,7 +426,7 @@ bool torque_zero_step(const TorqueZeroConfig *config, TorqueZeroState *state,
 }
 
 uint32_t torque_zero_progress(const TorqueZeroConfig *config, const TorqueZeroState *state) {
-    if (state->failed) return (uint32_t)state->error << 24;
+    if (state->failed) return 0;
     if (state->completed) return 1000u;
     if (!state->active) return 0;
     const uint32_t legs = 2u * (config->warmup_cycles + config->pairs);

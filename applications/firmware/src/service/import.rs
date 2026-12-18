@@ -23,18 +23,50 @@ pub(super) fn build_dependency(params: &Value) -> Result<String, String> {
         }
         _ => {}
     }
+    let installed = install_detected(source, |_| Ok(None))?;
+    Ok(format!("已导入 {}", super::updates::label(&installed)))
+}
+
+pub(super) fn install_detected(
+    source: &Path,
+    choose: impl FnOnce(&str) -> Result<Option<paths::ComponentVersion>, String>,
+) -> Result<String, String> {
     let mut installed = String::new();
     install(
         source,
         &paths::data_directory().join("packages"),
         detect,
         |(id, root)| {
-            paths::BuildPaths::activate(&id, root, None)?;
+            let version = choose(&id)?.or_else(|| local_version(&id, &root));
+            paths::BuildPaths::activate(&id, root, version)?;
             installed = id;
             Ok(())
         },
     )?;
-    Ok(format!("已导入 {}", super::updates::label(&installed)))
+    Ok(installed)
+}
+
+pub(super) fn local_version(id:&str,root:&Path)->Option<paths::ComponentVersion>{
+    let mut label=None;
+    if id=="codebase" {
+        let doc:Value=serde_json::from_slice(&fs::read(root.join("library.json")).ok()?).ok()?;
+        label=doc["version"].as_str().map(str::to_owned);
+    }
+    let version=label.or_else(||root.file_name()?.to_str().filter(|s|!s.starts_with("pkg-")).map(str::to_owned))?;
+    Some(paths::ComponentVersion{version,sha256:String::new()})
+}
+
+pub(super) fn switch_component(id: &str, key: &Value) -> Result<String, String> {
+    let config = paths::BuildPaths::load();
+    let target = if key.is_null() {
+        // Older clients only requested the previous installation.
+        config.previous.get(id)
+    } else {
+        let requested = key.as_str().ok_or("版本标识无效")?;
+        config.saved_versions(id).into_iter().find(|v| v.key(id) == requested)
+    }.filter(|v| v.root.is_dir()).ok_or("所选版本已不可用，保留当前组件")?;
+    install_component(id, &target.root, target.version.clone())?;
+    Ok(format!("已切换{}版本", super::updates::label(id)))
 }
 
 fn detect(root: &Path) -> Result<(String, PathBuf), String> {
@@ -63,7 +95,10 @@ pub(super) fn install_component(
     version: Option<paths::ComponentVersion>,
 ) -> Result<String, String> {
     let store = paths::data_directory().join("packages").join(id);
-    let activate = |root| paths::BuildPaths::activate(id, root, version);
+    let activate = |root:PathBuf| {
+        let version=version.or_else(||local_version(id,&root));
+        paths::BuildPaths::activate(id, root, version)
+    };
     let label = match id {
         "codebase" => {
             install(source, &store, validate_library, activate)?;

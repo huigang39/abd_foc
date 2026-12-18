@@ -17,7 +17,7 @@ static void off(CurrentLoopState *realtime) {
     realtime->observer_blending = false;
     if (realtime->sensorless.elapsed_us || realtime->sensorless.output.error || realtime->sensorless.position_ready)
         realtime->sensorless = (SensorlessState){0};
-    if (!(realtime->pending_faults & FAULT_SENSORLESS))
+    if (!(realtime->pending_faults & FAULT_SENSORLESS_CONTROL))
         realtime->sample.sensorless = (SensorlessOutput){0};
     realtime->sample.output.sensorless_error = realtime->sample.sensorless.error;
     realtime->voltage_amplitude_v = 0;
@@ -26,6 +26,7 @@ static void off(CurrentLoopState *realtime) {
     realtime->sample.sound_amplitude_a = 0;
     realtime->sample.sound_available_a = 0;
     realtime->encoder_feedback = (CurrentAngleFeedback){0};
+    realtime->friction.angle_ready = false;
 #include "composition/current_observer_reset.inc"
 #include "composition/current_sliding_observer_reset.inc"
 }
@@ -59,16 +60,28 @@ bool current_loop_init(CurrentLoopState *state, const CurrentLoopConfig *config)
 
 static void invalid(CurrentLoopState *realtime, uint32_t event) {
     realtime->monitor.events |= event;
-    realtime->pending_faults |= event & realtime->config.fault_enabled_mask &
-                                ~realtime->config.fault_ignore_mask &
-                                (FAULT_ADC | FAULT_NUMERIC | FAULT_TIMING | FAULT_SENSORLESS | FAULT_ENCODER_TIMEOUT |
-                                 FAULT_ENCODER_CHECKSUM | FAULT_ENCODER_DEVICE | FAULT_HARDWARE |
-                                 FAULT_CURRENT | FAULT_TORQUE_COMMUNICATION | FAULT_TORQUE_SENSOR |
-                                 FAULT_CALIBRATION);
+    const uint8_t reason = realtime->pending_sensorless_reason;
+    const uint8_t flags = sensorless_reason(reason)
+        ? realtime->config.sensorless_policy[reason - SENSORLESS_LOCK_TIMEOUT] : 0;
+    if (event & FAULT_SENSORLESS_CONTROL)
+        realtime->monitor.sensorless_reason = reason;
+    const uint32_t enabled = sensorless_policy_mask(realtime->config.fault_enabled_mask,
+                                                    flags, CAL_POLICY_ENABLED);
+    const uint32_t ignored = sensorless_policy_mask(realtime->config.fault_ignore_mask,
+                                                    flags, CAL_POLICY_REPORT);
+    realtime->pending_faults |= event & enabled & ~ignored &
+                                (FAULT_ADC | FAULT_NUMERIC | FAULT_TIMING | FAULT_SENSORLESS_CONTROL |
+                                 FAULT_ENCODER_TIMEOUT | FAULT_ENCODER_CHECKSUM | FAULT_ENCODER_DEVICE |
+                                 FAULT_HARDWARE | FAULT_CURRENT | FAULT_TORQUE_COMMUNICATION |
+                                 FAULT_TORQUE_SENSOR | FAULT_CALIBRATION);
     off(realtime);
     const uint32_t active = realtime->pending_faults |
-                            (realtime->sample.output.faults & ~realtime->config.fault_ignore_mask);
-    if (fault_requests_brake(active, realtime->config.fault_brake_mask) &&
+                            (realtime->sample.output.faults & ~ignored);
+    if (!(realtime->pending_faults & FAULT_SENSORLESS_CONTROL))
+        realtime->pending_sensorless_reason = 0;
+    const uint32_t brake = sensorless_policy_mask(realtime->config.fault_brake_mask,
+                                                  flags, CAL_POLICY_BRAKE);
+    if (fault_requests_brake(active, brake) &&
         !(event & (FAULT_ADC | FAULT_NUMERIC | FAULT_TIMING | FAULT_HARDWARE)) &&
         !realtime->sample.frame.hardware_fault && realtime->sample.output.offset_ready &&
         isfinite(realtime->sample.frame.bus_v) && realtime->sample.frame.bus_v > 0) {
@@ -144,6 +157,7 @@ void current_loop_step(CurrentLoopState *realtime,
         realtime->monitor = (DriveMonitor){0};
         realtime->have_time = false;
         realtime->pending_faults = 0;
+        realtime->pending_sensorless_reason = 0;
         realtime->divider_count = 0;
         realtime->current_dt_s = 0;
         if (realtime->offset_count < drive_config->offset_samples) {
@@ -289,7 +303,38 @@ void current_loop_step(CurrentLoopState *realtime,
     const RotorObserverFeedback observed_feedback = current_loop_observer_feedback(
         &realtime->sample, drive_config->encoder_calibration_observer);
     realtime->current_dt_s += (float)control_elapsed * 1e-6f;
-    if (!ref->enabled) {
+    /* Check each phase sample, including those between controller updates.
+     * The Clarke vector has the same norm as Id/Iq. Keep the gate off until
+     * the slower calibration task has seen the trip and left this workflow. */
+    FrictionCurrentMonitor *friction = &realtime->friction;
+    if (!ref->friction_calibration) {
+        realtime->sample.friction_overcurrent = false;
+        friction->tracking = false;
+    } else if (ref->enabled && !realtime->sample.friction_overcurrent) {
+        const float *phase = realtime->sample.phase_a;
+        const float alpha = (2 * phase[0] - phase[1] - phase[2]) / 3;
+        const float beta = (phase[1] - phase[2]) * 0.5773502691896258f;
+        const float limit = ref->current.current_limit_a;
+        const float squared = alpha * alpha + beta * beta;
+        if (!friction->tracking) {
+            friction->count = 0;
+            friction->peak_squared_a = 0;
+            friction->speed_rad_s = ref->electrical_speed_rad_s;
+            friction->tracking = true;
+        }
+        /* The slow S-curve needs no PWM-rate speed changes. Reject encoder
+         * timing ripple in voltage feedforward only, never in current checks. */
+        friction->speed_rad_s += (float)control_elapsed / (8000.f + control_elapsed) *
+            (ref->electrical_speed_rad_s - friction->speed_rad_s);
+        friction->peak_squared_a = fmaxf(friction->peak_squared_a, squared);
+        friction->samples[friction->count++ % FRICTION_HISTORY] = (FrictionCurrentSample){
+            sample_frame->now_us, sample_frame->motor_sample_us, alpha, beta, ref->iq_a,
+            sample_frame->motor_angle_rad, ref->electrical_speed_rad_s, friction->speed_rad_s,
+            previous.duty[0], previous.duty[1], previous.duty[2], sample_frame->bus_v};
+        if (!(limit > 0 && squared <= limit * limit))
+            realtime->sample.friction_overcurrent = true;
+    }
+    if (!ref->enabled || realtime->sample.friction_overcurrent) {
         const float angle = ref->forced
                                 ? ref->angle_rad + realtime->forced_angle_rad
                                 : current_feedback_electrical_angle(sample_frame->motor_angle_rad,
@@ -311,8 +356,13 @@ void current_loop_step(CurrentLoopState *realtime,
     if (ref->observer_blend > 0 &&
         (!drive_config->encoder_calibration_observer || !ref->forced ||
          !ref->encoder_calibration || ref->voltage_mode ||
-         ref->short_circuit || !observed_feedback.valid)) {
+         ref->short_circuit)) {
         invalid(realtime, FAULT_CALIBRATION);
+        return;
+    }
+    if (ref->observer_blend > 0 && !observed_feedback.valid) {
+        realtime->pending_sensorless_reason = SENSORLESS_LOCK_LOST;
+        invalid(realtime, FAULT_SENSORLESS_CONTROL);
         return;
     }
     if (++realtime->divider_count < drive_config->current_divider)
@@ -377,6 +427,23 @@ void current_loop_step(CurrentLoopState *realtime,
         invalid(realtime, FAULT_ENCODER_CHECKSUM);
         return;
     }
+    if (ref->friction_calibration) {
+        /* Transport jitter can move an encoder update by a PWM period.
+         * Propagate the electrical angle continuously and correct the wrapped
+         * phase error, rather than low-pass filtering a rotating angle. */
+        const float omega = friction->speed_rad_s;
+        const float age = (sample_frame->now_us - sample_frame->motor_sample_us) * 1e-6f;
+        const float observed = realtime->encoder_feedback.angle_rad + omega * age;
+        if (friction->angle_ready) {
+            const float predicted = friction->angle_rad + omega * dt;
+            const float error = current_wrap_angle(observed - predicted);
+            angle = current_wrap_angle(predicted + dt / (.0012f + dt) * error);
+        } else {
+            angle = current_wrap_angle(observed);
+            friction->angle_ready = true;
+        }
+        friction->angle_rad = angle;
+    }
     realtime->sample.angle_rad = angle;
     CurrentControllerOutput current;
     if (ref->voltage_mode || ref->short_circuit) {
@@ -430,22 +497,13 @@ void current_loop_step(CurrentLoopState *realtime,
     realtime->voltage_current_limit_v = 0;
     const float voltage_limit = modulation_voltage_limit(&ref->modulation, sample_frame->bus_v);
 #include "composition/current_sound_step.inc"
-    const bool controlled = ref->forced
-        ? current_controller_step_with_speed(&ref->current,
-                                             &realtime->current,
-                                             controller_phase_a,
-                                             angle,
-                                             ref->electrical_speed_rad_s,
-                                             id_a,
-                                             iq_a,
-                                             voltage_limit,
-                                             dt,
-                                             &current)
-        : current_controller_step_with_speed(&ref->current, &realtime->current,
-                                              controller_phase_a, angle,
-                                              (ref->sensorless ? realtime->sensorless.output.speed_rad_s :
-                                               realtime->encoder_feedback.speed_rad_s),
-                                              id_a, iq_a, voltage_limit, dt, &current);
+    const float electrical_speed = ref->friction_calibration ? friction->speed_rad_s
+        : ref->forced ? ref->electrical_speed_rad_s
+        : ref->sensorless ? realtime->sensorless.output.speed_rad_s
+                          : realtime->encoder_feedback.speed_rad_s;
+    const bool controlled = current_controller_step_with_speed(
+        &ref->current, &realtime->current, controller_phase_a, angle, electrical_speed,
+        id_a, iq_a, voltage_limit, dt, &current);
     if (!controlled ||
         !modulation_step(&ref->modulation,
                          current.alpha_v + sensorless_alpha_v,
@@ -455,6 +513,9 @@ void current_loop_step(CurrentLoopState *realtime,
         invalid(realtime, FAULT_NUMERIC);
         return;
     }
+    if (ref->friction_calibration)
+        realtime->sample.modulation_fraction = voltage_limit > 1 ?
+            hypotf(current.alpha_v, current.beta_v) / voltage_limit : INFINITY;
     realtime->sample.output.id_a = current.id_a;
     realtime->sample.output.iq_a = current.iq_a;
     realtime->sample.output.gate_enabled = true;

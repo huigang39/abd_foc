@@ -30,9 +30,6 @@ pub(crate) fn instantiate_catalog_fault(
     if kind.starts_with("encoder_") && hw_drv["encoderCapability"].as_str() != Some("present") {
         return None;
     }
-    if kind == "sensorless" && crate::sensorless::selection(project) == "none" {
-        return None;
-    }
     let catalog = crate::configuration::catalog();
     let preset = catalog["faults"]
         .as_array()?
@@ -43,6 +40,7 @@ pub(crate) fn instantiate_catalog_fault(
     }
 
     let mut tpl = preset["template"].clone();
+    let reason = crate::deployment::calibration_faults::reason(kind);
     let base_id = tpl["id"]
         .as_str()
         .filter(|s| !s.is_empty())
@@ -57,10 +55,12 @@ pub(crate) fn instantiate_catalog_fault(
     let next_code = (0x4001u64..)
         .find(|c| {
             !reserved_codes.contains(c)
+                && !crate::deployment::fault_codes::reserved(project, *c)
                 && !existing.iter().any(|f| f["code"].as_u64() == Some(*c))
         })
         .unwrap_or(0x4001);
-    let title = crate::configuration::label(&preset["title"]).to_owned();
+    let title = crate::deployment::calibration_faults::title(
+        kind, crate::configuration::label(&preset["title"])).to_owned();
     let mut uniq_name = title.clone();
     let mut nm_idx = 2u32;
     while existing
@@ -71,9 +71,10 @@ pub(crate) fn instantiate_catalog_fault(
         nm_idx += 1;
     }
     tpl["id"] = json!(uniq_id);
-    tpl["code"] = json!(next_code);
+    tpl["code"] = json!(crate::deployment::fault_codes::saved(project, kind)
+        .unwrap_or_else(|| reason.map_or(next_code, |r| u64::from(r.code))));
     tpl["name"] = json!(uniq_name);
-    tpl["description"] = json!(crate::firmware_policy::fault_description(kind));
+    tpl["description"] = json!(reason.map_or_else(|| crate::firmware_policy::fault_description(kind), |r| r.message));
 
     let drv = crate::model::active_equipment(project, "drivers");
     let act = crate::model::active_equipment(project, "actuators");

@@ -991,6 +991,10 @@ fn cia402(project: &Value, issues: &mut Vec<Value>) {
     }
 }
 fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
+    if let Err(error) = crate::deployment::fault_limits::Overrides::read(project) {
+        issues.push(issue("fault-detection-limits", "error", "故障检测参数无效",
+            error, "app-fault", ""));
+    }
     let driver = crate::model::active_equipment(project, "drivers");
     let safety_parameters = parameters(project, "app-fault");
     let required = |key: &str, kind: &str| {

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 const SECTOR: u64 = 128 * 1024;
 const BANK: u64 = 1024 * 1024;
 const BASE: u64 = 0x08000000;
+pub(crate) const VECTOR_SLOT_BYTES: u64 = 1024;
 
 fn span(project: &Value, placement: &Value, label: &str) -> Result<(u64, u64), String> {
     let bank = array(&project["memory"]["layout"]["banks"])
@@ -120,9 +121,6 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
             ("app", "应用层固件"),
         ] {
             let p = &memory["placements"][id];
-            if array(&p["sectorIds"]).len() != 1 {
-                return Err(format!("{label}请选择一个扇区"));
-            }
             let (address, bytes) = span(project, p, label)?;
             if array(&memory["layout"]["banks"])
                 .iter()
@@ -193,8 +191,8 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
         {
             return Err(format!("{id} 备份分区容量不足"));
         }
-        if bytes != SECTOR {
-            return Err(format!("{id} 请选择一个完整擦除扇区"));
+        if cm4_external && address >= BASE + BANK {
+            return Err(format!("{id} 与外部 CM4 保留区重叠"));
         }
         occupied.push((address, address + bytes, id.to_owned()));
         result["backup"][id] = json!({"address":address,"maxBytes":bytes});
@@ -207,6 +205,15 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
                 pair[0].2, pair[1].2
             ));
         }
+    }
+    if let Some(vector) = crate::deployment::external::boot_vector(project) {
+        let app = &result["layers"]["app"];
+        let start = app["address"].as_u64().ok_or("缺少应用层地址")?;
+        let end = start + app["maxBytes"].as_u64().ok_or("缺少应用层容量")?;
+        if start >= vector || vector + VECTOR_SLOT_BYTES >= end {
+            return Err(format!("NEO 的应用层需跨越外部引导向量表 0x{vector:08X}，请选择扇区 3–4"));
+        }
+        result["cm7"]["bootVectorAddress"] = json!(vector);
     }
     Ok(result)
 }
@@ -248,6 +255,23 @@ pub fn linker(source: &str, extension: &str, core: &str, layout: &Value) -> Resu
         for (id, name) in [("algo", "ALGO"), ("app", "APP")] {
             let base = layers[id]["address"].as_u64().ok_or("缺少固件层地址")?;
             let bytes = layers[id]["maxBytes"].as_u64().ok_or("缺少固件层容量")?;
+            if id == "app" && let Some(vector) = layout["cm7"]["bootVectorAddress"].as_u64() {
+                let low = vector.checked_sub(base).filter(|&n| n > 0).ok_or("引导向量表起点无效")?;
+                let high = vector.checked_add(VECTOR_SLOT_BYTES).ok_or("引导向量表地址溢出")?;
+                let remaining = base.checked_add(bytes).and_then(|end| end.checked_sub(high))
+                    .filter(|&n| n > 0).ok_or("应用层未给引导向量表预留空间")?;
+                if extension == "ld" {
+                    regions.push_str(&format!(
+                        "  FLASH_APP (rx) : ORIGIN = 0x{base:08X}, LENGTH = 0x{low:X}\n  BOOT_VECTOR (rx) : ORIGIN = 0x{vector:08X}, LENGTH = 0x{VECTOR_SLOT_BYTES:X}\n  FLASH_APPHI (rx) : ORIGIN = 0x{high:08X}, LENGTH = 0x{remaining:X}\n"
+                    ));
+                    sections.push_str("  .text_app : { *cm7_module_*_app_*.o (.text .text.* .rodata .rodata.*) . = ALIGN(4); } > FLASH_APP\n  .boot_vector : { KEEP(*(.boot_vector)) } > BOOT_VECTOR\n  .text_apphi : { *cm7_module_*_apphi_*.o (.text .text.* .rodata .rodata.*) . = ALIGN(4); } > FLASH_APPHI\n");
+                } else {
+                    sections.push_str(&format!(
+                        "  ER_APP 0x{base:08X} FIXED 0x{low:08X} {{ *cm7_module_*_app_*.o (+RO) }}\n  ER_BOOT_VECTOR 0x{vector:08X} FIXED 0x{VECTOR_SLOT_BYTES:08X} {{ *(ABD_BOOT_VECTOR, +First) }}\n  ER_APPHI 0x{high:08X} FIXED 0x{remaining:08X} {{ *cm7_module_*_apphi_*.o (+RO) }}\n"
+                    ));
+                }
+                continue;
+            }
             if extension == "ld" {
                 regions.push_str(&format!(
                     "  FLASH_{name} (rx) : ORIGIN = 0x{base:08X}, LENGTH = 0x{bytes:X}\n"
@@ -277,7 +301,7 @@ pub fn linker(source: &str, extension: &str, core: &str, layout: &Value) -> Resu
 
 pub fn arm_lto_linker(source: &str) -> String {
     let mut output = source.to_owned();
-    for id in ["algo", "app"] {
+    for id in ["algo", "app", "apphi"] {
         output = output.replace(
             &format!("*cm7_module_*_{id}_*.o (+RO)"),
             &format!("*(.abd_{id}_text) *(.abd_{id}_rodata)"),
@@ -345,6 +369,17 @@ pub(crate) fn realtime_linker(
 
 pub fn header(layout: &Value) -> String {
     let mut result = "#ifndef FLASH_LAYOUT_H\n#define FLASH_LAYOUT_H\n\n".to_owned();
+    if let Some(vector) = layout["cm7"]["bootVectorAddress"].as_u64() {
+        result.push_str(&format!("#define FLASH_CM7_BOOT_VECTOR_ADDRESS 0x{vector:08X}u\n"));
+    }
+    // Keep history metadata proportional to the largest configured partition.
+    let mut slots = 16;
+    for region in layout["backup"].as_object().into_iter().flat_map(|m| m.values()) {
+        let bytes = region["maxBytes"].as_u64().unwrap_or(0);
+        let slot = if bytes % 8192 == 0 { 8192 } else { 4096 };
+        slots = slots.max(bytes.div_ceil(slot));
+    }
+    result.push_str(&format!("#define FLASH_STORAGE_MAX_SLOTS {slots}u\n"));
     for (name, value) in [
         ("RV32", &layout["rv32"]),
         ("CM7", &layout["cm7"]),

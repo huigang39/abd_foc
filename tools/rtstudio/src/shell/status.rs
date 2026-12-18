@@ -22,7 +22,7 @@ fn diagnostic_summary(diagnostics: &Value, card_id: &str) -> String {
     }
 }
 
-fn workflow_progress(fast: &Value) -> Option<(String, String, f64, u64)> {
+fn workflow_progress(fast: &Value, full: &Value) -> Option<(String, String, f64, u64)> {
     if fast["connected"] != true {
         return None;
     }
@@ -33,13 +33,7 @@ fn workflow_progress(fast: &Value) -> Option<(String, String, f64, u64)> {
         title.push_str(" · ");
         title.push_str(label);
     }
-    let stage = crate::state::workflow::segment_view(wf)
-        .and_then(|view| view.status)
-        .unwrap_or("进行中");
-    let detail = match wf["scatterCount"].as_u64() {
-        Some(n) if n > 0 => format!("{stage} · {n} 个采样点"),
-        _ => stage.to_owned(),
-    };
+    let detail = crate::state::workflow::stage_description(wf, full);
     Some((
         title,
         detail,
@@ -66,6 +60,15 @@ pub(super) fn status_notice<'a>(
                 }),
         )
         .max_by_key(|(rank, item)| (*rank, item.created_at))
+}
+
+fn pulse_period(tone: &str, busy: bool, thinking: bool) -> u32 {
+    match tone {
+        "danger" => 900,
+        "warning" => 2400,
+        "neutral" | "accent" if thinking && !busy => 3600,
+        _ => 0,
+    }
 }
 
 pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
@@ -134,7 +137,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some(&cur_ws)))
             .is_some_and(|w| w["kind"].as_str() == Some("dock_area"));
 
-        let running_wf = workflow_progress(&fast);
+        let running_wf = workflow_progress(&fast, &lf);
 
         let mut jump_page: Option<String> = None;
         let mut right_badge = String::new();
@@ -367,24 +370,30 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 format!("● 记录中  {right_badge}")
             };
         }
-        let period = match tone {
-            "danger" => 900,
-            "warning" => 2400,
-            _ => 0,
+        let thinking = c.assistant_thinking.get();
+        let quota = if c.active_workspace.get() == "assistant" {
+            c.assistant_quota.get()
+        } else {
+            String::new()
         };
+        let period = pulse_period(tone, busy, thinking);
+        let ai_pulse = period != 0 && !matches!(tone, "danger" | "warning");
+        if ai_pulse {
+            tone = "accent";
+        }
         if period_ms.get_untracked() != period {
             period_ms.set(period);
         }
         let peak = if tone == "danger" { 0xFF6565 } else { 0xFACC15 };
         let (bg_c, border_c, head_c, sub_c) = match tone {
             "danger" => (
-                pal::CARD_BG,
+                pal::card_bg(),
                 AdaptiveColor::rgb(0xED3131, 0xED3131),
                 AdaptiveColor::rgb(0x390505, 0x390505),
                 AdaptiveColor::rgb(0x390505, 0x390505),
             ),
             "warning" => (
-                pal::CARD_BG,
+                pal::card_bg(),
                 AdaptiveColor::rgb(0xEAB308, 0xCA8A04),
                 AdaptiveColor::rgb(0x281A02, 0x281A02),
                 AdaptiveColor::rgb(0x422006, 0x422006),
@@ -396,14 +405,14 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 AdaptiveColor::rgb(0xDCFCE7, 0xDCFCE7),
             ),
             "accent" => (
-                pal::PRIMARY,
-                pal::PRIMARY_BORDER,
-                pal::PRIMARY_FG,
-                pal::PRIMARY_FG,
+                pal::primary(),
+                pal::primary_border(),
+                pal::primary_fg(),
+                pal::primary_fg(),
             ),
             _ => (
-                pal::CARD_BG,
-                pal::CONTROL_BORDER,
+                pal::card_bg(),
+                pal::control_border(),
                 pal::TEXT_SECONDARY,
                 pal::TEXT_MUTED,
             ),
@@ -452,6 +461,9 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 if period == 0 {
                     return bg_c;
                 }
+                if ai_pulse {
+                    return thinking_color(bg_c, pulse.get());
+                }
                 let rgb = breathing_rgb(peak, pulse.get());
                 AdaptiveColor::rgb(rgb, rgb)
             })
@@ -479,6 +491,10 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                         )
                     }),
             )
+            .when(!quota.is_empty(), |r| {
+                r.child(text(quota).text_xs().app_class("tabular-nums")
+                    .text_color(sub_c).max_w(relative(0.28)).truncate())
+            })
             .when(show_rebuild, |r| {
                 r.child(
                     view()
@@ -586,6 +602,17 @@ fn intensity(seconds: f32, period_ms: u32) -> f32 {
     (1. + (std::f32::consts::TAU * seconds * 1000. / period_ms as f32).cos()) * 0.5
 }
 
+fn thinking_color(mut base: AdaptiveColor, amount: f32) -> AdaptiveColor {
+    // Briefly hold both ends, including on displays with a low refresh rate.
+    let mix = ((amount - 0.04) / 0.92).clamp(0., 1.);
+    if mix >= 1. { return base; }
+    for color in [&mut base.light, &mut base.dark] {
+        color.l = 1. - (1. - color.l) * mix;
+        color.a = 1.;
+    }
+    base
+}
+
 fn breathing_rgb(peak: u32, amount: f32) -> u32 {
     let channel = |shift: u32| {
         let end = (peak >> shift) & 255;
@@ -597,6 +624,19 @@ fn breathing_rgb(peak: u32, amount: f32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ai_pulse_preserves_alerts_and_other_tasks() {
+        let base = pal::PRIMARY;
+        let white = thinking_color(base, intensity(1.8, 3600));
+        assert_eq!((white.light.l, white.dark.l), (1., 1.));
+        assert_eq!(thinking_color(base, intensity(0., 3600)), base);
+        assert_eq!(pulse_period("neutral", false, true), 3600);
+        assert_eq!(pulse_period("neutral", false, false), 0);
+        assert_eq!(pulse_period("accent", true, true), 0);
+        assert_eq!(pulse_period("success", false, true), 0);
+        assert_eq!(pulse_period("warning", false, true), 2400);
+        assert_eq!(pulse_period("danger", false, true), 900);
+    }
     #[test]
     fn bottom_error_and_details_survive_toast_timeout_until_cleared() {
         let failure = ToastItem {
@@ -684,13 +724,41 @@ mod tests {
     }
 
     #[test]
+    fn bottom_bar_reports_the_running_phase_with_the_active_speed_limit() {
+        let full = json!({"sdoEntries":[{"id":"param.9320","value":0.5,"activeValue":2.0}]});
+        let mut fast = json!({"connected":true,"workflows":[{
+            "phase":"running","title":"摩擦辨识","id":"friction_id",
+            "progressView":{"levelsRadS":[0.02,0.05,0.10,0.20,0.50,1,2,3.5,5],"preloadTrials":2},
+            "stage":83,"progressPct":18.9
+        }]});
+        let detail = |fast:&Value| workflow_progress(fast,&full).unwrap().1;
+        assert_eq!(detail(&fast), "反向起动 · 第 3/3 次 · 等待静止");
+        fast["workflows"][0]["stage"] = json!(82);
+        fast["workflows"][0]["progressPct"] = json!(94.5);
+        assert_eq!(detail(&fast), "第 2/2 轮 · 第 7/7 档 · 反向 2.00 rad/s · 采集电流");
+        fast["workflows"][0] = json!({"phase":"running","id":"torque_ripple","stage":2});
+        assert_eq!(detail(&fast), "减速至静止，准备反转");
+        fast["workflows"][0] = json!({"phase":"running","id":"load_torque_zero",
+            "stage":5,"progressPct":91.6,"progressView":{"warmupCycles":3,"pairs":3}});
+        assert_eq!(detail(&fast),"第 3/3 组 · 反向回位 · 采集静态力矩");
+        fast["workflows"][0] = json!({"phase":"running","id":"electrical_zero","stage":2,
+            "progressView":{"firstStage":1,"labels":["通电对齐","正向扫角","反向扫角"]}});
+        assert_eq!(detail(&fast),"正向扫角");
+    }
+
+    #[test]
     fn workflow_progress_tracks_the_running_operation_and_disconnect() {
-        let mut fast = json!({"connected":true,"workflows":[{"title":"电角度零位校准","phase":"running","progressPct":74,"elapsedSeconds":43,"scatterCount":256}]});
+        let mut fast = json!({"connected":true,"workflows":[{"title":"电角度零位校准","phase":"running","progressPct":0,"elapsedSeconds":4,"feedbackSeen":false,"scatterCount":256}]});
         assert_eq!(
-            workflow_progress(&fast),
+            workflow_progress(&fast, &Value::Null),
+            Some(("电角度零位校准".into(), "等待设备响应".into(), 0., 4))
+        );
+        fast["workflows"][0] = json!({"title":"电角度零位校准","phase":"running","progressPct":74,"elapsedSeconds":43,"scatterCount":256});
+        assert_eq!(
+            workflow_progress(&fast, &Value::Null),
             Some((
                 "电角度零位校准".into(),
-                "进行中 · 256 个采样点".into(),
+                "进行中".into(),
                 74.,
                 43
             ))
@@ -701,13 +769,13 @@ mod tests {
                 "rows":[{"status":"采集中"},{"status":"检查中"}]}
         });
         assert_eq!(
-            workflow_progress(&fast),
+            workflow_progress(&fast, &Value::Null),
             Some(("检测".into(), "采集中".into(), 27.5, 0))
         );
         fast["workflows"][0]["stage"] = json!(0);
         fast["workflows"][0]["progressPct"] = json!(66);
         assert_eq!(
-            workflow_progress(&fast),
+            workflow_progress(&fast, &Value::Null),
             Some(("检测".into(), "检查中".into(), 66., 0))
         );
         for phase in [
@@ -718,11 +786,11 @@ mod tests {
             "discarded",
         ] {
             fast["workflows"][0]["phase"] = json!(phase);
-            assert!(workflow_progress(&fast).is_none());
+            assert!(workflow_progress(&fast, &Value::Null).is_none());
         }
         fast["workflows"][0]["phase"] = json!("running");
         fast["connected"] = json!(false);
-        assert!(workflow_progress(&fast).is_none());
+        assert!(workflow_progress(&fast, &Value::Null).is_none());
     }
 
     #[test]

@@ -17,6 +17,9 @@
 #define HOST_CAPABILITY_OUTPUT_ZERO (1u << 4)
 #define HOST_CAPABILITY_TORQUE_ZERO (1u << 5)
 #define HOST_CAPABILITY_FRICTION (1u << 6)
+/* Byte 251 of the checked mailbox. Older hosts ignore this extension byte. */
+#define HOST_FEATURE_FRICTION_TEMPERATURE 1u
+#define HOST_FEATURE_UNIFIED_ERRORS 2u
 #define HOST_CAPABILITY_TORQUE_RIPPLE (1u << 3)
 #define HOST_CAPABILITY_SENSORLESS (1u << 23)
 #define HOST_CAPABILITY_CST (1u << 12)
@@ -36,7 +39,8 @@ typedef struct {
     float electromagnetic_torque, load_torque, bus_voltage;
     float inverter_temperature, motor_temperature;
     uint32_t calibration_progress;
-    uint32_t parameter_sequence, parameter_status;
+    uint32_t parameter_sequence;
+    uint16_t parameter_status, error_code; /* mailbox offsets 188 and 190 */
 
     union {
         float parameter_values[8];
@@ -53,7 +57,7 @@ typedef struct {
     float speed_rad_s, iq_a;
     uint16_t controlword;
     int8_t mode;
-    uint8_t reserved;
+    uint8_t features;
     uint32_t reserved_word;
 } HostCommandEcho;
 

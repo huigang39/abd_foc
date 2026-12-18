@@ -1,4 +1,6 @@
+#include "../../../application/fault/detection_limits.h"
 #include "torque_ripple_identification.h"
+#include "calibration.h"
 #include <math.h>
 #include <string.h>
 
@@ -40,6 +42,9 @@ bool torque_ripple_identification_begin(const TorqueRippleIdentificationConfig *
     state->previous_position_rad = state->mean_position_rad = input->position_rad;
     state->mean_speed_rad_s = input->speed_rad_s;
     state->sequence = input->sequence;
+    /* At 1:1 and 2:1 the output second order duplicates a motor order. */
+    state->use_output = input->output_valid && isfinite(input->output_phase_rad) &&
+        fabsf(config->ratio - 1) > .001f && fabsf(config->ratio - 2) > .001f;
     state->active = true;
     return true;
 }
@@ -51,13 +56,35 @@ void torque_ripple_identification_cancel(TorqueRippleIdentificationState *state)
     }
 }
 
+static unsigned sector(double phase, unsigned sectors) {
+    phase = fmod(phase, tau);
+    if (phase < 0) phase += tau;
+    const unsigned index = (unsigned)(phase * sectors / tau);
+    return index < sectors ? index : 0;
+}
+
+static unsigned columns(const TorqueRippleIdentificationState *state) {
+    return 1 + 2 * (state->use_output ? TORQUE_HARMONIC_ORDERS : TORQUE_OUTPUT_SECOND);
+}
+
+static void collect(TorqueRippleIdentificationState *state, const TorqueRippleIdentificationInput *input) {
+    TorqueRipplePass *pass = &state->pass[state->stage / 2u];
+    ++pass->count[sector(input->phase_rad, TORQUE_RIPPLE_BINS)];
+    if (state->use_output) {
+        const unsigned bin = sector(input->output_phase_rad, 64);
+        pass->output_sectors[bin / 32] |= 1u << (bin % 32);
+    }
+    torque_harmonic_observe(&pass->fit, columns(state), input->phase_rad,
+                            state->use_output ? input->output_phase_rad : NAN, input->raw_nm);
+}
+
 bool torque_ripple_identification_step(const TorqueRippleIdentificationConfig *config,
                                        TorqueRippleIdentificationState *state,
                                        const TorqueRippleIdentificationInput *input) {
     if (!state || !state->active) return false;
     if (!valid(input)) return fail(state, 0x90u);
     const uint32_t elapsed = input->now_us - state->previous_us;
-    if (!elapsed || elapsed > 20000u) return fail(state, 0x91u);
+    if (!elapsed || elapsed > ABD_RIPPLE_STEP_US) return fail(state, 0x91u);
     state->previous_us = input->now_us;
     const uint32_t mean_elapsed = input->now_us - state->mean_started_us;
     if (mean_elapsed >= 1000000u) {
@@ -67,13 +94,13 @@ bool torque_ripple_identification_step(const TorqueRippleIdentificationConfig *c
         state->mean_started_us = input->now_us;
     }
     if (input->now_us - state->started_us > config->timeout_us) return fail(state, 0x92u);
-    if (fabsf(input->speed_rad_s) > fmaxf(0.2f, config->speed_rad_s * 2.5f)) return fail(state, 0x93u);
+    if (fabsf(input->speed_rad_s) > fmaxf(ABD_RIPPLE_MIN_LIMIT, config->speed_rad_s * ABD_RIPPLE_MAX_FACTOR)) return fail(state, 0x93u);
     if (state->stage < 4u) {
         const float dt = elapsed * 1e-6f;
         const float target = state->stage == 0u ? config->speed_rad_s
             : state->stage == 2u ? -config->speed_rad_s : 0;
-        const float change = config->acceleration_rad_s2 * dt;
-        state->reference_rad_s += fmaxf(-change, fminf(change, target - state->reference_rad_s));
+        state->reference_rad_s = s_curve_ramp(&state->trajectory, state->reference_rad_s, target,
+            config->acceleration_rad_s2, config->acceleration_rad_s2, .25, dt);
         const float proportional = config->speed_kp * (state->reference_rad_s - input->speed_rad_s);
         const double displacement = input->position_rad - state->previous_position_rad;
         const double increment = config->speed_ki * (state->reference_rad_s * (double)dt -
@@ -84,13 +111,18 @@ bool torque_ripple_identification_step(const TorqueRippleIdentificationConfig *c
         if ((total <= input->maximum_nm || increment < 0) && (total >= input->minimum_nm || increment > 0))
             state->integral = fmax(input->minimum_nm, fmin(input->maximum_nm, proposed));
         state->effort_nm = fmaxf(input->minimum_nm, fminf(input->maximum_nm, proportional + (float)state->integral));
-        const bool settled = fabsf(state->mean_speed_rad_s - target) <= config->speed_rad_s * 0.1f &&
-            fabsf(state->reference_rad_s - target) < 1e-6f;
+        const bool settled = fabsf(state->mean_speed_rad_s - target) <= config->speed_rad_s * ABD_RIPPLE_MEAN_RATIO &&
+            !state->trajectory.count && state->reference_rad_s == target;
         const bool sample_speed_valid =
-            fabsf(input->speed_rad_s - target) <= config->speed_rad_s * 0.35f;
+            fabsf(input->speed_rad_s - target) <= config->speed_rad_s * ABD_RIPPLE_SPEED_RATIO;
         state->stable_us = settled ? state->stable_us + elapsed : 0;
         if (state->stage & 1u) {
-            if (state->stable_us >= config->settle_us && sample_speed_valid) {
+            if (state->stable_us <= config->settle_us) state->release_nm = state->effort_nm;
+            if (state->stable_us > config->settle_us) {
+                const float u = (state->stable_us - config->settle_us) / 150000.f;
+                state->effort_nm = state->release_nm * (1 - calibration_blend(u));
+                if (u < 1 || !sample_speed_valid) return false;
+                state->integral = 0;
                 ++state->stage;
                 state->stable_us = 0;
                 state->sampling = false;
@@ -102,13 +134,12 @@ bool torque_ripple_identification_step(const TorqueRippleIdentificationConfig *c
                 state->sampling = true;
             }
             if (state->sequence != input->sequence) {
-                double phase = fmod(input->phase_rad, tau);
-                if (phase < 0) phase += tau;
-                unsigned bin = (unsigned)(phase * TORQUE_RIPPLE_BINS / tau);
-                if (bin >= TORQUE_RIPPLE_BINS) bin = 0;
-                const unsigned direction = state->stage / 2u;
-                state->sum[direction][bin] += input->raw_nm;
-                ++state->count[direction][bin];
+                /* Do not identify a folded 20th order above the passband. */
+                if (config->speed_rad_s * config->ratio * 20 * elapsed * 1e-6 >= ABD_RIPPLE_STEP_TURNS * tau)
+                    return fail(state, 0x94u);
+                if (state->use_output && (!input->output_valid || !isfinite(input->output_phase_rad)))
+                    return fail(state, 0x90u);
+                collect(state, input);
                 state->sampled_travel_rad += fabs(displacement);
                 state->sequence = input->sequence;
             }
@@ -121,33 +152,43 @@ bool torque_ripple_identification_step(const TorqueRippleIdentificationConfig *c
         return false;
     }
     state->effort_nm = 0;
+    const unsigned n = columns(state);
     if (state->cursor < TORQUE_RIPPLE_BINS) {
         const unsigned bin = state->cursor++;
-        if (state->count[0][bin] < 3 || state->count[1][bin] < 3) return fail(state, 0x94u);
-        const double value = (state->sum[0][bin] / state->count[0][bin] +
-                              state->sum[1][bin] / state->count[1][bin]) * 0.5;
-        const double phase = (bin + 0.5) * tau / TORQUE_RIPPLE_BINS;
-        const unsigned orders[TORQUE_HARMONIC_ORDERS] = {1, 2, 4, 8};
-        for (unsigned i = 0; i < TORQUE_HARMONIC_ORDERS; ++i) {
-            state->result.cosine_nm[i] += (float)(2 * value * cos(orders[i] * phase) / TORQUE_RIPPLE_BINS);
-            state->result.sine_nm[i] += (float)(2 * value * sin(orders[i] * phase) / TORQUE_RIPPLE_BINS);
-        }
-        state->dc_nm += value / TORQUE_RIPPLE_BINS;
-        state->square_nm += value * value / TORQUE_RIPPLE_BINS;
+        if (state->pass[0].count[bin] < ABD_RIPPLE_BIN_SAMPLES || state->pass[1].count[bin] < ABD_RIPPLE_BIN_SAMPLES) return fail(state, 0x94u);
         return false;
     }
-    double amplitude = 0;
+    if (state->cursor < TORQUE_RIPPLE_BINS + n) {
+        const unsigned k = state->cursor++ - TORQUE_RIPPLE_BINS;
+        for (unsigned dir = 0; dir < 2; ++dir) {
+            TorqueRipplePass *pass = &state->pass[dir];
+            if (state->use_output && (pass->output_sectors[0] != UINT32_MAX ||
+                                      pass->output_sectors[1] != UINT32_MAX))
+                return fail(state, 0x94u);
+            if (!torque_harmonic_eliminate(&pass->fit, k, n)) return fail(state, 0x94u);
+        }
+        return false;
+    }
+    /* Independent offsets absorb the opposite bearing drag. Weight the
+     * two directions equally even when their sample counts differ. */
+    double mean[TORQUE_FIT_DIM] = {0};
+    double variance = 0, amplitude = 0;
+    for (unsigned dir = 0; dir < 2; ++dir) {
+        TorqueRipplePass *pass = &state->pass[dir];
+        if (!torque_harmonic_solve(&pass->fit, n, mean, &variance)) return fail(state, 0x95u);
+    }
     for (unsigned i = 0; i < TORQUE_HARMONIC_ORDERS; ++i) {
-        const double cosine = state->result.cosine_nm[i], sine = state->result.sine_nm[i];
-        state->model_square_nm += 0.5 * (cosine * cosine + sine * sine);
+        const double cosine = mean[1 + 2 * i], sine = mean[2 + 2 * i];
+        state->result.cosine_nm[i] = (float)cosine;
+        state->result.sine_nm[i] = (float)sine;
         amplitude += hypot(cosine, sine);
     }
-    state->residual_nm = (float)sqrt(fmax(0, state->square_nm - state->dc_nm * state->dc_nm - state->model_square_nm));
+    state->residual_nm = (float)sqrt(variance);
     if (!isfinite(state->residual_nm) || state->residual_nm > config->residual_nm ||
-        !isfinite(amplitude) || amplitude > fmin(-input->minimum_nm, input->maximum_nm))
+        !isfinite(amplitude) || amplitude > ABD_RIPPLE_AMPLITUDE * fmin(-input->minimum_nm, input->maximum_nm))
         return fail(state, 0x95u);
     state->result.limit_nm = fmaxf(.001f, (float)amplitude * 1.25f);
-    state->zero_nm = (float)state->dc_nm;
+    state->zero_nm = (float)mean[0];
     state->completed = true;
     state->active = false;
     return true;
@@ -155,10 +196,10 @@ bool torque_ripple_identification_step(const TorqueRippleIdentificationConfig *c
 
 uint32_t torque_ripple_identification_progress(const TorqueRippleIdentificationState *state) {
     if (state->completed) return 1000u | (5u << 16);
-    if (state->error) return state->error << 24;
+    if (state->error) return 0;
     const uint32_t travel = (uint32_t)(400 * fmin(1, state->sampled_travel_rad / tau));
     const uint32_t progress = state->stage == 0u ? travel : state->stage == 1u ? 400u :
         state->stage == 2u ? 450u + (state->sampling ? travel : 0u) : state->stage == 3u ? 850u :
-        900u + state->cursor * 100u / TORQUE_RIPPLE_BINS;
+        900u + state->cursor * 99u / (TORQUE_RIPPLE_BINS + columns(state));
     return progress | ((state->stage + 1u) << 16);
 }

@@ -723,21 +723,6 @@ fn flash(project: &Value) -> Vec<Value> {
             push("budget-missing", "pending", "容量预算待填写");
         }
         let selected = array(&p["sectorIds"]);
-        let single_sector_only = !param.is_empty()
-            || (plan["placementMode"] == "layers"
-                && banks
-                    .iter()
-                    .find(|bank| bank["id"] == p["bankId"])
-                    .and_then(|bank| array(&bank["sectors"]).first())
-                    .and_then(|sector| sector["sizeKiB"].as_f64())
-                    .is_none_or(|kib| kib >= 64.0));
-        if single_sector_only && selected.len() > 1 {
-            push(
-                "single-sector",
-                "error",
-                "每个固件层或备份用途只能选择一个扇区",
-            );
-        }
         if text(&p["bankId"]).is_empty() {
             if !selected.is_empty() {
                 push("bank-missing", "error", "已选扇区但没有所属 Flash");

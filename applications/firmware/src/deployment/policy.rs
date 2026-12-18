@@ -2,8 +2,8 @@ pub mod firmware_policy {
     use serde_json::{Value, json};
 
     pub const FAULTS: &[(u32, &str, &str)] = &[
-        (1073741824, "sensorless", "无感启动失败或观测器失锁"),
-        (1, "adc", "电流采样异常"),
+        (1073741824, "sensorless", rt_shared::drive_error::SENSORLESS_CONTROL_TITLE),
+        (1, "adc", rt_shared::drive_error::PHASE_SAMPLING_TITLE),
         (2, "phase_current", "相电流过流"),
         (536870912, "foc_interrupt_timeout", "FOC 中断超时"),
         (4, "bus_voltage", "母线欠压/过压"),
@@ -11,12 +11,12 @@ pub mod firmware_policy {
         (268435456, "bus_overvoltage", "母线过压"),
         (4096, "encoder_timeout", "编码器通信超时"),
         (8192, "encoder_checksum", "编码器数据校验失败"),
-        (2097152, "gw_overspeed", "弓望: 电机超速"),
-        (4194304, "gw_airgap", "弓望: 电机端气隙异常"),
-        (8388608, "gw_overtemperature", "弓望: 编码器过温"),
+        (2097152, "gw_overspeed", "电机超速"),
+        (4194304, "gw_airgap", "电机端气隙异常"),
+        (8388608, "gw_overtemperature", "编码器过温"),
         (16777216, "overspeed", "超速保护"),
         (2147483648, "control_oscillation", "振荡保护"),
-        (33554432, "torque_zero", "力矩标零失败"),
+        (33554432, "torque_zero", "力矩传感器标零"),
         (67108864, "torque_timeout", "力矩传感器通信超时"),
         (134217728, "torque_checksum", "力矩传感器数据校验失败"),
         (16, "command", "控制指令超时或无效"),
@@ -24,10 +24,10 @@ pub mod firmware_policy {
         (64, "timing", "控制周期异常"),
         (128, "calibration", "校准检查未通过(设备未提供具体原因)"),
         (256, "gate_driver", "栅极驱动故障"),
-        (512, "phase_current_offset", "电流采样零偏超限"),
+        (512, "phase_current_offset", rt_shared::drive_error::PHASE_OFFSET_TITLE),
         (1024, "phase_loss", "电机缺相"),
         (2048, "encoder_electrical_offset", "电角度零位未校准"),
-        (16384, "calibration_travel", "校准转动行程异常"),
+        (16384, "calibration_travel", "校准转动反馈无效"),
         (32768, "calibration_direction", "校准编码器方向不一致"),
         (65536, "calibration_angle", "校准电角度偏差超限"),
         (131072, "calibration_output", "校准输出轴运动不匹配"),
@@ -44,7 +44,7 @@ pub mod firmware_policy {
         ),
     ];
 
-    pub const FAULT_CATEGORIES: [&str; 4] = ["机械", "硬件", "软件", "校准"];
+    pub const FAULT_CATEGORIES: [&str; 4] = ["执行器", "驱动板", "软件", "校准"];
     pub const CALIBRATION_FAULTS: &[(u8, &str)] = &[
         (1, "calibration_travel"),
         (2, "calibration_direction"),
@@ -55,40 +55,23 @@ pub mod firmware_policy {
 
     pub fn fault_category(kind: &str) -> &'static str {
         match kind {
-            "motor_overtemperature" | "overspeed" => "机械",
-            "inverter_overtemperature" => "硬件",
-            "calibration"
-            | "torque_zero"
-            | "encoder_electrical_offset"
-            | "calibration_travel"
-            | "calibration_direction"
-            | "calibration_angle"
-            | "calibration_output"
-            | "calibration_coherence" => "校准",
-            "adc"
-            | "phase_current"
-            | "bus_voltage"
-            | "bus_undervoltage"
-            | "bus_overvoltage"
-            | "phase_loss"
-            | "phase_current_offset"
-            | "encoder_timeout"
-            | "encoder_checksum"
-            | "gw_overspeed"
-            | "gw_airgap"
-            | "gw_overtemperature"
-            | "legacy_torque_feedback"
-            | "torque_timeout"
-            | "torque_checksum"
-            | "gate_driver"
-            | "hardware"
-            | "predriver" => "硬件",
+            "phase_loss" | "motor_overtemperature" | "encoder_timeout" | "encoder_checksum"
+            | "torque_timeout" | "torque_checksum" | "legacy_torque_feedback"
+            | "gw_overspeed" | "gw_airgap" | "gw_overtemperature" => "执行器",
+            "phase_current" | "phase_current_offset" | "adc" | "bus_voltage"
+            | "bus_undervoltage" | "bus_overvoltage" | "gate_driver" | "hardware"
+            | "predriver" | "inverter_overtemperature" => "驱动板",
+            "encoder_electrical_offset" | "torque_zero" => "校准",
+            id if crate::deployment::calibration_faults::reason(id)
+                .is_some_and(|r| r.project == rt_shared::drive_error::SOFTWARE) => "软件",
+            id if id.starts_with("calibration") => "校准",
             _ => "软件",
         }
     }
 
     pub fn fault_description(kind: &str) -> &'static str {
         match kind {
+            "sensorless" => rt_shared::drive_error::SENSORLESS_CONTROL_TITLE,
             "gate_driver" => "栅极驱动器上报故障, 或寄存器通信, 配置校验失败. 功率输出已关闭",
             "torque_timeout" => {
                 "启动等待结束后, 力矩传感器未在驱动规定的时限内提供有效数据. 检查供电, 接线和通信; 恢复后手动清除"
@@ -162,7 +145,7 @@ pub mod firmware_policy {
                 "使能运行期间, q 轴电流指令或采样电流在检测窗口内发生超过配置幅值与周数的高频往复振荡, 立即执行配置的保护动作(默认 ASC 主动短路制动), 适当降低控制环增益后手动复位"
             }
             "calibration_travel" => {
-                "校准扫角时, 电机实际转动行程不足, 过大或无法计算. 检查轴是否受阻, 校准电流, 极对数及编码器反馈"
+                "校准扫角时, 电机未转动或角度反馈无效. 检查轴是否受阻, 校准电流, 极对数及编码器反馈"
             }
             "calibration_direction" => {
                 "不同扫角周期测得的电机编码器方向不一致. 检查编码器反馈和电机跟随情况"
@@ -245,7 +228,7 @@ pub mod firmware_policy {
     }
 
     pub fn manual_recovery_required(kind: &str) -> bool {
-        matches!(
+        crate::deployment::calibration_faults::reason(kind).is_some() || matches!(
             kind,
             "adc"
                 | "encoder_timeout"
@@ -305,6 +288,8 @@ pub mod firmware_policy {
         let minimum = driver.and_then(|d| d["busVoltageMinV"].as_f64()).or(range.map(|r| r.0));
         let maximum = driver.and_then(|d| d["busVoltageMaxV"].as_f64()).or(range.map(|r| r.1));
         let Some(faults) = project.pointer_mut("/design/faults").and_then(Value::as_array_mut) else { return; };
+        crate::deployment::calibration_faults::merge_encoder_replies(faults);
+        crate::deployment::calibration_faults::expand_sensorless(faults);
         faults.retain(|fault| !matches!(fault["detection"]["kind"].as_str(),
             Some("torque_sensor" | "legacy_torque_feedback")));
         let old = faults.iter().find(|f| f["detection"]["kind"] == "bus_voltage").cloned();
@@ -374,8 +359,6 @@ pub mod firmware_policy {
             {"key":"calibrationRampS","label":"电流斜坡","group":"calibration","type":"number","unit":"s","default":1,"min":0.01,"max":30},
             {"key":"calibrationSweepS","label":"扫角时间","group":"calibration","type":"number","unit":"s","default":1,"min":0.01,"max":30},
             {"key":"calibrationHoldS","label":"保持时间","group":"calibration","type":"number","unit":"s","default":1,"min":0.01,"max":30},
-            {"key":"calibrationTravelMinPi","label":"最小电角行程","group":"calibration","type":"number","unit":"π","default":1,"min":0.01,"max":2},
-            {"key":"calibrationTravelMaxPi","label":"最大电角行程","group":"calibration","type":"number","unit":"π","default":3,"min":2,"max":10},
             {"key":"calibrationRepeatDeg","label":"同向偏差上限","group":"calibration","type":"number","unit":"deg","default":30,"min":0.1,"max":90},
             {"key":"calibrationReverseDeg","label":"正反向偏差上限","group":"calibration","type":"number","unit":"deg","default":90,"min":0.1,"max":180},
             {"key":"calibrationOutputMinRatio","label":"输出轴行程下限比","group":"calibration","type":"number","unit":"","default":0.25,"min":0.001,"max":1},
@@ -400,12 +383,10 @@ pub mod firmware_policy {
             "temperatureValidity":"two-sampling-periods",
             "enableRequires":["valid-feedback","current-offset","electrical-alignment"],
             "controlOwnership":"exclusive-first-owner-jlink-first-on-tie",
-            "phaseLoss":{"minWindowUs":10000,"maxWindowUs":10000000,"minSamples":32,"minElectricalTurns":1,
-                "otherPhaseMinRmsA":0.5,"relativeEnergyMax":0.09,"energyFloorA2":0.0025,"coverageMin":0.95},
-            "calibration":{"sweepsPerPolePair":2,"minimumOutputTravelRad":0.000001},
+            "calibration":{"sweepsPerPolePair":2},
             "ethercat":{"qspiPrescaler":19,"accessTimeoutMs":2,"resetLowMs":20,"resetWaitMs":100,"startupTimeoutMs":200,
                 "mailboxAddress":0x38000400u32,"statusAddress":0x38000600u32},
-            "mailboxLeaseRangeUs":[20000,1000000],"faultCodes":"fixed-bitmask-project-code-is-label-only"
+            "mailboxLeaseRangeUs":[20000,1000000],"faultCodes":"fixed-bitmask-configurable-report-code"
         })
     }
 
@@ -522,7 +503,7 @@ pub mod firmware_policy {
             .collect();
         faults.retain(|f| f["detection"]["kind"] != "calibration");
         for original in legacy {
-            for (_, kind) in CALIBRATION_FAULTS {
+            for (slot, kind) in CALIBRATION_FAULTS {
                 if faults.iter().any(|f| f["detection"]["kind"] == *kind) {
                     continue;
                 }
@@ -531,9 +512,7 @@ pub mod firmware_policy {
                     .map(|n| format!("fault-{kind}-{n}"))
                     .find(|id| !faults.iter().any(|f| f["id"] == *id))
                     .unwrap();
-                let code = (0x4001u32..)
-                    .find(|code| !faults.iter().any(|f| f["code"] == *code))
-                    .unwrap();
+                let code = 0xc000u16 | u16::from(*slot);
                 fault["id"] = json!(id);
                 fault["code"] = json!(code);
                 fault["name"] = json!(kind.to_uppercase());
@@ -611,6 +590,10 @@ pub mod firmware_policy {
         let value = project.get("firmwarePolicy").unwrap_or(&defaults);
         let map = value.as_object().ok_or("固件策略格式无效")?;
         for key in map.keys() {
+            // Older projects contain retired absolute sweep limits.
+            if matches!(key.as_str(), "calibrationTravelMinPi" | "calibrationTravelMaxPi") {
+                continue;
+            }
             if !definitions
                 .as_array()
                 .unwrap()
@@ -645,9 +628,6 @@ pub mod firmware_policy {
         }
         if value["calibrationStartS"].as_f64() < value["calibrationRampS"].as_f64() {
             return Err("校准启动时间不能短于电流斜坡".into());
-        }
-        if value["calibrationTravelMaxPi"].as_f64() <= value["calibrationTravelMinPi"].as_f64() {
-            return Err("校准最大行程必须大于最小行程".into());
         }
         Ok(value.clone())
     }

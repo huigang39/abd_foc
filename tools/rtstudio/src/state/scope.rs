@@ -42,6 +42,7 @@ impl StudioCtx {
 
     pub fn reset_scope(&self) {
         self.scope_selections.borrow_mut().clear();
+        self.scope_groups.borrow_mut().clear();
         self.scope_spectra.borrow_mut().clear();
         self.scope_buf.borrow_mut().reset();
         self.scope_metadata.update(|v| *v = v.wrapping_add(1));
@@ -115,7 +116,7 @@ impl StudioCtx {
 mod presets;
 mod spectrum;
 pub(crate) use spectrum::{Band, SpectrumView, SpectrumViews};
-pub(crate) use presets::ScopeSelection;
+pub(crate) use presets::{ScopeSelection, ScopeTimeView, ScopeViewMode};
 use presets::{WorkflowScope, active_workflow_scope};
 
 fn next_scope_id(layout: Option<&DockAreaLayout>, base: &str) -> Option<String> {
@@ -143,6 +144,13 @@ impl StudioCtx {
         let layouts = self.dock_layouts.get_untracked();
         let panel = next_scope_id(layouts.get(&workspace), &base).ok_or("示波器面板已达上限")?;
         self.scope_spectra.borrow_mut().remove(&panel);
+        if let Some((children, _)) = self.scope_groups.borrow_mut().remove(&panel) {
+            for child in children {
+                let id = format!("{panel}::sub{child}");
+                self.scope_selections.borrow_mut().remove(&id);
+                self.scope_spectra.borrow_mut().remove(&id);
+            }
+        }
         self.scope_selections
             .borrow_mut()
             .insert(panel.clone(), ScopeSelection::default());
@@ -184,8 +192,11 @@ impl StudioCtx {
                     .get(&format!("{base}:{}", old.id))
                     .cloned()
             {
-                let _ = handle(&json!({"op":"pause"}));
-                let _ = handle(&json!({"op":"all"}));
+                if let Ok(state) = handle(&json!({"op":"pause"}))
+                    && state["view"] == "follow"
+                {
+                    let _ = handle(&json!({"op":"all"}));
+                }
             }
             let Some(run) = next else {
                 return;

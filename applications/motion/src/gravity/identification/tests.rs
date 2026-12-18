@@ -147,3 +147,139 @@ fn jittered_feedback_preserves_ramp_speed_and_recovers_all_holds() {
     }
     panic!("normal tracking did not complete");
 }
+
+#[test]
+fn full_turn_slow_sweep_recovers_model_with_bias_friction_and_harmonics() {
+    let start = 1.42_f64;
+    let v_cruise = 0.25_f64;
+    let true_g = 5.2_f64;
+    let true_zero = -0.83_f64;
+    let mut r = GravityIdRunner::full_turn(start, v_cruise);
+    assert_eq!(r.mode(), GravityIdMode::FullTurn);
+    assert_eq!(r.total_waypoints(), FULL_TURN_BINS);
+
+    let mut pos = start;
+    let mut speed = 0.0_f64;
+    let mut max_speed = 0.0_f64;
+    for tick in 0..40_000 {
+        let dt = [0.001, 0.003, 0.002, 0.004][tick % 4];
+        let effort = true_g * (pos - true_zero).sin()
+            + 0.85
+            + 0.3 * speed
+            + 0.4 * (2.0 * pos + 0.5).sin();
+        match r.step(dt, Some(pos), speed, Some(effort)) {
+            IdStepOutcome::Running(cmd) => {
+                let next_speed = (cmd - pos) / dt;
+                assert!(next_speed >= -1e-9);
+                assert!(next_speed <= v_cruise + 1e-6);
+                max_speed = max_speed.max(next_speed);
+                speed = next_speed;
+                pos = cmd;
+            }
+            IdStepOutcome::Completed(m) => {
+                assert_eq!(m.sample_count, FULL_TURN_BINS);
+                assert!((max_speed - v_cruise).abs() < 1e-3);
+                assert!(speed.abs() <= STOP_SPEED_RAD_S);
+                assert!((r.swept_deg() - 360.0).abs() < 0.5);
+                assert!((m.amplitude() - true_g).abs() < 0.005, "amp={}", m.amplitude());
+                let angle_err =
+                    (m.zero_angle_rad() - true_zero + std::f64::consts::PI).rem_euclid(TAU)
+                        - std::f64::consts::PI;
+                assert!(angle_err.abs() < 1e-3, "angle_err={angle_err}");
+                return;
+            }
+            IdStepOutcome::Failed(msg) => panic!("{msg}"),
+        }
+    }
+    panic!("full-turn sweep did not complete");
+}
+
+#[test]
+fn full_turn_frozen_feedback_is_rejected_and_bounded() {
+    for scale in [0.0, 0.0135] {
+        let mut r = GravityIdRunner::full_turn(0.5, 0.25);
+        let mut cmd = r.center_rad;
+        let mut rejected = false;
+        for _ in 0..1_000 {
+            let pos = r.center_rad + scale * (cmd - r.center_rad);
+            match r.step(0.002, Some(pos), 0.0, Some(0.1)) {
+                IdStepOutcome::Running(next) => {
+                    assert!((next - pos).abs() <= MAX_LEAD_RAD + 1e-9);
+                    cmd = next;
+                }
+                IdStepOutcome::Failed(msg) => {
+                    assert!(msg.contains("跟随不足"), "{msg}");
+                    rejected = true;
+                    break;
+                }
+                IdStepOutcome::Completed(_) => panic!("stationary axis produced a model"),
+            }
+        }
+        assert!(rejected);
+        assert!(cmd - r.center_rad > SLOWDOWN_RAD);
+        assert!(cmd - r.center_rad <= MAX_LEAD_RAD + 1e-9);
+    }
+}
+
+#[test]
+fn full_turn_slow_axis_throttles_and_recovers_model() {
+    let mut r = GravityIdRunner::full_turn(0.7, 0.10);
+    let mut cmd = r.center_rad;
+    let mut pos = cmd;
+    let mut slowed = false;
+    for i in 0..120_000 {
+        let dt = [0.002, 0.004, 0.003][i % 3];
+        let delta = (cmd - pos).clamp(-0.035 * dt, 0.035 * dt);
+        pos += delta;
+        let speed = delta / dt;
+        match r.step(dt, Some(pos), speed, Some(3.0 * (pos - 0.2).sin() + 0.4)) {
+            IdStepOutcome::Running(next) => {
+                let lead = next - pos;
+                assert!(lead.abs() <= MAX_LEAD_RAD + 1e-10);
+                let slope = (next - cmd) / dt;
+                assert!(slope <= 0.100001);
+                if lead > SLOWDOWN_RAD && slope < 0.08 {
+                    slowed = true;
+                }
+                cmd = next;
+            }
+            IdStepOutcome::Completed(m) => {
+                assert!(slowed);
+                assert_eq!(m.sample_count, FULL_TURN_BINS);
+                assert!((m.amplitude() - 3.0).abs() < 0.005);
+                return;
+            }
+            IdStepOutcome::Failed(msg) => panic!("{msg}"),
+        }
+    }
+    panic!("slow full-turn axis never completed");
+}
+
+#[test]
+fn full_turn_reverse_motion_and_settle_timeout_fail_safely() {
+    let mut r = GravityIdRunner::full_turn(0.0, 0.25);
+    let res = r.step(0.002, Some(-0.0481), -0.2, Some(0.0));
+    assert!(matches!(res, IdStepOutcome::Failed(s) if s.contains("跟随偏差超限")));
+
+    let mut r2 = GravityIdRunner::full_turn(0.0, 1.5);
+    let mut cmd = 0.0;
+    let mut reached_stop = false;
+    for _ in 0..5_000 {
+        let dt = 0.01;
+        let speed = if reached_stop { 0.05 } else { 1.2 };
+        match r2.step(dt, Some(cmd), speed, Some(2.0 * cmd.sin())) {
+            IdStepOutcome::Running(next) => {
+                if (next - cmd).abs() < 1e-12 {
+                    reached_stop = true;
+                }
+                cmd = next;
+            }
+            IdStepOutcome::Failed(msg) => {
+                assert!(msg.contains("停稳超时"), "{msg}");
+                return;
+            }
+            IdStepOutcome::Completed(_) => panic!("oscillating axis must not complete"),
+        }
+    }
+    panic!("settle timeout did not trigger");
+}

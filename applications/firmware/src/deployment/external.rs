@@ -12,8 +12,23 @@ fn offset(project: &Value) -> u64 {
     }
 }
 
+pub(crate) fn boot_vector(project: &Value) -> Option<u64> {
+    // The NEO external loader fetches MSP and Reset_Handler from Bank 1
+    // sector 4 even when the CM7 image itself starts in sector 1.
+    if primary_entry_address(project)? == 0x0802_0000
+        && crate::neo_pins::supported(project)
+        && project["memory"]["placementMode"] == "layers"
+    {
+        let deployment = inspect(project);
+        if deployment.boot == BootMode::External && deployment.is_core_external("cm4") {
+            return Some(0x0808_0000);
+        }
+    }
+    None
+}
+
 pub(crate) fn jump_address(project: &Value) -> Option<u64> {
-    primary_entry_address(project)?.checked_add(offset(project))
+    boot_vector(project).or_else(|| primary_entry_address(project)?.checked_add(offset(project)))
 }
 
 fn parse_address(input: &Value) -> Result<u64, String> {
@@ -40,6 +55,9 @@ pub(crate) fn set_jump_address(project: &mut Value, input: &Value) -> Result<(),
         return Err("只有外部保留模式可以设置跳转地址".into());
     }
     let address = parse_address(input)?;
+    if jump_address(project) == Some(address) {
+        return Ok(());
+    }
     let base = address
         .checked_sub(offset(project))
         .ok_or("跳转地址低于镜像头长度")?;

@@ -10,7 +10,7 @@ use std::{
 
 fn schema() -> Value {
     rtstudio_ui::terminal::complete_schema(json!({
-        "tool":"rtstudio","version":env!("CARGO_PKG_VERSION"),
+        "tool":"rtstudio","version":rtstudio_ui::APP_VERSION,
         "description":"固件配置、设备调试与实时波形工作台",
         "commands":[
             {"name":"gui","description":"打开桌面工作台，省略命令时默认启动","args":["[--mode configure|operate|scope]","[--project <file>]","[--workbench <file>]","[--profile <file>]","[--preset <id>]","[--panel <id>]"]},

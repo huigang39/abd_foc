@@ -79,11 +79,11 @@ fn search_trigger(
         .gap_2()
         .rounded(px(8.0))
         .cursor(Cursor::Text)
-        .bg(pal::FIELD_BG)
+        .bg(pal::field_bg())
         .border(move || px(if open.get() { 1.5 } else { 1.0 }))
         .border_color(move || {
             if open.get() {
-                pal::BRAND_INK
+                pal::brand_ink()
             } else {
                 pal::FIELD_BORDER
             }
@@ -280,7 +280,7 @@ pub(super) fn search_menu(
                                 .items_center()
                                 .justify_center()
                                 .when(entry.checked, |r| {
-                                    r.child(icon_svg("check", 12.0).text_color(pal::BRAND_INK))
+                                    r.child(icon_svg("check", 12.0).text_color(pal::brand_ink()))
                                 }),
                         ),
                 )
@@ -311,7 +311,7 @@ pub(super) fn search_menu(
                 .rounded(px(10.0))
                 .bg(pal::POPOVER_BG)
                 .border_1()
-                .border_color(pal::CONTROL_BORDER)
+                .border_color(pal::control_border())
                 .p(px(6.0))
                 .overflow_hidden()
                 .child(searchable_commands(
@@ -457,9 +457,9 @@ pub(crate) fn searchable_commands(
                 .mb(px(5.0))
                 .gap(px(7.0))
                 .rounded(px(7.5))
-                .bg(pal::FIELD_BG)
+                .bg(pal::field_bg())
                 .border(px(1.5))
-                .border_color(pal::BRAND_INK)
+                .border_color(pal::brand_ink())
                 .child(icon_svg("search", 13.0).text_color(pal::TEXT_FAINT))
                 .child(
                     editable_input(query, element_ref())

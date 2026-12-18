@@ -58,9 +58,15 @@ impl Draft {
             effort: Input::new(),
         }
     }
-    pub fn reset(self) {
-        for field in [self.target, self.velocity, self.effort] {
-            field.value.set(0.);
+    pub fn sync(self, command: &Value) {
+        for (input, key) in [
+            (self.target, "target"),
+            (self.velocity, "velocity_ff"),
+            (self.effort, "torque_ff"),
+        ] {
+            if let Some(v) = command[key].as_f64().filter(|v| v.is_finite()) {
+                input.value.set(v);
+            }
         }
     }
 }

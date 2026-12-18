@@ -1,6 +1,7 @@
 mod archive;
 mod canfd;
 mod diagnostics;
+mod ethercat_pdo;
 mod fault_reset;
 mod flash_progress;
 mod programming;
@@ -8,7 +9,7 @@ mod hardware;
 mod mailbox;
 mod motion;
 mod records;
-pub use records::recordings;
+pub use records::{recordings, recording_history};
 mod rpc;
 mod snapshot;
 mod telemetry;
@@ -49,6 +50,7 @@ pub enum WorkflowPhase {
         started: Instant,
         progress_tenths: u16,
         feedback_seen: bool,
+        prior_error: u16,
     },
     PendingConfirm,
     Committed,
@@ -79,6 +81,9 @@ pub struct RtlinkDaemonState {
     pub firmware_file: String,
     pub ethercat_nic: String,
     pub ethercat_slave: u16,
+    pub ethercat_pdo_active: bool,
+    pub ethercat_pdo_unsupported: bool,
+    pub ethercat_last_cmd: [u8; ethercat_pdo::ABD_ETHERCAT_RX_BYTES],
     pub scanned_slaves: Vec<Value>,
     pub canfd_adapter: String,
     pub canfd_adapters: Vec<Value>,
@@ -105,6 +110,9 @@ pub struct RtlinkDaemonState {
     pub excitation_amp: f64,
     pub excitation_freq_hz: f64,
     pub waveform_running: bool,
+    motion_reset_revision: u64,
+    jog_deadline: Option<Instant>,
+    pp_hold: motion::PositionEdge,
     pub waveform_started: Instant,
     pub wave_target: ParametricWaveChannel,
     pub wave_vel_ff: ParametricWaveChannel,
@@ -113,6 +121,7 @@ pub struct RtlinkDaemonState {
     gravity_link: motion::gravity::GravityLink,
     pub midi: actuator_motion::midi::MidiRuntime,
     pub pending_sound_frame: Option<[f32; 5]>,
+    pub sound_frame_dirty: bool,
     pub last_sound_step_at: Instant,
     pub workflow_states: BTreeMap<String, WorkflowPhase>,
     pub workflow_active_variant: BTreeMap<String, String>,
@@ -121,7 +130,7 @@ pub struct RtlinkDaemonState {
     device_session: Option<records::DeviceSession>,
     scope_session_dir: Option<PathBuf>,
     last_recording_error: Option<String>,
-    last_device_faults: (u32, u32, u8),
+    last_device_faults: (u32, u32, u16),
     pub elf_symbols: Vec<(String, u32, String)>,
     pub logs: VecDeque<LogEntry>,
     pub scope_port: Option<u16>,
@@ -132,6 +141,7 @@ pub struct RtlinkDaemonState {
     pub mbox_commit: u32,
     pub mbox_sequence: u32,
     last_mbox_feedback: Option<(u32, Instant)>,
+    thermal_friction_supported: bool,
     pub mbox_release_requested: bool,
     pub reboot_requested: bool,
     fault_reset: Option<fault_reset::Pending>,
@@ -176,6 +186,9 @@ impl RtlinkDaemonState {
             firmware_file: String::new(),
             ethercat_nic: String::new(),
             ethercat_slave: 0,
+            ethercat_pdo_active: false,
+            ethercat_pdo_unsupported: false,
+            ethercat_last_cmd: [0u8; ethercat_pdo::ABD_ETHERCAT_RX_BYTES],
             scanned_slaves: Vec::new(),
             canfd_adapter: String::new(),
             canfd_adapters: Vec::new(),
@@ -204,6 +217,9 @@ impl RtlinkDaemonState {
             excitation_amp: 2.0,
             excitation_freq_hz: 1.0,
             waveform_running: false,
+            motion_reset_revision: 0,
+            jog_deadline: None,
+            pp_hold: Default::default(),
             waveform_started: Instant::now(),
             wave_target: ParametricWaveChannel {
                 shape: "sine".into(),
@@ -216,6 +232,7 @@ impl RtlinkDaemonState {
             gravity_link: motion::gravity::GravityLink::default(),
             midi: actuator_motion::midi::MidiRuntime::default(),
             pending_sound_frame: None,
+            sound_frame_dirty: false,
             last_sound_step_at: Instant::now(),
             workflow_states: BTreeMap::new(),
             workflow_active_variant: BTreeMap::new(),
@@ -235,6 +252,7 @@ impl RtlinkDaemonState {
             mbox_commit: 0,
             mbox_sequence: 0,
             last_mbox_feedback: None,
+            thermal_friction_supported: false,
             mbox_release_requested: false,
             reboot_requested: false,
             fault_reset: None,
@@ -526,6 +544,13 @@ impl RtlinkDaemonState {
 
     fn has_canfd_pdo(&self) -> bool {
         self.transport == "canfd" && self.profile.connection.canfd.is_some()
+    }
+
+    pub(super) fn has_ethercat_pdo(&self) -> bool {
+        self.transport == "ethercat"
+            && !self.ethercat_nic.trim().is_empty()
+            && !self.ethercat_pdo_unsupported
+            && self.profile.connection.mailbox.is_some()
     }
 
     pub fn refresh_canfd_adapters(&mut self) -> usize {

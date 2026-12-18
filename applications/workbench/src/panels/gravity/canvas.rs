@@ -14,7 +14,7 @@ fn point(cx: f32, cy: f32, length: f32, angle: f32) -> (f32, f32) {
 pub(crate) fn paint_pendulum(w: f32, h: f32, angle: Option<f64>, dark: bool) -> Painter {
     let mut p = Painter::new();
     let (cx, cy) = (w * 0.5, h * 0.5);
-    let radius = (cx - 44.).min(cy - 26.);
+    let radius = (cx - 54.).min(cy - 26.);
     if radius < 32. {
         return p;
     }
@@ -69,12 +69,12 @@ pub(crate) fn paint_pendulum(w: f32, h: f32, angle: Option<f64>, dark: bool) -> 
         .text_baseline(CanvasTextBaseline::Middle)
         .text_align(CanvasTextAlign::Center)
         .fill_style(muted)
-        .fill_text("±180°", cx, cy - radius - 13.)
-        .fill_text("0°", cx, cy + radius + 14.)
+        .fill_text("±180 deg", cx, cy - radius - 13.)
+        .fill_text("0 deg", cx, cy + radius + 14.)
         .text_align(CanvasTextAlign::Right)
-        .fill_text("−90°", cx - radius - 7., cy)
+        .fill_text("−90 deg", cx - radius - 7., cy)
         .text_align(CanvasTextAlign::Left)
-        .fill_text("+90°", cx + radius + 7., cy)
+        .fill_text("+90 deg", cx + radius + 7., cy)
         .stroke_style(grid)
         .line_width(1.)
         .line_dash(&[px(3.), px(4.)])

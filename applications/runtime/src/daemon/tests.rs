@@ -93,6 +93,12 @@ fn declarative_v3_workflow_executes_writes_polls_scatter_and_commits() {
         Some(WorkflowPhase::Running { .. })
     ));
 
+    state.txpdo_values.insert("valid_flags".into(), 0.);
+    state.txpdo_values.insert("motor_position_rad".into(), 3.49);
+    state.txpdo_values.insert("electrical_angle_rad".into(), -2.77);
+    state.poll_workflows();
+    assert!(state.workflow_scatter["electrical_zero"].is_empty());
+
     let _ = handle_rpc_request(
         &mut state,
         &json!({
@@ -399,6 +405,7 @@ fn workflow_view_and_alignment_follow_the_profile() {
             started: Instant::now(),
             progress_tenths: 300,
             feedback_seen: true,
+            prior_error: 0,
         },
     );
     s.txpdo_values.insert("custom_stage".into(), 2.);
@@ -531,4 +538,46 @@ fn perf_rtlink_snapshots() {
         std::hint::black_box(state.build_fast_state());
     }
     eprintln!("500 fast YITA snapshots with 160 logs in {:?}", start.elapsed());
+}
+
+#[test]
+fn calibration_changes_the_stop_action_without_faking_the_drive_status() {
+    let mut s = RtlinkDaemonState::new(Some(&yita_rtlink_path()), None);
+    s.connected = true;
+    assert!(s.has_seqlock_mailbox());
+    s.txpdo_values.insert("statusword".into(), 0x40 as f64);
+    let catalog = s.profile.workflows.clone();
+    assert!(!catalog.is_empty());
+    for wf in &catalog {
+        let id = wf["id"].as_str().unwrap();
+        s.start_workflow(id, None).unwrap();
+        // Before any device acknowledgement the queued start must be cancellable.
+        let snapshot = s.build_fast_state();
+        assert_eq!(snapshot["enabled"], false);
+        assert_eq!(snapshot["disableAvailable"], true, "{id}");
+        let stop = handle_rpc_request(&mut s, &json!({"method":"conn.disable"}));
+        assert!(stop["error"].is_null(), "{id}: {stop}");
+        assert_eq!(s.rxpdo_values["controlword"], 6);
+        assert_eq!(s.running_calibration(), None);
+        let abort = wf["onDiscard"]["writes"]["rxpdo.cal_command"].as_u64().unwrap() as u8;
+        assert_eq!(s.pending_flag_pulses.iter().copied().collect::<Vec<_>>(), [0, abort, 0]);
+        s.pending_flag_pulses.clear();
+    }
+    // Feedback can arrive when the initiating client is no longer there.
+    s.txpdo_values.insert("valid_flags".into(), 16.);
+    assert_eq!(s.build_full_state()["disableAvailable"], true);
+    let stop = handle_rpc_request(&mut s, &json!({"method":"conn.toggle_enable"}));
+    assert!(stop["error"].is_null());
+    assert_eq!(s.rxpdo_values["controlword"], 6);
+    assert_eq!(s.pending_flag_pulses.iter().copied().collect::<Vec<_>>(), [0, 2, 0]);
+    s.pending_flag_pulses.clear();
+    // The workflow finished after the click. Do not enable or discard the result.
+    s.txpdo_values.insert("valid_flags".into(), 0.);
+    s.workflow_states.insert("electrical_zero".into(), WorkflowPhase::PendingConfirm);
+    assert!(!s.disable_available());
+    let stop = handle_rpc_request(&mut s, &json!({"method":"conn.disable"}));
+    assert!(stop["error"].is_null());
+    assert_eq!(s.rxpdo_values["controlword"], 6);
+    assert!(s.pending_flag_pulses.is_empty());
+    assert_eq!(s.workflow_states["electrical_zero"], WorkflowPhase::PendingConfirm);
 }

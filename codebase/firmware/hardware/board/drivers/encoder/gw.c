@@ -1,3 +1,4 @@
+#include "../../../../application/fault/detection_limits.h"
 #include "encoder.h"
 #include <string.h>
 
@@ -44,16 +45,22 @@ static void receive(uint8_t byte) {
     uint8_t checksum = 0;
     for (unsigned i = 0; i < size; ++i)
         checksum ^= calibration.response[i];
-    if (checksum || calibration.response[1] != calibration.operation) {
+    if (checksum) {
         fail(0xf2u);
+        return;
+    }
+    if (calibration.response[1] != calibration.operation) {
+        fail(0xf3u);
         return;
     }
     calibration.waiting = false;
     const uint8_t stage = calibration.response[2];
     if (calibration.operation == 0x0au) {
-        const bool output = calibration.target == 2u || calibration.status.stage == 0x36u;
+        /* 0x36 and 0x3f select the axis, never a fault policy. Preserve the
+         * stage for diagnostics even if the selected detail byte is invalid. */
+        const bool output = calibration.status.stage == 0x36u;
         const uint8_t error = calibration.response[output ? 5u : 2u];
-        fail(error >= 0xe1u && error <= 0xe7u ? error : output ? 0x36u : 0x3fu);
+        fail(error >= 0xe1u && error <= 0xe7u ? error : 0xf3u);
         return;
     }
     calibration.status.stage = stage;
@@ -78,9 +85,10 @@ static void receive(uint8_t byte) {
 static void calibration_service(uint8_t instance, uint32_t now_us) {
     if (!calibration.status.active)
         return;
-    const uint32_t timeout_us = calibration.target == 0u ? 360000000u : 180000000u;
+    const uint32_t timeout_us = calibration.target == 0u ? ABD_ENCODER_BOTH_US : ABD_ENCODER_SINGLE_US;
     if (now_us - calibration.started_us >= timeout_us) {
-        fail(0xe7u);
+        /* E1..E7 are reserved for the encoder's 0x0A detail response. */
+        fail(0xf7u);
         return;
     }
     uart_service(instance, now_us);
@@ -95,7 +103,7 @@ static void calibration_service(uint8_t instance, uint32_t now_us) {
     if (!calibration.status.active)
         return;
     if (calibration.waiting) {
-        if (now_us - calibration.sent_us > 1000000u) {
+        if (now_us - calibration.sent_us > ABD_ENCODER_QUERY_US) {
             if (calibration.operation == 0u) {
                 calibration.waiting = false;
             } else {
@@ -113,7 +121,7 @@ static void calibration_service(uint8_t instance, uint32_t now_us) {
     uint8_t request[5] = {0x76u, operation, 0u, operation ? 0u : calibration.target, 0u};
     for (unsigned i = 0; i < 4u; ++i)
         request[4] ^= request[i];
-    if (!uart_submit(instance, request, sizeof(request), now_us, 100000u)) {
+    if (!uart_submit(instance, request, sizeof(request), now_us, ABD_ENCODER_TX_US)) {
         fail(0xf1u);
         return;
     }

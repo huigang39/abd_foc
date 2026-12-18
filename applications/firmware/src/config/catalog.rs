@@ -23,7 +23,7 @@ pub(crate) fn set_cli_root(root: &Path) {
     let _ = CLI_DIRECTORY.set(root.join("catalog"));
 }
 
-fn directory() -> PathBuf {
+pub(crate) fn directory() -> PathBuf {
     std::env::var_os("ABD_FOC_CATALOG_DIR")
         .filter(|p| !p.is_empty())
         .map(PathBuf::from)
@@ -114,6 +114,7 @@ fn load_schema_document() -> Value {
         "project_options.json",
         include_str!("../../../../catalog/project_options.json"),
     );
+    crate::deployment::calibration_faults::add_presets(&mut catalog);
     let providers = platforms::registry();
     let mcus = entries::<Value>(&directory().join("mcus"), bundled::MCUS)
         .into_iter()
@@ -154,7 +155,30 @@ fn load_schema_document() -> Value {
     }
     catalog["boardPresets"] = json!(board_presets);
     catalog["actuatorPresets"] = json!(presets("actuators", bundled::ACTUATORS));
+    let mut errors = Vec::new();
+    let docs: Vec<Value> = read_entries(&directory().join("extensions"), &[], |e| errors.push(e));
+    if let Err(e) = actuator_model::extensions::validate(&docs, items(&catalog["devices"])) {
+        errors.push(e);
+    }
+    if errors.is_empty() {
+        if let Some(devices) = catalog["devices"].as_array_mut() {
+            devices.extend(docs.iter().filter_map(|d| d.get("device")).cloned());
+        }
+        catalog["extensions"] = Value::Array(docs);
+    } else {
+        catalog["extensionError"] = errors.join("\n").into();
+    }
     catalog
+}
+
+pub fn extensions() -> &'static [Value] {
+    items(&catalog()["extensions"])
+}
+
+pub fn external_device(category: &str, model: &str) -> Option<&'static Value> {
+    extensions().iter().filter_map(|d| d.get("device")).find(|d|
+        d["category"] == category && (d["model"] == model || d["id"] == model ||
+            items(&d["aliases"]).iter().any(|a| a == model)))
 }
 
 pub fn catalog() -> &'static Value {

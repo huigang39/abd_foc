@@ -1,3 +1,4 @@
+#include "../../../application/fault/detection_limits.h"
 #include "drive.h"
 #include "drive_state.h"
 #include "fault.h"
@@ -26,12 +27,19 @@ void torque_ripple_calibration_step(DriveState *drive, uint32_t elapsed_us) {
         .position_rad = drive->sample.motor_position_rad / drive->config.ratio,
         .phase_rad = frame->motor_angle_rad * drive->encoder_direction +
             drive->torque.motor_speed * skew_us * 1e-6f,
+        .output_phase_rad = frame->output_angle_rad * drive->output_encoder_direction +
+            drive->torque.output_speed * skew_us * 1e-6f,
+        .output_valid = drive->output_direction_ready && frame->output_valid &&
+            !frame->output_encoder_faults && isfinite(frame->output_angle_rad),
         .speed_rad_s = drive->torque.motor_speed / drive->config.ratio,
         .raw_nm = frame->raw_load_torque_nm * drive->config.torque.sensor_gain,
         .valid = drive->config.torque_ripple_identification_enabled && drive->aligned &&
             drive->config.angle_source == ANGLE_ENCODER && sample->motor_position_valid &&
             frame->motor_valid && drive->torque.angles_ready && frame->load_torque_valid &&
-            frame->now_us - frame->load_torque_sample_us < 5000u && skew_us > -5000 && skew_us < 5000
+            (!drive->config.position_output_axis || (drive->output_direction_ready &&
+                frame->output_valid && !frame->output_encoder_faults && isfinite(frame->output_angle_rad))) &&
+            frame->now_us - frame->load_torque_sample_us < ABD_RIPPLE_DATA_US &&
+                skew_us > -(int32_t)ABD_RIPPLE_DATA_US && skew_us < (int32_t)ABD_RIPPLE_DATA_US
     };
     input.valid = input.valid && actuator_effort_limits(&drive->config.torque_calibration,
         config->current_a, &input.minimum_nm, &input.maximum_nm);
@@ -53,7 +61,7 @@ void torque_ripple_calibration_step(DriveState *drive, uint32_t elapsed_us) {
             state->previous_position_rad = input.position_rad;
             state->mean_position_rad = input.position_rad;
             state->mean_started_us = frame->now_us;
-            if (frame->now_us - state->started_us > 2000000u) {
+            if (frame->now_us - state->started_us > ABD_RIPPLE_READY_US) {
                 torque_ripple_identification_cancel(state);
                 state->error = 0x90u;
             }
@@ -61,7 +69,10 @@ void torque_ripple_calibration_step(DriveState *drive, uint32_t elapsed_us) {
             const float gain = drive->config.torque.harmonic.gain;
             drive->config.torque.harmonic = state->result;
             drive->config.torque.harmonic.gain = gain;
-            drive->config.torque.zero_nm = state->zero_nm / drive->config.torque.sensor_gain;
+            /* The moving DC component includes bearing drag. Drives with
+             * paired output-side zeroing own their tare independently. */
+            if (!drive->config.torque.zero_enabled || !drive->config.torque.zero.output_step_rad)
+                drive->config.torque.zero_nm = state->zero_nm / drive->config.torque.sensor_gain;
         }
     }
     drive->calibrating = state->active;

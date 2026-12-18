@@ -33,9 +33,12 @@ fn project_rtstudio_json_inherits_template_and_resolves_four_companion_files() {
     );
 
     let workspaces = loaded.doc["workspaces"].as_array().unwrap();
-    assert_eq!(workspaces.len(), 2);
+    assert_eq!(workspaces.len(), 3);
     assert_eq!(workspaces[0]["kind"], "sidebar_pages");
     assert_eq!(workspaces[1]["kind"], "dock_area");
+    assert_eq!(workspaces[2]["id"], "assistant");
+    assert_eq!(workspaces[2]["kind"], "single_page");
+    assert_eq!(workspaces[2]["block"]["kind"], "assistant_panel");
 
     let (active_ws, pages, docks) =
         state::initial_workspace_states(&loaded.doc, Some("operate"), None, None);
@@ -76,6 +79,7 @@ fn every_declarative_rpc_in_workbench_template_uses_supported_backend_methods() 
         "conn.set",
         "conn.toggle",
         "conn.toggle_enable",
+        "conn.disable",
         "conn.refresh_probes",
         "conn.refresh_adapters",
         "conn.refresh_canfd",
@@ -253,7 +257,18 @@ fn main_scope_and_control_docks_can_close() {
         .find(|w| w["id"] == "operate")
         .unwrap();
     let panels = ws["panels"].as_array().unwrap();
-    for id in ["op::scope", "op::control"] {
+    let power = &resolve(panels, "op::control").unwrap()["blocks"][0]["buttons"][0];
+    assert_eq!(power["activeWhenPath"], "$link/disableAvailable");
+    assert_eq!(power["activeLabel"], "失能");
+    assert_eq!(power["onActiveClick"]["method"], "conn.disable");
+    assert_eq!(resolve(panels, "op::backup").unwrap()["blocks"][0]["kind"], "backup_panel");
+    assert!(resolve(panels, "op::assistant").is_none());
+    for preset in ws["presets"].as_array().unwrap() {
+        let tabs = preset["layout"]["bottom"]["root"]["panels"].as_array().unwrap();
+        assert!(tabs.iter().any(|id| id == "op::backup"));
+        assert!(!tabs.iter().any(|id| id == "op::assistant"));
+    }
+    for id in ["op::scope", "op::control", "op::backup"] {
         assert_eq!(resolve(panels, id).unwrap()["closable"], true);
     }
 }

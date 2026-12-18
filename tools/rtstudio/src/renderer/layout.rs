@@ -83,7 +83,9 @@ pub(super) fn render_card_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         .as_str()
                         .and_then(|p| dc.resolve(p).as_u64())
                         .unwrap_or(0);
-                    if cnt == 0 {
+                    if cnt == 0 && badge_spec["hideWhenZero"] == true {
+                        view().into_element()
+                    } else if cnt == 0 {
                         let lbl = badge_spec["zeroLabel"].as_str().unwrap_or("0");
                         status_badge(lbl, "success")
                     } else {
@@ -108,6 +110,12 @@ pub(super) fn render_card_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             })
             .into_element(),
         )
+    } else if let Some(cards_path) = children.iter().find_map(|ch| {
+        (ch["kind"] == "data_table")
+            .then(|| ch["detailCardsPath"].as_str())
+            .flatten()
+    }) {
+        Some(render_table_details_toggle(ctx, cards_path))
     } else {
         None
     };

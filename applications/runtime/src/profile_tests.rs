@@ -1,6 +1,7 @@
 use rtlink_transport::{
     DeviceProfile, MemoryVariable, ScalarType, TransportKind, profile::ResolvedBinding,
 };
+use rtscope_cli as rtscope;
 use std::sync::Arc;
 
 #[test]

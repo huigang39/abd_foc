@@ -39,10 +39,10 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         json!({ "id": "output_position_rad", "label": "输出轴位置", "group": "TxPDO · 输出轴", "unit": "rad", "axisGroup": "angle", "color": "#8B5CF6", "defaultVisible": false, "dashed": false }),
         json!({ "id": "output_speed_rad_s", "label": "输出轴速度", "group": "TxPDO · 输出轴", "unit": "rad/s", "axisGroup": "speed", "color": "#10B981", "defaultVisible": true, "dashed": false }),
         json!({ "id": "load_torque_nm", "label": "负载力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#EF4444", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "em_torque_nm", "label": "电磁力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#D946EF", "defaultVisible": false, "dashed": true }),
         json!({ "id": "motor_position_rad", "label": "电机轴位置", "group": "TxPDO · 电机轴", "unit": "rad", "axisGroup": "angle", "color": "#EC4899", "defaultVisible": false, "dashed": false }),
         json!({ "id": "motor_speed_rpm", "label": "电机轴速度", "group": "TxPDO · 电机轴", "unit": "rpm", "axisGroup": "rpm", "color": "#14B8A6", "defaultVisible": false, "dashed": false }),
         json!({ "id": "electrical_angle_rad", "label": "电角度", "group": "TxPDO · 电机轴", "unit": "rad", "axisGroup": "angle", "color": "#F97316", "defaultVisible": false, "dashed": false }),
-        json!({ "id": "em_torque_nm", "label": "电磁力矩", "group": "TxPDO · 电机轴", "unit": "N·m", "axisGroup": "torque", "color": "#D946EF", "defaultVisible": false, "dashed": true }),
         json!({ "id": "id_a", "label": "d 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#6366F1", "defaultVisible": false, "dashed": false }),
         json!({ "id": "iq_a", "label": "q 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#0EA5E9", "defaultVisible": true, "dashed": false }),
         json!({ "id": "bus_voltage_v", "label": "母线电压", "group": "TxPDO · 电流电压", "unit": "V", "axisGroup": "voltage", "color": "#EAB308", "defaultVisible": false, "dashed": false }),
@@ -60,7 +60,8 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         json!({ "id": "cmd_iq_a", "label": "下发 q 轴目标电流", "group": "上位机 · 下发指令", "unit": "A", "axisGroup": "current", "color": "#38BDF8", "defaultVisible": false, "dashed": true }),
         json!({ "id": "feedback_mode", "label": "控制模式", "unit": "", "hidden": true }),
         json!({ "id": "statusword", "label": "状态字", "unit": "", "hidden": true }),
-        json!({ "id": "fault_bits", "label": "故障码", "unit": "", "hidden": true }),
+        json!({ "id": "error_code", "label": "故障码", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits", "label": "故障字", "unit": "", "hidden": true }),
         json!({ "id": "calibration_progress", "label": "校准进度", "unit": "%", "axisGroup": "percent", "hidden": true }),
         json!({ "id": "pending_calibration_confirm", "label": "待确认校准结果", "unit": "", "hidden": true }),
         json!({ "id": "completed_calibrations", "label": "已校准掩码", "unit": "", "hidden": true }),
@@ -77,6 +78,18 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         json!({ "id": "cal_confirm", "label": "校准确认字", "unit": "", "hidden": true }),
     ];
 
+    let live = |id: &str, label: &str, channels: &[&str], seconds: f64| {
+        json!({
+            "id": format!("live-{id}"),
+            "title": format!("{label} · 实时观测"),
+            "kind": "time",
+            "openOnDemand": true,
+            "removable": true,
+            "channels": channels,
+            "windowSeconds": seconds,
+            "scaleMode": "dual"
+        })
+    };
     let preset_tabs = vec![
         json!({
             "id": "main",
@@ -93,56 +106,36 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
             "kind": "fft",
             "removable": false
         }),
-        json!({
-            "id": "live-electrical_zero",
-            "title": "电角度零位校准 · 实时观测",
-            "kind": "time",
-            "openOnDemand": true,
-            "removable": true,
-            "channels": ["electrical_angle_rad"],
-            "windowSeconds": 4.0,
-            "scaleMode": "dual"
-        }),
-        json!({
-            "id": "live-encoder_joint",
-            "title": "编码器标定 · 实时观测",
-            "kind": "time",
-            "openOnDemand": true,
-            "removable": true,
-            "channels": ["motor_position_rad", "output_position_rad"],
-            "windowSeconds": 5.0,
-            "scaleMode": "dual"
-        }),
-        json!({
-            "id": "live-friction_id",
-            "title": "摩擦辨识 · 速度与电流",
-            "kind": "time",
-            "openOnDemand": true,
-            "removable": true,
-            "channels": ["iq_a", "output_speed_rad_s"],
-            "windowSeconds": 5.0,
-            "scaleMode": "dual"
-        }),
-        json!({
-            "id": "live-torque_ripple",
-            "title": "倍频辨识 · 实时观测",
-            "kind": "time",
-            "openOnDemand": true,
-            "removable": true,
-            "channels": ["motor_position_rad", "load_torque_nm"],
-            "windowSeconds": 4.0,
-            "scaleMode": "dual"
-        }),
-        json!({
-            "id": "live-load_torque_zero",
-            "title": "力矩标零 · 实时观测",
-            "kind": "time",
-            "openOnDemand": true,
-            "removable": true,
-            "channels": ["load_torque_nm", "output_position_rad"],
-            "windowSeconds": 3.0,
-            "scaleMode": "dual"
-        }),
+        live(
+            "electrical_zero",
+            "电角度零位校准",
+            &["electrical_angle_rad"],
+            4.0,
+        ),
+        live(
+            "encoder_joint",
+            "编码器标定",
+            &["motor_position_rad", "output_position_rad"],
+            5.0,
+        ),
+        live(
+            "friction_id",
+            "摩擦辨识",
+            &["iq_a", "output_speed_rad_s", "id_a", "motor_temp_c", "inverter_temp_c"],
+            5.0,
+        ),
+        live(
+            "torque_ripple",
+            "倍频辨识",
+            &["motor_position_rad", "output_position_rad", "load_torque_nm"],
+            4.0,
+        ),
+        live(
+            "load_torque_zero",
+            "力矩标零",
+            &["load_torque_nm", "output_position_rad"],
+            3.0,
+        ),
     ];
 
     let models = vec![
@@ -206,29 +199,38 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         }),
         json!({
             "id": "model-torque_ripple",
-            "tabTitle": "倍频纹波谐波拟合曲线",
-            "xLabel": "输出轴转角 (rad)",
-            "yLabel": "纹波补偿电流 (A)",
-            "xDomain": [0.0, 6.2831853, 161],
+            "tabTitle": "负载力矩倍频辨识",
+            "xLabel": "各轴角度 (rad)",
+            "yLabel": "力矩 (N·m)",
+            "xDomain": [0.0, 6.283185307179586, 721],
             "parameters": {
-                "bias": { "paramKey": "cal.load_torque_zero_nm", "default": 0.0 },
-                "h6": { "paramKey": "cal.ripple_h6_a", "default": 0.14 },
-                "h12": { "paramKey": "cal.ripple_h12_a", "default": 0.05 }
+                "c1":  { "paramKey": "param.8140", "default": 0.0 },
+                "s1":  { "paramKey": "param.8150", "default": 0.0 },
+                "c2":  { "paramKey": "param.8160", "default": 0.0 },
+                "s2":  { "paramKey": "param.8170", "default": 0.0 },
+                "c4":  { "paramKey": "param.8180", "default": 0.0 },
+                "s4":  { "paramKey": "param.8190", "default": 0.0 },
+                "c8":  { "paramKey": "param.81A0", "default": 0.0 },
+                "s8":  { "paramKey": "param.81B0", "default": 0.0 },
+                "c20": { "paramKey": "param.81C0", "default": 0.0 },
+                "s20": { "paramKey": "param.81D0", "default": 0.0 },
+                "oc":  { "paramKey": "param.81E0", "default": 0.0 },
+                "os":  { "paramKey": "param.81F0", "default": 0.0 }
             },
             "series": [
                 {
-                    "id": "ripple.measured",
-                    "label": "实测力矩纹波散点 (A)",
-                    "color": "#0EA5E9",
-                    "style": "scatter",
-                    "source": "measured_scatter"
+                    "id": "ripple.fitted",
+                    "label": "电机轴 1、2、4、8、20 阶",
+                    "color": "#2D8AF5",
+                    "style": "line",
+                    "expr": "c1*cos(x)+s1*sin(x)+c2*cos(2*x)+s2*sin(2*x)+c4*cos(4*x)+s4*sin(4*x)+c8*cos(8*x)+s8*sin(8*x)+c20*cos(20*x)+s20*sin(20*x)"
                 },
                 {
-                    "id": "ripple.fitted",
-                    "label": "6/12 倍频谐波补偿曲线 (A)",
-                    "color": "#8B5CF6",
+                    "id": "ripple.output",
+                    "label": "输出轴 2 阶",
+                    "color": "#F47D30",
                     "style": "line",
-                    "expr": "h6 * sin(6.0 * x) + h12 * cos(12.0 * x) + 0.025 * sin(2.0 * x) + bias * 0.02"
+                    "expr": "oc*cos(2*x)+os*sin(2*x)"
                 }
             ]
         }),

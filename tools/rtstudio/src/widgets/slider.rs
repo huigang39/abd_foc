@@ -260,9 +260,9 @@ fn slider_impl(
                     .px_2p5()
                     .gap_1p5()
                     .rounded(px(7.0))
-                    .bg(pal::FIELD_BG)
+                    .bg(pal::field_bg())
                     .border_1()
-                    .border_color(pal::PRIMARY_BORDER)
+                    .border_color(pal::primary_border())
                     .overflow_hidden()
                     .child(
                         crate::widgets::editable_input(draft, input_ref.clone())

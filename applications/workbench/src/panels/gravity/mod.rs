@@ -5,8 +5,8 @@ use rtstudio_ui::{
     state::live_parameter,
     theme::{dark, pal},
     widgets::{
-        BtnTone, action_btn, action_btn_flex, instrument_panel, make_synced_slider, num_input_box,
-        section_card, status_badge,
+        BtnTone, action_btn, action_btn_flex, choice_bar_reactive, instrument_panel,
+        make_synced_slider, num_input_box, section_card, status_badge,
     },
 };
 pub(super) use actuator_motion::gravity::Pendulum;
@@ -34,6 +34,7 @@ fn model_summary(data: &Value, unit: &str) -> String {
 struct GravityViewMeta {
     is_conn: bool,
     phase: String,
+    id_mode: String,
     ref_txt: String,
     has_model: bool,
     sin_c: f64,
@@ -60,6 +61,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         GravityViewMeta {
             is_conn,
             phase: g["phase"].as_str().unwrap_or("idle").to_owned(),
+            id_mode: g["idMode"].as_str().unwrap_or("full_turn").to_owned(),
             ref_txt: g["referenceRad"].as_f64().map_or_else(
                 || "未采集".into(),
                 |r| format!("{:.1} deg ({r:.3} rad)", r.to_degrees()),
@@ -86,6 +88,9 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
     let swing_ext = computed(move || params.get()["swingDeg"].as_f64().unwrap_or(45.0));
     let swing_span = computed(|| 150.0_f64);
     let deg_unit = computed(|| "deg".to_owned());
+    let speed_ext = computed(move || params.get()["rampSpeedRadS"].as_f64().unwrap_or(0.25));
+    let speed_span = computed(|| 1.0_f64);
+    let rad_s_unit = computed(|| "rad/s".to_owned());
     let damp_ext = computed(move || params.get()["damping"].as_f64().unwrap_or(0.15));
     let damp_span = computed(|| 2.0_f64);
     let damp_unit = computed(move || grav_memo.get().damping_u);
@@ -99,6 +104,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         let GravityViewMeta {
             is_conn,
             phase,
+            id_mode,
             ref_txt,
             has_model,
             sin_c,
@@ -110,6 +116,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         } = grav_memo.get();
         let is_idle = phase == "idle";
         let is_comp = phase == "compensating";
+        let is_full_turn = id_mode == "full_turn";
 
         let c_cap = c.clone();
         let step1_hdr = Some(action_btn(
@@ -169,19 +176,56 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             )
             .into_element();
 
-        let c_sw = c.clone();
-        let (_, swing_slider) = make_synced_slider(
-            swing_ext.get_untracked(),
-            swing_ext,
-            swing_span,
-            Some(10.0),
-            Some(150.0),
-            None,
-            30.0,
-            !is_conn || !is_idle,
-            deg_unit,
-            live_parameter(c_sw, "gravity.set_params", "swingDeg"),
-        );
+        let c_mode = c.clone();
+        let mode_disabled = !is_conn || !is_idle;
+        let id_mode_cur = id_mode.clone();
+        let mode_bar = view()
+            .w_full()
+            .when(mode_disabled, |v| {
+                v.opacity(0.55).pointer_events(PointerEvents::None)
+            })
+            .child(choice_bar_reactive(
+                move || id_mode_cur.clone(),
+                &[("full_turn", "整圈 360°"), ("swing", "限幅摆动")],
+                true,
+                true,
+                move |next| {
+                    if !mode_disabled {
+                        c_mode.call_rtlink("gravity.set_params", json!({"idMode": next}), None);
+                    }
+                },
+            ));
+        let (param_label, param_slider) = if is_full_turn {
+            let c_sp = c.clone();
+            let (_, slider) = make_synced_slider(
+                speed_ext.get_untracked(),
+                speed_ext,
+                speed_span,
+                Some(0.05),
+                Some(1.5),
+                Some(1.0),
+                30.0,
+                !is_conn || !is_idle,
+                rad_s_unit,
+                live_parameter(c_sp, "gravity.set_params", "rampSpeedRadS"),
+            );
+            ("辨识速度", slider)
+        } else {
+            let c_sw = c.clone();
+            let (_, slider) = make_synced_slider(
+                swing_ext.get_untracked(),
+                swing_ext,
+                swing_span,
+                Some(10.0),
+                Some(150.0),
+                None,
+                30.0,
+                !is_conn || !is_idle,
+                deg_unit,
+                live_parameter(c_sw, "gravity.set_params", "swingDeg"),
+            );
+            ("辨识摆角 (±)", slider)
+        };
         let c_id1 = c.clone();
         let c_id2 = c.clone();
         let fast_prog = fast_sig;
@@ -194,8 +238,15 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .child(dynamic(move || {
                     let g = &fast_prog.get()["gravity"];
                     let pct = g["progressPct"].as_u64().unwrap_or(0).min(100) as f32;
-                    let wp = g["waypoint"].as_u64().unwrap_or(0);
-                    let tot = g["totalWaypoints"].as_u64().unwrap_or(13);
+                    let progress_txt = if g["idMode"].as_str().unwrap_or("full_turn") == "full_turn"
+                    {
+                        let swept = g["sweptDeg"].as_f64().unwrap_or(0.0).clamp(0.0, 360.0);
+                        format!("{pct:.0}% · 整圈扫掠 {swept:.0}° / 360°")
+                    } else {
+                        let wp = g["waypoint"].as_u64().unwrap_or(0);
+                        let tot = g["totalWaypoints"].as_u64().unwrap_or(13);
+                        format!("{pct:.0}% · 驻留点 {wp}/{tot}")
+                    };
                     view()
                         .flex()
                         .flex_col()
@@ -216,7 +267,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 ),
                         )
                         .child(
-                            text(format!("{pct:.0}% · 驻留点 {wp}/{tot}"))
+                            text(progress_txt)
                                 .text_xs()
                                 .text_color(pal::TEXT_FAINT),
                         )
@@ -275,26 +326,45 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             ),
         };
 
-        let mut step2_col = view().flex().flex_col().w_full().gap_2p5().child(
-            view()
-                .flex()
-                .flex_col()
-                .w_full()
-                .gap_1()
-                .child(
-                    text("辨识摆角 (±)")
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(pal::TEXT_SECONDARY),
-                )
-                .child(swing_slider),
-        );
+        let mut step2_col = view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_2p5()
+            .child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .gap_1()
+                    .child(
+                        text("辨识方式")
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(mode_bar),
+            )
+            .child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .gap_1()
+                    .child(
+                        text(param_label)
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(param_slider),
+            );
         if !summary_txt.is_empty() {
             step2_col = step2_col.child(
                 view()
                     .p_2()
                     .rounded(px(6.5))
-                    .bg(pal::CARD_SUBTLE)
+                    .bg(pal::card_subtle())
                     .border_1()
                     .border_color(pal::BORDER)
                     .child(text(summary_txt).text_xs().text_color(pal::TEXT_SECONDARY)),

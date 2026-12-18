@@ -3,8 +3,8 @@
 #include <math.h>
 
 bool parameter_calibration_value(uint32_t id) {
-    return (id >= 0x6202u && id <= 0x6209u && id != 0x6205u) ||
-           (id >= 0x6503u && id <= 0x650bu);
+    return (id >= 0x6202u && id <= 0x620bu && id != 0x6205u) ||
+           (id >= 0x6503u && id <= 0x650fu);
 }
 
 bool parameter_model_complete(const ParameterStore *store, uint32_t first, uint32_t last) {
@@ -25,6 +25,18 @@ bool parameter_model_complete(const ParameterStore *store, uint32_t first, uint3
 
 const ParameterStore *parameter_value_store(const Parameters *parameters, uint32_t id) {
     if (!parameter_calibration_value(id)) return &parameters->store;
+    /* Pre-LuGre snapshots end at 6209. Preserve that curve, but only load
+     * dynamics if both words belong to exactly the same calibration. */
+    if (id == 0x620au || id == 0x620bu) {
+        const ParameterStore *curve = parameter_value_store(parameters, 0x6202u);
+        return parameter_model_complete(curve, 0x6202u, 0x620bu) ? curve : NULL;
+    }
+    /* Legacy calibrations stop at motor order 8. Never mix later pairs
+     * from another calibration with these original four orders. */
+    if (id >= 0x650cu && id <= 0x650fu) {
+        const ParameterStore *base = parameter_value_store(parameters, 0x6503u);
+        return parameter_model_complete(base, 0x6503u, 0x650fu) ? base : NULL;
+    }
     const uint32_t first = id < 0x6500u ? 0x6202u : 0x6503u;
     const uint32_t last = id < 0x6500u ? 0x6209u : 0x650bu;
     const ParameterStore *store = &parameters->calibration_store;
@@ -115,6 +127,27 @@ void parameters_init(Parameters *parameters,
                 parameters->rejected[i] = true;
             }
     }
+    if ((candidate.torque.friction.sigma0_a_rad != 0 ||
+         candidate.torque.friction.sigma1_a_s_rad != 0) &&
+        (!model_snapshot_valid(parameters, 0x6202u, 0x620bu) ||
+         candidate.torque.friction.sigma0_a_rad <= 0)) {
+        candidate.torque.friction.sigma0_a_rad = 0;
+        candidate.torque.friction.sigma1_a_s_rad = 0;
+        for (unsigned i = 0; i < parameters->count; ++i)
+            if (parameters->definitions[i].id == 0x620au || parameters->definitions[i].id == 0x620bu) {
+                parameters->values[i] = parameters->saved[i] = 0;
+                parameters->rejected[i] = true;
+            }
+    }
+    if (!model_snapshot_valid(parameters, 0x6503u, 0x650fu)) {
+        for (unsigned i = 0; i < parameters->count; ++i) {
+            const uint32_t id = parameters->definitions[i].id;
+            if (id >= 0x650cu && id <= 0x650fu) {
+                parameter_config_assign(&candidate, id, 0);
+                parameters->values[i] = parameters->saved[i] = 0;
+            }
+        }
+    }
     bool harmonic_changed = false;
     for (uint32_t id = 0x6503u; id <= 0x650bu; ++id)
         harmonic_changed |= parameter_config_value(&candidate, id) != parameter_config_value(limits, id);
@@ -124,7 +157,7 @@ void parameters_init(Parameters *parameters,
         candidate.torque.harmonic.gain = gain;
         candidate.torque.harmonic.limit_nm = limit;
         for (unsigned i = 0; i < parameters->count; ++i)
-            if (parameters->definitions[i].id >= 0x6503u && parameters->definitions[i].id <= 0x650bu) {
+            if (parameters->definitions[i].id >= 0x6503u && parameters->definitions[i].id <= 0x650fu) {
                 parameters->values[i] = parameters->saved[i] = parameters->definitions[i].default_value;
                 parameters->rejected[i] = true;
             }

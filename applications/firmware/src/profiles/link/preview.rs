@@ -58,7 +58,11 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
             Some(0x700E | 0x710A) => row["options"] = json!({
                 "1":"PT5-25E2", "2":"NCP15XV103J03RC", "3":"CA-NTC24C018", "4":"100kΩ B3900"
             }),
-            Some(0x6108) => row["options"] = json!({"1":"蓝点","2":"三木禾","3":"坤维"}),
+            Some(0x6108) => {
+                for (id, _, label) in actuator_model::status::TORQUE_SENSOR_MODELS {
+                    row["options"][id.to_string()] = json!(label);
+                }
+            },
             _ => {}
         }
     }
@@ -341,6 +345,14 @@ fn calibration(rows: &mut Catalog, c: &Value) {
             ],
         );
         rows.fields(
+            &json!({"heat_limit":0., "heat_rate":0.18}),
+            "摩擦辨识",
+            &[
+                (0x5025, "heat_limit", "预热 Id 上限", "A", 0., current.min(22.)),
+                (0x5026, "heat_rate", "目标温升率", "°C/s", 0.04, 0.45),
+            ],
+        );
+        rows.fields(
             f,
             "摩擦辨识速度环",
             &[
@@ -531,10 +543,7 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             rows.fields(
                 &t["residual"],
                 "力矩传感器",
-                &[
-                    (0x6106, "stiffness_nm_rad", "指定刚度 (0自动)", "N·m/rad", 0., 1e6),
-                    (0x6107, "noise_nm", "上报零点噪声带", "N·m", 0., 0.1),
-                ],
+                &[(0x6107, "noise_nm", "上报零点噪声带", "N·m", 0., 0.1)],
             );
         }
         if t["vibration_damping"]["configured"] == true {
@@ -591,6 +600,8 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             &[
                 (0x6201, "gain", "增益", "", 0., 2.),
                 (0x6205, "limit_a", "限幅", "A", 1e-6, 1e6),
+                (0x620a, "sigma0_a_rad", "LuGre 刚度 σ0", "A/rad", 0., 1e6),
+                (0x620b, "sigma1_a_s_rad", "LuGre 阻尼 σ1", "A·s/rad", 0., 1e6),
             ],
         );
     }

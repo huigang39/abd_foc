@@ -1,4 +1,5 @@
 mod catalog;
+mod changes;
 mod communication;
 mod devices;
 mod environment;
@@ -42,6 +43,7 @@ pub struct ProjectService {
     pub project_path: Option<PathBuf>,
     pub configuration: Value,
     pub saved_fingerprint: String,
+    build_baseline: Value,
     pub toolchains_cache: Vec<Value>,
     toolchains_pending: bool,
     library_check: environment::LibraryCheck,
@@ -71,6 +73,7 @@ impl ProjectService {
             project_path: None,
             configuration: crate::Project::reference_new().configuration_document(),
             saved_fingerprint: String::new(),
+            build_baseline: Value::Null,
             toolchains_pending: cached.is_none(),
             library_check: Default::default(),
             updates: updates::Updates::new(&root),
@@ -83,7 +86,7 @@ impl ProjectService {
             state.load_project_inner(path, !studio, false)?;
         } else {
             state.normalize_current();
-            state.saved_fingerprint = state.current_fingerprint();
+            state.start_tracking();
         }
         Ok(state)
     }

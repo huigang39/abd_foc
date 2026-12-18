@@ -59,7 +59,7 @@ fn legend_item(seg: &Value, title: &str, size: f64, color: AdaptiveColor) -> Any
                 .rounded(px(5.5))
                 .bg(pal::POPOVER_BG)
                 .border_1()
-                .border_color(pal::CONTROL_BORDER)
+                .border_color(pal::control_border())
                 .app_class("shadow-md")
                 .child(
                     text(detail.to_owned())
@@ -94,7 +94,11 @@ pub fn render_proportion_bar(plan: &Value) -> AnyElement {
             .or_else(|| seg["title"].as_str())
             .unwrap_or_default();
         let color = segment_color(seg);
-        if let Some(used) = seg["usedKib"].as_f64().filter(|&v| v >= 0.0) {
+        // Pending firmware has a known allocation. Keep unmeasured device storage in the legend.
+        let pending = seg["isFirmware"] == true
+            && matches!(seg["status"].as_str(), Some("待编译" | "分区已变更"));
+        let used = seg["usedKib"].as_f64().or_else(|| pending.then_some(0.0));
+        if let Some(used) = used.filter(|&v| v >= 0.0) {
             let row = seg["meterRow"].as_u64().unwrap_or_default();
             rows.entry(row).or_default().push(meter(
                 &Value::Null,

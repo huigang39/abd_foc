@@ -71,11 +71,14 @@ pub(super) fn start_services(ctx: StudioCtx, mut startup: Startup) {
             })
         })
         .await;
+        let healthy = matches!(&result, Ok(Ok((Ok(_),Ok(_),Ok(_)))));
         match result {
             Ok(Ok((code, link, scope))) => {
                 match code {
                     Ok(value) => {
-                        if value["platformMissing"] == true || value["presets"]["mcus"].as_array().is_some_and(Vec::is_empty) {
+                        if !value["projectPath"].is_string()
+                            && value["presets"]["mcus"].as_array().is_some_and(Vec::is_empty)
+                        {
                             ctx.show_components.set(true);
                         }
                         ctx.apply_rtcode_payload(value)
@@ -95,6 +98,9 @@ pub(super) fn start_services(ctx: StudioCtx, mut startup: Startup) {
             Err(_) => ctx.push_toast("danger", "服务启动失败", "请检查工具路径"),
         }
         ctx.startup.set(StartupStage::Ready);
+        if let Some(updates) = crate::extension::current().updates {
+            (updates.ready)(healthy);
+        }
         super::guide::offer_once(&ctx);
         if let Some(id) = panel
             && let Some(ws) =

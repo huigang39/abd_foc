@@ -13,8 +13,8 @@ void parameters_mailbox_init(Parameters *parameters, volatile ParameterMailbox *
 
 static bool dirty(const Parameters *parameters) {
     for (unsigned i = 0; i < parameters->count; ++i)
-        if (!(parameters->definitions[i].flags & PARAMETER_READ_ONLY) &&
-            (parameters->edited[i] || parameters->values[i] != parameters->saved[i]))
+        if (!(parameters->definitions[i].flags & (PARAMETER_READ_ONLY | PARAMETER_CALIBRATION)) &&
+            parameters->values[i] != parameters->saved[i])
             return true;
     return false;
 }
@@ -57,6 +57,18 @@ void parameters_respond(Parameters *parameters, const DriveState *drive,
             response_words[52 + 3 * i] = backup.regions[i].written_bytes;
         }
     }
+    if (request[2] == PARAMETER_INFO && status == PARAMETER_OK && drive->aligned) {
+        response_words[7] = 0x314c4541u; /* AEL1 */
+        response_words[8] = parameter_float_bits(drive->electrical_offset_rad);
+    }
+    if (request[2] == PARAMETER_INFO && status == PARAMETER_OK && drive->friction_table.mask) {
+        /* Read sparse knots on connect, even after the raw sample buffers are gone. */
+        response_words[9] = 0x31544600u | drive->friction_table.mask;
+        for (unsigned i = 0; i < FT_POINTS; ++i)
+            for (unsigned j = 0; j < FT_FIELDS; ++j)
+                response_words[10 + i * FT_FIELDS + j] =
+                    parameter_float_bits(drive->friction_table.point[i][j]);
+    }
     if (request[2] == PARAMETER_DESCRIBE && request[3] < parameters->count) {
         const unsigned i = request[3];
         const ParameterDefinition *definition = &parameters->definitions[i];
@@ -80,9 +92,21 @@ void parameters_respond(Parameters *parameters, const DriveState *drive,
     }
     if (request[2] == PARAMETER_FRICTION && status == PARAMETER_OK) {
         const FrictionIdentificationState *state = &drive->friction_identification;
+        const FrictionThermal *t = &drive->thermal;
+        const bool all = t->finished == FT_ALL;
+        const unsigned i = all ? request[3] / 3u : t->index;
         const FrictionIdentificationResult *fit = &state->result;
-        const unsigned first = request[3] * 12u;
-        _Static_assert(FRICTION_SPEED_SAMPLES == 24, "friction samples");
+        const float *speed = state->speed, *current = state->current;
+        const unsigned first = (request[3] % 3u) * 12u;
+        if (t->finished && i < FT_POINTS && (t->finished & (1u << i))) {
+            fit = &t->reports[i].fit;
+            speed = t->reports[i].speed;
+            current = t->reports[i].current;
+            /* Previously unused word between storage descriptors. Temperature
+             * is the measured mean in centidegrees, not the requested setpoint. */
+            response_words[49] = 0x54000000u | (t->finished << 20) | (i << 16) |
+                (uint32_t)(t->candidate.point[i][FT_MEAN_C] * 100 + .5f);
+        }
         response_words[7] = state->started_us;
         response_words[8] = parameter_float_bits(fit->coulomb_a);
         response_words[9] = parameter_float_bits(fit->viscous_a_s);
@@ -92,10 +116,16 @@ void parameters_respond(Parameters *parameters, const DriveState *drive,
         response_words[13] = parameter_float_bits(fit->stribeck_rad_s);
         response_words[14] = parameter_float_bits(fit->residual_a);
         response_words[15] = first;
-        for (unsigned i = 0; i < 12; ++i) {
-            response_words[16 + i * 2] = parameter_float_bits(state->speed[first + i]);
-            response_words[17 + i * 2] = parameter_float_bits(state->current[first + i]);
+        for (unsigned i = 0; i < 12 && first + i < state->sample_count; ++i) {
+            response_words[16 + i * 2] = parameter_float_bits(speed[first + i]);
+            response_words[17 + i * 2] = parameter_float_bits(current[first + i]);
         }
+        /* Keep the original 12-point page layout. */
+        /* LUG + sample count. Words 44..62 are reserved for the session and storage. */
+        response_words[40] = 0x0047554cu | (state->sample_count << 24);
+        response_words[41] = parameter_float_bits(fit->sigma0_a_rad);
+        response_words[42] = parameter_float_bits(fit->sigma1_a_s_rad);
+        response_words[43] = parameter_float_bits(fit->dynamic_residual_a);
     }
     if (request[2] == PARAMETER_DIAGNOSTICS && status == PARAMETER_OK)
         memcpy(response_words + 7, parameters->diagnostics, sizeof(parameters->diagnostics));

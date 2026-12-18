@@ -1,0 +1,403 @@
+//! Viewer for committed snapshots. This panel never stages or restores values.
+use super::*;
+use nsh_core::element::blocking;
+use rtstudio_ui::{
+    theme::pal,
+    widgets::{BtnTone, action_btn, choice_bar_reactive, dropdown_select, text_input_box},
+};
+use std::time::Duration;
+
+type Device = (i64, Option<u64>);
+
+fn device(link: &Value) -> Option<Device> {
+    if link["connected"] != true {
+        return None;
+    }
+    Some((
+        link["deviceSessionId"].as_i64()?,
+        link["diagnostics"]["sample"]["boot"].as_u64(),
+    ))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    Offline,
+    Waiting,
+    Unavailable,
+    Failed,
+    Ready(Device),
+}
+
+fn source(fast: &Value, full: &Value) -> Source {
+    let Some(d) = device(fast) else {
+        return Source::Offline;
+    };
+    if full["connected"] != true || full["deviceSessionId"].as_i64() != Some(d.0) {
+        return Source::Waiting;
+    }
+    match full["sdoSource"].as_str() {
+        Some("firmware") => Source::Ready(d),
+        Some("profile" | "unsupported") => Source::Unavailable,
+        Some("failed") => Source::Failed,
+        _ => Source::Waiting,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Cache {
+    source: Memo<Source>,
+    pages: [Signal<Rc<Value>>; 3],
+    // The device stores torque zero results with parameters. Browsing an older
+    // parameter version must not change the latest calibration view.
+    latest_parameters: Signal<Rc<Value>>,
+    loading: Signal<Option<usize>>,
+    request: Signal<Option<(usize, Option<String>)>>,
+    selected: Signal<usize>,
+}
+
+impl Cache {
+    fn get(ctx: &StudioCtx) -> Self {
+        ctx.app_owner
+            .run(use_context::<Cache>)
+            .expect("backup bound at startup")
+    }
+
+    fn read(&self, index: usize, sequence: Option<String>) {
+        if self.loading.get_untracked().is_none()
+            && matches!(self.source.get_untracked(), Source::Ready(_))
+        {
+            self.request.set(Some((index, sequence)));
+        }
+    }
+
+    async fn load(
+        self,
+        ctx: &StudioCtx,
+        attached: Device,
+        index: usize,
+        sequence: Option<String>,
+        background: bool,
+    ) {
+        if self.source.get_untracked() != Source::Ready(attached) {
+            return;
+        }
+        self.loading.set(Some(index));
+        let orch = ctx.orch.clone();
+        let args = json!({"session":attached.0,"region":index,"sequence":sequence});
+        // A just-completed calibration or SDO read may still own the mailbox.
+        let result=blocking(move || {
+            let call=||orch.call("rtlink","sdo.history",args.clone());
+            let mut reply=call();
+            for delay in [80,160,320] {
+                if !matches!(&reply,Err(error) if error.contains("设备正在读写") || error.contains("设备正忙")) {break;}
+                std::thread::sleep(Duration::from_millis(delay));
+                reply=call();
+            }
+            reply
+        }).await;
+        if self.source.get_untracked() != Source::Ready(attached) {
+            return;
+        }
+        let next = match result {
+            Ok(Ok(value)) if value["region"] == index && value["rows"].is_array() => value,
+            Ok(Err(error)) => json!({"error":error}),
+            _ => json!({"error":"读取备份失败，请重新读取"}),
+        };
+        let next = Rc::new(next);
+        if index == 0 && sequence.is_none() {
+            self.latest_parameters.set(next.clone());
+        }
+        let selected = self.pages[index].get_untracked();
+        if !background || selected["sequence"] == selected["versions"][0]["sequence"] {
+            self.pages[index].set(next);
+        }
+    }
+}
+
+// Bind once at app startup, independent of which dock tab is currently mounted.
+pub(super) fn bind(ctx: &StudioCtx) {
+    let fast = ctx.link_fast;
+    let full = ctx.link_full;
+    let source = computed(move || source(&fast.get(), &full.get()));
+    let cache = Cache {
+        source,
+        pages: std::array::from_fn(|_| signal(Rc::new(Value::Null))),
+        latest_parameters: signal(Rc::new(Value::Null)),
+        loading: signal(None),
+        request: signal(None),
+        selected: signal(0),
+    };
+    ctx.app_owner.run(|| provide_context(cache));
+    let ctx = ctx.clone();
+    effect(move || {
+        let state = source.get();
+        cache.request.set(None);
+        cache.loading.set(None);
+        for page in cache.pages {
+            page.set(Rc::new(Value::Null));
+        }
+        cache.latest_parameters.set(Rc::new(Value::Null));
+        let Source::Ready(attached) = state else {
+            return;
+        };
+        let init = ctx.clone();
+        let first = cache.selected.get_untracked();
+        cache.loading.set(Some(first));
+        spawn(async move {
+            for i in [first, (first + 1) % 3, (first + 2) % 3] {
+                cache.load(&init, attached, i, None, false).await;
+            }
+            if source.get_untracked() == Source::Ready(attached) {
+                cache.loading.set(None);
+            }
+        });
+        let manual = ctx.clone();
+        effect(move || {
+            let Some((i, seq)) = cache.request.get() else {
+                return;
+            };
+            let manual = manual.clone();
+            cache.loading.set(Some(i));
+            spawn(async move {
+                if i == 1 && seq.is_none() {
+                    cache.load(&manual, attached, 0, None, true).await;
+                }
+                cache.load(&manual, attached, i, seq, false).await;
+                if source.get_untracked() == Source::Ready(attached) {
+                    cache.loading.set(None);
+                    cache.request.set(None);
+                }
+            });
+        });
+    });
+}
+
+pub(super) fn snapshot(ctx: &StudioCtx) -> Value {
+    let cache = Cache::get(ctx);
+    let parts = cache.pages.map(|page| {
+        let data = page.get_untracked();
+        json!({"sequence":data["sequence"],"count":data["rows"].as_array().map(Vec::len),
+            "issues":data["issues"],"error":data["error"]})
+    });
+    json!({"regions":parts,"loading":cache.loading.get_untracked(),"selected":cache.selected.get_untracked()})
+}
+
+pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
+    let cache = Cache::get(ctx);
+    let region = cache.selected;
+    let query = signal(String::new());
+    let bar = view()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .w_full()
+        .gap_2()
+        .px_3()
+        .py_1()
+        .bg(pal::card_bg())
+        .border_b_1()
+        .border_color(pal::BORDER)
+        .child(choice_bar_reactive(
+            move || region.get().to_string(),
+            &[("0", "参数区"), ("1", "校准区"), ("2", "日志区")],
+            true,
+            false,
+            move |key| {
+                if let Ok(id @ 0..=2) = key.parse::<usize>() {
+                    if region.get_untracked() != id {
+                        query.set(String::new());
+                        region.set(id);
+                    }
+                }
+            },
+        ))
+        .child(dynamic(move || {
+            let i = region.get();
+            let data = cache.pages[i].get();
+            let options = versions(&data);
+            if options.is_empty() {
+                return view().into_element();
+            }
+            let latest = data["versions"][0]["sequence"].clone();
+            dropdown_select(
+                &data["sequence"],
+                &options,
+                "选择版本",
+                185.,
+                move |v| {
+                    if let Some(seq) = v.as_str() {
+                        cache.read(i, (latest != seq).then(|| seq.to_owned()));
+                    }
+                },
+            )
+        }))
+        .child(view().flex_1().min_w(px(140.)).child(dynamic(move || {
+            text_input_box(
+                &query.get(),
+                "搜索名称、分组或索引",
+                false,
+                move |s| query.set(s.trim().to_owned()),
+            )
+        })))
+        .child(dynamic(move || {
+            let loading = cache.loading.get().is_some();
+            action_btn(
+                if loading { "读取中" } else { "读取" },
+                Some("upload"),
+                BtnTone::Outline,
+                loading || !matches!(cache.source.get(), Source::Ready(_)),
+                move || cache.read(region.get_untracked(), None),
+            )
+        }));
+    let ctx = ctx.clone();
+    view()
+        .flex()
+        .flex_col()
+        .size_full()
+        .min_h(px(0.))
+        .bg(pal::app_bg())
+        .child(bar)
+        .child(dynamic(move || {
+            match cache.source.get() {
+                Source::Offline => return message("请先连接设备", false),
+                Source::Waiting => return message("等待读取 SDO…", false),
+                Source::Unavailable => return message("当前连接不支持设备备份", false),
+                Source::Failed => return message("未能读取 SDO，请在 SDO 页重新读取", true),
+                Source::Ready(_) => {}
+            }
+            let i = region.get();
+            let v = cache.pages[i].get();
+            if v.is_null() {
+                return message("正在读取备份…", false);
+            }
+            if let Some(err) = v["error"].as_str() {
+                return message(err, true);
+            }
+            let warning = issue_message(&v);
+            let mut pane = view().flex().flex_col().flex_1().min_h(px(0.)).w_full();
+            if v["rows"].as_array().is_none_or(|rows| rows.is_empty()) {
+                return if let Some(w) = warning {
+                    message(&w, true)
+                } else {
+                    message("该分区暂无记录", false)
+                };
+            }
+            if let Some(w) = warning {
+                pane = pane.child(
+                    view()
+                        .px_3()
+                        .py_1()
+                        .bg(pal::WARNING_SOFT)
+                        .child(text(w).text_xs().text_color(pal::WARNING)),
+                );
+            }
+            pane.child(rtstudio_ui::renderer::render_backup_table(
+                &ctx,
+                v,
+                (i == 1).then(|| cache.latest_parameters.get()),
+                query,
+                "configure",
+            ))
+            .into_element()
+        }))
+        .into_element()
+}
+
+fn issue_message(data: &Value) -> Option<String> {
+    let n = data["invalid"].as_u64().unwrap_or_default();
+    if n == 0 {
+        return None;
+    }
+    let issues = data["issues"].as_array().map_or(&[][..], Vec::as_slice);
+    let empty = data["versions"].as_array().is_none_or(|v| v.is_empty());
+    let unknown = issues.iter().any(|v| v["code"] == 2);
+    if data["region"] == 1 && empty && unknown {
+        return Some("校准区含有无法识别的数据，当前只读，无法保存新的校准结果".into());
+    }
+    if data["region"] == 2 && empty && unknown {
+        return Some(
+            "日志区包含无法识别的旧格式数据，固件已将该区设为只读，暂无可读取的日志".into(),
+        );
+    }
+    let mut reasons = Vec::new();
+    for issue in issues {
+        if let Some(reason) = issue["reason"].as_str()
+            && !reasons.contains(&reason)
+        {
+            reasons.push(reason);
+        }
+    }
+    let detail = if reasons.is_empty() {
+        String::new()
+    } else {
+        format!("（{}）", reasons.join("、"))
+    };
+    Some(format!("已跳过 {n} 个无效记录槽{detail}"))
+}
+
+fn versions(v: &Value) -> Vec<Value> {
+    v["versions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(i, slot)| {
+            let seq = slot["sequence"].as_str()?;
+            let latest = if i == 0 { " · 最新" } else { "" };
+            Some(json!({"value":seq,"label":format!("版本 {seq}{latest}")}))
+        })
+        .collect()
+}
+
+fn message(label: &str, warning: bool) -> AnyElement {
+    view()
+        .flex()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .p_3()
+        .child(text(label.to_owned()).text_xs().text_color(if warning {
+            pal::WARNING
+        } else {
+            pal::TEXT_MUTED
+        }))
+        .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn historical_data_is_scoped_to_a_live_boot_and_versions_keep_exact_ids() {
+        let mut link =
+            json!({"connected":true,"deviceSessionId":77,"diagnostics":{"sample":{"boot":11}}});
+        let first = device(&link).unwrap();
+        link["diagnostics"]["sample"]["boot"] = json!(12);
+        assert_ne!(device(&link), Some(first));
+        link["connected"] = json!(false);
+        assert_eq!(device(&link), None);
+        let doc = json!({"versions":[{"sequence":"9007199254741001"},{"sequence":"42"}]});
+        let options = versions(&doc);
+        assert_eq!(options[0]["value"], "9007199254741001");
+        assert!(options[0]["label"].as_str().unwrap().contains("最新"));
+        assert_eq!(options[1]["label"], "版本 42");
+        let mut full = json!({"connected":true,"deviceSessionId":77,"sdoSource":"pending"});
+        link["connected"] = json!(true);
+        assert_eq!(source(&link, &full), Source::Waiting);
+        full["sdoSource"] = json!("firmware");
+        assert_eq!(source(&link, &full), Source::Ready((77, Some(12))));
+        link["deviceSessionId"] = json!(78);
+        assert_eq!(source(&link, &full), Source::Waiting);
+        let old = json!({"region":2,"versions":[],"invalid":2,"issues":[{"code":2}]});
+        assert!(issue_message(&old).unwrap().contains("只读"));
+        let mut cal = json!({"region":1,"versions":[],"invalid":16,"issues":[{"code":2}]});
+        assert!(issue_message(&cal).unwrap().contains("无法保存新的校准结果"));
+        cal["versions"] = json!([{"sequence":1}]);
+        assert!(!issue_message(&cal).unwrap().contains("只读"));
+        cal["versions"] = json!([]);
+        cal["issues"][0]["code"] = json!(3);
+        assert!(!issue_message(&cal).unwrap().contains("只读"));
+        assert!(issue_message(&json!({"invalid":0})).is_none());
+    }
+}

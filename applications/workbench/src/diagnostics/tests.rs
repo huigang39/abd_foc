@@ -9,6 +9,7 @@ fn builds_cards_from_profile_and_effective_status() {
         "drivers": [
             {
                 "slot": 0,
+                "id": "encoder", "reportHz": 20000,
                 "name": "Channel A",
                 "models": { "1": "Sensor Model A" },
                 "statusBits": {
@@ -38,6 +39,7 @@ fn builds_cards_from_profile_and_effective_status() {
                 model: 1,
                 present: true,
                 valid: true,
+                sample_period_us: 1000,
                 ..Default::default()
             },
         ],
@@ -64,6 +66,8 @@ fn builds_cards_from_profile_and_effective_status() {
     assert_eq!(cards[0]["metrics"][0]["value"], "18.00 μs");
     assert_eq!(cards[1]["items"][0]["text"], "Channel 0 Status Fault");
     assert_eq!(cards[2]["title"], "Sensor Model A");
+    assert_eq!(cards[2]["meta"], "请求频率 20000 Hz");
+    assert_eq!(cards[3]["meta"], "上报频率 1000 Hz");
     assert_eq!(cards[2]["footerText"], "Gap Warning");
     assert_eq!(cards[3]["title"], "Sensor Model B");
     let previous = data.clone();

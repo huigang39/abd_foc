@@ -41,8 +41,10 @@ impl RtlinkDaemonState {
         self.wave_target.hash_into(&mut h);
         self.wave_vel_ff.hash_into(&mut h);
         self.wave_trq_ff.hash_into(&mut h);
+        self.gravity.mode.hash(&mut h);
         self.gravity.reference_rad.map(f64::to_bits).hash(&mut h);
         self.gravity.swing_deg.to_bits().hash(&mut h);
+        self.gravity.ramp_speed_rad_s.to_bits().hash(&mut h);
         self.gravity.damping.to_bits().hash(&mut h);
         self.gravity.max_effort.to_bits().hash(&mut h);
         self.gravity.manual_sin.to_bits().hash(&mut h);
@@ -82,6 +84,7 @@ impl RtlinkDaemonState {
             0u32
         };
         cal_mask.hash(&mut h);
+        self.thermal_friction_supported.hash(&mut h);
         for (wf_id, ph) in &self.workflow_states {
             wf_id.hash(&mut h);
             std::mem::discriminant(ph).hash(&mut h);

@@ -103,7 +103,7 @@ pub(super) fn render(ctx: &StudioCtx, config: &Value) -> AnyElement {
                         .rounded_md()
                         .bg(pal::POPOVER_BG)
                         .border_1()
-                        .border_color(pal::CONTROL_BORDER)
+                        .border_color(pal::control_border())
                         .child(text(tip.clone()).text_xs().text_color(pal::TEXT_PRIMARY)),
                 )
             })

@@ -2,6 +2,7 @@ mod actions;
 mod catalog;
 mod device;
 mod dock;
+pub(crate) use dock::render_dock_panel_body;
 mod fields;
 mod indicators;
 mod layout;
@@ -9,8 +10,10 @@ mod logs;
 mod navigation;
 mod parameters;
 mod pdo;
+pub(crate) mod pdo_drag;
 mod preview;
 mod scope;
+pub(crate) use scope::history::HistoryPlot;
 mod sdo;
 mod statistics;
 mod tables;
@@ -30,6 +33,7 @@ use pdo::*;
 use preview::*;
 use scope::*;
 use sdo::render_sdo_table_block;
+pub use sdo::render_backup_table;
 use statistics::*;
 use tables::*;
 use workflows::*;
@@ -88,6 +92,7 @@ fn parse_btn_tone(s: Option<&str>) -> BtnTone {
 pub fn render_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
     match ws_spec["kind"].as_str().unwrap_or("sidebar_pages") {
         "dock_area" => render_dock_workspace(ctx, ws_spec),
+        "single_page" => render_block(ctx, &ws_spec["block"]),
         _ => render_sidebar_pages_workspace(ctx, ws_spec),
     }
 }

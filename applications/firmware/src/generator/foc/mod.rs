@@ -127,7 +127,8 @@ fn boolean(value: &Value, path: &str, errors: &mut Vec<Value>) -> bool {
 }
 pub fn direct_fault_supported(project: &Value, fault: &Value) -> bool {
     is_target(project)
-        && crate::firmware_policy::fault_mask(text(&fault["detection"]["kind"])).is_some()
+        && (crate::firmware_policy::fault_mask(text(&fault["detection"]["kind"])).is_some()
+            || crate::deployment::calibration_faults::reason(text(&fault["detection"]["kind"])).is_some())
         && crate::firmware_policy::fault_availability(project, text(&fault["detection"]["kind"]))
             .is_none()
         && matches!(text(&fault["action"]), "stop" | "brake" | "none")
@@ -142,6 +143,9 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     let params = |id: &str| &project["instances"][id]["parameters"];
 
     for (index, fault) in array(&project["design"]["faults"]).iter().enumerate() {
+        if fault["legacyReplyRules"].is_array() {
+            errors.push(problem("design.faults", crate::deployment::calibration_faults::REPLY_CONFLICT));
+        }
         if !direct_fault_supported(project, fault) {
             let kind = text(&fault["detection"]["kind"]);
             let message =
@@ -677,13 +681,61 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     }
     let faults = array(&project["design"]["faults"]);
     let mut fault_mask = 0u32;
+    let mut fault_codes = [0u16; 32];
+    let mut calibration_policies = [0u8; 256];
+    if let Err(message) = crate::deployment::fault_codes::validate(project) {
+        errors.push(problem("design.faults", message));
+    }
+    let mut reason_codes = [0u16; 256];
+    for reason in &*crate::deployment::calibration_faults::REASONS {
+        let wire = crate::deployment::fault_codes::reason_code(project, reason);
+        if wire != u64::from(reason.code) {
+            reason_codes[usize::from(reason.code as u8)] = wire as u16;
+        }
+    }
+    if reason_codes.iter().any(|&v| v != 0) {
+        config["fault_reason_codes"] = json!(&reason_codes[..]);
+    }
     for fault in faults {
+        let kind = text(&fault["detection"]["kind"]);
+        if let Some(reason) = crate::deployment::calibration_faults::reason(kind) {
+            if !crate::deployment::calibration_faults::applicable(project, kind) {
+                continue;
+            }
+            let slot = &mut calibration_policies[usize::from(reason.code as u8)];
+            if *slot != 0 {
+                errors.push(problem("design.faults", crate::terminal::tr(
+                    "Duplicate fault.", "同一故障不能重复添加")));
+            }
+            *slot = crate::deployment::calibration_faults::policy(fault);
+            // The five existing electrical alignment reasons keep their trip bits.
+            if let Some(mask) = crate::firmware_policy::fault_mask(kind) {
+                fault_codes[mask.trailing_zeros() as usize] = crate::deployment::fault_codes::reason_code(project, reason) as u16;
+                fault_mask |= mask;
+            }
+            continue;
+        }
         if let Some(mask) = crate::firmware_policy::fault_mask(text(&fault["detection"]["kind"])) {
             if fault_mask & mask != 0 {
                 errors.push(problem("design.faults", crate::terminal::tr("Each fault type can occur only once.", "同一种故障不能重复添加")));
             }
+            let code = fault["code"].as_u64().unwrap_or(0x4001);
+            for (bit, slot) in fault_codes.iter_mut().enumerate() {
+                if mask & (1u32 << bit) != 0 { *slot = code as u16; }
+            }
             fault_mask |= mask;
         }
+    }
+    // The transport capability and command decoder both require this bit.
+    // Each actual trip still uses only the policy for its own detailed code.
+    let sensorless_bit = crate::firmware_policy::fault_mask("sensorless").unwrap();
+    fault_mask &= !sensorless_bit;
+    if crate::deployment::calibration_faults::sensorless_ready(project, &calibration_policies) {
+        fault_mask |= sensorless_bit;
+    }
+    config["fault_error_codes"] = json!(fault_codes);
+    if calibration_policies.iter().any(|&flags| flags != 0) {
+        config["calibration_fault_policy"] = json!(&calibration_policies[..]);
     }
     config["fault_enabled_mask"] = json!(fault_mask);
     config["fault_restart_mask"] = json!(faults.iter().filter(|f| f["recovery"] == "power_cycle").fold(
@@ -841,7 +893,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     if !selected && faults.iter().any(|f| !f["detection"].is_null()) {
         errors.push(problem(
             "design.faults",
-            crate::terminal::tr("Remove legacy error codes before configuring per-fault policies.", "请移除旧错误码条目, 不能将旧全局保护与逐项故障策略混用"),
+            crate::terminal::tr("Remove legacy error codes before configuring per-fault policies.", "请移除旧故障码条目, 不能将旧全局保护与逐项故障策略混用"),
         ));
     }
     let current_period = f64::from(sample_period) * f64::from(divider);
@@ -1138,6 +1190,9 @@ pub(crate) fn c_value_at(value: &Value, key: &str, depth: usize) -> Result<Strin
                     | "control_budget_us"
                     | "foc_budget_us"
                     | "sample_period_us"
+                    | "fault_error_codes"
+                    | "calibration_fault_policy"
+                    | "fault_reason_codes"
                     | "fault_enabled_mask"
                     | "fault_ignore_mask"
                     | "fault_brake_mask"
@@ -1211,7 +1266,7 @@ fn module_optimization<'a>(project: &'a Value, module: &str) -> &'a str {
         return text(level);
     }
     let level = text(&build["optimization"]);
-    // On NEO the application has one 128 KiB sector. Keep the SDO catalogue
+    // On NEO the application is split across two sectors. Keep the SDO catalogue
     // and persistence code small without changing the control loops or ITCM.
     if module == "app-params"
         && level == "O2"
@@ -1251,12 +1306,23 @@ fn layered_neo_only_sizes_the_default_armclang_sdo_module() {
     assert_eq!(module_optimization(&project, "app-params"), "O3");
 }
 
+fn check_library_version(library: &Library) -> Result<(), String> {
+    let version = text(&library.manifest["version"]);
+    if semver::Version::parse(version.trim_start_matches('v'))
+        .is_ok_and(|v| v < semver::Version::new(2, 8, 0))
+    {
+        return Err(format!("当前源码库为 {version}，请在组件管理中安装 2.8.0 或更新版本后再编译"));
+    }
+    Ok(())
+}
+
 pub fn write_project(
     library_root: &Path,
     root: &Path,
     project: &Value,
 ) -> Result<Vec<Value>, String> {
     let library = Library::open(library_root)?;
+    check_library_version(&library)?;
     let values = configuration(project).map_err(|errors| {
         errors
             .iter()
@@ -1308,21 +1374,34 @@ pub fn write_project(
         sliding_mode_observer: values["slidingModeObserver"] == true,
         sensorless_calibration: values["config"]["encoder_calibration_observer"].as_u64().unwrap_or(0) != 0,
     };
+    use crate::deployment::fault_limits::{HEADER, Overrides};
+    let thresholds = Overrides::read(project)?;
+    if thresholds.requires_header()
+        && !array(&library.manifest["files"]).iter().any(|f| f["path"] == HEADER && f["fragment"] != true)
+    {
+        return Err("当前源码库不支持所设的故障检测阈值，请在组件管理中安装源码库 2.8.9 或更高版本".into());
+    }
     let composition = crate::generator::source::composition::Composition::open(
         library.path("library.json")?.parent().unwrap(),
         &library.manifest["composition"],
         components,
     )?;
     let drivers = &project["instances"]["hw-drivers"]["parameters"];
+    let custom_enc = crate::config::catalog::external_device("encoder", text(&drivers["motorEncoderModel"]));
     let encoder_vendor = match text(&drivers["motorEncoderVendor"]) {
         _ if drivers["encoderCapability"] != "present" => "encoder-none",
+        _ if custom_enc.is_some() => text(&custom_enc.unwrap()["id"]),
         "gongwang" | "gw" => "gw",
         "jingang" | "jg" => "jg",
         _ => "encoder-none",
     };
+    let custom_torque = crate::config::catalog::external_device("torque", text(&drivers["torqueSensorModel"]))
+        .filter(|_| drivers["torqueCapability"] == "present");
     let torque_model = text(&drivers["torqueSensorModel"]).to_ascii_lowercase();
     let torque_vendor = if drivers["torqueCapability"] != "present" {
         "torque-none"
+    } else if let Some(device) = custom_torque {
+        text(&device["id"])
     } else if torque_model.contains("kw") {
         "kw"
     } else if torque_model.contains("xh") {
@@ -1344,6 +1423,15 @@ pub fn write_project(
     let mut files = Vec::new();
     let mut units = Vec::new();
     let mut include_dirs = BTreeSet::from(["firmware/hardware/board/config".to_owned()]);
+    if let Some(error) = crate::configuration::catalog()["extensionError"].as_str() {
+        return Err(error.to_owned());
+    }
+    let extensions = crate::config::catalog::extensions();
+    if !extensions.is_empty() {
+        let path = root.join("firmware/hardware/board/config/rt_extensions.h");
+        write(&path, actuator_model::extensions::header(extensions, project)?)?;
+        files.push(json!({"moduleId":"app-params","title":"扩展配置","layer":"application","kind":"h","path":path,"primary":false}));
+    }
     for file in array(&library.manifest["files"])
         .iter()
         .filter(|file| file["fragment"] != true)
@@ -1390,7 +1478,12 @@ pub fn write_project(
             .extension()
             .and_then(|value| value.to_str())
             .unwrap();
-        let content = composition.render(source)?.into_bytes();
+        let rendered = composition.render(source)?;
+        let content = if source == HEADER {
+            thresholds.render(&rendered)?
+        } else {
+            rendered
+        }.into_bytes();
         if board_ready
             && matches!(kind, "ld" | "sct")
             && !platform.is_some_and(|p| p.backend == crate::platforms::Backend::Generic)
@@ -1668,15 +1761,17 @@ pub fn write_project(
         )?;
         let driver_relative = "firmware/hardware/board/drivers/driver_project_config.c";
         let driver_path = root.join(driver_relative);
-        let mut driver_table = String::from(
-            "const TorqueSensorDriver *const torque_sensor_drivers[TORQUE_SENSOR_XH + 1] = {\n    [TORQUE_SENSOR_NONE] = 0,\n",
-        );
-        for vendor in torque_vendors.iter().filter(|v| **v != "torque-none") {
-            driver_table.push_str(&format!(
-                "    [TORQUE_SENSOR_{}] = &torque_sensor_driver_{vendor},\n", vendor.to_ascii_uppercase()
-            ));
+        let mut driver_table = String::new();
+        if custom_torque.is_some() {
+            driver_table.push_str(&format!("extern const TorqueSensorDriver torque_sensor_driver_{torque_vendor};\n"));
         }
-        driver_table.push_str("};\n\n");
+        driver_table.push_str("const TorqueSensorDriver *const torque_sensor_drivers[] = {\n    [TORQUE_SENSOR_NONE] = 0,\n");
+        for vendor in torque_vendors.iter().filter(|v| **v != "torque-none") {
+            let slot = custom_torque.map(|d| d["wireId"].to_string())
+                .unwrap_or_else(|| format!("TORQUE_SENSOR_{}", vendor.to_ascii_uppercase()));
+            driver_table.push_str(&format!("    [{slot}] = &torque_sensor_driver_{vendor},\n"));
+        }
+        driver_table.push_str("};\nconst size_t torque_sensor_driver_count = sizeof(torque_sensor_drivers) / sizeof(torque_sensor_drivers[0]);\n\n");
         write(
             &driver_path,
             format!(

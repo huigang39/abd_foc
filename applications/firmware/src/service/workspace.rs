@@ -3,9 +3,9 @@
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 
 #[derive(Default)]
@@ -17,22 +17,29 @@ struct Entry {
 }
 
 impl ProjectList {
-    pub(super) fn list(&self, directory: &Path) -> Vec<Value> {
+    pub(super) fn list(&self, directories: &[PathBuf]) -> Vec<Value> {
         let mut cache = self.0.borrow_mut();
         let mut previous = std::mem::take(&mut *cache);
-        let Ok(entries) = fs::read_dir(directory) else {
-            return Vec::new();
-        };
-        let mut dirs: Vec<_> = entries.flatten().map(|e| e.path()).collect();
-        dirs.sort();
+        let mut files = BTreeSet::new();
+        for directory in directories {
+            let Ok(entries) = fs::read_dir(directory) else { continue };
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let Some(name) = p.file_name().and_then(|s| s.to_str()) else { continue };
+                let (stem, file) = if let Some(stem) = name.strip_suffix(".rtcode.json") {
+                    (stem, p.clone())
+                } else if p.is_dir() {
+                    (name, p.join(format!("{name}.rtcode.json")))
+                } else { continue };
+                if file.is_file() {
+                    files.insert((stem.to_owned(), file.canonicalize().unwrap_or(file)));
+                }
+            }
+        }
         let mut rows = Vec::new();
         // Bound retained file contents even for a workspace with large calibration tables.
         let mut budget = 8 * 1024 * 1024;
-        for dir in dirs {
-            let Some(name) = dir.file_name().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            let path = dir.join(format!("{name}.rtcode.json"));
+        for (name, path) in files {
             let Ok(bytes) = fs::read(&path) else { continue };
             let mcu = match previous.remove(&path) {
                 Some(entry) if entry.bytes == bytes => entry.mcu,
@@ -46,7 +53,7 @@ impl ProjectList {
                     doc["board"]["mcu"].as_str().unwrap_or("").to_owned()
                 }
             };
-            rows.push(json!({"value": name, "path": path, "label": name, "note": mcu}));
+            rows.push(json!({"value": name, "path": path.to_string_lossy().trim_start_matches(r"\\?\"), "label": name, "note": mcu}));
             if bytes.len() <= budget {
                 budget -= bytes.len();
                 cache.insert(path, Entry { bytes, mcu });
@@ -76,14 +83,18 @@ mod tests {
         };
         let b = write("b", "B");
         let a = write("a", "A");
-        let original = projects.list(workspace);
+        let dirs = [workspace.to_owned(), workspace.to_owned()];
+        let original = projects.list(&dirs);
+        assert_eq!(original.len(), 2);
         assert_eq!(original[0]["note"], "A");
-        assert_eq!(original, projects.list(workspace));
+        assert_eq!(original, projects.list(&dirs));
         write("a", "Z");
-        assert_eq!(projects.list(workspace)[0]["note"], "Z");
+        assert_eq!(projects.list(&dirs)[0]["note"], "Z");
         fs::write(a, "{").unwrap();
         fs::remove_file(b).unwrap();
-        assert!(projects.list(workspace).is_empty());
+        assert!(projects.list(&dirs).is_empty());
         assert!(projects.0.borrow().is_empty());
+        fs::rename(write("c", "C"), workspace.join("flat.rtcode.json")).unwrap();
+        assert_eq!(projects.list(&dirs)[0]["label"], "flat");
     }
 }

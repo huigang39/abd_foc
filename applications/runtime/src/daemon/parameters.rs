@@ -1,8 +1,10 @@
 use super::*;
+mod history;
 mod install;
 use crc32fast::hash as crc32_ieee;
 use install::Readback;
 pub(super) use install::install_project;
+use rt_shared::diagnostics::SDO_BUSY;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 const DESCRIBE: u32 = 1;
@@ -48,6 +50,13 @@ pub(super) fn read_header(
     Ok(header)
 }
 
+fn mark_saved(entries: &mut [Value]) {
+    for item in entries.iter_mut().filter(|item| item["writable"] == true) {
+        item["savedValue"] = item["value"].clone();
+        item["modified"] = json!(false);
+    }
+}
+
 fn description(reply: &[u8; 256]) -> Result<Value, String> {
     let id = word(reply, 7);
     let kind = word(reply, 9);
@@ -63,17 +72,21 @@ fn description(reply: &[u8; 256]) -> Result<Value, String> {
     {
         return Err(format!("参数 {id:#x} 的描述无效"));
     }
-    let value = match kind {
-        2 if word(reply, 11) <= 1 => json!(word(reply, 11)),
-        1 if f32::from_bits(word(reply, 11)).is_finite() => json!(f32::from_bits(word(reply, 11))),
-        _ => return Err(format!("参数 {id:#x} 的值无效")),
-    };
-    let active = if flags & 16 != 0 {
+    let decode = |slot| {
+        let bits = word(reply, slot);
         match kind {
-            2 if word(reply, 8) <= 1 => json!(word(reply, 8)),
-            1 if f32::from_bits(word(reply, 8)).is_finite() => json!(f32::from_bits(word(reply, 8))),
-            _ => return Err(format!("参数 {id:#x} 的运行值无效")),
+            2 if bits <= 1 => Some(json!(bits)),
+            1 if f32::from_bits(bits).is_finite() => Some(json!(f32::from_bits(bits))),
+            _ => None,
         }
+    };
+    let value = decode(11).ok_or_else(|| format!("参数 {id:#x} 的值无效"))?;
+    // The staged, persisted and active values can all differ. A temporary
+    // adjustment only affects the active value and never requires a save.
+    let saved = decode(12).unwrap_or(Value::Null);
+    let modified = flags & 6 == 0 && !saved.is_null() && saved != value;
+    let active = if flags & 16 != 0 {
+        decode(8).ok_or_else(|| format!("参数 {id:#x} 的运行值无效"))?
     } else {
         Value::Null
     };
@@ -83,12 +96,23 @@ fn description(reply: &[u8; 256]) -> Result<Value, String> {
         1 => "需停机修改",
         _ => "在线调整",
     };
+    // Older firmware includes the zero-value hint in the LuGre field name.
+    let label = if id == 0x82a0 {
+        "LuGre 刚度 σ0"
+    } else {
+        &name
+    };
+    let group = if matches!(id, 0x9610 | 0x9620) {
+        "输出轴零位".to_owned()
+    } else {
+        text_field(&reply[64..96])
+    };
     Ok(json!({
-        "id":format!("param.{id:04X}"), "parameterId":id,"name":name,"label":name,
-        "index":format!("0x{id:04X}"),"group":text_field(&reply[64..96]),"section":section,
+        "id":format!("param.{id:04X}"), "parameterId":id,"name":name,"label":label,
+        "index":format!("0x{id:04X}"),"group":group,"section":section,
         "type":if kind==2 {"bool"}else{"f32"},"unit":text_field(&reply[160..176]),
         "options":if kind==2 {json!({"0":"关闭","1":"开启"})}else{Value::Null},
-        "integer":flags&8!=0,"activeValue":active,
+        "integer":flags&8!=0,"activeValue":active,"savedValue":saved,"modified":modified,
         "requiresDisabled":flags&1!=0,"writable":flags&6==0,"min":min,"max":max,"value":value,"preview":false
     }))
 }
@@ -100,11 +124,14 @@ pub(super) struct Client {
     pub generation: u64,
     pub failed: bool,
     pub friction: Value,
+    pub electrical_zero_rad: Option<f32>,
+    pub thermal_models: Vec<Value>,
     friction_requested: bool,
     calibration_refresh: Option<CalibrationRefresh>,
+    calibration_reader: Option<Sender<Result<(), String>>>,
     sequence: u32,
-    boot: u32,
-    revision: u32,
+    pub(super) boot: u32,
+    pub(super) revision: u32,
     job: Option<Job>,
 }
 
@@ -113,7 +140,14 @@ enum CalibrationRefresh {
     Reading(Receiver<Result<(), String>>),
 }
 
+enum Completion {
+    Live(Sender<Result<(), String>>),
+    History(history::Read),
+}
+
 struct Job {
+    electrical_zero_rad: Option<f32>,
+    thermal_models: Vec<Value>,
     readback: Readback,
     expected: Vec<Value>,
     command: [u32; 9],
@@ -121,13 +155,16 @@ struct Job {
     started: Instant,
     count: usize,
     staged: Vec<Value>,
-    completed: Sender<Result<(), String>>,
+    completed: Completion,
 }
 
 impl Client {
     pub fn reset(&mut self) {
         self.entries = None;
+        self.electrical_zero_rad = None;
+        self.thermal_models.clear();
         self.calibration_refresh = None;
+        self.calibration_reader = None;
         self.confirmed_objects.clear();
         self.clear_friction();
         self.job = None;
@@ -140,6 +177,10 @@ impl Client {
             .as_ref()
             .is_some_and(|job| job.started.elapsed() >= TIMEOUT)
         {
+            if let Some(Completion::History(read)) = self.job.take().map(|job| job.completed) {
+                read.complete(Err("读取备份超时".into()));
+                return;
+            }
             self.reset();
             self.failed = true;
         }
@@ -176,6 +217,14 @@ impl Client {
     // The confirm pulse is queued before the firmware changes its parameter revision.
     // Read back only after the pending flag clears, without replaying any writes.
     pub fn poll_calibration_refresh(&mut self, ready: bool) -> Option<Result<(), String>> {
+        let result = self.advance_calibration_refresh(ready)?;
+        if let Some(reader) = self.calibration_reader.take() {
+            let _ = reader.send(result.clone());
+        }
+        Some(result)
+    }
+
+    fn advance_calibration_refresh(&mut self, ready: bool) -> Option<Result<(), String>> {
         match self.calibration_refresh.as_ref()? {
             CalibrationRefresh::AwaitingDevice(started) => {
                 if started.elapsed() >= TIMEOUT {
@@ -214,8 +263,18 @@ impl Client {
         method: &str,
         params: &Value,
     ) -> Result<Receiver<Result<(), String>>, String> {
+        // Share the post-confirmation readback. Never return the pre-calibration
+        // snapshot, enqueue a second read or replay a write.
+        if method == "sdo.refresh"
+            && self.calibration_refresh.is_some()
+            && self.calibration_reader.is_none()
+        {
+            let (tx, rx) = mpsc::channel();
+            self.calibration_reader = Some(tx);
+            return Ok(rx);
+        }
         if self.running() || self.calibration_refresh.is_some() {
-            return Err("设备参数正在读写，请稍后重试".into());
+            return Err(SDO_BUSY.into());
         }
         let mut command = [0; 9];
         if method == "sdo.refresh" {
@@ -243,8 +302,15 @@ impl Client {
                         };
                         let expected = numeric(previous).ok_or("缺少有效的原参数值")? as f32;
                         if !expected.is_finite()
-                            || numeric(&entry[if temporary && separate { "activeValue" } else { "value" }])
-                                .map(|v| v as f32) != Some(expected)
+                            || numeric(
+                                &entry[if temporary && separate {
+                                    "activeValue"
+                                } else {
+                                    "value"
+                                }],
+                            )
+                            .map(|v| v as f32)
+                                != Some(expected)
                         {
                             return Err("参数值已变化，请核对后重新调整".into());
                         }
@@ -293,7 +359,14 @@ impl Client {
 
     fn enqueue(&mut self, command: [u32; 9]) -> Receiver<Result<(), String>> {
         let (tx, rx) = mpsc::channel();
+        self.start_job(command, Completion::Live(tx));
+        rx
+    }
+
+    fn start_job(&mut self, command: [u32; 9], completed: Completion) {
         self.job = Some(Job {
+            electrical_zero_rad: self.electrical_zero_rad,
+            thermal_models: self.thermal_models.clone(),
             readback: Readback::Normal,
             expected: Vec::new(),
             command,
@@ -301,9 +374,8 @@ impl Client {
             started: Instant::now(),
             count: 0,
             staged: Vec::new(),
-            completed: tx,
+            completed,
         });
-        rx
     }
 
     pub fn tick(
@@ -329,9 +401,22 @@ impl Client {
             self.job = Some(job);
             return;
         }
+        let completed = match job.completed {
+            Completion::Live(sender) => sender,
+            Completion::History(read) => {
+                read.complete(result);
+                return;
+            }
+        };
         if job.command[2] == FRICTION {
             self.friction = match result {
-                Ok(_) => job.staged.pop().unwrap_or_default(),
+                Ok(_) => {
+                    let mut report = job.staged.last().cloned().unwrap_or_default();
+                    if report["targetC"].is_number() {
+                        report["temperatures"] = Value::Array(job.staged);
+                    }
+                    report
+                }
                 Err(error) => json!({"error":error}),
             };
             self.generation = self.generation.wrapping_add(1);
@@ -339,17 +424,57 @@ impl Client {
         }
         self.failed = result.is_err();
         if result.is_ok() {
+            self.electrical_zero_rad = job.electrical_zero_rad;
+            self.thermal_models = job.thermal_models;
             self.boot = job.command[8];
             self.revision = job.command[7];
             if job.command[2] != SAVE {
+                // Legacy firmware still enumerates the retired stiffness override.
+                // DESCRIBE uses the staged length as its cursor, so filter only
+                // after the whole directory has been read.
+                job.staged.retain(|entry| entry["parameterId"] != 0x1260);
                 self.entries = Some(job.staged);
+            } else if let Some(entries) = &mut self.entries {
+                // SAVE acknowledges the current revision without enumerating
+                // the directory again. Advance the baseline only on success.
+                mark_saved(entries);
             }
         } else {
             self.entries = None;
         }
         self.generation = self.generation.wrapping_add(1);
-        let _ = job.completed.send(result.map(|_| ()));
+        let _ = completed.send(result.map(|_| ()));
     }
+}
+
+fn read_friction_table(reply: &[u8]) -> Result<Vec<Value>, String> {
+    let tag = word(reply, 9);
+    let mut models = Vec::new();
+    if tag & !15 != 0x3154_4600 {
+        return Ok(models);
+    }
+    for slot in 0..4 {
+        if tag & (1 << slot) == 0 {
+            continue;
+        }
+        let p: [f32; 8] = std::array::from_fn(|i| f32::from_bits(word(reply, 10 + slot * 8 + i)));
+        let target = 20 + 20 * slot;
+        if p.iter().any(|v| !v.is_finite() || *v < 0.)
+            || p[6] == 0.
+            || p[5] == 0.
+            || p[3] < p[1]
+            || p[4] < p[1]
+            || (p[0] - target as f32).abs() > 10.
+        {
+            return Err("设备温点模型无效".into());
+        }
+        models.push(json!({
+            "targetC":target, "meanC":p[0], "coulomb":p[1], "viscous":p[2],
+            "positive":p[3], "negative":p[4], "width":p[5], "bias":0.,
+            "modelBound":5., "lugre":{"sigma0":p[6],"sigma1":p[7]}, "samples":[]
+        }));
+    }
+    Ok(models)
 }
 
 impl Job {
@@ -364,28 +489,86 @@ impl Job {
         };
         let start = word(reply, 7);
         let index = word(reply, 15);
-        if index != self.command[3] * 12 {
+        let meta = word(reply, 49);
+        let thermal = meta >> 24 == 0x54;
+        let mask = (meta >> 20) & 15;
+        let slot = (meta >> 16) & 15;
+        let target = 20 + 20 * slot;
+        let mean = f64::from(meta & 0xffff) / 100.;
+        let all = thermal && mask == 15;
+        if thermal
+            && (slot >= 4
+                || (mask != 1 << slot && !all)
+                || (all && slot != self.command[3] / 3)
+                || (mean - target as f64).abs() > 10.0)
+        {
+            return Err("摩擦辨识温点信息无效".into());
+        }
+        let page = if all {
+            self.command[3] % 3
+        } else {
+            self.command[3]
+        };
+        if index != page * 12 {
             return Err("摩擦辨识数据顺序错误".into());
+        }
+        let tag = word(reply, 40);
+        let lugre = tag & 0x00ff_ffff == 0x0047_554c;
+        let count = if !lugre || tag == 0x3147_554c {
+            24
+        } else {
+            tag >> 24
+        };
+        if !(12..=36).contains(&count) || count % 4 != 0 || index >= count {
+            return Err("摩擦辨识点数无效".into());
         }
         if index == 0 {
             let width = sample(13)?;
             if width <= 0. {
                 return Err("摩擦辨识特征速度无效".into());
             }
-            self.staged.push(json!({
+            let mut fit = json!({
                 "start":start, "coulomb":sample(8)?, "viscous":sample(9)?, "bias":sample(10)?,
                 "positive":sample(11)?, "negative":sample(12)?, "width":width,
                 "residual":sample(14)?, "samples":[]
-            }));
+            });
+            if thermal {
+                if count != 36
+                    || self.staged.first().is_some_and(|prior| {
+                        prior["start"] != start || prior["temperatureMask"] != mask
+                    })
+                {
+                    return Err("温点辨识数据已变化".into());
+                }
+                fit["temperatureMask"] = json!(mask);
+                fit["targetC"] = json!(target);
+                fit["meanC"] = json!(mean);
+            }
+            fit["sampleCount"] = json!(count);
+            if lugre {
+                let (k, d, rms) = (sample(41)?, sample(42)?, sample(43)?);
+                if k < 0. || d < 0. || rms < 0. || (k == 0. && d != 0.) {
+                    return Err("LuGre 动态参数无效".into());
+                }
+                fit["lugre"] = json!({"sigma0":k, "sigma1":d, "residual":rms});
+            }
+            self.staged.push(fit);
         }
-        let model = self.staged.first_mut().ok_or("缺少摩擦辨识数据")?;
-        if model["start"] != start {
+        let model = self.staged.last_mut().ok_or("缺少摩擦辨识数据")?;
+        if model["start"] != start
+            || model["sampleCount"] != count
+            || model["targetC"].is_number() != thermal
+            || (thermal
+                && (model["targetC"] != target
+                    || model["temperatureMask"] != mask
+                    || model["meanC"] != mean))
+        {
             return Err("摩擦辨识结果已改变".into());
         }
         let points = model["samples"]
             .as_array_mut()
             .ok_or("摩擦辨识数据格式无效")?;
-        for i in 0..12 {
+        for i in 0..12.min((count - index) as usize) {
             points.push(json!([sample(16 + 2 * i)?, sample(17 + 2 * i)?]));
         }
         Ok(())
@@ -419,6 +602,12 @@ impl Job {
             if word(&reply, 2) != self.command[8] {
                 return Err("设备已重启，请重新读取".into());
             }
+            if let Completion::History(history) = &mut self.completed {
+                if history.receive(&mut self.command, &reply)? {
+                    return Ok(true);
+                }
+                return self.send(base, owner, sequence, write);
+            }
             match word(&reply, 1) {
                 1 => {}
                 2 => return Err("设备不支持此参数操作".into()),
@@ -435,6 +624,12 @@ impl Job {
                 return Err("设备参数数量超出协议范围".into());
             }
             self.check_storage(&reply, count, rev)?;
+            if self.command[2] == INFO {
+                self.thermal_models = read_friction_table(&reply)?;
+                let angle = f32::from_bits(word(&reply, 8));
+                self.electrical_zero_rad =
+                    (word(&reply, 7) == 0x314c_4541 && angle.is_finite()).then_some(angle);
+            }
             if self.readback == Readback::Header {
                 self.command[7] = rev;
                 return Ok(true);
@@ -444,10 +639,17 @@ impl Job {
             }
             if self.command[2] == FRICTION {
                 self.friction_page(&reply)?;
-                if self.command[3] == 1 {
+                self.command[3] += 1;
+                let points = if self.staged[0]["temperatureMask"] == 15 {
+                    4
+                } else {
+                    1
+                };
+                if self.command[3] * 12
+                    >= points * self.staged[0]["sampleCount"].as_u64().unwrap() as u32
+                {
                     return Ok(true);
                 }
-                self.command[3] = 1;
             } else if self.command[2] == DESCRIBE {
                 if self.command[7] != rev || self.count != count {
                     return Err("读取期间设备参数已变化，请重新读取".into());
@@ -484,6 +686,16 @@ impl Job {
                 *sequence = sequence.wrapping_add(1);
             }
         }
+        self.send(base, owner, sequence, write)
+    }
+
+    fn send(
+        &mut self,
+        base: u32,
+        owner: u32,
+        sequence: &mut u32,
+        write: impl Fn(u32, &[u8]) -> Result<(), String>,
+    ) -> Result<bool, String> {
         *sequence = sequence.wrapping_add(1) | 0x8000_0000;
         self.command[0] = *sequence;
         self.command[1] = owner;
@@ -500,13 +712,64 @@ impl Job {
     }
 }
 
+fn parameter_log(entry: &Value, params: &Value) -> String {
+    let group = entry["group"].as_str().unwrap_or("").trim();
+    let label = ["label", "name", "index"]
+        .into_iter()
+        .filter_map(|key| entry[key].as_str().map(str::trim))
+        .find(|name| !name.is_empty())
+        .unwrap_or("参数");
+    let name = if group.is_empty() || label.starts_with(group) {
+        label.to_owned()
+    } else if label.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+        format!("{group} {label}")
+    } else {
+        format!("{group}{label}")
+    };
+    let raw = &params["value"];
+    let number = raw
+        .as_bool()
+        .map(|v| u8::from(v).to_string())
+        .or_else(|| as_f64(raw).map(|n| n.to_string()))
+        .unwrap_or_else(|| raw.to_string());
+    let value = entry["options"][number.as_str()]
+        .as_str()
+        .unwrap_or(&number);
+    let unit = entry["unit"].as_str().unwrap_or("").trim();
+    let space = if unit.is_empty() { "" } else { " " };
+    let action = if params["temporary"] == true {
+        "临时调节"
+    } else {
+        "写入 SDO 配置"
+    };
+    format!("{action} {name} = {value}{space}{unit}")
+}
+
 pub(super) fn guarded_write(params: &Value) -> bool {
-    ["expectedSessionId", "expectedMode", "expectedValue", "temporary"]
-        .iter()
-        .any(|key| params.get(*key).is_some())
+    [
+        "expectedSessionId",
+        "expectedMode",
+        "expectedValue",
+        "temporary",
+    ]
+    .iter()
+    .any(|key| params.get(*key).is_some())
 }
 
 fn check_write_context(state: &RtlinkDaemonState, params: &Value) -> Result<(), String> {
+    if let Some(token) = params.get("expectedSdoVersion") {
+        if *token != json!([state.parameters.boot, state.parameters.revision])
+            || params["expectedEnabled"].as_bool() != Some(state.is_drive_enabled())
+            || state.feedback_calibrating()
+            || state.running_calibration().is_some()
+            || state.jog_deadline.is_some()
+        {
+            return Err("设备状态或 SDO 版本已变化，请重新核对".into());
+        }
+        if params["requireDisabled"] == true && state.disable_available() {
+            return Err("请先失能".into());
+        }
+    }
     if let Some(id) = params.get("expectedSessionId") {
         let id = id.as_i64().ok_or("设备会话编号无效")?;
         if state.device_session.as_ref().map(|s| s.id) != Some(id) {
@@ -527,32 +790,47 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
     let mut session = None;
     let mut run = || -> Result<Value, String> {
         let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+        if method == "sdo.history" {
+            let (rx, device, boot) = history::begin(&mut state, &req["params"])?;
+            drop(state);
+            let snapshot = rx
+                .recv_timeout(TIMEOUT + Duration::from_secs(1))
+                .map_err(|_| "读取备份超时或连接已断开")??;
+            let state = shared.lock().map_err(|_| "服务状态不可用")?;
+            if !state.connected
+                || state.device_session.as_ref().map(|s| s.id) != Some(device)
+                || state.parameters.boot != boot
+            {
+                return Err("设备已切换，请重新读取备份".into());
+            }
+            let entries = state.parameters.entries.clone().unwrap_or_default();
+            drop(state);
+            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":snapshot.view(&entries)?}));
+        }
         if !method.starts_with("sdo.") || !state.connected || !state.has_seqlock_mailbox() {
             return Ok(handle_rpc_request(&mut state, req));
         }
         if state.fault_reset.is_some() && method != "sdo.refresh" {
             return Err("正在清除故障，请等待设备确认".into());
         }
-        if method == "sdo.write" {
+        if method == "sdo.write" || req["params"].get("expectedSessionId").is_some() {
             check_write_context(&state, &req["params"])?;
         }
         session = state.device_session.as_ref().map(|s| s.id);
         address(&state.profile).ok_or("当前配置未提供参数邮箱地址")?;
         let rx = state.parameters.begin(method, &req["params"])?;
-        if method == "sdo.write"
-            && let Some(key) = req["params"]["key"].as_str()
-        {
-            let value = &req["params"]["value"];
-            state.push_log(
-                "info",
-                "sdo.write",
-                if req["params"]["temporary"] == true {
-                    format!("临时调节 {key} = {value}")
-                } else {
-                    format!("写入 SDO 配置 {key} = {value}")
-                },
-            );
-        }
+        let description = if method == "sdo.write" {
+            state
+                .parameters
+                .entries
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .find(|entry| entry["id"] == req["params"]["key"])
+                .map(|entry| parameter_log(entry, &req["params"]))
+        } else {
+            None
+        };
         drop(state);
         rx.recv_timeout(TIMEOUT + Duration::from_secs(1))
             .map_err(|_| "通信已中断或设备参数操作超时")??;
@@ -561,6 +839,9 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
             || state.parameters.entries.is_none()
         {
             return Err("设备已切换，请重新读取".into());
+        }
+        if let Some(description) = description {
+            state.push_log("info", "sdo.write", description);
         }
         state.revision += 1;
         let mut response = json!({"jsonrpc":"2.0","id":req["id"]});
@@ -573,7 +854,7 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
             && let Ok(mut state) = shared.lock()
             && state.device_session.as_ref().map(|s| s.id) == session
         {
-            state.push_log("error", method, &err);
+            state.push_log(if err == SDO_BUSY { "warn" } else { "error" }, method, &err);
         }
         json!({"jsonrpc":"2.0","id":req["id"],"error":{"code":-32000,"message":err}})
     })

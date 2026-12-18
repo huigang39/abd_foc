@@ -7055,16 +7055,6 @@
           "required": false
         },
         {
-          "key": "torqueSensorResidualStiffnessNmRad",
-          "label": "手动指定刚度",
-          "unit": "N·m/rad",
-          "type": "number",
-          "defaultValue": 0,
-          "min": 0,
-          "max": 1000000,
-          "required": false
-        },
-        {
           "key": "torqueSensorResidualNoiseNm",
           "label": "上报零点噪声带",
           "unit": "N·m",
@@ -10742,7 +10732,7 @@
     },
     {
       "id": "phase_current_offset",
-      "title": "电流采样零偏超限",
+      "title": "相电流零偏异常",
       "source": "hw-drivers",
       "icon": "current",
       "fields": [],
@@ -10778,7 +10768,7 @@
     },
     {
       "id": "adc",
-      "title": "电流采样异常",
+      "title": "相电流采样异常",
       "source": "hw-peripherals",
       "icon": "shield",
       "fields": [],
@@ -11301,7 +11291,7 @@
     },
     {
       "id": "gw_overspeed",
-      "title": "弓望: 电机超速",
+      "title": "电机超速",
       "source": "hw-drivers",
       "icon": "encoder",
       "requiresDriver": {
@@ -11350,7 +11340,7 @@
     },
     {
       "id": "gw_airgap",
-      "title": "弓望: 电机端气隙异常",
+      "title": "电机端气隙异常",
       "source": "hw-drivers",
       "icon": "encoder",
       "requiresDriver": {
@@ -11399,7 +11389,7 @@
     },
     {
       "id": "gw_overtemperature",
-      "title": "弓望: 编码器过温",
+      "title": "编码器过温",
       "source": "hw-drivers",
       "icon": "encoder",
       "requiresDriver": {
@@ -11448,7 +11438,7 @@
     },
     {
       "id": "torque_zero",
-      "title": "力矩标零失败",
+      "title": "力矩传感器标零",
       "source": "hw-drivers",
       "icon": "torque",
       "requiresDriver": {
@@ -11539,27 +11529,6 @@
         "detection": {
           "kind": "torque_checksum",
           "failureDurationMs": 0
-        }
-      }
-    },
-    {
-      "id": "sensorless",
-      "title": "无感启动 / 失锁",
-      "source": "algo-observer",
-      "icon": "shield",
-      "fields": [],
-      "template": {
-        "id": "fault-sensorless",
-        "code": 16385,
-        "name": "SENSORLESS",
-        "source": "algo-observer",
-        "severity": "error",
-        "action": "stop",
-        "latched": true,
-        "recovery": "command",
-        "description": "",
-        "detection": {
-          "kind": "sensorless"
         }
       }
     },

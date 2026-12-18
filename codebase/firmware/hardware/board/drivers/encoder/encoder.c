@@ -514,5 +514,7 @@ DriverStatistics encoder_statistics(uint32_t now_us) {
     }
     stats.last_valid_age_us = sample.received ? now_us - sample.sample_us : 0u;
     stats.device_status = sample.device_status;
+    if (cell.config.request_period_us <= UINT16_MAX)
+        stats.device_status |= cell.config.request_period_us << 16;
     return stats;
 }

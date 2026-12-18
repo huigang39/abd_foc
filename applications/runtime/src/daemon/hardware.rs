@@ -2,6 +2,8 @@ use super::*;
 
 impl RtlinkDaemonState {
     fn reset_motion_commands(&mut self) {
+        self.jog_deadline = None;
+        self.pp_hold = Default::default();
         self.reset_gravity_session();
         self.rxpdo_values.insert("controlword".into(), json!(6));
         for key in ["target", "velocity_ff", "torque_ff"] {
@@ -12,6 +14,7 @@ impl RtlinkDaemonState {
         self.midi.stop();
         self.midi.stop_pulse_pending = false;
         self.pending_sound_frame = None;
+        self.sound_frame_dirty = false;
     }
 
     pub(super) fn revoke_faulted_enable(&mut self, statusword: u16) {
@@ -55,6 +58,10 @@ impl RtlinkDaemonState {
         self.actual_sample_hz = 0.0;
         self.sample_window_count = 0;
         self.last_mbox_feedback = None;
+        self.ethercat_pdo_active = false;
+        self.ethercat_pdo_unsupported = false;
+        self.ethercat_last_cmd = [0u8; ethercat_pdo::ABD_ETHERCAT_RX_BYTES];
+        self.thermal_friction_supported = false;
         self.workflow_states.clear();
         self.workflow_active_variant.clear();
         self.workflow_scatter.clear();
@@ -78,8 +85,10 @@ impl RtlinkDaemonState {
         &mut self,
         live_jlink: &mut Option<Jlink>,
         live_canfd: &mut Option<crate::canfd::ZlgCanFdChannel>,
+        live_ethercat: &mut Option<ethercat_pdo::LiveEthercatSession>,
     ) {
         self.expire_fault_reset(Instant::now());
+        self.check_jog(Instant::now());
         self.check_gravity_timeout(Instant::now());
         self.parameters.expire();
         if (!self.connected || self.transport != "canfd") && live_canfd.is_some() {
@@ -148,6 +157,15 @@ impl RtlinkDaemonState {
             return;
         }
 
+        if (!self.connected || !self.has_ethercat_pdo()) && live_ethercat.is_some() {
+            self.close_ethercat_session(live_ethercat);
+        }
+
+        if self.reboot_requested && self.transport == "ethercat" {
+            self.reboot_ethercat_slave(live_ethercat);
+            return;
+        }
+
         if self.connected && self.transport == "canfd" {
             if live_jlink.is_some() {
                 *live_jlink = None;
@@ -155,6 +173,17 @@ impl RtlinkDaemonState {
             self.tick_canfd_session(live_canfd);
             self.poll_workflows();
             return;
+        }
+
+        if self.connected && self.has_ethercat_pdo() {
+            if live_jlink.is_some() {
+                *live_jlink = None;
+            }
+            self.tick_ethercat_session(live_ethercat);
+            if self.has_ethercat_pdo() {
+                self.poll_workflows();
+                return;
+            }
         }
 
         self.tick_with_jlink(live_jlink);

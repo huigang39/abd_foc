@@ -6,7 +6,9 @@ members = [
     "applications/motion",
     "applications/runtime",
     "applications/runtime/cli",
+    "applications/updates",
     "applications/workbench",
+    "applications/workbench/scope",
     "tools/rtcode",
     "tools/rtlink",
     "tools/rtlink/transport",
@@ -22,10 +24,12 @@ actuator-firmware = { path = "applications/firmware" }
 actuator-model = { path = "applications/model" }
 actuator-motion = { path = "applications/motion" }
 actuator-runtime = { path = "applications/runtime" }
+actuator-updates = { path = "applications/updates" }
 rt-shared = { path = "tools/shared" }
 rtcode-engine = { path = "tools/rtcode" }
 rtlink-cli = { path = "tools/rtlink" }
 rtlink-transport = { path = "tools/rtlink/transport" }
+rtscope-cli = { path = "tools/rtscope" }
 rtstudio-ui = { path = "tools/rtstudio" }
 nsh-core = { version = "0.9.0", features = ["svg"] }
 nsh-base = { version = "0.9.0", default-features = false }

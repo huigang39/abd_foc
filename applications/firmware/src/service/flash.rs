@@ -320,14 +320,12 @@ fn flash_plan(
         } else {
             "用量未知".to_owned()
         };
-        let readonly = !firmware || !sector_range_mode;
         rows.push(json!({
             "region": key, "title": title,
             "addressText": first.map(|sector|format!("0x{:08X}",sector.address)).unwrap_or_else(||"—".into()),
             "startSector": first.map_or("", |s| s.key.as_str()),
             "endSector": last.map_or("", |s| s.key.as_str()),
-            "endReadonly": readonly,
-            "endReadonlyText": "—",
+            "endReadonly": !sector_range_mode,
             "allocatedText": format!("{kib} KiB"),
             "usageText": usage_text
         }));
@@ -358,7 +356,7 @@ fn flash_plan(
                 Owner::Conflict => "冲突",
                 _ if !firmware => "预留",
                 _ if used.is_some() => "已编译",
-                _ if manifest["status"] != "built" => "待编译",
+                _ if !built => "待编译",
                 _ if changed => "分区已变更",
                 _ => "用量未知",
             };
@@ -383,19 +381,27 @@ fn flash_plan(
         None
     } else if resolved.is_none() {
         Some("分区无效")
+    } else if built && changed && layout["cm7"]["bootVectorAddress"].is_number() {
+        Some("启动布局已变更，需重新编译。烧录前请备份设备数据")
     } else if built && changed {
         Some("分区已变更，需重新编译")
     } else {
         None
     };
-    let ram_regions: Vec<_> = configuration::items(&manifest["memoryRegions"])
-        .iter()
-        .filter(|region| current && region["name"] != "FLASH")
-        .collect();
+    let ram_regions = if current {
+        configuration::items(&manifest["memoryRegions"])
+            .iter()
+            .filter(|region| region["name"] != "FLASH")
+            .cloned()
+            .collect()
+    } else {
+        crate::packaging::planned_ram(configuration::string(&config["target"]["mcu"]))
+    };
     json!({
         "notice": notice,
         "totalKib": offset as f64 / 1024.0,
         "imageBase": base,
+        "bootVectorAddress": layout["cm7"]["bootVectorAddress"],
         "entry": entry,
         "expectedEntry": expected_entry,
         "layoutChanged": built && changed,
@@ -549,6 +555,32 @@ mod tests {
     }
 
     #[test]
+    fn unbuilt_neo_uses_mcu_ram_and_current_partitions_until_a_matching_build() {
+        let (mut config, manifest) = neo();
+        for ((key, _, _, _), indices) in REGIONS.iter().zip([
+            vec![1], vec![2], vec![3, 4], vec![5], vec![6], vec![7],
+        ]) {
+            config["memory"]["placements"][*key]["sectorIds"] =
+                json!(indices.iter().map(|n| format!("bank1-sector{n}")).collect::<Vec<_>>());
+        }
+        for report in [Value::Null, json!({"status":"built","firmwareReady":false}), manifest] {
+            let plan = flash_plan(&config, &report, true, &[]);
+            let ram = configuration::items(&plan["ramRegions"]);
+            assert_eq!(ram.len(), 8);
+            assert_eq!(ram[0]["name"], "ITCM");
+            assert_eq!(ram[0]["capacityBytes"], 65536);
+            assert_eq!(ram[1]["capacityBytes"], 131072);
+            assert!(ram.iter().all(|r| r["usedBytes"] == 0 && r["status"] == "待编译"));
+            let layers: Vec<_> = configuration::items(&plan["segments"])
+                .iter().filter(|s| s["isFirmware"] == true).collect();
+            assert_eq!(layers.len(), 3);
+            assert_eq!(layers[2]["kib"], 256.0);
+            assert!(layers.iter().all(|s| s["usedKib"].is_null()
+                && matches!(s["status"].as_str(), Some("待编译" | "分区已变更"))));
+        }
+    }
+
+    #[test]
     fn unbuilt_layouts_show_sector_ranges_and_exclude_reserved_capacity() {
         let hpm = flash_plan(&project("HPM5E3Y"), &Value::Null, true, &[]);
         assert_eq!(hpm["segments"][0]["detail"], "扇区 0–95");
@@ -557,9 +589,12 @@ mod tests {
         assert_eq!(hpm["segments"][3]["address"], 0x800f_d000u32);
         assert_eq!(hpm["segments"][3]["capacityBytes"], 4096);
         assert_eq!(hpm["freeKib"], 116.0);
-        assert_eq!(hpm["ramRegions"], json!([]));
+        assert_eq!(configuration::items(&hpm["ramRegions"]).len(), 4);
+        assert_eq!(hpm["ramRegions"][2]["capacityBytes"], 262144);
         assert!(hpm.get("flashRegions").is_none());
         let psc = flash_plan(&project("PSC3M5"), &Value::Null, true, &[]);
+        assert_eq!(configuration::items(&psc["ramRegions"]).len(), 2);
+        assert_eq!(psc["ramRegions"][1]["capacityBytes"], 2048);
         assert_eq!(psc["segments"][0]["kib"], 224.0);
         assert_eq!(psc["segments"][1]["kib"], 32.0);
         assert_eq!(psc["freeKib"], 0.0);

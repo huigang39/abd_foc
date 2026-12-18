@@ -34,7 +34,7 @@ pub(super) fn render_stats_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
         .flex_col()
         .w_full()
         .h_full()
-        .bg(pal::APP_BG)
+        .bg(pal::app_bg())
         .child(
             view()
                 .flex()
@@ -42,7 +42,7 @@ pub(super) fn render_stats_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
                 .items_center()
                 .px_3()
                 .py_1p5()
-                .bg(pal::CARD_SUBTLE)
+                .bg(pal::card_subtle())
                 .border_b_1()
                 .border_color(pal::BORDER)
                 .child(

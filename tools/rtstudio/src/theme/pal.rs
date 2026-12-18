@@ -1,9 +1,35 @@
 use nsh_core::prelude::AdaptiveColor;
 pub type AdaptiveColorAlias = AdaptiveColor;
 
+macro_rules! live_colors {
+    ($($key:ident => $getter:ident),+ $(,)?) => {
+        pub(super) const EDITABLE: &[&str] = &[$(stringify!($key)),+];
+        $(pub fn $getter() -> AdaptiveColor { super::live::color(stringify!($key), $key) })+
+    };
+}
+live_colors! {
+    APP_BG => app_bg,
+    DOCK_CHROME_BG => dock_chrome_bg,
+    SIDEBAR_BG => sidebar_bg,
+    SIDEBAR_BORDER => sidebar_border,
+    SIDEBAR_ACTIVE => sidebar_active,
+    CARD_BG => card_bg,
+    CARD_SUBTLE => card_subtle,
+    FIELD_BG => field_bg,
+    TAB_TRACK => tab_track,
+    CONTROL_BORDER => control_border,
+    PRIMARY => primary,
+    PRIMARY_HOVER => primary_hover,
+    PRIMARY_BORDER => primary_border,
+    PRIMARY_FG => primary_fg,
+    BRAND_INK => brand_ink,
+    BRAND_SOFT => brand_soft,
+    BRAND_BORDER => brand_border,
+}
+
 pub const FONT_UI: &str = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif";
 pub const FONT_MONO: &str = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
-pub const FONT_LCD: &str = "Digital-7 Mono";
+pub const FONT_LCD: &str = "ABD LCD";
 
 pub const APP_BG: AdaptiveColor = AdaptiveColor::rgb(0xF6F6F9, 0x16191F);
 pub const DOCK_CHROME_BG: AdaptiveColor = AdaptiveColor::rgb(0xF1F2F5, 0x1A1D23);
@@ -16,7 +42,6 @@ pub const CARD_SUBTLE: AdaptiveColor = AdaptiveColor::rgb(0xF1F2F5, 0x1A1D23);
 pub const RAISED_BG: AdaptiveColor = AdaptiveColor::rgb(0xF3F4F7, 0x33353B);
 pub const FIELD_BG: AdaptiveColor = AdaptiveColor::rgb(0xFFFFFF, 0x16191F);
 pub const FIELD_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xC1C2C4, 0x393C42);
-pub const THUMB_BG: AdaptiveColor = AdaptiveColor::rgb(0xFFFFFF, 0x3A3E47);
 pub const TAB_TRACK: AdaptiveColor = AdaptiveColor::rgb(0xE9EAED, 0x252830);
 pub const TRACK_BG: AdaptiveColor = AdaptiveColor::rgb(0xECEEF1, 0x252830);
 pub const TOOL_ON_BG: AdaptiveColor = AdaptiveColor::rgb(0xDFE1E6, 0x4B4F57);

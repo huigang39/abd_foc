@@ -46,13 +46,13 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
         .flex_col()
         .w_full()
         .h_full()
-        .bg(pal::APP_BG)
+        .bg(pal::app_bg())
         .child(
             view()
                 .w_full()
                 .px_2p5()
                 .pt_1()
-                .bg(pal::CARD_BG)
+                .bg(pal::card_bg())
                 .child(pdo_tabs_strip),
         )
         .child(dynamic(move || {
@@ -113,7 +113,7 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                 .w_full()
                 .px_2()
                 .py_1p5()
-                .bg(pal::CARD_BG)
+                .bg(pal::card_bg())
                 .border_b_1()
                 .border_color(pal::BORDER)
                 .child(bar)
@@ -250,6 +250,8 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                     let key_val = key.clone();
                     let key_spark = key.clone();
                     let key_press = key.clone();
+                    let drag_label = lbl.clone();
+                    let drag_key = key.clone();
                     let key_dot = key.clone();
                     let turn_key = key.clone();
                     let position_view = c_tbl.position_view;
@@ -386,11 +388,12 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                         .p(px(6.0))
                         .gap_1()
                         .rounded(px(7.0))
-                        .bg(pal::CARD_BG)
+                        .bg(pal::card_bg())
                         .border_1()
                         .border_color(pal::BORDER)
                         .when(scope_tog, |v| {
-                            v.cursor(Cursor::Pointer)
+                            c_tbl.pdo_drag.source(v, &c_tbl, drag_key, drag_label)
+                                .cursor(Cursor::Pointer)
                                 .hover(|h| h.border_color(pal::BORDER_STRONG))
                                 .on_press(move || {
                                     let panel = c_card.active_scope();

@@ -48,7 +48,7 @@ fn project(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
             )
         }
         "build" | "generate" => {
-            ctx.generate_or_build(op == "build");
+            ctx.generate_or_build(op == "build", false);
             if cmd["wait"] == true {
                 *ctx.job_reply.borrow_mut() = Some(tx.clone());
                 return Ok(None);
@@ -89,11 +89,13 @@ fn scope(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
     }
     let (workspace, base) = ctx.scope_target().ok_or("工作台未配置示波器")?;
     let id = cmd["panel"].as_str().unwrap_or(&base);
-    let dest = catalog::navigate(ctx, &json!({"panel":id,"workspace":workspace}))?;
-    let panel = dest["target"]["id"]
-        .as_str()
-        .ok_or("示波器未设置 ID")?
-        .to_owned();
+    let root = id.split_once("::sub").map_or(id, |(root,_)| root);
+    let panel = if ctx.floating_panels.get_untracked().contains_key(root) {
+        id.to_owned()
+    } else {
+        let dest = catalog::navigate(ctx, &json!({"panel":id,"workspace":workspace}))?;
+        dest["target"]["id"].as_str().ok_or("示波器未设置 ID")?.to_owned()
+    };
     let view = ctx.clone();
     let tx = tx.clone();
     let cmd = cmd.clone();
@@ -158,6 +160,7 @@ fn rpc(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
     let (svc, method, params) = (service.to_owned(), method.to_owned(), params.clone());
     let is_link = svc == "rtlink";
     let is_scope = svc == "rtscope";
+    let ack_only = is_scope && cmd["ackOnly"] == true;
     ctx.spawn_task(async move {
         let result = blocking(move || orch.call(&svc, &method, params))
             .await
@@ -190,7 +193,11 @@ fn rpc(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
                 view.scope_frame.set(Rc::new(out.clone()));
             }
         }
-        let _ = tx.send(response);
+        if ack_only && response["ok"] == true {
+            let _ = tx.send(json!({"ok": true, "message":"示波器已更新"}));
+        } else {
+            let _ = tx.send(response);
+        }
     });
     Ok(None)
 }
@@ -300,6 +307,9 @@ pub(super) fn handle(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
         }
         "action" => {
             let spec = &cmd["spec"];
+            if matches!(spec["action"].as_str(),Some("float_panel"|"close_float")) {
+                return floating::handle(ctx, spec).map(Some);
+            }
             validate_action(spec)?;
             let val = cmd.get("value").cloned().unwrap_or(Value::Null);
             let picked = cmd["picked"].as_str().map(str::to_owned);

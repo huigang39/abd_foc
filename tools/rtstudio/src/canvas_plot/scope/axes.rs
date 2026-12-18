@@ -74,6 +74,7 @@ fn tick_width(text: &str) -> f64 {
         .sum::<f64>()
 }
 
+#[derive(PartialEq)]
 pub(super) struct VerticalAxis {
     pub min: f64,
     pub span: f64,
@@ -81,7 +82,7 @@ pub(super) struct VerticalAxis {
 }
 
 impl VerticalAxis {
-    fn new((min, max): (f64, f64), ticks: usize) -> Self {
+    pub(super) fn new((min, max): (f64, f64), ticks: usize) -> Self {
         let span = (max - min).max(f64::MIN_POSITIVE);
         let labels = (0..=ticks)
             .map(|i| {
@@ -102,6 +103,7 @@ impl VerticalAxis {
     }
 }
 
+#[derive(PartialEq)]
 pub(super) struct PlotLayout {
     pub left: VerticalAxis,
     pub right: Option<VerticalAxis>,
@@ -123,15 +125,56 @@ impl ScopePlot {
             let limits = if !right && self.axes["scaleMode"] == "normalized" {
                 (-105., 105.)
             } else if self.axes["binHz"].is_number() {
-                bars::peak_range(&self.curves, right, start, end)
+                let zoomed_to_dc = start == 0. && end < self.x_range().1;
+                bars::peak_range(&self.curves, right, start, end, zoomed_to_dc)
             } else {
                 time_axis_bounds(&self.curves, right, start, end)
             };
             VerticalAxis::new(limits, ticks)
         };
-        let left = axis(false);
+        let mut left = axis(false);
         let right = self.curves.iter().any(|c| c.right_axis).then(|| axis(true));
-        let pad_l = left.width();
+        if right.is_none() && self.axes["bitfield"] == true {
+            // Label observed codes only. A fractional tick or an intermediate
+            // bit mask would suggest a device state that was never observed.
+            let mut values = self
+                .curves
+                .iter()
+                .flat_map(|c| c.points.iter())
+                .filter(|[x, y]| *x >= start && *x <= end && y.is_finite())
+                .map(|p| p[1]);
+            if let Some(v) = values.next() {
+                let (lo, hi) = values.fold((v, v), |(lo, hi), y| (lo.min(y), hi.max(y)));
+                let code = |v: f64| format!("0x{:04X}", v as u32);
+                left = if hi > lo {
+                    let span = hi - lo;
+                    VerticalAxis {
+                        min: lo - span * 0.25,
+                        span: span * 1.5,
+                        labels: vec![
+                            String::new(),
+                            code(lo),
+                            String::new(),
+                            String::new(),
+                            String::new(),
+                            code(hi),
+                            String::new(),
+                        ],
+                    }
+                } else {
+                    VerticalAxis {
+                        min: v - 1.,
+                        span: 2.,
+                        labels: vec![String::new(), code(v), String::new()],
+                    }
+                };
+            }
+        }
+        let pad_l = if self.axes["alignTimeAxis"] == true {
+            84.
+        } else {
+            left.width()
+        };
         let pad_r = right
             .as_ref()
             .map_or(if compact { 9. } else { 14. }, VerticalAxis::width);
@@ -152,11 +195,7 @@ impl ScopePlot {
         }
     }
 
-    pub(crate) fn x_bounds(
-        &self,
-        size: (f64, f64),
-        range: Option<(f64, f64)>,
-    ) -> (f64, f64, f64, f64) {
+    pub fn x_bounds(&self, size: (f64, f64), range: Option<(f64, f64)>) -> (f64, f64, f64, f64) {
         self.layout(size, range).x_bounds
     }
 }
@@ -198,6 +237,26 @@ mod tests {
     }
 
     #[test]
+    fn history_axes_share_time_positions_and_label_only_measured_codes() {
+        let mut plot = ScopePlot {
+            axes: serde_json::json!({"compact":true,"xMin":0.,"xMax":1.,"alignTimeAxis":true}),
+            curves: vec![curve(false, vec![[0., -0.0001], [1., 0.01]])],
+        };
+        let normal = plot.x_bounds((900., 160.), None);
+        plot.axes["bitfield"] = true.into();
+        plot.curves = vec![curve(false, vec![[0., 0.], [1., 8.]])];
+        let bits = plot.layout((900., 160.), None);
+        assert_eq!(normal, bits.x_bounds);
+        let labels = bits
+            .left
+            .labels
+            .iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>();
+        assert_eq!(labels, ["0x0000", "0x0008"]);
+    }
+
+    #[test]
     fn spectrum_layout_uses_the_visible_frequency_band() {
         let plot = ScopePlot {
             axes: serde_json::json!({"compact":true,"binHz":1.,"xMin":0.,"xMax":12.}),
@@ -208,6 +267,31 @@ mod tests {
         let zoom = plot.x_bounds(size, Some((9., 11.)));
         assert!(zoom.0 > full.0 && zoom.1 < full.1);
         assert_eq!((zoom.2, zoom.3), (9., 11.));
+    }
+
+    #[test]
+    fn zoomed_spectrum_keeps_ac_scale_at_zero_without_losing_dc() {
+        let mut plot = ScopePlot {
+            axes: serde_json::json!({"compact":true,"binHz":1.,"xMin":0.,"xMax":500.}),
+            curves: vec![
+                curve(
+                    false,
+                    vec![[0., 0.12], [1., 0.002], [2., 0.004], [70., 0.1]],
+                ),
+                curve(true, vec![[0., 2.], [1., 0.]]),
+            ],
+        };
+        let size = (840., 240.);
+        let before = plot.layout(size, Some((0.01, 50.01)));
+        let edge = plot.layout(size, Some((0., 50.)));
+        assert_eq!((edge.x_bounds.2, edge.x_bounds.3), (0., 50.));
+        assert_eq!(edge.left.span, before.left.span);
+        assert_eq!(edge.left.span, 0.004 * 1.08);
+        assert_eq!(edge.right.unwrap().span, 2. * 1.08);
+        assert_eq!(plot.layout(size, Some((0., 500.))).left.span, 0.12 * 1.08);
+        assert_eq!(plot.curves[0].points[0], [0., 0.12]);
+        plot.curves[0].points[0][1] = 0.;
+        assert_eq!(plot.layout(size, Some((0., 50.))).left.span, edge.left.span);
     }
 
     fn curve(right_axis: bool, points: Vec<[f64; 2]>) -> ScopeCurve {

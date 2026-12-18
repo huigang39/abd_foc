@@ -44,6 +44,9 @@ pub(super) fn layout_entries(
             };
             let page_name = page["title"].as_str().unwrap_or_default();
             let mut emit = |title: &str, kind: &str, field: &Value| {
+                if field["projectOnly"] == true {
+                    return;
+                }
                 let indices = match field["valuePath"].as_str() {
                     Some(path) => &code["sdoFieldIndices"][path],
                     None => &field["sdoIndex"],
@@ -64,7 +67,7 @@ pub(super) fn layout_entries(
                         }
                     }
                 }
-                if (matched && field["sdoProjectAlways"] != true)
+                if matched
                     || field["requiresSdo"] == true
                     || field["readonly"] == true
                     || (field["disabled"] == true && field["computed"] != true)
@@ -178,7 +181,28 @@ pub(super) fn layout_entries(
                             Some("field") if block["kind"] == "param_table" => {
                                 emit(title, "projectField", field);
                             }
-                            Some("field" | "data_table") => emit(title, "projectBlock", field),
+                            Some("field") => emit(title, "projectBlock", field),
+                            Some("data_table") => {
+                                emit(title, "projectBlock", field);
+                                if let Some(path) = field["detailCardsPath"]
+                                    .as_str()
+                                    .and_then(|p| p.strip_prefix("$code"))
+                                    && let Some(cards) = code.pointer(path).and_then(Value::as_array)
+                                {
+                                    for sub in cards {
+                                        let sub_title = sub["title"].as_str().unwrap_or(title);
+                                        for item in list(&sub["fields"]).iter().filter(|f| shown(f))
+                                        {
+                                            // Keep SDO-indexed parameters paired with device rows
+                                            // without duplicating compile-time fields already inline
+                                            // inside the fault table block above.
+                                            let mut sdo_only = item.clone();
+                                            sdo_only["requiresSdo"] = json!(true);
+                                            emit(sub_title, "projectSchema", &sdo_only);
+                                        }
+                                    }
+                                }
+                            }
                             _ => {}
                         }
                     }
@@ -372,7 +396,7 @@ mod tests {
         assert_eq!(
             selected.iter().map(|r| heading(r)).collect::<Vec<_>>(),
             [
-                "控制环选择",
+                "控制环开关",
                 "速度源",
                 "速度源",
                 "力矩环",
@@ -393,6 +417,29 @@ mod tests {
         assert_eq!(heading(state[0]), "CiA402 模式");
         assert!(state[0]["projectSelection"].is_object());
         assert_eq!(state[1]["label"], "延时");
+    }
+
+    #[test]
+    fn current_divider_is_first_and_board_pwm_keeps_carrier_and_deadtime() {
+        let wb: Value = serde_json::from_str(include_str!(
+            "../../../../../catalog/templates/joint-module.rtstudio.json"
+        )).unwrap();
+        let code = json!({"moduleCatalog":[{"id":"algo-current","params":[
+            {"key":"currentLoopDivider","type":"integer"},
+            {"key":"bandwidthHz","type":"number"}
+        ]}]});
+        let mut rows = Vec::new();
+        layout_entries(&mut rows, &wb, "configure", &code, |_| true);
+        assert!(!rows.iter().any(|r| heading(r) == "电流环频率"));
+        let current: Vec<_> = rows.iter().filter(|r| heading(r) == "电流环参数").collect();
+        assert_eq!(current.len(), 2);
+        assert_eq!(current[0]["projectSchema"]["key"], "currentLoopDivider");
+        assert_eq!(current[1]["projectSchema"]["key"], "bandwidthHz");
+        let pwm: Vec<_> = rows.iter().filter(|r| heading(r) == "PWM")
+            .map(|r| r["projectField"]["valuePath"].as_str().unwrap()).collect();
+        assert_eq!(pwm, ["$code/v3/board/power/pwmHz", "$code/v3/board/power/deadtimeNs"]);
+        assert!(!rows.iter().any(|r| r["projectField"]["valuePath"]
+            == "$code/configuration/instances/hw-peripherals/parameters/currentLoopDivider"));
     }
 
     #[test]
@@ -457,6 +504,16 @@ mod tests {
         for path in ["$act/id", "$act/name", "$code/boardPresetId", "$drv/name", "$code/configuration/target/mcu"] {
             assert!(!paths.contains(&path), "unexpected SDO field {path}");
         }
+        let board = list(&wb["workspaces"]).iter()
+            .flat_map(|w| list(&w["pages"])).find(|p| p["id"] == "board").unwrap();
+        let fields = list(&board["blocks"][0]["children"][0]["children"]);
+        for (path, op) in [("$code/boardPresetId", "apply_board_preset"),
+                           ("$drv/name", "set_pointer"), ("$code/configuration/target/mcu", "set_mcu")] {
+            let f = fields.iter().find(|f| f["valuePath"] == path).unwrap();
+            assert_eq!(f["projectOnly"], true);
+            assert_ne!(f["requiresSdo"], true, "{path} must be visible without a device");
+            assert_eq!(f["onChange"]["params"]["op"], op);
+        }
         assert!(paths.contains(&"$act/motor/ntcModel"));
         assert!(paths.contains(&"$code/boardNtcModel"));
         assert!(paths.contains(&"$code/driverDevices/encoderDeviceId"));
@@ -476,6 +533,20 @@ mod tests {
                     .is_some_and(|id| id.starts_with("project.")))
                 .all(|r| r["index"].is_null() && !is_live_entry(r))
         );
+    }
+
+    #[test]
+    fn indexed_torque_sensor_replaces_the_project_selector_in_sdo() {
+        let wb: Value = serde_json::from_str(include_str!(
+            "../../../../../catalog/templates/joint-module.rtstudio.json"
+        )).unwrap();
+        let code = json!({"sdoFieldIndices":{"$code/driverDevices/torqueDeviceId":"0x1280"}});
+        for preview in [true, false] {
+            let mut rows = vec![json!({"index":"0x1280","label":"力矩传感器型号","preview":preview})];
+            layout_entries(&mut rows, &wb, "configure", &code, |_| true);
+            assert_eq!(rows.iter().filter(|r| r["index"] == "0x1280").count(), 1);
+            assert!(!rows.iter().any(|r| r["projectField"]["valuePath"] == "$code/driverDevices/torqueDeviceId"));
+        }
     }
 
     #[test]
@@ -504,6 +575,43 @@ mod tests {
                 } else {
                     assert!(row.get("projectField").is_none());
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn zero_readbacks_appear_once_under_calibration_with_their_original_indices() {
+        let wb: Value = serde_json::from_str(include_str!(
+            "../../../../../catalog/templates/joint-module.rtstudio.json"
+        )).unwrap();
+        let code = json!({"sdoFieldIndices":{
+            "$sdo/param.1240":"0x1240", "$sdo/param.1250":"0x1250",
+            "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualMode":"0x1230"
+        }});
+        let preview = json!([
+            {"parameterId":0x1230,"moduleId":"actuator","group":"力矩传感器"},
+            {"parameterId":0x1240,"moduleId":"app-calibration","group":"力矩传感器标零","field":"$sdo/param.1240"},
+            {"parameterId":0x1250,"moduleId":"app-calibration","group":"力矩传感器标零","field":"$sdo/param.1250"}
+        ]);
+        for offline in [false, true] {
+            let mut rows = vec![
+                json!({"parameterId":0x1230,"writable":!offline,"preview":offline,"value":2}),
+                json!({"parameterId":0x1240,"writable":false,"preview":offline,"value":-0.41}),
+                json!({"parameterId":0x1250,"writable":false,"preview":offline,"value":206.6})
+            ];
+            order_entries(&mut rows, &preview, &wb, "configure");
+            rows.retain(|row| visible_sdo_entry(row, offline));
+            layout_entries(&mut rows, &wb, "configure", &code, |_| true);
+            rows.retain(|row| row["parameterId"].is_number());
+            assert_eq!(rows.len(), 3);
+            assert_eq!(module(&rows[0]).1, "执行器");
+            assert_eq!(heading(&rows[0]), "力矩传感器");
+            for (row, id) in rows[1..].iter().zip([0x1240, 0x1250]) {
+                assert_eq!(row["parameterId"], id);
+                assert_eq!(heading(row), "力矩传感器标零");
+                assert!(matches_filter(row, "算法", "校准", "标零"));
+                assert!(!matches_filter(row, "全部", "执行器", ""));
+                assert!(!is_live_entry(row));
             }
         }
     }
@@ -571,5 +679,50 @@ mod tests {
         order_entries(&mut rows, &Value::Null, &Value::Null, "");
         assert_eq!(heading(&rows[0]), "B");
         assert_eq!(heading(&rows[1]), "A");
+    }
+
+    #[test]
+    fn fault_table_detail_cards_match_sdo_rows_without_duplicating_compile_time_fields() {
+        let wb: Value = serde_json::from_str(include_str!(
+            "../../../../../catalog/templates/joint-module.rtstudio.json"
+        ))
+        .unwrap();
+        let code = json!({
+            "faultThresholdCards": [
+                {
+                    "id": "fault-phase_loss",
+                    "title": "电机缺相",
+                    "fields": [
+                        {"key": "durationMs", "label": "持续时间", "sdoIndex": "0xD510"},
+                        {"key": "phaseMinSamples", "label": "最少采样点数"}
+                    ]
+                },
+                {
+                    "id": "fault-motor_overtemperature",
+                    "title": "电机过温",
+                    "fields": [
+                        {"key": "warningC", "label": "警告阈值", "sdoIndex": "0xD310"}
+                    ]
+                }
+            ]
+        });
+        let preview = json!([
+            {"parameterId": 0xD310, "moduleId": "app-fault", "group": "电机过温"},
+            {"parameterId": 0xD510, "moduleId": "app-fault", "group": "缺相保护"}
+        ]);
+        let mut rows = vec![
+            json!({"index": "0xD310", "parameterId": 0xD310, "label": "警告阈值", "writable": true, "preview": false}),
+            json!({"index": "0xD510", "parameterId": 0xD510, "label": "持续时间", "writable": true, "preview": false}),
+        ];
+        order_entries(&mut rows, &preview, &wb, "configure");
+        layout_entries(&mut rows, &wb, "configure", &code, |_| true);
+        let fault_rows: Vec<_> = rows.iter().filter(|r| module(r).1 == "故障").collect();
+        assert_eq!(
+            fault_rows.iter().map(|r| heading(r)).collect::<Vec<_>>(),
+            ["故障开关", "故障表", "电机缺相", "电机过温"]
+        );
+        assert_eq!(fault_rows[2]["index"], "0xD510");
+        assert_eq!(fault_rows[3]["index"], "0xD310");
+        assert!(!fault_rows.iter().any(|r| r["label"] == "最少采样点数"));
     }
 }

@@ -43,6 +43,7 @@ const FAST_FIELDS: &[&str] = &[
     "recording",
     "recordingError",
     "enabled",
+    "disableAvailable",
     "actualSampleHz",
     "transport",
     "statusSummary",

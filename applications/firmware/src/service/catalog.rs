@@ -257,14 +257,6 @@ impl ProjectService {
                 divider["label"] = json!("PWM 分频系数");
                 divider["max"] = json!(65536);
                 visible_params.insert(0, divider);
-                let index = self.active_equipment_index("drivers");
-                visible_params.insert(1,json!({
-                    "key":"pwmHz", "label":"PWM 载波频率", "type":"integer",
-                    "pointer":format!("/catalog/drivers/{index}/pwmHz"),
-                    "unit":"Hz","min":1000, "options":[],
-                    "value":self.configuration["instances"][owner]["parameters"]["pwmHz"]
-                }));
-
                 let ad_cycles =
                     self.configuration["instances"]["algo-compensator"]["parameters"]["children"]
                         .as_array()

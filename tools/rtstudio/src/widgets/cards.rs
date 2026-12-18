@@ -18,7 +18,7 @@ pub fn kpi_tile(
         .px_3()
         .py_2()
         .rounded(px(10.0))
-        .bg(pal::CARD_SUBTLE)
+        .bg(pal::card_subtle())
         .border_1()
         .border_color(pal::BORDER)
         .gap_1()
@@ -65,6 +65,17 @@ pub fn section_card_stateful(
     card_enabled: bool,
 ) -> AnyElement {
     let t = title.into();
+    let background = if card_enabled {
+        pal::card_bg()
+    } else {
+        pal::MUTED_BG
+    };
+    let border = if card_enabled {
+        pal::control_border()
+    } else {
+        pal::BORDER
+    };
+    let mut highlight = None;
 
     let mut card = view()
         .app_class("shadow-2xs transition duration-150 ease-out")
@@ -72,23 +83,15 @@ pub fn section_card_stateful(
         .flex_col()
         .w_full()
         .rounded(px(12.0))
-        .bg(if card_enabled {
-            pal::CARD_BG
-        } else {
-            pal::MUTED_BG
-        })
+        .bg(background)
         .border_1()
-        .border_color(if card_enabled {
-            pal::CONTROL_BORDER
-        } else {
-            pal::BORDER
-        })
         .overflow_hidden();
 
     if !t.trim().is_empty()
         && let Some(reg) = use_context::<PageTocRegistry>()
     {
         let entry_id = reg.alloc_id();
+        highlight = Some(reg.highlight(entry_id));
         let blk_ord = reg.block_order;
         let card_ref = element_ref();
         let toc_title = t.clone();
@@ -104,6 +107,10 @@ pub fn section_card_stateful(
         );
     }
 
+    card = card.border_color(move || {
+        highlight.map_or(border, |h| h.tint(border, pal::primary_border(), 1.))
+    });
+
     if !t.is_empty() || header_right.is_some() {
         let mut hdr = view()
             .flex()
@@ -113,11 +120,7 @@ pub fn section_card_stateful(
             .gap_3()
             .px_3p5()
             .py_2()
-            .bg(if card_enabled {
-                pal::CARD_BG
-            } else {
-                pal::MUTED_BG
-            })
+            .bg(move || highlight.map_or(background, |h| h.tint(background, pal::primary(), 0.42)))
             .border_b_1()
             .border_color(pal::BORDER);
         if !t.is_empty() {

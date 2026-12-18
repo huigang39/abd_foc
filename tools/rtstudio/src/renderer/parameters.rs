@@ -11,6 +11,7 @@ pub(super) struct ParameterRow {
 #[derive(Clone, Copy)]
 pub(super) enum ParameterColumns {
     Indexed { compact: bool },
+    Stored { compact: bool },
     Plain,
 }
 
@@ -25,6 +26,8 @@ pub(super) fn parameter_table(
     let (index_width, label_width, range_width) = match columns {
         ParameterColumns::Indexed { compact: true } => (78., 124., 128.),
         ParameterColumns::Indexed { compact: false } => (94., 168., 148.),
+        ParameterColumns::Stored { compact: true } => (78., 124., 92.),
+        ParameterColumns::Stored { compact: false } => (94., 168., 148.),
         ParameterColumns::Plain => (0., 168., 148.),
     };
     let value_width = 144.;
@@ -34,7 +37,7 @@ pub(super) fn parameter_table(
         .items_center()
         .px_3p5()
         .py_1p5()
-        .bg(pal::CARD_SUBTLE)
+        .bg(pal::card_subtle())
         .border_b_1()
         .border_color(pal::BORDER)
         .when(index_width > 0., |header| {
@@ -67,7 +70,7 @@ pub(super) fn parameter_table(
                 .text_color(pal::TEXT_MUTED),
         )
         .child(
-            text("范围")
+            text(if matches!(columns, ParameterColumns::Stored { .. }) { "单位" } else { "范围" })
                 .w(px(range_width))
                 .flex_shrink_0()
                 .text_xs()
@@ -76,6 +79,7 @@ pub(super) fn parameter_table(
         );
 
     let total = rows.len();
+    let row_padding = f32::from(crate::theme::live::current().layout.row_padding);
     let mut body = view().flex().flex_col().w_full();
     for (
         idx,
@@ -94,7 +98,7 @@ pub(super) fn parameter_table(
                 .flex_row()
                 .items_center()
                 .px_3p5()
-                .py_1p5()
+                .py(px(row_padding))
                 .when(idx + 1 < total, |v| {
                     v.border_b_1().border_color(pal::BORDER)
                 })
@@ -209,7 +213,7 @@ pub(super) fn render_param_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
                         && dc.eval_when(&item["disabledWhen"]));
                 let index = item["valuePath"]
                     .as_str()
-                    .filter(|_| !project_only)
+                    .filter(|_| !project_only && item["projectOnly"] != true)
                     .and_then(|path| dc.code["sdoFieldIndices"][path].as_str())
                     .map(str::to_owned);
                 if item["requiresSdo"] == true && index.is_none() {
@@ -351,7 +355,7 @@ fn schema_cards(ctx: &StudioCtx, cards: &[Value]) -> AnyElement {
     if cards.is_empty() {
         return view().into_element();
     }
-    let mut stack = view().flex().flex_col().w_full().gap_3p5();
+    let mut stack = Vec::new();
     for card in cards {
         let title = card["title"].as_str().unwrap_or("").to_owned();
         let Some(fields) = card["fields"].as_array() else {
@@ -360,14 +364,14 @@ fn schema_cards(ctx: &StudioCtx, cards: &[Value]) -> AnyElement {
         if fields.is_empty() {
             continue;
         }
-        stack = stack.child(section_card(
+        stack.push((fields.len(), section_card(
             title,
             "",
             None,
             build_schema_param_table(ctx, fields, false),
-        ));
+        )));
     }
-    stack.into_element()
+    grouped_configuration_cards(stack)
 }
 
 pub(super) fn render_schema_descriptor_control(

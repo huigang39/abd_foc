@@ -16,7 +16,7 @@ pub(super) fn pendulum_view(
         } else if f.angle_rad.is_none() {
             "等待位置反馈".to_owned()
         } else {
-            format!("{} · 0° 取{}", f.axis, f.zero_label)
+            format!("{} · 0 deg 取{}", f.axis, f.zero_label)
         }
     });
     let metric = |name: &'static str, value: String| {
@@ -94,7 +94,7 @@ pub(super) fn pendulum_view(
             let f = frame.get();
             let angle = f
                 .angle_rad
-                .map(|x| format!("{:.1}°", (x.to_degrees() * 10.).round() / 10. + 0.))
+                .map(|x| format!("{:.1} deg", (x.to_degrees() * 10.).round() / 10. + 0.))
                 .unwrap_or_else(|| "—".into());
             let speed = f
                 .speed_rad_s
@@ -107,7 +107,7 @@ pub(super) fn pendulum_view(
                 .gap_2()
                 .px_3p5()
                 .py_2p5()
-                .bg(pal::CARD_SUBTLE)
+                .bg(pal::card_subtle())
                 .border_t_1()
                 .border_color(pal::BORDER)
                 .child(metric("摆角", angle))

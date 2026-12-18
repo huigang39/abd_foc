@@ -131,9 +131,6 @@ fn allocated_sections(out_dir: &Path, core: &str) -> Option<Vec<Range<u64>>> {
 }
 
 fn physical_ram(definitions: &[Value], sections: Vec<Range<u64>>, core: &str) -> Vec<Value> {
-    if sections.is_empty() {
-        return Vec::new();
-    }
     let occupied = merge(sections);
     definitions
         .iter()
@@ -147,6 +144,15 @@ fn physical_ram(definitions: &[Value], sections: Vec<Range<u64>>, core: &str) ->
             Some(usage)
         })
         .collect()
+}
+
+pub(crate) fn planned_ram(mcu: &str) -> Vec<Value> {
+    let definition = crate::configuration::mcu_definition(mcu);
+    let mut rows = physical_ram(crate::configuration::items(&definition["ramRegions"]), vec![], "");
+    for row in &mut rows {
+        row["status"] = json!("待编译");
+    }
+    rows
 }
 
 fn flash_row(images: &[Value], core: &str, flash: &Range<u64>) -> Option<Value> {
@@ -212,6 +218,10 @@ pub(crate) fn collect(out_dir: &Path, manifest: &Value) -> Vec<Value> {
     } else {
         ""
     };
+    // A failed ELF read must not produce a report claiming zero usage.
+    if combined.is_empty() {
+        return result;
+    }
     let mut memory = physical_ram(ram, combined, core);
     memory.extend(result);
     memory

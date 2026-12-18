@@ -91,3 +91,23 @@ fn identification_and_compensation_leave_no_target_on_stop() {
     runtime.stop();
     assert!(!runtime.running());
 }
+
+#[test]
+fn runtime_defaults_to_full_turn_and_switches_modes() {
+    let mut runtime = GravityRuntime::default();
+    assert_eq!(runtime.mode, GravityIdMode::FullTurn);
+    let snap = runtime.to_json("N·m");
+    assert_eq!(snap["idMode"], "full_turn");
+    assert_eq!(snap["totalWaypoints"], FULL_TURN_BINS);
+    assert_eq!(snap["sweptDeg"], 0.0);
+
+    runtime.set_params(&serde_json::json!({"idMode": "swing", "rampSpeedRadS": 0.4}));
+    assert_eq!(runtime.mode, GravityIdMode::Swing);
+    assert_eq!(runtime.ramp_speed_rad_s, 0.4);
+    let swing_snap = runtime.to_json("N·m");
+    assert_eq!(swing_snap["idMode"], "swing");
+    assert_eq!(swing_snap["totalWaypoints"], 13);
+
+    runtime.set_params(&serde_json::json!({"idMode": "full_turn"}));
+    assert_eq!(runtime.mode, GravityIdMode::FullTurn);
+}

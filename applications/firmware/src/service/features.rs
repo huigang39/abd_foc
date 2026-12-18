@@ -73,54 +73,73 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
     let need_tq = (!has_torque).then_some("需先在「执行器」中添加力矩传感器");
     let need_enc = (!has_encoder).then_some("需先在「执行器」中添加编码器");
 
-    fn fault_category_group(kind: &str) -> (usize, &'static str) {
-        match kind {
-            "motor_overtemperature"
-            | "phase_loss"
-            | "encoder_timeout"
-            | "encoder_checksum"
-            | "gw_overspeed"
-            | "gw_airgap"
-            | "gw_overtemperature"
-            | "torque_timeout"
-            | "torque_checksum"
-            | "overspeed" => (0, "执行器"),
-            "phase_current"
-            | "phase_current_offset"
-            | "adc"
-            | "bus_undervoltage"
-            | "bus_overvoltage"
-            | "gate_driver"
-            | "hardware"
-            | "predriver"
-            | "inverter_overtemperature" => (1, "驱动板"),
-            "encoder_electrical_offset" | "torque_zero" => (3, "校准"),
-            id if id.starts_with("calibration") => (3, "校准"),
-            _ => (2, "软件"),
-        }
-    }
-
-    let mut fault_ranked: Vec<(usize, usize, Value)> = configuration::catalog()["faults"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    // Display order only. The firmware's detection order and bit positions
+    // are independent of the fault selector.
+    const ACTUATOR: &[&str] = &[
+        "phase_loss", "motor_overtemperature",
+        "encoder_timeout", "encoder_checksum", "torque_timeout", "torque_checksum",
+    ];
+    use crate::deployment::calibration_faults::{REASONS, reason, subgroup, title};
+    let presets = configuration::items(&configuration::catalog()["faults"]);
+    let mut fault_ranked: Vec<(usize, usize, Value)> = presets.iter()
         .enumerate()
         .filter(|(_, p)| p["template"].is_object())
         .filter_map(|(idx, p)| {
             let kind = p["id"].as_str()?;
-            if firmware_policy::fault_unavailable_reason(kind).is_some() {
+            if matches!(kind, "torque_zero" | "calibration") || firmware_policy::fault_unavailable_reason(kind).is_some() {
                 return None;
             }
-            let title = configuration::label(&p["title"]).to_owned();
-            let reason = fault_prerequisite_reason(config, kind);
-            let (grp_rank, grp_name) = fault_category_group(kind);
-            let mut opt = make_prereq_opt(kind, &title, reason);
-            opt["group"] = json!(grp_name);
-            Some((grp_rank, idx, opt))
+            if !crate::deployment::calibration_faults::applicable(config, kind) {
+                return None;
+            }
+            let label = title(kind, configuration::label(&p["title"]));
+            let mut opt = make_prereq_opt(kind, label, fault_prerequisite_reason(config, kind));
+            let category = firmware_policy::fault_category(kind);
+            opt["group"] = json!(category);
+            if let Some(name) = subgroup(kind) {
+                opt["subgroup"] = json!(name);
+            }
+            let rank = if let Some(r) = reason(kind) {
+                let code = deployment::fault_codes::reason_code(config, r);
+                opt["codeHex"] = json!(format!("0x{code:04X}"));
+                let note = if category == "软件" && crate::sensorless::selection(config) != "none" {
+                    "。无感运行需要选齐当前启动方式的全部无感保护项"
+                } else { "" };
+                opt["tooltip"] = json!(format!("0x{code:04X} · {}{note}",r.message));
+                // Keep all software reasons together, without a calibration subgroup.
+                let base = if category == "软件" {
+                    presets.len() + ACTUATOR.len()
+                } else { 0 };
+                base + 2 * REASONS.iter().position(|other| other.code == r.code)? + 1
+            } else if kind == "encoder_electrical_offset" {
+                2 * REASONS.iter().position(|r| r.code == 0xc001)?
+            } else {
+                ACTUATOR.iter().position(|id| *id == kind).unwrap_or(idx + ACTUATOR.len())
+            };
+            let category_rank = firmware_policy::FAULT_CATEGORIES.iter().position(|&g| g == category)?;
+            Some((category_rank, rank, opt))
         })
         .collect();
     fault_ranked.sort_by_key(|(gr, idx, _)| (*gr, *idx));
-    let fault_options: Vec<Value> = fault_ranked.into_iter().map(|(_, _, o)| o).collect();
+    let mut fault_options: Vec<Value> = fault_ranked.into_iter().map(|(_, _, o)| o).collect();
+    // Sort only slots previously moved in the same section. New and disabled
+    // items cannot displace a different section or split its heading.
+    let table = &config["design"]["faultTable"];
+    let mut sections = BTreeMap::new();
+    for (index, option) in fault_options.iter().enumerate() {
+        let kind = option["value"].as_str().unwrap_or_default();
+        if let Some(order) = table[kind]["order"].as_u64() {
+            let key = (option["group"].to_string(), option["subgroup"].to_string());
+            sections.entry(key).or_insert_with(Vec::new).push((index, order, option.clone()));
+        }
+    }
+    for section in sections.values_mut() {
+        let slots: Vec<_> = section.iter().map(|r| r.0).collect();
+        section.sort_by_key(|r| r.1);
+        for (slot, (_, _, option)) in slots.into_iter().zip(section) {
+            fault_options[slot] = option.take();
+        }
+    }
 
     json!({
         "observer": [
@@ -363,11 +382,6 @@ pub(super) fn fault_prerequisite_reason(config: &Value, kind: &str) -> Option<&'
     let has_torque = hw_drv["torqueCapability"].as_str() == Some("present");
 
     match kind {
-        "sensorless" => {
-            if crate::sensorless::selection(config) == "none" {
-                return Some("需先在「观测器」中启用无感控制");
-            }
-        }
         "torque_zero" | "torque_timeout" | "torque_checksum" => {
             if !has_torque {
                 return Some("需先在「执行器」中添加力矩传感器");

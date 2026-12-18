@@ -13,7 +13,7 @@ fn boot_addresses(plan: &Value) -> Option<[(&'static str, String); 2]> {
     } else {
         let reset = plan["entry"].as_u64().map(|entry| format!("0x{entry:08X}"));
         Some([
-            ("向量表", format!("0x{base:08X}")),
+            (if plan["bootVectorAddress"].is_number() { "镜像基址" } else { "向量表" }, format!("0x{base:08X}")),
             ("复位入口", reset.unwrap_or_else(|| "编译后显示".into())),
         ])
     }
@@ -109,7 +109,7 @@ pub(super) fn render_env_checks_grid_block(ctx: &StudioCtx, block: &Value) -> An
                         .px_3()
                         .py_2p5()
                         .rounded_md()
-                        .bg(pal::CARD_SUBTLE)
+                        .bg(pal::card_subtle())
                         .border_1()
                         .border_color(pal::BORDER)
                         .child(
@@ -132,71 +132,218 @@ pub(super) fn render_env_checks_grid_block(ctx: &StudioCtx, block: &Value) -> An
     .into_element()
 }
 
+fn component_check(checked: bool, enabled: bool, toggle: impl Fn() + 'static) -> AnyElement {
+    let control = view().w(px(17.)).h(px(17.)).flex_shrink_0().flex().items_center().justify_center()
+        .rounded(px(4.)).border_1()
+        .border_color(if checked { pal::primary_border() } else { pal::control_border() })
+        .bg(if checked { pal::primary() } else { pal::POPOVER_BG })
+        .when(checked, |v| v.child(icon_svg("check", 13.).text_color(pal::primary_fg())));
+    if enabled {
+        control.on_press(move || toggle()).into_element()
+    } else {
+        control.opacity(0.35).into_element()
+    }
+}
+
+fn component_versions(item: &Value) -> Vec<Value> {
+    let mut options = vec![json!({
+        "value":"current", "label":item["installed"],
+        "note": if item["ready"] == true { "当前" } else { "" }
+    })];
+    let saved = item["versions"].as_array().map_or(&[][..], Vec::as_slice);
+    if item["available"] == true && item["id"] != "app" && !saved.iter().any(|v| v["latest"] == true) {
+        options.push(json!({"value":"online","label":item["version"],"note":"在线"}));
+    }
+    options.extend_from_slice(saved);
+    options
+}
+
+#[test]
+fn component_picker_distinguishes_current_saved_and_online_versions() {
+    let mut item = json!({"id":"codebase","ready":true,"available":true,
+        "installed":"2.8.0","version":"2.8.1",
+        "versions":[{"value":"saved","label":"2.7.0+225c33a","note":"已安装"}]});
+    let options = component_versions(&item);
+    assert_eq!(options[0]["note"], "当前");
+    assert_eq!(options[1]["value"], "online");
+    assert_eq!(options[2]["label"], "2.7.0+225c33a");
+    item["versions"][0] = json!({"value":"cached","label":"2.8.1","latest":true});
+    let options = component_versions(&item);
+    assert_eq!(options.len(), 2);
+    assert_eq!(options[1]["value"], "cached");
+}
+
 pub(super) fn render_component_updates(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let items = block["itemsPath"].as_str().unwrap_or_default().to_owned();
     let c = ctx.clone();
+    let selection = signal(std::collections::BTreeSet::<String>::new());
+    let targets = signal(std::collections::BTreeMap::<String, String>::new());
     dynamic(move || {
         with_tracked_data(&c, false, false, |dc| {
             let entries = dc.rows(&items);
             if entries.is_empty() {
-                return text("检查 RTStudio、命令行工具、源码库和各平台 SDK 的可用版本。")
+                return text("检查 ABD-FOC、源码库和各平台 SDK 的可用版本。")
                     .text_xs()
                     .text_color(pal::TEXT_MUTED)
                     .into_element();
             }
-            let mut list = view().flex().flex_col().w_full().gap_2();
+            let jobs = c.component_jobs.get();
+            let busy = c.active_job.get().is_some();
+            let locked = busy && jobs.running.is_empty();
+            let picked = targets.get();
+            let eligible = |row: &Value| {
+                let id = row["id"].as_str().unwrap_or_default();
+                row["available"] == true && row["id"] != "app" && !locked && jobs.status(id).is_none()
+                    && !picked.get(id).is_some_and(|key| row["versions"].as_array()
+                        .is_some_and(|list| list.iter().any(|v| v["value"] == key.as_str())))
+            };
+            let chosen = selection.get();
+            let selectable = entries.iter().filter(|r| eligible(r) && r["local"] != true)
+                .filter_map(|r| r["id"].as_str().map(str::to_owned)).collect::<Vec<_>>();
+            let checked = !selectable.is_empty() && selectable.iter().all(|k| chosen.contains(k));
+            let batch = entries.iter().filter(|r| eligible(r) && chosen.contains(r["id"].as_str().unwrap_or_default()))
+                .map(|r| json!({"component":r["id"]})).collect::<Vec<_>>();
+            let apply = c.clone();
+            let install = if jobs.running.is_empty() { "安装所选" } else { "加入队列" };
+            let status = if jobs.running.is_empty() { String::new() } else {
+                format!("安装中 {}  ·  排队 {}", jobs.running.len(), jobs.queued.len())
+            };
+            let mut list = view().flex().flex_col().w_full().gap_2()
+                .child(view().flex().flex_row().items_center().gap_2().px_3()
+                    .child(component_check(checked, !selectable.is_empty(), move || {
+                        selection.update(|set| {
+                            for k in &selectable {
+                                if checked { set.remove(k); } else { set.insert(k.clone()); }
+                            }
+                        });
+                    }))
+                    .child(text("全选").text_sm().text_color(pal::TEXT_SECONDARY))
+                    .child(text(status).flex_1().text_xs().text_color(pal::TEXT_MUTED))
+                    .child(action_btn(format!("{install} ({})", batch.len()), Some("download"), BtnTone::Primary, batch.is_empty(),
+                        move || {
+                            selection.set(Default::default());
+                            apply.install_components(batch.clone());
+                        })));
+            let installed_updater = crate::extension::current()
+                .updates
+                .and_then(|u| (u.installed_base)())
+                .is_some();
             for item in entries {
                 let available = item["available"] == true;
+                if item["id"] == "app" && (!available || installed_updater) { continue; }
                 let name = item["label"].as_str().unwrap_or_default().to_owned();
                 let installed = item["installed"].as_str().unwrap_or_default();
                 let version = item["version"].as_str().unwrap_or_default();
                 let size = item["size"].as_u64().unwrap_or(0) as f64 / 1048576.0;
-                let mut row = view()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded_md()
-                    .bg(pal::CARD_SUBTLE)
-                    .child(
-                        text(name)
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(pal::TEXT_PRIMARY),
-                    );
-                if available {
-                    let action = json!({
-                        "label": if item["id"]=="app" { "下载安装程序" } else { "下载并更新" },
-                        "onClick": {"action":"rpc","service":"rtcode","method":"components.update",
-                            "params":{"component":item["id"]}}
-                    });
-                    row = row
-                        .child(
-                            text(format!("{installed}  →  {version}  ·  {size:.1} MB"))
-                                .text_xs()
-                                .text_color(pal::TEXT_SECONDARY),
-                        )
-                        .child(render_button_spec(&c, &action));
+                let ready = item["ready"] == true;
+                let id = item["id"].as_str().unwrap_or_default().to_owned();
+                let pending = jobs.status(&id);
+                let disabled = locked || pending.is_some();
+                let mut actions = view().flex().flex_row().flex_wrap().items_center().justify_end()
+                    .flex_1().min_w(px(0.)).gap_1p5();
+                let options = component_versions(item);
+                let selected = picked.get(&id).map(String::as_str)
+                    .filter(|key| options.iter().any(|v| v["value"] == *key)).unwrap_or("current");
+                let local_switch = !matches!(selected, "current" | "online");
+                let pick_id = id.clone();
+                let picker = if item["id"] == "app" {
+                    text(installed.to_owned()).text_xs().text_color(pal::TEXT_SECONDARY).into_element()
+                } else if busy || options.len() == 1 {
+                    crate::widgets::readonly_dropdown(&json!(selected), &options, "选择版本", 180.)
                 } else {
-                    row = row.child(
-                        text(if item["version"].is_null() {
-                            installed.to_owned()
-                        } else {
-                            format!("{installed}  ·  已是最新")
-                        })
-                        .text_xs()
-                        .text_color(if item["ready"] == true {
-                            pal::SUCCESS
-                        } else {
-                            pal::TEXT_MUTED
-                        }),
-                    );
+                    crate::widgets::dropdown_select(&json!(selected), &options, "选择版本", 180., move |v| {
+                        let Some(key) = v.as_str() else { return };
+                        targets.update(|map| {
+                            if key == "current" { map.remove(&pick_id); }
+                            else { map.insert(pick_id.clone(), key.to_owned()); }
+                        });
+                        if !matches!(key, "current" | "online") {
+                            selection.update(|set| { set.remove(&pick_id); });
+                        }
+                    })
+                };
+                if item["id"] != "app" {
+                    let picker = c.clone();
+                    let target = id.clone();
+                    actions = actions.child(view().flex().flex_col().w(px(82.))
+                        .child(action_btn("离线安装", None, BtnTone::Outline, disabled, move || {
+                            picker.pick_component_files(target.clone());
+                        })));
                 }
+                let action = if local_switch {
+                    let switch = c.clone();
+                    let key = id.clone();
+                    let version_id = selected.to_owned();
+                    Some(action_btn("切换版本", None, BtnTone::Primary, busy, move || {
+                        targets.update(|map| { map.remove(&key); });
+                        switch.call_rtcode("components.switch",
+                            json!({"component":key,"versionId":version_id}), None);
+                    }))
+                } else if available {
+                    let label = if item["id"] == "app" { "下载安装程序" }
+                        else if !ready { "在线安装" }
+                        else if item["local"] == true { "切换至发布版" }
+                        else { "在线更新" };
+                    let tone = if item["local"] == true { BtnTone::Outline } else { BtnTone::Primary };
+                    let target = item["id"].clone();
+                    let download = c.clone();
+                    Some(action_btn(label, None, tone, disabled || (busy && target == "app"), move || {
+                        if target == "app" {
+                            download.call_rtcode("components.update", json!({"component":target}), None);
+                        } else {
+                            targets.update(|map| { map.remove(target.as_str().unwrap_or_default()); });
+                            download.install_components(vec![json!({"component":target})]);
+                        }
+                    }))
+                } else {
+                    let external = match item["id"].as_str() {
+                        Some("psc3") => Some(("官方下载", "https://softwaretools.infineon.com/tools/com.ifx.tb.tool.modustoolboxsetup")),
+                        Some("ethercat-ssc") => Some(("官方申请", "https://www.ethercat.org/ssc/")),
+                        _ => None,
+                    };
+                    external.map(|(label, url)| action_btn(label, None, BtnTone::Outline, false, move || {
+                        spawn(async move { let _ = nsh_core::element::open_url(url).await; });
+                    }))
+                };
+                if let Some(action) = action {
+                    actions = actions.child(view().flex().flex_col().w(px(102.)).child(action));
+                } else {
+                    actions = actions.child(view().w(px(102.)).flex().items_center().justify_center()
+                        .child(text(if version.is_empty() { "" } else { "已是最新" }).text_xs().text_color(pal::SUCCESS)));
+                }
+                let target = if selected != "current" && ready { format!("当前 {installed}") }
+                    else if available && selected == "current" { format!("→  {version}") }
+                    else { String::new() };
+                let amount = if available && !local_switch { format!("{size:.1} MB") } else { String::new() };
+                let drop_ctx = c.clone();
+                let drop_id = id.clone();
+                let key = id.clone();
+                let result = jobs.results.get(&id);
+                let badge = pending.unwrap_or(match result {
+                    Some(true) => "已安装",
+                    Some(false) => "失败",
+                    None => "",
+                });
+                let row = view().flex().flex_row().items_center().w_full().gap_2()
+                    .px_3().py_2().rounded_md().bg(pal::card_subtle())
+                    .on_file_drop(move |event: &nsh_core::element::FileDropEvent| {
+                        if disabled || drop_id == "app" { return; }
+                        let paths = event.uris.iter().filter_map(|uri| nsh_core::access::file_url_path(uri)).collect();
+                        drop_ctx.install_component_files(&drop_id, paths);
+                    })
+                    .child(component_check(chosen.contains(&id) && eligible(item), eligible(item), move || {
+                        selection.update(|values| {
+                            if !values.remove(&key) { values.insert(key.clone()); }
+                        });
+                    }))
+                    .child(text(name).w(px(106.)).truncate().text_sm().font_weight(FontWeight::MEDIUM).text_color(pal::TEXT_PRIMARY))
+                    .child(view().w(px(180.)).child(picker))
+                    .child(text(target).w(px(96.)).truncate().text_xs().text_color(pal::TEXT_SECONDARY))
+                    .child(text(amount).w(px(54.)).truncate().text_xs().text_color(pal::TEXT_SECONDARY))
+                    .child(text(badge).w(px(46.)).text_xs().text_color(if result == Some(&false) && pending.is_none() {
+                        pal::DANGER
+                    } else { pal::brand_ink() }))
+                    .child(actions);
                 list = list.child(row);
             }
             list.into_element()
@@ -218,7 +365,7 @@ pub(super) fn render_status_banner_block(ctx: &StudioCtx, block: &Value) -> AnyE
         view()
             .p_2p5()
             .rounded_md()
-            .bg(pal::CARD_SUBTLE)
+            .bg(pal::card_subtle())
             .border_1()
             .border_color(pal::BORDER)
             .child(text(txt).text_xs().text_color(pal::TEXT_PRIMARY))
@@ -245,7 +392,7 @@ pub(super) fn render_status_control_box_block(ctx: &StudioCtx, block: &Value) ->
         .p_2p5()
         .gap_2()
         .rounded_lg()
-        .bg(pal::CARD_SUBTLE)
+        .bg(pal::card_subtle())
         .border_1()
         .border_color(pal::BORDER);
 
@@ -390,7 +537,7 @@ pub(super) fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElemen
                             .py_2()
                             .gap_1()
                             .rounded_md()
-                            .bg(pal::CARD_BG)
+                            .bg(pal::card_bg())
                             .border_1()
                             .border_color(pal::BORDER)
                             .child(
@@ -412,7 +559,7 @@ pub(super) fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElemen
                             .px_2p5()
                             .py_1p5()
                             .rounded_md()
-                            .bg(pal::CARD_BG)
+                            .bg(pal::card_bg())
                             .border_1()
                             .border_color(pal::BORDER)
                             .child(text(lbl.to_owned()).text_xs().text_color(pal::TEXT_FAINT))

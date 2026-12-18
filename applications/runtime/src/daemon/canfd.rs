@@ -1,5 +1,39 @@
 use super::*;
 
+// Standard ABD TxPDO only. A tagged error and progress are mutually exclusive.
+// Return whether this device implements the revised temperature bands.
+fn decode_diagnostics(data: &[u8], values: &mut BTreeMap<String, f64>) -> bool {
+    if data.len() < 64 || !values.contains_key("pending_calibration_confirm")
+        || !values.contains_key("calibration_progress") {
+        return false;
+    }
+    let slot = u16::from_le_bytes([data[52], data[53]]);
+    let failed = data[54] & 0x80 != 0;
+    let revised = failed || slot & 0x4000 != 0;
+    if revised {
+        values.insert("pending_calibration_confirm".into(), f64::from(data[54] & 0x7f));
+        values.insert("calibration_progress".into(), if failed { 0. } else { f64::from(slot & 1023) / 10. });
+    }
+    values.insert("error_code".into(), if failed { f64::from(slot) } else { 0. });
+    revised
+}
+
+#[test]
+fn canfd_error_slot_is_never_decoded_as_percent() {
+    let mut values = BTreeMap::from([("pending_calibration_confirm".into(), 0.), ("calibration_progress".into(), 0.)]);
+    let mut data = [0; 64];
+    assert!(!decode_diagnostics(&data, &mut values));
+    data[52..55].copy_from_slice(&[0x5d, 0xc0, 0xdf]);
+    assert!(decode_diagnostics(&data, &mut values));
+    assert_eq!(values["error_code"], 0xc05d as f64);
+    assert_eq!(values["calibration_progress"], 0.);
+    assert_eq!(values["pending_calibration_confirm"], 95.);
+    data[52..55].copy_from_slice(&[0xe8, 0x43, 94]);
+    assert!(decode_diagnostics(&data, &mut values));
+    assert_eq!(values["error_code"], 0.);
+    assert_eq!(values["calibration_progress"], 100.);
+}
+
 impl RtlinkDaemonState {
     pub(super) fn tick_canfd_session(
         &mut self,
@@ -91,7 +125,12 @@ impl RtlinkDaemonState {
                         if stamp.is_some() && stamp == self.canfd_last_hw_us {
                             continue;
                         }
-                        let decoded = spec.tx_pdo.decode_entries(&f.data);
+                        let mut decoded = spec.tx_pdo.decode_entries(&f.data);
+                        let revised = decode_diagnostics(&f.data, &mut decoded);
+                        if let Some(bits) = decoded.get_mut("completed_calibrations") {
+                            self.thermal_friction_supported = revised && *bits as u8 & 0x80 != 0;
+                            *bits = f64::from(*bits as u8 & 0x7f);
+                        }
                         for entry in &spec.tx_pdo.entries {
                             if !decoded.contains_key(&entry.id) {
                                 self.txpdo_values.remove(&entry.id);
@@ -203,7 +242,7 @@ impl RtlinkDaemonState {
             } else {
                 want_cw
             };
-            (stepped_cw, 0u8, false)
+            (self.pp_controlword(stepped_cw, cur_statusword), 0u8, false)
         };
 
         let (eff_target, eff_vel_ff, eff_trq_ff) =
@@ -212,6 +251,7 @@ impl RtlinkDaemonState {
         let mut sig_h = std::collections::hash_map::DefaultHasher::new();
         use std::hash::{Hash, Hasher};
         eff_ctrl.hash(&mut sig_h);
+        self.pp_hold.hash(&mut sig_h);
         desired_mode.hash(&mut sig_h);
         eff_flags.hash(&mut sig_h);
         eff_target.to_bits().hash(&mut sig_h);
@@ -269,18 +309,36 @@ impl RtlinkDaemonState {
 
             let brs = self.canfd_data_bps > self.canfd_nominal_bps;
             let rx_cob = u32::from(spec.rx_pdo_cob_base + u16::from(self.canfd_node_id));
+            let mut sent_rxpdo = false;
             if let Some(ch_ref) = live_canfd.as_ref()
                 && ch_ref.send_fd(rx_cob, false, brs, &payload).is_ok()
             {
+                sent_rxpdo = true;
+                self.pp_sent(eff_ctrl);
                 if force_tx {
                     self.can_pulse_sent(Instant::now());
                 }
                 self.last_cmd_signature = cmd_sig;
                 self.last_cmd_write_at = Some(Instant::now());
             }
+
+            if sent_rxpdo
+                && eff_flags == 0
+                && !self.sound_frame_dirty
+                && let Some(snd) = self.pending_sound_frame
+                && let Some(ch_ref) = live_canfd.as_ref()
+            {
+                let mut snd_buf = [0u8; 20];
+                for (i, &val) in snd.iter().enumerate() {
+                    snd_buf[i * 4..i * 4 + 4].copy_from_slice(&val.to_le_bytes());
+                }
+                let snd_cob = 0x220u32 + u32::from(self.canfd_node_id);
+                let _ = ch_ref.send_fd(snd_cob, false, brs, &snd_buf);
+            }
         }
 
-        if let Some(snd) = self.pending_sound_frame.take()
+        if self.sound_frame_dirty
+            && let Some(snd) = self.pending_sound_frame
             && let Some(ch_ref) = live_canfd.as_ref()
         {
             let mut snd_buf = [0u8; 20];
@@ -289,7 +347,12 @@ impl RtlinkDaemonState {
             }
             let brs = self.canfd_data_bps > self.canfd_nominal_bps;
             let snd_cob = 0x220u32 + u32::from(self.canfd_node_id);
-            let _ = ch_ref.send_fd(snd_cob, false, brs, &snd_buf);
+            if ch_ref.send_fd(snd_cob, false, brs, &snd_buf).is_ok() {
+                self.sound_frame_dirty = false;
+                if !self.midi.playing || self.midi.paused {
+                    self.pending_sound_frame = None;
+                }
+            }
         }
 
         if self

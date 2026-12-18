@@ -13,9 +13,9 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
         .p(px(3.0))
         .flex_shrink_0()
         .rounded(px(10.0))
-        .bg(pal::CARD_BG)
+        .bg(pal::card_bg())
         .border_1()
-        .border_color(pal::CONTROL_BORDER)
+        .border_color(pal::control_border())
         .app_class("shadow-2xs")
         .child(
             view()

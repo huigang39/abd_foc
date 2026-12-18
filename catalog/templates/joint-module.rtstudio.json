@@ -1,9 +1,9 @@
 {
   "schema": "rtstudio-workbench/v1",
   "name": "joint-module-template",
-  "title": "rtstudio",
+  "title": "ABD-FOC",
   "window": {
-    "title": "rtstudio",
+    "title": "ABD-FOC",
     "width": 1380,
     "height": 860,
     "minWidth": 1020,
@@ -170,7 +170,8 @@
           },
           { "separator": true },
           { "label": "仅生成源码", "onClick": { "action": "project_generate" } },
-          { "label": "编译固件", "onClick": { "action": "project_build" } },
+          { "label": "增量编译", "onClick": { "action": "project_build" } },
+          { "label": "全量编译", "onClick": { "action": "project_build", "full": true } },
           { "label": "烧录固件", "onClick": { "action": "navigate", "workspace": "configure", "page": "build" } }
         ]
       },
@@ -188,7 +189,7 @@
         "id": "help",
         "title": "帮助",
         "items": [
-          { "heading": "ABD-FOC · RTStudio" },
+          { "heading": "ABD-FOC" },
           { "separator": true },
           { "label": "新手指引", "onClick": { "action": "guide", "step": "start" } },
           { "label": "组件管理…", "onClick": { "action": "open_components" } },
@@ -303,10 +304,25 @@
               ],
               "children": [
                 {
-                  "kind": "grid",
+                  "kind": "stack",
                   "children": [
                     {
                       "kind": "field",
+                      "inline": true,
+                      "control": "select",
+                      "projectPicker": true,
+                      "label": "本地工程",
+                      "placeholder": "选择工程",
+                      "valuePath": "$code/projectName",
+                      "optionsPath": "$code/presets/workspaceProjects",
+                      "onChange": {
+                        "action": "rpc", "service": "rtcode", "method": "project.mutate",
+                        "params": { "op": "open_workspace_project", "stem": "$value" }
+                      }
+                    },
+                    {
+                      "kind": "field",
+                      "inline": true,
                       "control": "text",
                       "label": "工程名称",
                       "valuePath": "$code/projectName",
@@ -321,6 +337,7 @@
                       "kind": "field",
                       "control": "button",
                       "label": "执行器",
+                      "inline": true,
                       "buttonLabel": "{{$code/v3/actuator/name}}",
                       "icon": "actuator",
                       "tone": "outline",
@@ -330,6 +347,7 @@
                       "kind": "field",
                       "control": "button",
                       "label": "驱动板",
+                      "inline": true,
                       "buttonLabel": "{{$code/v3/board/name}}",
                       "icon": "board",
                       "tone": "outline",
@@ -376,14 +394,14 @@
               "title": "配置检查",
               "headerBadge": {
                 "countPath": "$code/validation/totalErrors",
-                "zeroLabel": "检查通过",
+                "hideWhenZero": true,
                 "nonZeroTemplate": "{{$code/validation/totalErrors}} 项待修正"
               },
               "children": [
                 {
                   "kind": "validation_list",
                   "issuesPath": "$code/validation/issues",
-                  "passedText": "基本检查通过"
+                  "passedText": "检查通过"
                 }
               ]
             }
@@ -592,6 +610,7 @@
             {
               "kind": "card",
               "title": "减速器参数",
+              "startColumn": true,
               "children": [
                 {
                   "kind": "param_table",
@@ -629,7 +648,7 @@
             },
             {
               "kind": "card",
-              "title": "传感器选择",
+              "title": "传感器开关",
               "children": [
                 {
                   "kind": "field",
@@ -705,8 +724,7 @@
                       "control": "select",
                       "label": "型号",
                       "valuePath": "$code/driverDevices/torqueDeviceId",
-                      "sdoProjectLabel": "力矩传感器选型",
-                      "sdoProjectAlways": true,
+                      "sdoProjectLabel": "力矩传感器型号",
                       "optionsPath": "$code/driverDevices/torqueOptions",
                       "maxWidth": 260,
                       "onChange": {
@@ -758,37 +776,6 @@
                       "kind": "field",
                       "requiresSdo": true,
                       "control": "number",
-                      "label": "正向残余（增益前）",
-                      "valuePath": "$sdo/param.1240",
-                      "unit": "N·m",
-                      "readonly": true,
-                      "placeholder": "暂无设备读数"
-                    },
-                    {
-                      "kind": "field",
-                      "requiresSdo": true,
-                      "control": "number",
-                      "label": "辨识刚度（增益前）",
-                      "valuePath": "$sdo/param.1250",
-                      "unit": "N·m/rad",
-                      "readonly": true,
-                      "placeholder": "暂无设备读数"
-                    },
-                    {
-                      "kind": "field",
-                      "requiresSdo": true,
-                      "control": "number",
-                      "label": "手动指定刚度（0 自动）",
-                      "valuePath": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualStiffnessNmRad",
-                      "unit": "N·m/rad",
-                      "min": 0,
-                      "max": 1000000,
-                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "/instances/hw-drivers/parameters/torqueSensorResidualStiffnessNmRad", "value": "$value" } }
-                    },
-                    {
-                      "kind": "field",
-                      "requiresSdo": true,
-                      "control": "number",
                       "label": "上报零点噪声带",
                       "valuePath": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualNoiseNm",
                       "unit": "N·m",
@@ -820,7 +807,7 @@
                       "control": "select",
                       "label": "预设模板",
                       "valuePath": "$code/boardPresetId",
-                      "requiresSdo": true,
+                      "projectOnly": true,
                       "optionsPath": "$code/presets/boards",
                       "maxWidth": 250,
                       "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "apply_board_preset", "presetId": "$value" } }
@@ -830,7 +817,7 @@
                       "control": "text",
                       "label": "名称",
                       "valuePath": "$drv/name",
-                      "requiresSdo": true,
+                      "projectOnly": true,
                       "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$drvPtr}}/name", "value": "$value" } }
                     },
                     {
@@ -838,7 +825,7 @@
                       "control": "select",
                       "label": "MCU 型号",
                       "valuePath": "$code/configuration/target/mcu",
-                      "requiresSdo": true,
+                      "projectOnly": true,
                       "optionsPath": "$code/presets/mcus",
                       "maxWidth": 220,
                       "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_mcu", "mcu": "$value" } }
@@ -894,6 +881,7 @@
             {
               "kind": "card",
               "title": "电压采样",
+              "startColumn": true,
               "children": [
                 {
                   "kind": "param_table",
@@ -940,7 +928,6 @@
                 {
                   "kind": "param_table",
                   "children": [
-                    { "kind": "field", "control": "number", "label": "电流环分频", "valuePath": "$code/configuration/instances/hw-peripherals/parameters/currentLoopDivider", "min": 1, "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "/instances/hw-peripherals/parameters/currentLoopDivider", "value": "$value" } } },
                     { "kind": "field", "control": "number", "label": "PWM 载波频率", "valuePath": "$code/v3/board/power/pwmHz", "unit": "Hz", "min": 1000, "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$drvPtr}}/pwmHz", "value": "$value" } } },
                     { "kind": "field", "control": "number", "label": "死区时间", "valuePath": "$code/v3/board/power/deadtimeNs", "unit": "ns", "min": 0, "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$drvPtr}}/deadtimeNs", "value": "$value" } } },
                     { "kind": "dynamic_fields", "fieldsPath": "$code/pinFields", "group": "pwm" }
@@ -1087,13 +1074,9 @@
               "moduleId": "algo-current",
               "groups": [
                 {
-                  "title": "电流环频率",
-                  "rightText": "{{$code/loopRates/currentHz:.0}} Hz",
-                  "keys": ["pwmHz", "currentLoopDivider"]
-                },
-                {
                   "title": "电流环参数",
-                  "keys": ["bandwidthHz", "decoupling", "angleSource", "angleDelayCycles"]
+                  "rightText": "{{$code/loopRates/currentHz:.0}} Hz",
+                  "keys": ["currentLoopDivider", "bandwidthHz", "decoupling", "angleSource", "angleDelayCycles"]
                 }
               ]
             }
@@ -1114,7 +1097,7 @@
           "blocks": [
             {
               "kind": "card",
-              "title": "观测器选择",
+              "title": "观测器开关",
               "children": [
                 {
                   "kind": "field",
@@ -1150,7 +1133,7 @@
           "blocks": [
             {
               "kind": "card",
-              "title": "滤波器选择",
+              "title": "滤波器开关",
               "children": [
                 {
                   "kind": "field",
@@ -1178,7 +1161,7 @@
           "blocks": [
             {
               "kind": "card",
-              "title": "补偿器选择",
+              "title": "补偿器开关",
               "children": [
                 {
                   "kind": "field",
@@ -1312,7 +1295,7 @@
           "blocks": [
             {
               "kind": "card",
-              "title": "控制环选择",
+              "title": "控制环开关",
               "children": [
                 {
                   "kind": "field",
@@ -1375,7 +1358,7 @@
           "blocks": [
             {
               "kind": "card",
-              "title": "通信选择",
+              "title": "通信开关",
               "children": [
                 {
                   "kind": "field",
@@ -1465,7 +1448,7 @@
           "blocks": [
             {
               "kind": "card",
-              "title": "校准功能选择",
+              "title": "校准功能开关",
               "children": [
                 {
                   "kind": "field",
@@ -1509,6 +1492,38 @@
                   "prefixes": ["ripple"]
                 }
               ]
+            },
+            {
+              "kind": "card",
+              "title": "力矩传感器标零",
+              "when": { "path": "$code/configuration/instances/app-params/parameters/zeroing", "contains": "torque_zero" },
+              "children": [
+                {
+                  "kind": "param_table",
+                  "children": [
+                    {
+                      "kind": "field",
+                      "requiresSdo": true,
+                      "control": "number",
+                      "label": "正向残余（增益前）",
+                      "valuePath": "$sdo/param.1240",
+                      "unit": "N·m",
+                      "readonly": true,
+                      "placeholder": "暂无设备读数"
+                    },
+                    {
+                      "kind": "field",
+                      "requiresSdo": true,
+                      "control": "number",
+                      "label": "辨识刚度（增益前）",
+                      "valuePath": "$sdo/param.1250",
+                      "unit": "N·m/rad",
+                      "readonly": true,
+                      "placeholder": "暂无设备读数"
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -1520,7 +1535,7 @@
           "blocks": [
             {
               "kind": "card",
-              "title": "故障选择",
+              "title": "故障开关",
               "children": [
                 {
                   "kind": "field",
@@ -1539,31 +1554,25 @@
             },
             {
               "kind": "card",
-              "title": "故障保护配置",
+              "title": "故障表",
               "when": { "path": "$code/faultRows", "notEmpty": true },
               "children": [
                 {
                   "kind": "data_table",
                   "rowsPath": "$code/faultRows",
+                  "detailCardsPath": "$code/faultThresholdCards",
+                  "reorderable": true,
+                  "minWidth": 810,
+                  "groupBy": "group",
+                  "subgroupBy": "subgroup",
                   "columns": [
-                    {
-                      "key": "codeHex",
-                      "title": "故障码",
-                      "width": 108,
-                      "tone": "accent",
-                      "control": "text",
-                      "onChange": {
-                        "action": "rpc",
-                        "service": "rtcode",
-                        "method": "project.mutate",
-                        "params": { "op": "set_fault_rule", "faultId": "{{$row/id}}", "code": "$value" }
-                      }
-                    },
-                    { "key": "displayName", "title": "故障名称", "flex": true, "tone": "primary" },
+                    { "key": "codeHex", "title": "故障码", "width": 80, "tone": "primary" },
+                    { "key": "displayName", "title": "名称", "width": 204, "tone": "primary" },
+                    { "key": "reason", "title": "原因", "flex": true },
                     {
                       "key": "severityUi",
                       "title": "等级",
-                      "width": 108,
+                      "width": 96,
                       "control": "select",
                       "options": [
                         { "value": "error", "label": "错误" },
@@ -1578,8 +1587,8 @@
                     },
                     {
                       "key": "actionUi",
-                      "title": "响应动作",
-                      "width": 118,
+                      "title": "触发",
+                      "width": 94,
                       "control": "select",
                       "options": [
                         { "value": "none", "label": "无动作" },
@@ -1596,7 +1605,7 @@
                     {
                       "key": "recovery",
                       "title": "恢复",
-                      "width": 132,
+                      "width": 118,
                       "control": "select",
                       "rowOptionsKey": "recoveryOptions",
                       "onChange": {
@@ -1609,8 +1618,7 @@
                   ]
                 }
               ]
-            },
-            { "kind": "dynamic_cards", "cardsPath": "$code/faultThresholdCards" }
+            }
           ]
         },
         {
@@ -1747,7 +1755,8 @@
                 {
                   "kind": "action_row",
                   "buttons": [
-                    { "label": "编译固件", "icon": "build", "tone": "primary", "disableWhenErrorsPath": "$code/validation/totalErrors", "onClick": { "action": "project_build" } },
+                    { "label": "增量编译", "icon": "build", "tone": "primary", "disableWhenErrorsPath": "$code/validation/totalErrors", "onClick": { "action": "project_build" } },
+                    { "label": "全量编译", "icon": "refresh", "disableWhenErrorsPath": "$code/validation/totalErrors", "onClick": { "action": "project_build", "full": true } },
                     { "label": "仅生成源码", "icon": "code", "tone": "outline", "disableWhenErrorsPath": "$code/validation/totalErrors", "onClick": { "action": "project_generate" } },
                     { "label": "导出配置备份", "icon": "download", "tone": "outline", "disableWhenErrorsPath": "$code/validation/totalErrors", "onClick": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "export_bundle" }, "toast": "已导出配置备份" } },
                     { "label": "重新检查", "icon": "refresh", "tone": "outline", "onClick": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "recheck" } } }
@@ -1758,6 +1767,7 @@
             {
               "kind": "card",
               "title": "RAM 占用",
+              "startColumn": true,
               "children": [
                 { "kind": "usage_meters", "itemsPath": "$code/flashPlan/ramRegions", "emptyText": "编译后显示 RAM 占用" }
               ]
@@ -1784,7 +1794,7 @@
                     {
                       "key": "startSector",
                       "title": "起始扇区",
-                      "width": 164,
+                      "width": 178,
                       "control": "select",
                       "optionsPath": "$code/flashPlan/sectorOptions",
                       "onChange": {
@@ -1797,11 +1807,10 @@
                     {
                       "key": "endSector",
                       "title": "结束扇区",
-                      "width": 164,
+                      "width": 178,
                       "control": "select",
                       "optionsPath": "$code/flashPlan/sectorOptions",
-                      "readonlyKey": "endReadonly",
-                      "readonlyTextKey": "endReadonlyText",
+                      "rangeStartKey": "startSector",
                       "onChange": {
                         "action": "rpc",
                         "service": "rtcode",
@@ -1887,7 +1896,6 @@
                 {
                   "kind": "action_row",
                   "buttons": [
-                    { "label": "编译固件", "icon": "build", "tone": "primary", "disableWhenErrorsPath": "$code/validation/totalErrors", "onClick": { "action": "project_build" } },
                     { "label": "烧录固件", "icon": "download", "tone": "primary", "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.flash", "params": {}, "toast": "固件烧录完成" } }
                   ]
                 }
@@ -1902,6 +1910,7 @@
       "title": "运行",
       "icon": "operate",
       "kind": "dock_area",
+      "retiredPanels": ["op::assistant"],
       "activeDotPath": "$link/connected",
       "defaultPreset": "standard",
       "presets": [
@@ -1927,7 +1936,7 @@
               "size": 156,
               "root": {
                 "kind": "tabs",
-                "panels": ["op::logs", "op::stats"]
+                "panels": ["op::logs", "op::stats", "op::backup"]
               }
             }
           }
@@ -1955,7 +1964,7 @@
               "size": 168,
               "root": {
                 "kind": "tabs",
-                "panels": ["op::logs", "op::stats"]
+                "panels": ["op::logs", "op::stats", "op::backup"]
               }
             }
           }
@@ -1978,7 +1987,8 @@
                   "icon": "power-off",
                   "tone": "primary",
                   "disabledWhen": { "path": "$link/connected", "ne": true },
-                  "activeWhenPath": "$link/enabled",
+                  "activeWhenPath": "$link/disableAvailable",
+                  "onActiveClick": { "action": "rpc", "service": "rtlink", "method": "conn.disable", "params": {} },
                   "activeLabel": "失能",
                   "activeIcon": "power-off",
                   "activeTone": "danger",
@@ -2094,8 +2104,8 @@
               "entriesPath": "$link/sdoEntries",
               "allGroupsLabel": "全部模块",
               "searchPlaceholder": "搜索参数名、模块或索引…",
-              "refreshLabel": "读取设备",
-              "saveLabel": "保存到 Flash"
+              "refreshLabel": "读取",
+              "saveLabel": "写入"
             }
           ]
         },
@@ -2357,6 +2367,15 @@
           ]
         },
         {
+          "id": "op::backup",
+          "openOnUpgradeBeside": "op::logs",
+          "title": "备份",
+          "icon": "database",
+          "closable": true,
+          "layout": "fill",
+          "blocks": [{ "kind": "backup_panel" }]
+        },
+        {
           "id": "op::logs",
           "title": "日志",
           "icon": "logs",
@@ -2389,6 +2408,13 @@
           ]
         }
       ]
+    },
+    {
+      "id": "assistant",
+      "title": "AI 助手",
+      "icon": "sparkles",
+      "kind": "single_page",
+      "block": { "kind": "assistant_panel" }
     }
   ]
 }

@@ -1,8 +1,9 @@
 use super::*;
-use crate::state::{DisplayColumn, PositionView};
+use crate::state::{DisplayColumn, PositionView, ScopeTimeView, ScopeViewMode};
 mod axes;
 use axes::Axes;
 mod control;
+pub(crate) mod history;
 mod spectrum;
 mod time_domain;
 use crate::canvas_plot::{CurvePattern, ScopeCurve, ScopePlot, paint_scope_plot, scope_color};
@@ -56,13 +57,6 @@ struct ChannelControls {
     trig_mode_sig: Signal<String>,
     trig_ch_sig: Signal<String>,
     channel_defs_memo: Memo<Vec<Value>>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum ScopeViewMode {
-    Follow,
-    All,
-    Manual { x_min: f64, x_max: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -174,11 +168,91 @@ fn trigger_values(trigger: &Value) -> (String, String, String, f64) {
     )
 }
 
+// Switching axes changes only layout. Keep each plot mounted so its frozen
+// samples, channel styles and active cursors survive the change.
+fn pane_layout(stacked: Signal<bool>) -> View {
+    view().flex().size_full().min_w(px(0.)).min_h(px(0.))
+        .style_with(move |s| if stacked.get() { s.flex_col() } else { s.flex_row() })
+        .overflow_hidden().gap(px(2.)).bg(pal::BORDER)
+}
+
+fn pane_slot() -> View {
+    view().flex().flex_col().flex_1().min_w(px(0.)).min_h(px(0.)).overflow_hidden()
+}
+
+fn layout_switch(stacked: Signal<bool>) -> AnyElement {
+    choice_bar_reactive(
+        move || if stacked.get() { "column" } else { "row" }.to_owned(),
+        &[("column", "上下"), ("row", "左右")],
+        true,
+        false,
+        move |mode| stacked.set(mode == "column"),
+    )
+}
+
 pub(super) fn render_oscilloscope_block(
     ctx: &StudioCtx,
     panel_id: &str,
     tab: Option<&str>,
 ) -> AnyElement {
+    let root = panel_id.to_owned();
+    let (initial, vertical) = ctx.scope_groups.borrow().get(&root).cloned()
+        .unwrap_or_else(|| (Vec::new(), true));
+    let group = signal(initial);
+    let stacked = signal(vertical);
+    let groups = Rc::clone(&ctx.scope_groups);
+    let panel = root.clone();
+    effect(move || {
+        groups.borrow_mut().insert(panel.clone(), (group.get(), stacked.get()));
+    });
+    let tab = tab.map(str::to_owned);
+    let ctx = ctx.clone();
+    dynamic(move || {
+        let children = group.get();
+        let mut area = pane_layout(stacked);
+        for child in std::iter::once(0).chain(children.iter().copied()) {
+            let key = if child == 0 { root.clone() } else { format!("{root}::sub{child}") };
+            let preset = if child == 0 { tab.as_deref() } else { None };
+            let mut controls = view().flex().flex_row().flex_shrink_0().items_center().gap_1();
+            if child == 0 {
+                let setup = ctx.clone();
+                let base = root.clone();
+                controls = controls.child(compact_btn("+ 子示波器", false, move || {
+                    let mut panes = group.get_untracked();
+                    let id = (1..).find(|i| !panes.contains(i)).unwrap();
+                    let mut selections = setup.scope_selections.borrow_mut();
+                    let next = selections.entry(format!("{base}::sub{id}")).or_default();
+                    next.channels.clear();
+                    next.hidden.clear();
+                    drop(selections);
+                    panes.push(id);
+                    group.set(panes);
+                }));
+                if !children.is_empty() {
+                    controls = controls.child(layout_switch(stacked));
+                }
+            } else {
+                let close = ctx.clone();
+                let id = key.clone();
+                controls = controls
+                    .child(text(format!("子示波器 {child}")).text_xs().text_color(pal::TEXT_SECONDARY))
+                    .child(compact_icon_btn("x", "关闭子示波器", false, move || {
+                        let mut panes = group.get_untracked();
+                        panes.retain(|v| *v != child);
+                        close.scope_selections.borrow_mut().remove(&id);
+                        close.scope_spectra.borrow_mut().remove(&id);
+                        group.set(panes);
+                    }));
+            }
+            let chart = render_scope_pane(&ctx, &key, preset, controls.into_element());
+            let target = ctx.pdo_drag.pane(&key);
+            area = area.child(pane_slot().element_ref(&target).child(chart));
+        }
+        area.into_element()
+    }).into_element()
+}
+
+fn render_scope_pane(ctx: &StudioCtx, panel_id: &str, tab: Option<&str>, pane_controls: AnyElement) -> AnyElement {
     let time_chart_size = signal((820.0_f64, 420.0_f64));
     let time_hover_x = signal(None::<f64>);
     let last_wheel = Rc::new(RefCell::new(Instant::now() - Duration::from_secs(1)));
@@ -222,8 +296,17 @@ pub(super) fn render_oscilloscope_block(
     let add_ch_query = signal(String::new());
     let user_customized = signal(customized);
     let win_s_sig = signal(saved.window.unwrap_or(2.0_f64));
-    let view_mode_sig = signal(ScopeViewMode::Follow);
-    let drag_last_x = Rc::new(RefCell::new(None::<f64>));
+    // The dock remounts plots when its layout changes. Keep the inspected
+    // interval in the same recording, never across a clear or reconnect.
+    let restored_time = {
+        let b = scope_buf_rc.borrow();
+        if saved.time_view.generation == (b.epoch, b.clear_seq) {
+            saved.time_view
+        } else {
+            ScopeTimeView::default()
+        }
+    };
+    let view_mode_sig = signal(restored_time.mode);
     let scale_mode_sig = signal(saved.scale_mode.unwrap_or_else(|| "dual".to_owned()));
     let (mode, channel, edge, level) = trigger_values(&saved.trigger);
     let trig_mode_sig = signal(mode);
@@ -242,8 +325,8 @@ pub(super) fn render_oscilloscope_block(
             band: fft_band.get(),
         });
     });
-    let paused_sig = signal(false);
-    let frozen_t_sig = signal(None::<f64>);
+    let paused_sig = signal(restored_time.frozen_t.is_some());
+    let frozen_t_sig = signal(restored_time.frozen_t);
     let local_min_t_sig = signal(start);
     let show_cursors_sig = signal(false);
     let cursor_a_sig = signal(None::<f64>);
@@ -263,9 +346,23 @@ pub(super) fn render_oscilloscope_block(
         effect(move || {
             let added = visible_channels.get();
             let hid = hidden_channels.get();
-            if user_customized.get() {
+            let mode = view_mode_sig.get();
+            let frozen_t = frozen_t_sig.get();
+            if user_customized.get() || mode != ScopeViewMode::Follow || paused_sig.get()
+                || win_s_sig.get() != 2.0 || scale_mode_sig.get() != "dual"
+                || trig_mode_sig.get() != "auto" || !trig_ch_sig.get().is_empty()
+                || trig_edge_sig.get() != "rising" || trig_lvl_sig.get() != 0.
+                || local_min_t_sig.get().is_some()
+                || view_ctx.scope_selections.borrow().contains_key(&panel)
+            {
                 let mut views = view_ctx.scope_selections.borrow_mut();
                 let selection = views.entry(panel.clone()).or_default();
+                let b = view_ctx.scope_buf.borrow();
+                selection.time_view = ScopeTimeView {
+                    generation: (b.epoch, b.clear_seq),
+                    mode,
+                    frozen_t,
+                };
                 selection.channels = added.clone();
                 selection.hidden = hid.clone();
                 selection.window = Some(win_s_sig.get());
@@ -273,7 +370,7 @@ pub(super) fn render_oscilloscope_block(
                 selection.trigger = json!({"mode":trig_mode_sig.get(), "channel":trig_ch_sig.get(), "edge":trig_edge_sig.get(), "level":trig_lvl_sig.get()});
                 selection.from = local_min_t_sig
                     .get()
-                    .map(|t| (view_ctx.scope_buf.borrow().epoch, t));
+                    .map(|t| (b.epoch, t));
             }
             if view_ctx.active_scope().as_deref() != Some(panel.as_str()) {
                 return;
@@ -538,13 +635,13 @@ pub(super) fn render_oscilloscope_block(
         resume_after_measurement: signal(false),
     };
     toolbar.bind_controls(ctx, panel_id);
-    let toolbar = toolbar.render(ctx);
+    let toolbar = toolbar.render(ctx, pane_controls);
     view()
         .flex()
         .flex_col()
         .w_full()
         .h_full()
-        .bg(pal::APP_BG)
+        .bg(pal::app_bg())
         .child(toolbar)
         .child(dynamic(move || {
             let Some(cs) = cursor_summary_memo.get() else {
@@ -595,64 +692,22 @@ pub(super) fn render_oscilloscope_block(
                 .p_1()
                 .gap_1()
                 .child(
-                    view()
-                        .relative()
-                        .flex_1()
-                        .w_full()
-                        .min_h(px(0.0))
-                        .rounded_lg()
-                        .overflow_hidden()
-                        .cursor(Cursor::Crosshair)
-                        .on_layout(
-                            move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
-                                let w = f64::from(b.size.width.0.round()).max(260.0);
-                                let h = f64::from(b.size.height.0.round()).max(100.0);
-                                let (ow, oh) = time_chart_size.get_untracked();
-                                if (w - ow).abs() >= 2.0 || (h - oh).abs() >= 2.0 {
-                                    time_chart_size.set((w, h));
-                                }
-                            },
-                        )
-                        .on_mouse_move({
-                            let dlx = Rc::clone(&drag_last_x);
-                            move |e: &MouseEvent| {
-                                let px_x = f64::from(e.position.x.0);
-                                if time_hover_x.get_untracked() != Some(px_x) {
-                                    time_hover_x.set(Some(px_x));
-                                }
-                                if e.pressed_button == Some(MouseButton::Left) {
-                                    let prev_opt = *dlx.borrow();
-                                    if let Some(prev_x) = prev_opt {
-                                        let dx = px_x - prev_x;
-                                        if dx.abs() >= 1.5 {
-                                            let (plot_doc, _, _) = time_plot_memo.get_untracked();
-                                            let size = time_chart_size.get_untracked();
-                                            let (_, plot_w, x_min, x_max) = plot_doc.x_bounds(size, None);
-                                            if plot_w > 10.0 {
-                                                let dt = -dx * (x_max - x_min) / plot_w;
-                                                view_mode_sig.set(ScopeViewMode::Manual {
-                                                    x_min: x_min + dt,
-                                                    x_max: x_max + dt,
-                                                });
-                                            }
-                                            *dlx.borrow_mut() = Some(px_x);
-                                        }
-                                    } else {
-                                        *dlx.borrow_mut() = Some(px_x);
-                                    }
-                                } else if dlx.borrow().is_some() {
-                                    *dlx.borrow_mut() = None;
-                                }
+                    pannable_plot(
+                        time_hover_x,
+                        1.5,
+                        move |dx| {
+                            let (plot, _, _) = time_plot_memo.get_untracked();
+                            let (_, width, x_min, x_max) =
+                                plot.x_bounds(time_chart_size.get_untracked(), None);
+                            if width > 10.0 {
+                                let dt = -dx * (x_max - x_min) / width;
+                                view_mode_sig.set(ScopeViewMode::Manual {
+                                    x_min: x_min + dt,
+                                    x_max: x_max + dt,
+                                });
                             }
-                        })
-                        .on_mouse_leave({
-                            let dlx = Rc::clone(&drag_last_x);
-                            move |_: &MouseEvent| {
-                                time_hover_x.set(None);
-                                *dlx.borrow_mut() = None;
-                            }
-                        })
-                        .on_press({
+                        },
+                        {
                             let lpt = Rc::clone(&last_press_track);
                             move |e: &PressEvent| {
                                 let px_x = f64::from(e.position.x.0);
@@ -670,10 +725,10 @@ pub(super) fn render_oscilloscope_block(
                                 if is_dbl {
                                     *lpt.borrow_mut() = None;
                                     let next_mode = match view_mode_sig.get_untracked() {
-                                        ScopeViewMode::Follow => ScopeViewMode::All,
-                                        ScopeViewMode::All | ScopeViewMode::Manual { .. } => {
-                                            ScopeViewMode::Follow
+                                        ScopeViewMode::Follow | ScopeViewMode::Manual { .. } => {
+                                            ScopeViewMode::All
                                         }
+                                        ScopeViewMode::All => ScopeViewMode::Follow,
                                     };
                                     view_mode_sig.set(next_mode);
                                     return;
@@ -697,41 +752,51 @@ pub(super) fn render_oscilloscope_block(
                                     }
                                 }
                             }
-                        })
-                        .on_wheel(move |e: &WheelEvent| {
-                            let (_, dy) = e.delta.xy();
-                            if dy.abs() < 0.15 {
-                                return;
+                        },
+                    )
+                    .on_layout(
+                        move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                            let w = f64::from(b.size.width.0.round()).max(260.0);
+                            let h = f64::from(b.size.height.0.round()).max(100.0);
+                            let (ow, oh) = time_chart_size.get_untracked();
+                            if (w - ow).abs() >= 2.0 || (h - oh).abs() >= 2.0 {
+                                time_chart_size.set((w, h));
                             }
-                            let now = Instant::now();
-                            if now.duration_since(*lw_wheel.borrow()) < Duration::from_millis(12) {
-                                return;
-                            }
-                            *lw_wheel.borrow_mut() = now;
-                            let zoom_in = dy < 0.0;
-                            let factor = if zoom_in { 1.18 } else { 1.0 / 1.18 };
+                        },
+                    )
+                    .on_wheel(move |e: &WheelEvent| {
+                        let (_, dy) = e.delta.xy();
+                        if dy.abs() < 0.15 {
+                            return;
+                        }
+                        let now = Instant::now();
+                        if now.duration_since(*lw_wheel.borrow()) < Duration::from_millis(12) {
+                            return;
+                        }
+                        *lw_wheel.borrow_mut() = now;
+                        let zoom_in = dy < 0.0;
+                        let factor = if zoom_in { 1.18 } else { 1.0 / 1.18 };
 
-                            let mode = view_mode_sig.get_untracked();
-                            let (plot, _, _) = time_plot_memo.get_untracked();
-                            let size = time_chart_size.get_untracked();
-                            let (left, plot_width, min, max) = plot.x_bounds(size, None);
-                            let fraction =
-                                ((f64::from(e.position.x.0) - left) / plot_width).clamp(0., 1.);
-                            let (next, span) = wheel_view(
-                                mode,
-                                paused_sig.get_untracked(),
-                                (min, max),
-                                fraction,
-                                factor,
-                            );
-                            win_s_sig.set(span);
-                            view_mode_sig.set(next);
-                        })
-                        .child(
-                            canvas(move || Painter::from(time_drawing.get()))
-                                .w_full()
-                                .h_full(),
-                        ),
+                        let (plot, _, _) = time_plot_memo.get_untracked();
+                        let size = time_chart_size.get_untracked();
+                        let (left, plot_width, min, max) = plot.x_bounds(size, None);
+                        let fraction =
+                            ((f64::from(e.position.x.0) - left) / plot_width).clamp(0., 1.);
+                        let (next, span) = wheel_view(
+                            view_mode_sig.get_untracked(),
+                            paused_sig.get_untracked(),
+                            (min, max),
+                            fraction,
+                            factor,
+                        );
+                        win_s_sig.set(span);
+                        view_mode_sig.set(next);
+                    })
+                    .child(
+                        canvas(move || Painter::from(time_drawing.get()))
+                            .w_full()
+                            .h_full(),
+                    ),
                 )
                 .child(dynamic(move || {
                     if show_fft_sig.get() {
@@ -744,6 +809,63 @@ pub(super) fn render_oscilloscope_block(
         .into_element()
 }
 
+// Mouse moves also arrive when a dock splitter or a channel is dragged
+// across the plot. Only a primary press inside this plot can start a pan.
+fn pannable_plot(
+    hover: Signal<Option<f64>>,
+    threshold: f64,
+    pan: impl Fn(f64) + 'static,
+    click: impl Fn(&PressEvent) + 'static,
+) -> View {
+    let dragged = signal(false);
+    let last_x = signal(None::<f64>);
+    view()
+        .relative()
+        .flex_1()
+        .w_full()
+        .min_h(px(0.))
+        .rounded_lg()
+        .overflow_hidden()
+        .cursor(Cursor::Crosshair)
+        .on_press_down(move |e: &PressEvent| {
+            dragged.set(false);
+            last_x.set(Some(f64::from(e.position.x.0)));
+        })
+        .on_mouse_move(move |e: &MouseEvent| {
+            let x = f64::from(e.position.x.0);
+            if e.pressed_button == Some(MouseButton::Left) {
+                let Some(previous) = last_x.get_untracked() else {
+                    return;
+                };
+                let dx = x - previous;
+                if dx != 0. && dx.abs() >= threshold {
+                    dragged.set(true);
+                    last_x.set(Some(x));
+                    pan(dx);
+                }
+            } else if last_x.get_untracked().is_some() {
+                last_x.set(None);
+            }
+            if hover.get_untracked() != Some(x) {
+                hover.set(Some(x));
+            }
+        })
+        // Short pans may still generate a click on release.
+        .on_press(move |e: &PressEvent| {
+            if !dragged.get_untracked() {
+                click(e);
+            }
+        })
+        // PressUp also fires when motion cancels a click, before button release.
+        .on_mouse_up(move |_: &MouseEvent| last_x.set(None))
+        .on_mouse_leave(move |_: &MouseEvent| {
+            last_x.set(None);
+            hover.set(None);
+        })
+}
+
+const MIN_TIME_SPAN_S: f64 = 0.005;
+
 fn wheel_view(
     mode: ScopeViewMode,
     paused: bool,
@@ -751,16 +873,12 @@ fn wheel_view(
     fraction: f64,
     factor: f64,
 ) -> (ScopeViewMode, f64) {
-    let manual =
-        matches!(mode, ScopeViewMode::Manual { .. }) || paused && mode != ScopeViewMode::All;
-    let previous = (max - min).max(0.005);
+    let previous = (max - min).max(MIN_TIME_SPAN_S);
     let scaled = previous / factor;
-    let span = if scaled.is_finite() {
-        scaled.max(if manual { 0.005 } else { 0.05 })
-    } else {
-        previous
-    };
-    if !manual {
+    let span = if scaled.is_finite() { scaled.max(MIN_TIME_SPAN_S) } else { previous };
+    // Wheel zoom leaves live overview at the latest sample. Paused and
+    // manually panned plots keep the time under the pointer fixed.
+    if !paused && matches!(mode, ScopeViewMode::All | ScopeViewMode::Follow) {
         return (ScopeViewMode::Follow, span);
     }
     let start = min + fraction * (previous - span);
@@ -778,14 +896,21 @@ mod zoom_tests {
     use super::*;
 
     #[test]
-    fn wheel_leaves_overview_and_can_exceed_a_minute() {
-        for paused in [false, true] {
-            let (mode, w) = wheel_view(ScopeViewMode::All, paused, (9., 129.), 0.3, 1.2);
-            assert!(mode == ScopeViewMode::Follow);
-            assert_eq!(w, 100.);
+    fn live_overview_follows_after_either_wheel_direction() {
+        for (factor, span) in [(1.2, 100.), (0.5, 240.)] {
+            let (mode, w) = wheel_view(ScopeViewMode::All, false, (9., 129.), 0.3, factor);
+            assert_eq!(mode, ScopeViewMode::Follow);
+            assert_eq!(w, span);
         }
-        let (_, w) = wheel_view(ScopeViewMode::Follow, false, (10., 70.), 0.3, 0.5);
-        assert_eq!(w, 120.);
+    }
+
+    #[test]
+    fn wheel_preserves_cursor_time_when_paused_or_panned() {
+        let (mode, w) = wheel_view(ScopeViewMode::All, true, (9., 129.), 0.3, 1.2);
+        assert_eq!(w, 100.);
+        assert!(mode == ScopeViewMode::Manual { x_min: 15., x_max: 115. });
+        let (panned, _) = wheel_view(mode, false, (15., 115.), 0.3, 2.);
+        assert_eq!(panned, ScopeViewMode::Manual { x_min: 30., x_max: 80. });
         let (mode, w) = wheel_view(ScopeViewMode::Follow, true, (10., 70.), 0.5, 0.5);
         assert_eq!(w, 120.);
         assert!(
@@ -794,5 +919,124 @@ mod zoom_tests {
                 x_max: 100.
             }
         );
+    }
+}
+
+#[cfg(test)]
+mod pane_tests {
+    use super::*;
+    use nsh_core::{
+        ApproxTextEngine, Core, EventKind, EventPayload, MountItem, PressEvent, element::Root,
+    };
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct PaneDemoProps {}
+
+    #[component]
+    fn PaneDemo(_props: PaneDemoProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let stacked = signal(true);
+        pane_layout(stacked)
+            .child(pane_slot().on_press(move || stacked.set(false)))
+            .child(pane_slot().on_press(move || stacked.set(true)))
+    }
+
+    #[test]
+    fn resizing_or_dragging_across_plots_cannot_start_a_pan() {
+        thread_local! {
+            static PANS: RefCell<Vec<(usize, f64)>> = const { RefCell::new(Vec::new()) };
+        }
+        #[component]
+        fn PlotDemo(_props: PaneDemoProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let plot = |id| {
+                pannable_plot(
+                    signal(None),
+                    1.5,
+                    move |dx| {
+                        PANS.with_borrow_mut(|pans| pans.push((id, dx)));
+                    },
+                    |_| panic!("a drag cannot count as a click"),
+                )
+            };
+            pane_layout(signal(true)).child(plot(0)).child(plot(1))
+        }
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(800.), px(600.)));
+        core.mount_root(&Root::new::<PlotDemo>(PaneDemoProps::default));
+        let initial = core.commit().unwrap();
+        let mut plots: Vec<_> = initial
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Create { id, .. } if core.listens(*id, EventKind::MouseMove) => {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .collect();
+        plots.sort_by_key(|id| core.measure(*id).unwrap().page.y.0 as i32);
+        assert_eq!(plots.len(), 2);
+        let drag = |x| {
+            let point = Point::new(px(x), px(30.));
+            EventPayload::Mouse(MouseEvent::new(
+                point,
+                point,
+                Default::default(),
+                Some(MouseButton::Left),
+            ))
+        };
+        // The divider owns the press, but the pointer passes over a resizing plot.
+        for x in [100., 104., 111.] {
+            core.set_viewport(Size::new(px(800.), px(500. + x)));
+            core.commit();
+            assert!(core.component_event(plots[0], EventKind::MouseMove, &drag(x)));
+        }
+        PANS.with_borrow(|pans| assert!(pans.is_empty()));
+        let press = EventPayload::Press(PressEvent {
+            position: Point::new(px(100.), px(30.)),
+            ..Default::default()
+        });
+        for (i, end) in [EventKind::MouseUp, EventKind::MouseLeave]
+            .into_iter()
+            .enumerate()
+        {
+            let id = plots[i];
+            assert!(core.component_event(id, EventKind::PressDown, &press));
+            core.component_event(id, EventKind::MouseMove, &drag(101.));
+            core.component_event(id, EventKind::MouseMove, &drag(108.));
+            core.component_event(plots[1 - i], EventKind::MouseMove, &drag(120.));
+            core.component_event(plots[1 - i], EventKind::MouseMove, &drag(140.));
+            assert!(core.component_event(id, end, &EventPayload::Mouse(MouseEvent::default())));
+            core.component_event(id, EventKind::MouseMove, &drag(150.));
+            assert!(core.component_event(id, EventKind::Press, &press));
+        }
+        PANS.with_borrow(|pans| assert_eq!(pans, &[(0, 8.), (1, 8.)]));
+    }
+
+    #[test]
+    fn scopes_switch_between_rows_and_columns_without_remounting() {
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(800.), px(600.)));
+        let root = Root::new::<PaneDemo>(PaneDemoProps::default);
+        core.mount_root(&root);
+        let initial = core.commit().unwrap();
+        let mut panes = initial.items.iter().filter_map(|item| match item {
+            MountItem::Create { id, .. } if core.listens(*id, EventKind::Press) => Some(*id),
+            _ => None,
+        }).collect::<Vec<_>>();
+        panes.sort_by_key(|id| core.measure(*id).unwrap().page.y.0 as i32);
+        assert_eq!(panes.len(), 2);
+        for axis in [0, 1, 0] {
+            let a = core.measure(panes[0]).unwrap();
+            let b = core.measure(panes[1]).unwrap();
+            assert_eq!(a.frame.size, b.frame.size);
+            if axis == 0 {
+                assert_eq!(a.frame.size, Size::new(px(800.), px(299.)));
+                assert_eq!(b.page.y - a.page.y, px(301.));
+            } else {
+                assert_eq!(a.frame.size, Size::new(px(399.), px(600.)));
+                assert_eq!(b.page.x - a.page.x, px(401.));
+            }
+            assert!(core.component_event(panes[axis], EventKind::Press,
+                &EventPayload::Press(PressEvent::default())));
+            core.commit();
+        }
     }
 }

@@ -30,6 +30,7 @@ bool algorithm_friction_step(
     const FrictionConfig *config, FrictionState *state, float speed,
     float reference, bool reference_valid, float dt, float *output);
 bool algorithm_harmonic_correction(
-    const TorqueHarmonicConfig *config, float phase, float speed, float dt, float *output);
+    const TorqueHarmonicConfig *config, float phase, float speed, float output_phase,
+    float output_speed, float dt, float *output);
 
 #endif

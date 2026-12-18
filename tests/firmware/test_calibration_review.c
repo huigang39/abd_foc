@@ -134,7 +134,123 @@ static void review_residual_model(bool accept) {
     assert(restored.torque.residual.model.stiffness_raw_nm_rad == 150);
 }
 
+static void review_lugre(bool accept) {
+    DriveState drive = {.config.torque.friction = {.sigma0_a_rad = 250, .sigma1_a_s_rad = 1},
+                        .command = {.valid = true, .calibration_hold = true}};
+    Parameters p = {.save_client = -1, .calibration_store.available = true};
+    parameters_backup_service(&p, &drive, true);
+    drive.config.friction_configured = true;
+    drive.friction_table = (FrictionTable){.mask = 1, .point = {{26, .2f, .04f, .4f, .4f, .1f, 250, 1}}};
+    parameters_backup_service(&p, &drive, true);
+    drive.friction_identification.active = true;
+    parameters_backup_service(&p, &drive, false);
+    drive.friction_identification.active = false;
+    drive.friction_identification.completed = true;
+    drive.calibration_kind = 4;
+    drive.encoder_calibration_progress = (0x5eu << 16) | 1000u;
+    drive.friction_table.mask |= 4;
+    const float point[] = {64.5f, .3f, .05f, .45f, .44f, .1f, 700, .25f};
+    memcpy(drive.friction_table.point[2], point, sizeof(point));
+    drive.config.torque.friction.sigma0_a_rad = 700;
+    drive.config.torque.friction.sigma1_a_s_rad = .25f;
+    parameters_backup_service(&p, &drive, true);
+    assert(p.review_awaiting && p.backup_friction_pending && !p.calibration_store.phase);
+    drive.command.calibration_commit = accept;
+    drive.command.calibration_discard = !accept;
+    parameters_backup_service(&p, &drive, true);
+    assert(!p.review_awaiting && !p.backup_error);
+    assert(!drive.encoder_calibration_progress);
+    if (!accept) {
+        assert(!p.backup_friction_pending && !p.calibration_store.phase);
+        assert(drive.friction_table.mask == 1 && !drive.friction_table.point[2][FT_SIGMA0]);
+        assert(drive.config.torque.friction.sigma0_a_rad == 250);
+        assert(drive.config.torque.friction.sigma1_a_s_rad == 1);
+        return;
+    }
+    ParameterStore *store = &p.calibration_store;
+    assert(store->phase);
+    memcpy(store->data, store->pending, store->pending_length);
+    store->length = store->pending_length;
+    store->tag = 0x324c4143u;
+    store->context = p.backup_context;
+    assert(parameter_model_complete(store, 0x6202, 0x620b));
+    assert(parameter_value_store(&p, 0x620a) == store);
+    for (unsigned id = 0x620a; id <= 0x620b; ++id) {
+        const uint8_t *r = parameter_record(store->data, store->length, id, 0);
+        assert(r && parameter_float_value(byte_order_read_u32_le(r + PARAMETER_RECORD_HEADER)) ==
+                    parameter_config_value(&drive.config, id));
+    }
+    drive.friction_table = (FrictionTable){0};
+    p.completed_calibrations = 0;
+    parameters_backup_init(&p, &drive, &drive.config);
+    assert(drive.friction_table.mask == 5 && drive.friction_table.point[0][FT_SIGMA0] == 250);
+    assert(!memcmp(drive.friction_table.point[2], point, sizeof(point)));
+    const uint8_t *partial = parameter_record(store->data, store->length, 0x6227, 0);
+    assert(partial);
+    store->data[partial - store->data + 16] ^= 1;
+    parameters_backup_init(&p, &drive, &drive.config);
+    assert(!drive.friction_table.mask && !(p.completed_calibrations & 0xf00));
+    /* Legacy curve or torn dynamics: never mix two generations. */
+    const uint8_t *last = parameter_record(store->data, store->length, 0x620b, 0);
+    store->data[last - store->data + 16] ^= 1;
+    assert(parameter_value_store(&p, 0x6202) == store);
+    assert(!parameter_value_store(&p, 0x620a) && !parameter_value_store(&p, 0x620b));
+}
+
+static void review_ripple(bool accept) {
+    DriveState drive = {.config.torque.harmonic = {.gain = .4f, .limit_nm = 1},
+                        .command = {.valid = true, .calibration_hold = true}};
+    Parameters p = {.save_client = -1, .calibration_store.available = true};
+    parameters_backup_service(&p, &drive, true);
+    drive.torque_ripple_identification.active = true;
+    parameters_backup_service(&p, &drive, false);
+    drive.torque_ripple_identification.active = false;
+    drive.torque_ripple_identification.completed = true;
+    drive.calibration_kind = 5;
+    drive.encoder_calibration_progress = (5u << 16) | 1000u;
+    for (unsigned i = 0; i < TORQUE_HARMONIC_ORDERS; ++i) {
+        drive.config.torque.harmonic.cosine_nm[i] = .001f * (i + 1);
+        drive.config.torque.harmonic.sine_nm[i] = -.002f * (i + 1);
+    }
+    parameters_backup_service(&p, &drive, true);
+    assert(p.review_awaiting && p.backup_ripple_pending && !p.calibration_store.phase);
+    drive.command.calibration_commit = accept;
+    drive.command.calibration_discard = !accept;
+    parameters_backup_service(&p, &drive, true);
+    assert(!p.review_awaiting && !p.backup_error && !drive.encoder_calibration_progress);
+    assert(drive.config.torque.harmonic.gain == .4f);
+    if (!accept) {
+        assert(!p.backup_ripple_pending && !p.calibration_store.phase);
+        for (unsigned id = 0x6504; id <= 0x650f; ++id) assert(parameter_config_value(&drive.config, id) == 0);
+        return;
+    }
+    ParameterStore *store = &p.calibration_store;
+    assert(store->phase);
+    memcpy(store->data, store->pending, store->pending_length);
+    store->length = store->pending_length;
+    store->tag = 0x324c4143u;
+    store->context = p.backup_context;
+    assert(parameter_model_complete(store, 0x6503, 0x650f));
+    DriveConfig restored = {0};
+    for (unsigned id = 0x6504; id <= 0x650f; ++id) {
+        assert(parameter_value_store(&p, id) == store);
+        const uint8_t *r = parameter_record(store->data, store->length, id, 0);
+        assert(r);
+        parameter_config_assign(&restored, id, parameter_float_value(byte_order_read_u32_le(r + 24)));
+        assert(parameter_config_value(&restored, id) == parameter_config_value(&drive.config, id));
+        assert(parameter_config_value(&restored, id) != 0);
+    }
+    const uint8_t *last = parameter_record(store->data, store->length, 0x650f, 0);
+    store->data[last - store->data + 16] ^= 1;
+    assert(parameter_value_store(&p, 0x650b) == store);
+    for (unsigned id = 0x650c; id <= 0x650f; ++id) assert(!parameter_value_store(&p, id));
+}
+
 int main(void) {
+    review_ripple(false);
+    review_ripple(true);
+    review_lugre(true);
+    review_lugre(false);
     encoder_feedback_during_alignment();
     review_electrical_zero(false);
     review_electrical_zero(true);
@@ -145,6 +261,15 @@ int main(void) {
     DriveOutput out = {.offset_ready = true, .alignment_ready = true};
     HostState host;
     HostMailbox box;
+    cfg.friction_identification_enabled = true;
+    for (unsigned i = 0; i <= 4; ++i) {
+        host_init_checked(&host, &box);
+        assert(issue(&host, &box, &cfg, &out, 0, 9, 0).valid);
+        assert(issue(&host, &box, &cfg, &out, 6, 9, 132).calibration_hold);
+        DriveCommand cmd = issue(&host, &box, &cfg, &out, 6, 9, 144 + i);
+        assert(cmd.valid && cmd.calibrate && cmd.calibration_kind == 4 && !cmd.enable);
+        assert(cmd.friction_points == (i ? 1u << (i - 1) : 15u));
+    }
     host_init_checked(&host, &box);
     assert(issue(&host, &box, &cfg, &out, 0, 9, 0).valid);
     DriveCommand hold = issue(&host, &box, &cfg, &out, 6, 9, 132);

@@ -8,7 +8,6 @@ enum { RESIDUAL_OFF, RESIDUAL_MEMORY, RESIDUAL_MAXWELL };
 typedef struct {
     uint32_t mode;
     TorqueResidualModel model;
-    float stiffness_nm_rad; /* output units, zero selects the calibrated slope */
     float noise_nm;
 } TorqueResidualConfig;
 

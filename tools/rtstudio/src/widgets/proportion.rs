@@ -174,9 +174,9 @@ mod tests {
             "totalKib":1024,"freeKib":0,"notice":"分区已变更，需重新编译",
             "segments":[
                 {"title":"引导区","offsetKib":0,"kib":32},
-                {"title":"硬件层","offsetKib":32,"kib":420,"status":"分区已变更"},
-                {"title":"算法层","offsetKib":452,"kib":280,"status":"分区已变更"},
-                {"title":"应用层","offsetKib":732,"kib":280,"status":"分区已变更"},
+                {"title":"硬件层","offsetKib":32,"kib":420,"isFirmware":true,"status":"分区已变更"},
+                {"title":"算法层","offsetKib":452,"kib":280,"isFirmware":true,"status":"待编译"},
+                {"title":"应用层","offsetKib":732,"kib":280,"isFirmware":true,"usedKib":null,"status":"待编译"},
                 {"title":"参数区","offsetKib":1012,"kib":4,"status":"预留"},
                 {"title":"校准区","offsetKib":1016,"kib":4,"status":"预留"},
                 {"title":"日志区","offsetKib":1020,"kib":4,"status":"预留"}
@@ -231,10 +231,11 @@ mod tests {
                 content.iter().filter(|s| s.contains("分区已变更")).count(),
                 1
             );
-            assert_eq!(content.iter().filter(|s| s.ends_with('%')).count(), 9);
+            assert_eq!(content.iter().filter(|s| s.ends_with('%')).count(), 12);
+            assert_eq!(content.iter().filter(|s| **s == "0.0%").count(), 5);
             assert!(content.contains(&"800 B / 128.0 KiB") && content.contains(&"100.0%"));
             assert_eq!(content.iter().filter(|s| **s == "4 KiB").count(), 3);
-            assert!(content.contains(&"420 KiB") && content.contains(&"共 1 MiB"));
+            assert!(content.contains(&"0.0 / 420.0 KiB") && content.contains(&"共 1 MiB"));
             assert!(
                 !content
                     .iter()

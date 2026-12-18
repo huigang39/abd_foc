@@ -1,0 +1,505 @@
+//! Detection limits share a single mapping between the fault cards, project
+//! validation and the two firmware outputs (DriveConfig and C constants).
+//! Keep existing parameters at their original paths. New overrides belong to
+//! the detection kind, never the displayed fault number or its table position.
+use super::calibration_faults;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn catalog_ranges_match_the_standalone_firmware_and_units() {
+        let source =
+            include_str!("../../../../codebase/firmware/application/fault/detection_limits.h");
+        let mut defines = HashSet::new();
+        let mut keys = HashSet::new();
+        for f in FIELDS {
+            assert!(keys.insert(f.key), "duplicate field {}", f.key);
+            f.validate(&json!(f.default)).unwrap();
+            assert!(f.validate(&json!(f.max + 1.)).is_err());
+            assert!(f.validate(&Value::Null).is_err());
+            if let Define(name, fmt) = f.binding {
+                assert!(defines.insert(name));
+                let prefix = format!("#define {name} ");
+                let value = source
+                    .lines()
+                    .find_map(|line| line.strip_prefix(&prefix))
+                    .unwrap();
+                let parse = |s: &str| s.trim_end_matches(['f', 'u']).parse::<f64>().unwrap();
+                assert_eq!(parse(value), parse(&literal(fmt, f.default)), "{}", f.key);
+            }
+        }
+        assert_eq!(
+            defines.len() + 1,
+            source.lines().filter(|s| s.starts_with("#define ")).count()
+        );
+    }
+
+    #[test]
+    fn optional_overrides_cannot_be_applied_to_another_fault_or_silently_ignored() {
+        let mut p = json!({"design":{"faults":[{"id":"p","detection":{"kind":"phase_loss"}}]}});
+        let original = p.clone();
+        assert!(edit(&mut p, "p", "encoderBothS", &json!(120.)).is_err());
+        assert!(edit(&mut p, "p", "phaseMinSamples", &json!(12.7)).is_err());
+        assert!(edit(&mut p, "p", "phaseMaxWindowMs", &json!(123.4567)).is_err());
+        edit(&mut p, "p", "phaseMinSamples", &json!(40.)).unwrap();
+        let limits = Overrides::read(&p).unwrap();
+        assert!(limits.render("#define WRONG 7").is_err());
+        assert_eq!(
+            limits.render("#define ABD_PHASE_MIN_SAMPLES 32u").unwrap(),
+            "#define ABD_PHASE_MIN_SAMPLES 40u\n"
+        );
+        edit(&mut p, "p", "phaseMinSamples", &json!(32.)).unwrap();
+        assert_eq!(p, original);
+    }
+}
+
+pub const HEADER: &str = "firmware/application/fault/detection_limits.h";
+
+#[derive(Clone, Copy)]
+enum Format {
+    Seconds,
+    Millis,
+    Count,
+    Float,
+    Double,
+    Squared,
+}
+#[derive(Clone, Copy)]
+enum Binding {
+    Module,
+    Policy,
+    Config(&'static str),
+    Define(&'static str, Format),
+}
+use Binding::*;
+use Format::*;
+
+struct Field {
+    kind: &'static str,
+    key: &'static str,
+    label: &'static str,
+    unit: &'static str,
+    default: f64,
+    min: f64,
+    max: f64,
+    binding: Binding,
+}
+
+macro_rules! field {
+    ($kind:literal, $key:literal, $label:literal, $unit:literal, $default:literal, $min:literal, $max:literal, $binding:expr) => {
+        Field {
+            kind: $kind,
+            key: $key,
+            label: $label,
+            unit: $unit,
+            default: $default,
+            min: $min,
+            max: $max,
+            binding: $binding,
+        }
+    };
+}
+
+#[rustfmt::skip]
+const FIELDS: &[Field] = &[
+    field!("phase_loss", "phaseMinWindowMs", "最短检测窗口", "ms", 10.0, 1.0, 100.0, Define("ABD_PHASE_MIN_WINDOW_US", Millis)),
+    field!("phase_loss", "phaseMaxWindowMs", "最长检测窗口", "ms", 10000.0, 100.0, 10000.0, Define("ABD_PHASE_MAX_WINDOW_US", Millis)),
+    field!("phase_loss", "phaseMinSamples", "最少采样点数", "点", 32.0, 8.0, 4096.0, Define("ABD_PHASE_MIN_SAMPLES", Count)),
+    field!("phase_loss", "phaseTurns", "最少电周期数", "圈", 1.0, 1.0, 8.0, Define("ABD_PHASE_TURNS", Count)),
+    field!("phase_loss", "phaseCurrentRms", "其余相电流下限", "A", 0.5, 0.01, 50.0, Define("ABD_PHASE_CURRENT_RMS_SQUARED", Squared)),
+    field!("phase_loss", "phaseEnergyRatio", "缺相能量比上限", "", 0.09, 0.001, 0.5, Define("ABD_PHASE_ENERGY_RATIO", Double)),
+    field!("phase_loss", "phaseEnergyFloor", "有效能量下限", "A²", 0.0025, 0.000001, 10.0, Define("ABD_PHASE_ENERGY_FLOOR", Double)),
+    field!("phase_loss", "phaseCoverage", "角度覆盖率下限", "", 0.95, 0.5, 1.0, Define("ABD_PHASE_COVERAGE", Double)),
+    field!("phase_current_offset", "adcOffsetTolerancePercent", "零偏容差", "%", 2.5, 0.0, 49.0, Module),
+    field!("adc", "adcRailPercent", "ADC量程边界", "%", 0.2, 0.001, 10.0, Policy),
+    field!("timing", "controlIrqIntervalLimitPercent", "控制中断最大间隔", "%", 150.0, 100.0, 200.0, Module),
+    field!("calibration_c0f5", "sensorLockMs", "运行锁定保持", "ms", 100.0, 50.0, 3000.0, Config("/sensorless/lock_us")),
+    field!("calibration_c0f5", "sensorTimeoutMs", "启动锁定超时", "ms", 10000.0, 1000.0, 30000.0, Config("/sensorless/timeout_us")),
+    field!("calibration_c0f5", "sensorAngleRad", "锁定相角偏差", "rad", 1.2, 0.01, 1.57, Define("ABD_SENSOR_ANGLE_RAD", Float)),
+    field!("calibration_c0f5", "sensorSpeedRatio", "锁定转速偏差比", "", 0.2, 0.01, 0.5, Define("ABD_SENSOR_SPEED_RATIO", Float)),
+    field!("calibration_c0f5", "sensorSpeedFloor", "锁定转速容差下限", "rad/s", 10.0, 0.1, 50.0, Define("ABD_SENSOR_SPEED_FLOOR", Float)),
+    field!("calibration_c0f5", "encoderLockS", "标定锁定等待下限", "s", 5.0, 0.1, 60.0, Define("ABD_ENCODER_LOCK_S", Float)),
+    field!("calibration_c0f5", "encoderLockRad", "标定相角偏差", "rad", 1.4, 0.01, 1.57, Define("ABD_ENCODER_LOCK_RAD", Float)),
+    field!("calibration_c0f5", "encoderLockRatio", "标定转速偏差比", "", 0.1, 0.01, 0.5, Define("ABD_ENCODER_LOCK_RATIO", Float)),
+    field!("calibration_c0f6", "sensorLostMs", "运行失锁持续时间", "ms", 10.0, 1.0, 100.0, Define("ABD_SENSOR_LOST_US", Millis)),
+    field!("calibration_c0f6", "encoderOverspeedFactor", "标定转速上限倍数", "倍", 2.0, 1.01, 2.0, Define("ABD_ENCODER_OVERSPEED_FACTOR", Float)),
+    field!("calibration_c0fa", "hfiContrast", "极性对比度下限", "", 0.02, 0.02, 0.5, Config("/sensorless/hfi/polarity_contrast")),
+    field!("calibration_c0fa", "hfiSignal", "解调信号下限", "A", 0.003, 0.0001, 1.0, Config("/sensorless/hfi/signal_floor_a")),
+    field!("calibration_c0fa", "hfiLockMs", "注入锁定保持", "ms", 100.0, 50.0, 1000.0, Config("/sensorless/hfi/lock_us")),
+    field!("calibration_c0fa", "hfiTimeoutMs", "注入锁定超时", "ms", 3000.0, 1000.0, 10000.0, Config("/sensorless/hfi/timeout_us")),
+    field!("calibration_c0f0", "encoderQueryMs", "查询应答超时", "ms", 1000.0, 1.0, 5000.0, Define("ABD_ENCODER_QUERY_US", Millis)),
+    field!("calibration_c0f1", "encoderTxMs", "发送超时", "ms", 100.0, 1.0, 1000.0, Define("ABD_ENCODER_TX_US", Millis)),
+    field!("calibration_c0f7", "encoderSingleS", "单轴流程超时", "s", 180.0, 6.0, 1800.0, Define("ABD_ENCODER_SINGLE_US", Seconds)),
+    field!("calibration_c0f7", "encoderBothS", "双轴流程超时", "s", 360.0, 6.0, 1800.0, Define("ABD_ENCODER_BOTH_US", Seconds)),
+    field!("calibration_travel", "angleMinTravel", "最小电角度行程", "rad", 0.000001, 0.000001, 3.0, Define("ABD_ANGLE_MIN_TRAVEL", Float)),
+    field!("calibration_angle", "calibrationRepeatDeg", "同向偏差上限", "°", 30.0, 0.1, 90.0, Policy),
+    field!("calibration_angle", "calibrationReverseDeg", "正反向偏差上限", "°", 90.0, 0.1, 180.0, Policy),
+    field!("calibration_output", "outputMinTravel", "最小输出轴行程", "rad", 0.000001, 0.000001, 0.1, Define("ABD_OUTPUT_MIN_TRAVEL", Float)),
+    field!("calibration_output", "calibrationOutputMinRatio", "输出轴行程下限比", "", 0.25, 0.001, 1.0, Policy),
+    field!("calibration_output", "calibrationOutputMaxRatio", "输出轴行程上限比", "", 4.0, 1.0, 10.0, Policy),
+    field!("calibration_coherence", "calibrationCoherence", "测量一致性下限", "", 0.5, 0.1, 1.0, Policy),
+    field!("calibration_c007", "angleWaitMs", "反馈无效持续时间", "ms", 5.0, 0.1, 100.0, Define("ABD_ANGLE_WAIT_US", Millis)),
+    field!("calibration_c050", "frictionReadyMs", "启动准备超时", "ms", 2000.0, 10.0, 10000.0, Define("ABD_FRICTION_READY_US", Millis)),
+    field!("calibration_c050", "frictionIdleSpeed", "启动速度上限", "rad/s", 0.02, 0.0001, 0.02, Define("ABD_FRICTION_IDLE_SPEED", Float)),
+    field!("calibration_c050", "frictionIdleCurrent", "启动电流上限", "A", 0.1, 0.001, 0.1, Define("ABD_FRICTION_IDLE_CURRENT", Float)),
+    field!("calibration_c051", "frictionTimeS", "单温点辨识超时", "s", 600.0, 10.0, 2000.0, Config("/friction_identification/timeout_us")),
+    field!("calibration_c051", "frictionStepMs", "任务间隔上限", "ms", 20.0, 1.0, 20.0, Define("ABD_FRICTION_STEP_US", Millis)),
+    field!("calibration_c051", "frictionReleaseMs", "撤流超时", "ms", 2000.0, 10.0, 10000.0, Define("ABD_FRICTION_RELEASE_US", Millis)),
+    field!("calibration_c051", "frictionIdleMs", "停稳等待超时", "ms", 25000.0, 500.0, 120000.0, Define("ABD_FRICTION_IDLE_US", Millis)),
+    field!("calibration_c052", "frictionSpeedFactor", "速度上限倍数", "倍", 1.5, 1.0, 1.5, Define("ABD_FRICTION_SPEED_FACTOR", Float)),
+    field!("calibration_c052", "frictionSpeedMargin", "速度附加裕量", "rad/s", 0.02, 0.0, 0.02, Define("ABD_FRICTION_SPEED_MARGIN", Float)),
+    field!("calibration_c052", "frictionStallMs", "预热堵转持续时间", "ms", 1500.0, 100.0, 1500.0, Define("ABD_FRICTION_STALL_US", Millis)),
+    field!("calibration_c052", "frictionStallSpeed", "预热堵转速度", "rad/s", 0.08, 0.01, 0.2, Define("ABD_FRICTION_STALL_SPEED", Float)),
+    field!("calibration_c052", "frictionTopupMax", "补热速度上限", "rad/s", 0.77, 0.1, 0.77, Define("ABD_FRICTION_TOPUP_MAX", Float)),
+    field!("calibration_c053", "frictionFeedbackMs", "位置反馈最大间隔", "ms", 20.0, 1.0, 20.0, Define("ABD_FRICTION_FEEDBACK_US", Millis)),
+    field!("calibration_c054", "frictionSettleMs", "稳定保持时间", "ms", 1500.0, 100.0, 10000.0, Config("/friction_identification/settle_us")),
+    field!("calibration_c054", "frictionSampleMs", "采样时长", "ms", 2000.0, 500.0, 10000.0, Config("/friction_identification/sample_us")),
+    field!("calibration_c054", "frictionMinSamples", "最少采样点数", "点", 50.0, 10.0, 10000.0, Define("ABD_FRICTION_MIN_SAMPLES", Count)),
+    field!("calibration_c054", "frictionSpeedTolerance", "稳态速度偏差比", "", 0.25, 0.001, 0.5, Define("ABD_FRICTION_SPEED_TOLERANCE", Float)),
+    field!("calibration_c054", "frictionDeviationFactor", "电流波动残差倍数", "倍", 2.0, 0.1, 5.0, Define("ABD_FRICTION_DEVIATION_FACTOR", Float)),
+    field!("calibration_c054", "frictionAdjustS", "稳定等待下限", "s", 30.0, 1.0, 120.0, Define("ABD_FRICTION_ADJUST_US", Seconds)),
+    field!("calibration_c055", "frictionPeakFactor", "峰值残差倍数", "倍", 3.0, 1.0, 10.0, Define("ABD_FRICTION_PEAK_FACTOR", Float)),
+    field!("calibration_c056", "frictionResidualA", "拟合残差上限", "A", 0.15, 0.0001, 5.0, Config("/friction_identification/residual_a")),
+    field!("calibration_c057", "frictionRampS", "单次起动超时", "s", 12.0, 1.0, 12.0, Define("ABD_FRICTION_RAMP_US", Seconds)),
+    field!("calibration_c057", "frictionStartRad", "起动位移阈值", "rad", 0.001, 0.00001, 0.01, Define("ABD_FRICTION_START_RAD", Double)),
+    field!("calibration_c057", "frictionStartSpeed", "起动速度阈值", "rad/s", 0.002, 0.0001, 0.02, Define("ABD_FRICTION_START_SPEED", Float)),
+    field!("calibration_c058", "frictionSpread", "起动电流偏差比", "", 0.25, 0.001, 1.0, Define("ABD_FRICTION_SPREAD", Float)),
+    field!("calibration_c058", "frictionSpreadFactor", "起动电流残差倍数", "倍", 2.0, 0.1, 5.0, Define("ABD_FRICTION_SPREAD_FACTOR", Float)),
+    field!("calibration_c059", "frictionHeatS", "预热总超时", "s", 1800.0, 30.0, 1800.0, Define("ABD_FRICTION_HEAT_US", Seconds)),
+    field!("calibration_c059", "frictionOverC", "预热超调上限", "℃", 8.0, 0.5, 8.0, Define("ABD_FRICTION_OVER_C", Float)),
+    field!("calibration_c05c", "frictionSoakS", "均热超时", "s", 60.0, 21.0, 600.0, Define("ABD_FRICTION_SOAK_US", Seconds)),
+    field!("calibration_c05c", "frictionSoakMinS", "最短均热时间", "s", 20.0, 1.0, 300.0, Define("ABD_FRICTION_SOAK_MIN_US", Seconds)),
+    field!("calibration_c05c", "frictionStableS", "稳定持续时间", "s", 5.0, 1.0, 60.0, Define("ABD_FRICTION_STABLE_US", Seconds)),
+    field!("calibration_c05c", "frictionSoakRate", "温升速率容差", "℃/s", 0.02, 0.001, 0.2, Define("ABD_FRICTION_SOAK_RATE", Float)),
+    field!("calibration_c05d", "frictionBandC", "温点允许偏差（±）", "℃", 10.0, 1.0, 10.0, Define("ABD_FRICTION_BAND_C", Float)),
+    field!("calibration_c090", "rippleReadyMs", "启动准备超时", "ms", 2000.0, 10.0, 10000.0, Define("ABD_RIPPLE_READY_US", Millis)),
+    field!("calibration_c090", "rippleDataMs", "数据时差上限", "ms", 5.0, 0.1, 5.0, Define("ABD_RIPPLE_DATA_US", Millis)),
+    field!("calibration_c091", "rippleStepMs", "采样间隔上限", "ms", 20.0, 1.0, 20.0, Define("ABD_RIPPLE_STEP_US", Millis)),
+    field!("calibration_c092", "rippleTimeS", "扫描超时", "s", 1800.0, 1.0, 1999.0, Config("/torque_ripple_identification/timeout_us")),
+    field!("calibration_c092", "rippleSettleMs", "稳定保持时间", "ms", 1500.0, 100.0, 10000.0, Config("/torque_ripple_identification/settle_us")),
+    field!("calibration_c092", "rippleMeanRatio", "平均速度偏差比", "", 0.1, 0.001, 0.5, Define("ABD_RIPPLE_MEAN_RATIO", Float)),
+    field!("calibration_c092", "rippleSpeedRatio", "瞬时速度偏差比", "", 0.35, 0.001, 0.5, Define("ABD_RIPPLE_SPEED_RATIO", Float)),
+    field!("calibration_c093", "rippleMaxFactor", "速度上限倍数", "倍", 2.5, 1.0, 2.5, Define("ABD_RIPPLE_MAX_FACTOR", Float)),
+    field!("calibration_c093", "rippleMinLimit", "速度阈值下限", "rad/s", 0.2, 0.01, 0.2, Define("ABD_RIPPLE_MIN_LIMIT", Float)),
+    field!("calibration_c094", "rippleBinSamples", "每格最少采样点数", "点", 3.0, 1.0, 100.0, Define("ABD_RIPPLE_BIN_SAMPLES", Count)),
+    field!("calibration_c094", "rippleStepTurns", "最高阶采样跨度", "周", 0.45, 0.01, 0.45, Define("ABD_RIPPLE_STEP_TURNS", Double)),
+    field!("calibration_c095", "rippleResidualNm", "拟合残差上限", "N·m", 0.3, 0.0001, 10.0, Config("/torque_ripple_identification/residual_nm")),
+    field!("calibration_c095", "rippleAmplitude", "幅值占力矩限幅比", "", 1.0, 0.001, 1.0, Define("ABD_RIPPLE_AMPLITUDE", Double)),
+    field!("calibration_c006", "zeroSpeed", "停稳速度上限", "rad/s", 0.1, 0.000001, 0.1, Config("/torque/zero/max_speed_rad_s")),
+    field!("calibration_c006", "zeroSpeedPeak", "瞬时速度倍数", "倍", 10.0, 1.0, 10.0, Define("ABD_ZERO_SPEED_PEAK", Float)),
+    field!("calibration_c041", "zeroTimeoutS", "标零超时", "s", 600.0, 1.0, 2000.0, Config("/torque/zero/timeout_us")),
+    field!("calibration_c041", "zeroStepMs", "任务间隔上限", "ms", 20.0, 1.0, 20.0, Define("ABD_ZERO_STEP_US", Millis)),
+    field!("calibration_c041", "zeroSettleMs", "停稳保持时间", "ms", 5000.0, 100.0, 60000.0, Config("/torque/zero/settle_us")),
+    field!("calibration_c042", "zeroTolerance", "回位容差", "rad", 0.005, 0.000001, 0.024, Config("/torque/zero/position_tolerance_rad")),
+    field!("calibration_c043", "zeroFrameMs", "力矩反馈超时", "ms", 20.0, 1.0, 20.0, Define("ABD_ZERO_FRAME_US", Millis)),
+    field!("calibration_c044", "zeroStd", "标准差上限", "N·m", 0.02, 0.000001, 1.0, Config("/torque/zero/max_std_nm")),
+    field!("calibration_c045", "zeroDrift", "漂移斜率上限", "N·m/s", 0.02, 0.000001, 1.0, Config("/torque/zero/max_drift_nm")),
+    field!("calibration_c046", "zeroGap", "正反向差值上限", "N·m", 0.1, 0.000001, 10.0, Config("/torque/zero/pair_gap_nm")),
+    field!("calibration_c047", "zeroRepeat", "零点极差上限", "N·m", 0.02, 0.000001, 1.0, Config("/torque/zero/repeat_nm")),
+    field!("calibration_c047", "zeroDirection", "同向极差上限", "N·m", 0.04, 0.000001, 1.0, Config("/torque/zero/direction_repeat_nm")),
+    field!("calibration_c048", "zeroCurrent", "撤流电流上限", "A", 0.05, 0.0001, 0.05, Config("/torque/zero/sample_current_a")),
+    field!("calibration_c048", "zeroCurrentPeak", "瞬时电流倍数", "倍", 3.0, 1.0, 3.0, Define("ABD_ZERO_CURRENT_PEAK", Float)),
+    field!("calibration_c049", "zeroRecoil", "回弹修正占差值比", "", 0.5, 0.01, 0.5, Define("ABD_ZERO_RECOIL", Float)),
+];
+
+fn reaction_sensor(project: &Value) -> bool {
+    let model = project["instances"]["hw-drivers"]["parameters"]["torqueSensorModel"]
+        .as_str()
+        .unwrap_or("");
+    matches!(
+        model.trim_start_matches("MC_TOR_SENSOR_"),
+        "KW" | "LD" | "SMH"
+    ) || crate::config::catalog::external_device("torque", model)
+        .is_some_and(|d| d["reactionTorque"] == true)
+}
+
+fn sample_s(project: &Value) -> f64 {
+    let samples = project["instances"]["app-params"]["parameters"]["zeroSamples"]
+        .as_f64()
+        .unwrap_or(100.);
+    let hz = crate::schedule::background_frequency_hz(project, "control")
+        .unwrap_or(1000.)
+        .min(1e6 / f64::from(crate::torque_sensor::SAMPLE_PERIOD_US));
+    (samples / hz.max(1.)).max(2.)
+}
+
+impl Field {
+    fn initial(&self, project: &Value) -> f64 {
+        match self.key {
+            "zeroSpeed" => {
+                0.1 / crate::actuator::selected(project)["reducer"]["ratio"]
+                    .as_f64()
+                    .unwrap_or(1.)
+                    .max(1.)
+            }
+            "zeroGap" if reaction_sensor(project) => 1.2,
+            "zeroRepeat" if reaction_sensor(project) => 0.04,
+            "zeroDirection" if reaction_sensor(project) => 0.08,
+            "zeroTimeoutS" => {
+                let (budget, minimum) = if reaction_sensor(project) {
+                    (480., 600.)
+                } else {
+                    (240., 300.)
+                };
+                (6. * (5. + sample_s(project)) + budget)
+                    .max(minimum)
+                    .min(2000.)
+            }
+            _ => self.default,
+        }
+    }
+
+    fn source<'a>(&self, project: &'a Value, detection: &'a Value) -> &'a Value {
+        match self.binding {
+            Module => &project["instances"]["app-fault"]["parameters"][self.key],
+            Policy => &project["firmwarePolicy"][self.key],
+            _ => &detection[self.key],
+        }
+    }
+
+    fn visible(&self, project: &Value) -> bool {
+        if matches!(self.kind, "calibration_c0f5" | "calibration_c0f6") {
+            if self.key.starts_with("encoder") {
+                return calibration_faults::procedure_enabled(project, "motor_encoder_nonlinear")
+                    && crate::generator::foc_flux::calibration_selected(project)
+                        .is_ok_and(|v| v != 0);
+            }
+            return crate::sensorless::selection(project) != "none";
+        }
+        true
+    }
+
+    fn validate(&self, value: &Value) -> Result<f64, String> {
+        let n = value
+            .as_f64()
+            .filter(|n| n.is_finite() && (self.min..=self.max).contains(n))
+            .ok_or_else(|| {
+                format!(
+                    "{}应在 {} 至 {} {} 之间",
+                    self.label, self.min, self.max, self.unit
+                )
+            })?;
+        if self.unit == "点" || self.unit == "圈" {
+            if n.fract() != 0. {
+                return Err(format!("{}应为整数", self.label));
+            }
+        } else if matches!(self.unit, "ms" | "s") && !matches!(self.binding, Define(_, Float)) {
+            let us = n * if self.unit == "ms" { 1e3 } else { 1e6 };
+            if (us.round() - us).abs() > 1e-6 {
+                return Err(format!("{}必须精确到整微秒", self.label));
+            }
+        }
+        Ok(n)
+    }
+
+    fn config_value(&self, n: f64) -> Value {
+        match self.unit {
+            "s" => json!((n * 1e6).round() as u32),
+            "ms" => json!((n * 1e3).round() as u32),
+            _ => json!(n),
+        }
+    }
+}
+
+pub fn cards(project: &Value, rule: &Value) -> Vec<Value> {
+    let d = &rule["detection"];
+    FIELDS.iter().filter(|f|d["kind"]==f.kind&&f.visible(project))
+      .map(|f|{
+         let current=f.source(project,d).as_f64().unwrap_or_else(||f.initial(project));
+         json!({"key":f.key,"label":f.label,"unit":f.unit,"type":"number","min":f.min,"max":f.max,
+            "value":current,"faultId":rule["id"],"op":"set_fault_detection"})
+      }).collect()
+}
+
+pub fn optional_keys(d: &Value) -> impl Iterator<Item = &'static str> + '_ {
+    FIELDS
+        .iter()
+        .filter(move |f| {
+            matches!(f.binding, Define(..) | Config(_))
+                && d["kind"] == f.kind
+                && d.get(f.key).is_some()
+        })
+        .map(|f| f.key)
+}
+
+/// Old projects have none of the optional keys. Restoring a default removes
+/// the override, including defaults which depend on the current actuator.
+pub fn edit(project: &mut Value, id: &str, key: &str, value: &Value) -> Result<(), String> {
+    let index = crate::configuration::items(&project["design"]["faults"])
+        .iter()
+        .position(|r| r["id"] == id)
+        .ok_or("找不到对应故障")?;
+    let d = &project["design"]["faults"][index]["detection"];
+    let Some(f) = FIELDS.iter().find(|f| d["kind"] == f.kind && f.key == key) else {
+        let known = crate::configuration::items(&crate::configuration::catalog()["faults"])
+            .iter()
+            .any(|p| {
+                p["id"] == d["kind"]
+                    && crate::configuration::items(&p["fields"])
+                        .iter()
+                        .any(|v| v["key"] == key)
+            });
+        if !known {
+            return Err("当前故障没有该检测参数".into());
+        }
+        project["design"]["faults"][index]["detection"][key] = value.clone();
+        return Ok(());
+    };
+    if !f.visible(project) || !calibration_faults::applicable(project, f.kind) {
+        return Err("当前工程未启用此检测路径".into());
+    }
+    let n = f.validate(value)?;
+    match f.binding {
+        Module => project["instances"]["app-fault"]["parameters"][key] = json!(n),
+        Policy => project["firmwarePolicy"][key] = json!(n),
+        _ => {
+            let reset = n == f.initial(project);
+            let detection = &mut project["design"]["faults"][index]["detection"];
+            if reset {
+                detection.as_object_mut().unwrap().remove(key);
+            } else {
+                detection[key] = json!(n);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn literal(format: Format, n: f64) -> String {
+    match format {
+        Seconds => format!("{}u", (n * 1e6).round() as u32),
+        Millis => format!("{}u", (n * 1e3).round() as u32),
+        Count => format!("{}u", n as u32),
+        Float => format!("{:?}f", n as f32),
+        Double => format!("{n:?}"),
+        Squared => format!("{:?}", n * n),
+    }
+}
+
+/// Collect explicit overrides only. This keeps legacy projects byte-for-byte
+/// equivalent and avoids applying inactive calibration policies or creating a
+/// dummy sensorless configuration when the observer is disabled.
+#[derive(Default)]
+pub struct Overrides {
+    defines: BTreeMap<&'static str, String>,
+    config: BTreeMap<&'static str, Value>,
+}
+impl Overrides {
+    pub fn read(project: &Value) -> Result<Self, String> {
+        let mut result = Self::default();
+        let mut values = BTreeMap::new();
+        for rule in crate::configuration::items(&project["design"]["faults"]) {
+            let d = &rule["detection"];
+            let kind = d["kind"].as_str().unwrap_or("");
+            if !calibration_faults::applicable(project, kind) {
+                continue;
+            }
+            for f in FIELDS
+                .iter()
+                .filter(|f| f.kind == kind && f.visible(project))
+            {
+                let Some(v) = d.get(f.key) else { continue };
+                let n = f.validate(v)?;
+                values.insert(f.key, n);
+                match f.binding {
+                    Config(ptr) => {
+                        result.config.insert(ptr, f.config_value(n));
+                    }
+                    Define(name, fmt) => {
+                        result.defines.insert(name, literal(fmt, n));
+                    }
+                    Module | Policy => return Err(format!("{}存在重复配置", f.label)),
+                }
+            }
+        }
+        if !values.is_empty() {
+            let get = |key: &str| {
+                values.get(key).copied().unwrap_or_else(|| {
+                    FIELDS
+                        .iter()
+                        .find(|f| f.key == key)
+                        .unwrap()
+                        .initial(project)
+                })
+            };
+            if get("phaseMaxWindowMs") <= get("phaseMinWindowMs") {
+                return Err("电机缺相最长检测窗口必须大于最短检测窗口".into());
+            }
+            if get("encoderBothS") < get("encoderSingleS") {
+                return Err("编码器双轴流程超时不能短于单轴".into());
+            }
+            if get("sensorLockMs") >= get("sensorTimeoutMs")
+                || get("hfiLockMs") >= get("hfiTimeoutMs")
+            {
+                return Err("无感控制锁定时间必须小于对应的超时".into());
+            }
+            // Mirror friction_identification_validate and torque_zero_validate in the firmware.
+            if 36. * (get("frictionSettleMs") + get("frictionSampleMs"))
+                + 8. * (get("frictionSettleMs") + 1000. * get("frictionRampS"))
+                >= 1000. * get("frictionTimeS")
+            {
+                return Err("摩擦辨识超时必须长于 36 段采样和 8 次起动所需时间".into());
+            }
+            if get("frictionSoakS") <= get("frictionSoakMinS").max(get("frictionStableS")) {
+                return Err("均热超时必须长于最短均热时间和稳定持续时间".into());
+            }
+            if get("rippleTimeS") * 1000. <= 2. * get("rippleSettleMs") {
+                return Err("正反向扫描超时必须长于两次稳定保持时间".into());
+            }
+            if calibration_faults::procedure_enabled(project, "torque_zero")
+                && get("zeroTimeoutS") <= 6. * (get("zeroSettleMs") * 0.001 + sample_s(project))
+            {
+                return Err("标零超时必须长于三组正反向停稳和采样的总时长".into());
+            }
+            if calibration_faults::procedure_enabled(project, "friction")
+                && let Ok(hz) = crate::schedule::background_frequency_hz(project, "calibration")
+                && get("frictionMinSamples") > (get("frictionSampleMs") * hz * 0.001).ceil() + 1.
+            {
+                return Err("摩擦辨识的采样时长和校准频率不足以取得最少采样点数".into());
+            }
+        }
+        Ok(result)
+    }
+
+    pub fn apply(&self, config: &mut Value) -> Result<(), String> {
+        for (pointer, value) in &self.config {
+            *config
+                .pointer_mut(pointer)
+                .ok_or_else(|| format!("固件缺少对应检测参数 {pointer}"))? = value.clone();
+        }
+        Ok(())
+    }
+
+    pub fn requires_header(&self) -> bool {
+        !self.defines.is_empty()
+    }
+
+    pub fn render(&self, source: &str) -> Result<String, String> {
+        if self.defines.is_empty() {
+            return Ok(source.to_owned());
+        }
+        let mut pending = self.defines.clone();
+        let mut output = String::new();
+        for line in source.lines() {
+            if let Some(name) = line
+                .strip_prefix("#define ")
+                .and_then(|rest| rest.split_whitespace().next())
+                && let Some(value) = pending.remove(name)
+            {
+                output.push_str(&format!("#define {name} {value}\n"));
+            } else {
+                output.push_str(line);
+                output.push('\n');
+            }
+        }
+        if !pending.is_empty() {
+            return Err("固件源码库缺少自定义故障阈值定义，请更新源码库".into());
+        }
+        Ok(output)
+    }
+}

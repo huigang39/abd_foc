@@ -52,7 +52,7 @@ typedef struct {
 
 typedef struct {
     TorqueHarmonicConfig config;
-    float phase, speed, dt;
+    float phase, speed, output_phase, output_speed, dt;
 } TorqueHarmonicRequest;
 
 bool torque_processing_execute(void *context,

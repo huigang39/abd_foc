@@ -15,9 +15,7 @@ fn child<'a>(project: &'a Value, module: &str, kind: &str) -> Option<&'a Value> 
 pub fn configure_ripple(project: &Value, config: &mut Value) -> Result<(), String> {
     let calibration = &project["instances"]["app-calibration"];
     let params = &calibration["parameters"];
-    let enabled = calibration["enabled"] == true && calibration["runtimeEnabled"] == true &&
-        array(&params["procedures"]).contains(&json!("torque_ripple")) &&
-        array(&params["enabledProcedures"]).contains(&json!("torque_ripple"));
+    let enabled = crate::deployment::calibration_faults::procedure_enabled(project, "torque_ripple");
     let compensators = &project["instances"]["algo-compensator"];
     let configured = compensators["enabled"] == true &&
         array(&compensators["parameters"]["children"]).iter()
@@ -51,9 +49,7 @@ pub fn configure_ripple(project: &Value, config: &mut Value) -> Result<(), Strin
 pub fn configure_friction(project: &Value, config: &mut Value) -> Result<(), String> {
     let calibration = &project["instances"]["app-calibration"];
     let params = &calibration["parameters"];
-    let enabled = calibration["enabled"] == true && calibration["runtimeEnabled"] == true &&
-        array(&params["procedures"]).contains(&json!("friction")) &&
-        array(&params["enabledProcedures"]).contains(&json!("friction"));
+    let enabled = crate::deployment::calibration_faults::procedure_enabled(project, "friction");
     let compensators = &project["instances"]["algo-compensator"];
     let configured = compensators["enabled"] == true &&
         array(&compensators["parameters"]["children"]).iter()
@@ -84,7 +80,6 @@ pub fn configure_friction(project: &Value, config: &mut Value) -> Result<(), Str
     let raw_ki = config["torque"]["zero"]["speed_ki"].as_f64().unwrap_or(1.2);
     config["friction_identification"] = json!({
         "current_a":current, "speed_rad_s":speed, "acceleration_rad_s2":0.5,
-        "travel_limit_rad":std::f64::consts::TAU * 2.,
         "speed_kp":(raw_kp / kt_scale).clamp(0.05, 200.0),
         "speed_ki":(raw_ki / kt_scale).clamp(0.0, 200.0),
         "residual_a":0.15, "settle_us":1500000, "sample_us":2000000, "timeout_us":600000000
@@ -330,7 +325,8 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         "slew_a_s":read_child(friction,friction_slew_key,10.,0.000001,1e9,"algo-compensator.friction.slewAS"),
         "static_positive_a":read_child(friction,"staticPositiveA",0.,0.,1e6,"algo-compensator.friction.staticPositiveA"),
         "static_negative_a":read_child(friction,"staticNegativeA",0.,0.,1e6,"algo-compensator.friction.staticNegativeA"),
-        "stribeck_rad_s":read_child(friction,"stribeckRadS",0.,0.,1e6,"algo-compensator.friction.stribeckRadS")});
+        "stribeck_rad_s":read_child(friction,"stribeckRadS",0.,0.,1e6,"algo-compensator.friction.stribeckRadS"),
+        "sigma0_a_rad":0., "sigma1_a_s_rad":0.});
     let dob = child(project, "algo-observer", "torque_dob");
     let dob_gain = read_child(dob, "gain", 0., 0., 1., "algo-observer.torque_dob.gain");
     let dob_hz = read_child(
@@ -385,10 +381,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         ));
     }
     let storage = &project["instances"]["app-params"]["parameters"];
-    let zero = sensor
-        && array(&storage["zeroing"])
-            .iter()
-            .any(|v| v == "torque_zero");
+    let zero = crate::deployment::calibration_faults::procedure_enabled(project, "torque_zero");
     let samples = number(
         &storage["zeroSamples"],
         100.,
@@ -405,7 +398,9 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         ));
     }
     let reaction_sensor = matches!(text(&sensors["torqueSensorModel"])
-        .trim_start_matches("MC_TOR_SENSOR_"), "KW" | "LD" | "SMH");
+        .trim_start_matches("MC_TOR_SENSOR_"), "KW" | "LD" | "SMH")
+        || crate::config::catalog::external_device("torque",text(&sensors["torqueSensorModel"]))
+            .is_some_and(|d| d["reactionTorque"] == true);
     let output_counts = sensors["outputEncoderCountsPerRev"].as_u64().unwrap_or_else(|| {
         let bits = sensors["outputEncoderBits"].as_u64().unwrap_or(0);
         if (1..=24).contains(&bits) { 1u64 << bits } else { 0 }
@@ -426,7 +421,6 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         issues.push(issue("torque-control", "上报补偿模式必须为 0、1 或 2",
                           "hw-drivers.torqueSensorResidualMode"));
     }
-    let residual_stiffness = residual_value("torqueSensorResidualStiffnessNmRad", 1e6, issues);
     let residual_noise = residual_value("torqueSensorResidualNoiseNm", 0.1, issues);
     let sample_s = (samples / effective_hz.max(1.)).max(2.);
     let movement_budget_s = if reaction_sensor { 480. } else { 240. };
@@ -453,7 +447,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
     json!({"sensor_enabled":sensor,"zero_enabled":zero,
         "zero_output_encoder":sensors["outputEncoderCapability"] == "present",
         "sensor_gain":gain,"zero_nm":zero_nm,
-        "residual":{"mode":residual_mode as u32,"stiffness_nm_rad":residual_stiffness,"noise_nm":residual_noise,
+        "residual":{"mode":residual_mode as u32,"noise_nm":residual_noise,
                     "model":{"positive_raw_nm":0.0,"stiffness_raw_nm_rad":0.0}},
         "velocity_cutoff_hz":velocity_cutoff,"output_velocity_cutoff_hz":output_velocity_cutoff,
         "sensor_period_us":(1e6/sample_hz).round().max(1.) as u32,
@@ -467,7 +461,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         "settle_us":5000000,"sample_us":(sample_s*1e6).min(1e9) as u32,
         "pairs":3,"warmup_cycles":if reaction_sensor {3} else {0},
         "max_speed_rad_s":0.1/ratio.max(1.),"max_std_nm":0.02,"max_drift_nm":0.02,
-        "travel_rad":0.1,"travel_limit_rad":0.25,"velocity_rad_s":zero_velocity,"acceleration_rad_s2":0.5,
+        "travel_rad":0.1,"velocity_rad_s":zero_velocity,"acceleration_rad_s2":0.5,
         "position_tolerance_rad":0.005,"sample_current_a":0.05,"speed_kp":zero_kp,"speed_ki":zero_ki,
         "pair_gap_nm":if reaction_sensor {1.2} else {0.1},"repeat_nm":if reaction_sensor {0.04} else {0.02},
         "direction_repeat_nm":if reaction_sensor {0.08} else {0.04}}})

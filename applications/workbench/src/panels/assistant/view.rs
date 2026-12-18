@@ -1,0 +1,647 @@
+use super::conversation::{WIDTH, conversation};
+use super::*;
+use nsh_core::{
+    ResizeMode,
+    element::{element_ref, image, scroll, set_clipboard_text},
+};
+use rtstudio_ui::{
+    theme::{icon_svg, pal},
+    widgets::{
+        BtnTone, action_btn, choice_bar_reactive, compact_btn, compact_icon_btn, editable_input,
+    },
+};
+
+pub(super) fn copy(data: String) -> AnyElement {
+    copy_with(move || data.clone())
+}
+
+pub(super) fn copy_with(source: impl Fn() -> String + 'static) -> AnyElement {
+    compact_icon_btn("copy", "复制", false, move || {
+        let text = source();
+        spawn(async move {
+            let _ = set_clipboard_text(text).await;
+        });
+    })
+}
+pub(super) fn thumbnail(file: Arc<Attachment>, large: bool) -> AnyElement {
+    view()
+        .w(px(if large { 156. } else { 76. }))
+        .h(px(if large { 96. } else { 56. }))
+        .border_1()
+        .border_color(pal::BORDER)
+        .bg(pal::card_subtle())
+        .rounded_md()
+        .overflow_hidden()
+        .cursor(Cursor::Pointer)
+        .child(
+            image(file.body.clone())
+                .size_full()
+                .object_fit(ResizeMode::Contain),
+        )
+        .on_press(move |_: &PressEvent| media::open(&file.body))
+        .into_element()
+}
+
+fn pending_images(chat: Chat) -> AnyElement {
+    dynamic(move || {
+        let files = chat.files.get();
+        if !files.iter().any(|f| f.image) || chat.running.get() == Some(Task::Ask) {
+            return view().into_element();
+        }
+        let mut row = view()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .w_full();
+        for (i, f) in files.into_iter().enumerate().filter(|(_, f)| f.image) {
+            row = row.child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap_1()
+                    .child(thumbnail(f, false))
+                    .child(compact_icon_btn(
+                        "close",
+                        "移除图片",
+                        false,
+                        move || chat.remove_file(i),
+                    )),
+            );
+        }
+        row.into_element()
+    })
+    .into_element()
+}
+
+fn files(chat: Chat) -> AnyElement {
+    view()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.))
+        .w_full()
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .px_3()
+                .gap_2()
+                .child(compact_btn("返回对话", false, move || {
+                    chat.tab.set(Tab::Chat)
+                }))
+                .child(
+                    text("仅在点击发送后提交附件，GIF 取首帧")
+                        .text_xs()
+                        .text_color(pal::TEXT_MUTED),
+                ),
+        )
+        .child(scroll().flex_1().w_full().child(dynamic(move || {
+            let mut list = view().flex().flex_col().w_full();
+            for (i, file) in chat.files.get().iter().enumerate() {
+                let name = if file.image {
+                    file.name.clone()
+                } else {
+                    format!("{} · {} 行", file.name, file.body.lines().count())
+                };
+                list = list.child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .px_3()
+                        .py_1()
+                        .items_center()
+                        .child(
+                            text(name)
+                                .flex_1()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(pal::TEXT_PRIMARY),
+                        )
+                        .child(compact_icon_btn(
+                            "trash",
+                            "移除附件",
+                            false,
+                            move || chat.remove_file(i),
+                        )),
+                );
+                if file.image {
+                    list = list.child(view().px_3().child(thumbnail(file.clone(), true)));
+                } else {
+                    let snippet = file.body.chars().take(18000).collect::<String>();
+                    let truncated = snippet.len() != file.body.len();
+                    list = list.child(
+                        text(snippet)
+                            .px_3()
+                            .w_full()
+                            .text_xs()
+                            .text_color(pal::TEXT_SECONDARY),
+                    );
+                    if truncated {
+                        list = list.child(
+                            text("预览已截断，完整资料可供本次会话查阅")
+                                .text_xs()
+                                .px_3()
+                                .text_color(pal::TEXT_MUTED),
+                        );
+                    }
+                }
+            }
+            list.into_element()
+        })))
+        .into_element()
+}
+
+fn changes(chat: Chat, ctx: StudioCtx, r: Rc<Review>) -> AnyElement {
+    let count = r.diff.len();
+    let patches = r.clone();
+    let blocked = r.problem.is_some() || chat.busy.get();
+    let preview_button = if let Ok(Some(style)) = r.edits.design() {
+        let on = chat.preview.get().is_some();
+        let style = Rc::new(style);
+        action_btn(
+            if on { "还原预览" } else { "预览界面" },
+            None,
+            BtnTone::Outline,
+            blocked,
+            move || {
+                chat.preview.set((!on).then(|| style.clone()));
+            },
+        )
+    } else {
+        view().into_element()
+    };
+    let mut box_ = view()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .w_full()
+        .min_h(px(0.))
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .flex_wrap()
+                .child(icon_svg("split", 15.).text_color(pal::brand_ink()))
+                .child(
+                    text("暂存变更")
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(pal::TEXT_PRIMARY),
+                )
+                .child(
+                    text(format!("{count} 个文件"))
+                        .text_xs()
+                        .text_color(pal::TEXT_SECONDARY),
+                )
+                .child(review::counts(
+                    r.diff.iter().map(|f| f.added).sum(),
+                    r.diff.iter().map(|f| f.deleted).sum(),
+                ))
+                .child(view().flex_1())
+                .child(rtstudio_ui::widgets::compact_btn_with_icon(
+                    "复制补丁",
+                    Some("copy"),
+                    false,
+                    move || {
+                        let patch = patches
+                            .diff
+                            .iter()
+                            .map(|f| f.patch.as_str())
+                            .collect::<String>();
+                        spawn(async move {
+                            let _ = set_clipboard_text(patch).await;
+                        });
+                    },
+                ))
+                .child(preview_button)
+                .child(action_btn(
+                    "放弃全部",
+                    None,
+                    BtnTone::Danger,
+                    chat.busy.get(),
+                    move || {
+                        chat.worker.get_untracked().borrow_mut().session.take();
+                        chat.preview.set(None);
+                        chat.review.set(None);
+                        chat.tab.set(Tab::Chat);
+                        chat.history.update(|h| {
+                            h.push(Message::new(
+                                "ABD-FOC",
+                                "已放弃暂存修改，下一次发送将新建会话。",
+                            ))
+                        });
+                        chat.archive.save(chat);
+                    },
+                ))
+                .child(action_btn(
+                    "应用全部",
+                    Some("check"),
+                    BtnTone::Primary,
+                    blocked,
+                    move || chat.apply(&ctx),
+                )),
+        );
+    if let Some(e) = r.problem.as_ref() {
+        box_ = box_.child(
+            view()
+                .mx_2()
+                .px_3()
+                .py_1p5()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .rounded_md()
+                .border_1()
+                .border_color(pal::DANGER_BORDER)
+                .bg(pal::DANGER_SOFT)
+                .child(icon_svg("triangle-alert", 14.).text_color(pal::DANGER))
+                .child(
+                    text("检查未通过")
+                        .text_xs()
+                        .text_color(pal::DANGER)
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(
+                    text(e.clone())
+                        .text_xs()
+                        .flex_1()
+                        .text_color(pal::TEXT_PRIMARY)
+                        .selectable(true),
+                ),
+        );
+    }
+    box_.child(review::render(r)).into_element()
+}
+
+pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
+    let chat = ctx
+        .app_owner
+        .run(use_context::<Chat>)
+        .expect("assistant bound at startup");
+    if !chat.loaded.get_untracked() {
+        chat.loaded.set(true);
+        chat.launch(Task::Probe);
+    }
+    let current = ctx.clone();
+    let input_ctx = ctx.clone();
+    let drop_ctx = ctx.clone();
+    let browsing = computed(move || chat.tab.get() == Tab::History);
+    let reviewing =
+        computed(move || chat.tab.get() == Tab::Changes && chat.review.with(Option::is_some));
+    let show_input =
+        computed(move || !browsing.get() && !reviewing.get() && chat.unlock.get().is_none());
+    let path_ctx = ctx.clone();
+    let stop_ctx = ctx.clone();
+    let fast = ctx.link_fast;
+    let can_stop = computed(move || {
+        fast.with(|s| {
+            s["disableAvailable"] == true
+                || s["jogActive"] == true
+                || (s["connected"] == true && s["rxpdoValues"]["controlword"].as_f64() == Some(15.))
+        })
+    });
+    let bar = view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .flex_wrap()
+        .w_full()
+        .flex_shrink_0()
+        .gap_2()
+        .px_4()
+        .py_2()
+        .bg(pal::card_bg())
+        .border_b_1()
+        .border_color(pal::BORDER)
+        .child(icon_svg("sparkles", 17.).text_color(pal::brand_ink()))
+        .child(
+            text("AI 助手")
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_PRIMARY)
+                .mr_2(),
+        )
+        .child(choice_bar_reactive(
+            move || if chat.dev.get() { "dev" } else { "read" }.into(),
+            &[("read", "用户模式"), ("dev", "开发者模式")],
+            true,
+            false,
+            move |m| {
+                let dev = m == "dev";
+                if !dev {
+                    chat.unlock.set(None);
+                }
+                if dev == chat.dev.get_untracked() || chat.busy.get_untracked() {
+                    return;
+                }
+                if chat.review.get_untracked().is_some() {
+                    chat.tab.set(Tab::Changes);
+                    return;
+                }
+                if dev {
+                    chat.unlock.set(Some(Rc::new(developer::Request::Switch)));
+                } else {
+                    chat.reset();
+                    chat.draft.set(String::new());
+                    chat.dev.set(false);
+                }
+            },
+        ))
+        .child(dynamic(move || {
+            if chat.dev.get() {
+                let c = path_ctx.clone();
+                let path = chat
+                    .root
+                    .get()
+                    .as_deref()
+                    .map(display_path)
+                    .unwrap_or_else(|| "选择源码库".into());
+                return view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .child(compact_icon_btn(
+                        "folder",
+                        "选择源码库",
+                        false,
+                        move || chat.pick_root(&c),
+                    ))
+                    .child(text(path).text_xs().text_color(pal::TEXT_SECONDARY))
+                    .into_element();
+            }
+            view().into_element()
+        }))
+        .child(dynamic(move || match chat.review.get() {
+            Some(_) if reviewing.get() => rtstudio_ui::widgets::compact_btn_with_icon(
+                "返回对话",
+                Some("guide-left"),
+                false,
+                move || chat.tab.set(Tab::Chat),
+            ),
+            Some(r) => compact_btn(
+                format!("查看变更 ({})", r.diff.len()),
+                true,
+                move || chat.tab.set(Tab::Changes),
+            ),
+            None => view().into_element(),
+        }))
+        .child(view().flex_1())
+        .child(dynamic(move || {
+            if !can_stop.get() {
+                return view().into_element();
+            }
+            let c = stop_ctx.clone();
+            action_btn(
+                "失能停机",
+                Some("stop"),
+                BtnTone::Danger,
+                false,
+                move || {
+                    chat.cancel();
+                    c.call_rtlink("conn.disable", json!({}), None);
+                },
+            )
+        }))
+        .child(dynamic(move || {
+            let s = chat.status.get();
+            let color = if !s.is_empty() && !chat.busy.get() {
+                pal::DANGER
+            } else {
+                pal::TEXT_MUTED
+            };
+            text(s)
+                .max_w(relative(0.32))
+                .truncate()
+                .text_color(color)
+                .text_xs()
+        }))
+        .child(dynamic(move || {
+            match chat.running.get() {
+                Some(Task::Probe) => return view().into_element(),
+                Some(Task::Login) => {
+                    return compact_btn("取消登录", false, move || chat.cancel());
+                }
+                _ => {}
+            }
+            if chat.models.get().is_empty() {
+                compact_btn("登录", false, move || chat.launch(Task::Login))
+            } else {
+                compact_icon_btn("refresh", "刷新模型和额度", false, move || {
+                    chat.launch(Task::Probe)
+                })
+            }
+        }))
+        .child(dynamic(move || {
+            if browsing.get() {
+                action_btn(
+                    "返回对话",
+                    Some("close"),
+                    BtnTone::Outline,
+                    false,
+                    move || chat.tab.set(Tab::Chat),
+                )
+            } else {
+                action_btn(
+                    "历史对话",
+                    Some("clock"),
+                    BtnTone::Outline,
+                    false,
+                    move || {
+                        chat.unlock.set(None);
+                        chat.tab.set(Tab::History);
+                    },
+                )
+            }
+        }))
+        .child(action_btn(
+            "新对话",
+            Some("plus"),
+            BtnTone::Outline,
+            false,
+            move || chat.new_conversation(),
+        ));
+
+    view()
+        .flex()
+        .flex_col()
+        .size_full()
+        .min_h(px(0.))
+        .min_w(px(0.))
+        .rounded_lg()
+        .border_1()
+        .border_color(pal::BORDER)
+        .overflow_hidden()
+        .bg(pal::app_bg())
+        .on_file_drop(move |e: &nsh_core::element::FileDropEvent| {
+            if show_input.get_untracked() {
+                chat.drop_files(&drop_ctx, e);
+            }
+        })
+        .child(bar)
+        .child(dynamic(move || {
+            let note = if chat.archive.problem.get() {
+                "对话未能保存，请检查本机存储空间和权限"
+            } else if chat.archive.resuming.get() && show_input.get() {
+                "续聊时将附上最近 12 条对话文字，最多 8000 字。需要的附件请重新添加。"
+            } else {
+                return view().into_element();
+            };
+            text(note)
+                .text_xs()
+                .px_4()
+                .py_1()
+                .text_color(pal::TEXT_SECONDARY)
+                .into_element()
+        }))
+        .child(dynamic(move || {
+            if let Some(request) = chat.unlock.get() {
+                return developer::prompt(chat, request);
+            }
+            match chat.tab.get() {
+                Tab::Chat => conversation(chat),
+                Tab::History => archive::render(chat),
+                Tab::Files => files(chat),
+                Tab::Changes => {
+                    if let Some(r) = chat.review.get() {
+                        changes(chat, current.clone(), r)
+                    } else {
+                        conversation(chat)
+                    }
+                }
+            }
+        }))
+        .child(dynamic(move || {
+            if !show_input.get() {
+                view().into_element()
+            } else {
+                composer(&input_ctx, chat)
+            }
+        }))
+        .into_element()
+}
+
+fn composer(ctx: &StudioCtx, chat: Chat) -> AnyElement {
+    let files_ctx = ctx.clone();
+    let paste_ctx = ctx.clone();
+    let field = element_ref();
+    let commands = slash::Menu::new(chat, field);
+    let submit_ctx = ctx.clone();
+    let send_ctx = ctx.clone();
+    let input = view()
+        .flex()
+        .flex_col()
+        .w_full()
+        .max_w(px(WIDTH))
+        .rounded(px(14.))
+        .border_1()
+        .border_color(pal::control_border())
+        .bg(pal::card_bg())
+        .app_class("shadow-2xs")
+        .p_3()
+        .gap_2()
+        .child(commands.render(ctx.clone()))
+        .child(pending_images(chat))
+        .child(
+            editable_input(chat.draft, field)
+                .multiline(true)
+                .paste_max_size(data::MAX_PASTE)
+                .on_paste(move |e: &nsh_core::PasteEvent| chat.paste(&paste_ctx, e))
+                .on_focus(move || commands.focused.set(true))
+                .on_blur(move || commands.focused.set(false))
+                .submit_behavior(nsh_core::SubmitBehavior::Submit)
+                .w_full()
+                .h(px(52.))
+                .text_sm()
+                .text_color(pal::TEXT_PRIMARY)
+                .bg(AdaptiveColor::TRANSPARENT)
+                .placeholder(move || {
+                    if let Some(item) = chat.intent.get() {
+                        item.placeholder().to_owned()
+                    } else if chat.dev.get() {
+                        "描述开发需求，可粘贴或拖入图片，输入 / 选择任务".to_owned()
+                    } else {
+                        "输入问题、粘贴或拖入图片，/ 选择任务，Enter 发送，Shift + Enter 换行"
+                            .to_owned()
+                    }
+                })
+                .on_submit(move |s: &str| commands.submit(&submit_ctx, s)),
+        )
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .w_full()
+                .gap_2()
+                .child(compact_icon_btn(
+                    "paperclip",
+                    "添加手册或图片",
+                    false,
+                    move || chat.pick(&files_ctx),
+                ))
+                .child(dynamic(move || {
+                    if chat.importing.get() {
+                        return text("正在添加附件…")
+                            .text_xs()
+                            .text_color(pal::TEXT_MUTED)
+                            .into_element();
+                    }
+                    let count = chat.files.get().len();
+                    if count == 0 {
+                        view().into_element()
+                    } else {
+                        compact_btn(format!("附件 {count}"), true, move || {
+                            chat.tab.set(Tab::Files)
+                        })
+                    }
+                }))
+                .child(models::picker(chat))
+                .child(view().flex_1())
+                .child(dynamic(move || {
+                    if chat.asking.get() {
+                        action_btn(
+                            "停止回答",
+                            Some("stop"),
+                            BtnTone::Danger,
+                            false,
+                            move || chat.cancel(),
+                        )
+                    } else {
+                        let send = send_ctx.clone();
+                        action_btn(
+                            "发送",
+                            Some("send"),
+                            BtnTone::Primary,
+                            chat.busy.get()
+                                || chat.importing.get()
+                                || !chat
+                                    .draft
+                                    .with(|s| chat.files.with(|files| data::can_send(s, files))),
+                            move || commands.submit(&send, &chat.draft.get_untracked()),
+                        )
+                    }
+                })),
+        );
+    view()
+        .flex()
+        .flex_col()
+        .items_center()
+        .flex_shrink_0()
+        .w_full()
+        .px_5()
+        .pb_4()
+        .pt_1()
+        .child(input)
+        .into_element()
+}

@@ -40,7 +40,7 @@ static uint32_t host_capabilities(const DriveConfig *config) {
         capabilities |= HOST_CAPABILITIES_V4;
     }
 #include "composition/host_feedback_sound.inc"
-    if (config->sensorless.source && (config->fault_enabled_mask & FAULT_SENSORLESS))
+    if (config->sensorless.source && (config->fault_enabled_mask & FAULT_SENSORLESS_CONTROL))
         capabilities = (capabilities & 0xffffffu) | HOST_CAPABILITIES_V5 | HOST_CAPABILITY_SENSORLESS;
     return capabilities;
 }
@@ -114,9 +114,12 @@ void host_feedback(HostState *host_state,
                        ? 64u
                        : 0u));
     feedback.faults = faults;
-    feedback.calibration_progress = out->calibration_progress;
+    feedback.calibration_progress = out->calibration_progress & 0x00ffffffu;
+    feedback.error_code = out->fault_reason || (!drive_config->fault_reason_codes &&
+        (out->error_code & 0xff00u) == ERROR_CALIBRATION_BASE)
+        ? out->error_code : fault_error_code(faults, drive_config->fault_error_codes, 0);
     feedback.parameter_sequence = host_state->parameter_sequence;
-    feedback.parameter_status = host_state->parameter_status;
+    feedback.parameter_status = (uint16_t)host_state->parameter_status;
     for (unsigned i = 0; i < 8; i++)
         feedback.parameter_values[i] = host_state->parameter_values[i];
     if (!host_state->parameter_sequence) {
@@ -178,6 +181,8 @@ void host_feedback(HostState *host_state,
         .iq_a = host_state->iq_a,
         .controlword = host_state->command_controlword,
         .mode = host_state->mode,
+        .features = HOST_FEATURE_UNIFIED_ERRORS |
+            (drive_config->friction_identification_enabled ? HOST_FEATURE_FRICTION_TEMPERATURE : 0u),
         .reserved_word = host_capabilities(drive_config)};
     if (mailbox->version >= 4u)
         mailbox->reserved_out = host_feedback_checksum(mailbox);

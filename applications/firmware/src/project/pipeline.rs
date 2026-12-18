@@ -56,6 +56,7 @@ pub(crate) enum Action {
     Inspect,
     Generate,
     Build,
+    Rebuild,
 }
 
 pub(crate) struct Request<'a> {
@@ -84,7 +85,7 @@ impl Request<'_> {
             drivers: driver_bytes,
         } = self;
         let generator = generator::Generator::with_assets(root, root);
-        if action == Action::Build && resolve_toolchain {
+        if matches!(action, Action::Build | Action::Rebuild) && resolve_toolchain {
             sync_toolchain(&mut project, root)?;
         }
         if project["build"]["firmwareTarget"] != "foc-v1" {
@@ -238,7 +239,7 @@ impl Request<'_> {
             );
         }
         let mut compiled =
-            compiler_foc::compile(root, root, build_root, &mut manifest, &project, report)?;
+            compiler_foc::compile(root, root, build_root, &mut manifest, &project, action == Action::Rebuild, report)?;
         if let Some(artifact) = driver_artifact {
             compiled["artifacts"].as_array_mut().unwrap().push(artifact);
         }

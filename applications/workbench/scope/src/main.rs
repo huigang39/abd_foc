@@ -1,6 +1,11 @@
+use rtscope_cli as rtscope;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    #[cfg(feature = "workbench")]
+    if let Some(code) = actuator_updates::route("rtscope", false) {
+        return code;
+    }
     let raw: Vec<_> = std::env::args().skip(1).collect();
     let opts = rtscope::terminal::parse("rtscope", &raw);
     let result = if opts.help || matches!(opts.command(), "schema" | "version") {

@@ -1,6 +1,7 @@
 pub mod bootloader;
 pub mod layer_packages;
 mod memory_usage;
+pub(crate) use memory_usage::planned_ram;
 pub mod reports;
 
 pub use reports::{assembly_reports, build_review};

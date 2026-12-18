@@ -1,6 +1,39 @@
 # Windows 安装与组件更新
 
-## 首次安装
+## ABD-FOC 公开版
+
+公开版使用独立的 [ABD-FOC-Releases](https://github.com/huigang39/ABD-FOC-Releases/releases)。RTStudio、RTCode、RTLink、RTScope 和配置目录按整套版本切换。设备固件需手动更新。「帮助 → 组件管理」支持分别在线安装公开源码库、STM32H7 和 HPM5E 固件构建所需的 SDK 文件，并保留本地 ZIP 和目录导入。直接导入的目录需保留在原位置。PSC3 需另行获取匹配的板级支持包，EtherCAT SSC 需在官网申请。
+
+### 打包与验证
+
+使用 PowerShell 7、Windows x64 Rust 工具链和 Inno Setup。将发布者的签名密钥 `RTStudio-Releases.pk8` 和开发者密码校验文件 `developer.verifier` 保存在当前用户目录的 `.rtstudio-release` 下，另做安全备份。开发者密码只用于本机界面访问控制。校验文件为 16 字节随机盐与 32 字节 PBKDF2-HMAC-SHA256 结果拼接后做 Base64 编码，使用 600000 次迭代。构建机可通过 `RTSTUDIO_VERIFIER_FILE` 指定校验文件。签名私钥须与首版内置公钥配对。
+
+```powershell
+./scripts/packaging/package_public.ps1 -Version 0.2.6
+python tests/rtstudio/release_upgrade.py --stable 0.2.5 --candidate 0.2.6 --reinstall
+python tests/rtstudio/release_upgrade.py --stable 0.2.5 --candidate 0.2.6
+```
+
+检查 `dist/RTStudio/v<版本>` 的安装包、更新 ZIP、三个组件 ZIP、`app-update.json`、`components.json` 和 `SHA256SUMS.txt`。用这八个文件在发布仓库创建草稿，核对远端 SHA-256 后发布。每个正式版均需包含两份签名清单。安装包名为 `ABD-FOC-<版本>-windows-x64-setup.exe`，应用更新包名为 `ABD-FOC-<版本>-windows-x64.zip`。发布前核对签名清单的 `archive`、GitHub 附件文件名和 `SHA256SUMS.txt` 一致。
+
+`public_components.py` 按 `codebase/library.json` 的文件清单打包源码库，核对审核过的源码摘要，并按上游提交和 Git 对象校验厂商文件。需要 Git、Python、gh 和 curl。发布前核实脚本中的摘要、提交及许可范围，并用生成的组件包实际编译工程。发布后执行 `python tests/rtstudio/release_components.py <payload目录> --online` 测试在线安装。各版本使用不同标签，预发布版本标记为 prerelease。安装程序提供 SHA-256 校验，更新清单使用 Ed25519 签名。每次启动切换前，程序会核对已暂存文件，启动后检查三个服务。失败时保留上个可用版本并暂停自动更新。
+
+### 升级和回退
+
+v0.2.6 起，组件管理中的版本下拉框列出当前安装、保留在本机的版本和签名清单提供的在线版本。选择本机版本后点击「切换版本」，切换前会验证组件目录。旧版本记录来自本机的 `build-paths.json`，直接导入的目录仍需保留。当前编译器要求源码库至少为 2.8.0，首次电角度零位校准的修复需要 2.8.1。
+
+从 v0.2.4 及更早版本升级至 v0.2.5 时，请先退出旧版，运行新版安装程序覆盖安装一次。旧更新器使用固定的 ZIP 名称，无法下载新名称的文件。新版仍能读取早期签名清单和原名离线包。安装程序保留已选安装目录，在创建 ABD-FOC 入口后清理指向同一程序且不带命令行参数的旧默认快捷方式。
+
+稳定版默认在成功启动后检查更新，两次自动检查至少间隔 12 小时。后台下载完成后，下次启动才切换。「组件管理」支持检查新版、暂停、取消切换、离线更新及切回上一版。离线更新选择与 ZIP 同目录的 `app-update.json`。回退后需手动恢复自动更新。工程、用户设置和设备数据独立于程序目录。工程首次变更保存前会按运行版本保留原文件在工程同级的 `.rtstudio-backups`。
+
+在线验证使用隔离用户目录。以下命令示范下一个版本的验证方式。使用 v0.2.5 或更高版本作为起点，将示例中的目标版本替换为实际发布的最新正式版。
+
+```powershell
+python tests/rtstudio/release_upgrade.py --online --stable 0.2.5 --candidate 0.2.6
+python tests/rtstudio/release_upgrade.py --background --stable 0.2.5 --candidate 0.2.6
+```
+
+## 内部全量安装
 
 `package_windows.ps1` 默认输出完整的 x64 安装 EXE、单独的 App 更新 EXE、源码库和四个 SDK ZIP、SHA-256 校验文件及两份清单。完整安装程序已包含这些组件，安装电脑只需拿到 `*-setup.exe`。构建前准备已缓存的 Cargo 依赖、J-Link、带有效签名的 Npcap 安装程序、Arm 与 RISC-V 工具链、各平台 SDK 和 Inno Setup 6.5 或更高版本。缺少简体中文语言文件时可通过 `-ChineseLanguageFile` 指定。
 

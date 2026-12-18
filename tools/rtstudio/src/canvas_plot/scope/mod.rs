@@ -1,6 +1,8 @@
 use super::*;
 mod axes;
 mod bars;
+mod characteristic;
+pub use characteristic::characteristic_view;
 mod labels;
 mod lines;
 mod model;
@@ -23,10 +25,11 @@ pub fn paint_scope_plot(
     hover_px_x: Option<f64>,
     read_sample: Option<&dyn Fn(&ScopeCurve, f64) -> Option<(f64, String)>>,
 ) -> (Painter, Option<ChartHoverReadout>) {
-    paint_chart(plot, width, height, is_dark, hover_px_x, read_sample, None)
+    let layout = plot.layout((width, height), None);
+    paint_chart(plot, width, height, is_dark, hover_px_x, read_sample, &layout)
 }
 
-pub(crate) fn paint_spectrum(
+pub fn paint_scope_range(
     plot: &ScopePlot,
     width: f64,
     height: f64,
@@ -34,7 +37,8 @@ pub(crate) fn paint_spectrum(
     hover: Option<f64>,
     range: Option<(f64, f64)>,
 ) -> Painter {
-    paint_chart(plot, width, height, is_dark, hover, None, range).0
+    let layout = plot.layout((width, height), range);
+    paint_chart(plot, width, height, is_dark, hover, None, &layout).0
 }
 
 fn paint_chart(
@@ -44,7 +48,7 @@ fn paint_chart(
     is_dark: bool,
     hover_px_x: Option<f64>,
     read_sample: Option<&dyn Fn(&ScopeCurve, f64) -> Option<(f64, String)>>,
-    range: Option<(f64, f64)>,
+    layout: &axes::PlotLayout,
 ) -> (Painter, Option<ChartHoverReadout>) {
     let curves = &plot.curves;
     let tab = &plot.axes;
@@ -82,7 +86,6 @@ fn paint_chart(
         [124, 82, 204]
     };
 
-    let layout = plot.layout((width, height), range);
     let has_right = layout.right.is_some();
     let has_points = curves.iter().any(|c| !c.points.is_empty());
     let compact = tab["compact"] == true;
@@ -507,7 +510,12 @@ fn paint_chart(
                 } else if x_unit_lbl.contains("Hz") {
                     format!("f = {} Hz", format_eng_num(x_val, x_span))
                 } else if let Some(unit) = tab["xUnit"].as_str() {
-                    format!("ω = {} {unit}", format_eng_num(x_val, x_span))
+                    let label = tab["xSymbol"].as_str().unwrap_or(match unit {
+                        "rad" => "θ",
+                        "ms" | "s" => "t",
+                        _ => "ω",
+                    });
+                    format!("{label} = {} {unit}", format_eng_num(x_val, x_span))
                 } else {
                     format!("t = {} s", format_eng_num(x_val, x_span))
                 };

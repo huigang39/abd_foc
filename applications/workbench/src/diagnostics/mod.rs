@@ -67,7 +67,9 @@ pub(crate) fn build(data: &Value, diag_cfg: &Value) -> Value {
         connected,
         status_summary,
     );
-    faults::append(&mut cards, &diag_cfg["faults"], eff_faults, eff_warnings);
+    let error = if connected { status_summary["errorCode"].as_u64().unwrap_or_default() as u16 } else { 0 };
+    faults::append(&mut cards, &diag_cfg["faults"], eff_faults, eff_warnings, error,
+        rt_shared::drive_error::identity(diag_cfg, error));
     channel::append(
         &mut cards,
         &diag_cfg["drivers"],

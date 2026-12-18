@@ -141,7 +141,7 @@ def main():
     axes[0].plot(t, load, color='#ff7f0e', lw=0.8, alpha=0.85, label='实测输出力矩 (Nm)')
     axes[0].axvspan(best_lo[0], best_lo[0] + 8, color='#cfe2ff', alpha=0.45, label=f'低速拖动段 ({best_lo[0]:.1f}–{best_lo[0]+8:.1f} s)')
     axes[0].axvspan(best_hi[0], best_hi[0] + 8, color='#ffebcc', alpha=0.45, label=f'高速拖动段 ({best_hi[0]:.1f}–{best_hi[0]+8:.1f} s)')
-    axes[0].axvspan(best_hov[0], best_hov[0] + 6, color='#d9f2d9', alpha=0.50, label=f'悬停段 ({best_hov[0]:.1f}–{best_hov[0]+6:.1f} s, dp={dp_hov:+.2f}°)')
+    axes[0].axvspan(best_hov[0], best_hov[0] + 6, color='#d9f2d9', alpha=0.50, label=f'悬停段 ({best_hov[0]:.1f}–{best_hov[0]+6:.1f} s, dp={dp_hov:+.2f} deg)')
     axes[0].set_title(args.label)
     axes[0].set_ylabel('力矩 (Nm)')
     axes[0].set_xlabel('时间 (s)')
@@ -195,7 +195,7 @@ def main():
     axes[3].plot(w_hov['host_s'], hz20, color='#1f77b4', lw=1.25, alpha=0.95,
                  label=f"20 Hz 低通悬停力矩波动: 标准差 = {hz20.std():.4f} Nm, 峰峰值 = {hz20.max()-hz20.min():.3f} Nm")
     axes[3].axhline(0, color='gray', ls='--', lw=0.7)
-    axes[3].set_title(f'悬停段({best_hov[0]:.1f}–{best_hov[0]+6:.1f} s, 松手位移 {dp_hov:+.2f}°): 静态力矩读数波动')
+    axes[3].set_title(f'悬停段({best_hov[0]:.1f}–{best_hov[0]+6:.1f} s, 松手位移 {dp_hov:+.2f} deg): 静态力矩读数波动')
     axes[3].set_ylabel('力矩波动 (Nm)')
     axes[3].set_xlabel('时间 (s)')
     ym = max(float(np.max(np.abs(hz))), float(np.max(np.abs(hz20))), 0.005) * 1.35

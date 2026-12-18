@@ -120,7 +120,7 @@ pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         .h(px(24.0))
                         .px_1p5()
                         .rounded(px(6.0))
-                        .bg(pal::CARD_SUBTLE)
+                        .bg(pal::card_subtle())
                         .border_1()
                         .border_color(pal::BORDER)
                         .child(

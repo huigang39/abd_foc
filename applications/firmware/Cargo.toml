@@ -6,6 +6,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
+actuator-updates.workspace = true
 actuator-model.workspace = true
 rtcode-engine.workspace = true
 rt-shared.workspace = true

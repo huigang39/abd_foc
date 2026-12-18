@@ -1,2 +1,27 @@
 1 ICON "app_icon.ico"
 1 24 "app.manifest.xml"
+
+#include "abd_version.h"
+1 VERSIONINFO
+FILEVERSION ABD_NUMERIC_VERSION
+PRODUCTVERSION ABD_NUMERIC_VERSION
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "ABD-FOC\0"
+            VALUE "ProductName", "ABD-FOC\0"
+            VALUE "FileVersion", ABD_VERSION_TEXT
+            VALUE "ProductVersion", ABD_VERSION_TEXT
+            VALUE "InternalName", "rtstudio\0"
+            VALUE "OriginalFilename", "rtstudio.exe\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

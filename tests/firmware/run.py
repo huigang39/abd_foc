@@ -16,7 +16,7 @@ SOURCES = {
     "test_bootloader": ("bootloader", "boot_hash", "boot_trial", "boot_foe", "boot_service"),
     "test_calibration_review": (
         "actuator", "alignment", "byte_order", "checksum", "cia402", "control_mode", "host",
-        "host_fast_torque", "host_mailbox", "parameter_backup", "parameter_catalog", "parameter_log",
+        "host_fast_torque", "host_mailbox", "friction_temperature", "parameter_backup", "parameter_catalog", "parameter_log",
         "parameter_records", "parameter_store", "parameters", "speed_observer",
     ),
     "test_canfd_transport": (
@@ -24,8 +24,13 @@ SOURCES = {
         "cia402", "control_mode", "host", "host_fast_torque", "host_mailbox", "parameter_records",
         "parameter_store",
     ),
-    "test_friction_current": ("friction", "friction_config", "friction_identification"),
-    "test_host_fast_torque": ("checksum", "host_fast_torque"),
+    "test_encoder_gw": ("gw",),
+    "test_fault_categories": ("encoder_nonlinearity", "sensorless_calibration", "sensorless_drive", "hfi_observer", "fault", "lifecycle", "control_mode", "drive_state", "temperature", "speed_observer",
+        "torque_zero", "s_curve", "alignment", "speed_controller", "torque_control", "torque_controller",
+        "torque_filter", "torque_dob_config", "vibration_damping_config", "actuator"),
+    "test_friction_heat": ("friction_heating", "friction_thermal", "friction_temperature",
+        "friction_identification", "friction_dynamics", "s_curve"),
+    "test_friction_current": ("friction", "friction_config", "friction_identification", "friction_dynamics", "s_curve"),
     "test_motion_planning": ("motion", "s_curve"),
     "test_parameter_records": ("byte_order", "parameter_records"),
     "test_parameter_store_geometry": ("byte_order", "checksum", "parameter_records", "parameter_store"),
@@ -34,23 +39,28 @@ SOURCES = {
     "test_shared_memory": ("byte_order", "checksum", "shared_memory_transport"),
     "test_speed_observer": ("speed_observer",),
     "test_torque_control": (
-        "actuator", "algorithm_exchange", "friction", "friction_config", "report_harmonics",
+        "actuator", "algorithm_exchange", "friction", "friction_config", "friction_temperature", "report_harmonics",
         "torque_control", "torque_motion", "torque_controller", "torque_dob",
         "torque_dob_config", "torque_filter",
-        "torque_filter_config", "torque_harmonic", "torque_harmonic_config", "torque_residual", "torque_zero", "torque_zero_control",
+        "torque_filter_config", "torque_harmonic", "torque_harmonic_config", "torque_residual", "torque_zero", "torque_zero_control", "s_curve",
         "vibration_damping", "vibration_damping_config",
     ),
-    "test_torque_dob": ("torque_dob", "torque_dob_config", "torque_filter", "torque_filter_config"),
     "test_torque_feedback": ("torque_controller",),
     "test_torque_reference": ("torque_controller",),
-    "test_torque_zero_control": ("actuator", "torque_zero", "torque_zero_control"),
-    "test_vibration_damping": ("vibration_damping", "vibration_damping_config"),
+    "test_torque_ripple": ("torque_ripple_identification", "s_curve", "torque_harmonic", "torque_harmonic_fit",
+                           "torque_harmonic_config"),
+    "test_torque_zero_control": ("actuator", "torque_zero", "torque_zero_control", "s_curve"),
 }
+SOURCES["test_alignment_resume"] = tuple(dict.fromkeys((
+    *SOURCES["test_calibration_review"], *SOURCES["test_torque_control"],
+    "calibration", "drive_state", "lifecycle", "speed_controller",
+)))
 
 
 def compose_headers():
     selection = {
         "control_feedback": "motion",
+        "calibration_observer": "flux",
         "speed_feedback": "pll",
         "current_observer": "none",
         "current_sliding_observer": "none",
@@ -103,9 +113,9 @@ def main():
     def run(name):
         output = BUILD / (name + (".exe" if os.name == "nt" else ""))
         command = [args.cc, *flags]
-        if name == "test_calibration_review":
+        if name in {"test_alignment_resume", "test_calibration_review", "test_fault_categories"}:
             command.append("-flto")
-        if name in {"test_calibration_review", "test_canfd_transport"}:
+        if name in {"test_alignment_resume", "test_calibration_review", "test_canfd_transport"}:
             command.append(f"-I{TESTS / 'support'}")
         command.append(TESTS / f"{name}.c")
         command.extend(sources[key] for key in SOURCES[name])

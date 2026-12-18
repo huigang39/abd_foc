@@ -1,5 +1,5 @@
 use super::*;
-use crate::jlink::flash::{FlashOptions, flash_checked_with_progress};
+use crate::jlink::flash::{FlashOptions, Segment, flash_checked_with_progress, read_image};
 use std::ops::Range;
 
 type Progress<'a> = &'a (dyn Fn(&str) + Send + Sync);
@@ -10,6 +10,7 @@ struct Firmware {
     entry: u32,
     identity: u32,
     address: u32,
+    boot_vector: Option<u32>,
     protected: Vec<Range<u32>>,
 }
 
@@ -37,7 +38,12 @@ impl Firmware {
             &fs::read(&path).map_err(|_| "缺少固件构建清单，请重新编译当前工程")?,
         )
         .map_err(|_| "固件构建清单无效，请重新编译当前工程")?;
-        Self::from_manifest(profile, file, &manifest)
+        let firmware = Self::from_manifest(profile, file, &manifest)?;
+        if let Some(vector) = firmware.boot_vector {
+            let image = read_image(file, Some(firmware.address))?;
+            firmware.check_vectors(vector, &image.segments)?;
+        }
+        Ok(firmware)
     }
 
     fn from_manifest(
@@ -108,6 +114,16 @@ impl Firmware {
             return Err("固件地址或邮箱与当前工程不匹配，请重新编译".into());
         }
         let layout = &manifest["flashLayout"];
+        let boot_vector = connection
+            .boot_vector_address
+            .as_deref()
+            .map(|v| parse_hex_or_u32(v, "bootVectorAddress"))
+            .transpose()?;
+        if id["bootVectorAddress"] != json!(boot_vector)
+            || layout["cm7"]["bootVectorAddress"] != json!(boot_vector)
+        {
+            return Err("外部引导向量表与工程不一致，未开始烧录。请全量编译后重试".into());
+        }
         let mut protected = profile.protected_ranges()?;
         for id in ["parameters", "motion-calibration", "fault-records"] {
             protected.push(region(&layout["backup"][id])?);
@@ -123,8 +139,31 @@ impl Firmware {
             entry: number(&id["resetHandler"])?,
             identity,
             address,
+            boot_vector,
             protected,
         })
+    }
+
+    fn check_vectors(&self, vector: u32, segments: &[Segment]) -> Result<(), String> {
+        // Check the actual HEX/BIN before connecting to a probe. The loader
+        // fetches the initial stack and handler from the secondary table.
+        let header = |address: u32| {
+            segments.iter().find_map(|segment| {
+                let index = address.checked_sub(segment.address)? as usize;
+                segment.bytes.get(index..index.checked_add(8)?)
+            })
+        };
+        if let Some(primary) = header(self.address)
+            && header(vector) == Some(primary)
+            && parameters::word(primary, 1) == self.entry
+            && self.entry & 1 == 1
+        {
+            let stack = parameters::word(primary, 0);
+            if stack.is_multiple_of(8) && (0x2000_0001..=0x2001_FFC0).contains(&stack) {
+                return Ok(());
+            }
+        }
+        Err(format!("0x{vector:08X} 启动向量缺失或与主向量不符，未开始烧录。请全量编译"))
     }
 
     fn check_identity(&self, data: &[u8; 64]) -> Result<u32, String> {
@@ -138,8 +177,15 @@ impl Firmware {
         {
             return Err("尚未读到有效的固件启动标识".into());
         }
-        if data[16..48] != self.build || word(data, 14) != self.entry {
-            return Err("运行中的固件与本次烧录不匹配，请检查引导跳转地址".into());
+        let actual = word(data, 14);
+        if actual != self.entry {
+            return Err(format!(
+                "读回复位入口 0x{actual:08X}，本次应为 0x{:08X}。请检查引导向量表 0x{:08X}",
+                self.entry, self.boot_vector.unwrap_or(self.address)
+            ));
+        }
+        if data[16..48] != self.build {
+            return Err("复位入口匹配，但启动标识与本次构建版本不一致".into());
         }
         Ok(boot)
     }
@@ -225,6 +271,11 @@ pub(super) fn flash(
         return Err("请先编译并选择当前工程的固件文件 (.hex / .bin)".into());
     }
     let firmware = Firmware::load(&state.profile, &file)?;
+    if let Some(expected) = params.get("expectedImage")
+        && (expected["digest"] != firmware.digest || expected["device"] != state.jlink_device)
+    {
+        return Err("固件或目标芯片已变化，请重新确认烧录".into());
+    }
     progress("[探针] 检测 J-Link 探针");
     let probes = list_probes();
     let serial = if state.jlink_probe == "auto" {
@@ -239,6 +290,11 @@ pub(super) fn flash(
             .parse::<u32>()
             .map_err(|_| "J-Link 探针序列号无效")?
     };
+    if let Some(expected) = params.get("expectedImage")
+        && expected["probe"] != serial.to_string()
+    {
+        return Err("J-Link 探针已变化，请重新确认烧录".into());
+    }
     let opts = FlashOptions {
         probe: Some(serial),
         speed_khz: state.jlink_speed_khz,

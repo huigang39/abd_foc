@@ -404,6 +404,9 @@ mod tests {
         assert!(!error.resolved_by("config:set_speed"));
         assert!(error.resolved_by("config:set_address"));
         assert!(error.resolved_by("job:build"));
+        error.key = Some("link:sdo.refresh:normal:".into());
+        assert!(!error.resolved_by("link:sdo.save_flash:normal:"));
+        assert!(error.resolved_by("link:sdo.refresh:normal:"));
         error.key = Some("job:build".into());
         assert!(!error.resolved_by("job:generate"));
         assert!(error.resolved_by("job:build"));

@@ -14,13 +14,13 @@ fn manifest(profile: &DeviceProfile) -> Value {
     json!({
         "status":"built", "firmwareReady":true, "profile":profile.name,
         "projectFingerprint":profile.project_fingerprint,
-        "identity":{"buildId":"b2".repeat(32),"imageAddress":0x08080000,"mailboxAddress":0x2001FFC0,"resetHandler":0x08080411},
+        "identity":{"buildId":"b2".repeat(32),"imageAddress":0x08020000,"mailboxAddress":0x2001FFC0,"resetHandler":0x08020411,"bootVectorAddress":0x08080000},
         "operationJlink":{"address":profile.mailbox_base_address()},
-        "artifacts":[{"kind":"bin","path":"cm7.bin","loadAddress":0x08080000,"sha256":"35".repeat(32)}],
-        "flashLayout":{"backup":{
-            "parameters":{"address":0x08020000,"maxBytes":131072},
-            "motion-calibration":{"address":0x08040000,"maxBytes":131072},
-            "fault-records":{"address":0x08060000,"maxBytes":131072}
+        "artifacts":[{"kind":"bin","path":"cm7.bin","loadAddress":0x08020000,"sha256":"35".repeat(32)}],
+        "flashLayout":{"cm7":{"bootVectorAddress":0x08080000},"backup":{
+            "parameters":{"address":0x080A0000,"maxBytes":131072},
+            "motion-calibration":{"address":0x080C0000,"maxBytes":131072},
+            "fault-records":{"address":0x080E0000,"maxBytes":131072}
         },"preserved":[{"address":0x08000000,"maxBytes":131072}]}
     })
 }
@@ -33,12 +33,12 @@ fn flash_matches_the_selected_project_and_protects_other_partitions() {
     let kw = profile(include_bytes!(
         "../../../../../projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"
     ));
-    assert_eq!(ld.connection.flash_address.as_deref(), Some("0x08080000"));
+    assert_eq!(ld.connection.flash_address.as_deref(), Some("0x08020000"));
     let file = Path::new("cm7.bin");
     let mut m = manifest(&ld);
     let fw = Firmware::from_manifest(&ld, file, &m).unwrap();
-    assert_eq!(fw.address, 0x08080000);
-    for sector in 0..4 {
+    assert_eq!(fw.address, 0x08020000);
+    for sector in [0, 5, 6, 7] {
         let start = 0x08000000 + sector * 0x20000;
         assert!(
             ld.protected_ranges()
@@ -55,6 +55,31 @@ fn flash_matches_the_selected_project_and_protects_other_partitions() {
     m["artifacts"][0]["loadAddress"] = json!(fw.address);
     m["projectFingerprint"] = json!("old");
     assert!(Firmware::from_manifest(&ld, file, &m).is_err());
+}
+
+#[test]
+fn external_loader_rejects_old_and_missing_vectors_before_flashing() {
+    let p = profile(include_bytes!(
+        "../../../../../projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"
+    ));
+    let path = Path::new("cm7.bin");
+    let mut m = manifest(&p);
+    let fw = Firmware::from_manifest(&p, path, &m).unwrap();
+    let vector = fw.boot_vector.unwrap();
+    assert_eq!(vector, 0x0808_0000);
+    m["identity"]["bootVectorAddress"] = Value::Null;
+    m["flashLayout"]["cm7"]["bootVectorAddress"] = Value::Null;
+    assert!(Firmware::from_manifest(&p, path, &m).is_err());
+    let bytes = [0x2001_6c88u32.to_le_bytes(), fw.entry.to_le_bytes()].concat();
+    let mut segments = vec![Segment { address: fw.address, bytes: bytes.clone() }];
+    assert!(fw.check_vectors(vector, &segments).is_err());
+    segments.push(Segment { address: vector, bytes });
+    fw.check_vectors(vector, &segments).unwrap();
+    for offset in [0, 4] {
+        segments[1].bytes[offset] ^= 8;
+        assert!(fw.check_vectors(vector, &segments).is_err());
+        segments[1].bytes[offset] ^= 8;
+    }
 }
 
 #[test]

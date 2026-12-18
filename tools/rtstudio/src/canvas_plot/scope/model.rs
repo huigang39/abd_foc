@@ -60,7 +60,7 @@ pub struct ScopePlot {
 }
 
 impl ScopePlot {
-    pub(crate) fn x_range(&self) -> (f64, f64) {
+    pub fn x_range(&self) -> (f64, f64) {
         x_range(&self.axes)
     }
 }

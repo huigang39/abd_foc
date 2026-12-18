@@ -13,16 +13,14 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
             &format!("hw-drivers.{key}"),
         ))
     };
-    let model = match text(&sensors["torqueSensorModel"]).trim_start_matches("MC_TOR_SENSOR_") {
-        "LD" => 1,
-        "SMH" => 2,
-        "KW" => 3,
-        "XH" => 4,
-        _ => {
-            add("torqueSensorModel", "力矩传感器型号缺少协议实现");
-            0
-        }
-    };
+    let key = text(&sensors["torqueSensorModel"]);
+    let model = actuator_model::status::torque_sensor_id(key)
+        .or_else(|| crate::config::catalog::external_device("torque", key)
+            .and_then(|d| d["wireId"].as_u64()).map(|id| id as u8))
+        .unwrap_or_else(|| {
+        add("torqueSensorModel", "力矩传感器型号缺少协议实现");
+        0
+    });
     let resources = array(&project["instances"]["hw-peripherals"]["parameters"]["resources"]);
     let resource = resources
         .iter()

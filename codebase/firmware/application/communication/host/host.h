@@ -15,7 +15,7 @@ typedef struct {
     uint32_t feedback_status, feedback_source, accepted_session;
     uint16_t statusword;
     uint8_t previous_flags, previous_review_flag;
-    uint8_t calibration_kind;
+    uint8_t calibration_kind, friction_points;
     int8_t mode;
     float iq_a, speed_rad_s;
     float effort, position_rad, pd_kp, pd_kd;

@@ -9,6 +9,7 @@
 #include "scheduler.h"
 #include "calibration.h"
 #include "friction_identification.h"
+#include "friction_temperature.h"
 #include "torque_ripple_identification.h"
 #include "temperature.h"
 #include "current_feedback.h"
@@ -34,6 +35,7 @@ typedef struct DriveConfig {
     SensorlessConfig sensorless;
     CalibrationConfig calibration;
     FrictionIdentificationConfig friction_identification;
+    float friction_heat_limit_a, friction_heat_rate;
     bool friction_identification_enabled, friction_configured;
     TorqueRippleIdentificationConfig torque_ripple_identification;
     bool torque_ripple_identification_enabled, harmonic_configured;
@@ -42,6 +44,9 @@ typedef struct DriveConfig {
     uint32_t control_interval_limit_us, control_budget_us, foc_budget_us;
     uint32_t fault_enabled_mask, fault_ignore_mask, fault_brake_mask;
     uint32_t fault_restart_mask, fault_latched_mask;
+    uint16_t fault_error_codes[32];
+    uint8_t calibration_fault_policy[256];
+    const uint16_t *fault_reason_codes; /* Optional 256-entry flash table, indexed by detector. */
     uint32_t task_period_us[TASK_COUNT];
     uint8_t task_priority[TASK_COUNT];
     float adc_rail;
@@ -102,7 +107,7 @@ typedef struct DriveCommand {
     bool valid, enable, reset_fault, calibrate, zero_torque, zero_position, cancel_zero;
     bool calibration_hold, calibration_commit, calibration_discard;
     bool sensorless;
-    uint8_t calibration_kind;
+    uint8_t calibration_kind, friction_points;
     ControlMode mode;
     float id_a, iq_a, speed_rad_s, forced_angle_rad;
     float position_rad, effort, pd_kp, pd_kd;
@@ -119,6 +124,8 @@ typedef struct DriveState {
     DriveSample sample;
     DriveCommand command;
     FrictionIdentificationState friction_identification;
+    FrictionTable friction_table;
+    FrictionThermal thermal;
     TorqueRippleIdentificationState torque_ripple_identification;
     float calibration_time_s, calibration_angle_rad, calibration_id_a;
     float calibration_start_angle_rad, calibration_previous_motor, calibration_motion;
@@ -130,10 +137,13 @@ typedef struct DriveState {
     bool encoder_calibration_requested;
     bool encoder_calibration_ready, observer_handoff_started;
     float calibration_observer_blend, calibration_iq_a;
-    uint32_t calibration_observer_elapsed_us;
+    uint32_t calibration_observer_elapsed_us, encoder_release_us;
+    float encoder_release_iq_a;
     uint32_t encoder_calibration_progress;
     float electrical_offset_rad, encoder_direction;
     uint32_t faults, policy_faults, ignored_faults, reset_sequence, mode_sequence;
+    uint32_t calibration_brake_mask, calibration_restart_mask, calibration_warning_restart;
+    uint8_t calibration_latched_reason, sensorless_fault_reason;
     uint32_t temperature_active, temperature_warnings;
     bool configured, aligned, calibrating, was_enable, was_calibrate, reset_pending;
     bool sensorless_active;
@@ -164,6 +174,16 @@ typedef struct DriveState {
     uint32_t control_mode_sequence;
 #include "composition/drive_feedback_state.inc"
 } DriveState;
+
+static inline uint8_t sensorless_response_flags(const DriveState *state) {
+    return state->sensorless_fault_reason
+        ? state->config.calibration_fault_policy[state->sensorless_fault_reason] : 0u;
+}
+
+static inline uint32_t drive_brake_mask(const DriveState *state) {
+    return sensorless_policy_mask(state->config.fault_brake_mask, sensorless_response_flags(state),
+                                  CAL_POLICY_BRAKE) | state->calibration_brake_mask;
+}
 
 bool drive_init(DriveState *state, const DriveConfig *config);
 extern const DriveConfig project_config;

@@ -43,6 +43,8 @@ pub struct ProfileConnection {
     pub esi: Vec<String>,
     #[serde(default)]
     pub flash_address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot_vector_address: Option<String>,
     #[serde(default)]
     pub flash_bytes: Option<String>,
     #[serde(default)]

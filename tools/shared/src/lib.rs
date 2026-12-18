@@ -1,5 +1,6 @@
 pub mod device_sn;
 pub mod diagnostics;
+pub mod drive_error;
 pub mod gui;
 pub mod project;
 pub mod spectrum_math;

@@ -1,6 +1,8 @@
 use super::*;
 mod catalog;
 mod control;
+mod floating;
+pub(crate) use floating::detach as detach_panel;
 
 type Reply = std::sync::mpsc::Sender<Value>;
 
@@ -72,18 +74,24 @@ pub(super) fn start_automation(ctx: &StudioCtx) {
     let ui_auto_ctx = ctx.clone();
     let _ = set_interval(Duration::from_millis(30), move || {
         while let Ok((cmd, reply_tx)) = ui_rx.try_recv() {
-            match control::handle(&ui_auto_ctx, &cmd, &reply_tx) {
-                Ok(Some(mut result)) => {
-                    result["ok"] = true.into();
-                    let _ = reply_tx.send(result);
-                }
-                Ok(None) => {}
-                Err(e) => {
-                    let _ = reply_tx.send(json!({"ok":false,"error":e}));
-                }
-            }
+            dispatch_local(&ui_auto_ctx, &cmd, reply_tx);
         }
     });
+}
+
+/// Run a host-constructed command on the current UI thread and instance.
+/// External input must be validated and translated by the caller.
+pub fn dispatch_local(ctx: &StudioCtx, cmd: &Value, reply: Reply) {
+    match control::handle(ctx, cmd, &reply) {
+        Ok(Some(mut result)) => {
+            result["ok"] = true.into();
+            let _ = reply.send(result);
+        }
+        Ok(None) => {}
+        Err(e) => {
+            let _ = reply.send(json!({"ok":false,"error":e}));
+        }
+    }
 }
 
 fn modal(ui_auto_ctx: &StudioCtx, cmd: &Value) {
@@ -116,6 +124,7 @@ fn modal(ui_auto_ctx: &StudioCtx, cmd: &Value) {
 }
 
 fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
+    let style = crate::theme::live::current();
     let code = ui_auto_ctx.code_state.get_untracked();
     let lf = ui_auto_ctx.link_full.get_untracked();
     let lfast = ui_auto_ctx.link_fast.get_untracked();
@@ -185,7 +194,16 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
         "toolchainsPending": code["buildEnv"]["toolchainsPending"],
         "scopeChannelCount": ui_auto_ctx.scope_buf.borrow().channels.len(),
     });
+    out["floatingPanels"] = json!(ui_auto_ctx.floating_panel_ids());
     (crate::extension::current().snapshot)(&ui_auto_ctx, &lfast, &mut out);
+    out["presentation"] = json!({
+        "preview": ui_auto_ctx.preview_design.get_untracked().is_some(),
+        "gap": style.layout.gap,
+        "rowPadding": style.layout.row_padding,
+        "columnMinWidth": style.layout.column_min_width,
+        "rebuildPending": ui_auto_ctx.rebuild_pending.get_untracked(),
+        "pageColumns": ui_auto_ctx.page_columns.get()
+    });
     out["guideStep"] = json!(ui_auto_ctx.guide.step.get_untracked().map(|step| step + 1));
     out["guideTarget"] = ui_auto_ctx.guide.snapshot();
     out["statusNoticeId"] = json!(status_notice_id);

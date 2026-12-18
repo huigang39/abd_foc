@@ -75,7 +75,7 @@ pub fn num_input_box(
         .bg(if readonly {
             pal::MUTED_BG
         } else {
-            pal::FIELD_BG
+            pal::field_bg()
         })
         .border_1()
         .border_color(if readonly {
@@ -186,7 +186,7 @@ pub fn text_input_box(
         .bg(if readonly {
             pal::MUTED_BG
         } else {
-            pal::FIELD_BG
+            pal::field_bg()
         })
         .border_1()
         .border_color(if readonly {

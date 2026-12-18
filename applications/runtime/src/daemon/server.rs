@@ -62,6 +62,7 @@ pub fn run_daemon(
     let tick_state = Arc::clone(&state);
     thread::spawn(move || {
         let mut live_canfd: Option<crate::canfd::ZlgCanFdChannel> = None;
+        let mut live_ethercat: Option<ethercat_pdo::LiveEthercatSession> = None;
         let scope_tx = scope_stream::spawn(Arc::clone(&tick_state));
         let mut last_scope_flush = Instant::now();
         let mut last_owner_check = Instant::now();
@@ -81,6 +82,7 @@ pub fn run_daemon(
                         state.live_jlink = None;
                     }
                     drop(live_canfd);
+                    drop(live_ethercat);
                     std::process::exit(0);
                 }
             }
@@ -106,7 +108,7 @@ pub fn run_daemon(
                     25.0
                 };
                 let mut live_jlink = guard.live_jlink.take();
-                guard.tick_hardware(&mut live_jlink, &mut live_canfd);
+                guard.tick_hardware(&mut live_jlink, &mut live_canfd, &mut live_ethercat);
                 guard.live_jlink = live_jlink;
                 guard.track_device_faults();
 
@@ -179,7 +181,9 @@ fn handle_client(stream: TcpStream, state: Arc<Mutex<RtlinkDaemonState>>) {
                         thread::sleep(Duration::from_millis(50));
                     }
                 }
-                if req["method"] == "conn.clear_fault" {
+                if req["method"] == "records.characteristic" {
+                    records::characteristics::dispatch(&state, &req)
+                } else if req["method"] == "conn.clear_fault" {
                     fault_reset::dispatch(&state, &req)
                 } else if req["method"] == "conn.flash" && req["params"]["streamProgress"] == true {
                     flash_progress::dispatch(&state, &req, &mut writer)

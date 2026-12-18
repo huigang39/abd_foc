@@ -53,9 +53,13 @@ pub(super) fn render_segmented_tabs_block(ctx: &StudioCtx, block: &Value) -> Any
 
 pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let raw_lbl = block["label"].as_str().unwrap_or("").to_owned();
-    let control_kind = block["control"].as_str().unwrap_or("text").to_owned();
-    let val_path = block["valuePath"].as_str().unwrap_or("").to_owned();
-    let opts_path = block["optionsPath"].as_str().map(str::to_owned);
+    let (control_kind, val_path, opts_path) = if block["projectPicker"] == true {
+        ("project_picker".to_owned(), "$code/projectPath".to_owned(), Some("$code/presets/projectChoices".to_owned()))
+    } else {
+        (block["control"].as_str().unwrap_or("text").to_owned(),
+         block["valuePath"].as_str().unwrap_or("").to_owned(),
+         block["optionsPath"].as_str().map(str::to_owned))
+    };
     let inline_opts = block["options"].as_array().cloned();
     let unit = block["unit"].as_str().unwrap_or("").to_owned();
     let min = block["min"].as_f64();
@@ -78,6 +82,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let span_path = block["spanPath"].as_str().map(str::to_owned);
     let def_span = block["defaultSpan"].as_f64().unwrap_or(20.0);
     let bare_control = block["bareControl"].as_bool() == Some(true);
+    let inline = block["inline"] == true;
 
     if control_kind == "slider_number" {
         let clamp_init = move |mut v: f64| -> f64 {
@@ -468,6 +473,23 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
         let act_clk = on_click.clone();
 
         let mut inner_ctrl = match control_kind.as_str() {
+            "project_picker" => {
+                let selected = opts.iter().find(|row| row["value"] == cur_val)
+                    .map(|row| &row["value"]).unwrap_or(&Value::Null);
+                if opts.is_empty() {
+                    crate::widgets::readonly_dropdown(selected, &[], "暂无可打开的工程", max_w)
+                } else {
+                    crate::widgets::dropdown_with_commit(selected, &opts, &placeholder, max_w, false, move |path| {
+                        let state = c_act.code_state.get_untracked();
+                        if path == state["projectPath"] || eff_readonly { return; }
+                        if state["dirty"] == true || c_act.pending_edits.get_untracked() > 0 {
+                            c_act.push_toast("warning", "请先保存当前工程再切换", "");
+                            return;
+                        }
+                        c_act.call_rtcode("project.open", json!({"path":path}), None);
+                    })
+                }
+            }
             "button" => action_btn(
                 btn_txt,
                 btn_icon.as_deref(),
@@ -540,6 +562,12 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
 
         if raw_lbl.is_empty() && bare_control {
             return inner_ctrl;
+        }
+        if inline {
+            return view().flex().flex_row().items_center().w_full().gap_3()
+                .child(text(lbl).w(px(74.)).text_xs().font_weight(FontWeight::MEDIUM).text_color(pal::TEXT_SECONDARY))
+                .child(view().flex().flex_col().flex_1().min_w(px(0.)).child(inner_ctrl))
+                .into_element();
         }
         field_cell(lbl, "", None, inner_ctrl)
     })

@@ -19,6 +19,7 @@ impl RtlinkDaemonState {
             self.midi.to_full_json(),
         );
         state["modeOptions"] = json!(self.motion_catalog.options);
+        state["assistedControlVersion"] = json!(1);
         state["diagnosticProfile"] = json!(self.profile.diagnostics);
         state["profileName"] = json!(self.profile.name);
         state["profilePath"] = json!(self.profile_path.as_ref().map(|p| p.display().to_string()));
@@ -26,6 +27,7 @@ impl RtlinkDaemonState {
         state["connection"] = self.connection_snapshot();
         state["panels"] = json!(self.profile.panels);
         state["frictionResult"] = self.parameters.friction.clone();
+        state["electricalZeroRad"] = json!(self.parameters.electrical_zero_rad);
         state["excitation"] = json!({
             "shape": self.excitation_shape,
             "amplitude": self.excitation_amp,
@@ -54,6 +56,7 @@ impl RtlinkDaemonState {
             "connected": self.connected,
             "faultResetPending":self.fault_reset.is_some(),
             "enabled": self.is_drive_enabled(),
+            "disableAvailable": self.disable_available(),
             "actualSampleHz": if self.connected { self.actual_sample_hz } else { 0.0 },
             "transport": self.transport,
             "connectionSummary": self.compute_connection_summary(detected_probe),
@@ -63,6 +66,8 @@ impl RtlinkDaemonState {
             "recording": self.connected && self.device_session.is_some() && self.recording_error().is_none(),
             "recordingError": self.recording_error(),
             "effectiveMode": effective_mode,
+            "motionResetRevision": self.motion_reset_revision,
+            "jogActive": self.jog_deadline.is_some(),
             "targetUnit": target_unit,
             "targetMax": target_max,
             "modeHasVelFf": mode_has_vel_ff,

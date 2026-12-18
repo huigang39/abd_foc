@@ -1,8 +1,68 @@
 use super::*;
 use std::cell::RefCell;
 
+#[test]
+fn write_log_names_parameters_units_and_switch_states() {
+    let speed = json!({"group":"摩擦辨识","label":"最高速度","unit":"rad/s"});
+    let tuning = json!({"key":"param.9320","temporary":true,"value":5.0});
+    assert_eq!(
+        parameter_log(&speed, &tuning),
+        "临时调节 摩擦辨识最高速度 = 5 rad/s"
+    );
+    let flag = json!({"group":"电流环","name":"电压前馈","options":{"0":"关闭","1":"开启"}});
+    assert_eq!(
+        parameter_log(&flag, &json!({"value":true})),
+        "写入 SDO 配置 电流环电压前馈 = 开启"
+    );
+    let gain = json!({"group":"摩擦辨识","label":"Kp","unit":"A·s/rad"});
+    assert_eq!(
+        parameter_log(&gain, &json!({"value":"2.25"})),
+        "写入 SDO 配置 摩擦辨识 Kp = 2.25 A·s/rad"
+    );
+}
+
 fn put(bytes: &mut [u8], index: usize, v: u32) {
     bytes[4 * index..4 * index + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+#[test]
+fn sdo_modified_tracks_persisted_value_and_ignores_temporary_tuning() {
+    let mut reply = [0u8; 256];
+    reply[96] = b'K';
+    put(&mut reply, 9, 1);
+    put(&mut reply, 10, 16);
+    put(&mut reply, 8, 0.5f32.to_bits());
+    put(&mut reply, 11, 1.0f32.to_bits());
+    put(&mut reply, 12, 2.0f32.to_bits());
+    assert_eq!(description(&reply).unwrap()["modified"], true);
+    put(&mut reply, 11, 2.0f32.to_bits());
+    assert_eq!(description(&reply).unwrap()["modified"], false);
+    put(&mut reply, 11, (-0.0f32).to_bits());
+    put(&mut reply, 12, 0);
+    assert_eq!(description(&reply).unwrap()["modified"], false);
+    put(&mut reply, 9, 2);
+    put(&mut reply, 8, 1);
+    put(&mut reply, 11, 1);
+    assert_eq!(description(&reply).unwrap()["modified"], true);
+    put(&mut reply, 10, 4);
+    assert_eq!(description(&reply).unwrap()["modified"], false);
+    put(&mut reply, 10, 0);
+    put(&mut reply, 11, 0);
+    assert_eq!(description(&reply).unwrap()["modified"], false);
+}
+
+#[test]
+fn legacy_descriptors_use_the_current_zero_and_lugre_labels() {
+    let mut reply = [0u8; 256];
+    put(&mut reply, 9, 1);
+    put(&mut reply, 7, 0x82a0);
+    let old = "LuGre 刚度 σ0 (0自动)".as_bytes();
+    reply[96..96 + old.len()].copy_from_slice(old);
+    assert_eq!(description(&reply).unwrap()["label"], "LuGre 刚度 σ0");
+    for id in [0x9610, 0x9620] {
+        put(&mut reply, 7, id);
+        assert_eq!(description(&reply).unwrap()["group"], "输出轴零位");
+    }
 }
 
 struct Device {
@@ -93,6 +153,36 @@ impl Device {
 }
 
 #[test]
+fn old_stiffness_override_does_not_hide_the_next_sdo_or_accept_writes() {
+    let device = Device::new();
+    let mut client = Client::default();
+    let done = client.begin("sdo.refresh", &Value::Null).unwrap();
+    device.cycle(&mut client);
+    for index in [0, 0x1250, 0x1260, 0x1270] {
+        device.respond(1, 11, 2.);
+        {
+            let mut mem = device.memory.borrow_mut();
+            let reply = &mut mem[80..336];
+            put(reply, 5, 3);
+            put(reply, 7, index);
+            let crc = crc32_ieee(&reply[..252]);
+            put(reply, 63, crc);
+        }
+        device.cycle(&mut client);
+    }
+    done.try_recv().unwrap().unwrap();
+    let rows = client.entries.as_ref().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["index"], "0x1250");
+    assert_eq!(rows[1]["index"], "0x1270");
+    assert!(
+        client
+            .begin("sdo.write", &json!({"key":"param.1260","value":1.}))
+            .is_err()
+    );
+}
+
+#[test]
 fn tuning_checks_session_and_mode_even_on_reconnect_to_the_same_sn() {
     let root = tempfile::tempdir().unwrap();
     let mut state = RtlinkDaemonState::initialize(None, None);
@@ -112,6 +202,15 @@ fn tuning_checks_session_and_mode_even_on_reconnect_to_the_same_sn() {
     assert_eq!(state.build_fast_state()["deviceSessionId"], id);
     assert_eq!(state.build_full_state()["deviceSessionId"], id);
     assert!(check_write_context(&state, &original).is_ok());
+    let mut guarded = original.clone();
+    guarded["expectedEnabled"] = json!(false);
+    guarded["expectedSdoVersion"] = json!([state.parameters.boot, state.parameters.revision]);
+    assert!(check_write_context(&state, &guarded).is_ok());
+    state.parameters.revision += 1;
+    assert!(check_write_context(&state, &guarded).is_err());
+    guarded["expectedSdoVersion"] = json!([state.parameters.boot, state.parameters.revision]);
+    guarded["expectedEnabled"] = json!(true);
+    assert!(check_write_context(&state, &guarded).is_err());
     state.rxpdo_values.insert("mode".into(), json!(-128));
     assert!(check_write_context(&state, &original).is_err());
     assert!(check_write_context(&state, &json!({"expectedMode":-128})).is_ok());
@@ -164,6 +263,8 @@ fn calibration_waits_for_ack_before_refreshing_the_revision() {
     let mut c = dev.loaded();
     c.refresh_after_calibration();
     assert!(c.poll_calibration_refresh(false).is_none());
+    let manual = c.begin("sdo.refresh", &Value::Null).unwrap();
+    assert!(matches!(manual.try_recv(), Err(mpsc::TryRecvError::Empty)));
     assert!(!c.running());
     assert!(
         c.begin("sdo.write", &json!({"key":"param.00EA","value":4.}))
@@ -178,6 +279,8 @@ fn calibration_waits_for_ack_before_refreshing_the_revision() {
     dev.respond(1, 12, 3.75);
     dev.cycle(&mut c);
     c.poll_calibration_refresh(true).unwrap().unwrap();
+    manual.try_recv().unwrap().unwrap();
+    assert!(!c.running());
     assert_eq!(c.entries.as_ref().unwrap()[0]["value"], 3.75);
     let _rx = c
         .begin("sdo.write", &json!({"key":"param.00EA","value":4.}))
@@ -188,6 +291,33 @@ fn calibration_waits_for_ack_before_refreshing_the_revision() {
     c.reset();
     assert!(c.poll_calibration_refresh(true).is_none());
     assert!(!c.running());
+}
+
+#[test]
+fn read_during_calibration_propagates_timeout_and_reset() {
+    let dev = Device::new();
+    let mut c = dev.loaded();
+    c.refresh_after_calibration();
+    let reader = c.begin("sdo.refresh", &Value::Null).unwrap();
+    assert_eq!(
+        c.begin("sdo.save_flash", &Value::Null).unwrap_err(),
+        SDO_BUSY
+    );
+    c.calibration_refresh = Some(CalibrationRefresh::AwaitingDevice(Instant::now() - TIMEOUT));
+    let err = c.poll_calibration_refresh(false).unwrap().unwrap_err();
+    assert_eq!(reader.try_recv().unwrap().unwrap_err(), err);
+    assert!(c.entries.is_none() && c.failed);
+
+    let mut c = dev.loaded();
+    c.refresh_after_calibration();
+    assert!(c.poll_calibration_refresh(true).is_none());
+    let reader = c.begin("sdo.refresh", &Value::Null).unwrap();
+    c.reset();
+    assert!(matches!(
+        reader.try_recv(),
+        Err(mpsc::TryRecvError::Disconnected)
+    ));
+    assert!(c.calibration_reader.is_none());
 }
 
 #[test]
@@ -318,12 +448,15 @@ fn rejects_unknown_read_only_and_out_of_range_and_cancels_on_disconnect() {
 fn save_and_restore_are_only_successful_after_the_device_confirms() {
     let device = Device::new();
     let mut client = device.loaded();
+    assert_eq!(client.entries.as_ref().unwrap()[0]["modified"], true);
     let saved = client.begin("sdo.save_flash", &Value::Null).unwrap();
     device.cycle(&mut client);
     assert_eq!(word(&*device.memory.borrow(), 6), SAVE);
     device.respond(1, 11, 0.);
     device.cycle(&mut client);
     saved.try_recv().unwrap().unwrap();
+    assert_eq!(client.entries.as_ref().unwrap()[0]["savedValue"], 2.);
+    assert_eq!(client.entries.as_ref().unwrap()[0]["modified"], false);
     let defaults = client.begin("sdo.restore_defaults", &Value::Null).unwrap();
     device.cycle(&mut client);
     assert_eq!(word(&*device.memory.borrow(), 6), DEFAULTS);
@@ -344,12 +477,18 @@ fn save_and_restore_are_only_successful_after_the_device_confirms() {
 
 #[test]
 fn friction_report_is_read_in_two_pages_without_replacing_sdo_entries() {
+    check_friction_report(0x3147_554c, 24);
+    check_friction_report(0x2047_554c, 32);
+    check_friction_report(0x2447_554c, 36);
+}
+
+fn check_friction_report(tag: u32, total: usize) {
     let dev = Device::new();
     let mut client = dev.loaded();
     let entries = client.entries.clone();
     client.request_friction();
     dev.cycle(&mut client);
-    for page in 0..2 {
+    for page in 0..total.div_ceil(12) as u32 {
         dev.respond(1, 12, 0.);
         {
             let mut data = dev.memory.borrow_mut();
@@ -359,6 +498,10 @@ fn friction_report_is_read_in_two_pages_without_replacing_sdo_entries() {
             put(resp, 7, 1234);
             put(resp, 13, 0.5_f32.to_bits());
             put(resp, 15, page * 12);
+            put(resp, 40, tag);
+            put(resp, 41, 800_f32.to_bits());
+            put(resp, 42, 0.25_f32.to_bits());
+            put(resp, 43, 0.03125_f32.to_bits());
             for i in 0..24 {
                 put(resp, 16 + i, ((page * 24 + i as u32) as f32).to_bits());
             }
@@ -367,10 +510,91 @@ fn friction_report_is_read_in_two_pages_without_replacing_sdo_entries() {
         }
         dev.cycle(&mut client);
     }
-    assert_eq!(client.friction["samples"].as_array().unwrap().len(), 24);
+    assert_eq!(client.friction["samples"].as_array().unwrap().len(), total);
+    let last = (2 * total - 1) as f32;
+    assert_eq!(
+        client.friction["samples"][total - 1],
+        json!([last - 1., last])
+    );
     assert_eq!(client.friction["samples"][23], json!([46., 47.]));
+    assert_eq!(
+        client.friction["lugre"],
+        json!({"sigma0":800., "sigma1":0.25, "residual":0.03125})
+    );
     assert_eq!(client.entries, entries);
     assert!(!client.running());
+}
+
+#[test]
+fn info_reads_only_valid_temperature_slots() {
+    let mut data = [0u8; 256];
+    assert!(read_friction_table(&data).unwrap().is_empty());
+    put(&mut data, 9, 0x3154_4604);
+    assert!(read_friction_table(&data).is_err());
+    for (i, v) in [64.5_f32, 0.4, 0.1, 0.55, 0.5, 0.2, 640., 1.25]
+        .into_iter()
+        .enumerate()
+    {
+        put(&mut data, 26 + i, v.to_bits());
+    }
+    let models = read_friction_table(&data).unwrap();
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0]["targetC"], 60);
+    assert_eq!(models[0]["meanC"], 64.5);
+    assert_eq!(models[0]["lugre"]["sigma0"], 640.);
+}
+
+#[test]
+fn thermal_lugre_reports_are_separate_and_ordered() {
+    for mask in [4u32, 15] {
+        let dev = Device::new();
+        let mut client = dev.loaded();
+        client.request_friction();
+        dev.cycle(&mut client);
+        let count = if mask == 15 { 4 } else { 1 };
+        for page in 0..count * 3 {
+            dev.respond(1, 12, 0.);
+            {
+                let mut data = dev.memory.borrow_mut();
+                assert_eq!(word(&*data, 7), page);
+                let resp = &mut data[80..336];
+                let slot = if count == 4 { page / 3 } else { 2 };
+                put(resp, 7, 1234);
+                put(resp, 13, 0.5_f32.to_bits());
+                put(resp, 15, page % 3 * 12);
+                put(resp, 40, 0x2447_554c);
+                put(resp, 41, 750_f32.to_bits());
+                put(resp, 42, 0.5_f32.to_bits());
+                put(resp, 43, 0.02_f32.to_bits());
+                put(
+                    resp,
+                    49,
+                    0x5400_0000 | mask << 20 | slot << 16 | (3000 + 2000 * slot),
+                );
+                for i in 0..24 {
+                    put(resp, 16 + i, ((page * 24 + i as u32) as f32).to_bits());
+                }
+                let crc = crc32_ieee(&resp[..252]);
+                put(resp, 63, crc);
+            }
+            dev.cycle(&mut client);
+        }
+        let temps = client.friction["temperatures"].as_array().unwrap();
+        assert_eq!(temps.len(), count as usize);
+        for (i, model) in temps.iter().enumerate() {
+            assert_eq!(model["samples"].as_array().unwrap().len(), 36);
+            assert_eq!(model["targetC"], if count == 4 { 20 + i * 20 } else { 60 });
+            assert_eq!(
+                model["meanC"].as_f64(),
+                Some(if count == 4 {
+                    30. + i as f64 * 20.
+                } else {
+                    70.
+                })
+            );
+            assert_eq!(model["samples"][0][0].as_f64(), Some((i * 72) as f64));
+        }
+    }
 }
 
 fn simulate_install(

@@ -22,7 +22,7 @@ bool calibration_set_alignment(DriveState *drive_state, float offset, int direct
     return true;
 }
 
-float calibration_encoder_angle(const DriveState *state) {
+static float encoder_angle(const DriveState *state, bool raw) {
     const DriveFrame *frame = &state->sample.frame;
     if (!frame->motor_valid || !isfinite(frame->motor_angle_rad))
         return NAN;
@@ -30,7 +30,16 @@ float calibration_encoder_angle(const DriveState *state) {
     const float direction = prior->staged ? prior->encoder_direction : state->encoder_direction;
     const float offset = prior->staged ? prior->electrical_offset_rad : state->electrical_offset_rad;
     return actuator_electrical_angle(frame->motor_angle_rad, direction, state->config.pole_pairs,
-                                     offset);
+                                     raw ? 0.0f : offset);
+}
+
+float calibration_encoder_angle(const DriveState *state) {
+    return encoder_angle(state, false);
+}
+
+float calibration_telemetry_angle(const DriveState *state) {
+    /* Only the monitor bypasses the saved zero during electrical alignment. */
+    return encoder_angle(state, state->calibrating && state->calibration_kind == 0u);
 }
 
 void calibration_stage_alignment(DriveState *drive_state) {
@@ -103,7 +112,7 @@ bool calibration_restore_alignment(DriveState *drive_state,
 
 uint32_t calibration_progress(const DriveState *drive_state, const DriveOutput *out) {
     if (drive_state->calibration_kind)
-        return drive_state->encoder_calibration_progress | (drive_state->calibration_error << 24);
+        return drive_state->encoder_calibration_progress & 0x00ffffffu;
     uint32_t progress = 0;
     const CalibrationConfig *cal = &drive_state->config.calibration;
     const uint32_t cycles = 2u * (uint32_t)drive_state->config.pole_pairs;
@@ -117,8 +126,7 @@ uint32_t calibration_progress(const DriveState *drive_state, const DriveOutput *
             : drive_state->calibration_cycles == cycles                                  ? 4u
             : drive_state->calibration_cycles < (uint32_t)drive_state->config.pole_pairs ? 2u
                                                                                          : 3u;
-        progress = (drive_state->calibration_error << 24) |
-                   ((drive_state->calibration_error ? 6u : stage) << 16) |
+        progress = ((drive_state->calibration_error ? 6u : stage) << 16) |
                    (uint32_t)fmaxf(0, fminf(999, elapsed / total * 1000));
     } else if (drive_state->aligned && drive_state->calibration_cycles == cycles &&
                !out->gate_enabled && !out->faults) {

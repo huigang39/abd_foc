@@ -959,6 +959,9 @@ pub mod configuration_validation {
         }
         for fault in items(&config.0["design"]["faults"]) {
             let kind = string(&fault["detection"]["kind"]);
+            if fault["legacyReplyRules"].is_array() {
+                issue(&mut result, "app-fault", crate::deployment::calibration_faults::REPLY_CONFLICT.into());
+            }
             if crate::temperature::KINDS.contains(&kind)
                 && let Err(error) = crate::temperature::limits(&config.0, kind)
             {

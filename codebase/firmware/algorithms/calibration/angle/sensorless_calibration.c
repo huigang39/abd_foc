@@ -1,3 +1,4 @@
+#include "../../../application/fault/detection_limits.h"
 #include "sensorless_calibration.h"
 #include "drive.h"
 #include <math.h>
@@ -19,16 +20,16 @@ bool sensorless_calibration_step(DriveState *state, uint32_t elapsed_us) {
     state->encoder_calibration_ready = false;
     const float hold_s = fmaxf(0.05f, config->calibration.hold_s);
     const float timeout_s = config->calibration.ramp_s + 2 * hold_s +
-        fmaxf(5.0f, (float)valid_time_us * 2e-6f);
+        fmaxf(ABD_ENCODER_LOCK_S, (float)valid_time_us * 2e-6f);
     if (!state->encoder_calibration_requested && state->calibration_time_s > timeout_s)
-        return failed(state, 0xf5u);
+        return failed(state, SENSORLESS_LOCK_TIMEOUT);
     if (state->calibration_time_s < config->calibration.ramp_s)
         return true;
     const float scale = config->pole_pairs * config->ratio;
     const float target = config->encoder_calibration_speed_rad_s;
     const float measured = observed->speed_rad_s / scale;
     const bool settled = observed->valid && isfinite(measured) &&
-                          fabsf(target - measured) <= target * 0.1f;
+                          fabsf(target - measured) <= target * ABD_ENCODER_LOCK_RATIO;
     const float phase = remainderf(state->sample.forced_angle_rad - observed->angle_rad,
                                    6.283185307179586f);
     SpeedControllerConfig speed = config->speed;
@@ -38,7 +39,7 @@ bool sensorless_calibration_step(DriveState *state, uint32_t elapsed_us) {
         return failed(state, 0xf4u);
     speed.output_limit = fminf(speed.output_limit, fminf(-minimum, maximum));
     if (!state->observer_handoff_started) {
-        if (!settled || !isfinite(phase) || fabsf(phase) >= 1.4f) {
+        if (!settled || !isfinite(phase) || fabsf(phase) >= ABD_ENCODER_LOCK_RAD) {
             state->calibration_observer_elapsed_us = 0;
             return true;
         }
@@ -54,8 +55,8 @@ bool sensorless_calibration_step(DriveState *state, uint32_t elapsed_us) {
         state->observer_handoff_started = true;
         state->calibration_observer_elapsed_us = 0;
     }
-    if (!observed->valid || !isfinite(measured) || measured <= 0 || measured > 2 * target)
-        return failed(state, 0xf6u);
+    if (!observed->valid || !isfinite(measured) || measured <= 0 || measured > ABD_ENCODER_OVERSPEED_FACTOR * target)
+        return failed(state, SENSORLESS_LOCK_LOST);
     const float dt = (float)elapsed_us * 1e-6f;
     float effort;
     if (!speed_controller_step(&speed, &state->calibration_speed, target, measured, dt,

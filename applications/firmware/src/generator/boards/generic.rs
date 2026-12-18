@@ -407,9 +407,9 @@ pub fn flash(project: &Value, platform: &Platform) -> Result<Value, String> {
         if !matches!(
             id.as_str(),
             "parameters" | "motion-calibration" | "fault-records"
-        ) || array(&placement["sectorIds"]).len() != 1
+        )
         {
-            return Err("每个存储区须独占一个完整擦除扇区".into());
+            return Err("不支持的存储分区".into());
         }
         backup[id] = range(placement)?;
         let key = match id.as_str() {

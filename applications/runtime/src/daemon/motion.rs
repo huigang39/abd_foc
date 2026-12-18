@@ -1,6 +1,9 @@
 pub(super) mod waveform;
 pub(super) mod catalog;
 pub(super) mod gravity;
+mod reset;
+mod jog;
+pub(super) use reset::PositionEdge;
 use super::*;
 
 impl RtlinkDaemonState {
@@ -83,6 +86,7 @@ impl RtlinkDaemonState {
                     .step_mailbox_sound(elapsed_midi.clamp(0.002, 0.05), curr_lim)
                 {
                     self.pending_sound_frame = Some(frame);
+                    self.sound_frame_dirty = true;
                 }
             }
         } else {

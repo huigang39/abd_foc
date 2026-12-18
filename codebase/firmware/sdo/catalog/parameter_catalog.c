@@ -22,7 +22,7 @@ static float current_limit(const DriveConfig *config) {
 }
 
 float parameter_config_value(const DriveConfig *drive_config, uint32_t id) {
-    if (id >= 0x6504u && id <= 0x650bu) {
+    if (id >= 0x6504u && id <= 0x650fu) {
         const unsigned slot = id - 0x6504u;
         return slot & 1u ? drive_config->torque.harmonic.sine_nm[slot / 2u]
                          : drive_config->torque.harmonic.cosine_nm[slot / 2u];
@@ -133,6 +133,10 @@ float parameter_config_value(const DriveConfig *drive_config, uint32_t id) {
         return drive_config->friction_identification.speed_kp;
     case 0x5024:
         return drive_config->friction_identification.speed_ki;
+    case 0x5025:
+        return drive_config->friction_heat_limit_a;
+    case 0x5026:
+        return drive_config->friction_heat_rate > 0 ? drive_config->friction_heat_rate : .18f;
     case 0x6201:
         return drive_config->torque.friction.gain;
     case 0x6202:
@@ -151,6 +155,10 @@ float parameter_config_value(const DriveConfig *drive_config, uint32_t id) {
         return drive_config->torque.friction.static_negative_a;
     case 0x6209:
         return drive_config->torque.friction.stribeck_rad_s;
+    case 0x620a:
+        return drive_config->torque.friction.sigma0_a_rad;
+    case 0x620b:
+        return drive_config->torque.friction.sigma1_a_s_rad;
     case 0x5101:
     case 0x5102:
         return drive_config->position_offset_rad;
@@ -177,7 +185,6 @@ float parameter_config_value(const DriveConfig *drive_config, uint32_t id) {
     case 0x6103: return (float)drive_config->torque.residual.mode;
     case 0x6104: return drive_config->torque.residual.model.positive_raw_nm;
     case 0x6105: return drive_config->torque.residual.model.stiffness_raw_nm_rad;
-    case 0x6106: return drive_config->torque.residual.stiffness_nm_rad;
     case 0x6107: return drive_config->torque.residual.noise_nm;
     default:
         return runtime_parameter_value(drive_config, id);
@@ -185,7 +192,7 @@ float parameter_config_value(const DriveConfig *drive_config, uint32_t id) {
 }
 
 void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
-    if (id >= 0x6504u && id <= 0x650bu) {
+    if (id >= 0x6504u && id <= 0x650fu) {
         const unsigned slot = id - 0x6504u;
         if (slot & 1u) drive_config->torque.harmonic.sine_nm[slot / 2u] = v;
         else drive_config->torque.harmonic.cosine_nm[slot / 2u] = v;
@@ -386,6 +393,12 @@ void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
     case 0x5024:
         drive_config->friction_identification.speed_ki = v;
         break;
+    case 0x5025:
+        drive_config->friction_heat_limit_a = v;
+        break;
+    case 0x5026:
+        drive_config->friction_heat_rate = v;
+        break;
     case 0x6201:
         drive_config->torque.friction.gain = v;
         break;
@@ -412,6 +425,12 @@ void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         break;
     case 0x6209:
         drive_config->torque.friction.stribeck_rad_s = v;
+        break;
+    case 0x620a:
+        drive_config->torque.friction.sigma0_a_rad = v;
+        break;
+    case 0x620b:
+        drive_config->torque.friction.sigma1_a_s_rad = v;
         break;
     case 0x5101:
     case 0x5102:
@@ -450,7 +469,6 @@ void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
     case 0x6103: drive_config->torque.residual.mode = (uint32_t)v; break;
     case 0x6104: drive_config->torque.residual.model.positive_raw_nm = v; break;
     case 0x6105: drive_config->torque.residual.model.stiffness_raw_nm_rad = v; break;
-    case 0x6106: drive_config->torque.residual.stiffness_nm_rad = v; break;
     case 0x6107: drive_config->torque.residual.noise_nm = v; break;
     default:
         runtime_parameter_assign(drive_config, id, v);
@@ -637,8 +655,7 @@ void parameter_config_apply(DriveState *drive, const DriveConfig *drive_config) 
     }
     const TorqueResidualConfig *old = &drive->config.torque.residual;
     const TorqueResidualConfig *next = &drive_config->torque.residual;
-    if (old->stiffness_nm_rad != next->stiffness_nm_rad ||
-        old->model.positive_raw_nm != next->model.positive_raw_nm ||
+    if (old->model.positive_raw_nm != next->model.positive_raw_nm ||
         old->model.stiffness_raw_nm_rad != next->model.stiffness_raw_nm_rad ||
         drive->config.torque.sensor_gain != drive_config->torque.sensor_gain ||
         drive->config.torque.zero_nm != drive_config->torque.zero_nm)
@@ -654,8 +671,10 @@ void parameter_config_apply(DriveState *drive, const DriveConfig *drive_config) 
         drive->torque.damping_nm = 0;
     }
     if (drive->config.torque.controller.enabled != drive_config->torque.controller.enabled) {
+        const FrictionState friction = drive->torque.friction;
         torque_controller_reset(&drive->torque.controller);
         torque_control_reset_output(&drive->torque);
+        drive->torque.friction = friction;
     }
     if (drive->config.torque.sensor_gain != drive_config->torque.sensor_gain ||
         drive->config.torque.zero_nm != drive_config->torque.zero_nm) {
@@ -850,6 +869,10 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             "摩擦补偿", "反向静摩擦", "A", 0, 1e6f);
         add(parameters, limits, 0x6209, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
             "摩擦补偿", "Stribeck 速度", "rad/s", 0, 1e6f);
+        add(parameters, limits, 0x620a, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
+            "摩擦补偿", "LuGre 刚度 σ0", "A/rad", 0, 1e6f);
+        add(parameters, limits, 0x620b, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
+            "摩擦补偿", "LuGre 阻尼 σ1", "A*s/rad", 0, 1e6f);
     }
     if (limits->harmonic_configured) {
         add(parameters, limits, 0x6501, PARAMETER_FLOAT32, 0, "负载力矩倍频", "增益", "", 0, 2);
@@ -857,9 +880,11 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             "负载力矩倍频", "限幅", "N*m", .000001f, 1e6f);
         add(parameters, limits, 0x6503, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
             "负载力矩倍频", "采样延迟", "us", 0, 1e6f);
-        const char *names[8] = {"1 阶 cos", "1 阶 sin", "2 阶 cos", "2 阶 sin",
-                                "4 阶 cos", "4 阶 sin", "8 阶 cos", "8 阶 sin"};
-        for (unsigned i = 0; i < 8; ++i)
+        const char *names[TORQUE_HARMONIC_TERMS] = {
+            "电机轴 1 阶 cos", "电机轴 1 阶 sin", "电机轴 2 阶 cos", "电机轴 2 阶 sin",
+            "电机轴 4 阶 cos", "电机轴 4 阶 sin", "电机轴 8 阶 cos", "电机轴 8 阶 sin",
+            "电机轴 20 阶 cos", "电机轴 20 阶 sin", "输出轴 2 阶 cos", "输出轴 2 阶 sin"};
+        for (unsigned i = 0; i < TORQUE_HARMONIC_TERMS; ++i)
             add(parameters, limits, 0x6504u + i, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
                 "负载力矩倍频", names[i], "N*m", -1e6f, 1e6f);
     }
@@ -888,6 +913,10 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             "摩擦辨识", "Kp", "A*s/rad", .01f, 200);
         add(parameters, limits, 0x5024, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "摩擦辨识", "Ki", "A/rad", 0, 200);
+        add(parameters, limits, 0x5025, PARAMETER_FLOAT32, PARAMETER_DISABLED,
+            "摩擦辨识", "预热 Id 上限", "A", 0, fminf(22, limits->current.current_limit_a));
+        add(parameters, limits, 0x5026, PARAMETER_FLOAT32, PARAMETER_DISABLED,
+            "摩擦辨识", "目标温升率", "°C/s", .04f, .45f);
     }
     if (limits->supported_modes &
         (CONTROL_MODE_BIT(CONTROL_MODE_PP) | CONTROL_MODE_BIT(CONTROL_MODE_CSP))) {
@@ -923,7 +952,7 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             limits->position_output_axis ? 0x5102 : 0x5101,
             PARAMETER_FLOAT32,
             PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-            "位置标零",
+            "出轴编码器标零",
             "标零结果",
             "rad",
             -1e9f,
@@ -982,8 +1011,6 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
                 "力矩传感器", "正向残余 (增益前)", "N*m", -1e6f, 1e6f);
             add(parameters, limits, 0x6105, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
                 "力矩传感器", "辨识刚度 (增益前)", "N*m/rad", 0, 1e6f);
-            add(parameters, limits, 0x6106, PARAMETER_FLOAT32, PARAMETER_DISABLED,
-                "力矩传感器", "指定刚度 (0自动)", "N*m/rad", 0, 1e6f);
             add(parameters, limits, 0x6107, PARAMETER_FLOAT32, PARAMETER_DISABLED,
                 "力矩传感器", "上报零点噪声带", "N*m", 0, .1f);
         }

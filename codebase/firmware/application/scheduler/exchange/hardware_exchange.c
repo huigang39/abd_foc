@@ -82,7 +82,7 @@ bool hardware_exchange_read(HardwareExchange *exchange, uint32_t (*clock_us)(voi
         else if (!exchange->healthy ||
                  now_us - exchange->calibration_started_us > exchange->timeout_us)
             exchange->calibration = (HardwareCalibration){.flags = HARDWARE_CALIBRATION_FAILED,
-                                                          .progress = 0xe7u << 24};
+                                                          .progress = 0xf1u << 24};
     }
     return exchange->healthy;
 }

@@ -20,7 +20,7 @@ units += list((root / "sdo").rglob("*.c"))
 units += list((root / "hardware/board/drivers/torque_sensor").glob("*.c"))
 units.append(root / "hardware/board/drivers/driver_project_config.c")
 for name in ("project_config", "actuator", "temperature", "lifecycle", "control_mode", "drive_state",
-             "byte_order", "checksum", "cia402", "fault"):
+             "byte_order", "checksum", "cia402", "fault", "host_feedback", "host_mailbox"):
     units.append(next(root.rglob(name + ".c")))
 with tempfile.TemporaryDirectory() as tmp:
     binary = Path(tmp) / "actuator_sdo.exe"

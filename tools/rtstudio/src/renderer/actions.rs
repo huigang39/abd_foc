@@ -27,6 +27,7 @@ pub(super) fn render_button_spec_opts(
     let base_tone = parse_btn_tone(spec["tone"].as_str());
     let tone_path = spec["tonePath"].as_str().map(str::to_owned);
     let active_when_path = spec["activeWhenPath"].as_str().map(str::to_owned);
+    let on_active_click = spec.get("onActiveClick").cloned();
     let active_lbl = spec["activeLabel"].as_str().map(str::to_owned);
     let active_icon = spec["activeIcon"].as_str().map(str::to_owned);
     let active_tone = spec["activeTone"].as_str().map(|s| parse_btn_tone(Some(s)));
@@ -80,7 +81,9 @@ pub(super) fn render_button_spec_opts(
             let job = job_method.and_then(|_| c.active_job.get());
             let running = job_method
                 .is_some_and(|method| c.job_progress.get().is_some_and(|p| p.method == method));
-            let eff_lbl = if running {
+            // Both build buttons use project.build. Keep their labels distinct
+            // while the job toast and status bar show the active build mode.
+            let eff_lbl = if running && job_method != Some("project.build") {
                 job.clone().unwrap_or_else(|| raw_lbl.clone())
             } else if is_active {
                 active_lbl.clone().unwrap_or_else(|| raw_lbl.clone())
@@ -98,7 +101,11 @@ pub(super) fn render_button_spec_opts(
                 dyn_tone
             };
             let c_act = c.clone();
-            let act_cp = on_click.clone();
+            let act_cp = if is_active {
+                on_active_click.as_ref().unwrap_or(&on_click)
+            } else {
+                &on_click
+            }.clone();
             action_btn_flex(
                 eff_lbl,
                 eff_ic,

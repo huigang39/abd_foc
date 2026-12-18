@@ -356,7 +356,7 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
                         || (!fkind.is_empty() && df["detection"]["kind"].as_str() == Some(fkind))
                 })
                 .is_some_and(|df| df == f);
-            if !same_as_default {
+            if !same_as_default || internal["design"]["faultTable"].is_object() {
                 custom_faults.push(f.clone());
             }
         }
@@ -405,10 +405,16 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
         "build": Value::Object(build_compact),
         "policy": internal.get("firmwarePolicy").cloned().unwrap_or_else(|| json!({}))
     });
+    if internal["extensions"].as_object().is_some_and(|m| !m.is_empty()) {
+        firmware["extensions"] = internal["extensions"].clone();
+    }
     if internal["memory"]["placementMode"] != "layers"
         && internal["memory"]["firmware"].is_object()
     {
         firmware["memory"]["coreImages"] = compact_regions(&mcu_def, &internal["memory"]["firmware"]);
+    }
+    if internal["design"]["faultTable"].is_object() {
+        firmware["faultTable"] = internal["design"]["faultTable"].clone();
     }
     if fault_kinds_changed {
         firmware["activeFaultKinds"] = json!(cur_fault_kinds);

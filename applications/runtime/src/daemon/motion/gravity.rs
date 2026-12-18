@@ -41,7 +41,9 @@ impl RtlinkDaemonState {
         self.revision += 1;
     }
 
-    fn fresh_feedback(&self, now: Instant) -> bool {
+    // All three transports update this timestamp on a new feedback frame,
+    // including when the gravity controller is idle.
+    pub(super) fn fresh_feedback(&self, now: Instant) -> bool {
         self.gravity_link
             .last_frame
             .is_some_and(|t| now.saturating_duration_since(t).as_secs_f64() <= MAX_FEEDBACK_GAP_S)

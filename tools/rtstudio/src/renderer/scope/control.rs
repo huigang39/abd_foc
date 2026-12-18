@@ -1,6 +1,22 @@
 use super::*;
 use crate::state::ScopeControl;
 
+fn apply_channel(
+    channels: &mut Vec<String>,
+    hidden: &mut std::collections::BTreeSet<String>,
+    id: String,
+    add_only: bool,
+) {
+    let was_hidden = hidden.remove(&id);
+    if let Some(index) = channels.iter().position(|value| value == &id) {
+        if !was_hidden && !add_only {
+            channels.remove(index);
+        }
+    } else {
+        channels.push(id);
+    }
+}
+
 impl ScopeToolbar {
     pub(super) fn pause(self, buf: &ScopeSampleBuffer, paused: bool) {
         self.resume_after_measurement.set(false);
@@ -94,8 +110,8 @@ impl ScopeToolbar {
             "window" => {
                 let t = cmd["value"]
                     .as_f64()
-                    .filter(|t| t.is_finite() && *t >= 0.05)
-                    .ok_or("时间窗口不能小于 0.05 秒")?;
+                    .filter(|t| t.is_finite() && *t >= MIN_TIME_SPAN_S)
+                    .ok_or("时间窗口不能小于 0.005 秒")?;
                 self.win_s_sig.set(t);
                 self.view_mode_sig.set(ScopeViewMode::Follow);
             }
@@ -106,18 +122,16 @@ impl ScopeToolbar {
                     .ok_or("请选择 dual、single 或 normalized")?;
                 controls.scale_mode_sig.set(m.into());
             }
-            "toggle_channel" => {
-                let id = cmd["channel"].as_str().ok_or("缺少通道标识")?.to_owned();
+            "toggle_channel" | "add_channel" => {
+                let id = cmd["channel"].as_str().filter(|id| !id.is_empty())
+                    .ok_or("缺少通道标识")?.to_owned();
+                let add = cmd["op"] == "add_channel";
+                if add && !channel_exists(&id) {
+                    return Err(format!("未找到通道 {id}"));
+                }
                 let mut next = controls.visible_channels.get_untracked();
                 let mut hidden = controls.hidden_channels.get_untracked();
-                if let Some(index) = next.iter().position(|value| value == &id) {
-                    if !hidden.remove(&id) {
-                        next.remove(index);
-                    }
-                } else {
-                    hidden.remove(&id);
-                    next.push(id);
-                }
+                apply_channel(&mut next, &mut hidden, id, add);
                 controls.user_customized.set(true);
                 controls.visible_channels.set(next);
                 controls.hidden_channels.set(hidden);
@@ -194,4 +208,17 @@ impl ScopeToolbar {
         "trigger":{"mode":controls.trig_mode_sig.get_untracked(),"channel":controls.trig_ch_sig.get_untracked(),"level":self.trig_lvl_sig.get_untracked(),"edge":self.trig_edge_sig.get_untracked()}}),
         )
     }
+}
+
+#[test]
+fn dropping_a_channel_is_idempotent_and_unhides_an_existing_trace() {
+    let mut channels = vec!["speed".into()];
+    let mut hidden = std::collections::BTreeSet::from(["speed".into()]);
+    for name in ["speed","speed","torque","torque"] {
+        apply_channel(&mut channels,&mut hidden,name.to_owned(),true);
+    }
+    assert_eq!(channels,["speed","torque"]);
+    assert!(hidden.is_empty());
+    apply_channel(&mut channels,&mut hidden,"speed".into(),false);
+    assert_eq!(channels,["torque"]);
 }

@@ -26,6 +26,7 @@ typedef struct {
 typedef struct {
     uint64_t uptime_us, powered_us, enabled_us;
     uint32_t boot, faults, warnings, faults_added, faults_cleared;
+    uint16_t error_code, error_identity;
     uint32_t warnings_added, warnings_cleared, unexpected, gaps, dropped, kind, torque_reason;
 } ParameterLogEntry;
 
@@ -37,6 +38,7 @@ typedef struct {
     uint32_t backup_uptime_sample_us;
     uint32_t backup_unexpected, backup_time_gaps, backup_log_dropped;
     uint32_t backup_torque_reason;
+    uint16_t backup_error_code, backup_error_identity;
     ParameterLogEntry backup_log_queue[PARAMETER_LOG_QUEUE];
     unsigned backup_log_head, backup_log_count;
     bool backup_log_enabled, backup_log_requested, backup_log_armed;
@@ -45,12 +47,13 @@ typedef struct {
     bool torque_zero_seen, friction_seen, backup_friction_pending;
     bool ripple_seen, backup_ripple_pending;
     bool backup_friction_limit_pending, backup_ripple_limit_pending, backup_parameter_cleanup;
-    float backup_harmonic[10];
-    float backup_observed[5], backup_migrated[10];
+    float backup_harmonic[2 + TORQUE_HARMONIC_TERMS];
+    float backup_observed[5], backup_migrated[12];
     TorqueResidualModel backup_residual, review_residual;
     bool backup_residual_pending;
     bool backup_parameter_pending, backup_parameter_saving;
     FrictionConfig review_friction;
+    FrictionTable review_table, backup_table;
     TorqueHarmonicConfig review_harmonic;
     float review_position_offset_rad, review_zero_nm;
     float review_alignment[5];

@@ -65,7 +65,7 @@ pub(super) fn render_toast_overlay(ctx: &StudioCtx) -> AnyElement {
                             .rounded(px(10.0))
                             .bg(pal::RAISED_BG)
                             .border_1()
-                            .border_color(pal::CONTROL_BORDER)
+                            .border_color(pal::control_border())
                             .child(dynamic(move || {
                                 let id = entry_sig.get().0;
                                 let Some(it) = contents_sig.get().get(&id).cloned() else {
@@ -144,7 +144,7 @@ pub(super) fn render_toast_overlay(ctx: &StudioCtx) -> AnyElement {
                                                                 .bg(if it.tone == "success" {
                                                                     pal::SUCCESS
                                                                 } else {
-                                                                    pal::PRIMARY
+                                                                    pal::primary()
                                                                 }),
                                                         ),
                                                 )
@@ -284,7 +284,7 @@ pub(super) fn render_notification_detail(ctx: &StudioCtx) -> AnyElement {
                             .w_full()
                             .min_h(px(0.))
                             .rounded_md()
-                            .bg(pal::CARD_SUBTLE)
+                            .bg(pal::card_subtle())
                             .border_1()
                             .border_color(pal::BORDER)
                             .child(

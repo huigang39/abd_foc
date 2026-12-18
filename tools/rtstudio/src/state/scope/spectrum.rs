@@ -123,8 +123,12 @@ mod tests {
         let all = Band::default().bounded(500., 1.);
         let zoom = all.zoom(0.7, 2., 500., 1.);
         assert_eq!(zoom.start + 0.7 * zoom.span, 350.);
-        assert_eq!(zoom.pan(2., 500., 1.).start, 0.);
-        assert_eq!(zoom.pan(-2., 500., 1.).start, 250.);
+        for (drag, start) in [(2., 0.), (-2., 250.)] {
+            let edge = zoom.pan(drag, 500., 1.);
+            assert_eq!(edge, Band { start, span: zoom.span });
+            assert_eq!(edge.pan(drag, 500., 1.), edge);
+            assert_eq!(edge.pan(-drag * 0.1, 500., 1.).span, zoom.span);
+        }
         assert_eq!(zoom.zoom(0.3, 0.1, 500., 1.), all);
         assert_eq!(zoom.zoom(0.1, 10000., 500., 1.).span, 4.);
     }

@@ -54,6 +54,10 @@ pub fn animated_tab_icon(
 pub fn icon_svg(name: &str, size_px: f32) -> Svg {
     let name = (crate::extension::current().icon_alias)(name).unwrap_or(name);
     let body = match name {
+        "grip" => r#"<path d="M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1" stroke-width="3" stroke-linecap="round"/>"#,
+        "arrow-right" => r#"<path d="M4 12h16m-7-7 7 7-7 7"/>"#,
+        "sparkles" => r#"<path d="M10 3l2.6 7.4L20 13l-7.4 2.6L10 23l-2.6-7.4L0 13l7.4-2.6zM19 1v6m-3-3h6M21 17v4m-2-2h4"/>"#,
+        "paperclip" => r#"<path d="m20 11-9 9a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.9-2.9l8-8"/>"#,
         "grid" => {
             r#"<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>"#
         }
@@ -176,6 +180,7 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
             r#"<path d="M12 3v18"/><path d="m19 8 3 8a5 5 0 0 1-6 0zM2 16l3-8 3 8a5 5 0 0 1-6 0z"/><path d="M7 21h10"/><path d="M5 8h14"/>"#
         }
         "plus" => r#"<path d="M12 5v14M5 12h14"/>"#,
+        "send" => r#"<path d="m21 3-7 18-4-7-7-4zM10 14 21 3"/>"#,
         "minus" => r#"<path d="M5 12h14"/>"#,
         "maximize" => r#"<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>"#,
         "minimize" => r#"<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>"#,

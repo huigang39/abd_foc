@@ -2,7 +2,8 @@ use super::*;
 
 pub(super) fn render_sidebar_pages_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
     let ws_id = ws_spec["id"].as_str().unwrap_or("configure").to_owned();
-    let sidebar_w = ws_spec["sidebarWidth"].as_f64().unwrap_or(188.0) as f32;
+    let sidebar_w = crate::theme::live::current().layout.sidebar_width.map(f32::from)
+        .unwrap_or_else(|| ws_spec["sidebarWidth"].as_f64().unwrap_or(188.0) as f32);
     let sidebar_title = ws_spec["sidebarTitle"].as_str().unwrap_or("").to_owned();
     let groups = ws_spec["groups"].as_array().cloned().unwrap_or_default();
     let pages = Rc::new(ws_spec["pages"].as_array().cloned().unwrap_or_default());
@@ -26,7 +27,7 @@ pub(super) fn render_sidebar_pages_workspace(ctx: &StudioCtx, ws_spec: &Value) -
         .size_full()
         .min_h(px(0.0))
         .rounded_lg()
-        .bg(pal::APP_BG)
+        .bg(pal::app_bg())
         .border_1()
         .border_color(pal::BORDER)
         .overflow_hidden()
@@ -40,7 +41,7 @@ pub(super) fn render_sidebar_pages_workspace(ctx: &StudioCtx, ws_spec: &Value) -
                 .h(px(40.0))
                 .px_3p5()
                 .flex_shrink_0()
-                .bg(pal::CARD_BG)
+                .bg(pal::card_bg())
                 .border_b_1()
                 .border_color(pal::BORDER)
                 .child(dynamic(move || {
@@ -96,7 +97,7 @@ pub(super) fn render_sidebar_pages_workspace(ctx: &StudioCtx, ws_spec: &Value) -
                         .h_full()
                         .flex_shrink_0()
                         .border_r_1()
-                        .border_color(pal::SIDEBAR_BORDER)
+                        .border_color(pal::sidebar_border())
                         .child({
                             let pages_sig = c_nav.active_pages;
                             let selected = computed(move || {
@@ -161,10 +162,48 @@ fn page_loader() -> AnyElement {
         .label("正在加载")
         .child(
             icon_svg("loader-circle", 36.0)
-                .text_color(pal::PRIMARY_BORDER)
+                .text_color(pal::primary_border())
                 .animate_spin(),
         )
         .into_element()
+}
+
+// Keep the controls mounted when resizing. Two stacks wrap as units and the
+// document order is the same as the order of the right-hand navigation.
+fn configuration_columns(mut cards: Vec<AnyElement>, split: usize, page: Option<&StudioCtx>) -> AnyElement {
+    let style = crate::theme::live::current();
+    let gap = px(f32::from(style.layout.gap));
+    if split == 0 || split >= cards.len() {
+        return view().flex().flex_col().w_full().gap(gap).children(cards).into_element();
+    }
+    let right = cards.split_off(split);
+    let column = |items: Vec<AnyElement>| view()
+        .flex().flex_col().w(px(f32::from(style.layout.column_min_width))).min_w(px(0.)).flex_grow(1.).flex_shrink(1.)
+        .gap(gap).children(items);
+    let mut first = column(cards);
+    let mut row = view().flex().flex_row().flex_wrap().items_start().w_full().gap(gap);
+    if let Some(ctx) = page {
+        let widths = ctx.page_columns.clone();
+        first = first.on_layout(move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+            widths.set((widths.get().0, b.size.width.0));
+        });
+        let widths = ctx.page_columns.clone();
+        row = row.on_layout(move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+            widths.set((b.size.width.0, widths.get().1));
+        });
+    }
+    row.child(first).child(column(right)).into_element()
+}
+
+pub(super) fn grouped_configuration_cards(cards: Vec<(usize, AnyElement)>) -> AnyElement {
+    // Approximate the height of each card by its fields plus the title and header.
+    let total: usize = cards.iter().map(|(n, _)| n + 2).sum();
+    let mut left = 0;
+    let split = (1..cards.len()).min_by_key(|&i| {
+        left += cards[i - 1].0 + 2;
+        total.abs_diff(left * 2)
+    }).unwrap_or_default();
+    configuration_columns(cards.into_iter().map(|(_, card)| card).collect(), split, None)
 }
 
 fn render_page_contents(ctx: &StudioCtx, page_spec: &Value) -> AnyElement {
@@ -174,10 +213,21 @@ fn render_page_contents(ctx: &StudioCtx, page_spec: &Value) -> AnyElement {
         .map(Vec::as_slice)
         .unwrap_or_default();
     let toc = PageTocRegistry::new();
-    let mut col = view().flex().flex_col().w_full().gap_3p5();
+    let style = crate::theme::live::current();
+    let (blocks,split,wide) = style.page(page_spec["id"].as_str().unwrap_or_default(),blocks);
+    let max_w = style.layout.column_max_width.map(f32::from).unwrap_or(max_w) * if wide {2.} else {1.};
+    let mut cards = Vec::with_capacity(blocks.len());
     for (b_idx, b) in blocks.iter().enumerate() {
         provide_context(toc.for_block(b_idx as u32));
-        col = col.child(render_block(ctx, b));
+        cards.push(render_block(ctx, b));
+    }
+    ctx.page_columns.set((0.,0.));
+    let mut col = view().flex().flex_col().w_full().gap(px(f32::from(style.layout.gap))).child(configuration_columns(cards, split,Some(ctx)));
+    if let Some(page) = page_spec["id"].as_str() {
+        provide_context(toc.for_block(blocks.len() as u32));
+        col = col.child(render_dynamic_cards_block(ctx, &json!({
+            "cardsPath":format!("$code/extensionCards/{page}")
+        })));
     }
 
     view()
@@ -187,13 +237,13 @@ fn render_page_contents(ctx: &StudioCtx, page_spec: &Value) -> AnyElement {
         .h_full()
         .min_w(px(0.0))
         .min_h(px(0.0))
-        .bg(pal::APP_BG)
+        .bg(pal::app_bg())
         .child(
             scroll()
                 .flex_1()
                 .h_full()
                 .min_w(px(0.0))
-                .bg(pal::APP_BG)
+                .bg(pal::app_bg())
                 .child(
                     view().flex().flex_col().items_center().w_full().child(
                         view()
@@ -201,7 +251,7 @@ fn render_page_contents(ctx: &StudioCtx, page_spec: &Value) -> AnyElement {
                             .flex_col()
                             .w_full()
                             .max_w(px(max_w))
-                            .p_4()
+                            .p(px(f32::from(style.layout.page_padding)))
                             .child(col),
                     ),
                 ),
@@ -228,7 +278,7 @@ pub(super) fn settings_navigation(
         .gap_0p5()
         .indicator_class("inset-x-[10px] rounded-[7px] shadow-2xs")
         .indicator_style(|s| {
-            s.bg(pal::SIDEBAR_ACTIVE)
+            s.bg(pal::sidebar_active())
                 .border_1()
                 .border_color(pal::BORDER)
         });
@@ -367,7 +417,7 @@ pub(super) fn settings_navigation(
     scroll()
         .w_full()
         .h_full()
-        .bg(pal::SIDEBAR_BG)
+        .bg(pal::sidebar_bg())
         .child(nav_tabs)
         .into_element()
 }

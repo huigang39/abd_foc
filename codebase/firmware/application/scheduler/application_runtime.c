@@ -111,12 +111,13 @@ static void background_tasks(uint32_t now) {
             const uint32_t temperature_period = scheduler.tasks[TASK_TEMPERATURE].period_us;
             const uint32_t resume_delay = temperature_period < 10000u ? 20000u :
                 temperature_period < 0x40000000u ? temperature_period * 2u : 0x7fffffffu;
+            bool feedback_ready = !power_resume_pending;
             if (power_resume_pending && now - power_resume_us >= resume_delay &&
                 control_exchange.healthy && hardware_exchange.healthy &&
-                temperature_ready && sample.output.offset_ready &&
-                (!drive.config.torque.sensor_enabled || (torque_valid && drive.torque.valid)))
-                power_resume_pending = false;
-            parameters_guard_power(&parameters, &command, power_idle, !power_resume_pending);
+                temperature_ready && sample.output.offset_ready)
+                feedback_ready = drive_state_resume_feedback(
+                    &drive, &command, torque_valid, &power_resume_pending);
+            parameters_guard_power(&parameters, &command, power_idle, feedback_ready);
             drive_state_command(&drive, &command);
             if (!parameters_saving(&parameters))
                 host_parameters(&host, &drive, &project_config);
@@ -189,7 +190,7 @@ static void background_tasks(uint32_t now) {
         feedback.gate_enabled = sample.output.gate_enabled;
         host.completed_calibrations = parameters.completed_calibrations;
         if (!host.parameter_sequence)
-            host.parameter_values[5] = calibration_encoder_angle(&drive);
+            host.parameter_values[5] = calibration_telemetry_angle(&drive);
         host_feedback(
             &host, &host_mailbox, &drive.sample.frame, &drive.config, &feedback);
 #include "composition/main_feedback.inc"

@@ -13,18 +13,86 @@ pub(super) fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
         })
     });
 
+    let selection = signal(LogSelection::None);
+    let menu = signal(None::<Point<Points>>);
+    let focus = element_ref();
+    let panel = ctx.clone();
+    let keyboard = ctx.clone();
     view()
+        .element_ref(&focus)
+        .focusable(true)
+        .on_key_down(move |e: &KeyEvent| {
+            if e.key.as_ref() == "Escape" {
+                menu.set(None);
+                selection.set(LogSelection::None);
+            }
+            if !(e.modifiers.ctrl || e.modifiers.cmd) || e.modifiers.alt || e.repeat {
+                return;
+            }
+            if e.key.eq_ignore_ascii_case("a") {
+                selection.set(LogSelection::All);
+            } else if e.key.eq_ignore_ascii_case("c") {
+                copy_logs(&keyboard, &logs.get_untracked(), &selection.get_untracked());
+                menu.set(None);
+            }
+        })
         .flex()
         .flex_col()
         .w_full()
         .h_full()
-        .bg(pal::APP_BG)
-        .child(
-            scroll()
-                .flex_1()
-                .w_full()
-                .child(dynamic(move || log_rows(&logs.get()))),
-        )
+        .bg(pal::app_bg())
+        .child(scroll().flex_1().w_full().child(dynamic(move || {
+            log_rows(logs.get(), selection, menu, focus)
+        })))
+        .child(dynamic(move || {
+            let Some(at) = menu.get() else {
+                return view().into_element();
+            };
+            let target = panel.clone();
+            let clipboard = panel.clone();
+            overlay()
+                .anchor_point(move || at)
+                .placement(Placement::Bottom)
+                .align(Align::Start)
+                .margin(px(4.))
+                .on_cancel(move || menu.set(None))
+                .on_press_outside(move |_: &Point<Points>| menu.set(None))
+                .child(
+                    view()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .p_1()
+                        .w(px(116.))
+                        .test_id("log-context-menu")
+                        .rounded_md()
+                        .bg(pal::POPOVER_BG)
+                        .border_1()
+                        .border_color(pal::BORDER)
+                        .child(action_btn(
+                            "复制",
+                            Some("copy"),
+                            BtnTone::Ghost,
+                            false,
+                            move || {
+                                copy_logs(&clipboard, &logs.get_untracked(), &selection.get_untracked());
+                                menu.set(None);
+                            },
+                        ))
+                        .child(action_btn(
+                            "清空",
+                            Some("trash"),
+                            BtnTone::Danger,
+                            false,
+                            move || {
+                                selection.set(LogSelection::None);
+                                menu.set(None);
+                                target.call_rtlink("logs.clear", json!({}), None);
+                            },
+                        )),
+                )
+                .into_element()
+        }))
         .into_element()
 }
 
@@ -37,10 +105,63 @@ fn log_snapshot(previous: &mut Rc<[Value]>, rows: &[Value]) -> Rc<[Value]> {
     Rc::clone(previous)
 }
 
-fn log_rows(logs: &[Value]) -> AnyElement {
+#[derive(Clone, PartialEq)]
+enum LogSelection {
+    None,
+    One(String),
+    All,
+}
+
+fn log_line(row: &Value) -> String {
+    ["date", "timestamp", "level", "source", "message"]
+        .map(|k| row[k].as_str().unwrap_or_default())
+        .join("\t")
+}
+
+fn selected_text(rows: &[Value], selected: &LogSelection) -> String {
+    match selected {
+        LogSelection::None => String::new(),
+        LogSelection::One(line) => line.clone(),
+        LogSelection::All => rows.iter().map(log_line).collect::<Vec<_>>().join("\r\n"),
+    }
+}
+
+fn copy_logs(ctx: &StudioCtx, rows: &[Value], selected: &LogSelection) {
+    let data = selected_text(rows, selected);
+    if data.is_empty() {
+        ctx.push_toast("warning", "请先选择日志", "");
+        return;
+    }
+    let owner = ctx.clone();
+    let count = if matches!(selected, LogSelection::All) { rows.len() } else { 1 };
+    // The context menu is disposed on click. Its own tasks would be cancelled
+    // before the platform clipboard request gets a chance to run.
+    ctx.spawn_task(async move {
+        use nsh_core::element::ClipboardWrite;
+        for attempt in 0..3 {
+            if attempt != 0 {
+                nsh_core::element::timer(Duration::from_millis(60)).await;
+            }
+            match set_clipboard_text(data.clone()).await {
+                ClipboardWrite::Failed => continue,
+                ClipboardWrite::Written => owner.push_toast("success", format!("已复制 {count} 条日志"), ""),
+                ClipboardWrite::Requested => owner.push_toast("info", "已请求复制日志", ""),
+            }
+            return;
+        }
+        owner.push_toast("warning", "复制失败", "无法写入剪贴板，请重试");
+    });
+}
+
+fn log_rows(
+    logs: Rc<[Value]>,
+    selection: Signal<LogSelection>,
+    menu: Signal<Option<Point<Points>>>,
+    focus: ElementRef,
+) -> AnyElement {
     let mut list = view().flex().flex_col().w_full();
     let mut last_date = "";
-    for entry in logs {
+    for entry in logs.iter() {
         let date_s = entry["date"].as_str().unwrap_or("").trim();
         if !date_s.is_empty() && date_s != last_date {
             last_date = date_s;
@@ -52,7 +173,7 @@ fn log_rows(logs: &[Value]) -> AnyElement {
                     .gap_3()
                     .px_3()
                     .py_1()
-                    .bg(pal::CARD_SUBTLE)
+                    .bg(pal::card_subtle())
                     .border_b_1()
                     .border_color(pal::BORDER)
                     .child(
@@ -80,8 +201,28 @@ fn log_rows(logs: &[Value]) -> AnyElement {
             "error" | "danger" => pal::DANGER,
             _ => pal::TEXT_FAINT,
         };
+        let line = log_line(entry);
+        let selected = line.clone();
+        let context = line.clone();
         list = list.child(
             view()
+                .on_press(move |_: &PressEvent| {
+                    focus.focus();
+                    menu.set(None);
+                    selection.set(LogSelection::One(line.clone()));
+                })
+                .on_context_menu(move |event: &ContextMenuEvent| {
+                    focus.focus();
+                    if selection.get_untracked() != LogSelection::All {
+                        selection.set(LogSelection::One(context.clone()));
+                    }
+                    menu.set(Some(event.page_position));
+                })
+                .bg(move || match selection.get() {
+                    LogSelection::All => pal::SUCCESS_SOFT,
+                    LogSelection::One(row) if row == selected => pal::SUCCESS_SOFT,
+                    _ => AdaptiveColor::TRANSPARENT,
+                })
                 .flex()
                 .flex_row()
                 .items_center()
@@ -120,6 +261,16 @@ fn log_rows(logs: &[Value]) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_uses_the_clicked_row_or_the_entire_selection_in_display_order() {
+        let rows = [json!({"date":"今天","timestamp":"15:51","level":"warn","source":"jlink","message":"中断"}),
+                    json!({"message":"启动 20 ℃"})];
+        let line = "今天\t15:51\twarn\tjlink\t中断";
+        assert_eq!(selected_text(&rows, &LogSelection::One(log_line(&rows[0]))), line);
+        assert_eq!(selected_text(&rows, &LogSelection::All), format!("{line}\r\n\t\t\t\t启动 20 ℃"));
+        assert!(selected_text(&rows, &LogSelection::None).is_empty());
+    }
 
     #[test]
     fn log_history_reuses_unchanged_rows_and_detects_edits_and_clear() {

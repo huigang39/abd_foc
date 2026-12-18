@@ -1,4 +1,31 @@
 use super::*;
+use rt_shared::diagnostics::{FRICTION_TEMP_REFUSAL, SDO_BUSY};
+
+const SDO_BUSY_NOTICE: &str = "link:sdo-busy";
+
+fn operation_key(method: &str, params: &Value) -> String {
+    // Reading parameters cannot confirm a failed write, and writes to distinct
+    // entries (or temporary vs staged values) are independent operations.
+    let target = params
+        .get("key")
+        .or_else(|| params.get("workflowId"))
+        .or_else(|| params.get("id"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let scope = if params["temporary"] == true {
+        "temporary"
+    } else {
+        "normal"
+    };
+    format!("link:{method}:{scope}:{target}")
+}
+
+fn operation_confirmed(payload: &Value) -> bool {
+    payload["ok"] != false
+        && payload["notice"]
+            .as_object()
+            .is_none_or(|_| payload["notice"]["tone"] == "success")
+}
 
 impl StudioCtx {
     pub(crate) fn prepare_link_state(&self, state: &mut Value) {
@@ -109,6 +136,18 @@ impl StudioCtx {
                     );
                     return;
                 }
+                let plan = &ctx.code_state.get_untracked()["flashPlan"];
+                if plan["layoutChanged"] == true {
+                    ctx.finish_job(
+                        "job:flash",
+                        "danger",
+                        "烧录已取消",
+                        plan["notice"]
+                            .as_str()
+                            .unwrap_or("分区已变更，请先编译固件"),
+                    );
+                    return;
+                }
                 let res = blocking(move || {
                     let profile = orch.call("rtcode", "project.profile", json!({}))?;
                     let mut params = params;
@@ -150,7 +189,12 @@ impl StudioCtx {
             if self.sdo_pending.get_untracked().is_some() || self.connection_pending.get_untracked()
             {
                 if method != "sdo.refresh" || ok_msg.is_some() {
-                    self.push_toast("warning", "参数正在读写", "请等待本次读写完成");
+                    self.push_keyed_toast(
+                        SDO_BUSY_NOTICE,
+                        "warning",
+                        "SDO 正在读写",
+                        "请等待本次读写完成",
+                    );
                 }
                 return;
             }
@@ -162,6 +206,11 @@ impl StudioCtx {
             }
             self.connection_pending.set(true);
         }
+        let starting = method == "workflow.start";
+        let op_key = operation_key(method, &params);
+        let staged_key = (method == "sdo.write" && params["temporary"] != true)
+            .then(|| params["key"].as_str().map(str::to_owned))
+            .flatten();
         self.spawn_task(async move {
             let reply = blocking(move || orch.call("rtlink", &m, params)).await;
             if toggling {
@@ -169,6 +218,18 @@ impl StudioCtx {
             }
             if sdo {
                 ctx.sdo_pending.set(None);
+            }
+            if let Ok(Ok(payload)) = &reply
+                && operation_confirmed(payload)
+                && switch.as_ref().is_none_or(|(key, _)| {
+                    live_switch(payload, key).map(|(_, value)| value) == Some(requested)
+                })
+            {
+                ctx.resolve_errors(&op_key);
+                if sdo && let Some(id) = ctx.keyed_toast_ids.borrow().get(SDO_BUSY_NOTICE).copied()
+                {
+                    ctx.dismiss_toast(id);
+                }
             }
             match (reply, switch) {
                 (Ok(Ok(payload)), Some((key, label))) => {
@@ -182,19 +243,43 @@ impl StudioCtx {
                             } else {
                                 format!("{label}已关闭")
                             },
-                            "已从设备读回，未保存到 Flash",
+                            sdo::TEMPORARY_READBACK,
                         );
                     } else {
-                        ctx.push_toast(
+                        ctx.push_keyed_toast(
+                            &op_key,
                             "danger",
                             format!("{label}切换未确认"),
-                            "请重新读取设备参数",
+                            "请重新读取 SDO",
                         );
                     }
                 }
-                (Ok(Ok(payload)), _) => ctx.apply_rtlink_payload(payload, ok_msg),
-                (Ok(Err(e)), _) => ctx.push_toast("danger", "通信操作失败", e),
-                (Err(_), _) => ctx.push_toast("danger", "通信任务异常退出", ""),
+                (Ok(Ok(payload)), _) => {
+                    let restored = staged_key.as_deref().is_some_and(|key| {
+                        let state = payload.get("state").unwrap_or(&payload);
+                        state["sdoEntries"].as_array().is_some_and(|rows| {
+                            rows.iter().any(|row| row["id"] == key && row["modified"] == false
+                                && row["writable"] == true && !row["savedValue"].is_null())
+                        })
+                    });
+                    let message = ok_msg.map(|msg| if restored { "SDO 当前项已还原".into() } else { msg });
+                    ctx.apply_rtlink_payload(payload, message);
+                }
+                (Ok(Err(e)), _) if starting && e.starts_with(FRICTION_TEMP_REFUSAL) => {
+                    let detail = e
+                        .trim_start_matches(FRICTION_TEMP_REFUSAL)
+                        .trim_start_matches('，');
+                    ctx.push_toast("warning", FRICTION_TEMP_REFUSAL, detail);
+                }
+                (Ok(Err(e)), _) if sdo && e == SDO_BUSY => {
+                    ctx.push_keyed_toast(SDO_BUSY_NOTICE, "warning", "SDO 正在读写", "请稍后重试");
+                }
+                (Ok(Err(e)), _) => {
+                    ctx.push_keyed_toast(&op_key, "danger", "通信操作失败", e);
+                }
+                (Err(_), _) => {
+                    ctx.push_keyed_toast(&op_key, "danger", "通信任务异常退出", "");
+                }
             }
         });
     }
@@ -227,6 +312,21 @@ fn flash_result(payload: &Value, success: Option<&str>) -> (&'static str, String
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recovery_requires_a_successful_reply_for_the_same_operation() {
+        assert!(operation_confirmed(
+            &json!({"connected":true,"sdoSource":"firmware"})
+        ));
+        assert!(!operation_confirmed(&json!({"ok":false})));
+        assert!(!operation_confirmed(&json!({"notice":{"tone":"warning"}})));
+        let key = |p| operation_key("sdo.write", &p);
+        let write = key(json!({"key":"param.9210","value":3}));
+        assert_ne!(write, operation_key("sdo.refresh", &json!({})));
+        assert_ne!(write, key(json!({"key":"param.9220"})));
+        assert_ne!(write, key(json!({"key":"param.9210","temporary":true})));
+        assert_eq!(write, key(json!({"key":"param.9210","value":2})));
+    }
+
     #[test]
     fn only_an_explicit_flash_success_completes_progress() {
         let warning = json!({"ok":false,"notice":{"tone":"warning","title":"无探针"}});

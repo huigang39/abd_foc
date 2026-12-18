@@ -1,6 +1,10 @@
 use super::*;
 mod progress;
 
+fn calibration_tone(done: bool) -> BtnTone {
+    if done { BtnTone::Outline } else { BtnTone::Primary }
+}
+
 pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let wf_path = block["workflowsPath"]
         .as_str()
@@ -24,7 +28,9 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                         "completedLabel": w["completedLabel"],
                         "phase": w["phase"],
                         "calibrated": w["calibrated"],
+                        "hasResult": w["hasResult"],
                         "variants": w["variants"],
+                        "compatibility": w["compatibility"],
                         "activeVariant": w["activeVariant"],
                         "activeVariantLabel": w["activeVariantLabel"],
                         "progressView": if w["phase"] == "running" { &w["progressView"] } else { &Value::Null },
@@ -133,7 +139,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                     action_btn(
                         lbl,
                         None,
-                        BtnTone::Outline,
+                        calibration_tone(is_committed),
                         !is_connected || busy,
                         move || {
                             c1.call_rtlink("workflow.start", json!({"id": id1}), None);
@@ -142,6 +148,34 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                 }
             };
 
+            let chart = match wf_id.as_str() {
+                "friction_id" => Some("op::friction_result"),
+                "torque_ripple" => Some("op::ripple_result"),
+                "load_torque_zero" => Some("op::zero_result"),
+                _ => None,
+            };
+            let has_result = is_committed || wf["hasResult"] == true;
+            let show_result = (has_result || phase == "pending_confirm") && is_connected;
+            let target = c.clone();
+            let full = c.link_full;
+            let actions = view().flex().flex_row().items_center().gap_1p5()
+                .when(show_result && wf_id == "electrical_zero", |row| {
+                    row.child(dynamic(move || {
+                        let label = full.get()["electricalZeroRad"].as_f64()
+                            .filter(|v| v.is_finite())
+                            .map(|v| format!("{v:.5} rad"))
+                            .unwrap_or_else(|| "—".to_owned());
+                        text(label).text_xs().text_color(pal::TEXT_SECONDARY).into_element()
+                    }))
+                })
+                .when_some(chart.filter(|_| show_result), |row, panel| {
+                    row.child(action_btn("查看", None, BtnTone::Outline, false, move || {
+                        if let Some((workspace, _)) = target.scope_target() {
+                            target.focus_or_open_dock_panel(Some(&workspace), panel);
+                        }
+                    }))
+                })
+                .child(actions);
             stack = stack.child(
                 view()
                     .flex()
@@ -150,7 +184,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                     .p_2p5()
                     .gap_1p5()
                     .rounded_lg()
-                    .bg(pal::CARD_BG)
+                    .bg(pal::card_bg())
                     .border_1()
                     .border_color(pal::BORDER)
                     .child(
@@ -196,30 +230,34 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(pal::TEXT_PRIMARY),
                                     )
-                                    .when(is_committed, |row| {
+                                    .when(has_result, |row| {
                                         row.child(
                                             view()
                                                 .px_1p5()
                                                 .py_0p5()
                                                 .rounded(px(4.0))
-                                                .bg(pal::SUCCESS_SOFT)
+                                                .bg(if is_committed { pal::SUCCESS_SOFT } else { pal::card_subtle() })
                                                 .child(
                                                     text(completed_lbl)
                                                         .text_size(px(10.5))
                                                         .font_weight(FontWeight::SEMIBOLD)
-                                                        .text_color(pal::SUCCESS),
+                                                        .text_color(if is_committed { pal::SUCCESS } else { pal::TEXT_SECONDARY }),
                                                 ),
                                         )
                                     }),
                             )
                             .child(actions),
                     )
+                    .when_some(wf["compatibility"].as_str().filter(|_| is_connected && !busy), |card, reason| {
+                        card.child(text(reason.to_owned()).text_xs().text_color(pal::WARNING))
+                    })
                     .when(is_connected && phase == "running", |card| {
                         card.child(progress::workflow_steps(&c, wf))
                     })
                     .when(
                         has_variants && phase != "running" && phase != "pending_confirm",
                         |card| {
+                            let temperatures = wf_id == "friction_id";
                             let mut row = view().flex().flex_row().w_full().gap_1p5();
                             for var in &variants {
                                 let vid = var["id"].as_str().unwrap_or("").to_owned();
@@ -227,11 +265,21 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                                 let v_done = var["calibrated"].as_bool().unwrap_or(false);
                                 let cv = c.clone();
                                 let wfid = wf_id.clone();
-                                row = row.child(view().flex_1().min_w(px(0.0)).child(action_btn(
-                                    vlbl,
-                                    v_done.then_some("check"),
-                                    BtnTone::Outline,
-                                    !is_connected || busy,
+                                let label = if !temperatures && v_done {
+                                    format!("重新{vlbl}")
+                                } else {
+                                    vlbl
+                                };
+                                let slot = view().flex().min_w(px(0.))
+                                    .when(temperatures && vid == "all", |v| v.w(px(68.)))
+                                    .when(!temperatures || vid != "all", |v| v.flex_1());
+                                row = row.child(slot.child(action_btn_flex(
+                                    label,
+                                    None,
+                                    calibration_tone(v_done),
+                                    !is_connected || busy || wf["compatibility"].is_string(),
+                                    true,
+                                    temperatures,
                                     move || {
                                         cv.call_rtlink(
                                             "workflow.start",

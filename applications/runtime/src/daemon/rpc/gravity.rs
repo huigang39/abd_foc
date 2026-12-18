@@ -24,6 +24,9 @@ pub(super) fn handle(
             Ok(state.build_full_state())
         }
         "gravity.set_params" => {
+            if params.get("idMode").is_some() && state.gravity.identifying() {
+                return Err("辨识进行中无法切换辨识模式".into());
+            }
             if let Some(value) = params.get("referenceRad") {
                 if state.gravity_running() || state.is_drive_enabled() {
                     return Err("请在失能状态恢复重力基准".into());
@@ -44,6 +47,11 @@ pub(super) fn handle(
                         .filter(|v| v.is_finite())
                         .ok_or("基准位置无效")?,
                 ),
+                None if state.gravity.mode
+                    == actuator_motion::gravity::GravityIdMode::FullTurn =>
+                {
+                    None
+                }
                 None => state.gravity.reference_rad,
             };
             let result = state.prepare_gravity_id(reference);
@@ -63,20 +71,29 @@ pub(super) fn handle(
             if !state.connected {
                 return Err("尚未连接关节设备，无法启动重力辨识".into());
             }
-            let (runner, position) = state.prepare_gravity_id(state.gravity.reference_rad)?;
+            let reference = match state.gravity.mode {
+                actuator_motion::gravity::GravityIdMode::FullTurn => None,
+                actuator_motion::gravity::GravityIdMode::Swing => state.gravity.reference_rad,
+            };
+            let (runner, position) = state.prepare_gravity_id(reference)?;
             let center = runner.center_rad;
             let count = runner.total_waypoints();
+            let mode = runner.mode();
             state.gravity.start_identification(runner);
             state.begin_gravity(8, position);
-            state.push_log(
-                "info",
-                "gravity",
-                format!(
+            let message = match mode {
+                actuator_motion::gravity::GravityIdMode::FullTurn => format!(
+                    "已启动整圈慢速重力辨识 (起点 {:.1} deg · 速度 {:.2} rad/s · 360° 均匀采样)",
+                    center.to_degrees(),
+                    state.gravity.ramp_speed_rad_s
+                ),
+                actuator_motion::gravity::GravityIdMode::Swing => format!(
                     "已启动单摆重力辨识 (中心 {:.1} deg · 摆角 ±{:.0} deg · {count} 个双向驻留点)",
                     center.to_degrees(),
                     state.gravity.swing_deg
                 ),
-            );
+            };
+            state.push_log("info", "gravity", message);
             state.revision += 1;
             Ok(state.build_full_state())
         }

@@ -267,7 +267,7 @@ def build_3_harmonic():
     axes[1].plot(p_on["centers"], p_on["folded"], "s-", markersize=3, color="tab:blue",
                  label=f"开启 ON(角域平均峰峰值={p_on['folded_p2p']:.4f} Nm, 降幅 73.4%)")
     axes[1].set_ylabel("角域平均波动 (Nm)")
-    axes[1].set_xlabel("电机机械角度 (°)")
+    axes[1].set_xlabel("电机机械角度 (deg)")
     axes[1].set_xlim(0, 360)
     axes[1].legend(loc="upper right", fontsize=8.5)
     axes[1].grid(alpha=0.3)
@@ -353,7 +353,7 @@ def build_4_torque_loop():
 
     axes[1].axhline(90.0, color="gray", linestyle=":", linewidth=0.9, alpha=0.7)
     axes[1].axhline(180.0, color="red", linestyle="--", linewidth=0.9, alpha=0.5)
-    axes[1].set_ylabel("相位滞后 (°)")
+    axes[1].set_ylabel("相位滞后 (deg)")
     axes[1].set_xlabel("频率 (Hz)")
     axes[1].set_xticks([1, 2, 3, 5, 7, 10, 15, 20, 30, 40, 50, 60])
     axes[1].get_xaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())

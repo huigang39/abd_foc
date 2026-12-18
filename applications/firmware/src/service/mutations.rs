@@ -1,5 +1,6 @@
 mod actuator;
 mod board;
+mod faults;
 use super::*;
 
 impl ProjectService {
@@ -33,9 +34,11 @@ impl ProjectService {
         if matches!(op, "rescan_toolchains" | "set_codebase" | "reload_schemas" | "recheck") {
             self.library_check.clear();
         }
-        if matches!(op, "rescan_toolchains" | "reload_schemas" | "recheck") {
+        if matches!(op, "rescan_toolchains" | "recheck") {
             self.updates.refresh();
         }
+        let indexed_before = (params["indexedField"] == true)
+            .then(|| crate::project_v3::compact_to_v3(&self.configuration));
         match op {
             "set_peripheral_pin" => {
                 crate::neo_pins::set_pin(&mut self.configuration, params["key"].as_str().unwrap_or(""), &params["value"])?;
@@ -46,6 +49,17 @@ impl ProjectService {
                     .as_str()
                     .ok_or_else(|| "缺少 pointer".to_owned())?;
                 let val = params.get("value").cloned().unwrap_or(Value::Null);
+                if let Some(tail) = ptr.strip_prefix("/extensions/") {
+                    let (id, key) = tail.split_once('/').ok_or("扩展字段路径无效")?;
+                    let field = crate::config::catalog::extensions().iter()
+                        .find(|d| d["id"] == id)
+                        .and_then(|d| d["fields"].as_array())
+                        .and_then(|fields| fields.iter().find(|f| f["key"] == key))
+                        .ok_or("未找到扩展字段")?;
+                    if !actuator_model::extensions::valid_value(field, &val) {
+                        return Err("扩展字段类型或范围无效".into());
+                    }
+                }
                 if ptr == "/instances/algo-modulation/parameters/dutyMin" {
                     return Err("最小占空比由固件自动计算，不能手动设置".into());
                 }
@@ -204,7 +218,7 @@ impl ProjectService {
             }
             "open_workspace_project" => {
                 let stem = params["stem"].as_str().ok_or("缺少工程名称")?;
-                let candidate = paths::resolve_project_file(&self.root.join("projects").join(stem));
+                let candidate = paths::resolve_project_file(&paths::projects_directory(&self.root).join(stem));
                 if !candidate.is_file() {
                     return Err(format!("找不到工作区工程 {stem}"));
                 }
@@ -553,7 +567,8 @@ impl ProjectService {
                     existing.retain(|f| {
                         f["detection"]["kind"]
                             .as_str()
-                            .is_some_and(|k| wanted.iter().any(|w| w == k))
+                            .is_some_and(|k| wanted.iter().any(|w| w == k)
+                                || !crate::deployment::calibration_faults::applicable(&self.configuration, k))
                     });
                     for kind in &wanted {
                         if existing
@@ -562,7 +577,8 @@ impl ProjectService {
                         {
                             continue;
                         }
-                        if fault_prerequisite_reason(&self.configuration, kind).is_some() {
+                        if !crate::deployment::calibration_faults::applicable(&self.configuration, kind)
+                            || fault_prerequisite_reason(&self.configuration, kind).is_some() {
                             continue;
                         }
                         if let Some(tpl) = crate::project_v3::instantiate_catalog_fault(
@@ -578,45 +594,17 @@ impl ProjectService {
                     self.normalize_current();
                 }
             }
+            "move_fault" => self.move_fault(params)?,
             "set_fault_rule" => {
                 if let Some(fid) = params["faultId"].as_str() {
-                    let used_codes: std::collections::HashSet<u64> =
-                        self.configuration["design"]["faults"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter(|f| f["id"].as_str() != Some(fid))
-                            .filter_map(|f| f["code"].as_u64())
-                            .collect();
+                    if let Some(code) = params.get("code") {
+                        self.set_fault_code(fid, code)?;
+                    }
                     if let Some(faults) = self.configuration["design"]["faults"].as_array_mut()
                         && let Some(fault) =
                             faults.iter_mut().find(|f| f["id"].as_str() == Some(fid))
                     {
                         let kind = fault["detection"]["kind"].as_str().unwrap_or("").to_owned();
-                        if let Some(code_v) = params.get("code") {
-                            let parsed_code = if let Some(u) = code_v.as_u64() {
-                                Some(u)
-                            } else if let Some(f) = code_v.as_f64() {
-                                (f.is_finite() && f >= 0.0).then_some(f.round() as u64)
-                            } else if let Some(s) = code_v.as_str() {
-                                let t = s.trim();
-                                if let Some(hex) =
-                                    t.strip_prefix("0x").or_else(|| t.strip_prefix("0X"))
-                                {
-                                    u64::from_str_radix(hex.trim(), 16).ok()
-                                } else {
-                                    t.parse::<u64>().ok()
-                                }
-                            } else {
-                                None
-                            };
-                            if let Some(c) = parsed_code
-                                && c <= 0xFFFF
-                                && !used_codes.contains(&c)
-                            {
-                                fault["code"] = json!(c);
-                            }
-                        }
                         if let Some(sev) = params["severity"].as_str()
                             && matches!(sev, "error" | "warning")
                         {
@@ -626,6 +614,9 @@ impl ProjectService {
                             && matches!(act, "none" | "stop" | "brake")
                         {
                             fault["action"] = json!(act);
+                            if let Some(rule) = fault.as_object_mut() {
+                                rule.remove("legacyReplyRules");
+                            }
                             if act == "none" && fault["severity"].as_str() == Some("critical") {
                                 fault["severity"] = json!("error");
                             }
@@ -647,10 +638,8 @@ impl ProjectService {
                 if let (Some(fid), Some(dkey)) =
                     (params["faultId"].as_str(), params["key"].as_str())
                     && let Some(val) = params.get("value").cloned()
-                    && let Some(faults) = self.configuration["design"]["faults"].as_array_mut()
-                    && let Some(fault) = faults.iter_mut().find(|f| f["id"].as_str() == Some(fid))
                 {
-                    fault["detection"][dkey] = val;
+                    crate::deployment::fault_limits::edit(&mut self.configuration, fid, dkey, &val)?;
                     self.normalize_current();
                 }
             }
@@ -791,54 +780,13 @@ impl ProjectService {
                     let _ = deployment::inspect(&self.configuration);
                 }
             }
-            "set_flash_single" => {
-                if let (Some(region), Some(val)) =
-                    (params["region"].as_str(), params["sector"].as_str())
-                    && let Some((bank, sec)) = val.split_once(':')
-                {
-                    self.configuration["memory"]["placements"][region]["bankId"] = json!(bank);
-                    self.configuration["memory"]["placements"][region]["sectorIds"] = json!([sec]);
-                }
-            }
-            "set_flash_start" => {
-                if let (Some(region), Some(val)) =
-                    (params["region"].as_str(), params["sector"].as_str())
-                    && let Some((bank, sec)) = val.split_once(':')
-                {
-                    let mcu = self.configuration["target"]["mcu"].as_str().unwrap_or("");
-                    let mcu_def = configuration::mcu_definition(mcu);
-                    let mcu_sr = mcu_def["memory"]["flashRules"]["firmwareSelection"].as_str()
-                        == Some("sector_range")
-                        || mcu_def["memory"]["layout"]["banks"]
-                            .as_array()
-                            .is_some_and(|banks| {
-                                banks.iter().any(|bk| {
-                                    bk["sectors"]
-                                        .as_array()
-                                        .is_some_and(|secs| secs.len() >= 16)
-                                })
-                            });
-                    let sr_mode = mcu_sr;
-                    let is_storage = matches!(
-                        region,
-                        "parameters" | "motion-calibration" | "fault-records"
-                    );
-                    if is_storage || !sr_mode {
-                        self.configuration["memory"]["placements"][region]["bankId"] = json!(bank);
-                        self.configuration["memory"]["placements"][region]["sectorIds"] =
-                            json!([sec]);
-                    } else {
-                        self.update_sector_range(region, bank, Some(sec), None);
-                    }
-                }
-            }
-            "set_flash_end" => {
-                if let (Some(region), Some(val)) =
-                    (params["region"].as_str(), params["sector"].as_str())
-                    && let Some((bank, sec)) = val.split_once(':')
-                {
-                    self.update_sector_range(region, bank, None, Some(sec));
-                }
+            "set_flash_single" | "set_flash_start" | "set_flash_end" => {
+                let region = params["region"].as_str().ok_or("请选择分区")?;
+                let (bank, sec) = params["sector"].as_str()
+                    .and_then(|s| s.split_once(':')).ok_or("请选择有效扇区")?;
+                self.update_sector_range(region, bank,
+                    (op != "set_flash_end").then_some(sec),
+                    (op != "set_flash_start").then_some(sec))?;
             }
             "rescan_toolchains" => {
                 self.toolchains_cache = toolchains::refresh(&self.root)?;
@@ -846,9 +794,25 @@ impl ProjectService {
                 self.last_build_status =
                     Some(format!("已扫描到 {} 套工具链", self.toolchains_cache.len()));
             }
-            "set_codebase" | "set_sdk" | "import_component" | "check_components" | "update_component" => {
+            "set_codebase" | "set_sdk" | "import_component" | "check_components" | "update_component" | "switch_component" => {
                 self.last_build_status = Some(match op {
+                    "switch_component" => {
+                        let status = import::switch_component(
+                            params["component"].as_str().ok_or("请选择组件")?, &params["versionId"]
+                        )?;
+                        self.library_check.clear();
+                        self.updates.refresh();
+                        status
+                    }
                     "check_components" => self.updates.check()?,
+                    "import_component" if params["component"].is_string() => {
+                        let id = params["component"].as_str().ok_or("请选择组件")?;
+                        let path = params["path"].as_str().filter(|s| !s.is_empty()).ok_or("请选择目录或 ZIP 文件")?;
+                        let status = self.updates.import_local(id, Path::new(path))?;
+                        self.library_check.clear();
+                        self.updates.refresh();
+                        status
+                    }
                     "update_component" => {
                         let id = params["component"].as_str().ok_or("请选择需要更新的组件")?;
                         let status = self.updates.download(id)?;
@@ -867,6 +831,14 @@ impl ProjectService {
             }
             "reload_schemas" => {
                 crate::reload_schemas();
+                // SDK readiness depends on the newly loaded platform descriptors.
+                self.updates.refresh();
+                if let Some(error) = crate::configuration::catalog()["extensionError"].as_str() {
+                    return Err(error.to_owned());
+                }
+                if !crate::platforms::registry().errors.is_empty() {
+                    return Err(crate::platforms::registry().errors.join("\n"));
+                }
                 self.last_build_status = Some("已热重载硬件与模块字典".into());
             }
             "recheck" => self.normalize_current(),
@@ -899,8 +871,14 @@ impl ProjectService {
             _ => return Err(format!("未知 project.mutate 操作: {op}")),
         }
 
+        if let Some(before) = indexed_before {
+            let after = crate::project_v3::compact_to_v3(&self.configuration);
+            changes::accept_indexed_edit(&mut self.build_baseline, &before, &after);
+        }
         self.revision += 1;
-        self.sync_local_daemons();
+        if op != "reload_schemas" || params["syncProfiles"] != false {
+            self.sync_local_daemons();
+        }
         let mut snapshot = self.build_project_state();
         if op == "recheck" {
             let errors = snapshot["validation"]["totalErrors"].as_u64().unwrap_or(0);
@@ -915,49 +893,39 @@ impl ProjectService {
         Ok(snapshot)
     }
 
-    pub(super) fn update_sector_range(
-        &mut self,
-        region: &str,
-        bank_id: &str,
-        new_start: Option<&str>,
-        new_end: Option<&str>,
-    ) {
-        let mcu = self.configuration["target"]["mcu"].as_str().unwrap_or("");
-        let mcu_def = configuration::mcu_definition(mcu);
-        let Some(banks) = mcu_def["memory"]["layout"]["banks"].as_array() else {
-            return;
-        };
-        let Some(bank) = banks.iter().find(|b| b["id"].as_str() == Some(bank_id)) else {
-            return;
-        };
-        let Some(sectors) = bank["sectors"].as_array() else {
-            return;
-        };
-        let all_ids: Vec<&str> = sectors.iter().filter_map(|s| s["id"].as_str()).collect();
-        if all_ids.is_empty() {
-            return;
+    fn update_sector_range(
+        &mut self, region: &str, bank_id: &str, new_start: Option<&str>, new_end: Option<&str>,
+    ) -> Result<(), String> {
+        if !matches!(region, "hw" | "algo" | "app" | "parameters" | "motion-calibration" | "fault-records") {
+            return Err("未知的 Flash 分区".into());
         }
-
-        let cur_sids: Vec<String> = self.configuration["memory"]["placements"][region]["sectorIds"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let cur_start = new_start
-            .or_else(|| cur_sids.first().map(String::as_str))
-            .unwrap_or(all_ids[0]);
-        let cur_end = new_end
-            .or_else(|| cur_sids.last().map(String::as_str))
-            .unwrap_or(cur_start);
-
-        let i0 = all_ids.iter().position(|s| *s == cur_start).unwrap_or(0);
-        let i1 = all_ids.iter().position(|s| *s == cur_end).unwrap_or(i0);
-        let (lo, hi) = if i0 <= i1 { (i0, i1) } else { (i1, i0) };
-        let range: Vec<Value> = all_ids[lo..=hi].iter().map(|s| json!(s)).collect();
-        self.configuration["memory"]["placements"][region]["bankId"] = json!(bank_id);
-        self.configuration["memory"]["placements"][region]["sectorIds"] = Value::Array(range);
+        let memory = &mut self.configuration["memory"];
+        let bank = configuration::items(&memory["layout"]["banks"]).iter()
+            .find(|b| b["id"] == bank_id).ok_or("所选 Bank 不存在")?;
+        let sectors = configuration::items(&bank["sectors"]);
+        let pos = |id: &str| sectors.iter().position(|s| s["id"] == id).ok_or("所选扇区不存在");
+        let placement = &memory["placements"][region];
+        let old = configuration::items(&placement["sectorIds"]);
+        let same = placement["bankId"] == bank_id;
+        let start = match new_start {
+            Some(id) => pos(id)?,
+            None if same => pos(old.first().and_then(Value::as_str).ok_or("请先选择起始扇区")?)?,
+            None => return Err("结束扇区须与起始扇区位于同一 Bank".into()),
+        };
+        let end = match new_end {
+            Some(id) => pos(id)?,
+            None if same && old.len() > 1 => old.last().and_then(Value::as_str)
+                .and_then(|id| pos(id).ok()).unwrap_or(start).max(start),
+            None => start,
+        };
+        if end < start { return Err("结束扇区不能早于起始扇区".into()); }
+        let range = &sectors[start..=end];
+        if range.iter().any(|s| s["reserved"] == true) {
+            return Err("所选范围包含保留扇区".into());
+        }
+        let ids = range.iter().map(|s| s["id"].clone()).collect();
+        memory["placements"][region]["bankId"] = json!(bank_id);
+        memory["placements"][region]["sectorIds"] = Value::Array(ids);
+        Ok(())
     }
 }

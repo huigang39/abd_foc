@@ -3,12 +3,13 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "s_curve.h"
 
 typedef struct {
     uint32_t samples, timeout_us, settle_us, sample_us;
     uint32_t pairs, warmup_cycles;
     float max_speed_rad_s, max_std_nm, max_drift_nm;
-    float travel_rad, travel_limit_rad, velocity_rad_s, acceleration_rad_s2;
+    float travel_rad, velocity_rad_s, acceleration_rad_s2;
     float position_tolerance_rad, sample_current_a, speed_kp, speed_ki;
     float pair_gap_nm, repeat_nm, direction_repeat_nm;
     float output_step_rad; /* zero disables the optional bearing fit */
@@ -21,7 +22,8 @@ typedef struct {
 } TorqueResidualModel;
 
 typedef struct {
-    float start_rad, first_rad, last_rad, first_nm, last_nm;
+    double start_rad;
+    float first_rad, last_rad, first_nm, last_nm;
     float mean_x, mean_y, xx, xy, yy;
     uint32_t sequence, count;
     bool finished;
@@ -41,12 +43,16 @@ typedef struct {
     uint32_t count, started_us, previous_us, settled_us, sample_started_us;
     uint32_t previous_sequence, last_sample_us, pair, direction, warmup_leg;
     double mean, square, time_mean, time_square, time_torque, result_sum;
-    float origin, velocity, integral, effort, current_square_a2;
+    double origin, approach_extreme, sample_position, planned_rad;
+    SCurve trajectory;
+    bool planned;
+    float velocity, integral, effort, current_square_a2;
     float sensor_gain; /* latched for converting the accepted fit back to storage units */
     float means[2], direction_min[2], direction_max[2], result_min, result_max;
     float pair_means[8][2];
     TorqueReversalFit reversal;
     float slopes[2], pair_slopes[8][2];
+    float recoil_rad[2], pair_recoil_rad[8][2];
     TorqueResidualModel model;
     TorqueZeroStage stage;
     uint8_t error;
@@ -55,7 +61,8 @@ typedef struct {
 
 typedef struct {
     uint32_t now_us, sequence;
-    float position_rad, speed_rad_s, id_a, iq_a, minimum_effort, maximum_effort;
+    double position_rad;
+    float speed_rad_s, id_a, iq_a, minimum_effort, maximum_effort;
     float measured_nm, sensor_gain; /* gain and harmonic applied, no previous zero */
     bool valid, stationary, pwm_enabled;
 } TorqueZeroInput;

@@ -19,8 +19,12 @@ pub fn fit(result: &Value) -> Option<FrictionCurve> {
         .map(|p| Some([p[0].as_f64()?, p[1].as_f64()?]))
         .collect::<Option<Vec<_>>>()?;
     samples.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    let min = samples.first()?[0];
-    let max = samples.last()?[0];
+    let (min, max) = if samples.is_empty() {
+        let bound = result["modelBound"].as_f64()?;
+        (-bound, bound)
+    } else {
+        (samples.first()?[0], samples.last()?[0])
+    };
     if width <= 0.0 || min >= 0.0 || max <= 0.0 {
         return None;
     }

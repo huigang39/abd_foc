@@ -116,6 +116,7 @@ pub(crate) fn compile(
     project: &Value,
     spec: &Value,
     platform: &crate::platforms::Platform,
+    full: bool,
     progress: &(dyn Fn(&str) + Sync),
 ) -> Result<Value, String> {
     if !array(&spec["driverModules"]).is_empty() {
@@ -304,7 +305,7 @@ pub(crate) fn compile(
             .extension()
             .is_some_and(|e| e == "c" || e == "S");
         let (dep_path, sig_path) = crate::incremental::dep_and_sig_paths(&obj_dir, name);
-        if crate::incremental::is_up_to_date(
+        if !full && crate::incremental::is_up_to_date(
             &file_cache,
             &obj,
             uses_depfile.then_some(dep_path.as_path()),

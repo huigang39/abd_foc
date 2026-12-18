@@ -179,7 +179,7 @@ impl StudioCtx {
                 });
                 match service {
                     "rtcode" if method == "project.build" || method == "project.generate" => {
-                        self.generate_or_build(method == "project.build")
+                        self.generate_or_build(method == "project.build", params["full"] == true)
                     }
                     "rtcode" => self.call_rtcode(method, params, toast),
                     "rtlink" => self.call_rtlink(method, params, toast),
@@ -202,8 +202,8 @@ impl StudioCtx {
                 }
             }
             "project_save" => self.save_project(false),
-            "project_generate" => self.generate_or_build(false),
-            "project_build" => self.generate_or_build(true),
+            "project_generate" => self.generate_or_build(false, false),
+            "project_build" => self.generate_or_build(true, spec["full"] == true),
             _ => {}
         }
     }

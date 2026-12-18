@@ -8,6 +8,8 @@ mod titlebar;
 mod toolbar;
 
 use automation::*;
+pub use automation::dispatch_local;
+pub(crate) use automation::detach_panel;
 use dialogs::*;
 use navigation::*;
 use notifications::*;
@@ -122,7 +124,8 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     let win_title = loaded_wb.doc["window"]["title"]
         .as_str()
         .or_else(|| loaded_wb.doc["title"].as_str())
-        .unwrap_or("rtstudio")
+        .filter(|title| !title.eq_ignore_ascii_case("rtstudio") && *title != "ABD-FOC · RTStudio")
+        .unwrap_or("ABD-FOC")
         .to_owned();
     let win_w = loaded_wb.doc["window"]["width"].as_f64().unwrap_or(1380.0) as f32;
     let win_h = loaded_wb.doc["window"]["height"].as_f64().unwrap_or(860.0) as f32;
@@ -145,6 +148,9 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         }),
         guide: guide::Guide::new(workbench),
         workbench,
+        design: signal(Rc::new(crate::theme::live::Style::default())),
+        preview_design: signal(None),
+        page_columns: Default::default(),
         workbench_path: signal(loaded_wb.workbench_path),
         active_workspace: signal(init_ws),
         active_pages: signal(init_pages),
@@ -152,6 +158,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         appearance_pref: signal(Appearance::System),
         code_state: signal(Rc::new(Value::Null)),
         rebuild_pending: signal(false),
+        firmware_changed: signal(false),
         indexed_field: false,
         link_full: signal(Rc::new(Value::Null)),
         link_fast: signal(Rc::new(Value::Null)),
@@ -165,9 +172,12 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         pdo_gen: signal(0),
         scope_value_labels: signal(show_value_labels),
         position_view: signal(position_view),
+        pdo_drag: crate::renderer::pdo_drag::PdoDrag::new(),
         scope_controls: Default::default(),
+        floating_panels: nsh_core::element::signal_with(BTreeMap::new(), nsh_core::element::SignalEquals::Never),
         scope_spectra: Default::default(),
         scope_selections: Default::default(),
+        scope_groups: Default::default(),
         active_scope_channels: signal(Vec::new()),
         media_panel: signal(String::new()),
         active_job: signal(None),
@@ -184,15 +194,19 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         sdo_collapsed: signal(std::collections::BTreeSet::new()),
         sdo_search: signal(String::new()),
         table_search: signal(String::new()),
+        fault_expanded: signal(std::collections::BTreeSet::new()),
         show_exit_modal: signal(false),
         show_tools_modal: signal(false),
         show_components: signal(false),
+        component_jobs: signal(Default::default()),
         dock_layouts: signal(init_dock_layouts),
         dock_ref: component_ref::<DockArea>(),
         notification_detail: signal(None),
         notifications: signal(Vec::<ToastItem>::new()),
         toast_manager: Rc::new(RefCell::new(ToastManager::new(ToastMotion::sonner()))),
         toast_contents: signal(BTreeMap::new()),
+        assistant_quota: signal(String::new()),
+        assistant_thinking: signal(false),
         keyed_toast_ids: Rc::new(RefCell::new(BTreeMap::new())),
         lingering_timeouts: Rc::new(RefCell::new(BTreeMap::new())),
         visible_toasts: signal(Vec::new()),
@@ -295,7 +309,14 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         }
     });
 
-    let make_shell = move || render_workbench(&root_ctx);
+    let make_shell = move || {
+        let root = root_ctx.clone();
+        dynamic(move || {
+            let style = root.preview_design.get().unwrap_or_else(|| root.design.get());
+            crate::theme::live::install(style);
+            nsh_core::element::untracked(|| render_workbench(&root))
+        }).into_element()
+    };
 
     if is_desktop() && idiom() != nsh_core::platform::Idiom::Terminal {
         let mut tb = nsh_core::desktop::TitleBarOptions::default();
@@ -352,7 +373,7 @@ fn render_workbench(ctx: &StudioCtx) -> AnyElement {
         .flex_col()
         .size_full()
         .font_family(pal::FONT_UI)
-        .bg(pal::DOCK_CHROME_BG)
+        .bg(pal::dock_chrome_bg())
         .text_color(pal::TEXT_PRIMARY)
         .child(
             view()
@@ -405,6 +426,10 @@ fn render_workbench(ctx: &StudioCtx) -> AnyElement {
                 .child(render_status_bar(&c_bar)),
         )
         .child(guide::render(ctx))
+        .child(match crate::extension::current().task_prompt {
+            Some(render) => render(ctx),
+            None => view().into_element(),
+        })
         .child(render_components_modal(&c_tools))
         .child(render_toast_overlay(&c_toast))
         .child(match crate::extension::current().connection_prompt {

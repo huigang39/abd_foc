@@ -3,14 +3,17 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "s_curve.h"
 
-enum { FRICTION_STATIC_TRIALS = 6, FRICTION_SPEED_SAMPLES = 24, FRICTION_FIT_STEPS = 96 };
+enum { FRICTION_PRELOAD_TRIALS = 2, FRICTION_STATIC_TRIALS = 6, FRICTION_LEVELS = 9,
+       FRICTION_SPEED_SAMPLES = 4 * FRICTION_LEVELS, FRICTION_FIT_STEPS = 96,
+       FRICTION_TRANSIENT_SAMPLES = 32, FRICTION_DYNAMIC_STEPS = 41 };
 typedef enum {
     FRICTION_REST, FRICTION_RAMP, FRICTION_SPEED, FRICTION_STOP, FRICTION_FIT
 } FrictionIdentificationPhase;
 
 typedef struct {
-    float current_a, speed_rad_s, acceleration_rad_s2, travel_limit_rad;
+    float current_a, speed_rad_s, acceleration_rad_s2;
     float speed_kp, speed_ki, residual_a;
     uint32_t settle_us, sample_us, timeout_us;
 } FrictionIdentificationConfig;
@@ -25,24 +28,47 @@ typedef struct {
 typedef struct {
     float coulomb_a, viscous_a_s, bias_a, residual_a;
     float static_positive_a, static_negative_a, stribeck_rad_s;
+    float sigma0_a_rad, sigma1_a_s_rad, dynamic_residual_a;
 } FrictionIdentificationResult;
+
+typedef struct {
+    float dt, velocity, current;
+} FrictionInterval;
+
+typedef struct {
+    FrictionInterval samples[FRICTION_TRANSIENT_SAMPLES];
+    unsigned next, count;
+} FrictionTransient;
+
+typedef struct {
+    double zz, za, aa, zy, ay, yy;
+    unsigned count, directions;
+    float best, first, sigma0, sigma1;
+} FrictionDynamicFit;
 
 typedef struct {
     uint32_t started_us, previous_us, stable_us, sample_started_us, sequence, count;
     uint32_t phase_started_us, moving_us, previous_sample_us, speed_window_us;
-    unsigned plateau, trial, fit_index;
+    unsigned plateau, sample_count, trial, fit_index;
+    SCurve trajectory;
     FrictionIdentificationPhase phase;
-    double origin_rad, previous_rad, rest_rad, sample_rad, speed_window_rad;
+    double previous_rad, rest_rad, sample_rad, speed_window_rad;
     float reference_rad_s, integral_a, effort_a, mean_speed_rad_s;
     float feedback_speed_rad_s, filtered_speed_rad_s, controller_scale, settled_speed_rad_s;
-    float controller_scales[6];
+    float stop_current_a;
     float ramp_a, measured_a, static_raw[FRICTION_STATIC_TRIALS], static_mean[2];
+    float release_travel_rad, recoil_rad;
     float fit_min_rad_s, fit_max_rad_s, fit_error;
     double speed_mean, current_mean, speed_square, current_square;
     float speed[FRICTION_SPEED_SAMPLES], current[FRICTION_SPEED_SAMPLES];
+    FrictionTransient transient[FRICTION_STATIC_TRIALS];
+    double interval_rad;
+    float current_integral;
+    uint32_t interval_us;
+    FrictionDynamicFit dynamic;
     FrictionIdentificationResult result;
     uint8_t error;
-    bool active, sampling, completed, have_sequence, speed_window_ready;
+    bool active, sampling, completed, have_sequence, speed_window_ready, conditioned;
 } FrictionIdentificationState;
 
 bool friction_identification_validate(const FrictionIdentificationConfig *config);
@@ -54,5 +80,6 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
                                   FrictionIdentificationState *state,
                                   const FrictionIdentificationInput *input);
 uint32_t friction_identification_progress(const FrictionIdentificationState *state);
+bool friction_dynamic_fit_step(FrictionIdentificationState *state, float residual_limit_a);
 
 #endif

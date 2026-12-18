@@ -86,7 +86,7 @@ void hardware_service_poll(HardwareService *service, uint32_t (*clock_us)(void))
         if (requested)
             service->telemetry.calibration =
                 (HardwareCalibration){.flags = HARDWARE_CALIBRATION_FAILED,
-                                      .progress = (service->command_fault ? 0xf4u : 0xe7u) << 24};
+                                      .progress = (service->command_fault ? 0xf4u : 0xf1u) << 24};
     } else if (service->accepted) {
         service->telemetry.calibration = service->ops.calibration_status(service->ops.context);
     }

@@ -192,12 +192,16 @@ static void maxwell_reversals(void) {
     assert(torque_residual_report(&c, &s, step, -2, 0, -.296f) == 0);
     assert(fabsf(torque_residual_report(&c, &s, step, -2, 0, -.285f) - .0075f) < 1e-6f);
     assert(fabsf(torque_residual_report(&c, &s, step, -2, 0, -.1f) - .2f) < 1e-6f);
-    c.stiffness_nm_rad = 100;
+    c.model.stiffness_raw_nm_rad = 50;
     s = (TorqueResidualState){.direction = -1};
     assert(torque_residual_report(&c, &s, step, -2, 0, -.3f) == 0);
     assert(fabsf(torque_residual_report(&c, &s, step, -2, .001f, 0) - .2f) < 1e-6f);
     assert(torque_residual_report(&c, &s, step, -2, NAN, .2f) == .2f && !s.tracking);
-    c.stiffness_nm_rad = NAN;
+    c.model.stiffness_raw_nm_rad = 0;
+    s = (TorqueResidualState){.direction = -1};
+    assert(torque_residual_report(&c, &s, step, -2, 0, -.3f) == 0);
+    assert(s.active_mode == RESIDUAL_MEMORY);
+    c.model.stiffness_raw_nm_rad = NAN;
     assert(!torque_residual_validate(&c, step, 1.2f, -2));
 }
 
@@ -213,15 +217,14 @@ static void calibrated_report_does_not_change_current(float sensor_gain, bool us
     const float correction = use_harmonic ? .125f : 0; /* cos(2 * phase) at phase 0 */
     c->zero_enabled = c->zero_output_encoder = true;
     c->zero = (TorqueZeroConfig){
-        .samples = 2, .timeout_us = 100000, .settle_us = 250, .sample_us = 250, .pairs = 2,
+        .samples = 2, .timeout_us = 10000000, .settle_us = 250, .sample_us = 250, .pairs = 2,
         .max_speed_rad_s = .01f, .max_std_nm = .02f, .max_drift_nm = .1f,
-        .travel_rad = .02f, .travel_limit_rad = .04f, .velocity_rad_s = .1f,
+        .travel_rad = .02f, .velocity_rad_s = .1f,
         .acceleration_rad_s2 = 1, .position_tolerance_rad = .001f, .sample_current_a = .1f,
         .speed_kp = 1, .pair_gap_nm = 1.2f, .repeat_nm = .1f, .direction_repeat_nm = .1f,
         .output_step_rad = .00001f,
     };
     c->residual.mode = RESIDUAL_MAXWELL;
-    c->residual.stiffness_nm_rad = 300;
     assert(torque_control_validate(c));
     drive.config.calibration_current_a = 1;
     drive.config.angle_source = ANGLE_ENCODER;
@@ -232,21 +235,36 @@ static void calibrated_report_does_not_change_current(float sensor_gain, bool us
     drive.torque.zero_requested = true;
     sample(&drive);
     for (unsigned leg = 0; leg < 4; ++leg) {
-        drive.sample.output.output_position_rad = (leg % 2) ? .02f : -.02f;
-        const float residual = (leg % 2) ? -.3f : .3f;
-        drive.sample.frame.raw_load_torque_nm = .25f + (correction + residual) / sensor_gain;
-        for (unsigned i = 0; i < 4; ++i) {
-            if (i) drive.sample.output.output_position_rad = 0;
+        const float sign = (leg % 2) ? -1.f : 1.f;
+        const float residual = sign * .3f;
+        TorqueZeroState *zero = &drive.torque.zero;
+        /* Follow the planned S-curve. On return the residual crosses both
+         * plateaus over 0.002 rad, giving a slope of 300 Nm/rad. */
+        for (unsigned tick = 0; zero->stage == TORQUE_ZERO_PREPARE ||
+                                zero->stage == TORQUE_ZERO_APPROACH; ++tick) {
+            assert(tick < 8000 && zero->active);
+            if (zero->planned) drive.sample.output_position_rad = zero->planned_rad;
+            const float distance = .02f + sign * (float)drive.sample.output_position_rad;
+            const float fraction = zero->stage == TORQUE_ZERO_APPROACH
+                ? fminf(1, fmaxf(0, distance / .002f)) : 0;
+            drive.sample.frame.raw_load_torque_nm =
+                .25f + (correction + residual * (2 * fraction - 1)) / sensor_gain;
+            drive.sample.frame.now_us += 250;
+            sample(&drive);
+        }
+        assert(zero->stage == TORQUE_ZERO_SETTLE);
+        for (unsigned i = 0; i < 2; ++i) {
             drive.sample.frame.now_us += 250;
             sample(&drive);
             assert(fabsf(drive.torque.harmonic_nm - correction) < 1e-6f);
-            if (i == 2)
-                assert(fabs(drive.torque.zero.mean - (.25f * sensor_gain + residual)) < 1e-6);
+            if (!i)
+                assert(fabs(zero->mean - (.25f * sensor_gain + residual)) < 1e-6);
         }
     }
     assert(drive.torque.zero.completed);
     assert(fabsf(c->zero_nm - .25f) < 1e-6f);
     assert(fabsf(c->residual.model.positive_raw_nm * sensor_gain - .3f) < 1e-6f);
+    assert(fabsf(c->residual.model.stiffness_raw_nm_rad * fabsf(sensor_gain) - 300.f) < .1f);
     assert(fabsf(drive.torque.corrected_nm + .3f) < 1e-6f);
     assert(drive.torque.residual.active_mode == RESIDUAL_MAXWELL);
     assert(fabsf(drive.torque.reported_nm) < 1e-6f);
@@ -279,6 +297,25 @@ static void calibrated_report_does_not_change_current(float sensor_gain, bool us
     assert(fabsf(bypass_iq - expected_iq) < 1e-6f);
 }
 
+static void independent_friction_feedforward(void) {
+    DriveState drive = fixture();
+    drive.config.torque.controller.enabled = false;
+    drive.config.torque.friction = (FrictionConfig){.gain = 1, .limit_a = 1, .slew_a_s = 10,
+        .transition_rad_s = .05f, .coulomb_a = .5f, .sigma0_a_rad = 500, .sigma1_a_s_rad = .1f};
+    drive.torque.motion_reference_valid = true;
+    drive.torque.reference_speed_rad_s = .01f;
+    float iq;
+    for (unsigned i = 0; i < 1200; ++i)
+        assert(torque_control_effort(&drive, 0, .001f, &iq));
+    assert(fabsf(iq - .5f) < .0001f);
+    drive.config.torque.controller.enabled = true;
+    drive.torque.valid = drive.torque.controller.ready = true;
+    assert(torque_control_effort(&drive, 0, .001f, &iq));
+    assert(fabsf(iq - .5f) < .0001f);
+    torque_control_reset_output(&drive.torque);
+    assert(!drive.torque.friction.output_a && !drive.torque.friction.bristle_a);
+}
+
 static void invalid_zero_request(void) {
     DriveState drive = fixture();
     drive.torque.zero_requested = true;
@@ -302,6 +339,7 @@ int main(void) {
     calibrated_report_does_not_change_current(-1.1939f, true);
     calibrated_report_does_not_change_current(.9559f, true);
     invalid_zero_request();
+    independent_friction_feedforward();
     puts("Torque control pipeline checks passed");
     return 0;
 }

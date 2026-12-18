@@ -5,6 +5,7 @@ fn fixture() -> RtlinkDaemonState {
     s.connected = true;
     s.rxpdo_values.insert("mode".into(), json!(9));
     s.stop_gravity();
+    s.gravity.mode = actuator_motion::gravity::GravityIdMode::Swing;
     s.gravity.swing_deg = 10.;
     s.gravity.ramp_speed_rad_s = 0.1;
     s.gravity.hold_s = 0.5;
@@ -228,4 +229,59 @@ fn compensation_stops_on_missing_position_or_gap() {
         s.step_gravity(t + Duration::from_millis(260 + gap_ms), None);
         assert_stopped(&s);
     }
+}
+
+#[test]
+fn full_turn_starts_from_any_resting_angle_and_completes_model() {
+    let mut s = fixture();
+    s.gravity.mode = actuator_motion::gravity::GravityIdMode::FullTurn;
+    s.gravity.ramp_speed_rad_s = 0.5;
+    // Stale reference far from current position must not block full-turn start.
+    s.gravity.reference_rad = Some(0.1);
+    let mut t = start(&mut s);
+    let reject = handle_rpc_request(
+        &mut s,
+        &json!({"method": "gravity.set_params", "params": {"idMode": "swing"}}),
+    );
+    assert!(reject["error"].is_object());
+
+    let true_g = 4.2_f64;
+    let true_zero = 0.55_f64;
+    let mut pos = 1.83_f64;
+    let mut seq = 1u32;
+    let mut completed = false;
+    for _ in 0..2_500 {
+        t += Duration::from_millis(10);
+        let cmd = s.rxpdo_values["target"].as_f64().unwrap();
+        let speed = (cmd - pos) / 0.01;
+        pos = cmd;
+        let torque = true_g * (pos - true_zero).sin() + 0.6;
+        s.txpdo_values.insert("output_position_rad".into(), pos);
+        s.txpdo_values.insert("output_speed_rad_s".into(), speed);
+        s.txpdo_values.insert("load_torque_nm".into(), torque);
+        s.txpdo_values.insert("em_torque_nm".into(), torque);
+        s.txpdo_values.insert("iq_a".into(), torque);
+        s.step_gravity(t, Some(seq));
+        seq += 1;
+        if !s.gravity_running() {
+            completed = true;
+            break;
+        }
+    }
+    assert!(completed, "full turn did not complete: {:?}", s.logs);
+    let model = s
+        .gravity
+        .pending_model
+        .unwrap_or_else(|| panic!("full turn should produce pending model: {:?}", s.logs));
+    assert_eq!(model.sample_count, actuator_motion::gravity::FULL_TURN_BINS);
+    assert!((model.amplitude() - true_g).abs() < 0.01);
+
+    // Re-running full-turn identification from the new stopped angle must also work.
+    s.txpdo_values.insert("statusword".into(), 33.);
+    s.txpdo_values.insert("feedback_mode".into(), 9.);
+    s.txpdo_values.insert("output_speed_rad_s".into(), 0.);
+    s.step_gravity(Instant::now(), Some(seq));
+    let restart = handle_rpc_request(&mut s, &json!({"method": "gravity.start_id", "params": {}}));
+    assert!(restart.get("error").is_none(), "{restart}");
+    assert!(s.gravity.identifying());
 }

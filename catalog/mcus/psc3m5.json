@@ -1,5 +1,9 @@
 {
   "prefix": "PSC3M5",
+  "ramRegions": [
+    {"name": "sram", "address": 872415232, "sizeBytes": 63488},
+    {"name": "shm_sram", "address": 872478720, "sizeBytes": 2048}
+  ],
   "mcu": "PSC3M5",
   "vendor": "infineon",
   "architecture": "arm",

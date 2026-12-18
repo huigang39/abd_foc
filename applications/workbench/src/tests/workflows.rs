@@ -43,8 +43,8 @@ fn device_feedback_and_inferred_steps_follow_the_active_variant() {
 #[test]
 fn step_maps_and_offsets_are_profile_driven() {
     let friction = workflow_fixture("friction_id");
-    assert_eq!(step_index(&friction["progressView"], 0x52), 1);
-    assert_eq!(step_index(&friction["progressView"], 0x5e), 4);
+    assert_eq!(step_index(&friction["progressView"], 0x52), 2);
+    assert_eq!(step_index(&friction["progressView"], 0x5e), 5);
     let ripple = workflow_fixture("torque_ripple");
     assert_eq!(step_index(&ripple["progressView"], 3), 2);
     assert_eq!(step_index(&ripple["progressView"], 6), 4);

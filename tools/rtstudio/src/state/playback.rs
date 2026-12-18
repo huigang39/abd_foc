@@ -14,7 +14,7 @@ fn active_media(
         .find(|ws| ws["id"] == workspace)?["panels"]
         .as_array()?;
     let mut chosen = None;
-    let mut select = |id: &str| {
+    let select = |id: &str| {
         if chosen.is_some() && id != preferred {
             return;
         }
@@ -25,6 +25,11 @@ fn active_media(
             chosen = Some((id.to_owned(), action));
         }
     };
+    visit_visible_panels(layout, select);
+    chosen
+}
+
+fn visit_visible_panels(layout: &DockAreaLayout, mut select: impl FnMut(&str)) {
     visit_active_tabs(&layout.center, &mut select);
     for region in [&layout.left, &layout.right, &layout.bottom]
         .into_iter()
@@ -34,7 +39,6 @@ fn active_media(
             visit_active_tabs(&region.layout, &mut select);
         }
     }
-    chosen
 }
 
 fn visit_active_tabs(node: &DockNode, visit: &mut impl FnMut(&str)) {
@@ -57,6 +61,14 @@ fn visit_active_tabs(node: &DockNode, visit: &mut impl FnMut(&str)) {
 }
 
 impl StudioCtx {
+    pub(crate) fn visible_panels(&self) -> Vec<String> {
+        let mut panels = Vec::new();
+        if let Some(layout) = self.dock_layouts.get_untracked().get(&self.active_workspace.get_untracked()) {
+            visit_visible_panels(layout, |id| panels.push(id.to_owned()));
+        }
+        panels
+    }
+
     pub(crate) fn active_scope(&self) -> Option<String> {
         let active = self.active_workspace.get();
         let layouts = self.dock_layouts.get();

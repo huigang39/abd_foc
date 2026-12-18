@@ -84,7 +84,7 @@ pub(super) fn build_driver_device_state(config: &Value) -> Value {
 
     let mut enc_opts = Vec::new();
     let mut tq_opts = Vec::new();
-    let mut gate_opts = vec![json!({ "value": "discrete", "label": "分立驱动电路" })];
+    let mut gate_opts = vec![json!({ "value": "discrete", "label": "分立驱动" })];
 
     let cur_enc_model = hw_drv["motorEncoderModel"].as_str().unwrap_or("");
     let cur_enc_vendor = hw_drv["motorEncoderVendor"].as_str().unwrap_or("");

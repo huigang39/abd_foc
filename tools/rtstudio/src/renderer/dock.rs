@@ -1,5 +1,49 @@
 use super::*;
 use crate::workbench::panels::{Activity, playback, resolve as resolve_dock_panel_spec};
+use nsh_core::{TouchEvent, TouchPhase, element::desktop, geometry::Bounds};
+
+fn outside_release(start: Point<Points>, end: Point<Points>, content: Bounds<Points>) -> Option<Point<Points>> {
+    let delta = end - start;
+    if delta.x.0.hypot(delta.y.0) < 6. ||
+        (end.x >= px(0.) && end.y >= px(0.) && end.x < content.size.width && end.y < content.size.height) {
+        return None;
+    }
+    Some(content.origin + end)
+}
+
+// Observe the tab's original touch path. Do not claim the gesture: NSH keeps
+// handling reordering, docking and split previews for every in-window drag.
+fn detachable(tab: View, ctx: &StudioCtx, id: &str) -> View {
+    let window = desktop::current_window();
+    let start = std::cell::Cell::new(None);
+    let owner = ctx.clone();
+    let panel = id.to_owned();
+    let menu = ctx.clone();
+    let menu_panel = id.to_owned();
+    tab.on_touch(move |event: &TouchEvent| {
+        if event.points.len() != 1 || event.phase == TouchPhase::Cancel {
+            start.set(None);
+            return;
+        }
+        let p = &event.points[0];
+        match event.phase {
+            TouchPhase::Start => start.set(Some((p.id, p.page))),
+            TouchPhase::End => {
+                if let Some((pointer, from)) = start.take()
+                    && pointer == p.id
+                    && let Some(state) = window.state()
+                    && let Some(at) = outside_release(from, p.page, state.content_bounds)
+                {
+                    crate::shell::detach_panel(&owner, &panel, Some(at));
+                }
+            }
+            _ => {}
+        }
+    })
+    .on_context_menu(move |_: &ContextMenuEvent| crate::shell::detach_panel(&menu,&menu_panel,None))
+    .tooltip(view().px_2().py_1().rounded(px(5.)).bg(pal::POPOVER_BG)
+        .child(text("拖出窗口或右键单击可悬浮，关闭后回到原位").text_xs().text_color(pal::TEXT_PRIMARY)))
+}
 
 pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElement {
     let ws_id = ws_spec["id"].as_str().unwrap_or("operate").to_owned();
@@ -37,6 +81,7 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
     let area_ref = ctx.dock_ref.clone();
 
     let guide = ctx.guide.clone();
+    let pdo_drag = ctx.pdo_drag.clone();
     let panels_for_tab = panels.clone();
     let panels_for_tbar = panels.clone();
     let link = ctx.link_fast;
@@ -47,6 +92,9 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
     let panels_for_drag = panels.clone();
     let panels_for_render = panels;
     let c_panel = ctx.clone();
+    let c_tab = ctx.clone();
+    let floating = ctx.floating_panels;
+    let workspace_doc = ctx.workbench;
     let ws_for_change = ws_id;
 
     let area = dock_area()
@@ -57,7 +105,23 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
                 .cloned()
                 .unwrap_or_default()
         })
-        .panels(panel_opts)
+        .panels(move || {
+            // Hidden panels retain their group and slot. Do not save a layout
+            // with the temporarily detached tabs removed.
+            let mut opts = panel_opts.clone();
+            floating.with(|open| {
+                for id in open.keys() {
+                    if let Some(opt) = opts.iter_mut().find(|p| p.id.as_str() == id) {
+                        opt.visible = Some(false);
+                    } else {
+                        let mut opt = DockPanelOptions::new(id.clone());
+                        opt.visible = Some(false);
+                        opts.push(opt);
+                    }
+                }
+            });
+            opts
+        })
         .group_class("bg-[#F6F6F9] dark:bg-[#16191F]")
         .tab_bar_class(
             "flex-row items-center h-8 px-1.5 gap-0.5 bg-[#F1F2F5] dark:bg-[#1A1D23] border-b border-[#E4E4E7] dark:border-[#2D3036]",
@@ -84,6 +148,12 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
                 .unwrap_or("overview")
                 .to_owned();
             let anchor = guide.anchor(&format!("tab:{pid_str}"));
+            let anchor = if p_spec.as_deref().and_then(playback)
+                == Some(crate::workbench::panels::Playback::Scope) {
+                Some(pdo_drag.tab(pid_str, anchor))
+            } else {
+                anchor
+            };
             let is_active = tab.active;
             let closable = tab.closable;
             let pid_close = tab.panel.clone();
@@ -91,7 +161,7 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
 
             let is_live=p_spec.as_deref().is_some_and(|panel|activity.get().is_live(panel));
 
-            view()
+            detachable(view(), &c_tab, pid_str)
                 .flex()
                 .flex_row()
                 .items_center()
@@ -101,13 +171,13 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
                 .gap_1p5()
                 .rounded(px(6.0))
                 .bg(if is_active {
-                    pal::CARD_BG
+                    pal::card_bg()
                 } else {
                     pal::HOVER_CLEAR
                 })
                 .when(is_active, |s| {
                     s.border_1()
-                        .border_color(pal::CONTROL_BORDER)
+                        .border_color(pal::control_border())
                         .app_class("shadow-2xs")
                 })
                 .hover(|h| {
@@ -200,8 +270,12 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
                 );
             }
 
+            let zoom_label = if zoomed { "还原面板" } else { "最大化面板" };
             bar.child(
                 button()
+                    .accessibility_label(zoom_label)
+                    .tooltip(view().px_2().py_1().rounded(px(5.)).bg(pal::POPOVER_BG)
+                        .child(text(zoom_label).text_xs().text_color(pal::TEXT_PRIMARY)))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -215,8 +289,8 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
                         }
                     })
                     .child(
-                        icon_svg(if zoomed { "minimize" } else { "maximize" }, 11.5)
-                            .text_color(pal::TEXT_FAINT),
+                        icon_svg(if zoomed { "minimize" } else { "maximize" }, 13.5)
+                            .text_color(pal::TEXT_SECONDARY),
                     ),
             )
         })
@@ -262,7 +336,7 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
                 .items_center()
                 .justify_center()
                 .size_full()
-                .bg(pal::APP_BG)
+                .bg(pal::app_bg())
                 .child(
                     text("可从顶部「窗口」菜单打开需要显示的面板")
                         .text_xs()
@@ -274,7 +348,14 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
             let Some(p_spec) = resolve_dock_panel_spec(&panels_for_render, pid) else {
                 return view().into_element();
             };
-            let body = render_dock_panel_body(&c_panel, &p_spec);
+            let docked_id = pid.to_owned();
+            let detached = computed(move || floating.with(|open|open.contains_key(&docked_id)));
+            let c = c_panel.clone();
+            let spec = p_spec.clone().into_owned();
+            let body = dynamic(move || {
+                if detached.get() { return view().into_element(); }
+                nsh_core::element::untracked(|| render_dock_panel_body(&c, &spec))
+            }).into_element();
             if playback(&p_spec).is_some() {
                 let media = c_panel.media_panel;
                 let name = pid.to_owned();
@@ -288,7 +369,7 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
         .on_layout_change(move |next: &DockAreaLayout| {
             let mut map = layouts_sig.get_untracked();
             map.insert(ws_for_change.clone(), next.clone());
-            persist_dock_layouts(&map);
+            persist_dock_layouts(&map, &workspace_doc.get_untracked());
             layouts_sig.set(map);
         })
         .component_ref(&area_ref)
@@ -305,10 +386,25 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
         .border_color(pal::BORDER)
         .overflow_hidden()
         .child(area)
+        .child(ctx.pdo_drag.indicator())
         .into_element()
 }
 
-fn render_dock_panel_body(ctx: &StudioCtx, p_spec: &Value) -> AnyElement {
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn drag_must_end_outside_the_window_not_just_the_panel() {
+        let pt = |x,y| Point::new(px(x),px(y));
+        let area = Bounds { origin: pt(-900.,100.),size: Size::new(px(880.),px(640.)) };
+        assert_eq!(outside_release(pt(320.,25.),pt(0.,639.),area),None);
+        assert_eq!(outside_release(pt(878.,25.),pt(880.,25.),area),None);
+        assert_eq!(outside_release(pt(320.,25.),pt(940.,60.),area),Some(pt(40.,160.)));
+        assert_eq!(outside_release(pt(320.,25.),pt(300.,-40.),area),Some(pt(-600.,60.)));
+    }
+}
+
+pub(crate) fn render_dock_panel_body(ctx: &StudioCtx, p_spec: &Value) -> AnyElement {
     let layout_mode = p_spec["layout"].as_str().unwrap_or("scroll");
     let mut blocks = p_spec["blocks"].as_array().cloned().unwrap_or_default();
     for block in &mut blocks {
@@ -331,14 +427,14 @@ fn render_dock_panel_body(ctx: &StudioCtx, p_spec: &Value) -> AnyElement {
     for block in blocks.iter().skip(usize::from(header.is_some())) {
         stack = stack.child(render_block(ctx, block));
     }
-    let content = scroll().w_full().min_h(px(0.)).bg(pal::APP_BG).child(stack);
+    let content = scroll().w_full().min_h(px(0.)).bg(pal::app_bg()).child(stack);
     if let Some(header) = header {
         view()
             .size_full()
             .flex()
             .flex_col()
             .min_h(px(0.))
-            .bg(pal::APP_BG)
+            .bg(pal::app_bg())
             .child(
                 view()
                     .w_full()

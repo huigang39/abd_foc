@@ -1,4 +1,6 @@
-use super::{GravityCompRunner, GravityIdRunner, GravityModel, IdStepOutcome};
+use super::{
+    FULL_TURN_BINS, GravityCompRunner, GravityIdMode, GravityIdRunner, GravityModel, IdStepOutcome,
+};
 use serde_json::{Value, json};
 
 enum Task {
@@ -13,6 +15,7 @@ pub enum GravityStep {
 }
 
 pub struct GravityRuntime {
+    pub mode: GravityIdMode,
     pub reference_rad: Option<f64>,
     pub swing_deg: f64,
     pub ramp_speed_rad_s: f64,
@@ -30,6 +33,7 @@ pub struct GravityRuntime {
 impl Default for GravityRuntime {
     fn default() -> Self {
         Self {
+            mode: GravityIdMode::FullTurn,
             reference_rad: None,
             swing_deg: 45.0,
             ramp_speed_rad_s: 0.25,
@@ -65,6 +69,13 @@ impl GravityRuntime {
     }
 
     pub fn set_params(&mut self, params: &Value) {
+        if let Some(mode) = params
+            .get("idMode")
+            .and_then(Value::as_str)
+            .and_then(GravityIdMode::parse)
+        {
+            self.mode = mode;
+        }
         if let Some(v) = params.get("swingDeg").and_then(crate::number) {
             self.swing_deg = v.clamp(10.0, 150.0);
         }
@@ -93,18 +104,25 @@ impl GravityRuntime {
         reference: Option<f64>,
         position: f64,
     ) -> Result<GravityIdRunner, String> {
-        let mut runner = GravityIdRunner::new(
-            reference.unwrap_or(position),
-            self.swing_deg,
-            self.ramp_speed_rad_s,
-            self.hold_s,
-        );
+        let mut runner = match self.mode {
+            GravityIdMode::FullTurn => {
+                GravityIdRunner::full_turn(reference.unwrap_or(position), self.ramp_speed_rad_s)
+            }
+            GravityIdMode::Swing => GravityIdRunner::new(
+                reference.unwrap_or(position),
+                self.swing_deg,
+                self.ramp_speed_rad_s,
+                self.hold_s,
+            ),
+        };
         runner.start_at(position)?;
         Ok(runner)
     }
 
     pub fn start_identification(&mut self, runner: GravityIdRunner) {
-        self.reference_rad = Some(runner.center_rad);
+        if runner.mode() == GravityIdMode::Swing || self.reference_rad.is_none() {
+            self.reference_rad = Some(runner.center_rad);
+        }
         self.pending_model = None;
         self.task = Task::Identifying(Box::new(runner));
     }
@@ -187,15 +205,26 @@ impl GravityRuntime {
             Task::Idle if self.pending_model.is_some() => "pending_confirm",
             Task::Idle => "idle",
         };
-        let (progress_pct, wp, total_wp) = if let Task::Identifying(r) = &self.task {
-            (
-                r.progress_pct(),
-                (r.waypoint_index() + 1).min(r.total_waypoints()),
-                r.total_waypoints(),
-            )
-        } else {
-            (0, 0, 13)
-        };
+        let (id_mode, progress_pct, wp, total_wp, swept_deg) =
+            if let Task::Identifying(r) = &self.task {
+                let wp = match r.mode() {
+                    GravityIdMode::FullTurn => r.waypoint_index().min(r.total_waypoints()),
+                    GravityIdMode::Swing => (r.waypoint_index() + 1).min(r.total_waypoints()),
+                };
+                (
+                    r.mode(),
+                    r.progress_pct(),
+                    wp,
+                    r.total_waypoints(),
+                    r.swept_deg(),
+                )
+            } else {
+                let total = match self.mode {
+                    GravityIdMode::FullTurn => FULL_TURN_BINS,
+                    GravityIdMode::Swing => 13,
+                };
+                (self.mode, 0, 0, total, 0.0)
+            };
         let active = self.active_model();
         let shown_model = if self.running() {
             active
@@ -204,6 +233,7 @@ impl GravityRuntime {
         };
         json!({
             "phase": phase,
+            "idMode": id_mode.as_str(),
             "hasReference": self.reference_rad.is_some(),
             "referenceRad": self.reference_rad,
             "zeroAngleRad": shown_model.map(GravityModel::zero_angle_rad),
@@ -211,6 +241,7 @@ impl GravityRuntime {
             "rampSpeedRadS": self.ramp_speed_rad_s,
             "holdSeconds": self.hold_s,
             "progressPct": progress_pct,
+            "sweptDeg": swept_deg,
             "waypoint": wp,
             "totalWaypoints": total_wp,
             "hasModel": active.is_some(),

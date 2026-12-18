@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const RTLINK_PROTOCOL_VERSION: u64 = 6;
+pub const RTLINK_PROTOCOL_VERSION: u64 = 7;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,4 +61,18 @@ pub struct DiagnosticFrame {
     pub alert: Option<SubsystemAlert>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub storage: BTreeMap<String, StorageUsage>,
+}
+
+// Wire identifiers in TorqueSensorModel. The generator, diagnostic profile
+// and live status cards must agree even for a previously generated profile.
+pub const TORQUE_SENSOR_MODELS: [(u8, &str, &str); 4] = [
+    (1, "LD", "蓝点"),
+    (2, "SMH", "三木禾"),
+    (3, "KW", "坤维"),
+    (4, "XH", "星汇"),
+];
+
+pub fn torque_sensor_id(model: &str) -> Option<u8> {
+    let key = model.trim_start_matches("MC_TOR_SENSOR_");
+    TORQUE_SENSOR_MODELS.iter().find(|v| key.eq_ignore_ascii_case(v.1)).map(|v| v.0)
 }

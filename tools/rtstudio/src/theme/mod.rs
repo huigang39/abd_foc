@@ -1,4 +1,5 @@
 mod icons;
+pub mod live;
 pub mod pal;
 pub use icons::{animated_tab_icon, icon_svg, tab_icon, toast_kind_icon_and_color};
 

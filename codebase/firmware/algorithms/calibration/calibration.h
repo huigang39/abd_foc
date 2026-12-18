@@ -4,12 +4,20 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* Smooth velocity or current in normalized time with zero first and
+ * second derivatives at both ends. */
+static inline float calibration_blend(float u) {
+    if (u <= 0) return 0;
+    if (u >= 1) return 1;
+    return u * u * u * (10 + u * (6 * u - 15));
+}
+
 struct DriveState;
 struct DriveOutput;
 
 typedef struct {
     float start_s, ramp_s, sweep_s, hold_s;
-    float travel_min_rad, travel_max_rad, repeat_tolerance_rad, reverse_tolerance_rad;
+    float repeat_tolerance_rad, reverse_tolerance_rad;
     float output_min_ratio, output_max_ratio, coherence_min;
 } CalibrationConfig;
 
@@ -29,6 +37,7 @@ bool calibration_restore_alignment(struct DriveState *state,
                                    float output_direction,
                                    float output_ready);
 float calibration_encoder_angle(const struct DriveState *state);
+float calibration_telemetry_angle(const struct DriveState *state);
 void calibration_stage_alignment(struct DriveState *state);
 void calibration_commit_alignment(struct DriveState *state);
 void calibration_settle_alignment(struct DriveState *state);

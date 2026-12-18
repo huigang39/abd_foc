@@ -14,8 +14,9 @@ static volatile int erase_result = 1;
 static uint32_t park_started;
 
 static bool sector_range(uint32_t address, uint32_t bytes) {
-    return address >= 0x08000000u && address <= 0x081e0000u &&
-           address % PARAMETER_SECTOR_BYTES == 0 && bytes == PARAMETER_SECTOR_BYTES;
+    const uint32_t bank_end = address < 0x08100000u ? 0x08100000u : 0x08200000u;
+    return address >= 0x08000000u && address < bank_end && bytes && bytes <= bank_end - address &&
+           address % PARAMETER_SECTOR_BYTES == 0 && bytes % PARAMETER_SECTOR_BYTES == 0;
 }
 
 static BackupFlashRegion region(unsigned index) {
@@ -224,8 +225,15 @@ static bool program(void *ctx, uint32_t offset, const uint8_t word[32]) {
 static bool erase(void *ctx, unsigned sector) {
     if (sector != 0 || !range(ctx, 0, PARAMETER_SECTOR_BYTES) || erase_result == 0)
         return false;
-    erase_result = flash_write(region((unsigned)(uintptr_t)ctx).address, NULL) ? 1 : -1;
-    return erase_result == 1;
+    const BackupFlashRegion selected = region((unsigned)(uintptr_t)ctx);
+    for (uint32_t off = 0; off < selected.capacity_bytes; off += PARAMETER_SECTOR_BYTES) {
+        if (!flash_write(selected.address + off, NULL)) {
+            erase_result = -1;
+            return false;
+        }
+    }
+    erase_result = 1;
+    return true;
 }
 
 static int poll(void *ctx) {
@@ -239,6 +247,8 @@ static bool select_region(void *ctx, unsigned index, ParameterStorage *storage) 
     if (!storage || index >= 3 || !range((void *)(uintptr_t)index, 0, PARAMETER_SECTOR_BYTES))
         return false;
     *storage = (ParameterStorage){.context = (void *)(uintptr_t)index,
+                                  .capacity_bytes = region(index).capacity_bytes,
+                                  .slot_bytes = PARAMETER_SLOT_BYTES,
                                   .read = read_flash, .program = program, .erase = erase,
                                   .poll = poll, .acquire = acquire, .release = release,
                                   .backup_region = index == 0 ? backup_region : NULL, .select_region = select_region};

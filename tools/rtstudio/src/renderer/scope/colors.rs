@@ -58,7 +58,7 @@ pub(super) fn custom_color(
         .gap_2p5()
         .rounded(px(10.))
         .border_1()
-        .border_color(pal::CONTROL_BORDER)
+        .border_color(pal::control_border())
         .bg(pal::POPOVER_BG)
         .app_class("shadow-xl")
         .child(
@@ -129,7 +129,7 @@ pub(super) fn custom_color(
                                 .size(px(25.))
                                 .rounded(px(6.))
                                 .border_1()
-                                .border_color(pal::CONTROL_BORDER)
+                                .border_color(pal::control_border())
                                 .bg(move || value.get()),
                         )
                         .child(
@@ -142,7 +142,7 @@ pub(super) fn custom_color(
                                 .h(px(28.))
                                 .px_2()
                                 .border_1()
-                                .border_color(pal::CONTROL_BORDER)
+                                .border_color(pal::control_border())
                                 .bg(pal::RAISED_BG)
                                 .rounded(px(6.))
                                 .text_xs()
@@ -192,7 +192,7 @@ fn eyedropper(pick: impl Fn(Hsla) + 'static) -> AnyElement {
         .px_2()
         .rounded(px(6.))
         .border_1()
-        .border_color(pal::CONTROL_BORDER)
+        .border_color(pal::control_border())
         .bg(pal::RAISED_BG)
         .cursor(Cursor::Crosshair)
         .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| req.claim()))

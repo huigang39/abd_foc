@@ -81,36 +81,30 @@ pub(super) fn render_unsaved_exit_modal(ctx: &StudioCtx) -> AnyElement {
 
 pub(super) fn render_components_modal(ctx: &StudioCtx) -> AnyElement {
     let c = ctx.clone();
+    let release_section = crate::extension::current()
+        .updates
+        .map(|updates| (updates.modal_section)());
     dynamic(move || {
         if !c.show_components.get() { return view().into_element(); }
         let close = c.show_components;
-        let busy = c.active_job.get();
         let check = c.clone();
-        let mut toolbar = view().flex().flex_row().items_center().gap_2();
-        for (kind, label) in [("file", "导入 ZIP"), ("folder", "导入目录")] {
-            let picker = c.clone();
-            let action = json!({
-                "action":"pick_path", "kind":kind, "title":"选择源码库、平台 SDK 或 EtherCAT SSC",
-                "extensions":["zip"],
-                "then":{"action":"rpc","service":"rtcode","method":"components.import","params":{"path":"$picked"}}
-            });
-            toolbar = toolbar.child(action_btn(label, None, BtnTone::Outline, busy.is_some(), move || {
-                picker.execute_action(&action, Value::Null, None);
-            }));
-        }
-        toolbar = toolbar.child(action_btn("检查更新", Some("refresh"), BtnTone::Primary, busy.is_some(),
-            move || check.call_rtcode("components.check", json!({}), None)));
-        let hint = busy.unwrap_or_else(||"组件供本机当前用户的所有工程使用。导入平台 SDK 后即可打开该平台的工程。".to_owned());
-        let header = view().flex().flex_row().items_center().justify_between()
-            .child(text("组件管理").text_sm().font_weight(FontWeight::SEMIBOLD).text_color(pal::TEXT_PRIMARY))
+        let release = release_section.as_ref().and_then(|render| render(&c));
+        let header = view().flex().flex_row().items_center().gap_2()
+            .child(text("组件管理").flex_1().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(pal::TEXT_PRIMARY))
+            .child(dynamic(move || {
+                let check = check.clone();
+                action_btn("检查组件更新", Some("refresh"), BtnTone::Outline, check.active_job.get().is_some(),
+                    move || check.call_rtcode("components.check", json!({}), None))
+            }))
             .child(action_btn("关闭", None, BtnTone::Outline, false, move || close.set(false)));
         let entries = crate::renderer::render_block(&c, &json!({"kind":"component_updates", "itemsPath":"$code/components"}));
         view().absolute().inset_0().flex().items_center().justify_center()
             .bg(AdaptiveColor::rgb(0x000000,0x000000).opacity(0.45))
-            .child(view().flex().flex_col().w(px(680.)).h(px(500.)).p_4().gap_3()
+            .child(view().flex().flex_col().w(px(816.)).max_w(relative(0.96))
+                .h(px(if release.is_some() { 480. } else { 402. })).max_h(relative(0.92)).p_4().gap_3()
                 .rounded_xl().bg(pal::POPOVER_BG).border_1().border_color(pal::BORDER_STRONG)
-                .child(header).child(toolbar)
-                .child(text(hint).text_xs().text_color(pal::TEXT_SECONDARY))
+                .child(header)
+                .when_some(release,|v,panel| v.child(panel))
                 .child(scroll().flex_1().min_h(px(0.)).child(entries)))
             .into_element()
     }).into_element()
@@ -146,7 +140,7 @@ pub(super) fn render_tools_settings_modal(ctx: &StudioCtx) -> AnyElement {
                 .gap_1()
                 .p_2p5()
                 .rounded_md()
-                .bg(pal::CARD_SUBTLE)
+                .bg(pal::card_subtle())
                 .border_1()
                 .border_color(pal::BORDER)
                 .child(
@@ -169,7 +163,7 @@ pub(super) fn render_tools_settings_modal(ctx: &StudioCtx) -> AnyElement {
                         .h(px(26.0))
                         .px_2()
                         .rounded(px(4.0))
-                        .bg(pal::CARD_BG)
+                        .bg(pal::card_bg())
                         .border_1()
                         .border_color(pal::BORDER)
                         .text_xs()

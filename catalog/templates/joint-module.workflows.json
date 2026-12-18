@@ -93,11 +93,7 @@
         "stateChannel": "txpdo.pending_calibration_confirm",
         "readyValue": 17,
         "timeoutSeconds": 375.0,
-        "requireFeedback": true,
-        "errors": {
-          "245": "观测器未在时限内稳定接管转速",
-          "246": "接管后观测器反馈无效或转速异常"
-        }
+        "requireFeedback": true
       },
       "onDiscard": {
         "label": "中止",
@@ -140,7 +136,7 @@
             { "path": "/firmware/policy/calibrationHoldS", "default": 1.0 }
           ]
         },
-        "labels": ["启动", "正向", "反向", "降流", "写入"],
+        "labels": ["通电对齐", "正向扫角", "反向扫角", "降流停机", "待确认"],
         "firstStage": 1
       },
       "title": "电角度零位校准",
@@ -210,16 +206,85 @@
       "id": "friction_id",
       "progressView": {
         "type": "steps",
-        "labels": ["静摩擦", "速度采样", "停转", "拟合", "写入"],
-        "stageMap": { "81": 1, "82": 1, "93": 2, "85": 3, "94": 4 }
+        "labels": ["预热", "起动测试", "双向测量", "减速", "拟合", "待确认"],
+        "preloadTrials": 2,
+        "levelsRadS": [0.02, 0.05, 0.10, 0.20, 0.50, 1, 2, 3.5, 5],
+        "stageMap": { "96": 0, "97": 0, "98": 0, "99": 0, "100": 0, "83": 1, "84": 1, "81": 2, "82": 2, "93": 3, "85": 4, "101": 4, "94": 5 }
       },
       "title": "摩擦辨识",
-      "subtitle": "电机将在多组速度下空载运行，请确保输出轴悬空无遮挡",
+      "subtitle": "预热时输出轴会连续旋转，辨识时双向扫速。请固定台架并确保空载、双向连续旋转无遮挡。",
       "actionLabel": "辨识",
       "reActionLabel": "重新辨识",
       "completedLabel": "已辨识",
       "completedChannel": "txpdo.completed_calibrations",
       "completedMask": 16,
+      "variants": [
+        {
+          "id": "all",
+          "label": "全部辨识",
+          "completedMask": 3840,
+          "timeoutSeconds": 11815.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_hold": 132,
+            "rxpdo.cal_confirm": 0,
+            "rxpdo.cal_command": 144
+          }
+        },
+        {
+          "id": "20",
+          "label": "20 ℃",
+          "completedMask": 256,
+          "timeoutSeconds": 2965.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_hold": 132,
+            "rxpdo.cal_confirm": 0,
+            "rxpdo.cal_command": 145
+          }
+        },
+        {
+          "id": "40",
+          "label": "40 ℃",
+          "completedMask": 512,
+          "timeoutSeconds": 2965.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_hold": 132,
+            "rxpdo.cal_confirm": 0,
+            "rxpdo.cal_command": 146
+          }
+        },
+        {
+          "id": "60",
+          "label": "60 ℃",
+          "completedMask": 1024,
+          "timeoutSeconds": 2965.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_hold": 132,
+            "rxpdo.cal_confirm": 0,
+            "rxpdo.cal_command": 147
+          }
+        },
+        {
+          "id": "80",
+          "label": "80 ℃",
+          "completedMask": 2048,
+          "timeoutSeconds": 2965.0,
+          "writes": {
+            "rxpdo.controlword": 6,
+            "rxpdo.target": 0.0,
+            "rxpdo.cal_hold": 132,
+            "rxpdo.cal_confirm": 0,
+            "rxpdo.cal_command": 148
+          }
+        }
+      ],
       "onStart": {
         "writes": {
           "rxpdo.controlword": 6,
@@ -260,7 +325,10 @@
       "archive": {
         "channels": [
           "output_speed_rad_s",
-          "iq_a"
+          "iq_a",
+          "id_a",
+          "motor_temp_c",
+          "inverter_temp_c"
         ],
         "scatter": true,
         "report": "friction"
@@ -280,12 +348,12 @@
       "id": "torque_ripple",
       "progressView": {
         "type": "steps",
-        "labels": ["正向", "停转", "反向", "停转", "拟合", "写入"],
+        "labels": ["正向采集", "减速", "反向采集", "停机", "倍频拟合", "待确认"],
         "firstStage": 1,
         "lastStep": 4
       },
       "title": "负载力矩倍频辨识",
-      "subtitle": "辨识齿槽与减速器周期性力矩脉动谐波，提升低速平顺度",
+      "subtitle": "同步辨识电机轴 1、2、4、8、20 阶和输出轴 2 阶力矩波动",
       "actionLabel": "辨识",
       "reActionLabel": "重新辨识",
       "completedLabel": "已辨识",
@@ -307,8 +375,8 @@
         "readyValue": 5,
         "timeoutSeconds": 1815.0,
         "captureScatter": {
-          "xChannel": "output_position_rad",
-          "yChannel": "iq_a"
+          "xChannel": "motor_position_rad",
+          "yChannel": "load_torque_nm"
         },
         "previewScopeModel": "model-torque_ripple",
         "requireFeedback": true
@@ -331,6 +399,7 @@
       "archive": {
         "channels": [
           "motor_position_rad",
+          "output_position_rad",
           "load_torque_nm"
         ],
         "scatter": true
@@ -346,8 +415,8 @@
       "id": "load_torque_zero",
       "progressView": {
         "type": "steps",
-        "labels": ["预热", "预定位", "靠近", "稳定", "采样", "写入"],
-        "firstStage": 0,
+        "labels": ["往返预热", "移至起点", "回零", "静置", "测零偏", "待确认"],
+        "firstStage": 1,
         "lastStep": 4
       },
       "title": "力矩传感器标零",
@@ -375,10 +444,7 @@
         "captureScatter": null,
         "previewScopeModel": "model-load_torque_zero",
         "requireFeedback": true,
-        "alternateReadyValue": 0,
-        "errors": {
-          "68": "静止采样时原始力矩标准差超限或无效"
-        }
+        "alternateReadyValue": 0
       },
       "onConfirm": {
         "label": "写入",

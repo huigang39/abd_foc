@@ -14,7 +14,7 @@ pub(super) fn render_nav_matrix_block(ctx: &StudioCtx, block: &Value) -> AnyElem
             .p_3()
             .gap_1p5()
             .rounded_lg()
-            .bg(pal::CARD_SUBTLE)
+            .bg(pal::card_subtle())
             .border_1()
             .border_color(pal::BORDER)
             .child(
@@ -42,7 +42,7 @@ pub(super) fn render_nav_matrix_block(ctx: &StudioCtx, block: &Value) -> AnyElem
                         .py_1p5()
                         .rounded_md()
                         .cursor(Cursor::Pointer)
-                        .bg(pal::CARD_BG)
+                        .bg(pal::card_bg())
                         .border_1()
                         .border_color(pal::BORDER)
                         .hover(|h| h.bg(pal::HOVER_SURFACE))

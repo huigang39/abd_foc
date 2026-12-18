@@ -125,7 +125,7 @@ pub fn compile(
     progress: &(dyn Fn(&str) + Sync),
 ) -> Result<Value, String> {
     if crate::generator::foc::is_target(project) {
-        return crate::compiler_foc::compile(workspace, assets, root, manifest, project, progress);
+        return crate::compiler_foc::compile(workspace, assets, root, manifest, project, false, progress);
     }
     let library = crate::generator::Generator::with_assets(workspace, assets)
         .library_identity_for(project)?;

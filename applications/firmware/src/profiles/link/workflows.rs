@@ -31,6 +31,11 @@ impl Definition {
 
     fn render(&self, config: &Value) -> Value {
         let mut workflow = self.workflow.clone();
+        if workflow["id"] == "load_torque_zero" {
+            let zero = &config["torque"]["zero"];
+            workflow["progressView"]["warmupCycles"] = zero["warmup_cycles"].clone();
+            workflow["progressView"]["pairs"] = zero["pairs"].clone();
+        }
         if let Some(us) = self
             .timeout_path
             .as_deref()
@@ -39,6 +44,15 @@ impl Definition {
             .filter(|v| v.is_finite() && *v > 0.)
         {
             workflow["poll"]["timeoutSeconds"] = json!(us / 1e6 + 15.);
+            if workflow["id"] == "friction_id" {
+                // Per point, allow the heat budget, initial standstill and up to
+                // eight interrupted sweeps with two controlled stops each.
+                let per_point = us / 1e6 + 1800. + 25. * 18.;
+                for v in workflow["variants"].as_array_mut().into_iter().flatten() {
+                    let n = if v["id"] == "all" { 4. } else { 1. };
+                    v["timeoutSeconds"] = json!(n * per_point + 15.);
+                }
+            }
         }
         workflow
     }

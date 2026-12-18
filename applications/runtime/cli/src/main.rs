@@ -27,6 +27,10 @@ fn run(args: &[String], progress: Option<&(dyn Fn(&str) + Send + Sync)>) -> Resu
 }
 
 fn main() -> ExitCode {
+    #[cfg(feature = "workbench")]
+    if let Some(code) = actuator_updates::route("rtlink", false) {
+        return code;
+    }
     let raw: Vec<_> = std::env::args().skip(1).collect();
     if raw.first().map(String::as_str) == Some("__jlink-daemon") {
         if rtlink::cli::run_daemon(&raw[1..]).is_err() {

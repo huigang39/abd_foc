@@ -11,7 +11,6 @@ bool torque_residual_validate(const TorqueResidualConfig *c, float step_rad, flo
            isfinite(c->model.positive_raw_nm) &&
            fabsf(c->model.positive_raw_nm) <= fminf(raw_limit, 1e6f) &&
            c->model.stiffness_raw_nm_rad >= 0 && c->model.stiffness_raw_nm_rad <= 1e6f &&
-           c->stiffness_nm_rad >= 0 && c->stiffness_nm_rad <= 1e6f &&
            c->noise_nm >= 0 && c->noise_nm <= .1f;
 }
 
@@ -32,8 +31,7 @@ float torque_residual_report(const TorqueResidualConfig *c, TorqueResidualState 
         *s = (TorqueResidualState){0};
         return measured_nm;
     }
-    const float stiffness = c->stiffness_nm_rad > 0 ? c->stiffness_nm_rad :
-                            c->model.stiffness_raw_nm_rad * fabsf(gain);
+    const float stiffness = c->model.stiffness_raw_nm_rad * fabsf(gain);
     /* Track both estimates even in bypass, so changing the reporting mode
      * at rest does not erase the last known approach. No torque is learned. */
     if (!s->tracking) {

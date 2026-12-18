@@ -23,6 +23,16 @@ impl RtlinkDaemonState {
             } else {
                 0u32
             };
+            // Classic 64-byte CAN-FD PDO carries only the low completion byte.
+            // The SDO info response supplies the four temperature slots as well.
+            let cal_bits = if self.connected && wf_id == "friction_id" && self.has_canfd_pdo() {
+                self.parameters.thermal_models.iter().fold(cal_bits, |bits, p| {
+                    bits | match p["targetC"].as_u64() {
+                        Some(20) => 0x100, Some(40) => 0x200,
+                        Some(60) => 0x400, Some(80) => 0x800, _ => 0,
+                    }
+                })
+            } else { cal_bits };
             let hw_calibrated = self.connected
                 && wf["completedMask"]
                     .as_u64()
@@ -58,12 +68,16 @@ impl RtlinkDaemonState {
                     })
                 })
                 .collect();
-            let calibrated = self.connected
-                && !matches!(
+            let thermal = wf_id == "friction_id" && !variants_out.is_empty();
+            let point_count = ((cal_bits >> 8) & 15).count_ones();
+            let idle = self.connected && !matches!(
                     phase,
                     WorkflowPhase::Running { .. } | WorkflowPhase::PendingConfirm
-                )
-                && if variants_out.is_empty() {
+                );
+            let calibrated = idle
+                && if thermal {
+                    point_count == 4
+                } else if variants_out.is_empty() || wf_id == "friction_id" {
                     hw_calibrated
                         || (wf["completedMask"].is_null()
                             && matches!(phase, WorkflowPhase::Committed))
@@ -121,6 +135,14 @@ impl RtlinkDaemonState {
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .unwrap_or(&default_done_lbl);
+            // Bit 4 indicates that a model exists, including pre-thermal models.
+            // Only bits 8..11 say which temperature slots have been measured.
+            let has_result = calibrated || (idle && thermal && (point_count != 0 || hw_calibrated));
+            let completed_lbl = if thermal && point_count != 0 {
+                format!("已辨识 {point_count}/4")
+            } else if thermal && hw_calibrated {
+                "普通模型 · 0/4".to_owned()
+            } else { completed_lbl.to_owned() };
             let requires_confirm = workflow::requires_confirmation(wf);
             let scatter_len = self.workflow_scatter.get(wf_id).map_or(0, Vec::len);
             let mut row = json!({
@@ -135,6 +157,7 @@ impl RtlinkDaemonState {
                 "completedLabel": completed_lbl,
                 "phase": phase_str,
                 "calibrated": calibrated,
+                "hasResult": has_result,
                 "activeVariant": active_var,
                 "activeVariantLabel": active_var_label,
                 "progressPct": f64::from(progress_tenths) / 10.,
@@ -146,6 +169,9 @@ impl RtlinkDaemonState {
                 "confirmLabel": requires_confirm.then(|| wf["onConfirm"]["label"].as_str().unwrap_or("写入")),
                 "discardLabel": wf["onDiscard"]["label"].as_str().unwrap_or("放弃")
             });
+            if thermal && self.legacy_friction() {
+                row["compatibility"] = json!("分温辨识需更新源码库并重新编译、烧录固件");
+            }
             row["variants"] = Value::Array(variants_out);
             out.push(row);
         }

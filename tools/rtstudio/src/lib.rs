@@ -11,6 +11,12 @@ pub mod theme;
 pub mod widgets;
 pub mod workbench;
 
+/// Identity of the running binary, independent of a downloaded or pending version.
+pub const APP_VERSION: &str = match option_env!("RTSTUDIO_RELEASE_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;

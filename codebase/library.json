@@ -1,6 +1,6 @@
 {
   "id": "abd-foc",
-  "version": "2.7.0",
+  "version": "2.8.9",
   "files": [
     {
       "path": "bootloader/core/boot_hash.c",
@@ -189,9 +189,16 @@
       "layer": "algorithm"
     },
     {
-      "path": "firmware/algorithms/calibration/friction/friction_identification.c",
-      "moduleId": "app-calibration",
-      "layer": "algorithm"
+      "path": "firmware/algorithms/compensator/friction/friction_dynamics.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm",
+      "executionModule": "app-calibration"
+    },
+    {
+      "path": "firmware/algorithms/compensator/friction/friction_identification.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm",
+      "executionModule": "app-calibration"
     },
     {
       "path": "firmware/algorithms/calibration/friction/friction_identification.h",
@@ -235,6 +242,28 @@
       "layer": "algorithm"
     },
     {
+      "path": "firmware/algorithms/compensator/friction/friction_temperature.h",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/compensator/friction/friction_temperature.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/compensator/friction/friction_heating.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm",
+      "executionModule": "app-calibration"
+    },
+    {
+      "path": "firmware/algorithms/compensator/friction/friction_thermal.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm",
+      "executionModule": "app-calibration"
+    },
+    {
       "path": "firmware/algorithms/compensator/friction/friction.c",
       "moduleId": "algo-compensator",
       "layer": "algorithm"
@@ -259,6 +288,17 @@
     },
     {
       "path": "firmware/algorithms/compensator/torque_harmonic/torque_harmonic.h",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm"
+    },
+    {
+      "path": "firmware/algorithms/compensator/torque_harmonic/torque_harmonic_fit.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm",
+      "executionModule": "app-calibration"
+    },
+    {
+      "path": "firmware/algorithms/compensator/torque_harmonic/torque_harmonic_fit.h",
       "moduleId": "algo-compensator",
       "layer": "algorithm"
     },
@@ -1066,6 +1106,31 @@
     },
     {
       "path": "firmware/application/fault/fault.h",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/fault/fault_actuator.h",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/fault/detection_limits.h",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/fault/fault_board.h",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/fault/fault_software.h",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/fault/fault_calibration.h",
       "moduleId": "app-fault",
       "layer": "application"
     },

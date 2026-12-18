@@ -1,4 +1,4 @@
-mod records;
+pub(crate) mod records;
 use nsh_base::button;
 use nsh_core::{element::scroll, prelude::*};
 use rt_shared::device_sn;
@@ -124,9 +124,9 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             .h(px(34.))
                             .px_2p5()
                             .rounded_md()
-                            .bg(pal::CARD_BG)
+                            .bg(pal::card_bg())
                             .border_1()
-                            .border_color(pal::CONTROL_BORDER)
+                            .border_color(pal::control_border())
                             .text_sm()
                             .text_color(pal::TEXT_PRIMARY)
                             .placeholder("输入设备编号，或留空直接连接")

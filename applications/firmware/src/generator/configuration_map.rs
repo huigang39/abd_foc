@@ -74,6 +74,9 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "control_budget_us"
         | "foc_budget_us"
         | "adc_offset_tolerance"
+        | "fault_error_codes"
+        | "calibration_fault_policy"
+        | "fault_reason_codes"
         | "fault_enabled_mask"
         | "fault_ignore_mask"
         | "fault_brake_mask"
@@ -149,7 +152,34 @@ pub(crate) fn write_configuration(
             .iter()
             .map(|(key, value)| {
                 super::foc::c_value_at(value, key, 1)
-                    .map(|value| format!("    .{key} = {value},\n"))
+                    .map(|rendered| {
+                        let line = format!("    .{key} = {rendered},\n");
+                        if *key == "fault_error_codes" {
+                            format!("#ifdef ERROR_CALIBRATION_BASE\n{line}#endif\n")
+                        } else if *key == "fault_reason_codes" {
+                            // File-scope literal stays in flash. DriveConfig only carries its pointer.
+                            format!("#ifndef FAULT_REASON_CODES\n#error \"Custom fault codes require ABD-FOC Codebase 2.8.8 or later\"\n#else\n    .{key} = (const uint16_t[256]){rendered},\n#endif\n")
+                        } else if *key == "calibration_fault_policy" {
+                            // Older drivers used axis stages as errors and conflated a
+                            // wrong reply command with an invalid checksum.
+                            let (symbol, minimum) = if crate::deployment::calibration_faults::SENSORLESS_SLOTS.iter()
+                                .any(|&i| value[i].as_u64().unwrap_or_default() != 0)
+                            {
+                                ("SENSORLESS_HFI_POLARITY", "2.8.7")
+                            } else if [0xf2usize, 0xf3].iter()
+                                .any(|&i| value[i].as_u64().unwrap_or_default() != 0)
+                            {
+                                ("CAL_ENCODER_INVALID_REPLY", "2.8.7")
+                            } else if [0xe7usize, 0xf1, 0xf7].iter()
+                                .any(|&i| value[i].as_u64().unwrap_or_default() != 0)
+                            {
+                                ("CAL_ENCODER_FLOW_TIMEOUT", "2.8.6")
+                            } else {
+                                ("CAL_POLICY_ENABLED", "2.8.5")
+                            };
+                            format!("#ifndef {symbol}\n#error \"Fault policies require ABD-FOC Codebase {minimum} or later\"\n#else\n{line}#endif\n")
+                        } else { line }
+                    })
             })
             .collect::<Result<Vec<_>, _>>()?
             .join("");
@@ -201,6 +231,15 @@ pub(crate) fn current_configuration(config: &Value) -> Result<String, String> {
             "    .{member} = {},\n",
             super::foc::c_value_at(value, member, 1)?
         ));
+    }
+    let policy = &config["calibration_fault_policy"];
+    let mut sensorless = [0u64; 6];
+    for index in crate::deployment::calibration_faults::SENSORLESS_SLOTS {
+        sensorless[index - 0xf5] = policy[index].as_u64().unwrap_or_default();
+    }
+    if sensorless.iter().any(|&flags| flags != 0) {
+        let flags = sensorless.map(|v| v.to_string()).join(", ");
+        source.push_str(&format!("    .sensorless_policy = {{{flags}}},\n"));
     }
     source.push_str("};\n");
     Ok(source)

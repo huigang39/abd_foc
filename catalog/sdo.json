@@ -22,10 +22,22 @@
     "items": [
       {"index": "1210", "storage": "6101", "profile": "hw-drivers.torqueSensorGain", "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorGain"},
       {"index": "1220", "storage": "6102"},
-      {"index": "1230", "storage": "6103", "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualMode"},
+      {"index": "1230", "storage": "6103", "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualMode"}
+    ]
+  },
+  {
+    "page": "actuator",
+    "displayPage": "app-calibration",
+    "title": "力矩传感器标零",
+    "items": [
       {"index": "1240", "storage": "6104", "field": "$sdo/param.1240"},
-      {"index": "1250", "storage": "6105", "field": "$sdo/param.1250"},
-      {"index": "1260", "storage": "6106", "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualStiffnessNmRad"},
+      {"index": "1250", "storage": "6105", "field": "$sdo/param.1250"}
+    ]
+  },
+  {
+    "page": "actuator",
+    "title": "力矩传感器",
+    "items": [
       {"index": "1270", "storage": "6107", "field": "$code/configuration/instances/hw-drivers/parameters/torqueSensorResidualNoiseNm"},
       {"index": "1280", "storage": "6108", "field": "$code/driverDevices/torqueDeviceId"},
       {"index": "1290", "storage": "6109", "field": "$code/driverDevices/torqueBitrate"}
@@ -233,7 +245,11 @@
       {"index": "8180", "storage": "6508"},
       {"index": "8190", "storage": "6509"},
       {"index": "81A0", "storage": "650A"},
-      {"index": "81B0", "storage": "650B"}
+      {"index": "81B0", "storage": "650B"},
+      {"index": "81C0", "storage": "650C"},
+      {"index": "81D0", "storage": "650D"},
+      {"index": "81E0", "storage": "650E"},
+      {"index": "81F0", "storage": "650F"}
     ]
   },
   {
@@ -248,7 +264,9 @@
       {"index": "8260", "storage": "6206"},
       {"index": "8270", "storage": "6207"},
       {"index": "8280", "storage": "6208"},
-      {"index": "8290", "storage": "6209"}
+      {"index": "8290", "storage": "6209"},
+      {"index": "82A0", "storage": "620A"},
+      {"index": "82B0", "storage": "620B"}
     ]
   },
   {
@@ -286,7 +304,9 @@
       {"index": "9310", "storage": "5021", "field": "frictionCurrentA"},
       {"index": "9320", "storage": "5022", "field": "frictionSpeedRadS"},
       {"index": "9330", "storage": "5023"},
-      {"index": "9340", "storage": "5024"}
+      {"index": "9340", "storage": "5024"},
+      {"index": "9350", "storage": "5025"},
+      {"index": "9360", "storage": "5026"}
     ]
   },
   {
@@ -301,7 +321,7 @@
   },
   {
     "page": "app-calibration",
-    "title": "力矩标零",
+    "title": "力矩传感器标零",
     "items": [
       {"index": "9510", "storage": "5041"},
       {"index": "9520", "storage": "5042"}
@@ -309,7 +329,7 @@
   },
   {
     "page": "app-calibration",
-    "title": "位置标零",
+    "title": "出轴编码器标零",
     "items": [
       {"index": "9610", "storage": "5101"},
       {"index": "9620", "storage": "5102"}

@@ -80,6 +80,18 @@ pub fn dropdown_select(
     max_width: f32,
     on_select: impl Fn(Value) + 'static,
 ) -> AnyElement {
+    dropdown_with_commit(current, options, placeholder, max_width, true, on_select)
+}
+
+/// An asynchronous operation like opening a project must succeed before its label changes.
+pub(crate) fn dropdown_with_commit(
+    current: &Value,
+    options: &[Value],
+    placeholder: &str,
+    max_width: f32,
+    optimistic: bool,
+    on_select: impl Fn(Value) + 'static,
+) -> AnyElement {
     let is_open = signal(false);
     let opts_vec: Vec<Value> = options
         .iter()
@@ -121,6 +133,7 @@ pub fn dropdown_select(
 
     let chosen_sig = signal(selected_key);
     let searchable = select_items.len() > 7;
+    let hide_trigger_note = opts_vec.first().is_some_and(|v| v["hideNoteInTrigger"] == true);
     let meta_rc: Rc<Vec<(String, Value, String, String)>> = Rc::new(key_to_val);
     let meta_for_trig = Rc::clone(&meta_rc);
     let meta_for_item = Rc::clone(&meta_rc);
@@ -142,11 +155,11 @@ pub fn dropdown_select(
         .gap_2()
         .rounded(px(7.5))
         .cursor(Cursor::Pointer)
-        .bg(pal::FIELD_BG)
+        .bg(pal::field_bg())
         .border_1()
         .border_color(move || {
             if is_open.get() {
-                pal::BRAND_INK
+                pal::brand_ink()
             } else {
                 pal::FIELD_BORDER
             }
@@ -158,7 +171,7 @@ pub fn dropdown_select(
                     .iter()
                     .find(|(key, _, _, _)| key == ck.as_str())
             {
-                return option_caption(label.clone().into(), note, FontWeight::MEDIUM, false);
+                return option_caption(label.clone().into(), if hide_trigger_note { "" } else { note }, FontWeight::MEDIUM, false);
             }
             option_caption(
                 fallback_label.as_ref().unwrap_or(&ph_owned).clone().into(),
@@ -176,7 +189,9 @@ pub fn dropdown_select(
 
     let choose = move |key: SharedString| {
         if let Some((_, value, _, _)) = meta_for_chg.iter().find(|(k, _, _, _)| k == key.as_str()) {
-            chosen_sig.set(Some(key));
+            if optimistic {
+                chosen_sig.set(Some(key));
+            }
             on_sel(value.clone());
         }
     };
@@ -195,7 +210,7 @@ pub fn dropdown_select(
             query,
             is_open,
             "搜索选项…".into(),
-            if has_max_w { max_width } else { 296. },
+            if hide_trigger_note { 304. } else if has_max_w { max_width } else { 296. },
             None,
             move || {
                 let selected = chosen_sig.get();
@@ -237,14 +252,14 @@ pub fn dropdown_select(
         .popup_style(|s| {
             s.flex()
                 .flex_col()
-                .min_w(px(148.0))
+                .min_w(px(if hide_trigger_note { 304. } else { 148. }))
                 .max_h(px(320.0))
                 .p(px(5.0))
                 .gap(px(4.0))
                 .rounded(px(10.0))
                 .bg(pal::POPOVER_BG)
                 .border_1()
-                .border_color(pal::CONTROL_BORDER)
+                .border_color(pal::control_border())
                 .overflow_hidden()
         })
         .list_style(|s| s.max_h(px(264.0)))
@@ -309,7 +324,7 @@ pub fn dropdown_select(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .when(is_sel, |r| r.child(icon_svg("check", 12.5).text_color(pal::BRAND_INK))),
+                        .when(is_sel, |r| r.child(icon_svg("check", 12.5).text_color(pal::brand_ink()))),
                 )
         })
         .trigger(trigger)

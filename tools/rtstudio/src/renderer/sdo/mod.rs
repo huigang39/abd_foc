@@ -3,6 +3,7 @@ use super::*;
 mod device;
 mod groups;
 use device::render_device_table;
+pub use device::render_backup_table;
 use groups::*;
 
 use crate::state::sdo::{is_live_entry, visible_sdo_entry};
@@ -67,7 +68,7 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                 .justify_center()
                 .gap_2()
                 .p_3()
-                .bg(pal::APP_BG)
+                .bg(pal::app_bg())
                 .child(icon_svg("sliders", 24.).text_color(pal::TEXT_MUTED))
                 .child(
                     text(title)

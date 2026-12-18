@@ -3,6 +3,9 @@
 
 bool friction_validate(const FrictionConfig *config) {
     return config && isfinite(config->gain) && config->gain >= 0 &&
+           isfinite(config->sigma0_a_rad) && config->sigma0_a_rad >= 0 &&
+           isfinite(config->sigma1_a_s_rad) && config->sigma1_a_s_rad >= 0 &&
+           (config->sigma0_a_rad > 0 || config->sigma1_a_s_rad == 0) &&
            (config->gain == 0 ||
             (isfinite(config->coulomb_a) && config->coulomb_a >= 0 &&
              isfinite(config->viscous_a_s) && config->viscous_a_s >= 0 &&

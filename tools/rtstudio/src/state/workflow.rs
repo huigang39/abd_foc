@@ -1,5 +1,8 @@
 use serde_json::Value;
 
+mod stage;
+pub(crate) use stage::stage_description;
+
 pub fn can_confirm(wf: &Value) -> bool {
     wf["requiresConfirm"] == true
 }

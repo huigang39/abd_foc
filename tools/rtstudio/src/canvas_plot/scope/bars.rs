@@ -6,13 +6,30 @@ fn visible_points(curve: &ScopeCurve, low: f64, high: f64) -> &[[f64; 2]] {
     &curve.points[start..end]
 }
 
-pub(super) fn peak_range(curves: &[ScopeCurve], right: bool, low: f64, high: f64) -> (f64, f64) {
-    let peak = curves
-        .iter()
-        .filter(|c| c.right_axis == right)
-        .flat_map(|c| visible_points(c, low, high))
-        .map(|p| p[1])
-        .fold(0., f64::max);
+pub(super) fn peak_range(
+    curves: &[ScopeCurve],
+    right: bool,
+    low: f64,
+    high: f64,
+    zoomed_to_dc: bool,
+) -> (f64, f64) {
+    // Keep the AC scale when a zoomed band first reaches the DC bin.
+    // The full view and a signal with only DC still include its true peak.
+    let (mut dc, mut ac) = (0_f64, 0_f64);
+    for curve in curves.iter().filter(|c| c.right_axis == right) {
+        for &[f, a] in visible_points(curve, low, high) {
+            if f == 0. {
+                dc = dc.max(a)
+            } else {
+                ac = ac.max(a)
+            }
+        }
+    }
+    let peak = if zoomed_to_dc && ac > 1e-12 {
+        ac
+    } else {
+        ac.max(dc)
+    };
     (0., if peak > 1e-12 { peak * 1.08 } else { 1. })
 }
 
@@ -57,6 +74,7 @@ impl Columns {
         let channels = curves.len().max(1) as f32;
         let slot = (step * 0.82).min(48. * channels) / channels;
         let width = (slot * 0.91).max(0.8);
+        let mut label_x = left;
         for (i, c) in curves.iter().enumerate() {
             painter = painter.fill_style(rgba_c(c.rgb[0], c.rgb[1], c.rgb[2], 0.9));
             for chunk in self.visible(c).chunks(self.group) {
@@ -70,7 +88,27 @@ impl Columns {
                 let margin = (slot * channels * 0.5).min((right - left) * 0.5);
                 let center = x.clamp(left + margin, right - margin)
                     + (i as f32 + 0.5 - 0.5 * channels) * slot;
-                let y = map_y(c.right_axis, amp).clamp(top, bottom);
+                let raw_y = map_y(c.right_axis, amp);
+                let y = raw_y.clamp(top, bottom);
+                if raw_y < top && chunk[0][0] == 0. {
+                    // Mark overflow explicitly. Hover still reports the original magnitude.
+                    let label = format!("↑ 0 Hz  {}", units(chunk[0][1], &c.unit));
+                    let advance = label.chars().count() as f32 * 6.5 + 14.;
+                    painter = painter
+                        .begin_path()
+                        .move_to(center - 3., top + 3.)
+                        .line_to(center, top - 1.)
+                        .line_to(center + 3., top + 3.)
+                        .fill();
+                    if label_x + advance <= right {
+                        painter = painter
+                            .font("600 10px 'Microsoft YaHei', sans-serif")
+                            .text_align(CanvasTextAlign::Left)
+                            .text_baseline(CanvasTextBaseline::Middle)
+                            .fill_text(&label, label_x + 4., top - 7.);
+                        label_x += advance;
+                    }
+                }
                 if bottom - y >= 0.25 {
                     painter = painter.fill_rect(center - width * 0.5, y, width, bottom - y);
                 }

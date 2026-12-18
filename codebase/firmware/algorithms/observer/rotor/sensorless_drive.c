@@ -1,3 +1,4 @@
+#include "../../../application/fault/detection_limits.h"
 #include "sensorless_drive.h"
 #include "observer_math.h"
 #include <string.h>
@@ -33,8 +34,8 @@ bool sensorless_drive_step(const SensorlessConfig *config, SensorlessState *stat
     if (!state) return false;
     SensorlessOutput *out = &state->output;
     const float dt = elapsed_us * 1e-6f;
-    if (!config || !elapsed_us || elapsed_us > 1000000u || !isfinite(target_rad_s) || !isfinite(iq_a)) {
-        out->error = 4;
+    if (!elapsed_us || elapsed_us > 1000000u || !isfinite(target_rad_s) || !isfinite(iq_a)) {
+        out->error = 2;
         return false;
     }
     if (!sensorless_drive_prepare(config, state, dt)) { out->error = 4; return false; }
@@ -96,8 +97,8 @@ bool sensorless_drive_step(const SensorlessConfig *config, SensorlessState *stat
     const bool fast = state->high_requested &&
         observed_valid && fabsf(observed.speed_rad_s) >= config->switch_rad_s * 0.8f;
     const float delta = observed_valid ? observer_angle_difference(observed.angle_rad - low_angle) : 0;
-    const bool settled = low_valid && fast && fabsf(delta) < 1.2f &&
-        fabsf(observed.speed_rad_s - low_speed) < fmaxf(10, fabsf(low_speed) * 0.2f);
+    const bool settled = low_valid && fast && fabsf(delta) < ABD_SENSOR_ANGLE_RAD &&
+        fabsf(observed.speed_rad_s - low_speed) < fmaxf(ABD_SENSOR_SPEED_FLOOR, fabsf(low_speed) * ABD_SENSOR_SPEED_RATIO);
     if (!state->blend) {
         if (settled) {
             if (state->stable_us < config->lock_us) state->stable_us += elapsed_us;
@@ -107,7 +108,7 @@ bool sensorless_drive_step(const SensorlessConfig *config, SensorlessState *stat
     const bool switch_high = fast && (state->blend > 0 || state->stable_us >= config->lock_us);
     if (state->blend > 0 && !observed_valid) {
         state->lost_us += elapsed_us;
-        if (state->lost_us >= 10000u) { out->error = 3; return false; }
+        if (state->lost_us >= ABD_SENSOR_LOST_US) { out->error = 3; return false; }
     } else state->lost_us = 0;
     if (!switch_high && config->startup && (!low_valid || fabsf(delta) > 0.5f) && state->blend > 0) {
         if (!observed_valid) { out->error = 3; return false; }
