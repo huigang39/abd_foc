@@ -15,6 +15,7 @@ pub(super) fn feedback_error(buf: &[u8; 256]) -> u16 {
 pub(super) enum Link<'a> {
     Direct(&'a Jlink),
     Shared(&'a share::ActiveSessionInfo),
+    Virtual(&'a virtual_device::VirtualActuator),
 }
 
 impl Link<'_> {
@@ -29,6 +30,7 @@ impl Link<'_> {
                 out.copy_from_slice(&data);
                 Ok(())
             }
+            Self::Virtual(dev) => dev.read(addr, out),
         }
     }
 
@@ -36,6 +38,7 @@ impl Link<'_> {
         match self {
             Self::Direct(link) => link.write(addr, data),
             Self::Shared(info) => share::write_memory_shared(info, "rtlink-daemon", addr, data),
+            Self::Virtual(dev) => dev.write(addr, data),
         }
     }
 }

@@ -279,6 +279,35 @@ impl LocalMidi {
         }
     }
 
+    pub(super) fn live_note(&self, ctx: &StudioCtx, pitch: u8, on: bool, velocity: u8) {
+        if on && self.output.borrow().is_none() {
+            match AudioOutput::start(Arc::clone(&self.synth)) {
+                Ok(out) => {
+                    *self.output.borrow_mut() = Some(out);
+                }
+                Err(err) => {
+                    ctx.push_toast("warning", "本机音频播放失败", err);
+                    return;
+                }
+            }
+        }
+        if let Ok(mut synth) = self.synth.lock() {
+            if on {
+                synth.live_note_on(pitch, velocity);
+            } else {
+                synth.live_note_off(pitch);
+            }
+            self.state.set(synth.telemetry());
+        }
+    }
+
+    pub(super) fn live_all_off(&self) {
+        if let Ok(mut synth) = self.synth.lock() {
+            synth.live_all_off();
+            self.state.set(synth.telemetry());
+        }
+    }
+
     fn ensure_ticker(&self, ctx: &StudioCtx) {
         if self.ticker_active.replace(true) {
             return;
@@ -287,15 +316,15 @@ impl LocalMidi {
         ctx.spawn_task(async move {
             loop {
                 nsh_core::element::timer(std::time::Duration::from_millis(16)).await;
-                let next = local
+                let (next, live_busy) = local
                     .synth
                     .lock()
-                    .map(|synth| synth.telemetry())
+                    .map(|synth| (synth.telemetry(), synth.has_live_voices()))
                     .unwrap_or_default();
                 if local.state.get_untracked() != next {
                     local.state.set(next);
                 }
-                if !next.playing || next.paused {
+                if (!next.playing || next.paused) && !live_busy {
                     local.output.borrow_mut().take();
                     local.ticker_active.set(false);
                     break;

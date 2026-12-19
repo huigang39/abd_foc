@@ -336,6 +336,7 @@ pub(super) struct MidiSynth {
     last_drum_pos_s: f64,
     active_hz: f64,
     voices: Vec<Voice>,
+    live_voices: Vec<Voice>,
     triggered_notes: Vec<usize>,
     drum_engine: LocalDrumEngine,
     drain_blocks: u8,
@@ -358,6 +359,7 @@ impl Default for MidiSynth {
             last_drum_pos_s: -1.0,
             active_hz: 0.0,
             voices: Vec::with_capacity(MAX_LOCAL_VOICES),
+            live_voices: Vec::with_capacity(MAX_LOCAL_VOICES),
             triggered_notes: Vec::with_capacity(MAX_LOCAL_VOICES),
             drum_engine: LocalDrumEngine::default(),
             drain_blocks: 0,
@@ -468,6 +470,58 @@ impl MidiSynth {
             self.triggered_notes.clear();
             self.drum_engine.reset();
         }
+    }
+
+    pub(super) fn live_note_on(&mut self, pitch: u8, velocity: u8) {
+        let p = pitch.clamp(21, 108);
+        let vel = (f32::from(velocity.clamp(1, 127)) / 127.0).clamp(0.18, 1.0);
+        for v in &mut self.live_voices {
+            if v.pitch == p && v.stage != EnvStage::Release {
+                v.age_s = 0.0;
+                v.stage = EnvStage::Attack;
+                v.velocity = vel;
+                return;
+            }
+        }
+        if self.live_voices.len() >= MAX_LOCAL_VOICES {
+            self.live_voices.remove(0);
+        }
+        self.live_voices.push(Voice {
+            note_index: None,
+            pitch: p,
+            velocity: vel,
+            phase: 0.0,
+            age_s: 0.0,
+            stage: EnvStage::Attack,
+            env: 0.0,
+            release_start_env: 0.0,
+            release_s: 0.0,
+        });
+    }
+
+    pub(super) fn live_note_off(&mut self, pitch: u8) {
+        let p = pitch.clamp(21, 108);
+        for v in &mut self.live_voices {
+            if v.pitch == p && v.stage != EnvStage::Release {
+                v.stage = EnvStage::Release;
+                v.release_start_env = v.env;
+                v.release_s = 0.0;
+            }
+        }
+    }
+
+    pub(super) fn live_all_off(&mut self) {
+        for v in &mut self.live_voices {
+            if v.stage != EnvStage::Release {
+                v.stage = EnvStage::Release;
+                v.release_start_env = v.env;
+                v.release_s = 0.0;
+            }
+        }
+    }
+
+    pub(super) fn has_live_voices(&self) -> bool {
+        !self.live_voices.is_empty()
     }
 
     pub(super) fn stop(&mut self) {
@@ -610,6 +664,82 @@ impl MidiSynth {
 
     pub(super) fn render_stereo_f32(&mut self, out: &mut [f32]) -> LocalPlaybackState {
         out.fill(0.0);
+        if (!self.playing || self.paused || !self.has_notes()) && !self.live_voices.is_empty() {
+            let frames = out.len() / CHANNELS;
+            let dt_audio = 1.0 / f64::from(SAMPLE_RATE);
+            let attack_s = (self.params.attack_ms * 0.001).clamp(0.004, 0.025);
+            let decay_s = (self.params.decay_ms * 0.001).max(0.030);
+            let sustain = self.params.sustain as f32;
+            let release_s = (self.params.release_ms * 0.001).max(0.055);
+            let master = (self.params.volume as f32) * 0.28;
+            let transpose = self.params.transpose;
+
+            for frame in 0..frames {
+                let mut left = 0.0_f32;
+                let mut right = 0.0_f32;
+                for voice in &mut self.live_voices {
+                    let hz = Self::pitch_to_hz(voice.pitch, transpose);
+                    voice.phase = (voice.phase + TAU * hz * dt_audio) % TAU;
+                    voice.age_s += dt_audio;
+                    match voice.stage {
+                        EnvStage::Attack => {
+                            let t = (voice.age_s / attack_s) as f32;
+                            if t >= 1.0 {
+                                voice.env = 1.0;
+                                voice.stage = EnvStage::Decay;
+                            } else {
+                                voice.env = t;
+                            }
+                        }
+                        EnvStage::Decay => {
+                            let t = ((voice.age_s - attack_s) / decay_s) as f32;
+                            if t >= 1.0 {
+                                voice.env = sustain;
+                                voice.stage = EnvStage::Sustain;
+                            } else {
+                                voice.env = 1.0 - (1.0 - sustain) * t;
+                            }
+                        }
+                        EnvStage::Sustain => {
+                            voice.env = sustain;
+                        }
+                        EnvStage::Release => {
+                            voice.release_s += dt_audio;
+                            let t = (voice.release_s / release_s) as f32;
+                            if t >= 1.0 {
+                                voice.env = 0.0;
+                            } else {
+                                voice.env = voice.release_start_env * (1.0 - t);
+                            }
+                        }
+                    }
+                    if voice.env <= 1e-4 {
+                        continue;
+                    }
+                    let p = voice.phase;
+                    let bright = (-voice.age_s * 3.5).exp() as f32;
+                    let wave = (p.sin() as f32)
+                        + 0.28 * bright * ((2.0 * p).sin() as f32)
+                        + 0.12 * bright * bright * ((3.0 * p).sin() as f32)
+                        + 0.04 * bright * ((4.0 * p).sin() as f32);
+                    let sample = wave * voice.env * voice.velocity;
+                    let pan = ((f32::from(voice.pitch) - 60.0) / 36.0).clamp(-0.55, 0.55);
+                    left += sample * (0.5 * (1.0 - pan)).sqrt();
+                    right += sample * (0.5 * (1.0 + pan)).sqrt();
+                }
+                self.live_voices
+                    .retain(|v| !(v.stage == EnvStage::Release && v.env <= 1e-4));
+                out[frame * CHANNELS] = (left * master).tanh();
+                out[frame * CHANNELS + 1] = (right * master).tanh();
+            }
+            self.active_hz = self
+                .live_voices
+                .iter()
+                .filter(|v| v.stage != EnvStage::Release)
+                .map(|v| Self::pitch_to_hz(v.pitch, transpose))
+                .fold(0.0_f64, f64::max);
+            return self.telemetry();
+        }
         if !self.playing || self.paused || !self.has_notes() {
             self.active_hz = 0.0;
             return self.telemetry();

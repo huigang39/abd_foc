@@ -420,6 +420,37 @@ fn auto_drum_modes_and_drum_frame_packing_emit_clean_triggers() {
 }
 
 #[test]
+fn live_keyboard_emits_polyphonic_chords_and_releases_cleanly() {
+    let mut rt = MidiRuntime::default();
+    rt.amplitude_a = 1.5;
+    rt.volume = 1.0;
+
+    rt.live_note_on(60, 110); // C4
+    rt.live_note_on(64, 110); // E4
+    rt.live_note_on(67, 110); // G4
+    assert!(rt.is_live_active());
+
+    let settings = rt.step_live_mailbox_sound(0.004, 10.0).expect("settings frame");
+    assert_eq!(settings[1], SOUND_SETTINGS_MAGIC);
+
+    let chord = rt.step_live_mailbox_sound(0.004, 10.0).expect("chord frame");
+    let (_inj, lease, voices) = unpack_chord_frame(chord).expect("valid chord frame");
+    assert_eq!(lease, SOUND_LEASE_US);
+    let pitches: Vec<u8> = voices.iter().filter(|v| v.amp6 > 0).map(|v| v.pitch).collect();
+    assert_eq!(pitches.len(), 3);
+    assert!(pitches.contains(&60) && pitches.contains(&64) && pitches.contains(&67));
+
+    rt.live_note_off(60);
+    rt.live_note_off(64);
+    rt.live_note_off(67);
+    let release = rt.step_live_mailbox_sound(0.004, 10.0).expect("release frame");
+    let (_inj, lease_after, voices_after) = unpack_chord_frame(release).expect("valid release");
+    assert_eq!(lease_after, 0);
+    assert!(voices_after.iter().all(|v| v.amp6 == 0));
+    assert!(!rt.is_live_active());
+}
+
+#[test]
 #[ignore = "timing harness, run with --ignored --nocapture"]
 fn perf_midi_tempo_changes() {
     let mut events = Vec::new();

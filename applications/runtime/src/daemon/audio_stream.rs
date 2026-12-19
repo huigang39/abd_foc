@@ -1,17 +1,21 @@
+use super::mic_capture::MicCapture;
 use actuator_motion::midi::{
     AudioTrack, SOUND_PCM_FLAG_ACTIVE, SOUND_PCM_FLAG_TORQUE_AXIS, SOUND_PCM_HEADER_BYTES,
-    SOUND_PCM_MAGIC, SOUND_PCM_RING_MASK, SOUND_PCM_RING_SIZE, SOUND_PCM_VERSION,
+    SOUND_PCM_MAGIC, SOUND_PCM_RING_MASK, SOUND_PCM_RING_SIZE, SOUND_PCM_SAMPLE_RATE_HZ,
+    SOUND_PCM_VERSION,
 };
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 const PREFILL_BYTES: usize = 3072;
 const REFILL_LOW_WATER: usize = 3200;
+const MIC_PREFILL_BYTES: usize = 640; // 40 ms @ 16 kHz
+const MIC_TARGET_BUFFERED: usize = 1280; // 80 ms @ 16 kHz
+const MIC_PUSH_INTERVAL: Duration = Duration::from_millis(8);
 const RING_GUARD_BYTES: usize = 64;
 const MAX_CHUNK_PER_TICK: usize = 1024;
 const PUSH_MIN_INTERVAL: Duration = Duration::from_millis(12);
 
-#[derive(Default)]
 pub struct AudioStreamHost {
     pub track: Option<AudioTrack>,
     pub playing: bool,
@@ -20,6 +24,10 @@ pub struct AudioStreamHost {
     pub buffer_pct: f64,
     pub underruns: u32,
     pub last_error: Option<String>,
+    pub mic_active: bool,
+    pub mic_gain: f32,
+    pub mic_noise_gate: bool,
+    mic: Option<MicCapture>,
     generation: u32,
     stream_active_on_hw: bool,
     verified_addr: Option<u32>,
@@ -33,8 +41,38 @@ pub struct AudioStreamHost {
     last_push_at: Option<Instant>,
 }
 
+impl Default for AudioStreamHost {
+    fn default() -> Self {
+        Self {
+            track: None,
+            playing: false,
+            paused: false,
+            position_s: 0.0,
+            buffer_pct: 0.0,
+            underruns: 0,
+            last_error: None,
+            mic_active: false,
+            mic_gain: 2.0,
+            mic_noise_gate: true,
+            mic: None,
+            generation: 0,
+            stream_active_on_hw: false,
+            verified_addr: None,
+            sample_cursor: 0,
+            start_sample: 0,
+            write_pos: 0,
+            last_amp_sent: 0.0,
+            last_flags_sent: 0,
+            needs_stop_flush: false,
+            needs_reseek: false,
+            last_push_at: None,
+        }
+    }
+}
+
 impl AudioStreamHost {
     pub fn load_track(&mut self, track: AudioTrack) {
+        self.stop_mic();
         self.stop_and_clear_hw();
         self.track = Some(track);
         self.playing = false;
@@ -61,6 +99,8 @@ impl AudioStreamHost {
     }
 
     pub fn on_disconnect(&mut self) {
+        self.mic = None;
+        self.mic_active = false;
         self.playing = false;
         self.paused = false;
         self.buffer_pct = 0.0;
@@ -72,6 +112,7 @@ impl AudioStreamHost {
     }
 
     pub fn stop(&mut self) {
+        self.stop_mic();
         self.playing = false;
         self.paused = false;
         self.position_s = 0.0;
@@ -106,7 +147,50 @@ impl AudioStreamHost {
         }
     }
 
+    pub fn start_mic(&mut self) -> Result<(), String> {
+        self.playing = false;
+        self.paused = false;
+        self.stop_and_clear_hw();
+        let cap = MicCapture::start(self.mic_gain, self.mic_noise_gate)?;
+        self.mic = Some(cap);
+        self.mic_active = true;
+        self.last_error = None;
+        self.needs_stop_flush = false;
+        self.needs_reseek = true;
+        self.stream_active_on_hw = false;
+        self.last_push_at = None;
+        Ok(())
+    }
+
+    pub fn stop_mic(&mut self) {
+        self.mic = None;
+        if self.mic_active {
+            self.mic_active = false;
+            self.buffer_pct = 0.0;
+            self.stop_and_clear_hw();
+        }
+    }
+
+    pub fn set_mic_params(&mut self, gain: Option<f32>, noise_gate: Option<bool>) {
+        if let Some(g) = gain {
+            self.mic_gain = g.clamp(0.25, 8.0);
+        }
+        if let Some(ng) = noise_gate {
+            self.mic_noise_gate = ng;
+        }
+        if let Some(mic) = &self.mic {
+            mic.shared.set_params(gain, noise_gate);
+        }
+    }
+
+    pub fn mic_level_pct(&self) -> f64 {
+        self.mic
+            .as_ref()
+            .map_or(0.0, |m| f64::from(m.shared.level_pct()))
+    }
+
     pub fn resume_or_start(&mut self) -> Result<(), String> {
+        self.stop_mic();
         let Some(track) = &self.track else {
             return Err("尚未加载音频文件".into());
         };
@@ -151,6 +235,10 @@ impl AudioStreamHost {
             "durationS": (dur * 1000.0).round() / 1000.0,
             "bufferPct": (self.buffer_pct * 10.0).round() / 10.0,
             "underruns": self.underruns,
+            "micActive": self.mic_active,
+            "micLevelPct": (self.mic_level_pct() * 10.0).round() / 10.0,
+            "micGain": (f64::from(self.mic_gain) * 100.0).round() / 100.0,
+            "micNoiseGate": self.mic_noise_gate,
             "error": self.last_error,
         })
     }
@@ -169,6 +257,10 @@ impl AudioStreamHost {
                 "positionS": (self.position_s * 1000.0).round() / 1000.0,
                 "bufferPct": (self.buffer_pct * 10.0).round() / 10.0,
                 "underruns": self.underruns,
+                "micActive": self.mic_active,
+                "micLevelPct": (self.mic_level_pct() * 10.0).round() / 10.0,
+                "micGain": (f64::from(self.mic_gain) * 100.0).round() / 100.0,
+                "micNoiseGate": self.mic_noise_gate,
                 "supported": supported,
                 "transportSupported": transport_supported,
                 "waveform": track.waveform_peaks,
@@ -188,6 +280,10 @@ impl AudioStreamHost {
                 "positionS": 0.0,
                 "bufferPct": 0.0,
                 "underruns": 0,
+                "micActive": self.mic_active,
+                "micLevelPct": (self.mic_level_pct() * 10.0).round() / 10.0,
+                "micGain": (f64::from(self.mic_gain) * 100.0).round() / 100.0,
+                "micNoiseGate": self.mic_noise_gate,
                 "supported": supported,
                 "transportSupported": transport_supported,
                 "waveform": [],
@@ -221,6 +317,18 @@ impl AudioStreamHost {
             self.stream_active_on_hw = false;
             self.buffer_pct = 0.0;
             return Ok(false);
+        }
+
+        if self.mic_active {
+            return self.tick_mic_jlink(
+                pcm_addr,
+                drive_enabled,
+                amplitude_a,
+                torque_axis,
+                current_limit_a,
+                read,
+                write,
+            );
         }
 
         if !self.playing || self.paused || self.track.is_none() {
@@ -393,6 +501,156 @@ impl AudioStreamHost {
             }
         }
 
+        Ok(false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tick_mic_jlink(
+        &mut self,
+        pcm_addr: Option<u32>,
+        drive_enabled: bool,
+        amplitude_a: f64,
+        torque_axis: bool,
+        current_limit_a: f64,
+        read: impl Fn(u32, &mut [u8]) -> Result<(), String>,
+        write: impl Fn(u32, &[u8]) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let Some(mic) = &self.mic else {
+            self.mic_active = false;
+            return Ok(true);
+        };
+        if !drive_enabled {
+            if self.stream_active_on_hw {
+                if let Some(addr) = pcm_addr
+                    && self.verified_addr == Some(addr)
+                {
+                    let _ = write(addr + 16, &0u32.to_le_bytes());
+                }
+                self.stream_active_on_hw = false;
+                self.buffer_pct = 0.0;
+            }
+            mic.shared.trim_to_latest(MIC_PREFILL_BYTES);
+            return Ok(false);
+        }
+        let Some(addr) = pcm_addr else {
+            self.stop_mic();
+            self.last_error = Some("当前固件暂不支持音频流，请重新编译并烧录固件".into());
+            return Ok(true);
+        };
+        if self.verified_addr != Some(addr) {
+            let mut hdr = [0u8; 12];
+            read(addr, &mut hdr)?;
+            let magic = u32::from_le_bytes(hdr[0..4].try_into().unwrap());
+            let version = u32::from_le_bytes(hdr[4..8].try_into().unwrap());
+            let capacity = u32::from_le_bytes(hdr[8..12].try_into().unwrap());
+            if magic != SOUND_PCM_MAGIC
+                || version != SOUND_PCM_VERSION
+                || capacity as usize != SOUND_PCM_RING_SIZE
+            {
+                self.stop_mic();
+                self.last_error = Some("当前固件暂不支持音频流，请重新编译并烧录固件".into());
+                return Ok(true);
+            }
+            self.verified_addr = Some(addr);
+        }
+
+        let amp_a = amplitude_a.clamp(0.0, current_limit_a.max(0.05)) as f32;
+        let flags = SOUND_PCM_FLAG_ACTIVE
+            | if torque_axis {
+                SOUND_PCM_FLAG_TORQUE_AXIS
+            } else {
+                0
+            };
+
+        if !self.stream_active_on_hw || self.needs_reseek {
+            if mic.shared.available() < MIC_PREFILL_BYTES {
+                return Ok(false);
+            }
+            self.needs_reseek = false;
+            self.generation = self.generation.wrapping_add(1).max(1);
+            self.write_pos = 0;
+            self.underruns = 0;
+            mic.shared.trim_to_latest(MIC_TARGET_BUFFERED);
+            let mut chunk = Vec::with_capacity(MIC_TARGET_BUFFERED);
+            mic.shared.drain_into(&mut chunk, MIC_TARGET_BUFFERED);
+            if chunk.is_empty() {
+                return Ok(false);
+            }
+            write(addr + 16, &0u32.to_le_bytes())?;
+            write_ring_bytes(addr, 0, &chunk, &write)?;
+            self.write_pos = chunk.len() as u32;
+
+            let mut hdr = [0u8; 32];
+            hdr[0..4].copy_from_slice(&SOUND_PCM_SAMPLE_RATE_HZ.to_le_bytes());
+            hdr[4..8].copy_from_slice(&0u32.to_le_bytes());
+            hdr[8..12].copy_from_slice(&self.generation.to_le_bytes());
+            hdr[12..16].copy_from_slice(&self.write_pos.to_le_bytes());
+            hdr[16..20].copy_from_slice(&0u32.to_le_bytes());
+            hdr[20..24].copy_from_slice(&amp_a.to_le_bytes());
+            hdr[24..28].copy_from_slice(&0u32.to_le_bytes());
+            hdr[28..32].copy_from_slice(&0u32.to_le_bytes());
+            write(addr + 12, &hdr)?;
+            write(addr + 16, &flags.to_le_bytes())?;
+            self.last_amp_sent = amp_a;
+            self.last_flags_sent = flags;
+            self.stream_active_on_hw = true;
+            self.buffer_pct = (self.write_pos as f64 / SOUND_PCM_RING_SIZE as f64) * 100.0;
+            self.last_push_at = Some(Instant::now());
+            return Ok(false);
+        }
+
+        if (amp_a - self.last_amp_sent).abs() > 1e-4 {
+            write(addr + 32, &amp_a.to_le_bytes())?;
+            self.last_amp_sent = amp_a;
+        }
+        if flags != self.last_flags_sent {
+            write(addr + 16, &flags.to_le_bytes())?;
+            self.last_flags_sent = flags;
+        }
+
+        if self
+            .last_push_at
+            .is_some_and(|t| t.elapsed() < MIC_PUSH_INTERVAL)
+        {
+            return Ok(false);
+        }
+        self.last_push_at = Some(Instant::now());
+
+        let mut status = [0u8; 12];
+        read(addr + 28, &mut status)?;
+        let read_pos = u32::from_le_bytes(status[0..4].try_into().unwrap());
+        self.underruns = u32::from_le_bytes(status[8..12].try_into().unwrap());
+
+        let buffered = (self.write_pos.wrapping_sub(read_pos) as usize).min(SOUND_PCM_RING_SIZE);
+        self.buffer_pct = (buffered as f64 / SOUND_PCM_RING_SIZE as f64) * 100.0;
+
+        // Keep latency tight: if host queue fell behind, trim to the latest ~80 ms.
+        if buffered >= MIC_TARGET_BUFFERED + 320 {
+            mic.shared.trim_to_latest(MIC_PREFILL_BYTES);
+            return Ok(false);
+        }
+
+        let avail = mic.shared.available();
+        if avail > 0 && buffered < MIC_TARGET_BUFFERED {
+            let free = SOUND_PCM_RING_SIZE
+                .saturating_sub(buffered)
+                .saturating_sub(RING_GUARD_BYTES);
+            let want = free
+                .min(MIC_TARGET_BUFFERED.saturating_sub(buffered) + 320)
+                .min(MAX_CHUNK_PER_TICK)
+                .min(avail);
+            if want > 0 {
+                let mut chunk = Vec::with_capacity(want);
+                mic.shared.drain_into(&mut chunk, want);
+                if !chunk.is_empty() {
+                    write_ring_bytes(addr, self.write_pos, &chunk, &write)?;
+                    self.write_pos = self.write_pos.wrapping_add(chunk.len() as u32);
+                    write(addr + 24, &self.write_pos.to_le_bytes())?;
+                    let new_buf = (buffered + chunk.len()).min(SOUND_PCM_RING_SIZE);
+                    self.buffer_pct = (new_buf as f64 / SOUND_PCM_RING_SIZE as f64) * 100.0;
+                }
+            }
+        }
         Ok(false)
     }
 

@@ -44,10 +44,14 @@ pub fn run_daemon(
     );
     let _ = std::io::stdout().flush();
 
-    let state = Arc::new(Mutex::new(RtlinkDaemonState::initialize(
-        profile_path,
-        scope_port,
-    )));
+    let mut initial_state = RtlinkDaemonState::initialize(profile_path, scope_port);
+    if std::env::var_os("RTLINK_VIRTUAL")
+        .is_some_and(|v| matches!(v.to_str(), Some("1" | "true" | "yes")))
+    {
+        initial_state.transport = "virtual".into();
+        let _ = initial_state.ensure_virtual_device();
+    }
+    let state = Arc::new(Mutex::new(initial_state));
 
     let devices = Arc::clone(&state);
     thread::spawn(move || {

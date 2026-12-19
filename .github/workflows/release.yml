@@ -1,0 +1,307 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (defaults to Cargo.toml version)"
+        required: false
+        default: ""
+        type: string
+      prerelease:
+        description: "Mark release as pre-release (auto-enabled when version contains '-')"
+        required: false
+        default: false
+        type: boolean
+      draft:
+        description: "Create as draft release instead of publishing immediately"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONUTF8: "1"
+  RELEASES_REPO: huigang39/ABD-FOC-Releases
+
+jobs:
+  meta:
+    name: Resolve Release Metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+      draft: ${{ steps.resolve.outputs.draft }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version and flags
+        id: resolve
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, re, tomllib
+          from pathlib import Path
+
+          event = os.environ["GITHUB_EVENT_NAME"]
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          input_ver = os.environ.get("INPUT_VERSION", "").strip().lstrip("v")
+          if event == "push" and ref_name.startswith("v"):
+              version = ref_name[1:]
+          elif input_ver:
+              version = input_ver
+          else:
+              data = tomllib.loads(Path("applications/workbench/Cargo.toml").read_text(encoding="utf-8"))
+              version = data["package"]["version"]
+
+          if not re.fullmatch(r"\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?", version):
+              raise SystemExit(f"Invalid release version: {version}")
+
+          prerelease = ("-" in version) or (os.environ.get("INPUT_PRERELEASE", "false") == "true")
+          draft = os.environ.get("INPUT_DRAFT", "false") == "true"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version={version}\n")
+              out.write(f"tag=v{version}\n")
+              out.write(f"prerelease={'true' if prerelease else 'false'}\n")
+              out.write(f"draft={'true' if draft else 'false'}\n")
+          PY
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+
+  build-windows:
+    name: Build & Package (Windows x64)
+    needs: meta
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Ensure host GCC on Windows
+        shell: pwsh
+        run: |
+          if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
+            foreach ($dir in @('C:\msys64\mingw64\bin', 'C:\msys64\ucrt64\bin', 'C:\mingw64\bin')) {
+              if (Test-Path (Join-Path $dir 'gcc.exe')) {
+                Add-Content -Path $env:GITHUB_PATH -Value $dir
+                $env:PATH = "$dir;$env:PATH"
+                break
+              }
+            }
+          }
+          gcc --version
+
+      - name: Install Inno Setup & Simplified Chinese language file
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $iscc = @(
+            'C:\Program Files (x86)\Inno Setup 7\ISCC.exe',
+            'C:\Program Files\Inno Setup 7\ISCC.exe',
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw "ISCC.exe not found after install" }
+          $innoDir = Split-Path -Parent $iscc
+          $zhIsl = Join-Path $innoDir 'Languages\ChineseSimplified.isl'
+          if (-not (Test-Path $zhIsl)) {
+            New-Item -ItemType Directory -Path (Split-Path -Parent $zhIsl) -Force | Out-Null
+            curl.exe -fsSL --retry 3 -o $zhIsl `
+              'https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseSimplified.isl'
+          }
+          Write-Output "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Prepare signing key and developer verifier
+        shell: pwsh
+        env:
+          RELEASE_SIGNING_KEY_B64: ${{ secrets.RELEASE_SIGNING_KEY_B64 }}
+          RTSTUDIO_VERIFIER_B64: ${{ secrets.RTSTUDIO_VERIFIER_B64 }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:RELEASE_SIGNING_KEY_B64)) {
+            throw "Missing RELEASE_SIGNING_KEY_B64 secret"
+          }
+          if ([string]::IsNullOrWhiteSpace($env:RTSTUDIO_VERIFIER_B64)) {
+            throw "Missing RTSTUDIO_VERIFIER_B64 secret"
+          }
+          $secDir = Join-Path $env:RUNNER_TEMP 'abd-release-secrets'
+          New-Item -ItemType Directory -Path $secDir -Force | Out-Null
+          $keyPath = Join-Path $secDir 'ABD-FOC-Releases.pk8'
+          $verPath = Join-Path $secDir 'developer.verifier'
+          [IO.File]::WriteAllBytes($keyPath, [Convert]::FromBase64String($env:RELEASE_SIGNING_KEY_B64.Trim()))
+          [IO.File]::WriteAllBytes($verPath, [Convert]::FromBase64String($env:RTSTUDIO_VERIFIER_B64.Trim()))
+          Write-Output "SIGNING_KEY_FILE=$keyPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Output "RTSTUDIO_VERIFIER_FILE=$verPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build, test, sign, and package Windows release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./scripts/packaging/package_public.ps1 `
+            -Version "${{ needs.meta.outputs.version }}" `
+            -SigningKey "$env:SIGNING_KEY_FILE" `
+            -Iscc "$env:ISCC" `
+            -Ci
+
+      - name: Clean up temporary secrets
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'abd-release-secrets') -ErrorAction SilentlyContinue
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/ABD-FOC/v${{ needs.meta.outputs.version }}/*
+          if-no-files-found: error
+
+  build-macos:
+    name: Build & Package (macOS arm64)
+    needs: [meta, build-windows]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download signed components.json from Windows job
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: target/ci-components
+          pattern: components.json
+
+      - name: Prepare developer verifier
+        shell: bash
+        env:
+          RTSTUDIO_VERIFIER_B64: ${{ secrets.RTSTUDIO_VERIFIER_B64 }}
+        run: |
+          if [ -z "$RTSTUDIO_VERIFIER_B64" ]; then
+            echo "Missing RTSTUDIO_VERIFIER_B64 secret" >&2
+            exit 1
+          fi
+          SEC_DIR="$RUNNER_TEMP/abd-release-secrets"
+          mkdir -p "$SEC_DIR"
+          OUT="$SEC_DIR/developer.verifier" python3 -c 'import base64, os, pathlib; pathlib.Path(os.environ["OUT"]).write_bytes(base64.b64decode(os.environ["RTSTUDIO_VERIFIER_B64"].strip()))'
+          echo "RTSTUDIO_VERIFIER_FILE=$SEC_DIR/developer.verifier" >> "$GITHUB_ENV"
+
+      - name: Build, test, and package macOS release
+        shell: bash
+        run: |
+          chmod +x ./scripts/packaging/package_macos.sh
+          ./scripts/packaging/package_macos.sh \
+            --version "${{ needs.meta.outputs.version }}" \
+            --arch arm64 \
+            --components-manifest target/ci-components/components.json \
+            --ci
+
+      - name: Clean up temporary secrets
+        if: always()
+        shell: bash
+        run: |
+          rm -rf "$RUNNER_TEMP/abd-release-secrets"
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/ABD-FOC/v${{ needs.meta.outputs.version }}/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish to ABD-FOC-Releases
+    needs: [meta, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: release-assets
+
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-macos
+          path: release-assets
+
+      - name: Inspect assets and publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          VERSION: ${{ needs.meta.outputs.version }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+          DRAFT: ${{ needs.meta.outputs.draft }}
+        run: |
+          ls -lh release-assets
+
+          if gh release view "$TAG" -R "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release delete "$TAG" -R "$RELEASES_REPO" --yes --cleanup-tag
+          fi
+
+          FLAGS=()
+          if [ "$PRERELEASE" = "true" ]; then
+            FLAGS+=(--prerelease)
+          fi
+          if [ "$DRAFT" = "true" ]; then
+            FLAGS+=(--draft)
+          fi
+
+          NOTES=$(cat <<EOF
+          ## ABD-FOC ${TAG}
+
+          - **Windows x64**：安装程序 \`ABD-FOC-${VERSION}-windows-x64-setup.exe\`、应用更新包 \`ABD-FOC-${VERSION}-windows-x64.zip\` 及签名清单 \`app-update.json\`
+          - **macOS (Apple Silicon)**：镜像 \`ABD-FOC-${VERSION}-macos-arm64.dmg\` 与压缩包 \`ABD-FOC-${VERSION}-macos-arm64.zip\`
+          - **在线组件包（v${VERSION}）**：源码库 \`ABD-FOC-Codebase-${VERSION}.zip\`、STM32H7 SDK \`ABD-FOC-SDK-stm32h7-${VERSION}.zip\`、HPM5E SDK \`ABD-FOC-SDK-hpm5e-${VERSION}.zip\` 与签名清单 \`components.json\`
+          - 校验文件：\`SHA256SUMS.txt\`、\`SHA256SUMS-macos-arm64.txt\`
+          EOF
+          )
+
+          gh release create "$TAG" release-assets/* \
+            -R "$RELEASES_REPO" \
+            --title "ABD-FOC ${TAG}" \
+            --notes "$NOTES" \
+            "${FLAGS[@]}"
+
+          echo "Published ${RELEASES_REPO} ${TAG}"

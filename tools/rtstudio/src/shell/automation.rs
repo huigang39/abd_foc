@@ -191,6 +191,10 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
         "toolchainsPending": code["buildEnv"]["toolchainsPending"],
         "scopeChannelCount": ui_auto_ctx.scope_buf.borrow().channels.len(),
     });
+    out["linkTransport"] = lfast["transport"].clone();
+    out["faultBits"] = lfast["txpdoValues"]["fault_bits"].clone();
+    out["errorCode"] = lfast["txpdoValues"]["error_code"].clone();
+    out["scopeChannels"] = json!(ui_auto_ctx.scope_buf.borrow().channels.clone());
     out["floatingPanels"] = json!(ui_auto_ctx.floating_panel_ids());
     (crate::extension::current().snapshot)(&ui_auto_ctx, &lfast, &mut out);
     out["presentation"] = json!({
@@ -229,6 +233,15 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
             .into_iter()
             .flatten()
             .filter(|e| crate::state::sdo::visible_sdo_entry(e, offline))
+            .count()
+    );
+    out["sdoLoaded"] = json!(!offline && lf["sdoEntries"].as_array().is_some_and(|a| !a.is_empty()));
+    out["sdoModifiedCount"] = json!(
+        entries
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["modified"] == true)
             .count()
     );
     out

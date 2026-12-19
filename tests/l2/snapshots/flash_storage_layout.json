@@ -1,0 +1,121 @@
+{
+  "cParameterStorageAbi": {
+    "dataMaxBytes": 4096,
+    "magic": 827474256,
+    "mailboxBytes": 512,
+    "maxEntries": 192,
+    "maxSlots": 256,
+    "recordBuckets": 256,
+    "recordHeaderBytes": 24,
+    "sectorBytes": 131072,
+    "slotBytes": 8192,
+    "snapshotStructBytes": 32
+  },
+  "representativeProjects": {
+    "NEO_75H_LD": {
+      "board": null,
+      "flashLayout": {
+        "backup": {
+          "fault-records": {
+            "address": 135135232,
+            "maxBytes": 131072
+          },
+          "motion-calibration": {
+            "address": 135004160,
+            "maxBytes": 131072
+          },
+          "parameters": {
+            "address": 134873088,
+            "maxBytes": 131072
+          }
+        },
+        "cm4": {
+          "address": 135266304,
+          "maxBytes": 1048576
+        },
+        "cm7": {
+          "address": 134348800,
+          "bootVectorAddress": 134742016,
+          "maxBytes": 524288
+        },
+        "layers": {
+          "algo": {
+            "address": 134479872,
+            "maxBytes": 131072
+          },
+          "app": {
+            "address": 134610944,
+            "maxBytes": 262144
+          },
+          "hw": {
+            "address": 134348800,
+            "maxBytes": 131072
+          }
+        },
+        "preserved": [
+          {
+            "address": 134217728,
+            "maxBytes": 131072,
+            "name": "external Bootloader"
+          },
+          {
+            "address": 135266304,
+            "maxBytes": 1048576,
+            "name": "external CM4"
+          }
+        ]
+      },
+      "mcu": "STM32H745"
+    },
+    "YITA_100P": {
+      "board": null,
+      "flashLayout": {
+        "backup": {
+          "fault-records": {
+            "address": 2148528128,
+            "maxBytes": 4096
+          },
+          "motion-calibration": {
+            "address": 2148524032,
+            "maxBytes": 4096
+          },
+          "parameters": {
+            "address": 2148519936,
+            "maxBytes": 4096
+          }
+        },
+        "layers": {
+          "algo": {
+            "address": 2147946496,
+            "maxBytes": 286720
+          },
+          "app": {
+            "address": 2148233216,
+            "maxBytes": 286720
+          },
+          "hw": {
+            "address": 2147516416,
+            "maxBytes": 430080
+          }
+        },
+        "parameters": {
+          "address": 2148519936,
+          "maxBytes": 4096
+        },
+        "preserved": [
+          {
+            "address": 2147483648,
+            "maxBytes": 32768,
+            "name": "external Bootloader"
+          }
+        ],
+        "rv32": {
+          "address": 2147516416,
+          "maxBytes": 1003520
+        }
+      },
+      "mcu": "HPM5E3Y"
+    }
+  },
+  "schemaVersion": 1
+}

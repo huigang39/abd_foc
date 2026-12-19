@@ -1,6 +1,7 @@
 #![allow(clippy::too_many_arguments)]
 
 mod catalog;
+pub(crate) mod contracts;
 use crate::terminal::{tr, tr_format};
 use catalog::run_catalog;
 use serde_json::{Value, json};
@@ -224,6 +225,7 @@ pub fn run(
     if !matches!(
         action,
         "catalog"
+            | "contracts"
             | "inspect"
             | "init"
                 | "generate"
@@ -249,6 +251,18 @@ pub fn run(
     }
 
     let root = resolve_root(args)?;
+
+    if action == "contracts" {
+        let project_cfg = if let Some(project_arg) = find_option(args, "--project") {
+            let project_path = crate::paths::resolve_project_file(Path::new(&project_arg));
+            let overrides = collect_options(args, "--set");
+            let (_, cfg) = load_project_configuration(&project_path, &overrides)?;
+            Some(cfg)
+        } else {
+            None
+        };
+        return contracts::export_contracts(&root, project_cfg.as_ref());
+    }
 
     if action == "serve" {
         let proj = find_option(args, "--project").map(PathBuf::from);

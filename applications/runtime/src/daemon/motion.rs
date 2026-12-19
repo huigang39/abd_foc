@@ -160,6 +160,24 @@ impl RtlinkDaemonState {
                     self.apply_declarative_writes(&writes);
                 }
             }
+        } else if self.midi.is_live_active() {
+            if !self.is_drive_enabled() {
+                self.midi.settings_dirty = true;
+                self.last_sound_step_at = Instant::now();
+                return;
+            }
+            let elapsed = self.last_sound_step_at.elapsed().as_secs_f64();
+            let urgent = !self.sound_frame_dirty && self.midi.has_live_urgent();
+            if elapsed >= 0.004 || urgent {
+                self.last_sound_step_at = Instant::now();
+                let curr_lim = self.midi_current_limit_a();
+                if let Some(frame) =
+                    self.midi.step_live_mailbox_sound(elapsed.clamp(0.001, 0.05), curr_lim)
+                {
+                    self.pending_sound_frame = Some(frame);
+                    self.sound_frame_dirty = true;
+                }
+            }
         } else {
             if !self.midi.playing {
                 self.midi_preview_auto_disable = false;

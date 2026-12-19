@@ -1,16 +1,13 @@
-"""Run with python tests/firmware/integration/actuator_sdo.py <rtcode build directory>."""
 import argparse
 from pathlib import Path
 import subprocess
 import tempfile
 
-parser = argparse.ArgumentParser(description=__doc__)
+parser = argparse.ArgumentParser()
 parser.add_argument("build", type=Path)
 parser.add_argument("--cc", default="gcc")
-parser.add_argument("--benchmark", action="store_true",
-                    help="measure SDO staging and checksums on the host CPU")
 args = parser.parse_args()
-source = Path(__file__).with_name("benchmark_sdo.c" if args.benchmark else "actuator_sdo.c")
+source = Path(__file__).with_name("actuator_sdo.c")
 root = args.build.resolve() / "firmware"
 if not (root / "sdo/runtime_parameters.h").is_file():
     parser.error("pass a generated firmware build with runtime_parameters.h")
@@ -28,7 +25,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "static inline uint32_t platform_irq_save(void) { return 0; }\n"
         "static inline void platform_irq_restore(uint32_t n) { (void)n; }\n"
         "static inline void platform_fence(void) {}\n", encoding="ascii")
-    subprocess.run([args.cc, "-std=c11", "-O2" if args.benchmark else "-O1", "-flto", "-Wall", "-Wextra",
+    subprocess.run([args.cc, "-std=c11", "-O1", "-flto", "-Wall", "-Wextra",
                     f"-I{tmp}", *(f"-I{d}" for d in headers), source,
                     *units, "-lm", "-o", binary], check=True)
     subprocess.run([binary], check=True)

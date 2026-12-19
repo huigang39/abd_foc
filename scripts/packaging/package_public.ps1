@@ -5,6 +5,7 @@ param(
     [string]$SigningKey = "$env:USERPROFILE\.abd-foc-release\ABD-FOC-Releases.pk8",
     [string]$Iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe",
     [switch]$UseStagedBinaries,
+    [switch]$Ci,
     [switch]$SkipTests
 )
 $ErrorActionPreference = 'Stop'
@@ -39,7 +40,9 @@ try {
         }
     }
     if (-not $SkipTests) {
-        python -X utf8 (Join-Path $repoRoot 'tests/run.py') --bin-dir (Resolve-Path $bins).Path
+        $testArgs = @((Join-Path $repoRoot 'tests/run.py'), '--bin-dir', (Resolve-Path $bins).Path)
+        if ($Ci) { $testArgs += '--ci' }
+        python -X utf8 @testArgs
         if ($LASTEXITCODE -ne 0) { throw "Pre-release tests failed ($LASTEXITCODE)." }
     }
     $publisher = Join-Path $bins 'rt-publish.exe'
@@ -66,6 +69,19 @@ try {
     Write-DependencyNotices $metadata $payload
     & $publisher pack $payload $out $repo $Version $SigningKey
     if ($LASTEXITCODE -ne 0) { throw 'Signing failed' }
+    if (-not (Test-Path -LiteralPath $Iscc)) {
+        $detectedIscc = @(
+            (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
+            'C:\Program Files (x86)\Inno Setup 7\ISCC.exe',
+            'C:\Program Files\Inno Setup 7\ISCC.exe',
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe',
+            "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+        ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+        if (-not $detectedIscc) { throw "Inno Setup compiler ISCC.exe not found (checked '$Iscc' and standard paths)" }
+        $Iscc = $detectedIscc
+    }
     $numeric = ($Version -split '-')[0] + '.0'
     $stage = [IO.Directory]::CreateTempSubdirectory('abd-installer-').FullName
     $setup = "ABD-FOC-$Version-windows-x64-setup.exe"

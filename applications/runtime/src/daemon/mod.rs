@@ -5,6 +5,7 @@ mod diagnostics;
 mod ethercat_pdo;
 mod fault_reset;
 mod flash_progress;
+mod mic_capture;
 mod programming;
 mod hardware;
 mod mailbox;
@@ -14,6 +15,7 @@ pub use records::{recordings, recording_history};
 mod rpc;
 mod snapshot;
 mod telemetry;
+mod virtual_device;
 mod workflow;
 pub use rpc::handle_rpc_request;
 mod server;
@@ -72,6 +74,7 @@ pub struct RtlinkDaemonState {
     probe_serials: Vec<u32>,
     live_jlink: Option<Jlink>,
     shared_jlink: Option<share::ActiveSessionInfo>,
+    virtual_device: Option<Arc<virtual_device::VirtualActuator>>,
     network_adapters: Vec<Value>,
     pub jlink_probe: String,
     pub jlink_device: String,
@@ -187,6 +190,7 @@ impl RtlinkDaemonState {
             probe_serials: Vec::new(),
             live_jlink: None,
             shared_jlink: None,
+            virtual_device: None,
             network_adapters: Vec::new(),
             jlink_probe: String::new(),
             jlink_device: String::new(),
@@ -615,7 +619,7 @@ impl RtlinkDaemonState {
     }
 
     fn has_seqlock_mailbox(&self) -> bool {
-        self.transport == "jlink"
+        matches!(self.transport.as_str(), "jlink" | "virtual")
             && self
                 .profile
                 .connection
@@ -623,6 +627,26 @@ impl RtlinkDaemonState {
                 .as_ref()
                 .is_some_and(|m| m.protocol == "seqlock-v4")
             && self.profile.mailbox_base_address().is_some()
+    }
+
+    pub(super) fn ensure_virtual_device(
+        &mut self,
+    ) -> Result<Arc<virtual_device::VirtualActuator>, String> {
+        let mbox_base = self
+            .profile
+            .mailbox_base_address()
+            .unwrap_or(0x2000_0000);
+        let params_base = parameters::address(&self.profile).unwrap_or(0x2000_0200);
+        if let Some(existing) = &self.virtual_device {
+            existing.reconfigure(mbox_base, params_base);
+            return Ok(Arc::clone(existing));
+        }
+        let dev = Arc::new(virtual_device::VirtualActuator::new(
+            mbox_base,
+            params_base,
+        ));
+        self.virtual_device = Some(Arc::clone(&dev));
+        Ok(dev)
     }
 
     fn has_canfd_pdo(&self) -> bool {

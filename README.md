@@ -1,6 +1,6 @@
 # ABD-FOC 目录说明
 
-从 [固件与主机测试](tests/firmware/README.md)、[RTCode 工程服务](applications/firmware/README.md)、[RTStudio 面板](tools/rtstudio/README.md) 或 [性能测试](tests/performance/README.md) 进入具体模块。
+从 [固件与主机测试](tests/l1/firmware/README.md)、[测试体系与发版门禁](docs/testing-and-release-gate.md)、[RTCode 工程服务](applications/firmware/README.md) 或 [RTStudio 面板](tools/rtstudio/README.md) 进入具体模块。
 
 ## 安装与组件管理
 
@@ -63,7 +63,7 @@ PSC3 iGaN 预设使用两个 RS-485 端口。当前 PSC3 平台尚未实现参�
 | 导入波形、查找触发与分析频谱 | [rtscope 命令行](applications/workbench/scope/src/main.rs) | [数据输入](tools/rtscope/src/input/) · [触发与统计](tools/rtscope/src/daemon/frame/) · [共享 FFT](tools/shared/src/spectrum_math.rs) |
 | 修改运动与激励算法 | [运动库](applications/motion/src/lib.rs) | [摩擦辨识](applications/motion/src/friction/) · [重力补偿](applications/motion/src/gravity/) · [MIDI 节拍换算](applications/motion/src/midi/tempo.rs) |
 
-在仓库根目录运行 `python3 tests/run.py` 执行完整回归与发版前检查（包含依赖边界、主机侧 C 固件逻辑、Rust 工作区测试、全部执行器工程严格校验、SDO 代码生成与集成、RTCode/RTScope 回归及 RTStudio 隔离桌面检查）。日常快速回归可运行 `python3 tests/run.py --quick`，无头 CI 环境使用 `python3 tests/run.py --ci`。也可以分别运行 `cargo test --workspace --locked`、`python3 tests/architecture.py` 和 `python3 tests/firmware/run.py`。
+在仓库根目录运行 `python3 tests/run.py` 执行完整 L1–L4 回归与发版前检查（包含依赖边界、主机侧 C 固件逻辑、Rust 工作区测试、17 工程矩阵、契约快照、SDO 代码生成与集成、无头/桌面虚拟执行器 SIL E2E 及台架冒烟干跑）。日常快速回归可运行 `python3 tests/run.py --quick`，无头 CI 环境使用 `python3 tests/run.py --ci`。也可以分别运行 `cargo test --workspace --locked`、`python3 tests/l1/architecture.py` 和 `python3 tests/l1/firmware/run.py`。
 
 ## 工程与固件
 

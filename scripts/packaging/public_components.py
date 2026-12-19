@@ -1,14 +1,15 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "target" / "public-components"
-LIBRARY = "2.8.10"
-LIBRARY_SHA256 = "9c9d75cd5c2f65aeb73dd12a0a44455368bb110e768c32c41c0f8567703d1725"
+LIBRARY = "0.0.1"
+LIBRARY_SHA256 = "877eb26c0ee7f5f02f91c976c8d5ecf6274ad7997ae9bc8cf609015ab021a556"
 UPSTREAM = {
     "stm": ("STMicroelectronics/STM32CubeH7", "4a358b8aad71369e1af744ad54e28235c578882f"),
     "cmsis": ("STMicroelectronics/cmsis_device_h7", "277b283ad9ab79ea85ee42920e371b019d7defb0"),
@@ -41,7 +42,8 @@ def vendor_files(folder, packages):
                 path = CACHE / blob["sha"]
                 if not path.is_file():
                     url = f"https://raw.githubusercontent.com/{repo}/{revision}/{name}"
-                    subprocess.run(["curl.exe", "-q", "-fsSL", "--retry", "3", "--proto", "=https",
+                    curl_bin = "curl.exe" if os.name == "nt" else "curl"
+                    subprocess.run([curl_bin, "-q", "-fsSL", "--retry", "3", "--proto", "=https",
                                     "--max-time", "60", "-o", path, url], check=True)
             data = path.read_bytes()
             if len(data) != blob["size"]:
@@ -83,8 +85,8 @@ def package(version, out, publisher, secret):
     assets = {}
     for component, name, release, files in (
         ("codebase", "Codebase", LIBRARY, public_files()),
-        ("stm32h7", "SDK-stm32h7", "1.13.1", vendor_files("stm32h7-sdk", ST)),
-        ("hpm5e", "SDK-hpm5e", "1.13.0", vendor_files("hpm-sdk", HPM)),
+        ("stm32h7", "SDK-stm32h7", "0.0.1", vendor_files("stm32h7-sdk", ST)),
+        ("hpm5e", "SDK-hpm5e", "0.0.1", vendor_files("hpm-sdk", HPM)),
     ):
         path = out / f"ABD-FOC-{name}-{release.replace('+', '-')}.zip"
         with zipfile.ZipFile(path, "w") as z:

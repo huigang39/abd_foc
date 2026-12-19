@@ -32,6 +32,25 @@ fn load_scope_profile(state: &mut RtscopeDaemonState) {
 }
 
 #[test]
+fn scope_diagnostics_reports_sample_counts_and_channel_stats() {
+    let mut state = RtscopeDaemonState::new(1000, 2.0);
+    load_scope_profile(&mut state);
+    state.ingest(0.0, &["rate".into(), "inlet".into()], &[-2.0, 1.0]);
+    state.ingest(0.01, &["rate".into(), "inlet".into()], &[4.0, 3.0]);
+    let reply = handle_rpc_request(
+        &mut state,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "scope.diagnostics", "params": {}}),
+    );
+    let res = &reply["result"];
+    assert_eq!(res["sampleSeq"], 2);
+    assert_eq!(res["bufferedRows"], 2);
+    assert_eq!(res["channelStats"]["rate"]["min"], -2.0);
+    assert_eq!(res["channelStats"]["rate"]["max"], 4.0);
+    assert_eq!(res["channelStats"]["rate"]["mean"], 1.0);
+    assert_eq!(res["channelStats"]["inlet"]["last"], 3.0);
+}
+
+#[test]
 fn falling_edge_and_summary_match_the_plotted_window() {
     let mut s = RtscopeDaemonState::new(1000, 1.);
     s.window_s = 1.;

@@ -1,6 +1,6 @@
 {
   "id": "abd-foc",
-  "version": "2.8.10",
+  "version": "0.0.1",
   "files": [
     {
       "path": "bootloader/core/boot_hash.c",
@@ -1071,6 +1071,20 @@
       "feature": "board-common"
     },
     {
+      "path": "firmware/application/communication/host/host_test_probe.c",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/application/communication/host/host_test_probe.h",
+      "moduleId": "app-communication",
+      "executionModule": "app-scheduler",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
       "path": "firmware/application/communication/monitor/variable_monitor.h",
       "moduleId": "app-communication",
       "layer": "application",
@@ -1121,6 +1135,16 @@
     },
     {
       "path": "firmware/application/fault/fault.h",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/fault/fault_selftest.c",
+      "moduleId": "app-fault",
+      "layer": "application"
+    },
+    {
+      "path": "firmware/application/fault/fault_selftest.h",
       "moduleId": "app-fault",
       "layer": "application"
     },
@@ -2639,6 +2663,18 @@
     },
     {
       "path": "firmware/sdo/storage/parameter_store.h",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/sdo/storage/parameter_test_probe.c",
+      "moduleId": "app-params",
+      "layer": "application",
+      "feature": "board-common"
+    },
+    {
+      "path": "firmware/sdo/storage/parameter_test_probe.h",
       "moduleId": "app-params",
       "layer": "application",
       "feature": "board-common"

@@ -9,7 +9,7 @@ pub fn schema() -> Vec<Value> {
     vec![
         json!({"name":"history","description":tr("Read recorded samples offline","只读查询设备和历史波形"),"usage":"rtlink history --devices <project/devices> --query <JSON> --compact"}),
         json!({"name": "records", "description": tr("List device recordings or export a session or calibration", "列出设备记录，或按编号导出波形 CSV 或校准曲线"), "usage": "rtlink records --dir <project/devices/SN> [--session <id> | --calibration <id>]"}),
-        json!({"name": "daemon", "args": ["[--port <port>]", "[--profile <profile.json>]", "[--scope-port <port>]"], "description": tr("Run shared background rtlink JSON-RPC daemon for concurrent rtstudio GUI and CLI access", "启动 rtlink 后台通信服务，工作台和命令行可同时使用该服务")}),
+        json!({"name": "daemon", "args": ["[--port <port>]", "[--profile <profile.json>]", "[--scope-port <port>]", "[--virtual]"], "description": tr("Run shared background rtlink JSON-RPC daemon for concurrent rtstudio GUI and CLI access (pass --virtual to default to in-memory loopback actuator)", "启动 rtlink 后台通信服务，工作台和命令行可同时使用该服务（传入 --virtual 默认启用内存环回虚拟执行器）")}),
         json!({"name": "midi", "args": ["--file <song.mid>"], "description": tr("Inspect MIDI excitation notes and piano-roll vector canvas preview", "解析 MIDI 激励乐曲音符与钢琴卷帘矢量预览帧")}),
     ]
 }
@@ -48,6 +48,9 @@ fn daemon(args: &[String]) -> Result<Value, String> {
         .unwrap_or(0);
     let scope_port = find_option(args, "--scope-port").and_then(|s| s.parse::<u16>().ok());
     let prof = find_option(args, "--profile");
+    if args.iter().any(|a| a == "--virtual") {
+        unsafe { std::env::set_var("RTLINK_VIRTUAL", "1") };
+    }
     crate::daemon::run_daemon(port, prof.as_deref().map(Path::new), scope_port)
 }
 

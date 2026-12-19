@@ -1,6 +1,7 @@
 use super::*;
 mod audio;
 mod canvas;
+mod keyboard;
 mod local;
 mod settings;
 mod synth;
@@ -81,6 +82,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
     let scrubbing = signal(None::<(f64, f64, f64)>);
     let clip_range = signal(None::<(f64, f64)>);
     let select_mode = signal(false);
+    let keyboard_open = signal(false);
     let clip_drag = signal(None::<ClipDrag>);
     let overview_drag = signal(None::<(f64, f64)>);
     let scrub_send = midi_scrubber(ctx.clone());
@@ -453,6 +455,58 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             .text_color(pal::TEXT_MUTED)
                             .into_element()
                     }))
+                    .child({
+                        let c_mic_btn = c.clone();
+                        let mic_active_memo = computed(move || {
+                            full_sig.get()["midi"]["audio"]["micActive"] == true
+                        });
+                        dynamic(move || {
+                            let active = mic_active_memo.get();
+                            let cm = c_mic_btn.clone();
+                            compact_btn_with_icon(
+                                if active { "收音中" } else { "收音" },
+                                Some("mic"),
+                                active,
+                                move || {
+                                    if !is_conn {
+                                        cm.push_toast(
+                                            "warning",
+                                            "未连接设备",
+                                            "请先通过 J-Link 连接关节后再开启实时收音",
+                                        );
+                                        return;
+                                    }
+                                    cm.call_rtlink("audio.mic_toggle", json!({}), None);
+                                },
+                            )
+                        })
+                    })
+                    .child({
+                        let c_kb_btn = c.clone();
+                        let l_kb_btn = local.clone();
+                        dynamic(move || {
+                            let open = keyboard_open.get();
+                            let ck = c_kb_btn.clone();
+                            let lk = l_kb_btn.clone();
+                            compact_btn_with_icon("键盘", Some("keyboard"), open, move || {
+                                let next = !keyboard_open.get_untracked();
+                                keyboard_open.set(next);
+                                if !next {
+                                    if is_conn {
+                                        let orch = ck.orch.clone();
+                                        ck.spawn_task(async move {
+                                            let _ = nsh_core::element::blocking(move || {
+                                                orch.call("rtlink", "midi.live_all_off", json!({}))
+                                            })
+                                            .await;
+                                        });
+                                    } else {
+                                        lk.live_all_off();
+                                    }
+                                }
+                            })
+                        })
+                    })
                     .child({
                         let loop_memo = computed(move || {
                             full_sig.get()["midi"]["loop"].as_bool().unwrap_or(false)
@@ -945,6 +999,129 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .size_full(),
             );
 
+        let c_mic_bar = c.clone();
+        let fast_mic = fast_sig;
+        let full_mic = c.link_full;
+        let mic_active_bar = computed(move || full_mic.get()["midi"]["audio"]["micActive"] == true);
+        let mic_strip = dynamic(move || {
+            if !mic_active_bar.get() {
+                return view().into_element();
+            }
+            let cm_gate = c_mic_bar.clone();
+            let cm_gain = c_mic_bar.clone();
+            let cm_stop = c_mic_bar.clone();
+            let gate_memo = computed(move || {
+                full_mic.get()["midi"]["audio"]["micNoiseGate"]
+                    .as_bool()
+                    .unwrap_or(true)
+            });
+            let gain_memo = computed(move || {
+                full_mic.get()["midi"]["audio"]["micGain"]
+                    .as_f64()
+                    .unwrap_or(2.0)
+            });
+            view()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .px_3()
+                .py_1p5()
+                .gap_2()
+                .bg(pal::card_subtle())
+                .border_b_1()
+                .border_color(pal::BORDER)
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(status_badge("实时收音 → 电机", "danger"))
+                        .child(
+                            view()
+                                .w(px(140.0))
+                                .h(px(10.0))
+                                .child(
+                                    canvas(move || {
+                                        let lvl = fast_mic.get()["midi"]["audio"]["micLevelPct"]
+                                            .as_f64()
+                                            .unwrap_or(0.0)
+                                            .clamp(0.0, 100.0) as f32;
+                                        paint_mic_vu_meter(140.0, 10.0, lvl, dark())
+                                    })
+                                    .size_full(),
+                                ),
+                        )
+                        .child(dynamic(move || {
+                            let af = &fast_mic.get()["midi"]["audio"];
+                            let buf_pct = af["bufferPct"].as_f64().unwrap_or(0.0);
+                            let ms = (buf_pct / 100.0 * 256.0).round();
+                            text(format!("缓冲 {ms:.0} ms"))
+                                .app_class("tabular-nums")
+                                .text_size(px(11.0))
+                                .font_family(pal::FONT_MONO)
+                                .text_color(pal::TEXT_MUTED)
+                                .into_element()
+                        })),
+                )
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .child(dynamic(move || {
+                            let cur_g = gain_memo.get();
+                            let cg = cm_gain.clone();
+                            let choices = [
+                                (1.0_f64, "1×"),
+                                (2.0_f64, "2×"),
+                                (3.5_f64, "3.5×"),
+                                (5.0_f64, "5×"),
+                            ];
+                            let mut row = view().flex().flex_row().items_center().gap_1();
+                            for (val, lbl) in choices {
+                                let active = (cur_g - val).abs() < 0.4;
+                                let c_one = cg.clone();
+                                row = row.child(compact_btn(lbl, active, move || {
+                                    c_one.call_rtlink("audio.mic_set", json!({"gain": val}), None);
+                                }));
+                            }
+                            row.into_element()
+                        }))
+                        .child(dynamic(move || {
+                            let ng = gate_memo.get();
+                            let cg = cm_gate.clone();
+                            compact_btn("降噪门限", ng, move || {
+                                cg.call_rtlink("audio.mic_set", json!({"noiseGate": !ng}), None);
+                            })
+                        }))
+                        .child(action_btn(
+                            "停止收音",
+                            Some("stop"),
+                            BtnTone::Danger,
+                            false,
+                            move || {
+                                cm_stop.call_rtlink("audio.mic_stop", json!({}), None);
+                            },
+                        )),
+                )
+                .into_element()
+        });
+
+        let c_kb = c.clone();
+        let l_kb = local.clone();
+        let keyboard_dock = dynamic(move || {
+            if keyboard_open.get() {
+                keyboard::render(&c_kb, is_conn, l_kb.clone())
+            } else {
+                view().into_element()
+            }
+        });
+
         let controls = settings::render(&c, file_controls, clip_range, select_mode, audio_loaded);
         if audio_loaded {
             let peaks_paint = Rc::clone(&audio_peaks);
@@ -1210,8 +1387,10 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .size_full()
                 .min_h(px(0.))
                 .child(top_bar)
+                .child(mic_strip)
                 .child(wave_canvas)
                 .child(audio_overview_bar)
+                .child(keyboard_dock)
                 .into_element();
             return (audio_view, controls);
         }
@@ -1222,11 +1401,41 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             .size_full()
             .min_h(px(0.))
             .child(top_bar)
+            .child(mic_strip)
             .child(roll_canvas)
             .child(overview_bar)
+            .child(keyboard_dock)
             .into_element();
         (piano, controls)
     })
+}
+
+fn paint_mic_vu_meter(width: f32, height: f32, level_pct: f32, is_dark: bool) -> nsh_core::element::Painter {
+    use rtstudio_ui::canvas_plot::{rect_bounds, rgb_c};
+    let track = if is_dark { [38, 43, 52] } else { [222, 226, 234] };
+    let fill_col = if level_pct > 82.0 {
+        [235, 76, 86]
+    } else if level_pct > 55.0 {
+        [238, 178, 46]
+    } else if is_dark {
+        [186, 232, 92]
+    } else {
+        [132, 184, 24]
+    };
+    let fill_w = (width * (level_pct / 100.0).clamp(0.0, 1.0)).max(0.0);
+    let mut p = nsh_core::element::Painter::new()
+        .fill_style(rgb_c(track[0], track[1], track[2]))
+        .begin_path()
+        .round_rect(rect_bounds(0.0, 0.0, width, height), px(height * 0.5))
+        .fill();
+    if fill_w >= 2.0 {
+        p = p
+            .fill_style(rgb_c(fill_col[0], fill_col[1], fill_col[2]))
+            .begin_path()
+            .round_rect(rect_bounds(0.0, 0.0, fill_w, height), px(height * 0.5))
+            .fill();
+    }
+    p
 }
 
 fn audio_scrubber(ctx: StudioCtx) -> impl Fn(f64, bool) + Clone {

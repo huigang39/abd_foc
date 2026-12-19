@@ -63,7 +63,7 @@ pub(super) fn handle_with_progress(
         "state.get" | "state.full" => Ok(state.build_full_state()),
         "state.fast" => Ok(state.build_fast_state()),
         "workflow.start" | "gravity.start_id" | "gravity.toggle_comp" | "midi.toggle_play"
-        | "audio.toggle_play" | "waveform.toggle" | "control.set_sensorless" | "control.tune" if state.jog_deadline.is_some() => {
+        | "midi.live_note" | "audio.toggle_play" | "audio.mic_toggle" | "waveform.toggle" | "control.set_sensorless" | "control.tune" if state.jog_deadline.is_some() => {
             Err("限时试转尚未结束，请先失能停机".into())
         }
         "conn.set"
@@ -75,7 +75,9 @@ pub(super) fn handle_with_progress(
         | "gravity.start_id"
         | "gravity.toggle_comp"
         | "midi.toggle_play"
+        | "midi.live_note"
         | "audio.toggle_play"
+        | "audio.mic_toggle"
         | "waveform.toggle"
         | "conn.reboot"
         | "conn.reset"
@@ -220,6 +222,20 @@ pub(super) fn handle_with_progress(
                 let mut live = state.live_jlink.take();
                 state.release_jlink(&mut live);
                 state.push_log("info", "connect", "已断开设备连接");
+            } else if state.transport == "virtual" {
+                let dev = state.ensure_virtual_device()?;
+                if let Err(e) = state.begin_jlink_session(
+                    |addr, out| dev.read(addr, out),
+                    |addr, data| dev.write(addr, data),
+                ) {
+                    state.finish_records();
+                    return Err(e);
+                }
+                state.push_log(
+                    "info",
+                    "connect",
+                    "已连接虚拟执行器（内存环回 · Seqlock-v4）",
+                );
             } else if state.transport == "jlink" {
                 let selected = state.jlink_probe.parse::<u32>().ok();
                 if selected.is_none_or(|serial| !state.probe_serials.contains(&serial)) {
@@ -551,7 +567,7 @@ pub(super) fn handle_with_progress(
             state.workflow_active_variant.clear();
             state.workflow_scatter.clear();
             state.archive.cancel();
-            if matches!(state.transport.as_str(), "jlink" | "canfd") {
+            if matches!(state.transport.as_str(), "jlink" | "canfd" | "virtual") {
                 state.reboot_requested = true;
             } else {
                 let mut writes = serde_json::Map::new();
@@ -894,6 +910,72 @@ pub(super) fn handle_with_progress(
             "txpdo": state.txpdo_values,
             "rxpdo": state.rxpdo_values
         })),
+        "test.virtual_state" => {
+            let dev = state.ensure_virtual_device()?;
+            Ok(dev.snapshot())
+        }
+        "test.virtual_config" => {
+            let dev = state.ensure_virtual_device()?;
+            dev.configure(params);
+            Ok(dev.snapshot())
+        }
+        "test.inject_fault" => {
+            let dev = state.ensure_virtual_device()?;
+            let bits = params["faultBits"]
+                .as_u64()
+                .or_else(|| {
+                    params["faultBits"]
+                        .as_str()
+                        .and_then(|s| parse_hex_or_u32(s, "faultBits").ok().map(u64::from))
+                })
+                .unwrap_or(2) as u32;
+            let code = params["errorCode"]
+                .as_u64()
+                .or_else(|| {
+                    params["errorCode"]
+                        .as_str()
+                        .and_then(|s| parse_hex_or_u32(s, "errorCode").ok().map(u64::from))
+                })
+                .unwrap_or(0x2310) as u16;
+            let persistent = params["persistent"].as_bool().unwrap_or(false);
+            dev.inject_fault(bits, code, persistent);
+            state.push_log(
+                "warn",
+                "virtual-test",
+                format!(
+                    "虚拟执行器注入故障 0x{bits:08X} (error=0x{code:04X}, persistent={persistent})"
+                ),
+            );
+            state.revision += 1;
+            Ok(dev.snapshot())
+        }
+        "test.clear_condition" => {
+            let dev = state.ensure_virtual_device()?;
+            let bits = params.get("faultBits").and_then(|v| {
+                v.as_u64().map(|n| n as u32).or_else(|| {
+                    v.as_str()
+                        .and_then(|s| parse_hex_or_u32(s, "faultBits").ok())
+                })
+            });
+            dev.clear_condition(bits);
+            state.push_log("info", "virtual-test", "虚拟执行器已清除持久故障条件");
+            state.revision += 1;
+            Ok(dev.snapshot())
+        }
+        "test.virtual_reboot" => {
+            let dev = state.ensure_virtual_device()?;
+            state.reset_link_commands();
+            state.parameters.reset();
+            state.last_mbox_feedback = None;
+            state.mbox_storage_busy = false;
+            dev.reboot();
+            state.started = Instant::now();
+            state.pending_scope_rows.clear();
+            state.send_to_rtscope("scope.clear", json!({}));
+            state.push_log("info", "virtual-test", "虚拟执行器已执行掉电重启");
+            state.revision += 1;
+            Ok(dev.snapshot())
+        }
         _ => Err(format!("不支持的通信服务方法: {method}")),
     })();
 

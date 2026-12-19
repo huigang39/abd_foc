@@ -642,3 +642,142 @@ fn reloading_same_connected_profile_keeps_live_parameters_and_diagnostics() {
     assert!(s.parameters.entries.is_none());
     assert!(!s.diagnostics.storage_readonly("motion-calibration"));
 }
+
+#[test]
+fn virtual_actuator_full_lifecycle_seqlock_sdo_calibration_and_fault_reset() {
+    let path = yita_rtlink_path();
+    let shared = Arc::new(Mutex::new(RtlinkDaemonState::initialize(Some(&path), None)));
+    let tick_shared = Arc::clone(&shared);
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let tick_stop = Arc::clone(&stop);
+    let ticker = thread::spawn(move || {
+        let mut live_jlink = None;
+        let mut live_canfd = None;
+        let mut live_ethercat = None;
+        while !tick_stop.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Ok(mut g) = tick_shared.lock() {
+                g.tick_hardware(&mut live_jlink, &mut live_canfd, &mut live_ethercat);
+                g.track_device_faults();
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    });
+
+    let call = |method: &str, params: Value| -> Value {
+        let req = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        if method == "conn.clear_fault" {
+            fault_reset::dispatch(&shared, &req)
+        } else {
+            parameters::dispatch(&shared, &req)
+        }
+    };
+
+    let res = call("conn.set", json!({"transport": "virtual", "sampleHz": 200.0}));
+    assert!(res.get("error").is_none(), "{res}");
+    let res = call("test.virtual_config", json!({"calibrationTicks": 6}));
+    assert!(res.get("error").is_none(), "{res}");
+    let res = call("conn.connect", json!({"deviceSn": "VIRT-001"}));
+    assert!(res.get("error").is_none(), "{res}");
+    assert_eq!(res["result"]["connected"], true);
+
+    thread::sleep(Duration::from_millis(50));
+
+    let res = call("sdo.refresh", json!({}));
+    assert!(res.get("error").is_none(), "{res}");
+    let entries = res["result"]["sdoEntries"].as_array().expect("sdoEntries");
+    assert!(entries.len() >= 10, "expected virtual SDO table");
+
+    let res = call("sdo.write", json!({"key": "param.4310", "value": 2.5}));
+    assert!(res.get("error").is_none(), "{res}");
+    let res = call("sdo.save_flash", json!({}));
+    assert!(res.get("error").is_none(), "{res}");
+
+    let res = call("sdo.write", json!({"key": "param.4320", "value": 99.0}));
+    assert!(res.get("error").is_none(), "{res}");
+
+    let res = call("conn.reboot", json!({}));
+    assert!(res.get("error").is_none(), "{res}");
+    thread::sleep(Duration::from_millis(80));
+    let res = call("sdo.refresh", json!({}));
+    assert!(res.get("error").is_none(), "{res}");
+    let entries = res["result"]["sdoEntries"].as_array().unwrap();
+    let kp = entries.iter().find(|e| e["id"] == "param.4310").unwrap();
+    let ki = entries.iter().find(|e| e["id"] == "param.4320").unwrap();
+    assert_eq!(kp["value"], 2.5);
+    assert_eq!(kp["savedValue"], 2.5);
+    assert_eq!(ki["value"], 15.0);
+
+    let res = call("workflow.start", json!({"id": "electrical_zero"}));
+    assert!(res.get("error").is_none(), "{res}");
+    let mut pending_seen = false;
+    for _ in 0..80 {
+        thread::sleep(Duration::from_millis(25));
+        let st = call("state.fast", json!({}));
+        if st["result"]["workflows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|w| w["id"] == "electrical_zero" && w["phase"] == "pending_confirm")
+        {
+            pending_seen = true;
+            break;
+        }
+    }
+    assert!(pending_seen, "electrical_zero did not reach pendingConfirm");
+    let res = call("workflow.confirm", json!({"id": "electrical_zero"}));
+    assert!(res.get("error").is_none(), "{res}");
+    thread::sleep(Duration::from_millis(120));
+    let vstate = call("test.virtual_state", json!({}));
+    assert_eq!(vstate["result"]["completedCalibrations"].as_u64().unwrap() & 1, 1);
+
+    let res = call("conn.toggle_enable", json!({}));
+    assert!(res.get("error").is_none(), "{res}");
+    let mut enabled_seen = false;
+    for _ in 0..40 {
+        thread::sleep(Duration::from_millis(20));
+        if call("state.fast", json!({}))["result"]["enabled"] == true {
+            enabled_seen = true;
+            break;
+        }
+    }
+    assert!(enabled_seen, "virtual drive did not enable");
+    let res = call(
+        "control.write",
+        json!({"writes": {"rxpdo.mode": 9, "rxpdo.target": 2.0}}),
+    );
+    assert!(res.get("error").is_none(), "{res}");
+    thread::sleep(Duration::from_millis(120));
+    let fast = call("state.fast", json!({}));
+    let speed = fast["result"]["txpdoValues"]["output_speed_rad_s"]
+        .as_f64()
+        .unwrap_or(0.0);
+    assert!(speed > 0.5, "expected virtual output speed > 0.5, got {speed}");
+
+    let res = call(
+        "test.inject_fault",
+        json!({"faultBits": 2, "errorCode": 0x2310, "persistent": false}),
+    );
+    assert!(res.get("error").is_none(), "{res}");
+    let mut fault_seen = false;
+    for _ in 0..40 {
+        thread::sleep(Duration::from_millis(20));
+        let st = call("state.fast", json!({}));
+        if st["result"]["enabled"] == false
+            && st["result"]["txpdoValues"]["fault_bits"].as_f64() == Some(2.0)
+        {
+            fault_seen = true;
+            break;
+        }
+    }
+    assert!(fault_seen, "fault did not revoke enable");
+
+    let res = call("conn.clear_fault", json!({}));
+    assert!(res.get("error").is_none(), "conn.clear_fault failed: {res}");
+    let st = call("state.fast", json!({}));
+    assert_eq!(st["result"]["txpdoValues"]["fault_bits"], 0.0);
+
+    let res = call("conn.disconnect", json!({}));
+    assert!(res.get("error").is_none(), "{res}");
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    ticker.join().unwrap();
+}

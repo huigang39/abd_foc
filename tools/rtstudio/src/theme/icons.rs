@@ -113,6 +113,12 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
         "repeat" => {
             r#"<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>"#
         }
+        "keyboard" | "piano" => {
+            r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v10M12 4v16M17 4v10M7 14h2M15 14h2"/>"#
+        }
+        "mic" | "microphone" => {
+            r#"<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/>"#
+        }
         "clock" => r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>"#,
         "diagram" | "topology" | "control_chain" => {
             r#"<rect x="3" y="4" width="6" height="5" rx="1"/><rect x="15" y="4" width="6" height="5" rx="1"/><rect x="9" y="15" width="6" height="5" rx="1"/><path d="M9 6.5h6M12 9v6"/>"#

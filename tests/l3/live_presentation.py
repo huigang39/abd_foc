@@ -241,11 +241,15 @@ def run(studio, temp, wide, check_codex):
                    "fields": [{"type": "integer", "key": "hz", "min": 1, "max": 120, "default": 53, "label": "Test"}]}
             (catalog / "extensions/smoke.json").write_text(json.dumps(ext), encoding="utf-8")
             def extension_visible(s):
-                if not s["presentation"]["rebuildPending"] or s["projectRevision"] == state["projectRevision"]:
+                if s["projectRevision"] == state["projectRevision"]:
                     return False
                 cards = command("get", "$code/extensionCards/algo-filter")["value"] or []
                 return any(c["title"] == "Test Filter" and c["fields"][0]["value"] == 53 for c in cards)
-            until(extension_visible)
+            ext_state = until(extension_visible)
+            assert not ext_state["presentation"]["rebuildPending"]
+            src_probe = library / "firmware/application/fault/fault.h"
+            src_probe.write_text(src_probe.read_text(encoding="utf-8") + "\n\n", encoding="utf-8")
+            until(lambda s: s["presentation"]["rebuildPending"])
             check_edit(opt, other_opt, True, True)
             check_edit(opt, saved_opt, False, True)
             print("PASS a configuration revert preserves the source change", flush=True)

@@ -157,22 +157,22 @@ pub(crate) fn write_configuration(
                         if *key == "fault_error_codes" {
                             format!("#ifdef ERROR_CALIBRATION_BASE\n{line}#endif\n")
                         } else if *key == "fault_reason_codes" {
-                            format!("#ifndef FAULT_REASON_CODES\n#error \"Custom fault codes require ABD-FOC Codebase 2.8.8 or later\"\n#else\n    .{key} = (const uint16_t[256]){rendered},\n#endif\n")
+                            format!("#ifndef FAULT_REASON_CODES\n#error \"Custom fault codes require ABD-FOC Codebase 0.0.1 or later\"\n#else\n    .{key} = (const uint16_t[256]){rendered},\n#endif\n")
                         } else if *key == "calibration_fault_policy" {
                             let (symbol, minimum) = if crate::deployment::calibration_faults::SENSORLESS_SLOTS.iter()
                                 .any(|&i| value[i].as_u64().unwrap_or_default() != 0)
                             {
-                                ("SENSORLESS_HFI_POLARITY", "2.8.7")
+                                ("SENSORLESS_HFI_POLARITY", "0.0.1")
                             } else if [0xf2usize, 0xf3].iter()
                                 .any(|&i| value[i].as_u64().unwrap_or_default() != 0)
                             {
-                                ("CAL_ENCODER_INVALID_REPLY", "2.8.7")
+                                ("CAL_ENCODER_INVALID_REPLY", "0.0.1")
                             } else if [0xe7usize, 0xf1, 0xf7].iter()
                                 .any(|&i| value[i].as_u64().unwrap_or_default() != 0)
                             {
-                                ("CAL_ENCODER_FLOW_TIMEOUT", "2.8.6")
+                                ("CAL_ENCODER_FLOW_TIMEOUT", "0.0.1")
                             } else {
-                                ("CAL_POLICY_ENABLED", "2.8.5")
+                                ("CAL_POLICY_ENABLED", "0.0.1")
                             };
                             format!("#ifndef {symbol}\n#error \"Fault policies require ABD-FOC Codebase {minimum} or later\"\n#else\n{line}#endif\n")
                         } else { line }

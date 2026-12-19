@@ -8,6 +8,8 @@ VERSION=""
 ARCH=""
 SKIP_BUILD=0
 SKIP_TESTS=0
+CI_MODE=0
+COMPONENTS_MANIFEST=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -19,12 +21,20 @@ while [ $# -gt 0 ]; do
             ARCH="$2"
             shift 2
             ;;
+        --components-manifest)
+            COMPONENTS_MANIFEST="$2"
+            shift 2
+            ;;
         --skip-build)
             SKIP_BUILD=1
             shift
             ;;
         --skip-tests)
             SKIP_TESTS=1
+            shift
+            ;;
+        --ci)
+            CI_MODE=1
             shift
             ;;
         *)
@@ -75,17 +85,22 @@ TARGET_DIR="$REPO_ROOT/target/release-macos"
 BIN_DIR="$TARGET_DIR/$RUST_TARGET/release"
 
 if [ "$SKIP_BUILD" -eq 0 ]; then
+    export RTSTUDIO_RELEASE_VERSION="$VERSION"
     export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix"$'\x1f'"$REPO_ROOT=."$'\x1f'"--remap-path-prefix"$'\x1f'"$HOME=/build/user"
     export CARGO_PROFILE_RELEASE_STRIP="debuginfo"
     export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16"
     export CARGO_PROFILE_RELEASE_OPT_LEVEL="2"
     cargo build --locked --release --target "$RUST_TARGET" --target-dir "$TARGET_DIR" \
         -p rtstudio -p rtcode -p rtlink -p rtscope --bins
-    unset CARGO_ENCODED_RUSTFLAGS CARGO_PROFILE_RELEASE_STRIP CARGO_PROFILE_RELEASE_CODEGEN_UNITS CARGO_PROFILE_RELEASE_OPT_LEVEL
+    unset RTSTUDIO_RELEASE_VERSION CARGO_ENCODED_RUSTFLAGS CARGO_PROFILE_RELEASE_STRIP CARGO_PROFILE_RELEASE_CODEGEN_UNITS CARGO_PROFILE_RELEASE_OPT_LEVEL
 fi
 
 if [ "$SKIP_TESTS" -eq 0 ]; then
-    python3 "$REPO_ROOT/tests/run.py" --bin-dir "$BIN_DIR"
+    if [ "$CI_MODE" -eq 1 ]; then
+        python3 "$REPO_ROOT/tests/run.py" --ci --bin-dir "$BIN_DIR"
+    else
+        python3 "$REPO_ROOT/tests/run.py" --bin-dir "$BIN_DIR"
+    fi
 fi
 
 OUT_DIR="$REPO_ROOT/dist/ABD-FOC/v$VERSION"
@@ -204,6 +219,11 @@ if rust_notice.is_file():
 
 (res_dir / "THIRD-PARTY-NOTICES.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 PY
+
+if [ -n "$COMPONENTS_MANIFEST" ] && [ -f "$COMPONENTS_MANIFEST" ]; then
+    mkdir -p "$RES_DIR/catalog"
+    cp "$COMPONENTS_MANIFEST" "$RES_DIR/catalog/components.json"
+fi
 
 ICONSET="$STAGE_DIR/ABD-FOC.iconset"
 mkdir -p "$ICONSET"

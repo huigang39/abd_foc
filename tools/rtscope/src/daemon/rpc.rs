@@ -19,6 +19,80 @@ pub fn handle_rpc_request(state: &mut RtscopeDaemonState, req: &Value) -> Value 
             "samples": state.samples.len(),
             "channels": state.channels
         })),
+        "scope.diagnostics" => {
+            let mut channel_stats = serde_json::Map::new();
+            for (idx, name) in state.channels.iter().enumerate() {
+                let col = idx + 1;
+                let mut count = 0usize;
+                let mut min = f64::INFINITY;
+                let mut max = f64::NEG_INFINITY;
+                let mut sum = 0.0_f64;
+                let mut sq_sum = 0.0_f64;
+                let mut last = None;
+                for row in &state.samples {
+                    if let Some(&v) = row.get(col)
+                        && v.is_finite()
+                    {
+                        count += 1;
+                        if v < min {
+                            min = v;
+                        }
+                        if v > max {
+                            max = v;
+                        }
+                        sum += v;
+                        sq_sum += v * v;
+                        last = Some(v);
+                    }
+                }
+                if count > 0 {
+                    let n = count as f64;
+                    channel_stats.insert(
+                        name.clone(),
+                        json!({
+                            "count": count,
+                            "min": min,
+                            "max": max,
+                            "mean": sum / n,
+                            "rms": (sq_sum / n).sqrt(),
+                            "last": last,
+                        }),
+                    );
+                }
+            }
+            let t_first = state.samples.front().and_then(|r| r.first().copied());
+            let t_last = state.samples.back().and_then(|r| r.first().copied());
+            let preset_tab_ids: Vec<String> = state
+                .profile
+                .as_ref()
+                .map(|p| p.preset_tabs.iter().map(|t| t.id.clone()).collect())
+                .unwrap_or_default();
+            Ok(json!({
+                "sampleSeq": state.sample_seq,
+                "clearSeq": state.clear_seq,
+                "uiRevision": state.ui_revision,
+                "bufferedRows": state.samples.len(),
+                "maxPoints": state.max_points,
+                "paused": state.paused,
+                "windowS": state.window_s,
+                "fftPoints": state.fft_points,
+                "scaleMode": state.scale_mode,
+                "activeTab": state.active_tab,
+                "channels": state.channels,
+                "visibleChannels": state.visible_channels,
+                "presetTabIds": preset_tab_ids,
+                "timeRangeS": [t_first, t_last],
+                "trigger": {
+                    "mode": state.trigger_mode,
+                    "edge": state.trigger_edge,
+                    "channel": state.trigger_channel,
+                    "level": state.trigger_level,
+                    "singleArmed": state.single_armed,
+                    "singleTriggeredAt": state.single_triggered_at
+                },
+                "channelStats": channel_stats
+            }))
+        }
         "scope.frame" => Ok(state.frame(params["summaryOnly"] == true)),
         "scope.clear" => state.apply_scope_action(&json!({
             "action": "clear",

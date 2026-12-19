@@ -12,6 +12,7 @@ impl RtlinkDaemonState {
         self.waveform_running = false;
         self.excitation_shape = "none".into();
         self.midi.stop();
+        self.midi.live_all_off();
         self.midi.stop_pulse_pending = false;
         self.audio.stop();
         self.pending_sound_frame = None;
@@ -171,6 +172,50 @@ impl RtlinkDaemonState {
             return;
         }
 
+        if self.reboot_requested && self.transport == "virtual" {
+            self.reboot_requested = false;
+            self.parameters.reset();
+            self.last_mbox_feedback = None;
+            self.mbox_storage_busy = false;
+            self.pending_flag_pulses.clear();
+            self.pending_ctrl_pulses.clear();
+            if let Some(dev) = self.virtual_device.clone() {
+                dev.reboot();
+            }
+            self.started = Instant::now();
+            self.pending_scope_rows.clear();
+            self.send_to_rtscope("scope.clear", json!({}));
+            self.push_log("info", "virtual", "已重启虚拟执行器（已从模拟 Flash 恢复持久参数）");
+            self.revision += 1;
+            return;
+        }
+
+        if self.connected && self.transport == "virtual" {
+            if live_jlink.is_some() {
+                *live_jlink = None;
+            }
+            if let Some(dev) = self.virtual_device.clone() {
+                dev.step();
+                let now_s = self.started.elapsed().as_secs_f64();
+                let link = mailbox::Link::Virtual(&dev);
+                if self.last_mbox_feedback.is_none()
+                    && let Err(e) = self.begin_jlink_session(
+                        |addr, out| link.read(addr, out),
+                        |addr, data| link.write(addr, data),
+                    )
+                {
+                    self.lost_jlink(e);
+                    return;
+                }
+                if let Err(e) = self.tick_seqlock_mailbox(&link, now_s) {
+                    self.lost_jlink(e);
+                    return;
+                }
+            }
+            self.poll_workflows();
+            return;
+        }
+
         if self.connected && self.transport == "canfd" {
             if live_jlink.is_some() {
                 *live_jlink = None;
@@ -195,6 +240,33 @@ impl RtlinkDaemonState {
     }
 
     pub(super) fn release_jlink(&mut self, live_jlink: &mut Option<Jlink>) {
+        if self.transport == "virtual" {
+            if let Some(dev) = self.virtual_device.clone() {
+                if self.mbox_release_requested
+                    && self.has_seqlock_mailbox()
+                    && let (Some(mbox_base), Some(spec)) = (
+                        self.profile.mailbox_base_address(),
+                        self.profile.connection.mailbox.clone(),
+                    )
+                {
+                    let mut snap = [0u8; 256];
+                    if dev.read(mbox_base, &mut snap).is_ok() {
+                        let _ = self.write_seqlock_mailbox_command(
+                            |addr, data| dev.write(addr, data),
+                            mbox_base,
+                            &spec,
+                            &snap,
+                            mailbox::Request::Release,
+                            0.0,
+                        );
+                    }
+                }
+            }
+            self.last_mbox_feedback = None;
+            self.mbox_storage_busy = false;
+            self.mbox_release_requested = false;
+            return;
+        }
         let shared = self.shared_jlink.take();
         let link = shared
             .as_ref()

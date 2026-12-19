@@ -16,3 +16,4 @@ ABD-FOC 是一套面向机器人关节与伺服执行器的 FOC 固件开发、�
 | [示波器与数据分析](scope-and-analysis.md) | 实时多子图波形、变量监视、触发、统计、频谱分析与历史录波 |
 | [AI 助手](ai-assistant.md) | 工作台内嵌助手、只读查询、安全操作确认与开发者扩展模式 |
 | [固件升级与组件管理](bootloader-and-updates.md) | Bootloader 升级回滚、平台 SDK/源码库组件管理与应用自更新 |
+| [测试体系与发版门禁](testing-and-release-gate.md) | L1–L4 四层回归测试、全工程矩阵、契约快照、虚拟执行器 SIL、台架 HIL 与组件测试接口 |

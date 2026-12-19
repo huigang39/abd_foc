@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 TESTS = Path(__file__).resolve().parent
-ROOT = TESTS.parents[1]
+ROOT = TESTS.parents[2]
 LIBRARY = ROOT / "codebase"
 BUILD = ROOT / "target" / "firmware-tests"
 
@@ -74,6 +74,12 @@ SOURCES["test_startup_sound"] = tuple(dict.fromkeys((
     "friction_identification", "friction_dynamics", "torque_ripple_identification",
     "temperature", "current_controller", "current_controller_config",
 )))
+SOURCES["test_test_interface"] = tuple(dict.fromkeys((
+    *SOURCES["test_fault_categories"],
+    "byte_order", "checksum", "fault_selftest",
+    "host_mailbox", "host_test_probe",
+    "parameter_records", "parameter_store", "parameter_test_probe",
+)))
 
 
 def compose_headers():
@@ -133,7 +139,7 @@ def main():
     def run(name):
         output = BUILD / (name + (".exe" if os.name == "nt" else ""))
         command = [args.cc, *flags]
-        if name in {"test_alignment_resume", "test_calibration_review", "test_fault_categories", "test_startup_sound"}:
+        if name in {"test_alignment_resume", "test_calibration_review", "test_fault_categories", "test_startup_sound", "test_test_interface"}:
             command.append("-flto")
         if name in {"test_alignment_resume", "test_calibration_review", "test_canfd_transport", "test_pdo_tuning", "test_startup_sound"}:
             command.append(f"-I{TESTS / 'support'}")

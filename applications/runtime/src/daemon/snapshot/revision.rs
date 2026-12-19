@@ -83,6 +83,9 @@ impl RtlinkDaemonState {
         self.audio.track.as_ref().map(|t| (&t.name, t.ulaw_samples.len())).hash(&mut h);
         self.audio.playing.hash(&mut h);
         self.audio.paused.hash(&mut h);
+        self.audio.mic_active.hash(&mut h);
+        self.audio.mic_gain.to_bits().hash(&mut h);
+        self.audio.mic_noise_gate.hash(&mut h);
         self.audio.last_error.hash(&mut h);
         self.pcm_stream_addr().hash(&mut h);
         self.rxpdo_values

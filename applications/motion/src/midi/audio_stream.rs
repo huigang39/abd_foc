@@ -414,6 +414,97 @@ pub fn decode_audio_file(path: &Path) -> Result<AudioTrack, String> {
     )
 }
 
+/// Real-time 16 kHz mono voice DSP for live microphone-to-motor playback:
+/// 180 Hz HPF + 2.2 kHz vocal presence boost + smooth noise gate + AGC/limiter -> mu-law.
+pub struct LiveVoiceProcessor {
+    hpf: Biquad,
+    presence: Biquad,
+    env: f32,
+    gate: f32,
+    agc_gain: f32,
+    sample_rate_hz: f32,
+}
+
+impl LiveVoiceProcessor {
+    pub fn new(sample_rate_hz: u32) -> Self {
+        let fs = sample_rate_hz.max(8000) as f64;
+        Self {
+            hpf: Biquad::highpass(fs, 180.0, 0.7071),
+            presence: Biquad::peaking(fs, 2200.0, 0.85, 4.5),
+            env: 0.0,
+            gate: 0.0,
+            agc_gain: 2.0,
+            sample_rate_hz: fs as f32,
+        }
+    }
+
+    /// Processes a block of 16-bit mono PCM samples into mu-law bytes and returns input level `0..100`.
+    pub fn process_i16(
+        &mut self,
+        pcm: &[i16],
+        user_gain: f32,
+        noise_gate: bool,
+        out_ulaw: &mut Vec<u8>,
+    ) -> f32 {
+        if pcm.is_empty() {
+            return 0.0;
+        }
+        let gain = user_gain.clamp(0.25, 8.0);
+        let env_atk = (-1.0 / (0.005 * self.sample_rate_hz)).exp();
+        let env_rel = (-1.0 / (0.080 * self.sample_rate_hz)).exp();
+        let gate_open = (-1.0 / (0.004 * self.sample_rate_hz)).exp();
+        let gate_close = (-1.0 / (0.140 * self.sample_rate_hz)).exp();
+        let agc_atk = (-1.0 / (0.015 * self.sample_rate_hz)).exp();
+        let agc_rel = (-1.0 / (0.280 * self.sample_rate_hz)).exp();
+        let gate_thresh = 0.014_f32;
+
+        out_ulaw.reserve(pcm.len());
+        let mut sum_sq = 0.0_f64;
+
+        for &sample in pcm {
+            let x = f64::from(sample) * (1.0 / 32768.0);
+            let y = self.presence.process(self.hpf.process(x)) as f32;
+            let ay = y.abs();
+            sum_sq += f64::from(ay) * f64::from(ay);
+
+            let ec = if ay > self.env { env_atk } else { env_rel };
+            self.env = ec * self.env + (1.0 - ec) * ay;
+
+            let gate_target = if !noise_gate || self.env >= gate_thresh {
+                1.0
+            } else {
+                0.0
+            };
+            let gc = if gate_target > self.gate {
+                gate_open
+            } else {
+                gate_close
+            };
+            self.gate = gc * self.gate + (1.0 - gc) * gate_target;
+
+            if self.env > gate_thresh {
+                let desired = (0.42 / self.env.max(0.02)).clamp(0.5, 6.0);
+                let ac = if desired < self.agc_gain {
+                    agc_atk
+                } else {
+                    agc_rel
+                };
+                self.agc_gain = ac * self.agc_gain + (1.0 - ac) * desired;
+            }
+
+            let out = if self.gate < 0.002 {
+                0.0
+            } else {
+                ((y * self.agc_gain * gain * self.gate) * 1.15).tanh() * 0.95
+            };
+            out_ulaw.push(ulaw_encode(out));
+        }
+
+        let rms = (sum_sq / pcm.len() as f64).sqrt() as f32;
+        (rms * gain * 3.8).sqrt().clamp(0.0, 1.0) * 100.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,5 +538,31 @@ mod tests {
         assert_eq!(track.waveform_peaks.len(), WAVEFORM_BUCKETS);
         assert!((track.duration_s - 1.0).abs() < 0.01);
         assert!(track.waveform_peaks.iter().copied().max().unwrap_or(0) > 120);
+    }
+
+    #[test]
+    fn live_voice_processor_gates_silence_and_passes_speech() {
+        let mut proc = LiveVoiceProcessor::new(SOUND_PCM_SAMPLE_RATE_HZ);
+        let silence = vec![10i16; 320];
+        let mut out = Vec::new();
+        let lvl_quiet = proc.process_i16(&silence, 2.0, true, &mut out);
+        assert_eq!(out.len(), 320);
+        assert!(lvl_quiet < 15.0);
+        assert!(out.iter().all(|&u| ulaw_decode(u).abs() < 0.02));
+
+        let speech: Vec<i16> = (0..640)
+            .map(|i| {
+                let s = (std::f32::consts::TAU * 800.0 * i as f32 / 16000.0).sin();
+                (s * 9000.0) as i16
+            })
+            .collect();
+        out.clear();
+        let lvl_loud = proc.process_i16(&speech, 2.0, true, &mut out);
+        assert!(lvl_loud > 40.0);
+        let max_out = out
+            .iter()
+            .map(|&u| ulaw_decode(u).abs())
+            .fold(0.0f32, f32::max);
+        assert!(max_out > 0.5 && max_out <= 1.0);
     }
 }

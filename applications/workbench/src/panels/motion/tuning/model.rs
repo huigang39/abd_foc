@@ -217,6 +217,7 @@ impl Gain {
         (nice * decade).min(self.max)
     }
 
+    #[cfg(test)]
     pub(super) fn change(&self, draft: f64) -> Option<Change> {
         let value = draft as f32;
         (!self.preview && value != self.value && (self.min..=self.max).contains(&draft)).then(

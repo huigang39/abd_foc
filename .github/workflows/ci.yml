@@ -72,45 +72,24 @@ jobs:
             EXTRA_ARGS+=(--with-gui)
           fi
           python tests/run.py --ci --keep-going "${EXTRA_ARGS[@]}" \
-            --json-report "target/test-report-${{ matrix.label }}.json"
+            --json-report "target/test-report-${{ matrix.label }}.json" \
+            --md-report "target/test-report-${{ matrix.label }}.md"
 
       - name: Write job summary
         if: always()
         shell: bash
         run: |
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          report_path = Path("target") / f"test-report-{os.environ['MATRIX_LABEL']}.json"
-          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
-          if not report_path.is_file() or not summary_path:
-              raise SystemExit(0)
-          data = json.loads(report_path.read_text(encoding="utf-8"))
-          lines = [
-              f"### {os.environ['MATRIX_LABEL']} 回归测试汇总 (`{data['commit']}`)",
-              "",
-              f"- 结果：{'通过' if data['ok'] else '失败'}（{data['passed']} 通过 / {data['failed']} 失败 / {data['skipped']} 跳过，耗时 {data['totalSeconds']}s）",
-              "",
-              "| 测试项 | 状态 | 耗时 | 说明 |",
-              "| --- | --- | ---: | --- |",
-          ]
-          for step in data["steps"]:
-              lines.append(
-                  f"| `{step['name']}` | **{step['status']}** | {step['seconds']:.2f}s | {step['detail']} |"
-              )
-          lines.append("")
-          with open(summary_path, "a", encoding="utf-8") as fh:
-              fh.write("\n".join(lines))
-          PY
-        env:
-          MATRIX_LABEL: ${{ matrix.label }}
+          MD_PATH="target/test-report-${{ matrix.label }}.md"
+          if [ -f "$MD_PATH" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat "$MD_PATH" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-report-${{ matrix.label }}
-          path: target/test-report-${{ matrix.label }}.json
+          path: |
+            target/test-report-${{ matrix.label }}.json
+            target/test-report-${{ matrix.label }}.md
           if-no-files-found: ignore

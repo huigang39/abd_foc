@@ -26,6 +26,11 @@ pub fn schema() -> Value {
                 "description": tr("List platforms, MCUs, driver boards, actuators and configuration modules", "查看内置硬件平台、芯片、驱动板、执行器预设与固件配置模块")
             },
             {
+                "name": "contracts",
+                "args": ["[--project <file>]", "[--set <path=json>...]"],
+                "description": tr("Export canonical SDO dictionary, PDO mappings and Flash layout contracts for snapshot testing", "导出标准 SDO 字典、PDO 映射与 Flash 存储布局契约（供快照回归与自动化测试使用）")
+            },
+            {
                 "name": "toolchains",
                 "args": ["[--cached]", "[--project <file>]"],
                 "description": tr("Find ARM and RISC-V toolchains and check target compatibility", "扫描或列出 ARM / RISC-V 交叉编译工具链并检查目标芯片匹配性")

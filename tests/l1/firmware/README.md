@@ -22,16 +22,8 @@ python tests/firmware/run.py test_parameter_records test_protocol
 
 ## 工程集成与性能对比
 
-使用同一工程分别生成修改前、修改后两份构建。以下命令假定输出目录为 `target/before` 和 `target/after`，两者均应包含 `firmware/sdo/runtime_parameters.h`。可使用 NEO_75H_LD 的完整配置。
-
 ```shell
 python tests/firmware/integration/actuator_sdo.py target/after
-python tests/firmware/integration/actuator_sdo.py target/before --benchmark
-python tests/firmware/integration/actuator_sdo.py target/after --benchmark
 ```
 
-[集成测试](integration/actuator_sdo.c) 使用生成的对象字典、真实邮箱请求和 [RAM 模拟的 Flash](integration/sdo_fixture.h)，覆盖保存、重启恢复和临时调试。[性能测试](integration/benchmark_sdo.c) 用主机 GCC 的 `-O2 -flto` 编译，每项预热后计时五轮，输出每次操作耗时的中位数。比较前先核对字典项数、快照长度和 CRC32。
-
-- 首次保存从空快照开始，重复保存使用已写入的同一批参数。两项都只计到请求提交给 Flash 任务，排除实际擦写和轮询。
-- 记录校验遍历整份快照。CRC32 和 CRC16 分别使用 148 字节反馈数据和 15 字节传感器帧载荷。
-- 主机测试不连接设备。MCU 中断耗时、峰值栈占用和实际 Flash 延迟需要在目标板上独立测量。
+[集成测试](integration/actuator_sdo.c) 使用生成的对象字典、真实邮箱请求和 [RAM 模拟的 Flash](integration/sdo_fixture.h)，覆盖保存、重启恢复和临时调试。

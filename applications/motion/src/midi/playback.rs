@@ -160,6 +160,12 @@ pub struct MidiRuntime {
     pending_drum_frame: Option<[f32; 5]>,
     filtered_abs_speed_rad_s: f64,
     mono_stalled_silent: bool,
+    live_notes: [Option<(u8, u8, u64)>; MAX_VOICES],
+    live_gen: [u8; MAX_VOICES],
+    live_order: u64,
+    live_dirty: bool,
+    live_active: bool,
+    live_refresh_s: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -219,6 +225,12 @@ impl Default for MidiRuntime {
             pending_drum_frame: None,
             filtered_abs_speed_rad_s: 0.0,
             mono_stalled_silent: false,
+            live_notes: [None; MAX_VOICES],
+            live_gen: [0; MAX_VOICES],
+            live_order: 0,
+            live_dirty: false,
+            live_active: false,
+            live_refresh_s: 0.0,
         };
         rt.auto_tune_track();
         rt.rebuild_drums();
@@ -921,6 +933,179 @@ impl MidiRuntime {
         if let Some(df) = drum_frame {
             self.pending_drum_frame = Some(df);
         }
+        Some(pack_chord_frame(seq, inj, lease_us, packed))
+    }
+
+    pub fn is_live_active(&self) -> bool {
+        self.live_active || self.live_notes.iter().any(Option::is_some)
+    }
+
+    pub fn has_live_urgent(&self) -> bool {
+        self.live_dirty || (self.live_active && self.settings_dirty)
+    }
+
+    pub fn live_note_on(&mut self, pitch: u8, velocity: u8) {
+        let p = pitch.clamp(21, 108);
+        let vel = velocity.clamp(1, 127);
+        self.live_order = self.live_order.wrapping_add(1);
+        let slot = if let Some(idx) = self
+            .live_notes
+            .iter()
+            .position(|s| matches!(s, Some((sp, _, _)) if *sp == p))
+        {
+            idx
+        } else if let Some(free) = self.live_notes.iter().position(Option::is_none) {
+            free
+        } else {
+            // Voice-steal oldest pressed note.
+            self.live_notes
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, s)| s.map_or(0, |(_, _, ord)| ord))
+                .map_or(0, |(idx, _)| idx)
+        };
+        self.live_notes[slot] = Some((p, vel, self.live_order));
+        self.live_gen[slot] = (self.live_gen[slot] % 7) + 1;
+        if !self.live_active {
+            self.settings_dirty = true;
+            self.live_refresh_s = 0.0;
+        }
+        self.live_active = true;
+        self.live_dirty = true;
+    }
+
+    pub fn live_note_off(&mut self, pitch: u8) {
+        let p = pitch.clamp(21, 108);
+        let mut changed = false;
+        for slot in &mut self.live_notes {
+            if matches!(slot, Some((sp, _, _)) if *sp == p) {
+                *slot = None;
+                changed = true;
+            }
+        }
+        if changed {
+            self.live_dirty = true;
+        }
+    }
+
+    pub fn live_all_off(&mut self) {
+        let had = self.live_notes.iter().any(Option::is_some);
+        self.live_notes = [None; MAX_VOICES];
+        if had || self.live_active {
+            self.live_dirty = true;
+            self.stop_pulse_pending = true;
+            self.live_active = false;
+            self.active_hz = 0.0;
+        }
+    }
+
+    pub fn step_live_mailbox_sound(
+        &mut self,
+        dt_s: f64,
+        current_limit_a: f64,
+    ) -> Option<[f32; 5]> {
+        if !self.live_active && !self.live_dirty {
+            return None;
+        }
+        let max_a = current_limit_a.max(0.05) as f32;
+        if self.settings_dirty {
+            self.settings_dirty = false;
+            self.settings_refresh_s = 0.0;
+            self.live_dirty = true;
+            let seq = self.next_seq() as f32;
+            let packed_env = u32::from(self.attack_ms.clamp(2, 16))
+                | (u32::from(self.decay_ms.max(20)) << 8)
+                | (u32::from(self.release_ms.max(35)) << 16);
+            let peak = ((self.amplitude_a * self.volume) as f32).clamp(0.0, max_a);
+            return Some([
+                seq,
+                SOUND_SETTINGS_MAGIC,
+                packed_env as f32,
+                (self.sustain as f32).clamp(0.0, 1.0),
+                peak,
+            ]);
+        }
+
+        let dt = dt_s.clamp(0.0, 0.08);
+        self.live_refresh_s += dt;
+        self.settings_refresh_s += dt;
+        if self.settings_refresh_s >= 0.45 {
+            self.settings_refresh_s = 0.0;
+            self.settings_dirty = true;
+        }
+
+        let has_active = self.live_notes.iter().any(Option::is_some);
+        if !self.live_dirty && (!has_active || self.live_refresh_s < 0.036) {
+            return None;
+        }
+        self.live_dirty = false;
+        self.live_refresh_s = 0.0;
+
+        let base_amp = (self.amplitude_a * self.volume).clamp(0.0, f64::from(max_a));
+        let inj = u32::from(self.torque_axis) | (1u32 << 1);
+
+        let mut min_p = u8::MAX;
+        let mut max_p = 0u8;
+        let mut count = 0usize;
+        for slot in self.live_notes.into_iter().flatten() {
+            min_p = min_p.min(slot.0);
+            max_p = max_p.max(slot.0);
+            count += 1;
+        }
+
+        let mut weights = [0.0_f64; MAX_VOICES];
+        let mut sum_sq = 0.0_f64;
+        for (s, slot) in self.live_notes.iter().enumerate() {
+            if let Some((p, vel, _)) = *slot {
+                let role_w = if p == max_p {
+                    1.15
+                } else if count > 1 && p == min_p {
+                    1.02
+                } else {
+                    0.86
+                };
+                let vel_gain = (f64::from(vel.max(20)) / 127.0).sqrt();
+                let w = role_w * vel_gain;
+                weights[s] = w;
+                sum_sq += w * w;
+            }
+        }
+        let rms_norm = sum_sq.sqrt().max(1.0);
+
+        let mut packed = [PackedChordVoice::default(); MAX_VOICES];
+        for (s, slot) in self.live_notes.iter().enumerate() {
+            if let Some((p, _, _)) = *slot {
+                let frac = (weights[s] / rms_norm).clamp(0.0, 1.0);
+                let amp6 = if base_amp <= 0.0 {
+                    0
+                } else {
+                    ((frac * 63.0).round() as u8).clamp(1, 63)
+                };
+                let role = if p == max_p {
+                    VOICE_ROLE_MELODY
+                } else if count > 1 && p == min_p {
+                    VOICE_ROLE_BASS
+                } else {
+                    VOICE_ROLE_HARMONY
+                };
+                packed[s] = PackedChordVoice {
+                    pitch: self.shifted_pitch(p),
+                    amp6,
+                    gen3: self.live_gen[s].clamp(1, 7),
+                    role,
+                };
+            }
+        }
+
+        self.active_hz = if has_active {
+            f64::from(self.pitch_to_hz(max_p))
+        } else {
+            self.live_active = false;
+            0.0
+        };
+
+        let lease_us = if has_active { SOUND_LEASE_US } else { 0 };
+        let seq = self.next_seq();
         Some(pack_chord_frame(seq, inj, lease_us, packed))
     }
 }

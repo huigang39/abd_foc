@@ -1288,9 +1288,9 @@ fn layered_neo_only_sizes_the_default_armclang_sdo_module() {
 fn check_library_version(library: &Library) -> Result<(), String> {
     let version = text(&library.manifest["version"]);
     if semver::Version::parse(version.trim_start_matches('v'))
-        .is_ok_and(|v| v < semver::Version::new(2, 8, 0))
+        .is_ok_and(|v| v < semver::Version::new(0, 0, 1))
     {
-        return Err(format!("当前源码库为 {version}，请在组件管理中安装 2.8.0 或更新版本后再编译"));
+        return Err(format!("当前源码库为 {version}，请在组件管理中安装 0.0.1 或更新版本后再编译"));
     }
     Ok(())
 }
@@ -1358,7 +1358,7 @@ pub fn write_project(
     if thresholds.requires_header()
         && !array(&library.manifest["files"]).iter().any(|f| f["path"] == HEADER && f["fragment"] != true)
     {
-        return Err("当前源码库不支持所设的故障检测阈值，请在组件管理中安装源码库 2.8.9 或更高版本".into());
+        return Err("当前源码库不支持所设的故障检测阈值，请在组件管理中安装源码库 0.0.1 或更高版本".into());
     }
     let composition = crate::generator::source::composition::Composition::open(
         library.path("library.json")?.parent().unwrap(),

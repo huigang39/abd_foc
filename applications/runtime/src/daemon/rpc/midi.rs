@@ -61,6 +61,8 @@ pub(super) fn handle(
             }
             state.midi_preview_auto_disable = false;
             state.midi.clip_end_s = None;
+            state.midi.live_all_off();
+            state.audio.stop_mic();
             state.audio.pause();
             if state.midi.playing && !state.midi.paused {
                 state.midi.pause();
@@ -162,6 +164,52 @@ pub(super) fn handle(
             state.revision += 1;
             Ok(state.build_fast_state())
         }
+        "midi.live_note" => {
+            if !state.connected {
+                return Err("尚未连接关节设备".into());
+            }
+            if state.transport == "ethercat" && !state.has_ethercat_pdo() {
+                return Err("当前 EtherCAT 设备不支持周期 PDO 发声".into());
+            }
+            if state.gravity_running() {
+                return Err("重力控制进行中，无法演奏".into());
+            }
+            let pitch = params
+                .get("pitch")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "缺少音高 pitch 参数".to_owned())?
+                .clamp(21, 108) as u8;
+            let on = params.get("on").and_then(Value::as_bool).unwrap_or(true);
+            let velocity = params
+                .get("velocity")
+                .and_then(Value::as_u64)
+                .unwrap_or(108)
+                .clamp(1, 127) as u8;
+            if on {
+                if state.midi.playing && !state.midi.paused {
+                    state.midi.pause();
+                }
+                if state.audio.playing && !state.audio.paused {
+                    state.audio.pause();
+                }
+                if state.audio.mic_active {
+                    state.audio.stop_mic();
+                }
+                state.midi.live_note_on(pitch, velocity);
+                if !state.is_drive_enabled() {
+                    let mut writes = serde_json::Map::new();
+                    writes.insert("rxpdo.controlword".into(), json!(15));
+                    state.apply_declarative_writes(&writes);
+                }
+            } else {
+                state.midi.live_note_off(pitch);
+            }
+            Ok(json!({"ok": true}))
+        }
+        "midi.live_all_off" => {
+            state.midi.live_all_off();
+            Ok(json!({"ok": true}))
+        }
         "audio.load" => {
             let p = params["path"]
                 .as_str()
@@ -197,6 +245,7 @@ pub(super) fn handle(
                 return Err("当前固件暂不支持 MP3 音频流，请重新编译并烧录固件".into());
             }
             state.midi.stop();
+            state.midi.live_all_off();
             if state.audio.playing && !state.audio.paused {
                 state.audio.pause();
                 state.push_log("info", "audio", "已暂停 MP3 推流播放");
@@ -229,6 +278,49 @@ pub(super) fn handle(
             }
             state.revision += 1;
             Ok(state.build_fast_state())
+        }
+        "audio.mic_toggle" => {
+            if state.audio.mic_active {
+                state.audio.stop_mic();
+                state.push_log("info", "audio", "已停止麦克风实时收音");
+                state.revision += 1;
+                return Ok(state.build_full_state());
+            }
+            if !state.connected {
+                return Err("尚未连接关节设备，无法实时收音发声".into());
+            }
+            if !state.has_seqlock_mailbox() {
+                return Err("麦克风实时收音发声需要通过 J-Link 连接关节".into());
+            }
+            if state.gravity_running() {
+                return Err("重力控制进行中，无法开启实时收音".into());
+            }
+            if state.pcm_stream_addr().is_none() {
+                return Err("当前固件暂不支持音频流，请重新编译并烧录固件".into());
+            }
+            state.midi.stop();
+            state.midi.live_all_off();
+            state.audio.start_mic()?;
+            if !state.is_drive_enabled() {
+                let mut writes = serde_json::Map::new();
+                writes.insert("rxpdo.controlword".into(), json!(15));
+                state.apply_declarative_writes(&writes);
+            }
+            state.push_log("info", "audio", "已开启麦克风实时收音 → 电机发声");
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "audio.mic_stop" => {
+            state.audio.stop_mic();
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "audio.mic_set" => {
+            let gain = params.get("gain").and_then(as_f64).map(|v| v as f32);
+            let noise_gate = params.get("noiseGate").and_then(Value::as_bool);
+            state.audio.set_mic_params(gain, noise_gate);
+            state.revision += 1;
+            Ok(state.build_full_state())
         }
         _ => Err(format!("未知 rtlink RPC 方法: {method}")),
     }

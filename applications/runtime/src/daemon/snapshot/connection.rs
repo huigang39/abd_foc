@@ -20,7 +20,9 @@ impl RtlinkDaemonState {
     }
 
     fn transport_summary(&self, detected_probe: Option<u32>) -> String {
-        if self.transport == "canfd" {
+        if self.transport == "virtual" {
+            "虚拟执行器 · 内存环回 (Seqlock-v4)".to_owned()
+        } else if self.transport == "canfd" {
             let adp_lbl = self
                 .canfd_adapters
                 .iter()

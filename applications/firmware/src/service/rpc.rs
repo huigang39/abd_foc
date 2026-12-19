@@ -98,6 +98,9 @@ fn handle_request(
             let view = state.profile_view();
             Ok(crate::rtscope_profile::build_rtscope_profile(&view))
         }
+        "test.contracts" => {
+            crate::commands::contracts::export_contracts(&state.root, Some(&state.configuration))
+        }
         _ => Err(format!("不支持的服务方法：{method}")),
     };
 
