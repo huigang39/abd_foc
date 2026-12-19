@@ -19,7 +19,7 @@ pub fn handle_rpc_request(state: &mut RtscopeDaemonState, req: &Value) -> Value 
             "samples": state.samples.len(),
             "channels": state.channels
         })),
-        "scope.frame" | "scope.state" => Ok(state.frame(params["summaryOnly"] == true)),
+        "scope.frame" => Ok(state.frame(params["summaryOnly"] == true)),
         "scope.clear" => state.apply_scope_action(&json!({"action":"clear"})),
         "scope.action" => state.apply_scope_action(params),
         "scope.load_profile" => match params["path"].as_str() {
@@ -92,7 +92,7 @@ pub fn handle_rpc_request(state: &mut RtscopeDaemonState, req: &Value) -> Value 
             }
             Ok(delta)
         }
-        "scope.open_tab" | "scope.open_live_tab" => {
+        "scope.open_tab" => {
             let tab_id = params["tabId"].as_str().unwrap_or("live-cal").to_owned();
             let title_opt = params["title"].as_str().map(str::to_owned);
             let chs_opt: Option<Vec<String>> = params["channels"].as_array().map(|a| {
@@ -109,10 +109,7 @@ pub fn handle_rpc_request(state: &mut RtscopeDaemonState, req: &Value) -> Value 
             let tab_id = params["tabId"].as_str();
             let committed = params["committed"].as_bool().unwrap_or(false);
             let mut pvals = BTreeMap::new();
-            if let Some(obj) = params["params"]
-                .as_object()
-                .or_else(|| params["sdoValues"].as_object())
-            {
+            if let Some(obj) = params["params"].as_object() {
                 for (k, v) in obj {
                     if let Some(f) = v.as_f64() {
                         pvals.insert(k.clone(), f);

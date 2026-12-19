@@ -187,10 +187,8 @@ impl StudioCtx {
     }
 
     pub fn call_rtscope(&self, mut action_params: Value) {
-        if matches!(
-            action_params["action"].as_str(),
-            Some("export_csv" | "scope.export_csv")
-        ) && !action_params["value"].is_string()
+        if action_params["action"].as_str() == Some("export_csv")
+            && !action_params["value"].is_string()
             && !action_params["path"].is_string()
             && let Some(dir) = self.link_fast.get_untracked()["sessionDir"].as_str()
         {
@@ -209,10 +207,7 @@ impl StudioCtx {
             let res = blocking(move || orch.call("rtscope", "scope.action", action_params)).await;
             match res {
                 Ok(Ok(out)) => {
-                    if let Some(csv) = out["exportedPath"]
-                        .as_str()
-                        .or_else(|| out["exportedCsv"].as_str())
-                    {
+                    if let Some(csv) = out["exportedPath"].as_str() {
                         ctx.push_toast("success", "已导出 CSV 波形数据", csv);
                     }
                     if !out["frame"].is_null() {

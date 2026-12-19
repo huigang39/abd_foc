@@ -67,7 +67,7 @@ def run(payload):
         app = temp / "app"
         app.mkdir()
         env = {k:v for k,v in os.environ.items()
-               if not k.startswith(("ABD_FOC_", "ADB_FOC_", "RTSTUDIO_", "RTCODE_", "RTLINK_", "RTSCOPE_"))}
+               if not k.startswith(("ABD_FOC_", "RTSTUDIO_", "RTCODE_", "RTLINK_", "RTSCOPE_"))}
         for key in ("TEMP","TMP","TMPDIR","HOME","USERPROFILE","APPDATA","LOCALAPPDATA","XDG_CONFIG_HOME"):
             env[key] = folder
         for key in ("STM32CUBE_H7","HPM_SDK_BASE","ABD_SSC_ROOT"):
@@ -83,7 +83,7 @@ def run(payload):
         manifest = app / "catalog" / "components.json"
         components = json.loads(base64.b64decode(json.loads(manifest.read_bytes())["body"]))["components"]
         version = json.loads((app / "rtstudio-release.json").read_bytes())["version"]
-        dist = ROOT / "dist" / "RTStudio" / ("v" + version)
+        dist = ROOT / "dist" / "ABD-FOC" / ("v" + version)
         items = [dict(path=str(dist / components[key]["url"].split("/")[-1])) for key in ("codebase","stm32h7")]
         with subprocess.Popen([app / "rtcode.exe","serve","--stdio"], cwd=app, env=env,
                               stdin=subprocess.PIPE,stdout=subprocess.PIPE) as srv:

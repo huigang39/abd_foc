@@ -563,14 +563,7 @@ fn render_catalog_array(p: Palette, arr: &[Value]) -> String {
                 };
                 let ratio = fmt_val(&a["reducer"]["ratio"], 3);
                 let rated_i = fmt_val(&a["motor"]["ratedCurrentA"], 2);
-                let max_i = fmt_val(
-                    a["motor"]
-                        .get("maxCurrentA")
-                        .filter(|v| !v.is_null())
-                        .or_else(|| a["motor"].get("peakCurrentA"))
-                        .unwrap_or(&Value::Null),
-                    2,
-                );
+                let max_i = fmt_val(&a["motor"]["maxCurrentA"], 2);
                 let rated_spd = fmt_val(&a["motor"]["ratedSpeedRpm"], 0);
                 let rated_t = fmt_val(
                     a["reducer"]

@@ -53,28 +53,3 @@ function IsTestInstall: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:Portable|0}') = '1');
 end;
-
-procedure RetireLegacyLink(OldLink, NewLink, Target: String);
-var
-  Shell, Link: Variant;
-begin
-  if not FileExists(OldLink) or not FileExists(NewLink) then Exit;
-  try
-    Shell := CreateOleObject('WScript.Shell');
-    Link := Shell.CreateShortcut(OldLink);
-    if (CompareText(Link.TargetPath, Target) <> 0) or (Link.Arguments <> '') then Exit;
-    Link := Shell.CreateShortcut(NewLink);
-    if CompareText(Link.TargetPath, Target) <> 0 then Exit;
-    if DeleteFile(OldLink) then RemoveDir(ExtractFileDir(OldLink));
-  except
-    Log('Kept previous shortcut: ' + GetExceptionMessage);
-  end;
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if (CurStep = ssPostInstall) and not IsTestInstall then
-    RetireLegacyLink(ExpandConstant('{userprograms}\RTStudio\RTStudio.lnk'),
-                     ExpandConstant('{group}\ABD-FOC.lnk'),
-                     ExpandConstant('{app}\rtstudio.exe'));
-end;

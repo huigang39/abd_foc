@@ -44,10 +44,6 @@ impl ProjectService {
     }
 
     pub(super) fn apply_board_preset(&mut self, target_id: &str) -> Result<(), String> {
-        let target_id = match target_id {
-            "neo_driver" | "neo-driver" => "neo",
-            _ => target_id,
-        };
         if target_id == "driver-0" {
             let idx = self.active_equipment_index("drivers");
             self.configuration["catalog"]["drivers"][idx]["id"] = json!(target_id);

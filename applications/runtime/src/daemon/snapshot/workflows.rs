@@ -165,9 +165,6 @@ impl RtlinkDaemonState {
                 "confirmLabel": requires_confirm.then(|| wf["onConfirm"]["label"].as_str().unwrap_or("写入")),
                 "discardLabel": wf["onDiscard"]["label"].as_str().unwrap_or("放弃")
             });
-            if thermal && self.legacy_friction() {
-                row["compatibility"] = json!("分温辨识需更新源码库并重新编译、烧录固件");
-            }
             row["variants"] = Value::Array(variants_out);
             out.push(row);
         }

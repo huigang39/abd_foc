@@ -393,36 +393,12 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
             return Err(format!("模块 {id} 的启用开关必须是布尔值"));
         }
         let fields = array(&module["params"]);
-
-        let legacy: &[&str] = match id {
-            "app-scheduler" => &[
-                "controlIrqBudgetUs",
-                "controlIrqIntervalLimitUs",
-                "controlIrqBudgetPercent",
-                "controlIrqIntervalLimitPercent",
-            ],
-            "app-fault" => &["controlIrqBudgetUs", "controlIrqIntervalLimitUs"],
-            "app-communication" => &["timeoutMs"],
-            "hw-drivers" => &["motorEncoderCapability"],
-            _ => &[],
-        };
-        let mut allowed: Vec<_> = fields.iter().map(|p| text(&p["key"])).collect();
-        allowed.extend(legacy);
+        let allowed: Vec<_> = fields.iter().map(|p| text(&p["key"])).collect();
         exact(
             &instance["parameters"],
             &allowed,
             &format!("{id}.parameters"),
         )?;
-        for key in legacy {
-            if let Some(value) = instance["parameters"].get(key) {
-                let field = if *key == "motorEncoderCapability" {
-                    json!({"type":"select","options":[{"value":"unconfirmed"},{"value":"present"},{"value":"absent"}]})
-                } else {
-                    json!({"type":"number"})
-                };
-                parameter(value, &field, &format!("{id}.{key}"))?;
-            }
-        }
         for field in fields {
             let key = text(&field["key"]);
             if let Some(value) = instance["parameters"].get(key) {
@@ -438,16 +414,7 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
         if parts.len() != 2
             || !modules.iter().any(|m| {
                 m["id"] == parts[0]
-                    && (array(&m["params"]).iter().any(|p| p["key"] == parts[1])
-                        || matches!(
-                            (parts[0], parts[1]),
-                            ("app-communication", "timeoutMs")
-                                | (
-                                    "app-scheduler",
-                                    "controlIrqBudgetUs" | "controlIrqIntervalLimitUs"
-                                )
-                                | ("hw-drivers", "motorEncoderCapability")
-                        ))
+                    && array(&m["params"]).iter().any(|p| p["key"] == parts[1])
             })
         {
             return Err(format!("provenance 含未知参数路径: {path}"));
@@ -493,9 +460,10 @@ pub(super) fn check(project: &Value) -> Result<(), String> {
     if !project["build"]["version"].is_string() || !project["build"]["lto"].is_boolean() {
         return Err("build 版本或链接优化参数无效".into());
     }
-    if project["build"].get("firmwareTarget").is_some_and(|v| {
-        !matches!(v.as_str(), Some("" | "foc-v1")) && v != crate::generator::native::target_id()
-    }) {
+    if project["build"]
+        .get("firmwareTarget")
+        .is_some_and(|v| !matches!(v.as_str(), Some("" | "foc-v1")))
+    {
         return Err("未知的固件装配目标".into());
     }
     for optional in ["catalog", "design", "commissioning"] {

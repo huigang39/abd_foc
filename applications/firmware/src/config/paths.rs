@@ -234,7 +234,6 @@ pub fn configured_sdk(platform_id: &str) -> Option<PathBuf> {
 pub fn workspace_root() -> PathBuf {
     let root = std::env::var_os("ABD_FOC_ROOT")
         .filter(|value| !value.is_empty())
-        .or_else(|| std::env::var_os("ADB_FOC_ROOT").filter(|value| !value.is_empty()))
         .map(PathBuf::from)
         .or_else(|| bundled_root(&std::env::current_exe().ok()?))
         .unwrap_or_else(|| {
@@ -271,21 +270,6 @@ fn bundled_root(executable: &Path) -> Option<PathBuf> {
         .then_some(resources)
 }
 
-pub fn renamed_directory(parent: &Path, name: &str, legacy: &str) -> PathBuf {
-    let directory = parent.join(name);
-    let previous = parent.join(legacy);
-    if directory.exists() || !previous.is_dir() {
-        return directory;
-    }
-    if std::fs::rename(&previous, &directory).is_err() {
-        return previous;
-    }
-
-    #[cfg(unix)]
-    let _ = std::os::unix::fs::symlink(name, &previous);
-    directory
-}
-
 fn user_data_parent() -> Option<PathBuf> {
     if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|value| !value.is_empty()) {
         return Some(PathBuf::from(local));
@@ -306,7 +290,7 @@ fn user_data_parent() -> Option<PathBuf> {
 
 pub fn data_directory() -> PathBuf {
     match user_data_parent() {
-        Some(parent) => renamed_directory(&parent, "ABD-FOC", "ADB-FOC"),
+        Some(parent) => parent.join("ABD-FOC"),
         None => workspace_root().join(".abd-foc"),
     }
 }

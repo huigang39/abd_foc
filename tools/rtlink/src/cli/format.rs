@@ -448,9 +448,6 @@ fn render_communication_capture(p: Palette, value: &Value) -> String {
             },
         ),
     ];
-    if let Some(note) = value["fallbackNote"].as_str() {
-        pairs.push((tr("Fallback", "通信回退"), p.yellow(note)));
-    }
     if let Some(ch_name) = value["rttChannelName"].as_str() {
         pairs.push((tr("RTT Channel", "RTT 通道"), ch_name.to_owned()));
     }

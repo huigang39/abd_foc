@@ -259,7 +259,7 @@ fn changes(chat: Chat, ctx: StudioCtx, r: Rc<Review>) -> AnyElement {
                     BtnTone::Danger,
                     chat.busy.get(),
                     move || {
-                        chat.worker.get_untracked().borrow_mut().session.take();
+                        chat.worker.get_untracked().borrow_mut().sessions = [None, None];
                         chat.preview.set(None);
                         chat.review.set(None);
                         chat.tab.set(Tab::Chat);
@@ -318,10 +318,6 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
         .app_owner
         .run(use_context::<Chat>)
         .expect("assistant bound at startup");
-    if !chat.loaded.get_untracked() {
-        chat.loaded.set(true);
-        chat.launch(Task::Probe);
-    }
     let current = ctx.clone();
     let input_ctx = ctx.clone();
     let drop_ctx = ctx.clone();
@@ -444,13 +440,19 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
             )
         }))
         .child(dynamic(move || {
+            let probing = chat.is_probing() && chat.models.get().is_empty();
             let s = chat.status.get();
-            let color = if !s.is_empty() && !chat.busy.get() {
+            let label = if s.is_empty() && probing {
+                "正在检查登录…".to_owned()
+            } else {
+                s
+            };
+            let color = if !label.is_empty() && !chat.busy.get() && !probing {
                 pal::DANGER
             } else {
                 pal::TEXT_MUTED
             };
-            text(s)
+            text(label)
                 .max_w(relative(0.32))
                 .truncate()
                 .text_color(color)
@@ -465,7 +467,11 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 _ => {}
             }
             if chat.models.get().is_empty() {
-                compact_btn("登录", false, move || chat.launch(Task::Login))
+                if chat.is_probing() {
+                    view().into_element()
+                } else {
+                    compact_btn("登录", false, move || chat.launch(Task::Login))
+                }
             } else {
                 compact_icon_btn("refresh", "刷新模型和额度", false, move || {
                     chat.launch(Task::Probe)

@@ -22,7 +22,6 @@ fn indices() -> &'static HashMap<u32, u32> {
 
 fn field(id: u32) -> (&'static str, &'static str) {
     match id {
-        0x6106 => ("旧版手动刚度（已停用）", "N·m/rad"),
         0x9101 => ("电角度零位", "rad"),
         0x9102 => ("电机轴编码器方向", ""),
         0x9103 => ("输出轴编码器方向", ""),

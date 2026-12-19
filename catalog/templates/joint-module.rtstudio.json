@@ -1319,7 +1319,7 @@
               "groups": [
                 {
                   "title": "速度源",
-                  "keys": ["outerHz", "positionFeedback", "speedFeedbackMethod", "speedFeedbackBandwidthHz", "speedFeedbackFilterHz", "speedFeedback", "commandSource", "activeMode"]
+                  "keys": ["positionFeedback", "speedFeedbackMethod", "speedFeedbackBandwidthHz", "speedFeedbackFilterHz", "speedFeedback", "commandSource", "activeMode"]
                 },
                 {
                   "title": "力矩环",
@@ -1909,7 +1909,6 @@
       "title": "运行",
       "icon": "operate",
       "kind": "dock_area",
-      "retiredPanels": ["op::assistant"],
       "activeDotPath": "$link/connected",
       "defaultPreset": "standard",
       "presets": [
@@ -2367,7 +2366,6 @@
         },
         {
           "id": "op::backup",
-          "openOnUpgradeBeside": "op::logs",
           "title": "备份",
           "icon": "database",
           "closable": true,

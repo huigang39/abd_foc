@@ -34,18 +34,11 @@ fn list(dir: &Path) -> Result<Value> {
         }
     }
     let cal = read(dir, 2)?;
-    let title = if cal
-        .prepare("SELECT * FROM runs LIMIT 0")?
-        .column_index("curve_json")
-        .is_ok()
-    {
-        "CASE WHEN json_valid(curve_json) THEN json_extract(curve_json,'$.title') END"
-    } else {
-        "NULL"
-    };
-    let mut query = cal.prepare(&format!(
-        "SELECT id,session_id,recorded_at,workflow,variant,end_row-first_row,{title} FROM runs ORDER BY id DESC"
-    ))?;
+    let mut query = cal.prepare(
+        "SELECT id,session_id,recorded_at,workflow,variant,end_row-first_row,\
+         CASE WHEN json_valid(curve_json) THEN json_extract(curve_json,'$.title') END \
+         FROM runs ORDER BY id DESC",
+    )?;
     let runs = query.query_map([], |r| {
         Ok(json!({
             "id":r.get::<_,i64>(0)?,"session":r.get::<_,i64>(1)?,"recordedAt":r.get::<_,String>(2)?,
@@ -156,19 +149,19 @@ fn export_scope(dir: &Path, id: i64) -> Result<PathBuf> {
 
 fn export_curve(dir: &Path, id: i64) -> Result<PathBuf> {
     let cal = read(dir, 2)?;
-    let (session, first, end, report, spec) =
-        cal.query_row("SELECT * FROM runs WHERE id=?", [id], |r| {
+    let (session, first, end, report, spec) = cal.query_row(
+        "SELECT session_id,first_row,end_row,friction_json,curve_json FROM runs WHERE id=?",
+        [id],
+        |r| {
             Ok((
-                r.get::<_, i64>("session_id")?,
-                r.get::<_, i64>("first_row")?,
-                r.get::<_, i64>("end_row")?,
-                r.get::<_, Option<String>>("friction_json")?,
-                match r.as_ref().column_index("curve_json") {
-                    Ok(index) => r.get::<_, Option<String>>(index)?,
-                    Err(_) => None,
-                },
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<String>>(4)?,
             ))
-        })?;
+        },
+    )?;
     let spec = serde_json::from_str(&spec.ok_or("缺少曲线配置，请导出对应连接的示波器数据")?)?;
     let mut curve =
         archive::Capture::new(&dir.join("calibration"), spec).ok_or("曲线配置缺少通道")?;

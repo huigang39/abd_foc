@@ -1,33 +1,36 @@
 use super::*;
 
-fn decode_diagnostics(data: &[u8], values: &mut BTreeMap<String, f64>) -> bool {
-    if data.len() < 64 || !values.contains_key("pending_calibration_confirm")
-        || !values.contains_key("calibration_progress") {
-        return false;
+fn decode_diagnostics(data: &[u8], values: &mut BTreeMap<String, f64>) {
+    if data.len() < 64
+        || !values.contains_key("pending_calibration_confirm")
+        || !values.contains_key("calibration_progress")
+    {
+        return;
     }
     let slot = u16::from_le_bytes([data[52], data[53]]);
     let failed = data[54] & 0x80 != 0;
-    let revised = failed || slot & 0x4000 != 0;
-    if revised {
-        values.insert("pending_calibration_confirm".into(), f64::from(data[54] & 0x7f));
-        values.insert("calibration_progress".into(), if failed { 0. } else { f64::from(slot & 1023) / 10. });
-    }
+    values.insert("pending_calibration_confirm".into(), f64::from(data[54] & 0x7f));
+    values.insert(
+        "calibration_progress".into(),
+        if failed { 0. } else { f64::from(slot & 1023) / 10. },
+    );
     values.insert("error_code".into(), if failed { f64::from(slot) } else { 0. });
-    revised
 }
 
 #[test]
 fn canfd_error_slot_is_never_decoded_as_percent() {
-    let mut values = BTreeMap::from([("pending_calibration_confirm".into(), 0.), ("calibration_progress".into(), 0.)]);
+    let mut values = BTreeMap::from([
+        ("pending_calibration_confirm".into(), 0.),
+        ("calibration_progress".into(), 0.),
+    ]);
     let mut data = [0; 64];
-    assert!(!decode_diagnostics(&data, &mut values));
     data[52..55].copy_from_slice(&[0x5d, 0xc0, 0xdf]);
-    assert!(decode_diagnostics(&data, &mut values));
+    decode_diagnostics(&data, &mut values);
     assert_eq!(values["error_code"], 0xc05d as f64);
     assert_eq!(values["calibration_progress"], 0.);
     assert_eq!(values["pending_calibration_confirm"], 95.);
     data[52..55].copy_from_slice(&[0xe8, 0x43, 94]);
-    assert!(decode_diagnostics(&data, &mut values));
+    decode_diagnostics(&data, &mut values);
     assert_eq!(values["error_code"], 0.);
     assert_eq!(values["calibration_progress"], 100.);
 }
@@ -124,9 +127,8 @@ impl RtlinkDaemonState {
                             continue;
                         }
                         let mut decoded = spec.tx_pdo.decode_entries(&f.data);
-                        let revised = decode_diagnostics(&f.data, &mut decoded);
+                        decode_diagnostics(&f.data, &mut decoded);
                         if let Some(bits) = decoded.get_mut("completed_calibrations") {
-                            self.thermal_friction_supported = revised && *bits as u8 & 0x80 != 0;
                             *bits = f64::from(*bits as u8 & 0x7f);
                         }
                         for entry in &spec.tx_pdo.entries {
@@ -277,7 +279,7 @@ impl RtlinkDaemonState {
                 let v = match key {
                     "controlword" => Some(f64::from(eff_ctrl)),
                     "mode" => Some(f64::from(desired_mode)),
-                    "cal_command" | "flags" => Some(f64::from(eff_flags)),
+                    "cal_command" => Some(f64::from(eff_flags)),
                     "target" | "velocity_ff" | "torque_ff" => None,
                     other => self.rxpdo_values.get(other).and_then(as_f64),
                 };

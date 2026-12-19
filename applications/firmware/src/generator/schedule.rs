@@ -30,9 +30,6 @@ fn frequency(project: &Value, task: &Value) -> Value {
         "control" => crate::schedule::background_frequency_hz(project, "control")
             .map(|hz| json!(hz))
             .unwrap_or(Value::Null),
-        "diagnostics" if task["frequencyHz"].is_null() => {
-            at(project, "app-control", "outerHz").clone()
-        }
         _ => task["frequencyHz"].clone(),
     }
 }

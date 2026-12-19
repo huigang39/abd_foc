@@ -6,9 +6,9 @@
   "revision": 1,
   "updatedAt": "2026-12-12T00:00:00.000Z",
   "board": {
-    "presetId": "neo",
-    "id": "neo",
-    "name": "NEO",
+    "presetId": "neo_125e",
+    "id": "neo_125e",
+    "name": "NEO_125E",
     "boardModel": "NEO",
     "vendor": "st",
     "mcu": "STM32H745",
@@ -217,8 +217,8 @@
     ],
     "peripheralSettings": {
       "currentTopology": "three_shunt",
-      "busVoltageV": 48,
-      "currentGain": 10.0,
+      "busVoltageV": 48.0,
+      "currentGain": 0.0075,
       "adcOffsetDurationMs": 50,
       "adcReferenceV": 3.3,
       "pwmHz": 20000,
@@ -247,19 +247,19 @@
     "motor": {
       "polePairs": 20,
       "resistanceOhm": 0.025,
-      "inductanceDH": 0.000018,
-      "inductanceQH": 0.000022,
+      "inductanceDH": 1.8e-05,
+      "inductanceQH": 2.2e-05,
       "fluxWb": 0.0062,
       "ratedCurrentA": 29.698,
       "maxCurrentA": 90.51,
       "ratedSpeedRpm": 1800.0,
       "maxSpeedRpm": 4500.0,
+      "ntcModel": "PT5_25E2",
       "inertiaKgM2": 0.000145,
       "ratedTorqueNm": 6.8,
       "maxTorqueNm": 20.5,
       "warningTemperatureC": 80.0,
-      "maxTemperatureC": 120.0,
-      "ntcModel": "PT5_25E2"
+      "maxTemperatureC": 120.0
     },
     "reducer": {
       "ratio": 18.0,
@@ -290,7 +290,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000047936899621426287,
+            "valueScale": 4.7936899621426287e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -329,7 +329,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000011984224905356572,
+            "valueScale": 1.1984224905356572e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -384,9 +384,9 @@
           "profileVelocityWindowRadS": 0.03,
           "profileTorqueWindowNm": 0.03,
           "profileTargetTimeMs": 100,
-          "profileVelocityRadS": 0.3,
+          "homingMethod": "37",
           "homeOffsetRad": 0.0,
-          "homingMethod": "37"
+          "profileVelocityRadS": 0.3
         }
       },
       "app-control": {
@@ -405,20 +405,20 @@
           "pdKd": 0.2,
           "positionFeedback": "motor_reduction",
           "controlLoopSchemaVersion": 2,
-          "torqueReferenceCutoffHz": 0,
-          "torqueMeasurementCutoffHz": 200,
-          "torqueRateCutoffHz": 100,
-          "torqueDivider": 1,
-          "speedDivider": 1,
-          "positionDivider": 1,
-          "pdDivider": 1,
           "speedFeedback": {
             "motor_reduction": {
               "method": "pll",
               "bandwidthHz": 50,
               "filterHz": null
             }
-          }
+          },
+          "torqueReferenceCutoffHz": 0,
+          "torqueMeasurementCutoffHz": 200,
+          "torqueRateCutoffHz": 100,
+          "torqueDivider": 1,
+          "speedDivider": 1,
+          "positionDivider": 1,
+          "pdDivider": 1
         }
       },
       "app-communication": {
@@ -646,8 +646,6 @@
       "calibrationRampS": 1,
       "calibrationSweepS": 1,
       "calibrationHoldS": 1,
-      "calibrationTravelMinPi": 1,
-      "calibrationTravelMaxPi": 3,
       "calibrationRepeatDeg": 30,
       "calibrationReverseDeg": 90,
       "calibrationOutputMinRatio": 0.25,
@@ -657,10 +655,10 @@
     "activeFaultKinds": [],
     "protocol": {
       "transport": "shared_memory",
-      "nodeId": null,
-      "bitrate": null,
+      "nodeId": 1,
+      "bitrate": 1000000,
       "dataBitrate": 4000000,
-      "timeoutMs": null
+      "timeoutMs": 50
     }
   }
 }

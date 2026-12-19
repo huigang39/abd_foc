@@ -9,13 +9,7 @@ pub(super) fn update_value(values: &mut BTreeMap<String, f64>, key: &str, value:
 }
 
 pub(super) fn feedback_error(buf: &[u8; 256]) -> u16 {
-    if buf[251] & 2 != 0 {
-        u16::from_le_bytes([buf[190], buf[191]])
-    } else if buf[183] != 0 {
-        0xc000 | u16::from(buf[183])
-    } else {
-        0
-    }
+    u16::from_le_bytes([buf[190], buf[191]])
 }
 
 pub(super) enum Link<'a> {
@@ -165,7 +159,6 @@ impl RtlinkDaemonState {
                 {
                     return Err("设备未接受失能握手，请检查控制模式与会话占用".into());
                 }
-                self.thermal_friction_supported = buf[251] & 3 == 3;
                 self.last_mbox_feedback = Some((word(&buf, 100), Instant::now()));
                 return Ok(());
             }
@@ -246,7 +239,6 @@ impl RtlinkDaemonState {
     ) -> Result<(), String> {
         self.reset_link_commands();
         self.last_mbox_feedback = None;
-        self.thermal_friction_supported = false;
         if let Err(reason) = self.claim_mailbox(read, write) {
             let message = format!("已检测到 J-Link 调试器，但连接关节失败：{reason}");
             self.push_log("warn", "connect", &message);
@@ -620,7 +612,6 @@ impl RtlinkDaemonState {
             return Err("固件已失去本次控制会话，请重新连接".into());
         }
         self.last_mbox_feedback = Some((word(buf, 100), now));
-        self.thermal_friction_supported = buf[251] & 3 == 3;
         if let Some(reset) = self.fault_reset.as_mut()
             && let Some((commit, control)) = reset.awaiting_echo
             && word(buf, 236) & 1 != 0
@@ -968,33 +959,12 @@ mod tests {
     }
 
     #[test]
-    fn unified_error_ignores_the_old_progress_byte_and_parameter_status() {
+    fn unified_error_reads_the_16_bit_error_code_field() {
         let mut buf = [0; 256];
-        buf[183] = 0x52;
-        assert_eq!(feedback_error(&buf), 0xc052);
-        buf[251] = 3;
         buf[188..190].copy_from_slice(&2u16.to_le_bytes());
         assert_eq!(feedback_error(&buf), 0);
         buf[190..192].copy_from_slice(&0xc05du16.to_le_bytes());
         assert_eq!(feedback_error(&buf), 0xc05d);
-    }
-
-    #[test]
-    fn thermal_support_comes_only_from_checked_feedback_for_this_session() {
-        let mut s = RtlinkDaemonState::initialize(None, None);
-        let spec = MailboxProtocolSpec::default();
-        let now = Instant::now();
-        s.last_mbox_feedback = Some((2, now));
-        let mut reply = feedback(4, 2, spec.session_id());
-        reply[251] = 3;
-        assert!(!s.new_feedback(&spec, &reply, now).unwrap());
-        assert!(!s.thermal_friction_supported);
-        let crc = RtlinkDaemonState::seqlock_crc(&[&reply[104..120], &reply[124..]]);
-        reply[120..124].copy_from_slice(&crc.to_le_bytes());
-        assert!(s.new_feedback(&spec, &reply, now).unwrap());
-        assert!(s.thermal_friction_supported);
-        s.end_link();
-        assert!(!s.thermal_friction_supported);
     }
 
     #[test]

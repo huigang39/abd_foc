@@ -1,4 +1,3 @@
-pub const COMMISSIONING_CAPABILITIES_V1: u32 = 0x4331_0000;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,13 +174,6 @@ impl ControlModes {
             0x4400_0000 | 0x4500_0000 | 0x4600_0000 | 0x4700_0000
         ) {
             Self(word & 0x003f_ffff)
-        } else if word & 0xffff_0000 == COMMISSIONING_CAPABILITIES_V1 {
-            Self(
-                word & (Self::CURRENT_BIT
-                    | Self::SPEED_BIT
-                    | Self::PD_BIT
-                    | Self::TORQUE_UNITS_BIT),
-            )
         } else {
             Self::default()
         }
@@ -230,11 +222,10 @@ impl ControlModes {
 }
 
 pub fn known_capabilities(word: u32) -> bool {
-    word & 0xffff_0000 == COMMISSIONING_CAPABILITIES_V1
-        || matches!(
-            word & 0xff00_0000,
-            0x4400_0000 | 0x4500_0000 | 0x4600_0000 | 0x4700_0000
-        )
+    matches!(
+        word & 0xff00_0000,
+        0x4400_0000 | 0x4500_0000 | 0x4600_0000 | 0x4700_0000
+    )
 }
 
 #[derive(Default)]

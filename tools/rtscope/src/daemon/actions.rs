@@ -2,23 +2,20 @@ use super::*;
 
 impl RtscopeDaemonState {
     pub fn apply_scope_action(&mut self, params: &Value) -> Result<Value, String> {
-        let action = params["action"]
-            .as_str()
-            .or_else(|| params["id"].as_str())
-            .unwrap_or("");
+        let action = params["action"].as_str().unwrap_or("");
         let value = params.get("value").cloned().unwrap_or(Value::Null);
 
-        if action == "viewport_px" || action == "scope.viewport_px" {
+        if action == "viewport_px" {
             if let Some(px) = value.as_u64().or_else(|| params["px"].as_u64()) {
                 self.viewport_px = (px as usize).clamp(240, 4096);
             }
-        } else if action == "wheel_zoom" || action == "plot.wheel_dy" {
+        } else if action == "wheel_zoom" {
             if let Some(dy) = value.as_f64().or_else(|| params["dy"].as_f64()) {
                 let factor = if dy < 0.0 { 0.8 } else { 1.25 };
                 self.window_s = (self.window_s * factor).max(0.02);
                 self.ui_revision += 1;
             }
-        } else if action == "place_cursor" || action == "scope.place_cursor" {
+        } else if action == "place_cursor" {
             let payload = if value.is_object() { &value } else { params };
             let x_opt = payload.get("x").and_then(Value::as_f64).or_else(|| {
                 let ratio = payload
@@ -46,12 +43,12 @@ impl RtscopeDaemonState {
                 }
                 self.ui_revision += 1;
             }
-        } else if action == "select_tab" || action == "scope.active_tab" {
+        } else if action == "select_tab" {
             if let Some(tab_id) = value.as_str().or_else(|| params["tabId"].as_str()) {
                 self.active_tab = tab_id.to_owned();
                 self.ui_revision += 1;
             }
-        } else if action == "close_tab" || action == "scope.close_tab" {
+        } else if action == "close_tab" {
             if let Some(tab_id) = value.as_str().or_else(|| params["tabId"].as_str()) {
                 self.close_tab(tab_id);
                 self.ui_revision += 1;
@@ -61,9 +58,6 @@ impl RtscopeDaemonState {
                 self.toggle_channel_visibility(ch);
                 self.ui_revision += 1;
             }
-        } else if let Some(ch) = action.strip_prefix("scope.toggle_channel:") {
-            self.toggle_channel_visibility(ch);
-            self.ui_revision += 1;
         } else if action == "solo_channel" {
             if let Some(ch) = value.as_str().or_else(|| params["channel"].as_str())
                 && self.channels.iter().any(|c| c == ch)
@@ -73,11 +67,11 @@ impl RtscopeDaemonState {
                 self.trigger_channel = ch.to_owned();
                 self.ui_revision += 1;
             }
-        } else if action == "reset_channels" || action == "scope.reset_channels" {
+        } else if action == "reset_channels" {
             self.user_customized_channels = false;
             self.refresh_default_visible_channels();
             self.ui_revision += 1;
-        } else if action == "toggle_pause" || action == "scope.toggle_pause" {
+        } else if action == "toggle_pause" {
             self.paused = !self.paused;
             if !self.paused && self.single_triggered_at.is_some() && self.trigger_mode == "single" {
                 self.trigger_mode = "auto".into();
@@ -85,7 +79,7 @@ impl RtscopeDaemonState {
                 self.single_armed = false;
             }
             self.ui_revision += 1;
-        } else if action == "arm_single" || action == "scope.arm_single" {
+        } else if action == "arm_single" {
             self.trigger_mode = "single".into();
             self.single_armed = true;
             self.single_triggered_at = None;
@@ -96,10 +90,10 @@ impl RtscopeDaemonState {
                 self.trigger_channel = first.clone();
             }
             self.ui_revision += 1;
-        } else if action == "clear" || action == "scope.clear" {
+        } else if action == "clear" {
             self.reset_capture();
             self.ui_revision += 1;
-        } else if action == "set_fft_points" || action == "scope.fft_points" {
+        } else if action == "set_fft_points" {
             let size = value
                 .as_u64()
                 .or_else(|| params["fftPoints"].as_u64())
@@ -108,7 +102,7 @@ impl RtscopeDaemonState {
                 .ok_or("FFT 点数需要是 64 到 16384 之间的 2 的幂")?;
             self.fft_points = size;
             self.ui_revision += 1;
-        } else if action == "set_window_s" || action == "scope.window_s" {
+        } else if action == "set_window_s" {
             if let Some(w) = value
                 .as_f64()
                 .or_else(|| value.as_str().and_then(|s| s.parse::<f64>().ok()))
@@ -117,14 +111,14 @@ impl RtscopeDaemonState {
                 self.window_s = w.max(0.02);
                 self.ui_revision += 1;
             }
-        } else if action == "set_scale_mode" || action == "scope.scale_mode" {
+        } else if action == "set_scale_mode" {
             if let Some(m) = value.as_str().or_else(|| params["scaleMode"].as_str())
                 && matches!(m, "dual" | "normalized" | "single")
             {
                 self.scale_mode = m.to_owned();
                 self.ui_revision += 1;
             }
-        } else if action == "set_trigger_mode" || action == "scope.trigger_mode" {
+        } else if action == "set_trigger_mode" {
             if let Some(m) = value.as_str().or_else(|| params["mode"].as_str())
                 && matches!(m, "auto" | "normal" | "single")
             {
@@ -139,19 +133,19 @@ impl RtscopeDaemonState {
                 }
                 self.ui_revision += 1;
             }
-        } else if action == "set_trigger_edge" || action == "scope.trigger_edge" {
+        } else if action == "set_trigger_edge" {
             if let Some(e) = value.as_str().or_else(|| params["edge"].as_str())
                 && matches!(e, "rising" | "falling")
             {
                 self.trigger_edge = e.to_owned();
                 self.ui_revision += 1;
             }
-        } else if action == "set_trigger_channel" || action == "scope.trigger_channel" {
+        } else if action == "set_trigger_channel" {
             if let Some(ch) = value.as_str().or_else(|| params["channel"].as_str()) {
                 self.trigger_channel = ch.to_owned();
                 self.ui_revision += 1;
             }
-        } else if action == "set_trigger_level" || action == "scope.trigger_level" {
+        } else if action == "set_trigger_level" {
             if let Some(lvl) = value
                 .as_f64()
                 .or_else(|| value.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
@@ -160,7 +154,7 @@ impl RtscopeDaemonState {
                 self.trigger_level = lvl;
                 self.ui_revision += 1;
             }
-        } else if action == "trigger_auto_level" || action == "scope.trigger_auto_level" {
+        } else if action == "trigger_auto_level" {
             let ch = if !self.trigger_channel.is_empty() {
                 self.trigger_channel.clone()
             } else {
@@ -182,7 +176,7 @@ impl RtscopeDaemonState {
                     self.ui_revision += 1;
                 }
             }
-        } else if action == "toggle_cursors" || action == "scope.cursors_toggle" {
+        } else if action == "toggle_cursors" {
             if self.cursor_a.is_some() || self.cursor_b.is_some() {
                 self.cursor_a = None;
                 self.cursor_b = None;
@@ -196,12 +190,12 @@ impl RtscopeDaemonState {
                 self.next_cursor_is_b = false;
             }
             self.ui_revision += 1;
-        } else if action == "clear_cursors" || action == "scope.cursors_clear" {
+        } else if action == "clear_cursors" {
             self.cursor_a = None;
             self.cursor_b = None;
             self.next_cursor_is_b = false;
             self.ui_revision += 1;
-        } else if action == "export_csv" || action == "scope.export_csv" {
+        } else if action == "export_csv" {
             let p = value.as_str().or_else(|| params["path"].as_str());
             let exported = self.export_csv(p)?;
             return Ok(json!({

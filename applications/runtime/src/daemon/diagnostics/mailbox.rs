@@ -100,13 +100,8 @@ impl DiagnosticsMailbox {
             self.next_due = Some(Instant::now() + Duration::from_secs(1));
             return None;
         }
-        let end_off = if word(&resp, 27) == 0x324d_4954 {
-            176
-        } else {
-            172
-        };
         self.next_due = Some(Instant::now() + Duration::from_millis(500));
-        let mut frame = decode(boot, &resp[28..end_off]).ok()?;
+        let mut frame = decode(boot, &resp[28..176]).ok()?;
         frame.storage = super::storage::from_mailbox(&resp);
         Some(frame)
     }

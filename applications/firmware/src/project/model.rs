@@ -1,39 +1,5 @@
 pub use crate::runtime_configuration::runtime_configuration;
 use serde_json::{Value, json};
-use std::borrow::Cow;
-
-pub fn with_native_irq_timing(project: &Value) -> Cow<'_, Value> {
-    if !crate::generator::native::matches_hardware(project) {
-        return Cow::Borrowed(project);
-    }
-    let Some(parameters) = project["instances"]["app-scheduler"]["parameters"].as_object() else {
-        return Cow::Borrowed(project);
-    };
-    if (parameters.contains_key("controlIrqBudgetUs")
-        || parameters.contains_key(crate::control_timing::BUDGET_PERCENT))
-        && (parameters.contains_key("controlIrqIntervalLimitUs")
-            || parameters.contains_key(crate::control_timing::INTERVAL_PERCENT))
-    {
-        return Cow::Borrowed(project);
-    }
-    let defaults =
-        &crate::generator::native::expected()["instances"]["app-scheduler"]["parameters"];
-    let mut migrated = project.clone();
-    let parameters = migrated["instances"]["app-scheduler"]["parameters"]
-        .as_object_mut()
-        .unwrap();
-    if !parameters.contains_key(crate::control_timing::BUDGET_PERCENT) {
-        parameters
-            .entry("controlIrqBudgetUs")
-            .or_insert_with(|| defaults["controlIrqBudgetUs"].clone());
-    }
-    if !parameters.contains_key(crate::control_timing::INTERVAL_PERCENT) {
-        parameters
-            .entry("controlIrqIntervalLimitUs")
-            .or_insert_with(|| defaults["controlIrqIntervalLimitUs"].clone());
-    }
-    Cow::Owned(migrated)
-}
 
 pub(crate) fn assembly_configuration(assembly: &Value) -> Value {
     let mut configuration = assembly.clone();
@@ -101,8 +67,6 @@ pub fn active_equipment<'a>(project: &'a Value, group: &str) -> &'a Value {
 }
 
 pub fn configuration_fingerprint(project: &Value) -> String {
-    let migrated = with_native_irq_timing(project);
-    let project = migrated.as_ref();
     let shelf = &project["catalog"];
     let assembly = shelf["assemblies"]
         .as_array()

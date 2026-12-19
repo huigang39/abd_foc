@@ -76,17 +76,11 @@ const RIPPLE: &[&str] = &[
     "param.8190",
     "param.81A0",
     "param.81B0",
+    "param.81C0",
+    "param.81D0",
+    "param.81E0",
+    "param.81F0",
 ];
-const EXTRA_ORDERS: &[&str] = &["param.81C0", "param.81D0", "param.81E0", "param.81F0"];
-
-fn same_orders(saved: &[Value], live: &[Value]) -> bool {
-    let extended = saved.iter().chain(live).any(|v| {
-        v["id"]
-            .as_str()
-            .is_some_and(|key| EXTRA_ORDERS.contains(&key))
-    });
-    !extended || equal_parameters(saved, live, EXTRA_ORDERS)
-}
 const ZERO: &[&str] = &["param.1210", "param.1220", "param.1240", "param.1250"];
 
 fn load(
@@ -157,9 +151,7 @@ fn load(
             else {
                 continue;
             };
-            if !equal_parameters(&saved, entries, keys)
-                || (kind == "torque_ripple" && !same_orders(&saved, entries))
-            {
+            if !equal_parameters(&saved, entries, keys) {
                 continue;
             }
         }

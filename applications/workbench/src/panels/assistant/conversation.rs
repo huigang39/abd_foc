@@ -93,7 +93,7 @@ fn message(who: &str, body: AnyElement, copy: AnyElement, wide: bool) -> AnyElem
                     .flex_row()
                     .items_center()
                     .gap_1p5()
-                    .when(who == "Codex", |v| {
+                    .when(models::Provider::is_assistant(who), |v| {
                         v.child(icon_svg("sparkles", 15.).text_color(pal::brand_ink()))
                     })
                     .child(
@@ -140,7 +140,8 @@ pub(super) fn recorded(msg: Message, images: Vec<Arc<Attachment>>) -> AnyElement
     let wide = body.contains("```") || body.contains("~~~") || body.contains("![");
     let copy = super::view::copy(body.clone());
     let content = match who {
-        "Codex" | "我" => rich_text(move || body.clone(), false),
+        "我" => rich_text(move || body.clone(), false),
+        w if models::Provider::is_assistant(w) => rich_text(move || body.clone(), false),
         _ => text(body)
             .text_sm()
             .text_color(pal::TEXT_PRIMARY)
@@ -352,7 +353,7 @@ pub(super) fn conversation(chat: Chat) -> AnyElement {
                     return view().into_element();
                 }
                 message(
-                    "Codex",
+                    chat.choice.get().provider.label(),
                     rich_text(move || chat.stream.get(), true),
                     super::view::copy_with(move || chat.stream.get_untracked()),
                     true,

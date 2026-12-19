@@ -1,9 +1,11 @@
+mod antigravity;
 mod archive;
 mod attachments;
 mod control;
 mod conversation;
 mod data;
 mod developer;
+mod mcp;
 mod media;
 mod models;
 mod prompt;
@@ -43,10 +45,25 @@ fn hidden(cmd: &mut std::process::Command) {
     let _ = cmd;
 }
 
+#[derive(Default, Clone)]
+struct ProviderCache {
+    probed: bool,
+    error: String,
+    models: Vec<models::Model>,
+    account: String,
+    tier: String,
+    usage: Option<Value>,
+    model: String,
+    effort: String,
+}
+
 #[derive(Default)]
 struct Worker {
     sending: bool,
-    session: Option<Session>,
+    provider: models::Provider,
+    sessions: [Option<Session>; 2],
+    caches: [ProviderCache; 2],
+    preload: Option<mpsc::Receiver<(models::Provider, Result<Session, String>)>>,
     active: Option<mpsc::Receiver<Event>>,
     cancel: Option<Arc<AtomicBool>>,
 }
@@ -84,7 +101,7 @@ impl Message {
 
 #[derive(Clone, Copy)]
 struct Chat {
-    loaded: Signal<bool>,
+    probing: Signal<[bool; 2]>,
     models: Signal<Vec<models::Model>>,
     choice: Signal<models::Choice>,
     dev: Signal<bool>,
@@ -152,7 +169,7 @@ fn display_path(path: &Path) -> String {
 pub(super) fn bind(ctx: &StudioCtx) {
     reload::bind(ctx);
     let chat = Chat {
-        loaded: signal(false),
+        probing: signal([false, false]),
         models: signal(Vec::new()),
         choice: signal(models::Choice::load()),
         dev: signal(false),
@@ -208,8 +225,11 @@ pub(super) fn bind(ctx: &StudioCtx) {
         }
     });
     let ctx = ctx.clone();
+    #[cfg(not(test))]
+    chat.preload();
     let _ = set_interval(Duration::from_millis(65), move || {
         control::tick_approval(chat);
+        chat.poll_preload();
         if chat.running.get_untracked().is_some() {
             chat.poll(&ctx)
         }
@@ -221,7 +241,7 @@ pub(super) fn snapshot(ctx: &StudioCtx) -> Value {
         return Value::Null;
     };
     let choice = chat.choice.get_untracked();
-    json!({"model":choice.model, "effort":choice.effort,
+    json!({"provider":choice.provider.id(),"model":choice.model, "effort":choice.effort,
         "models":chat.models.get_untracked().len(),"busy":chat.busy.get_untracked(),
         "answering":chat.asking.get_untracked(),
         "imageCount":chat.files.with_untracked(|files|files.iter().filter(|f|f.image).count()),
@@ -232,6 +252,191 @@ pub(super) fn snapshot(ctx: &StudioCtx) -> Value {
 }
 
 impl Chat {
+    pub(super) fn is_probing(self) -> bool {
+        self.probing.get()[self.choice.get().provider.index()]
+    }
+
+    #[cfg(not(test))]
+    fn preload(self) {
+        let (tx, rx) = mpsc::channel();
+        self.worker.get_untracked().borrow_mut().preload = Some(rx);
+        self.probing.set([true, true]);
+        for provider in [models::Provider::Codex, models::Provider::Antigravity] {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let (events, _rx) = mpsc::channel();
+                let job = Job {
+                    events,
+                    cancel: Arc::new(AtomicBool::new(false)),
+                };
+                let result = (|| {
+                    let mut s = Session::open_with(provider, None, false, &job)?;
+                    s.check(&job, false)?;
+                    s.list_models(&job)?;
+                    Ok(s)
+                })();
+                let _ = tx.send((provider, result));
+            });
+        }
+    }
+
+    fn poll_preload(self) {
+        let worker = self.worker.get_untracked();
+        let mut w = worker.borrow_mut();
+        loop {
+            let Some(rx) = &w.preload else { return };
+            match rx.try_recv() {
+                Ok((provider, result)) => {
+                    let idx = provider.index();
+                    let mut flags = self.probing.get_untracked();
+                    flags[idx] = false;
+                    self.probing.set(flags);
+                    if w.caches[idx].probed && !w.caches[idx].models.is_empty() {
+                        continue;
+                    }
+                    let is_active = provider == self.choice.get_untracked().provider;
+                    match result {
+                        Ok(s) => {
+                            let models = s.models.clone();
+                            let quota_meta = s.quota_metadata();
+                            let mut account = s.account.clone();
+                            let chosen = {
+                                let entry = &mut w.caches[idx];
+                                entry.probed = true;
+                                entry.error.clear();
+                                entry.models = models.clone();
+                                if let Some((tier, usage)) = quota_meta {
+                                    entry.tier = tier;
+                                    entry.usage = usage;
+                                }
+                                let chosen = if is_active {
+                                    self.choice.get_untracked().resolve(&models)
+                                } else {
+                                    models::Choice {
+                                        provider,
+                                        model: entry.model.clone(),
+                                        effort: entry.effort.clone(),
+                                    }
+                                    .resolve(&models)
+                                };
+                                entry.model = chosen.model.clone();
+                                entry.effort = chosen.effort.clone();
+                                if provider == models::Provider::Antigravity && !entry.tier.is_empty()
+                                {
+                                    account = antigravity::format_usage(
+                                        entry.usage.as_ref(),
+                                        &entry.tier,
+                                        &chosen.model,
+                                    );
+                                }
+                                entry.account = account.clone();
+                                chosen
+                            };
+                            if w.sessions[idx].is_none() && !self.dev.get_untracked() {
+                                w.sessions[idx] = Some(s);
+                            }
+                            if is_active && !self.busy.get_untracked() {
+                                self.choice.set(chosen);
+                                self.models.set(models);
+                                self.account.set(account);
+                                self.status.set(String::new());
+                            }
+                        }
+                        Err(err) => {
+                            let entry = &mut w.caches[idx];
+                            entry.probed = true;
+                            entry.error = err.clone();
+                            if is_active
+                                && !self.busy.get_untracked()
+                                && self.models.get_untracked().is_empty()
+                            {
+                                self.status.set(err);
+                            }
+                        }
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    w.preload = None;
+                    self.probing.set([false, false]);
+                    break;
+                }
+            }
+        }
+    }
+
+    pub(super) fn remember_choice(self, choice: &models::Choice) {
+        let updated_account = {
+            let worker = self.worker.get_untracked();
+            let mut w = worker.borrow_mut();
+            let entry = &mut w.caches[choice.provider.index()];
+            entry.model.clone_from(&choice.model);
+            entry.effort.clone_from(&choice.effort);
+            if choice.provider == models::Provider::Antigravity && !entry.tier.is_empty() {
+                let text =
+                    antigravity::format_usage(entry.usage.as_ref(), &entry.tier, &choice.model);
+                entry.account = text.clone();
+                Some(text)
+            } else {
+                None
+            }
+        };
+        if let Some(account) = updated_account {
+            self.account.set(account);
+        }
+    }
+
+    pub(super) fn switch_provider(self, provider: models::Provider) {
+        let current = self.choice.get_untracked();
+        if self.busy.get_untracked() || current.provider == provider {
+            return;
+        }
+        if self.review.get_untracked().is_some() {
+            self.tab.set(Tab::Changes);
+            return;
+        }
+        let cached = {
+            let worker = self.worker.get_untracked();
+            let mut w = worker.borrow_mut();
+            let old = &mut w.caches[current.provider.index()];
+            old.models = self.models.get_untracked();
+            old.account = self.account.get_untracked();
+            old.model = current.model;
+            old.effort = current.effort;
+            if old.models.is_empty() {
+                let s = self.status.get_untracked();
+                if !s.is_empty() {
+                    old.error = s;
+                }
+            } else {
+                old.error.clear();
+            }
+            w.caches[provider.index()].clone()
+        };
+        let next = models::Choice {
+            provider,
+            model: cached.model,
+            effort: cached.effort,
+        }
+        .resolve(&cached.models);
+        next.persist(self);
+        self.choice.set(next);
+        self.models.set(cached.models.clone());
+        self.account.set(cached.account);
+        let probing = self.probing.get_untracked()[provider.index()];
+        self.status.set(if cached.models.is_empty() && !probing {
+            cached.error
+        } else {
+            String::new()
+        });
+        if !self.history.get_untracked().is_empty() {
+            self.archive.resuming.set(true);
+        }
+        if cached.models.is_empty() && !cached.probed && !probing {
+            self.launch(Task::Probe);
+        }
+    }
+
     fn new_conversation(self) {
         if self.busy.get_untracked() {
             return;
@@ -250,7 +455,25 @@ impl Chat {
         self.archive.reset();
         self.intent.set(None);
         self.preview.set(None);
-        self.worker.set(Rc::new(RefCell::new(Worker::default())));
+        let keep_warm = self.history.get_untracked().is_empty() && !self.dev.get_untracked();
+        let (caches, preload, sessions) = {
+            let prev = self.worker.get_untracked();
+            let mut prev = prev.borrow_mut();
+            let caches = prev.caches.clone();
+            let preload = prev.preload.take();
+            let sessions = if keep_warm {
+                std::mem::take(&mut prev.sessions)
+            } else {
+                [None, None]
+            };
+            (caches, preload, sessions)
+        };
+        self.worker.set(Rc::new(RefCell::new(Worker {
+            caches,
+            preload,
+            sessions,
+            ..Worker::default()
+        })));
         self.history.set(vec![]);
         self.files.set(vec![]);
         self.importing.set(false);
@@ -302,8 +525,18 @@ impl Chat {
         };
         let worker = self.worker.get_untracked();
         let mut w = worker.borrow_mut();
-        let previous = w.session.take().filter(|s| s.root == root);
+        let provider = choice.provider;
+        let idx = provider.index();
+        let allow_browser = matches!(task, Task::Login);
+        let reuse = sending || (provider == models::Provider::Codex && !allow_browser);
+        let previous = if reuse {
+            w.sessions[idx].take().filter(|s| s.root == root)
+        } else {
+            w.sessions[idx].take();
+            None
+        };
         w.sending = sending;
+        w.provider = provider;
         let review = self.review.get_untracked().map(|r| r.edits.clone());
         let (events, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -357,7 +590,7 @@ impl Chat {
             self.archive.save(self);
             self.draft.set(String::new());
         }
-        self.status.set("正在连接 Codex".into());
+        self.status.set(format!("正在连接 {}", provider.label()));
         if sending || self.tab.get_untracked() != Tab::History {
             self.tab.set(Tab::Chat);
         }
@@ -369,7 +602,7 @@ impl Chat {
             let result = (|| {
                 let mut session = match previous {
                     Some(s) => s,
-                    None => Session::open(root, &job)?,
+                    None => Session::open_with(provider, root, allow_browser, &job)?,
                 };
                 if let Some(edits) = review {
                     session.edits = edits
@@ -425,12 +658,18 @@ impl Chat {
                     w.active = None;
                     let reply = self.stream.get_untracked();
                     if !reply.is_empty() {
+                        let speaker = w.provider.label();
                         self.history
-                            .update(|h| h.push(Message::new("Codex", reply)))
+                            .update(|h| h.push(Message::new(speaker, reply)))
                     }
                     self.stream.set(String::new());
                     match result {
-                        Err(e) if !w.sending => self.status.set(e),
+                        Err(e) if !w.sending => {
+                            let idx = w.provider.index();
+                            w.caches[idx].probed = true;
+                            w.caches[idx].error = e.clone();
+                            self.status.set(e);
+                        }
                         Err(e) => {
                             self.status.set(String::new());
                             self.history.update(|h| {
@@ -438,12 +677,52 @@ impl Chat {
                             });
                         }
                         Ok(mut s) => {
-                            self.account.set(s.account.clone());
-                            if !s.models.is_empty() {
-                                self.choice
-                                    .set(self.choice.get_untracked().resolve(&s.models));
+                            let idx = s.provider().index();
+                            let quota_meta = s.quota_metadata();
+                            let resolved = if !s.models.is_empty() {
+                                let chosen = self.choice.get_untracked().resolve(&s.models);
+                                self.choice.set(chosen.clone());
                                 self.models.set(s.models.clone());
-                            }
+                                Some(chosen)
+                            } else {
+                                None
+                            };
+                            let account = {
+                                let entry = &mut w.caches[idx];
+                                entry.probed = true;
+                                entry.error.clear();
+                                if !s.models.is_empty() {
+                                    entry.models = s.models.clone();
+                                }
+                                if let Some((tier, usage)) = quota_meta {
+                                    if !tier.is_empty() {
+                                        entry.tier = tier;
+                                    }
+                                    if usage.is_some() {
+                                        entry.usage = usage;
+                                    }
+                                }
+                                if let Some(chosen) = resolved {
+                                    entry.model = chosen.model;
+                                    entry.effort = chosen.effort;
+                                }
+                                let account = if s.provider() == models::Provider::Antigravity
+                                    && !entry.tier.is_empty()
+                                {
+                                    antigravity::format_usage(
+                                        entry.usage.as_ref(),
+                                        &entry.tier,
+                                        &entry.model,
+                                    )
+                                } else if !s.account.is_empty() {
+                                    s.account.clone()
+                                } else {
+                                    entry.account.clone()
+                                };
+                                entry.account = account.clone();
+                                account
+                            };
+                            self.account.set(account);
                             self.status.set(String::new());
                             if w.sending {
                                 self.archive.resuming.set(false);
@@ -458,7 +737,7 @@ impl Chat {
                                         })
                                     }));
                             }
-                            w.session = Some(s);
+                            w.sessions[idx] = Some(s);
                         }
                     }
                     if w.sending {
@@ -538,7 +817,7 @@ impl Chat {
                     self.review.set(None);
                     self.tab.set(Tab::Chat);
                     self.status.set(String::new());
-                    self.worker.get_untracked().borrow_mut().session.take();
+                    self.worker.get_untracked().borrow_mut().sessions = [None, None];
                     let mut msg = format!("已合入 {} 个文件。\n{}", paths.len(), paths.join("\n"));
                     if !active_library(&root, &c.code_state.get_untracked()) {
                         msg.push_str("\n当前工作区使用其他源码库，未刷新配置。");

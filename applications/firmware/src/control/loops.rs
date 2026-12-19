@@ -207,62 +207,7 @@ pub mod control_loops {
         ] {
             p.entry(key).or_insert(json!(value));
         }
-        let legacy = p
-            .get("controlLoopSchemaVersion")
-            .and_then(Value::as_u64)
-            .unwrap_or(0)
-            < 2;
-        let feedback = p.remove("torqueFeedbackEnabled").is_some_and(|v| v == true);
-        if legacy {
-            if !p.contains_key("controlLoops") {
-                let loops: Vec<_> =
-                    crate::configuration::items(&crate::configuration::catalog()["motionLoops"])
-                        .iter()
-                        .filter(|definition| {
-                            p.get("activeMode") == Some(&definition["mode"])
-                                || p.get("supportedModes")
-                                    .is_some_and(|modes| items(modes).contains(&definition["mode"]))
-                        })
-                        .map(|definition| definition["id"].clone())
-                        .collect();
-                p.insert("controlLoops".into(), json!(loops));
-            }
-            if let Some(loops) = p.get_mut("controlLoops").and_then(Value::as_array_mut) {
-                if feedback
-                    && loops
-                        .iter()
-                        .any(|v| matches!(string(v), "position" | "speed" | "pd"))
-                    && !loops.contains(&json!("torque"))
-                {
-                    loops.push(json!("torque"));
-                }
-                if !feedback {
-                    loops.retain(|v| v != "torque");
-                }
-                if loops.iter().any(|v| v == "position") && !loops.contains(&json!("speed")) {
-                    loops.push(json!("speed"));
-                }
-                loops.sort_by_key(|v| {
-                    ORDER
-                        .iter()
-                        .position(|id| *id == string(v))
-                        .unwrap_or(ORDER.len())
-                });
-                loops.dedup();
-            }
-            p.insert("controlLoopSchemaVersion".into(), json!(2));
-        }
-        if let Some(provenance) = project.get_mut("provenance").and_then(Value::as_object_mut)
-            && let Some(source) = provenance.remove("app-control.torqueFeedbackEnabled")
-        {
-            provenance
-                .entry("app-control.controlLoops")
-                .or_insert(source);
-        }
-        if let Some(loops) = project
-            .pointer_mut("/instances/app-control/parameters/controlLoops")
-            .and_then(Value::as_array_mut)
-        {
+        if let Some(loops) = p.get_mut("controlLoops").and_then(Value::as_array_mut) {
             loops.sort_by_key(|v| {
                 ORDER
                     .iter()
@@ -270,68 +215,17 @@ pub mod control_loops {
                     .unwrap_or(ORDER.len())
             });
         }
-        if let Some(state_params) = project
-            .pointer_mut("/instances/app-state/parameters")
-            .and_then(Value::as_object_mut)
-        {
-            if let Some(modes) = state_params.get_mut("cia402Modes").and_then(Value::as_array_mut) {
-                modes.retain(|m| !matches!(string(m), "if" | "vf"));
-            }
-            if state_params
-                .get("cia402DefaultMode")
-                .is_some_and(|m| matches!(string(m), "if" | "vf"))
-            {
-                state_params.insert("cia402DefaultMode".into(), json!("none"));
-            }
-        }
     }
 
 
 }
 
 pub mod control_modes {
-    pub use crate::control::modes::{ControlMode, ControlModes, SetpointTrigger, known_capabilities, COMMISSIONING_CAPABILITIES_V1};
-    use serde_json::Value;
-
-    pub fn migrate_configuration(project: &mut Value) {
-        fn canonical(mode: &str) -> &str {
-            match mode {
-                "ppc" => "pp",
-                "pvc" => "pv",
-                "cspc" => "csp",
-                "csvc" => "csv",
-                "csc" => "cst",
-                _ => mode,
-            }
-        }
-        if let Some(parameters) = project.pointer_mut("/instances/app-state/parameters") {
-            if let Some(modes) = parameters["cia402Modes"].as_array_mut() {
-                let mut unique = Vec::new();
-                for mode in modes.iter() {
-                    let mode = mode
-                        .as_str()
-                        .map(|s| Value::from(canonical(s)))
-                        .unwrap_or(mode.clone());
-                    if !unique.contains(&mode) {
-                        unique.push(mode);
-                    }
-                }
-                *modes = unique;
-            }
-            if let Some(mode) = parameters["cia402DefaultMode"].as_str() {
-                parameters["cia402DefaultMode"] = canonical(mode).into();
-            }
-        }
-        if let Some(mode) = project.pointer_mut("/instances/app-communication/parameters/defaultMode")
-            && let Some(text) = mode.as_str()
-        {
-            *mode = canonical(text).into();
-        }
-    }
+    pub use crate::control::modes::{ControlMode, ControlModes, SetpointTrigger, known_capabilities};
 }
 
 pub mod control_timing {
-    use serde_json::{Value, json};
+    use serde_json::Value;
 
     pub const MODULE: &str = "app-fault";
     pub const BUDGET_PERCENT: &str = "controlIrqBudgetPercent";
@@ -354,64 +248,9 @@ pub mod control_timing {
     pub fn period_us(project: &Value) -> Option<f64> {
         project
             .pointer("/instances/hw-peripherals/parameters/pwmHz")
-            .or_else(|| project.pointer("/instances/hw-peripherals/parameters/pwmHz"))
             .and_then(Value::as_f64)
             .filter(|hz| hz.is_finite() && *hz > 0.0)
             .map(|hz| 1_000_000.0 * f64::from(crate::generator::timing::adc_trigger_divider(project)) / hz)
-    }
-
-    pub fn initialize(project: &mut Value) {
-        let period = period_us(project);
-        let mut migrated = serde_json::Map::new();
-
-        for module in ["app-scheduler", MODULE] {
-            let Some(parameters) = project
-                .pointer_mut(&format!("/instances/{module}/parameters"))
-                .and_then(Value::as_object_mut)
-            else {
-                continue;
-            };
-            for (key, legacy) in [
-                (BUDGET_PERCENT, "controlIrqBudgetUs"),
-                (INTERVAL_PERCENT, "controlIrqIntervalLimitUs"),
-            ] {
-                if let Some(period) = period
-                    && let Some(old) = parameters.remove(legacy)
-                {
-                    parameters.entry(key).or_insert_with(|| {
-                        old.as_f64()
-                            .filter(|us| us.is_finite() && us.fract() == 0.0)
-                            .map_or(Value::Null, |us| json!(us / period * 100.0))
-                    });
-                }
-                if let Some(value) = parameters.remove(key) {
-                    migrated.insert(key.into(), value);
-                }
-            }
-        }
-        if !migrated.is_empty() {
-            if project["instances"][MODULE]["parameters"].is_null() {
-                project["instances"][MODULE]["parameters"] = json!({});
-            }
-            if let Some(parameters) = project["instances"][MODULE]["parameters"].as_object_mut() {
-                parameters.extend(migrated);
-            }
-        }
-        if let Some(provenance) = project["provenance"].as_object_mut() {
-            for (key, legacy) in [
-                (BUDGET_PERCENT, "controlIrqBudgetUs"),
-                (INTERVAL_PERCENT, "controlIrqIntervalLimitUs"),
-            ] {
-                for source in [key, legacy] {
-                    if source == legacy && period.is_none() {
-                        continue;
-                    }
-                    if let Some(value) = provenance.remove(&format!("app-scheduler.{source}")) {
-                        provenance.entry(format!("{MODULE}.{key}")).or_insert(value);
-                    }
-                }
-            }
-        }
     }
 
     pub fn foc_budget_us(project: &Value, period: f64) -> Result<Option<u32>, TimingError> {
@@ -434,15 +273,11 @@ pub mod control_timing {
 
     pub fn resolve(project: &Value, period: f64) -> Result<Limits, TimingError> {
         let parameter = |key: &str| {
-            [MODULE, "app-scheduler"]
-                .iter()
-                .find_map(|module| {
-                    project
-                        .pointer(&format!("/instances/{module}/parameters"))
-                        .and_then(|p| p.get(key))
-                })
+            project
+                .pointer(&format!("/instances/{MODULE}/parameters"))
+                .and_then(|p| p.get(key))
         };
-        let limit = |key: &'static str, legacy: &'static str, default: f64, budget: bool| {
+        let limit = |key: &'static str, default: f64, budget: bool| {
             let label = if budget {
                 "控制中断执行预算"
             } else {
@@ -455,42 +290,28 @@ pub mod control_timing {
                     "请先设置有效的 PWM 频率, 以计算控制中断周期".into(),
                 ));
             }
-            let (value, reported_key, percent) = if let Some(value) = parameter(key) {
-                (value.as_f64(), key, true)
-            } else if let Some(value) = parameter(legacy) {
-                (value.as_f64(), legacy, false)
-            } else {
-                (Some(default), key, true)
-            };
-            let value = value
+            let value = parameter(key)
+                .map_or(Some(default), Value::as_f64)
                 .filter(|v| v.is_finite())
-                .ok_or_else(|| fail(reported_key, format!("请填写{label}")))?;
-            let us = if percent {
-                if (budget && !(value > 0.0 && value <= 100.0)) || (!budget && value < 100.0) {
-                    return Err(fail(
-                        key,
-                        format!(
-                            "{label}{}",
-                            if budget {
-                                "应大于 0% 且不超过 100%"
-                            } else {
-                                "不能小于 100%"
-                            }
-                        ),
-                    ));
-                }
-                let scaled = period * value / 100.0;
-
-                if budget {
-                    (scaled + 1e-9).floor()
-                } else {
-                    (scaled - 1e-9).ceil()
-                }
+                .ok_or_else(|| fail(key, format!("请填写{label}")))?;
+            if (budget && !(value > 0.0 && value <= 100.0)) || (!budget && value < 100.0) {
+                return Err(fail(
+                    key,
+                    format!(
+                        "{label}{}",
+                        if budget {
+                            "应大于 0% 且不超过 100%"
+                        } else {
+                            "不能小于 100%"
+                        }
+                    ),
+                ));
+            }
+            let scaled = period * value / 100.0;
+            let us = if budget {
+                (scaled + 1e-9).floor()
             } else {
-                if value.fract() != 0.0 {
-                    return Err(fail(legacy, format!("{label}应为整数 μs")));
-                }
-                value
+                (scaled - 1e-9).ceil()
             };
             if !us.is_finite()
                 || !(1.0..=1_000_000.0).contains(&us)
@@ -498,7 +319,7 @@ pub mod control_timing {
                 || (!budget && us < period)
             {
                 return Err(fail(
-                    reported_key,
+                    key,
                     format!(
                         "{label}换算后超出范围: 执行预算为 1~控制周期 μs, 最大间隔为控制周期~1000000 μs"
                     ),
@@ -510,9 +331,9 @@ pub mod control_timing {
             budget_us: if foc_budget_us(project, period)?.is_some() {
                 period.floor() as u32
             } else {
-                limit(BUDGET_PERCENT, "controlIrqBudgetUs", 80.0, true)?
+                limit(BUDGET_PERCENT, 80.0, true)?
             },
-            interval_us: limit(INTERVAL_PERCENT, "controlIrqIntervalLimitUs", 150.0, false)?,
+            interval_us: limit(INTERVAL_PERCENT, 150.0, false)?,
         })
     }
 

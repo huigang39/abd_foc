@@ -112,7 +112,6 @@ fn resolve(
     if query.is_empty() {
         return Err("缺少页面或面板名称".into());
     }
-    let query = query.strip_prefix("cfg::").unwrap_or(query);
     let mut options = items
         .iter()
         .filter(|it| {

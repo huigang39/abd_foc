@@ -1,36 +1,6 @@
-use serde_json::{Value, json};
+use serde_json::Value;
 
 const FILTER: &str = "temperature_low_pass";
-
-pub fn initialize(project: &mut Value) {
-    let configured = project["compatibility"]["temperatureFilterPolicy"] == "configurable-v1";
-    let Some(instance) = project.pointer_mut("/instances/algo-filter") else {
-        return;
-    };
-    if !instance["parameters"]["children"].is_array() {
-        instance["parameters"]["children"] = json!([]);
-    }
-    let children = instance["parameters"]["children"].as_array_mut().unwrap();
-    if let Some(filter) = children.iter_mut().find(|child| child["type"] == FILTER) {
-        if let Some(parameters) = filter["parameters"].as_object_mut()
-            && let Some(shared) = parameters.remove("cutoffHz")
-        {
-            parameters
-                .entry("motorCutoffHz")
-                .or_insert_with(|| shared.clone());
-            parameters.entry("boardCutoffHz").or_insert(shared);
-        }
-    } else if !configured {
-        children.push(
-            crate::configuration::child_definition("algo-filter", FILTER)["template"].clone(),
-        );
-        instance["enabled"] = json!(true);
-        instance["runtimeEnabled"] = json!(true);
-    }
-    if !configured {
-        project["compatibility"]["temperatureFilterPolicy"] = json!("configurable-v1");
-    }
-}
 
 pub fn time_constants_us(project: &Value, period_us: u32) -> Result<[u32; 2], String> {
     let instance = &project["instances"]["algo-filter"];
@@ -65,22 +35,17 @@ pub fn time_constants_us(project: &Value, period_us: u32) -> Result<[u32; 2], St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
-    fn normalization_preserves_a_separate_cutoff_and_validates_each_channel() {
+    fn validates_each_temperature_filter_channel() {
         let mut project = json!({
             "instances":{"algo-filter":{"enabled":true,"runtimeEnabled":true,"parameters":{
                 "children":[{"type":FILTER,"compiled":true,"enabled":true,
-                    "parameters":{"cutoffHz":0.8,"boardCutoffHz":1.0}}]
+                    "parameters":{"motorCutoffHz":0.8,"boardCutoffHz":1.0}}]
             }}}
         });
-        initialize(&mut project);
-        initialize(&mut project);
         let path = "/instances/algo-filter/parameters/children/0";
-        assert_eq!(
-            project.pointer(path).unwrap()["parameters"],
-            json!({"motorCutoffHz":0.8,"boardCutoffHz":1.0})
-        );
         assert_eq!(
             time_constants_us(&project, 20_000).unwrap(),
             [198944, 159155]

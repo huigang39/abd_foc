@@ -83,7 +83,7 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
     use actuator_model::status::{TORQUE_SENSOR_MODELS, torque_sensor_id};
     let trq_model_id = torque_sensor_id(trq_model_str).unwrap_or_else(|| match trq_vendor.to_ascii_lowercase().as_str() {
         "kunwei" => 3,
-        "sanmuhe" | "songminghe" => 2,
+        "sanmuhe" => 2,
         "xinghui" => 4,
         "landian" => 1,
         _ => 0,

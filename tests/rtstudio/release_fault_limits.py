@@ -41,7 +41,7 @@ def run(payload):
         app = temp / "app"
         app.mkdir()
         env = {k:v for k,v in os.environ.items() if not k.startswith(
-            ("ABD_FOC_", "ADB_FOC_", "RTSTUDIO_", "RTCODE_", "RTLINK_", "RTSCOPE_"))}
+            ("ABD_FOC_", "RTSTUDIO_", "RTCODE_", "RTLINK_", "RTSCOPE_"))}
         for key in ("TEMP","TMP","TMPDIR","HOME","USERPROFILE","APPDATA","LOCALAPPDATA","XDG_CONFIG_HOME"):
             env[key] = folder
         shutil.copytree(payload / "catalog", app / "catalog")
@@ -53,7 +53,7 @@ def run(payload):
         original = ROOT / "projects" / name / project.name
         project.write_bytes(original.read_bytes())
         version = json.loads((app / "rtstudio-release.json").read_bytes())["version"]
-        dist = ROOT / "dist/RTStudio" / ("v" + version)
+        dist = ROOT / "dist/ABD-FOC" / ("v" + version)
         manifest = json.loads((app/"catalog/components.json").read_bytes())
         components = json.loads(base64.b64decode(manifest["body"]))["components"]
         items = [dict(path=str(dist/components[k]["url"].split("/")[-1])) for k in ("codebase","stm32h7")]

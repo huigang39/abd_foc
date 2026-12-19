@@ -220,19 +220,13 @@ pub(super) fn neo_board_variants() -> impl Iterator<Item = &'static Value> {
             && asset["id"].as_str().is_some_and(|id| id.starts_with("neo_")))
 }
 
-pub(super) fn neo_board_variant_id(name: &Value) -> Option<Value> {
-    neo_board_variants()
-        .find(|asset| asset["name"] == *name)
-        .map(|asset| asset["id"].clone())
-}
-
 pub(super) fn selected_board_preset(board: &Value) -> Value {
     let id = board["id"].as_str().unwrap_or_default();
-    if matches!(id, "neo-driver" | "neo_driver" | "neo") {
-        return neo_board_variant_id(&board["name"]).unwrap_or_else(|| json!("driver-0"));
-    }
-    if neo_board_variants().any(|a| a["id"] == id)
-        || configuration::items(&configuration::catalog()["boardPresets"]).iter().any(|b| b["id"] == id)
+    if id != "neo"
+        && (neo_board_variants().any(|a| a["id"] == id)
+            || configuration::items(&configuration::catalog()["boardPresets"])
+                .iter()
+                .any(|b| b["id"] == id))
     {
         json!(id)
     } else {

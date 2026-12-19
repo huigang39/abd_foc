@@ -499,8 +499,7 @@ fn execution(project: &Value) -> Vec<Value> {
             .map(|module| module_core(project, text(&module["id"])))
             .filter(|core| ids.contains(core.as_str()))
             .collect();
-        if !crate::generator::native::is_target(project)
-            && occupied.len() > 1
+        if occupied.len() > 1
             && !array(&project["memory"]["placements"][layer]["sectorIds"]).is_empty()
         {
             push(

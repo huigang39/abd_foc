@@ -172,11 +172,8 @@ pub struct DebugTarget {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Backend {
-    #[serde(alias = "stm32h745")]
     Stm32h7,
-    #[serde(alias = "hpm5e3y")]
     Hpm5e,
-    #[serde(alias = "gcc", alias = "psc3")]
     Generic,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]

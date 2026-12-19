@@ -73,7 +73,6 @@ impl RtlinkDaemonState {
             .ok_or("缺少有效的输出轴位置反馈")?;
         let speed = tx
             .get("output_speed_rad_s")
-            .or_else(|| tx.get("output_velocity_rad_s"))
             .filter(|v| v.is_finite())
             .ok_or("缺少有效的输出轴速度反馈")?;
         Ok((*pos, *speed))

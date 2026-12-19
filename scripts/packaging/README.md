@@ -6,7 +6,7 @@
 
 ### 打包与验证
 
-使用 PowerShell 7、Windows x64 Rust 工具链和 Inno Setup。将发布者的签名密钥 `ABD-FOC-Releases.pk8` 和开发者密码校验文件 `developer.verifier` 保存在当前用户目录的 `.abd-foc-release` 下（兼容旧路径 `.rtstudio-release/RTStudio-Releases.pk8` 与 `.rtstudio-release/developer.verifier`），另做安全备份。开发者密码只用于本机界面访问控制。校验文件为 16 字节随机盐与 32 字节 PBKDF2-HMAC-SHA256 结果拼接后做 Base64 编码，使用 600000 次迭代。构建机可通过 `RTSTUDIO_VERIFIER_FILE` 指定校验文件。签名私钥须与首版内置公钥配对。
+使用 PowerShell 7、Windows x64 Rust 工具链和 Inno Setup。将发布者的签名密钥 `ABD-FOC-Releases.pk8` 和开发者密码校验文件 `developer.verifier` 保存在当前用户目录的 `.abd-foc-release` 下，另做安全备份。开发者密码只用于本机界面访问控制。校验文件为 16 字节随机盐与 32 字节 PBKDF2-HMAC-SHA256 结果拼接后做 Base64 编码，使用 600000 次迭代。构建机可通过 `RTSTUDIO_VERIFIER_FILE` 指定校验文件。签名私钥须与首版内置公钥配对。
 
 ```powershell
 ./scripts/packaging/package_public.ps1 -Version 0.2.6
@@ -14,7 +14,7 @@ python tests/rtstudio/release_upgrade.py --stable 0.2.5 --candidate 0.2.6 --rein
 python tests/rtstudio/release_upgrade.py --stable 0.2.5 --candidate 0.2.6
 ```
 
-检查 `dist/RTStudio/v<版本>` 的安装包、更新 ZIP、三个组件 ZIP、`app-update.json`、`components.json` 和 `SHA256SUMS.txt`。用这八个文件在发布仓库创建草稿，核对远端 SHA-256 后发布。每个正式版均需包含两份签名清单。安装包名为 `ABD-FOC-<版本>-windows-x64-setup.exe`，应用更新包名为 `ABD-FOC-<版本>-windows-x64.zip`。发布前核对签名清单的 `archive`、GitHub 附件文件名和 `SHA256SUMS.txt` 一致。
+检查 `dist/ABD-FOC/v<版本>` 的安装包、更新 ZIP、三个组件 ZIP、`app-update.json`、`components.json` 和 `SHA256SUMS.txt`。用这八个文件在发布仓库创建草稿，核对远端 SHA-256 后发布。每个正式版均需包含两份签名清单。安装包名为 `ABD-FOC-<版本>-windows-x64-setup.exe`，应用更新包名为 `ABD-FOC-<版本>-windows-x64.zip`。发布前核对签名清单的 `archive`、GitHub 附件文件名和 `SHA256SUMS.txt` 一致。
 
 `public_components.py` 按 `codebase/library.json` 的文件清单打包源码库，核对审核过的源码摘要，并按上游提交和 Git 对象校验厂商文件。需要 Git、Python、gh 和 curl。发布前核实脚本中的摘要、提交及许可范围，并用生成的组件包实际编译工程。发布后执行 `python tests/rtstudio/release_components.py <payload目录> --online` 测试在线安装。各版本使用不同标签，预发布版本标记为 prerelease。安装程序提供 SHA-256 校验，更新清单使用 Ed25519 签名。每次启动切换前，程序会核对已暂存文件，启动后检查三个服务。失败时保留上个可用版本并暂停自动更新。
 
@@ -23,7 +23,7 @@ python tests/rtstudio/release_upgrade.py --stable 0.2.5 --candidate 0.2.6
 在 Apple Silicon 或 Intel macOS 上使用原生 Rust 工具链与系统工具（`sips`、`iconutil`、`codesign`、`ditto`、`hdiutil`）打包：
 
 ```bash
-./scripts/packaging/package_macos.sh --version 0.2.16
+./scripts/packaging/package_macos.sh --version 0.2.17
 ```
 
 输出位于 `dist/ABD-FOC/v<版本>`，包含 `ABD-FOC-<版本>-macos-<arch>.dmg`、`ABD-FOC-<版本>-macos-<arch>.zip` 与 `SHA256SUMS-macos-<arch>.txt`。未配置 Apple Developer ID 证书时使用 ad-hoc 签名，首次打开可在访达中右键「打开」或执行 `xattr -cr /Applications/ABD-FOC.app`。
@@ -31,8 +31,6 @@ python tests/rtstudio/release_upgrade.py --stable 0.2.5 --candidate 0.2.6
 ### 升级和回退
 
 v0.2.6 起，组件管理中的版本下拉框列出当前安装、保留在本机的版本和签名清单提供的在线版本。选择本机版本后点击「切换版本」，切换前会验证组件目录。旧版本记录来自本机的 `build-paths.json`，直接导入的目录仍需保留。当前编译器要求源码库至少为 2.8.0，首次电角度零位校准的修复需要 2.8.1。
-
-从 v0.2.4 及更早版本升级至 v0.2.5 时，请先退出旧版，运行新版安装程序覆盖安装一次。旧更新器使用固定的 ZIP 名称，无法下载新名称的文件。新版仍能读取早期签名清单和原名离线包。安装程序保留已选安装目录，在创建 ABD-FOC 入口后清理指向同一程序且不带命令行参数的旧默认快捷方式。
 
 稳定版默认在成功启动后检查更新，两次自动检查至少间隔 12 小时。后台下载完成后，下次启动才切换。「组件管理」支持检查新版、暂停、取消切换、离线更新及切回上一版。离线更新选择与 ZIP 同目录的 `app-update.json`。回退后需手动恢复自动更新。工程、用户设置和设备数据独立于程序目录。工程首次变更保存前会按运行版本保留原文件在工程同级的 `.rtstudio-backups`。
 

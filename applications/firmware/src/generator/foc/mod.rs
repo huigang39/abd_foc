@@ -30,12 +30,7 @@ pub fn locate(workspace: &Path, assets: &Path) -> PathBuf {
     if assets.join("library.json").is_file() {
         return assets.to_path_buf();
     }
-    assets
-        .parent()
-        .and_then(Path::parent)
-        .map(|root| root.join("codebase"))
-        .filter(|root| root.join("library.json").is_file())
-        .unwrap_or(configured)
+    configured
 }
 pub fn library_identity(root: &Path) -> Result<Value, String> {
     Ok(Library::open(root)?.identity)
@@ -143,9 +138,6 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     let params = |id: &str| &project["instances"][id]["parameters"];
 
     for (index, fault) in array(&project["design"]["faults"]).iter().enumerate() {
-        if fault["legacyReplyRules"].is_array() {
-            errors.push(problem("design.faults", crate::deployment::calibration_faults::REPLY_CONFLICT));
-        }
         if !direct_fault_supported(project, fault) {
             let kind = text(&fault["detection"]["kind"]);
             let message =

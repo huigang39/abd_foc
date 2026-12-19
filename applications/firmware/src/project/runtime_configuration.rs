@@ -56,11 +56,10 @@ fn build_metadata() -> Value {
     }
     metadata["fixedFunctions"] = json!(fixed);
     metadata["calibrationDrives"] = catalog["calibrationDrives"].clone();
-    let mut faults = array(&metadata["legacyFaultPresets"]).to_vec();
-    faults.extend(array(&catalog["faults"]).iter().map(|preset| {
+    let faults: Vec<_> = array(&catalog["faults"]).iter().map(|preset| {
         json!({"id":preset["id"],"title":preset["title"],"source":preset["source"],
             "fields":preset["fields"]})
-    }));
+    }).collect();
     metadata["faultPresets"] = json!(faults);
     metadata
 }

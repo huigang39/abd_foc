@@ -229,7 +229,6 @@ fn scan_installed(root: &Path) -> Vec<Value> {
         }
     }
     let mut roots = vec![
-        root.join(".workbench-local/toolchains"),
         root.join(".tools/arm-gcc/bin"),
         root.join(".tools/hpm-riscv/bin"),
     ];

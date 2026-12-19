@@ -51,20 +51,6 @@ fn sdo_modified_tracks_persisted_value_and_ignores_temporary_tuning() {
     assert_eq!(description(&reply).unwrap()["modified"], false);
 }
 
-#[test]
-fn legacy_descriptors_use_the_current_zero_and_lugre_labels() {
-    let mut reply = [0u8; 256];
-    put(&mut reply, 9, 1);
-    put(&mut reply, 7, 0x82a0);
-    let old = "LuGre 刚度 σ0 (0自动)".as_bytes();
-    reply[96..96 + old.len()].copy_from_slice(old);
-    assert_eq!(description(&reply).unwrap()["label"], "LuGre 刚度 σ0");
-    for id in [0x9610, 0x9620] {
-        put(&mut reply, 7, id);
-        assert_eq!(description(&reply).unwrap()["group"], "输出轴零位");
-    }
-}
-
 struct Device {
     memory: RefCell<[u8; 512]>,
 }
@@ -150,36 +136,6 @@ impl Device {
         assert_eq!(c.entries.as_ref().unwrap()[0]["label"], "gain");
         c
     }
-}
-
-#[test]
-fn old_stiffness_override_does_not_hide_the_next_sdo_or_accept_writes() {
-    let device = Device::new();
-    let mut client = Client::default();
-    let done = client.begin("sdo.refresh", &Value::Null).unwrap();
-    device.cycle(&mut client);
-    for index in [0, 0x1250, 0x1260, 0x1270] {
-        device.respond(1, 11, 2.);
-        {
-            let mut mem = device.memory.borrow_mut();
-            let reply = &mut mem[80..336];
-            put(reply, 5, 3);
-            put(reply, 7, index);
-            let crc = crc32_ieee(&reply[..252]);
-            put(reply, 63, crc);
-        }
-        device.cycle(&mut client);
-    }
-    done.try_recv().unwrap().unwrap();
-    let rows = client.entries.as_ref().unwrap();
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0]["index"], "0x1250");
-    assert_eq!(rows[1]["index"], "0x1270");
-    assert!(
-        client
-            .begin("sdo.write", &json!({"key":"param.1260","value":1.}))
-            .is_err()
-    );
 }
 
 #[test]
@@ -476,8 +432,7 @@ fn save_and_restore_are_only_successful_after_the_device_confirms() {
 }
 
 #[test]
-fn friction_report_is_read_in_two_pages_without_replacing_sdo_entries() {
-    check_friction_report(0x3147_554c, 24);
+fn friction_report_is_read_in_pages_without_replacing_sdo_entries() {
     check_friction_report(0x2047_554c, 32);
     check_friction_report(0x2447_554c, 36);
 }

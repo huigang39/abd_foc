@@ -29,7 +29,7 @@ pub(super) struct Release {
     platform: String,
     repository: String,
     pub version: Version,
-    archive: Option<String>,
+    archive: String,
     pub size: u64,
     sha256: String,
     files: BTreeMap<String, String>,
@@ -37,12 +37,9 @@ pub(super) struct Release {
 pub(super) fn archive_name(version: &Version) -> String {
     format!("ABD-FOC-{version}-windows-x64.zip")
 }
-pub(super) fn legacy_archive_name(version: &Version) -> String {
-    format!("RTStudio-{version}-windows-x64.zip")
-}
 impl Release {
-    pub fn archive_name(&self) -> String {
-        self.archive.clone().unwrap_or_else(|| legacy_archive_name(&self.version))
+    pub fn archive_name(&self) -> &str {
+        &self.archive
     }
 }
 pub(super) fn decode(s: &str) -> Result<Vec<u8>> {
@@ -139,7 +136,7 @@ fn validate(doc: &Release) -> Result<()> {
     if doc.schema != 1
         || doc.platform != CHANNEL
         || !repo_ok(&doc.repository)
-        || doc.archive.as_ref().is_some_and(|name| *name != archive_name(&doc.version))
+        || doc.archive != archive_name(&doc.version)
         || !doc.version.build.is_empty()
         || doc.version.to_string().len() > 64
         || !(1..=MAX_APP).contains(&doc.size)
@@ -163,7 +160,7 @@ pub fn publish(dir: &Path, out: &Path, repo: &str, version: &str, secret: &Path)
         schema: 1,
         platform: CHANNEL.into(),
         repository: repo.into(),
-        archive: Some(archive_name(&version)),
+        archive: archive_name(&version),
         version: version.clone(),
         size: 1,
         sha256: String::new(),
@@ -220,7 +217,7 @@ impl Store {
             .map_err(|_| "发布签名无效")?;
         let doc: Release = serde_json::from_slice(&raw).map_err(err)?;
         validate(&doc)?;
-        if release_repository(&doc.repository) != self.repository() {
+        if doc.repository != self.root.repository {
             return Err("更新包不属于当前发布源".into());
         }
         Ok(doc)

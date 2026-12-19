@@ -250,11 +250,11 @@ impl ProjectService {
     }
 
     pub(super) fn discover_workspace_projects(&self) -> Vec<Value> {
-        let mut dirs = vec![paths::projects_directory(&self.root), self.root.join("projects"), self.root.join("project")];
+        let mut dirs = vec![paths::projects_directory(&self.root), self.root.join("projects")];
         if let Some(folder) = self.project_path.as_deref().and_then(Path::parent) {
             for dir in [Some(folder), folder.parent()].into_iter().flatten() {
                 if dir.file_name().and_then(|n| n.to_str()).is_some_and(|n|
-                    n.eq_ignore_ascii_case("projects") || n.eq_ignore_ascii_case("project")) {
+                    n.eq_ignore_ascii_case("projects")) {
                     dirs.push(dir.to_owned());
                     break;
                 }

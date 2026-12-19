@@ -330,21 +330,6 @@ impl Project {
             },
         }
     }
-    pub fn new_project() -> Self {
-        let mut p = Self::example();
-        p.name = crate::tr!("model.new_project_name").into();
-        p.description = String::new();
-        p.example = false;
-        p.motor.name = String::new();
-        p.motor.pole_pairs = 0;
-        p.motor.resistance_ohm = 0.0;
-        p.motor.ld_mh = 0.0;
-        p.motor.lq_mh = 0.0;
-        p.motor.rated_current_a = 0.0;
-        p.motor.peak_current_a = 0.0;
-        p.motor.max_speed_rpm = 0.0;
-        p
-    }
     pub fn configuration_document(&self) -> serde_json::Value {
         if let Some(config) = &self.configuration {
             let mut value = config.0.clone();

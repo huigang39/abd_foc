@@ -52,16 +52,7 @@ pub(super) fn build_schedule_view(config: &Value) -> (Vec<Value>, Vec<Value>, Ve
                 _ => tid,
             };
             let prio = t["priority"].as_i64().unwrap_or(1).clamp(1, 15);
-            let hz = t["frequencyHz"]
-                .as_f64()
-                .or_else(|| {
-                    if tid == "control" {
-                        config["instances"]["app-control"]["parameters"]["outerHz"].as_f64()
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or(1000.0);
+            let hz = t["frequencyHz"].as_f64().unwrap_or(1000.0);
             let chain = match tid {
                 "diagnostics" => "过流 / 过欠压 / 过温 / 超速保护检测".to_owned(),
                 "control" => "CiA 402 状态机 → 运动控制外环".to_owned(),
@@ -202,11 +193,11 @@ pub(super) fn build_fault_views(config: &Value, options: &Value) -> (Vec<Value>,
                 .unwrap_or_default()
                 .replace(", ", "，");
             let sev_ui = match r["severity"].as_str().unwrap_or("error") {
-                "warning" | "info" => "warning",
+                "warning" => "warning",
                 _ => "error",
             };
             let act_ui = match r["action"].as_str().unwrap_or("stop") {
-                "none" | "report" => "none",
+                "none" => "none",
                 "brake" => "brake",
                 _ => "stop",
             };

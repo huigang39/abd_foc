@@ -312,13 +312,9 @@ pub fn inspect(project: &Value) -> Value {
         .iter()
         .filter(|r| r["instance"] == "USART2")
         .collect();
-    let encoder_wired = [
-        "encoderCapability",
-        "motorEncoderCapability",
-        "outputEncoderCapability",
-    ]
-    .iter()
-    .any(|key| sensors[&key[..]] == "present");
+    let encoder_wired = ["encoderCapability", "outputEncoderCapability"]
+        .iter()
+        .any(|key| sensors[&key[..]] == "present");
     let baud = uart
         .first()
         .and_then(|r| r["settings"]["bitrate"].as_u64())
@@ -355,9 +351,7 @@ pub fn inspect(project: &Value) -> Value {
         ("outputEncoder", "outputEncoder"),
     ] {
         let cap_key = format!("{capability}Capability");
-        let cap_ok = sensors[&cap_key] == "present"
-            || (capability == "encoder" && sensors["motorEncoderCapability"] == "present");
-        if !cap_ok {
+        if sensors[&cap_key] != "present" {
             binding_wrong.push(cap_key);
         }
         for (key, expected) in [
@@ -595,7 +589,7 @@ pub fn inspect(project: &Value) -> Value {
         if text(&resource["instance"]).is_empty() {
             continue;
         }
-        let motor_channel = !matches!(text(&resource["name"]), "驱动板温度" | "逆变器温度");
+        let motor_channel = text(&resource["name"]) != "驱动板温度";
         let model = if motor_channel {
             motor_ntc_model
         } else {
@@ -608,7 +602,7 @@ pub fn inspect(project: &Value) -> Value {
             }
         };
         let channel = match (text(&resource["name"]), text(&resource["instance"])) {
-            ("驱动板温度" | "逆变器温度", "ADC2") if adc.assign(project, resource, 4) => Some(0),
+            ("驱动板温度", "ADC2") if adc.assign(project, resource, 4) => Some(0),
             ("电机温度 UV 相", "ADC1") if adc.assign(project, resource, 5) => {
                 Some(1)
             }

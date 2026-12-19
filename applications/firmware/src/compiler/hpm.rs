@@ -98,7 +98,7 @@ pub(crate) fn sdk(workspace: &Path) -> Result<PathBuf, String> {
     let candidate = std::env::var_os("HPM_SDK_BASE")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            let bundled = workspace.join("runtime/sdks/hpm");
+            let bundled = workspace.join("runtime/sdks/hpm5e");
             if bundled.is_dir() {
                 bundled
             } else {

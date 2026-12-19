@@ -40,11 +40,7 @@ fn saved_friction(state: &Value) -> Option<Value> {
     let p = |k| parameter(state, k);
     let archived = &state["savedFrictionResult"];
     if state["connected"] == true && archived["samples"].is_array() {
-        let mut report = archived.clone();
-        if report["lugre"].is_null() {
-            report["lugre"] = json!({"sigma0":p("param.82A0"), "sigma1":p("param.82B0")});
-        }
-        return Some(report);
+        return Some(archived.clone());
     }
     Some(json!({
         "coulomb":p("param.8230")?, "viscous":p("param.8240")?,
@@ -492,15 +488,11 @@ fn torque_characteristic(state: &Value, zero: bool) -> Option<(String, ScopePlot
         ))
     } else {
         let mut terms = Vec::new();
-        for (i, order) in [1., 2., 4., 8.].into_iter().enumerate() {
+        for (i, order) in [1., 2., 4., 8., 20.].into_iter().enumerate() {
             let cos = p(&format!("param.81{:X}0", 4 + i * 2))?;
             let sin = p(&format!("param.81{:X}0", 5 + i * 2))?;
             terms.push((order, cos, sin));
         }
-        if let (Some(c), Some(s)) = (p("param.81C0"), p("param.81D0")) {
-            terms.push((20., c, s));
-        }
-        let orders = if terms.len() == 5 { "1、2、4、8、20" } else { "1、2、4、8" };
         let points = (0..=720)
             .map(|i| {
                 let x = std::f64::consts::TAU * (i as f64 / 720.);
@@ -515,7 +507,7 @@ fn torque_characteristic(state: &Value, zero: bool) -> Option<(String, ScopePlot
             })
             .collect();
         Some((
-            format!("电机轴相位 (rad) · {orders} 阶合成力矩 (N·m)"),
+            "电机轴相位 (rad) · 1、2、4、8、20 阶合成力矩 (N·m)".into(),
             ScopePlot {
                 axes: json!({"compact":true,"xMin":0.,"xMax":std::f64::consts::TAU,"xUnit":"rad"}),
                 curves: vec![series("倍频合成", blue, points)],
@@ -586,14 +578,8 @@ fn order_plot(state: &Value, samples: &Value, motor: bool) -> Option<(ScopePlot,
     } else {
         ("param.81E0", "param.81F0")
     };
-    let stored = parameter(state, cos_key).zip(parameter(state, sin_key));
-    let ((c, s), source) = match stored {
-        Some(pair) => (pair, "固件模型"),
-        None => (
-            (samples["cos"].as_f64()?, samples["sin"].as_f64()?),
-            "录波估算，未参与补偿",
-        ),
-    };
+    let (c, s) = parameter(state, cos_key).zip(parameter(state, sin_key))?;
+    let source = "固件模型";
     let points = (0..=360)
         .map(|i| {
             let x = std::f64::consts::TAU * i as f64 / 360.;
@@ -885,7 +871,7 @@ mod tests {
         ] {
             entries.push(json!({"id":format!("param.{i}"), "activeValue":v}));
         }
-        for i in 4..=11 {
+        for i in 4..=13 {
             entries
                 .push(json!({"id":format!("param.81{i:X}0"),"activeValue":if i==4 {1.} else {0.}}));
         }
@@ -903,7 +889,7 @@ mod tests {
         assert!(zero.curves[1].points[200][1] < 0.);
     }
     #[test]
-    fn order_views_keep_two_encoders_and_recording_estimates_separate() {
+    fn order_views_keep_two_encoders_separate_and_require_firmware_coefficients() {
         let state = json!({"connected": true, "sdoEntries": [
             {"id":"param.81C0","activeValue":0.025}, {"id":"param.81D0","activeValue":0.},
             {"id":"param.81E0","activeValue":0.}, {"id":"param.81F0","activeValue":-0.012}
@@ -915,9 +901,7 @@ mod tests {
         assert_eq!(m.curves[1].points, [[0., 0.04]]);
         assert_eq!(o.curves[0].points[90][1], -0.012);
         assert_eq!(o.axes["xUnit"], "rad");
-        let (old, text) = order_plot(&Value::Null, &raw, false).unwrap();
-        assert!(text.contains("录波估算"));
-        assert_eq!(old.curves[0].points[0][1], 0.033);
+        assert!(order_plot(&Value::Null, &raw, false).is_none());
         assert!(order_plot(&Value::Null, &Value::Null, false).is_none());
     }
 

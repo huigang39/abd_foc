@@ -94,18 +94,9 @@ fn description(reply: &[u8; 256]) -> Result<Value, String> {
         1 => "需停机修改",
         _ => "在线调整",
     };
-    let label = if id == 0x82a0 {
-        "LuGre 刚度 σ0"
-    } else {
-        &name
-    };
-    let group = if matches!(id, 0x9610 | 0x9620) {
-        "输出轴零位".to_owned()
-    } else {
-        text_field(&reply[64..96])
-    };
+    let group = text_field(&reply[64..96]);
     Ok(json!({
-        "id":format!("param.{id:04X}"), "parameterId":id,"name":name,"label":label,
+        "id":format!("param.{id:04X}"), "parameterId":id,"name":name,"label":name,
         "index":format!("0x{id:04X}"),"group":group,"section":section,
         "type":if kind==2 {"bool"}else{"f32"},"unit":text_field(&reply[160..176]),
         "options":if kind==2 {json!({"0":"关闭","1":"开启"})}else{Value::Null},
@@ -422,7 +413,6 @@ impl Client {
             self.boot = job.command[8];
             self.revision = job.command[7];
             if job.command[2] != SAVE {
-                job.staged.retain(|entry| entry["parameterId"] != 0x1260);
                 self.entries = Some(job.staged);
             } else if let Some(entries) = &mut self.entries {
                 mark_saved(entries);
@@ -501,12 +491,10 @@ impl Job {
             return Err("摩擦辨识数据顺序错误".into());
         }
         let tag = word(reply, 40);
-        let lugre = tag & 0x00ff_ffff == 0x0047_554c;
-        let count = if !lugre || tag == 0x3147_554c {
-            24
-        } else {
-            tag >> 24
-        };
+        if tag & 0x00ff_ffff != 0x0047_554c {
+            return Err("摩擦辨识数据格式不兼容".into());
+        }
+        let count = tag >> 24;
         if !(12..=36).contains(&count) || count % 4 != 0 || index >= count {
             return Err("摩擦辨识点数无效".into());
         }
@@ -515,10 +503,16 @@ impl Job {
             if width <= 0. {
                 return Err("摩擦辨识特征速度无效".into());
             }
+            let (k, d, rms) = (sample(41)?, sample(42)?, sample(43)?);
+            if k < 0. || d < 0. || rms < 0. || (k == 0. && d != 0.) {
+                return Err("LuGre 动态参数无效".into());
+            }
             let mut fit = json!({
                 "start":start, "coulomb":sample(8)?, "viscous":sample(9)?, "bias":sample(10)?,
                 "positive":sample(11)?, "negative":sample(12)?, "width":width,
-                "residual":sample(14)?, "samples":[]
+                "residual":sample(14)?, "samples":[],
+                "sampleCount":count,
+                "lugre":{"sigma0":k, "sigma1":d, "residual":rms}
             });
             if thermal {
                 if count != 36
@@ -531,14 +525,6 @@ impl Job {
                 fit["temperatureMask"] = json!(mask);
                 fit["targetC"] = json!(target);
                 fit["meanC"] = json!(mean);
-            }
-            fit["sampleCount"] = json!(count);
-            if lugre {
-                let (k, d, rms) = (sample(41)?, sample(42)?, sample(43)?);
-                if k < 0. || d < 0. || rms < 0. || (k == 0. && d != 0.) {
-                    return Err("LuGre 动态参数无效".into());
-                }
-                fit["lugre"] = json!({"sigma0":k, "sigma1":d, "residual":rms});
             }
             self.staged.push(fit);
         }

@@ -33,7 +33,6 @@ impl Pendulum {
         let tx = &link["txpdoValues"];
         let output = tx.get("output_position_rad").is_some()
             || tx.get("output_speed_rad_s").is_some()
-            || tx.get("output_velocity_rad_s").is_some()
             || tx.get("motor_position_rad").is_none();
         let (axis, key, mask) = if output {
             ("输出轴", "output_position_rad", 2)
@@ -49,7 +48,7 @@ impl Pendulum {
         let angle_rad = position_rad.map(|p| (p - zero_rad + PI).rem_euclid(TAU) - PI);
         let speed_rad_s = position_rad.and_then(|_| {
             if output {
-                finite(&tx["output_speed_rad_s"]).or_else(|| finite(&tx["output_velocity_rad_s"]))
+                finite(&tx["output_speed_rad_s"])
             } else {
                 finite(&tx["motor_speed_rad_s"])
                     .or_else(|| finite(&tx["motor_speed_rpm"]).map(|rpm| rpm * TAU / 60.))

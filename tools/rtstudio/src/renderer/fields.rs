@@ -20,7 +20,7 @@ pub(super) fn render_segmented_tabs_block(ctx: &StudioCtx, block: &Value) -> Any
         c_act.execute_action(&on_change, json!(next), None);
     };
 
-    if variant == "underline" || variant == "underlined" {
+    if variant == "underline" {
         let pairs: Vec<_> = opts
             .iter()
             .filter_map(|o| Some((o["value"].as_str()?, o["label"].as_str()?)))

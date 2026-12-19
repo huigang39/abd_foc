@@ -230,7 +230,6 @@ pub fn run(
             | "build"
             | "toolchains"
             | "bootloader"
-            | "bootloader-generate"
             | "profile"
             | "serve"
             | "bundle"
@@ -404,7 +403,7 @@ pub fn run(
         crate::deployment::apply_template(&mut configuration, &tpl)?;
     }
 
-    if action == "bootloader" || action == "bootloader-generate" {
+    if action == "bootloader" {
         let out_dir = find_option(args, "--output")
             .or_else(|| find_option(args, "--out"))
             .ok_or_else(|| {

@@ -104,7 +104,6 @@ static void calibration_saved(Parameters *parameters) {
     }
     parameters->backup_friction_pending = false;
     parameters->backup_ripple_pending = false;
-    parameters->backup_parameter_cleanup = true;
 }
 
 static FrictionTable load_table(const ParameterStore *store, unsigned mask) {
@@ -136,32 +135,6 @@ void parameters_backup_init(Parameters *parameters, DriveState *drive, const Dri
             valid = saved_number(store, 0x9101 + i, &values[i]) && valid;
         values[3] = (store->flags & 2u) ? 1.0f : 0.0f;
         values[4] = (store->flags & 1u) ? 1.0f : 0.0f;
-    } else if (store->tag == UINT32_MAX) {
-        float legacy[8], pairs, ratio, resistance;
-        valid = store->length && saved_number(store, 0x9201, &pairs) &&
-                saved_number(store, 0x9202, &ratio) && saved_number(store, 0x9203, &resistance) &&
-                pairs == drive->config.pole_pairs && ratio == drive->config.ratio &&
-                resistance == limits->current.resistance_ohm;
-        for (unsigned i = 0; i < 8; ++i)
-            valid = saved_number(store, 0x9101 + i, &legacy[i]) && valid;
-        if (valid) {
-            memcpy(values, legacy, 4 * sizeof(float));
-            values[4] = legacy[6];
-            if (!drive->config.position_output_axis) drive->config.position_offset_rad = legacy[4];
-            if (legacy[7] == drive->config.torque.sensor_gain)
-                drive->config.torque.zero_nm = legacy[5];
-            parameters->backup_migrated[0] = drive->config.position_offset_rad;
-            parameters->backup_migrated[1] = drive->config.torque.zero_nm;
-            parameters->backup_parameter_pending = true;
-            parameters->backup_calibration_pending = true;
-            for (unsigned i = 0; i < parameters->count; ++i) {
-                const uint32_t id = parameters->definitions[i].id;
-                if (id == (drive->config.position_output_axis ? 0x5102u : 0x5101u) || id == 0x6102u) {
-                    parameters->values[i] = parameter_config_value(&drive->config, id);
-                    parameters->edited[i] = parameters->values[i] != parameters->saved[i];
-                }
-            }
-        }
     }
     if (store->tag != UINT32_MAX && store->tag != 0x324c4143u) store->readonly = true;
     if (valid && values[4] == 1.0f) {
@@ -180,27 +153,6 @@ void parameters_backup_init(Parameters *parameters, DriveState *drive, const Dri
         drive->friction_table = load_table(store, points);
     if (!drive->friction_table.mask) parameters->completed_calibrations &= ~(FT_ALL << FT_COMPLETED_SHIFT);
     calibration_values(drive, parameters->backup_observed);
-    if (limits->friction_configured && parameter_value_store(parameters, 0x6202u) == &parameters->store) {
-        bool legacy = true;
-        for (uint32_t id = 0x6202u; id <= 0x6204u; ++id) {
-            float value;
-            legacy &= saved_number(&parameters->store, id, &value);
-            for (unsigned i = 0; i < parameters->count; ++i)
-                if (parameters->definitions[i].id == id) legacy &= !parameters->rejected[i];
-        }
-        if (legacy) capture_model(parameters, drive, true);
-    }
-    if (limits->harmonic_configured && parameter_value_store(parameters, 0x6503u) == &parameters->store &&
-        parameter_model_complete(&parameters->store, 0x6503u, 0x650bu))
-        capture_model(parameters, drive, false);
-    for (uint32_t offset = 0; offset < parameters->store.length;) {
-        const uint8_t *record = parameters->store.data + offset;
-        const uint32_t id = byte_order_read_u32_le(record);
-        if (parameter_calibration_value(id) &&
-            parameter_value_store(parameters, id) == &parameters->calibration_store)
-            parameters->backup_parameter_cleanup = true;
-        offset += PARAMETER_RECORD_HEADER + byte_order_read_u32_le(record + 12);
-    }
 }
 
 void parameters_backup_poll(Parameters *parameters) {
@@ -234,7 +186,6 @@ void parameters_backup_poll(Parameters *parameters) {
                 }
                 parameters->backup_parameter_pending = false;
                 parameters->backup_residual_pending = false;
-                parameters->backup_parameter_cleanup = false;
                 if (!parameters->backup_friction_pending) parameters->backup_friction_limit_pending = false;
                 if (!parameters->backup_ripple_pending) parameters->backup_ripple_limit_pending = false;
             }
@@ -453,13 +404,11 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
             const uint8_t *record = store->data + offset;
             const uint32_t id = byte_order_read_u32_le(record);
             const uint32_t bytes = PARAMETER_RECORD_HEADER + byte_order_read_u32_le(record + 12);
-            const bool legacy = (id >= 0x9104u && id <= 0x9109u) ||
-                                (id >= 0x9201u && id <= 0x9203u) || id == 0x9301u || id == 0x9302u ||
-                                id == 0x6201u || id == 0x6205u || id == 0x6501u || id == 0x6502u ||
-                                (id >= 0x6210u && id <= 0x622fu && (parameters->backup_friction_pending ||
-                                    store->context != parameters->backup_context)) ||
-                                (parameter_calibration_value(id) && store->context != parameters->backup_context);
-            if (!legacy) {
+            const bool replaced = id == 0x9109u ||
+                                  (id >= 0x6210u && id <= 0x622fu && (parameters->backup_friction_pending ||
+                                      store->context != parameters->backup_context)) ||
+                                  (parameter_calibration_value(id) && store->context != parameters->backup_context);
+            if (!replaced) {
                 memcpy(parameters->buffer + length, record, bytes);
                 length += bytes;
             }
@@ -504,7 +453,7 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
         if (!store->phase) calibration_saved(parameters);
         return;
     }
-    if (parameters->backup_parameter_pending || parameters->backup_parameter_cleanup ||
+    if (parameters->backup_parameter_pending ||
         ((!parameters->backup_friction_pending && parameters->backup_friction_limit_pending) ||
          (!parameters->backup_ripple_pending && parameters->backup_ripple_limit_pending))) {
         ParameterStore *store = &parameters->store;

@@ -6,8 +6,8 @@
   "revision": 1,
   "updatedAt": "2026-11-18T08:27:46.322Z",
   "board": {
-    "presetId": "neo-driver",
-    "id": "neo-driver",
+    "presetId": "neo_95e_mini",
+    "id": "neo_95e_mini",
     "name": "NEO_95E_MINI",
     "boardModel": "NEO",
     "vendor": "st",
@@ -218,7 +218,7 @@
     "peripheralSettings": {
       "currentTopology": "three_shunt",
       "busVoltageV": 48.0,
-      "currentGain": 10.0,
+      "currentGain": 0.011000000000000001,
       "adcOffsetDurationMs": 50,
       "adcReferenceV": 3.3,
       "pwmHz": 20000,
@@ -247,19 +247,19 @@
     "motor": {
       "polePairs": 16,
       "resistanceOhm": 0.036,
-      "inductanceDH": 0.00002285,
-      "inductanceQH": 0.00002685,
+      "inductanceDH": 2.285e-05,
+      "inductanceQH": 2.685e-05,
       "fluxWb": 0.00414,
       "ratedCurrentA": 30.264,
       "maxCurrentA": 90.227,
       "ratedSpeedRpm": 2500.0,
       "maxSpeedRpm": 6000.0,
-      "inertiaKgM2": 0.000064,
+      "ntcModel": "PT5_25E2",
+      "inertiaKgM2": 6.4e-05,
       "ratedTorqueNm": 3.0,
       "maxTorqueNm": 11.0,
       "warningTemperatureC": 80.0,
-      "maxTemperatureC": 120.0,
-      "ntcModel": "PT5_25E2"
+      "maxTemperatureC": 120.0
     },
     "reducer": {
       "ratio": 21.764,
@@ -290,7 +290,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000047936899621426287,
+            "valueScale": 4.7936899621426287e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -329,7 +329,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000011984224905356572,
+            "valueScale": 1.1984224905356572e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -351,8 +351,8 @@
         "torqueCapability": "absent",
         "torqueSensorModel": "none",
         "torqueSensorUnit": "nm",
-        "torqueSensorGain": -1.0,
         "torqueSensorTiming": "periodic",
+        "torqueSensorGain": -1.0,
         "enabled": false
       }
     }
@@ -886,17 +886,73 @@
         }
       },
       {
-        "id": "fault-sensorless",
-        "code": 16389,
-        "name": "SENSORLESS",
-        "source": "algo-observer",
+        "id": "fault-calibration_c0f5",
+        "name": "无感控制锁定超时",
+        "code": 49397,
+        "source": "app-fault",
         "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
-        "description": "",
+        "description": "无感控制锁定超时，未能在规定时间内稳定锁定",
         "detection": {
-          "kind": "sensorless"
+          "kind": "calibration_c0f5"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f6",
+        "name": "无感控制失锁或转速超差",
+        "code": 49398,
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "无感控制失锁或转速超差",
+        "detection": {
+          "kind": "calibration_c0f6"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f8",
+        "name": "无感控制配置无效",
+        "code": 49400,
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "无感控制配置无效，启动参数或高频注入参数未通过检查",
+        "detection": {
+          "kind": "calibration_c0f8"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f9",
+        "name": "无感控制输入无效",
+        "code": 49401,
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "无感控制输入无效，控制周期、目标转速、电流指令或高频注入电流采样无效",
+        "detection": {
+          "kind": "calibration_c0f9"
+        }
+      },
+      {
+        "id": "fault-calibration_c0fa",
+        "name": "高频注入极性辨识失败",
+        "code": 49402,
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "无感控制高频注入极性辨识失败，正反向有效样本不足或电流响应对比度过低",
+        "detection": {
+          "kind": "calibration_c0fa"
         }
       }
     ],
@@ -917,8 +973,6 @@
       "calibrationRampS": 1,
       "calibrationSweepS": 1,
       "calibrationHoldS": 1,
-      "calibrationTravelMinPi": 1,
-      "calibrationTravelMaxPi": 3,
       "calibrationRepeatDeg": 30,
       "calibrationReverseDeg": 90,
       "calibrationOutputMinRatio": 0.25,
@@ -938,7 +992,11 @@
       "encoder_checksum",
       "overspeed",
       "control_oscillation",
-      "sensorless"
+      "calibration_c0f5",
+      "calibration_c0f6",
+      "calibration_c0f8",
+      "calibration_c0f9",
+      "calibration_c0fa"
     ],
     "protocol": {
       "transport": "shared_memory",

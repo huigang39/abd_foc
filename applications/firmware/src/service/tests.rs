@@ -180,25 +180,21 @@ fn sensorless_policies_are_independent_of_encoder_calibration() {
 }
 
 #[test]
-fn sensorless_rule_migrates_once_and_gates_the_selected_startup_method() {
+fn sensorless_fault_policies_gate_the_selected_startup_method() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let src = root.join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json");
-    let mut old: Value = serde_json::from_slice(&std::fs::read(src).unwrap()).unwrap();
-    let keep = |kind: &Value| !matches!(kind.as_str(), Some("sensorless" |
-        "calibration_c0f5" | "calibration_c0f6" | "calibration_c0f8" |
-        "calibration_c0f9" | "calibration_c0fa"));
-    let rules = old["firmware"]["faultRules"].as_array_mut().unwrap();
-    rules.retain(|r| keep(&r["detection"]["kind"]));
-    let mut rule = crate::deployment::calibration_faults::legacy_sensorless_rule("sensorless").unwrap();
-    rule["action"] = json!("brake");
-    rule["recovery"] = json!("power_cycle");
-    rules.push(rule);
-    if let Some(active) = old["firmware"]["activeFaultKinds"].as_array_mut() {
-        active.retain(keep);
-        active.push(json!("sensorless"));
-    }
-    let mut p = crate::project_v3::expand_v3_to_internal(&old);
+    let raw: Value = serde_json::from_slice(&std::fs::read(src).unwrap()).unwrap();
+    let mut p = crate::project_v3::expand_v3_to_internal(&raw);
     configuration::normalize_project(&mut p);
+    for rule in p["design"]["faults"].as_array_mut().unwrap() {
+        if matches!(
+            rule["detection"]["kind"].as_str(),
+            Some("calibration_c0f5" | "calibration_c0f6" | "calibration_c0f8" | "calibration_c0f9" | "calibration_c0fa")
+        ) {
+            rule["action"] = json!("brake");
+            rule["recovery"] = json!("power_cycle");
+        }
+    }
     let build = |p:&Value| crate::generator::foc::configuration(&crate::build_view(p)).unwrap();
     let ready = |v:&Value| v["config"]["fault_enabled_mask"].as_u64().unwrap() & (1 << 30) != 0;
     for hfi in [false, true] {
@@ -217,52 +213,6 @@ fn sensorless_rule_migrates_once_and_gates_the_selected_startup_method() {
             assert_eq!(ready(&after), i==0xfa && !hfi, "{kind} hfi={hfi}");
         }
     }
-    let mut legacy = crate::deployment::calibration_faults::legacy_sensorless_rule("sensorless").unwrap();
-    legacy["action"] = json!("brake");
-    let mut rules = vec![legacy, json!({"detection":{"kind":"calibration_c0f6"},"action":"stop"})];
-    for _ in 0..2 { crate::deployment::calibration_faults::expand_sensorless(&mut rules); }
-    assert_eq!(rules.len(),5);
-    assert_eq!(rules[0]["action"],"stop");
-    assert!(rules[1..].iter().all(|r| r["action"]=="brake"));
-}
-
-#[test]
-fn old_axis_stages_merge_only_with_consistent_responses() {
-    use crate::deployment::calibration_faults::{legacy_axis_rule, merge_encoder_replies};
-    let left = legacy_axis_rule("calibration_c036").unwrap();
-    let right = legacy_axis_rule("calibration_c03f").unwrap();
-    let mut rules = vec![left, right];
-    rules[0]["action"] = json!("brake");
-    let mut conflicts = rules.clone();
-    merge_encoder_replies(&mut conflicts);
-    assert_eq!(conflicts.len(), 1);
-    assert_eq!(conflicts[0]["legacyReplyRules"], json!(rules));
-    rules[1]["action"] = json!("brake");
-    merge_encoder_replies(&mut rules);
-    assert_eq!(rules.len(), 1);
-    assert_eq!(rules[0]["detection"]["kind"], "calibration_c0f3");
-    assert_eq!(rules[0]["code"], 0xc0f3);
-    assert_eq!(rules[0]["action"], "brake");
-    assert!(rules[0].get("legacyReplyRules").is_none());
-    for code in [0xc036, 0xc03f] {
-        assert!(rt_shared::drive_error::calibration_detail(code).is_some());
-        assert!(!rt_shared::drive_error::CALIBRATION_ERRORS.iter().any(|r| r.0 == code));
-    }
-}
-
-#[test]
-fn legacy_fault_labels_accept_both_colons_without_changing_other_titles() {
-    use crate::deployment::calibration_faults::title;
-    for label in ["弓望: 电机超速", "弓望：电机超速","电机超速"] {
-        assert_eq!(title("gw_overspeed", label), "电机超速");
-    }
-    assert_eq!(title("overspeed","自定义: 超速"),"自定义: 超速");
-    assert_eq!(title("sensorless", "无感启动 / 失锁"), rt_shared::drive_error::SENSORLESS_CONTROL_TITLE);
-    assert_eq!(title("sensorless", "自定义故障名"), "自定义故障名");
-    assert_eq!(title("phase_current_offset", "电流采样零偏超限"), "相电流零偏异常");
-    assert_eq!(title("phase_current_offset", "自定义零偏"), "自定义零偏");
-    assert_eq!(title("adc", "电流采样异常"), "相电流采样异常");
-    assert_eq!(title("adc", "自定义采样"), "自定义采样");
 }
 
 #[test]
@@ -1435,10 +1385,8 @@ fn board_menu_shows_concrete_models_with_mcu_and_gate_driver() {
         let item = choices.iter().find(|item| item["value"] == id).unwrap();
         assert_eq!(item["note"], note, "{id}");
     }
-    for id in ["neo", "neo-driver", "neo_driver"] {
-        assert_eq!(selected_board_preset(&json!({"id": id, "name": "NEO"})), "driver-0");
-        assert_eq!(selected_board_preset(&json!({"id": id, "name": "NEO_65H_LD"})), "neo_65h_ld");
-    }
+    assert_eq!(selected_board_preset(&json!({"id": "neo", "name": "NEO"})), "driver-0");
+    assert_eq!(selected_board_preset(&json!({"id": "neo_65h_ld", "name": "NEO_65H_LD"})), "neo_65h_ld");
 }
 
 #[test]

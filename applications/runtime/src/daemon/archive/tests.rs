@@ -105,47 +105,6 @@ fn exported_custom_workflow_uses_the_recorded_profile_after_a_profile_change() {
 }
 
 #[test]
-fn recordings_without_a_curve_descriptor_remain_listed_and_samples_are_preserved() {
-    let (root, mut s) = setup();
-    s.start_workflow("encoder_joint", Some("motor")).unwrap();
-    sample(&mut s, 0., true, 9., 10.);
-    sample(&mut s, 1., false, 17., 100.);
-    s.finish_records();
-    let db_path = root
-        .path()
-        .join("devices/2/calibration/calibration.sqlite3");
-    {
-        let db = rusqlite::Connection::open(&db_path).unwrap();
-        db.execute("ALTER TABLE runs DROP COLUMN curve_json", [])
-            .unwrap();
-    }
-    let dir = root.path().join("devices/2");
-    let list = recordings(&dir, None, None).unwrap();
-    let run = &list["calibrations"][0];
-    assert!(run["title"].is_null());
-    assert_eq!(run["samples"], 2);
-    assert!(
-        recordings(&dir, None, run["id"].as_i64())
-            .unwrap_err()
-            .contains("缺少曲线配置")
-    );
-    let scope = recordings(&dir, run["session"].as_i64(), None).unwrap();
-    let csv = fs::read_to_string(scope["exportedPath"].as_str().unwrap()).unwrap();
-    assert_eq!(csv.lines().count(), 3);
-    s.begin_records(&json!("2")).unwrap();
-    s.finish_records();
-    let db = rusqlite::Connection::open(&db_path).unwrap();
-    let old: i64 = db
-        .query_row(
-            "SELECT count(*) FROM runs WHERE curve_json IS NULL",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(old, 1);
-}
-
-#[test]
 fn workflows_only_archive_declared_channels_and_ignore_invalid_samples() {
     let root = tempfile::tempdir().unwrap();
     let profile = DeviceProfile::default();
@@ -380,7 +339,6 @@ fn friction_waits_for_the_device_report_and_exports_fit_and_measurements() {
 #[test]
 fn friction_temperature_buttons_match_individual_device_bits() {
     let (_root, mut state) = setup();
-    state.thermal_friction_supported = true;
     for mask in 0..=15u32 {
         state.txpdo_values.insert("completed_calibrations".into(), f64::from(16 | (mask << 8)));
         let row = state.serialize_workflows().into_iter().find(|w| w["id"] == "friction_id").unwrap();
@@ -408,7 +366,6 @@ fn friction_temperature_buttons_match_individual_device_bits() {
 fn friction_start_checks_the_winding_before_sending_any_pulses() {
     for (point, high) in [("all",30.),("20",30.),("40",50.),("60",70.),("80",90.)] {
         let (_root, mut s) = setup();
-        s.thermal_friction_supported = true;
         s.txpdo_values.insert("valid_flags".into(), 239.);
         s.txpdo_values.insert("statusword".into(), 33.);
         let before = s.rxpdo_values.clone();
@@ -430,7 +387,6 @@ fn friction_start_checks_the_winding_before_sending_any_pulses() {
 #[test]
 fn friction_early_rejection_distinguishes_stale_and_fresh_codes() {
     let (root, mut s) = setup();
-    s.thermal_friction_supported = true;
     s.txpdo_values.insert("valid_flags".into(), 239.);
     s.txpdo_values.insert("motor_temp_c".into(), 29.98);
     s.txpdo_values.insert("error_code".into(), 0xc05d as f64);
@@ -448,20 +404,4 @@ fn friction_early_rejection_distinguishes_stale_and_fresh_codes() {
         && row.message.contains("30.22") && row.message.contains("冷却")));
     assert!(!s.logs.iter().any(|row| row.message.contains("超时")));
     assert!(exports(root.path(), &mut s).is_empty());
-}
-
-#[test]
-fn old_firmware_does_not_receive_thermal_commands_or_hold_pulses() {
-    let (_root, mut state) = setup();
-    let row = state.serialize_workflows().into_iter().find(|w| w["id"] == "friction_id").unwrap();
-    assert!(row["compatibility"].as_str().unwrap().contains("重新编译"));
-    assert_eq!(row["variants"].as_array().unwrap().len(), 5);
-    let before = state.rxpdo_values.clone();
-    for point in ["all","20","40","60","80"] {
-        assert!(state.start_workflow("friction_id", Some(point)).unwrap_err().contains("分温"));
-        assert!(state.pending_flag_pulses.is_empty());
-        assert!(state.archive.active.is_none());
-        assert_eq!(state.rxpdo_values, before);
-        assert!(state.connected);
-    }
 }

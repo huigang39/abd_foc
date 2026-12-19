@@ -2,24 +2,6 @@ use crate::generator::{array, at, catalog, contracts, modules, text};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 const SERIAL: &[&str] = &["spi", "uart", "rs485", "i2c", "ssi", "biss", "can"];
-fn native_gate(p: &Value, resources: &[Value], target: &str) -> bool {
-    if target != crate::generator::native::target_id() || !crate::generator::native::matches_gate(p)
-    {
-        return false;
-    }
-    let board = &crate::generator::native::expected()["instances"]["hw-peripherals"]["parameters"];
-    array(&board["resources"]).iter().any(|gate| {
-        gate["kind"] == "gpio"
-            && gate["pins"]["IO"] == p["gateDriverEnablePin"]
-            && resources.iter().any(|r| {
-                r["id"] == gate["id"]
-                    && r["kind"] == gate["kind"]
-                    && r["pins"]["IO"] == gate["pins"]["IO"]
-                    && r["settings"]["direction"] == gate["settings"]["direction"]
-                    && r["settings"]["initialLevel"] == gate["settings"]["initialLevel"]
-            })
-    })
-}
 fn wire_equal(p: &Value) -> bool {
     let a = array(&p["motorEncoderCommands"]);
     let b = array(&p["outputEncoderCommands"]);
@@ -171,14 +153,12 @@ fn command(c: &Value) -> Result<Value, String> {
 pub fn descriptors(project: &Value) -> Result<Vec<Value>, String> {
     let p = &project["instances"]["hw-drivers"]["parameters"];
     let resources = array(at(project, "hw-peripherals", "resources"));
-    let target = text(&project["build"]["firmwareTarget"]);
-    let native_gate = native_gate(p, resources, target)
-        || if crate::generator::gate_driver::is_drv8353(project) {
-            crate::generator::gate_driver::source(project)?;
-            true
-        } else {
-            false
-        };
+    let native_gate = if crate::generator::gate_driver::is_drv8353(project) {
+        crate::generator::gate_driver::source(project)?;
+        true
+    } else {
+        false
+    };
     let shared = shared(p, resources);
     if shared && !wire_equal(p) {
         return Err("同一编码器的两路反馈必须使用相同的请求与接收帧配置".into());

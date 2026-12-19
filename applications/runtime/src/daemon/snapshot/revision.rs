@@ -84,7 +84,6 @@ impl RtlinkDaemonState {
             0u32
         };
         cal_mask.hash(&mut h);
-        self.thermal_friction_supported.hash(&mut h);
         for (wf_id, ph) in &self.workflow_states {
             wf_id.hash(&mut h);
             std::mem::discriminant(ph).hash(&mut h);

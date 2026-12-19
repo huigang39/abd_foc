@@ -2,7 +2,6 @@ use serde_json::{Value, json};
 
 pub fn project_document(project: &crate::Project) -> Value {
     let mut owned = project.clone();
-    owned.ensure_configuration();
     owned.sync_configuration();
     owned.document().clone()
 }
@@ -12,7 +11,6 @@ pub fn build_view(project: &Value) -> Value {
     crate::configuration::normalize_project(&mut view);
     if crate::generator::foc::is_target(&view) {
         crate::firmware_policy::initialize(&mut view);
-        crate::speed_feedback::migrate(&mut view);
     }
     if let Some(drivers) = view["catalog"]["drivers"].as_array_mut() {
         for driver in drivers {
@@ -50,19 +48,11 @@ pub fn build_view(project: &Value) -> Value {
         if timeout.is_number() && view["design"]["protocol"].is_object() {
             view["design"]["protocol"]["timeoutMs"] = timeout.clone();
         }
-        if let Some(parameters) =
-            view["instances"]["app-communication"]["parameters"].as_object_mut()
+        if let Some(buses) =
+            view["instances"]["app-communication"]["parameters"]["buses"].as_array_mut()
         {
-            parameters.insert("timeoutMs".into(), timeout.clone());
-            for bus in parameters
-                .get_mut("buses")
-                .and_then(Value::as_array_mut)
-                .into_iter()
-                .flatten()
-            {
-                if let Some(bus) = bus.as_object_mut() {
-                    bus.insert("timeoutMs".into(), timeout.clone());
-                }
+            for bus in buses.iter_mut().filter_map(Value::as_object_mut) {
+                bus.insert("timeoutMs".into(), timeout.clone());
             }
         }
     }

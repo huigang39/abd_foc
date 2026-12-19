@@ -39,7 +39,6 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
                     | "outputEncoderResource"
                     | "torqueSensorResource"
                     | "gateDriverResource"
-                    | "motorEncoderCapability"
             ) {
                 continue;
             }
@@ -52,11 +51,6 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
             } else {
                 driver_chips_raw.insert(k.clone(), v.clone());
             }
-        }
-        if !motor_enc_raw.contains_key("encoderCapability")
-            && let Some(legacy_cap) = obj.get("motorEncoderCapability")
-        {
-            motor_enc_raw.insert("encoderCapability".into(), legacy_cap.clone());
         }
     }
 
@@ -110,7 +104,6 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
 
     let bus_v = drv["busVoltageV"]
         .as_f64()
-        .or_else(|| drv["nominalVoltageV"].as_f64())
         .or_else(|| hw_periph["busVoltageV"].as_f64());
 
     let board_id = drv["id"]
@@ -166,7 +159,7 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
         "adcClockHz": drv.get("adcClockHz").or_else(|| hw_periph.get("adcClockHz")).cloned().unwrap_or(Value::Null),
         "shuntResistanceOhm": drv.get("shuntResistanceOhm").cloned().unwrap_or(Value::Null),
         "currentAmplifierGain": drv.get("currentAmplifierGain").or_else(|| hw_periph.get("currentGain")).cloned().unwrap_or(Value::Null),
-        "phaseCurrentScaleA": drv.get("phaseCurrentScale").or_else(|| drv.get("adcFullScaleCurrentA")).cloned().unwrap_or(Value::Null),
+        "phaseCurrentScaleA": drv.get("phaseCurrentScale").cloned().unwrap_or(Value::Null),
         "busVoltageScaleV": drv.get("busVoltageScale").cloned().unwrap_or(Value::Null),
         "terminalVoltageScaleV": drv.get("terminalVoltageScale").cloned().unwrap_or(Value::Null),
         "adcReferenceV": drv.get("adcReferenceV").or_else(|| hw_periph.get("adcReferenceV")).cloned().unwrap_or(Value::Null),
@@ -201,15 +194,9 @@ pub fn compact_to_v3(raw_internal: &Value) -> Value {
     let mut motor = Map::new();
     if let Some(m_obj) = act["motor"].as_object() {
         for (k, v) in m_obj {
-            if v.is_null() {
-                continue;
+            if !v.is_null() {
+                motor.insert(k.clone(), v.clone());
             }
-            let norm_k = match k.as_str() {
-                "fluxLinkageWb" => "fluxWb",
-                "peakCurrentA" => "maxCurrentA",
-                other => other,
-            };
-            motor.insert(norm_k.to_owned(), v.clone());
         }
     }
     let mut reducer = Map::new();

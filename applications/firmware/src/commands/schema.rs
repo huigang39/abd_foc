@@ -57,7 +57,6 @@ pub fn schema() -> Value {
             },
             {
                 "name": "bootloader",
-                "aliases": ["bootloader-generate"],
                 "args": ["--project <file>", "--output <dir>"],
                 "description": tr("Generate bootloader sources for the target MCU", "生成目标芯片 Bootloader 固件源码树")
             },

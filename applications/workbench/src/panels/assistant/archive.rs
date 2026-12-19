@@ -79,9 +79,6 @@ fn init(db: &Connection) -> rusqlite::Result<()> {
             PRIMARY KEY(chat,position)
         ) WITHOUT ROWID;",
     )?;
-    if !db.column_exists(None, "messages", "task")? {
-        db.execute("ALTER TABLE messages ADD COLUMN task TEXT", [])?;
-    }
     Ok(())
 }
 
@@ -172,8 +169,7 @@ fn search(
 ) -> rusqlite::Result<Vec<Entry>> {
     let mut query = db.prepare(
         "SELECT c.id, c.title, strftime('%Y-%m-%d %H:%M', c.updated/1000,'unixepoch','localtime'),
-        c.developer,(SELECT count(*) FROM messages m WHERE m.chat=c.id),
-        (SELECT task FROM messages WHERE chat=c.id AND author='我' ORDER BY position LIMIT 1)
+        c.developer,(SELECT count(*) FROM messages m WHERE m.chat=c.id)
         FROM chats c WHERE project=?1 AND (c.developer=0 OR ?5) AND (?2='' OR EXISTS (
            SELECT 1 FROM messages m WHERE m.chat=c.id AND m.author!='图片'
            AND (instr(lower(m.body),lower(?2))>0 OR instr(m.task,?2)>0)
@@ -189,15 +185,9 @@ fn search(
                 developer
             ],
             |r| {
-                let mut title: String = r.get(1)?;
-                if r.get::<_, Option<String>>(5)?.is_none()
-                    && let Some((_, body)) = slash::legacy_task(&title)
-                {
-                    title = body.to_owned();
-                }
                 Ok(Entry {
                     id: r.get(0)?,
-                    title,
+                    title: r.get(1)?,
                     updated: r.get(2)?,
                     dev: r.get(3)?,
                     count: r.get(4)?,
@@ -213,20 +203,11 @@ fn read(db: &Connection, project: &str, id: i64) -> rusqlite::Result<Vec<Message
         WHERE c.project=? AND c.id=? ORDER BY m.position",
     )?;
     stmt.query_map(params![project, id], |r| {
-        let mut msg = Message {
+        Ok(Message {
             who: r.get(0)?,
             body: r.get(1)?,
-            task: r.get(2)?,
-        };
-        if msg.task.is_none()
-            && msg.who == "我"
-            && let Some((task, body)) = slash::legacy_task(&msg.body)
-        {
-            msg.task = Some(task.to_owned());
-            msg.body = body.to_owned();
-        }
-        msg.task = msg.task.filter(|s| !s.is_empty());
-        Ok(msg)
+            task: r.get::<_, Option<String>>(2)?.filter(|s| !s.is_empty()),
+        })
     })?
     .collect()
 }
@@ -237,7 +218,10 @@ fn recent(messages: &[Message]) -> Vec<Message> {
     for msg in messages
         .iter()
         .rev()
-        .filter(|m| matches!(m.who.as_str(), "我" | "Codex") && !m.body.contains("data:image/"))
+        .filter(|m| {
+            (m.who == "我" || models::Provider::is_assistant(&m.who))
+                && !m.body.contains("data:image/")
+        })
         .take(12)
     {
         let mut chars = msg.body.chars().rev().take(remaining).collect::<Vec<_>>();
@@ -267,26 +251,16 @@ pub(super) fn continued_prompt(messages: &[Message], question: &str) -> String {
 mod tests {
     use super::*;
     #[test]
-    fn tasks_are_metadata_and_old_prefixes_are_read_only_as_legacy_data() {
+    fn tasks_are_stored_as_message_metadata() {
         let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE messages(chat INTEGER,position INTEGER,author TEXT,body TEXT,PRIMARY KEY(chat,position)) WITHOUT ROWID;").unwrap();
         init(&db).unwrap();
         init(&db).unwrap();
-        db.execute_batch("INSERT INTO chats VALUES(1,'P',1,'「应用开发」启动',1);
-            INSERT INTO messages(chat, position, author, body) VALUES
-                (1,0,'我','「应用开发」启动'),(1,1,'Codex','「应用开发」答复'),(1,2,'我','「别的」引用');").unwrap();
-        let old = read(&db, "P", 1).unwrap();
-        assert_eq!(old[0].task.as_deref(), Some("应用开发"));
-        assert_eq!(old[0].body, "启动");
-        assert_eq!(old[1].body, "「应用开发」答复");
-        assert_eq!(old[2].body, "「别的」引用");
-        assert!(search(&db, "P", "", 0, false).unwrap().is_empty());
-        assert_eq!(search(&db, "P", "", 0, true).unwrap()[0].title, "启动");
         let mut tagged = Message::new("我", "无感启动");
         tagged.task = Some("算法开发".into());
         let new = [tagged, Message::new("我", "「应用开发」手动输入")];
         let (id, _) = append(&mut db, "P", true, None, &new).unwrap();
         assert_eq!(read(&db, "P", id).unwrap(), new);
+        assert!(search(&db, "P", "", 0, false).unwrap().is_empty());
         assert_eq!(
             search(&db, "P", "算法开发", 0, true).unwrap()[0].title,
             "无感启动"

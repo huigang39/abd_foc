@@ -5,17 +5,7 @@ fn main() {
         .or_else(|| {
             std::env::var_os("USERPROFILE")
                 .or_else(|| std::env::var_os("HOME"))
-                .map(|home| {
-                    let home = std::path::PathBuf::from(home);
-                    let current = home.join(".abd-foc-release/developer.verifier");
-                    let legacy = home.join(".rtstudio-release/developer.verifier");
-                    if current.is_file() {
-                        current
-                    } else {
-                        println!("cargo:rerun-if-changed={}", current.display());
-                        legacy
-                    }
-                })
+                .map(|home| std::path::PathBuf::from(home).join(".abd-foc-release/developer.verifier"))
         });
     if let Some(file) = file {
         println!("cargo:rerun-if-changed={}", file.display());

@@ -38,29 +38,28 @@ fn setup() -> (tempfile::TempDir, Store, PathBuf, PathBuf) {
     )
 }
 #[test]
-fn current_signed_channel_works_with_either_installer_repository() {
+fn signed_channel_requires_matching_repository() {
     let (tmp, mut store, _, _) = setup();
-    let out = tmp.path().join("renamed");
+    let out = tmp.path().join("other");
     let dir = tmp.path().join("payload");
     fs::create_dir(&dir).unwrap();
     zip::ZipArchive::new(fs::File::open(tmp.path().join("base/ABD-FOC-0.2.0-windows-x64.zip")).unwrap())
         .unwrap().extract(&dir).unwrap();
-    publish(&dir, &out, RELEASE_REPO, "0.2.2", &tmp.path().join("private.key")).unwrap();
+    let repo = "huigang39/ABD-FOC-Releases";
+    publish(&dir, &out, repo, "0.2.2", &tmp.path().join("private.key")).unwrap();
     let bytes = fs::read(out.join(FEED)).unwrap();
     assert!(store.decode_release(&bytes).is_err());
-    for id in [OLD_REPO, RELEASE_REPO] {
-        store.root.repository = id.to_string();
-        assert_eq!(store.repository(), RELEASE_REPO);
-        assert_eq!(store.decode_release(&bytes).unwrap().version.to_string(), "0.2.2");
-    }
+    store.root.repository = repo.to_string();
+    assert_eq!(store.repository(), repo);
+    assert_eq!(store.decode_release(&bytes).unwrap().version.to_string(), "0.2.2");
 }
 
 #[test]
-fn signed_archive_name_and_pre_025_offline_packages() {
+fn signed_archive_name_must_match_release_version() {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use ring::signature::Ed25519KeyPair;
 
-    let (tmp, store, feed, zip) = setup();
+    let (tmp, store, feed, _) = setup();
     let data = fs::read(&feed).unwrap();
     let release = store.decode_release(&data).unwrap();
     assert_eq!(release.archive_name(), "ABD-FOC-0.2.1-rc.1-windows-x64.zip");
@@ -78,14 +77,12 @@ fn signed_archive_name_and_pre_025_offline_packages() {
             "signature": STANDARD.encode(key.sign(&raw).as_ref())
         })).unwrap()
     };
-    for bad in ["../elsewhere.zip", "ABD-FOC-0.2.2-windows-x64.zip", "https://example.org/other.zip"] {
+    for bad in ["../elsewhere.zip", "ABD-FOC-0.2.2-windows-x64.zip", "RTStudio-0.2.1-rc.1-windows-x64.zip", "https://example.org/other.zip"] {
         body["archive"] = bad.into();
         assert!(store.decode_release(&sign(&body)).is_err());
     }
     body.as_object_mut().unwrap().remove("archive");
-    fs::write(&feed, sign(&body)).unwrap();
-    fs::rename(&zip, zip.with_file_name("RTStudio-0.2.1-rc.1-windows-x64.zip")).unwrap();
-    assert_eq!(store.import(&feed).unwrap(), release.version);
+    assert!(store.decode_release(&sign(&body)).is_err());
 }
 
 #[test]

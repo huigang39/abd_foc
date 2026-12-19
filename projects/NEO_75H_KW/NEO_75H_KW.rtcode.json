@@ -6,8 +6,8 @@
   "revision": 1,
   "updatedAt": "2026-11-18T08:27:46.322Z",
   "board": {
-    "presetId": "neo-driver",
-    "id": "neo-driver",
+    "presetId": "neo_75h_kw",
+    "id": "neo_75h_kw",
     "name": "NEO_75H_KW",
     "boardModel": "NEO",
     "vendor": "st",
@@ -235,7 +235,7 @@
     "peripheralSettings": {
       "currentTopology": "three_shunt",
       "busVoltageV": 48.0,
-      "currentGain": 10.0,
+      "currentGain": 0.025,
       "adcOffsetDurationMs": 50,
       "adcReferenceV": 3.3,
       "pwmHz": 20000,
@@ -271,12 +271,12 @@
       "maxCurrentA": 33.234,
       "ratedSpeedRpm": 2500.0,
       "maxSpeedRpm": 5500.0,
-      "inertiaKgM2": 0.0000261,
+      "ntcModel": "PT5_25E2",
+      "inertiaKgM2": 2.61e-05,
       "ratedTorqueNm": 1.05,
       "maxTorqueNm": 3.15,
       "warningTemperatureC": 80.0,
-      "maxTemperatureC": 120.0,
-      "ntcModel": "PT5_25E2"
+      "maxTemperatureC": 120.0
     },
     "reducer": {
       "ratio": 51.0,
@@ -307,7 +307,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000047936899621426287,
+            "valueScale": 4.7936899621426287e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -346,7 +346,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000011984224905356572,
+            "valueScale": 1.1984224905356572e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -369,9 +369,9 @@
         "torqueSensorModel": "MC_TOR_SENSOR_KW",
         "torqueSensorInterface": "rs485",
         "torqueSensorUnit": "nm",
-        "torqueSensorGain": -1.0,
         "torqueSensorTiming": "periodic",
         "torqueSensorBitrate": 256000,
+        "torqueSensorGain": -1.0,
         "enabled": true,
         "calibrationTable": [
           {
@@ -748,23 +748,6 @@
               }
             },
             {
-              "id": "torque_inertia",
-              "type": "torque_inertia",
-              "name": "负载力矩动态惯量",
-              "compiled": true,
-              "enabled": true,
-              "routing": {},
-              "parameters": {
-                "gain": 0,
-                "inertiaKgM2": 0.114,
-                "stiffnessNmRad": 10200,
-                "internalDamping": 1.5,
-                "externalDamping": 0,
-                "delayMs": 4.6,
-                "limitNm": 10
-              }
-            },
-            {
               "id": "vibration_damping",
               "type": "vibration_damping",
               "name": "振动抑制",
@@ -971,6 +954,20 @@
           "kind": "phase_current_offset"
         },
         "description": "相电流零偏超出容差; 重新采集零偏后恢复"
+      },
+      {
+        "id": "fault-adc",
+        "code": 16397,
+        "name": "相电流采样异常",
+        "source": "hw-peripherals",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "电流 ADC 转换未完成, 发生溢出, 或采样值无效, 达到配置的量程边界. 检查采样通道, 采样时序和电流检测电路",
+        "detection": {
+          "kind": "adc"
+        }
       },
       {
         "id": "motor_overtemperature-1",
@@ -1394,20 +1391,6 @@
         "description": "弓望 0x3B 回复的状态字节 bit4: 编码器温度超过 125 °C. 检查散热; 异常消失后手动清除",
         "detection": {
           "kind": "gw_overtemperature"
-        }
-      },
-      {
-        "id": "fault-adc",
-        "code": 16397,
-        "name": "相电流采样异常",
-        "source": "hw-peripherals",
-        "severity": "error",
-        "action": "stop",
-        "latched": true,
-        "recovery": "command",
-        "description": "电流 ADC 转换未完成, 发生溢出, 或采样值无效, 达到配置的量程边界. 检查采样通道, 采样时序和电流检测电路",
-        "detection": {
-          "kind": "adc"
         }
       },
       {
@@ -2017,8 +2000,6 @@
       "calibrationRampS": 1,
       "calibrationSweepS": 1,
       "calibrationHoldS": 1,
-      "calibrationTravelMinPi": 1,
-      "calibrationTravelMaxPi": 3,
       "calibrationRepeatDeg": 30,
       "calibrationReverseDeg": 90,
       "calibrationOutputMinRatio": 0.25,
@@ -2031,6 +2012,7 @@
       "bus_overvoltage",
       "encoder_electrical_offset",
       "phase_current_offset",
+      "adc",
       "motor_overtemperature",
       "inverter_overtemperature",
       "foc_interrupt_timeout",
@@ -2060,7 +2042,6 @@
       "gw_overspeed",
       "gw_airgap",
       "gw_overtemperature",
-      "adc",
       "command",
       "numeric",
       "timing",

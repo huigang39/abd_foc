@@ -165,7 +165,6 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
         "uiState": ui_auto_ctx.ui_state.get_untracked(),
         "activeJob": ui_auto_ctx.active_job.get_untracked(),
         "jobProgress": ui_auto_ctx.job_progress.get_untracked(),
-        "showStatusModal": false,
         "notifications": notifs,
         "sdoSearch":ui_auto_ctx.sdo_search.get_untracked(),
         "notificationId":ui_auto_ctx.notification_detail.get_untracked().map(|item|item.id),

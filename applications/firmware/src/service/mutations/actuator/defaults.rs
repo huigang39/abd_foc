@@ -77,9 +77,6 @@ fn control(config: &mut Value, has_tq: bool) {
             obj.remove("torqueLimitNm");
         }
     }
-    if ctrl["outerHz"].as_f64().filter(|v| *v >= 1.0).is_none() {
-        ctrl["outerHz"] = json!(1000);
-    }
     if ctrl["speedKp"].is_null() {
         ctrl["speedKp"] = json!(5.0);
     }
@@ -143,19 +140,6 @@ fn observers(config: &mut Value, has_tq: bool) {
     if !has_tq {
         obs_children.retain(|c| c["type"].as_str() != Some("torque_dob"));
     }
-    if !obs_children
-        .iter()
-        .any(|c| c["type"].as_str() == Some("motor_pll"))
-    {
-        obs_children.push(json!({
-            "id": "motor_pll",
-            "type": "motor_pll",
-            "name": "电机轴速度锁相环",
-            "compiled": true,
-            "enabled": true,
-            "parameters": { "bandwidthHz": 50 }
-        }));
-    }
     if has_tq
         && !obs_children
             .iter()
@@ -186,7 +170,6 @@ fn observers(config: &mut Value, has_tq: bool) {
         }));
     }
     config["instances"]["algo-observer"]["parameters"]["children"] = Value::Array(obs_children);
-    config["instances"]["algo-observer"]["parameters"]["speedOutput"] = json!("motor_pll.speed");
 }
 
 fn compensation(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
@@ -216,7 +199,7 @@ fn compensation(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
                 "compiled": true,
                 "enabled": true,
                 "routing": {},
-                "parameters": { "gain": 1, "limitNm": 2.0, "delayUs": 0 }
+                "parameters": { "gain": 1, "limitNm": 2.0 }
             }),
         );
     }
@@ -235,9 +218,7 @@ fn compensation(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
             "routing": { "source": "feedback.speed" },
             "parameters": {
                 "gain": 0.85,
-                "limitA": safe_lim_a,
-                "transitionRadS": 0.1,
-                "slewAS": 10
+                "limitA": safe_lim_a
             }
         }));
     }

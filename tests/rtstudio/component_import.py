@@ -11,7 +11,7 @@ import zipfile
 def test_install(binary: Path, dist: Path) -> None:
     repo = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory(prefix="components-") as temp:
-        app = Path(temp) / "RTStudio"
+        app = Path(temp) / "ABD-FOC"
         app.mkdir()
         exe = app / binary.name
         shutil.copy2(binary, exe)
@@ -22,7 +22,7 @@ def test_install(binary: Path, dist: Path) -> None:
             shutil.copy2(project, folder)
         env = dict(os.environ, TEMP=temp, TMP=temp, TMPDIR=temp, LOCALAPPDATA=temp,
                    USERPROFILE=temp, HOME=temp, XDG_DATA_HOME=temp)
-        for key in ("ABD_FOC_ROOT", "ADB_FOC_ROOT", "ABD_FOC_CODEBASE", "ABD_FOC_CATALOG_DIR",
+        for key in ("ABD_FOC_ROOT", "ABD_FOC_CODEBASE", "ABD_FOC_CATALOG_DIR",
                     "HPM_SDK_BASE", "STM32CUBE_H7", "PSC3_SDK_ROOT", "ABD_SSC_ROOT"):
             env.pop(key, None)
 

@@ -121,14 +121,12 @@ pub fn initial_workspace_states(
                     })
                     .unwrap_or("overview")
                     .to_owned();
-                if let Some(req_p) = requested_panel {
-                    let clean_p = req_p.strip_prefix("cfg::").unwrap_or(req_p);
-                    if ws["pages"]
+                if let Some(req_p) = requested_panel
+                    && ws["pages"]
                         .as_array()
-                        .is_some_and(|arr| arr.iter().any(|p| p["id"].as_str() == Some(clean_p)))
-                    {
-                        def_page = clean_p.to_owned();
-                    }
+                        .is_some_and(|arr| arr.iter().any(|p| p["id"].as_str() == Some(req_p)))
+                {
+                    def_page = req_p.to_owned();
                 }
                 active_pages.insert(ws_id, def_page);
             }
@@ -151,12 +149,8 @@ pub fn initial_workspace_states(
                         .get(&ws_id)
                         .cloned()
                         .and_then(|v| serde_json::from_value::<DockAreaState>(v).ok())
-                        .map(|st| restore_dock_layout(&st, ws))
+                        .map(|st| DockAreaLayout::from_state(&st, &mut PanelKeys))
                         .filter(|layout| layout_matches_workspace(layout, ws))
-                        .map(|mut layout| {
-                            add_new_dock_tabs(&mut layout, ws, &persisted_raw["_knownTabs"][&ws_id]);
-                            layout
-                        })
                         .unwrap_or(from_preset)
                 };
                 dock_layouts.insert(ws_id, layout);
@@ -166,20 +160,6 @@ pub fn initial_workspace_states(
     }
 
     (active_ws, active_pages, dock_layouts)
-}
-
-fn restore_dock_layout(state: &DockAreaState, ws: &Value) -> DockAreaLayout {
-    let layout = DockAreaLayout::from_state(state, &mut PanelKeys);
-    let (mut center, mut docks) = layout.to_trees();
-    for id in ws["retiredPanels"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-        center.remove_panel(id);
-        for (_, tree, _) in &mut docks {
-            tree.remove_panel(id);
-        }
-    }
-    DockAreaLayout::from_trees(&center, docks.iter()
-        .filter(|(_, tree, _)| tree.panels().next().is_some())
-        .map(|(placement, tree, dock)| (*placement, tree, dock)))
 }
 
 pub fn find_dock_preset_layout(ws_spec: &Value, preset_id: &str) -> Option<DockAreaLayout> {
@@ -200,43 +180,8 @@ fn default_fallback_dock_layout(ws_spec: &Value) -> DockAreaLayout {
     DockAreaLayout::new(tabs).normalized()
 }
 
-fn add_new_dock_tabs(layout: &mut DockAreaLayout, ws: &Value, known: &Value) {
-    fn append(node: &mut DockNode, anchor: &str, id: &str) -> bool {
-        match node {
-            DockNode::Split { children, .. } =>
-                children.iter_mut().any(|child| append(child, anchor, id)),
-            DockNode::Tabs { panels, .. } if panels.iter().any(|p| p.as_str() == anchor) => {
-                panels.push(PanelId::new(id.to_owned()));
-                true
-            }
-            _ => false,
-        }
-    }
-    for panel in ws["panels"].as_array().into_iter().flatten() {
-        let (Some(id), Some(anchor)) =
-            (panel["id"].as_str(), panel["openOnUpgradeBeside"].as_str()) else { continue };
-        let mut nodes = vec![&mut layout.center];
-        for r in [&mut layout.bottom, &mut layout.left, &mut layout.right].into_iter().flatten() {
-            nodes.push(&mut r.layout);
-        }
-        if !known.as_array().is_some_and(|seen| seen.iter().any(|p| p == id))
-            && !nodes.iter().any(|node| node_has_panel(node, id))
-        {
-            nodes.into_iter().any(|node| append(node, anchor, id));
-        }
-    }
-}
-
-pub fn persist_dock_layouts(layouts: &BTreeMap<String, DockAreaLayout>, doc: &Value) {
+pub fn persist_dock_layouts(layouts: &BTreeMap<String, DockAreaLayout>) {
     let mut map = serde_json::Map::new();
-    let mut known = json!({});
-    for ws in doc["workspaces"].as_array().into_iter().flatten() {
-        if let Some(id) = ws["id"].as_str() {
-            known[id] = ws["panels"].as_array().into_iter().flatten()
-                .filter_map(|panel| panel["id"].as_str()).collect::<Vec<_>>().into();
-        }
-    }
-    map.insert("_knownTabs".to_owned(), known);
     for (ws_id, layout) in layouts {
         if let Ok(val) = serde_json::to_value(layout.to_state(&PanelKeys)) {
             map.insert(ws_id.clone(), val);
@@ -251,7 +196,6 @@ impl StudioCtx {
     }
 
     pub fn navigate_page(&self, workspace_opt: Option<&str>, page_id: &str) {
-        let clean_page = page_id.strip_prefix("cfg::").unwrap_or(page_id);
         let ws_id = workspace_opt
             .map(str::to_owned)
             .unwrap_or_else(|| self.active_workspace.get_untracked());
@@ -259,7 +203,7 @@ impl StudioCtx {
             self.active_workspace.set(ws_id.clone());
         }
         let mut pages = self.active_pages.get_untracked();
-        pages.insert(ws_id, clean_page.to_owned());
+        pages.insert(ws_id, page_id.to_owned());
         self.active_pages.set(pages);
     }
 
@@ -310,7 +254,7 @@ impl StudioCtx {
         if let Some(next_layout) = find_dock_preset_layout(ws_spec, preset_id) {
             let mut map = self.dock_layouts.get_untracked();
             map.insert(ws_id.to_owned(), next_layout);
-            persist_dock_layouts(&map, &self.workbench.get_untracked());
+            persist_dock_layouts(&map);
             self.dock_layouts.set(map);
         }
     }
@@ -368,38 +312,6 @@ fn layout_matches_workspace(layout: &DockAreaLayout, workspace: &Value) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn moving_a_panel_to_a_workspace_preserves_other_tabs_and_sizes() {
-        let ws = json!({"retiredPanels":["chat"],"panels":[{"id":"scope"},{"id":"logs"},{"id":"stats"}]});
-        let old = build_dock_layout_from_json(&json!({
-            "center":{"kind":"tabs","panels":["scope"]},
-            "bottom":{"size":247,"root":{"kind":"tabs","panels":["stats","chat","logs"]}}
-        }));
-        let restored = restore_dock_layout(&old.to_state(&PanelKeys), &ws);
-        assert!(layout_matches_workspace(&restored, &ws));
-        assert_eq!(collect_layout_panels(&restored), ["scope","stats","logs"]);
-        assert_eq!(restored.bottom.unwrap().size, old.bottom.unwrap().size);
-        let detached = build_dock_layout_from_json(&json!({
-            "center":{"kind":"tabs","panels":["scope"]},
-            "right":{"size":342,"root":{"kind":"tabs","panels":["chat"]}}
-        }));
-        assert!(restore_dock_layout(&detached.to_state(&PanelKeys), &ws).right.is_none());
-    }
-
-    #[test]
-    fn new_tab_joins_existing_layout_only_once() {
-        let ws = json!({"panels":[{"id":"new","openOnUpgradeBeside":"logs"}]});
-        let mut layout = build_dock_layout_from_json(
-            &json!({"center":{"kind":"tabs","panels":["plot"]},
-                "bottom":{"size":208,"root":{"kind":"tabs","panels":["logs","sdo"]}}}));
-        let mut closed = layout.clone();
-        add_new_dock_tabs(&mut layout, &ws, &Value::Null);
-        add_new_dock_tabs(&mut layout, &ws, &Value::Null);
-        assert_eq!(collect_layout_panels(&layout), ["plot","logs","sdo","new"]);
-        add_new_dock_tabs(&mut closed, &ws, &json!(["logs","new"]));
-        assert!(!layout_has_panel(&closed, "new"));
-    }
 
     #[test]
     fn workspace_keeps_intentionally_closed_panels_but_rejects_unknown_panels() {

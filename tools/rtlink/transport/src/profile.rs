@@ -135,7 +135,7 @@ pub struct ObjectEntry {
     pub address: Option<String>,
     #[serde(default)]
     pub symbol: Option<String>,
-    #[serde(default, alias = "sdo")]
+    #[serde(default)]
     pub index: Option<String>,
     #[serde(default)]
     pub binding: Option<ObjectBinding>,

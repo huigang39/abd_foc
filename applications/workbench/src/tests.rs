@@ -106,7 +106,6 @@ fn every_declarative_rpc_in_workbench_template_uses_supported_backend_methods() 
         "ping",
         "daemon.info",
         "scope.frame",
-        "scope.state",
         "scope.action",
         "scope.load_profile",
         "scope.apply_profile",
@@ -114,7 +113,6 @@ fn every_declarative_rpc_in_workbench_template_uses_supported_backend_methods() 
         "scope.ingest_batch",
         "scope.poll_samples",
         "scope.open_tab",
-        "scope.open_live_tab",
         "scope.open_model",
     ];
 

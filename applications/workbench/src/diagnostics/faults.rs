@@ -32,9 +32,6 @@ pub(super) fn append(cards: &mut Vec<Value>, defs: &Value, eff_faults: u32, eff_
             if remaining & bit != 0
                 && let Some(title) = def["title"].as_str()
             {
-                let title = rt_shared::drive_error::fault_title(
-                    def["id"].as_str().unwrap_or_default(), title,
-                );
                 active_items.push(json!({"text": title, "tone": tone}));
                 remaining &= !bit;
             }
@@ -59,8 +56,8 @@ pub(super) fn append(cards: &mut Vec<Value>, defs: &Value, eff_faults: u32, eff_
 }
 
 #[test]
-fn sensorless_alert_uses_the_current_title_with_a_legacy_device_profile() {
-    let defs = json!([{"bit":1073741824, "id":"sensorless", "title":"无感启动失败或观测器失锁"}]);
+fn sensorless_alert_describes_fault_and_warning_codes() {
+    let defs = json!([{"bit":1073741824, "id":"sensorless", "title":rt_shared::drive_error::SENSORLESS_CONTROL_TITLE}]);
     let mut cards = Vec::new();
     append(&mut cards, &defs, 1 << 30, 1 << 30, 0, 0);
     assert_eq!(cards.len(), 2);

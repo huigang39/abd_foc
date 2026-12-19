@@ -37,9 +37,6 @@ fn rows<'a>(value: &'a Value, path: &str) -> Result<&'a [Value], String> {
         .map(Vec::as_slice)
         .ok_or_else(|| format!("{path} 必须是数组"))
 }
-pub(super) fn native(project: &Value) -> bool {
-    crate::generator::native::matches_hardware(project)
-}
 pub(super) fn check_shape(project: &Value) -> Result<(), String> {
     let design = &project["design"];
     let mut keys = vec![
@@ -652,8 +649,7 @@ fn design(project: &Value) -> Vec<Value> {
         }
     }
     let comms = parameters(project, "app-communication");
-    if native(project)
-        || !enabled(project, "app-communication")
+    if !enabled(project, "app-communication")
         || !array(&comms["buses"])
             .iter()
             .any(|bus| bus["id"] == comms["protocolBusId"])
@@ -902,26 +898,6 @@ fn external_input(project: &Value, module: &str, field: &str) -> bool {
         || matches!(module, "app-control" | "app-fault")
             && parameters(project, "app-control")["commandSource"] == "local"
             && matches!(field, "requested_iq" | "command_valid")
-        || native(project)
-            && (module == "app-state" && field == "controlword"
-                || module == "app-control"
-                    && (matches!(
-                        field,
-                        "dynamic_pid"
-                            | "dynamic_pd"
-                            | "pd_kp"
-                            | "pd_kd"
-                            | "mode"
-                            | "requested_position"
-                            | "requested_torque"
-                            | "joint_position"
-                            | "load_torque"
-                            | "torque_valid"
-                    ) || ["speed_", "position_", "torque_"].iter().any(|prefix| {
-                        field
-                            .strip_prefix(prefix)
-                            .is_some_and(|s| matches!(s, "kp" | "ki" | "kd"))
-                    })))
 }
 fn module_contracts(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();

@@ -90,7 +90,6 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
     let c_panel = ctx.clone();
     let c_tab = ctx.clone();
     let floating = ctx.floating_panels;
-    let workspace_doc = ctx.workbench;
     let ws_for_change = ws_id;
 
     let area = dock_area()
@@ -363,7 +362,7 @@ pub(super) fn render_dock_workspace(ctx: &StudioCtx, ws_spec: &Value) -> AnyElem
         .on_layout_change(move |next: &DockAreaLayout| {
             let mut map = layouts_sig.get_untracked();
             map.insert(ws_for_change.clone(), next.clone());
-            persist_dock_layouts(&map, &workspace_doc.get_untracked());
+            persist_dock_layouts(&map);
             layouts_sig.set(map);
         })
         .component_ref(&area_ref)

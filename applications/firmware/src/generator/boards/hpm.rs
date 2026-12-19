@@ -89,13 +89,9 @@ pub fn inspect(p: &Value) -> Value {
         "hw-drivers",
         "当前 HPM 适配暂不支持力矩传感器",
     );
-    let encoder_wired = [
-        "encoderCapability",
-        "motorEncoderCapability",
-        "outputEncoderCapability",
-    ]
-    .iter()
-    .any(|key| sensors[key] == "present");
+    let encoder_wired = ["encoderCapability", "outputEncoderCapability"]
+        .iter()
+        .any(|key| sensors[key] == "present");
     if !encoder_wired {
         require(
             p["instances"]["app-calibration"]["enabled"] == false

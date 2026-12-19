@@ -420,10 +420,7 @@ impl ProjectService {
                         for r in res_arr {
                             if r["id"].as_str() == Some("inverter-temperature")
                                 || (r["preset"].as_str() == Some("temperature")
-                                    && matches!(
-                                        r["name"].as_str(),
-                                        Some("驱动板温度" | "逆变器温度")
-                                    ))
+                                    && r["name"].as_str() == Some("驱动板温度"))
                             {
                                 r["settings"]["ntcModel"] = json!(ntc);
                             }
@@ -438,10 +435,7 @@ impl ProjectService {
                         for r in res_arr {
                             if r["id"].as_str() == Some("inverter-temperature")
                                 || (r["preset"].as_str() == Some("temperature")
-                                    && matches!(
-                                        r["name"].as_str(),
-                                        Some("驱动板温度" | "逆变器温度")
-                                    ))
+                                    && r["name"].as_str() == Some("驱动板温度"))
                             {
                                 r["settings"]["ntcModel"] = json!(ntc);
                             }
@@ -638,9 +632,6 @@ impl ProjectService {
                             && matches!(act, "none" | "stop" | "brake")
                         {
                             fault["action"] = json!(act);
-                            if let Some(rule) = fault.as_object_mut() {
-                                rule.remove("legacyReplyRules");
-                            }
                             if act == "none" && fault["severity"].as_str() == Some("critical") {
                                 fault["severity"] = json!("error");
                             }

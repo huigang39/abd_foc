@@ -4156,14 +4156,5 @@
       "output_disabled": "实际 PWM 关断确认",
       "reset_request": "应用复位命令"
     }
-  },
-  "legacyFaultPresets": [
-    {
-      "id": "calibration",
-      "title": "校准检查（旧工程）",
-      "source": "app-calibration",
-      "icon": "shield",
-      "fields": []
-    }
-  ]
+  }
 }

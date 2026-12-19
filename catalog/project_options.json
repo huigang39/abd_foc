@@ -10006,7 +10006,6 @@
         "torqueSensorUnit": "nm",
         "torqueSensorRangeNm": null,
         "torqueSensorScale": null,
-        "torqueSensorDirection": "positive",
         "torqueSensorTiming": "periodic",
         "torqueSensorBitrate": 256000,
         "torqueSensorGain": 1
@@ -10050,7 +10049,6 @@
         "torqueSensorUnit": "nm",
         "torqueSensorRangeNm": null,
         "torqueSensorScale": null,
-        "torqueSensorDirection": "calibration",
         "torqueSensorTiming": "event",
         "torqueSensorBitrate": 256000
       },
@@ -10093,7 +10091,6 @@
         "torqueSensorUnit": "nm",
         "torqueSensorRangeNm": null,
         "torqueSensorScale": null,
-        "torqueSensorDirection": "calibration",
         "torqueSensorTiming": "event",
         "torqueSensorBitrate": 256000
       },
@@ -10136,7 +10133,6 @@
         "torqueSensorUnit": "nm",
         "torqueSensorRangeNm": null,
         "torqueSensorScale": null,
-        "torqueSensorDirection": "calibration",
         "torqueSensorTiming": "event",
         "torqueSensorBitrate": 2500000
       },
@@ -12196,7 +12192,6 @@
           "torqueSensorUnit": "unselected",
           "torqueSensorRangeNm": null,
           "torqueSensorScale": null,
-          "torqueSensorDirection": "calibration",
           "torqueSensorTiming": "unselected",
           "torqueSensorBitrate": null,
           "gateDriverCapability": "absent",

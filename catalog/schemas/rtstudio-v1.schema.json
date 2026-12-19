@@ -69,7 +69,6 @@
           "icon": { "type": "string" },
           "kind": { "enum": ["sidebar_pages", "dock_area", "single_page"] },
           "block": { "type": "object", "required": ["kind"] },
-          "retiredPanels": { "type": "array", "items": { "type": "string" } },
           "sidebarWidth": { "type": "number" },
           "defaultPage": { "type": "string" },
           "groups": { "type": "array" },

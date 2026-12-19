@@ -133,9 +133,6 @@ impl StudioCtx {
             "open_tools_modal" => {
                 self.show_tools_modal.set(true);
             }
-            "open_status_modal" => {
-                self.show_device_status(true);
-            }
             "batch" => {
                 if let Some(steps) = spec["steps"].as_array() {
                     for step in steps {

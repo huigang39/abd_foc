@@ -220,7 +220,7 @@ fn validate_action(spec: &Value) -> Result<(), String> {
         }
         "set_ui" | "toggle_ui" | "switch_workspace" | "navigate" | "open_panel"
         | "new_scope_panel" | "toggle_panel" | "apply_preset" | "set_appearance"
-        | "guide" | "open_components" | "open_tools_modal" | "open_status_modal" | "pick_path" | "project_new"
+        | "guide" | "open_components" | "open_tools_modal" | "pick_path" | "project_new"
         | "project_open" | "project_save" | "project_generate" | "project_build" => {}
         _ => return Err("未知工作台动作，请检查 action 字段".into()),
     }

@@ -116,7 +116,6 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
                 .filter(|title| !title.trim().is_empty())
                 .or_else(|| item["workflow"].as_str())
                 .unwrap_or(label);
-            let missing_curve = curve && !item["title"].is_string();
             let date = item[if curve { "recordedAt" } else { "startedAt" }]
                 .as_str()
                 .unwrap_or_default()
@@ -126,9 +125,7 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
                 .replace('T', " ");
             let ctx = ctx.clone();
             let dir = dir.clone();
-            let note = if missing_curve {
-                " · 缺少曲线配置"
-            } else if item["recordingError"].is_string() || (!curve && item["endedAt"].is_null()) {
+            let note = if item["recordingError"].is_string() || (!curve && item["endedAt"].is_null()) {
                 " · 记录不完整"
             } else {
                 ""
@@ -162,7 +159,7 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
                         if curve { "导出曲线" } else { "导出 CSV" },
                         None,
                         BtnTone::Outline,
-                        busy || missing_curve,
+                        busy,
                         move || request(&ctx, dir.clone(), Some((flag, id))),
                     )),
             );

@@ -102,7 +102,6 @@ impl RtlinkDaemonState {
         buf[32..100].copy_from_slice(&self.ethercat_last_cmd[0..68]);
         buf[124..256].copy_from_slice(&inputs[0..132]);
 
-        self.thermal_friction_supported = buf[251] & 3 == 3;
         update_value(&mut self.txpdo_values, "valid_flags", f64::from(buf[127]));
         let mut got_any = false;
         for entry in &self.profile.pdo.txpdo {
@@ -545,7 +544,6 @@ mod tests {
         assert_eq!(s.txpdo_values["iq_a"], 1.25);
         assert_eq!(s.txpdo_values["bus_voltage_v"], 48.5);
         assert_eq!(s.rxpdo_actual_values["rx_controlword"], 15.0);
-        assert!(s.thermal_friction_supported);
         assert_eq!(s.diagnostics.active_masks().0, 0x0004);
     }
 }

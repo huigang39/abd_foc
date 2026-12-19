@@ -2,21 +2,6 @@ pub const SENSORLESS_CONTROL_TITLE: &str = "无感控制（未提供具体原因
 pub const PHASE_SAMPLING_TITLE: &str = "相电流采样异常";
 pub const PHASE_OFFSET_TITLE: &str = "相电流零偏异常";
 
-pub fn fault_title<'a>(id: &str, title: &'a str) -> &'a str {
-    if id == "adc" && matches!(title.trim(), "电流采样异常" | "ADC") {
-        return PHASE_SAMPLING_TITLE;
-    }
-    if id == "phase_current_offset" && matches!(title.trim(), "电流采样零偏超限" | "PHASE_CURRENT_OFFSET") {
-        return PHASE_OFFSET_TITLE;
-    }
-    if id == "sensorless"
-        && matches!(title.trim(), "无感控制异常" | "无感启动 / 失锁" | "无感启动/失锁" | "无感启动失败或观测器失锁")
-    {
-        return SENSORLESS_CONTROL_TITLE;
-    }
-    title
-}
-
 pub const SOFTWARE: &str = "软件";
 pub const CALIBRATION_ERRORS: &[(u16, &str, &str)] = &[
     (0xc0e1, "编码器标定", "气隙过近"),

@@ -166,17 +166,7 @@ pub fn subgroup(kind: &str) -> Option<&'static str> {
 }
 
 pub fn title<'a>(kind: &str, raw: &'a str) -> &'a str {
-    if let Some(r) = reason(kind) {
-        return r.label;
-    }
-    if kind.starts_with("gw_")
-        && let Some(value) = raw.trim_start().strip_prefix("弓望")
-        && let Some(name) = value.trim_start().strip_prefix([':', '：'])
-        && !name.trim().is_empty()
-    {
-        return name.trim();
-    }
-    rt_shared::drive_error::fault_title(kind, raw)
+    reason(kind).map_or(raw, |r| r.label)
 }
 
 fn torque(code: u16) -> bool {
@@ -197,7 +187,6 @@ pub fn add_presets(catalog: &mut Value) {
     let Some(faults) = catalog["faults"].as_array_mut() else {
         return;
     };
-    faults.retain(|f| f["id"] != "sensorless");
     for r in &*REASONS {
         if faults.iter().any(|p| p["id"] == r.kind) {
             continue;
@@ -223,101 +212,12 @@ pub fn add_presets(catalog: &mut Value) {
     }
 }
 
-const INVALID_REPLY: &str = "calibration_c0f3";
-pub const REPLY_CONFLICT: &str =
-    "旧工程对标定应答异常设置了不同的响应，请在故障页面重新选择该项的失能动作";
-
-pub fn legacy_axis(kind: &str) -> bool {
-    matches!(kind, "calibration_c036" | "calibration_c03f")
-}
-
-pub fn legacy_axis_rule(kind: &str) -> Option<Value> {
-    if !legacy_axis(kind) {
-        return None;
-    }
-    let mut rule = template(reason(INVALID_REPLY)?);
-    rule["detection"]["kind"] = json!(kind);
-    rule["id"] = json!(format!("fault-{kind}"));
-    rule["code"] = json!(if kind == "calibration_c036" { 0xc036 } else { 0xc03f });
-    Some(rule)
-}
-
-pub fn merge_encoder_replies(rules: &mut Vec<Value>) {
-    let kind = |rule: &Value| legacy_axis(rule["detection"]["kind"].as_str().unwrap_or(""));
-    if !rules.iter().any(kind) {
-        return;
-    }
-    let prior: Vec<_> = rules.iter()
-        .filter(|r| kind(r) || r["detection"]["kind"] == INVALID_REPLY)
-        .cloned().collect();
-    let first = prior.iter().find(|r| r["detection"]["kind"] == INVALID_REPLY).unwrap_or(&prior[0]);
-    let r = reason(INVALID_REPLY).expect("invalid reply policy");
-    let mut merged = first.clone();
-    merged["name"] = json!(r.label);
-    merged["description"] = json!(r.message);
-    merged["code"] = json!(r.code);
-    merged["detection"]["kind"] = json!(r.kind);
-    if prior.iter().any(|rule| policy(rule) != policy(first)) {
-        merged["legacyReplyRules"] = Value::Array(prior);
-    }
-    let index = rules.iter().position(|r| kind(r) || r["detection"]["kind"] == INVALID_REPLY).unwrap();
-    rules.retain(|r| !kind(r) && r["detection"]["kind"] != INVALID_REPLY);
-    rules.insert(index, merged);
-}
-
 pub const SENSORLESS_SLOTS: [usize; 5] = [0xf5, 0xf6, 0xf8, 0xf9, 0xfa];
 
 pub fn sensorless_ready(project: &Value, flags: &[u8; 256]) -> bool {
     let hfi = project["instances"]["algo-observer"]["parameters"]["sensorlessStartup"] == "hfi";
     crate::sensorless::selection(project) != "none"
         && SENSORLESS_SLOTS.iter().all(|&i| (i == 0xfa && !hfi) || flags[i] & 1 != 0)
-}
-
-pub fn legacy_sensorless_rule(kind: &str) -> Option<Value> {
-    (kind == "sensorless").then(|| json!({
-        "detection":{"kind":kind}, "severity":"error", "action":"stop",
-        "latched":true, "recovery":"command"
-    }))
-}
-
-pub fn expand_sensorless(rules: &mut Vec<Value>) {
-    let Some(old) = rules.iter().find(|f| f["detection"]["kind"] == "sensorless").cloned() else { return };
-    rules.retain(|f| f["detection"]["kind"] != "sensorless");
-    for r in REASONS.iter().filter(|r| SENSORLESS_SLOTS.contains(&usize::from(r.code as u8))) {
-        if rules.iter().any(|f| f["detection"]["kind"] == r.kind) { continue; }
-        let mut expanded = template(r);
-        for key in ["severity", "action", "latched", "recovery"] {
-            if let Some(value) = old.get(key) { expanded[key] = value.clone(); }
-        }
-        rules.push(expanded);
-    }
-}
-
-pub fn expand_legacy(rules: &mut Vec<Value>) {
-    merge_encoder_replies(rules);
-    expand_sensorless(rules);
-    let old = std::mem::take(rules);
-    for rule in &old {
-        let kind = rule["detection"]["kind"].as_str().unwrap_or_default();
-        if !matches!(kind, "torque_zero" | "calibration") {
-            rules.push(rule.clone());
-            continue;
-        }
-        for r in REASONS
-            .iter()
-            .filter(|r| torque(r.code) == (kind == "torque_zero"))
-            .filter(|r| r.project != rt_shared::drive_error::SOFTWARE || matches!(r.code, 0xc0f5 | 0xc0f6))
-        {
-            if old.iter().any(|item| item["detection"]["kind"] == r.kind) {
-                continue;
-            }
-            let mut expanded = template(r);
-            for key in ["severity", "action", "latched", "recovery"] {
-                expanded[key] = rule[key].clone();
-            }
-            rules.push(expanded);
-        }
-    }
 }
 
 pub fn policy(fault: &Value) -> u8 {

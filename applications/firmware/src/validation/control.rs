@@ -66,53 +66,19 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                     "请将 PWM 分频到 10–40 kHz 的整数微秒采样周期，例如 100 kHz 配 5 分频","hw-peripherals","currentLoopDivider"));
             }
         }
-        if ["app-fault", "app-scheduler"].iter().any(|module| {
-            parameters(project, module)
-                .get(crate::control_timing::BUDGET_PERCENT)
-                .is_some()
-                || parameters(project, module)
-                    .get(crate::control_timing::INTERVAL_PERCENT)
-                    .is_some()
-        }) {
-            if let Err(error) = crate::control_timing::resolve(project, period) {
-                issues.push(issue(
-                    &format!("range-app-fault-{}", error.key),
-                    "error",
-                    "控制时序保护设置无效",
-                    error.message,
-                    "app-fault",
-                    error.key,
-                ));
-            }
-        } else {
-            for (key, label, min, max) in [
-                ("controlIrqBudgetUs", "控制执行预算", 1.0, period),
-                (
-                    "controlIrqIntervalLimitUs",
-                    "控制周期上限",
-                    period,
-                    1_000_000.0,
-                ),
-            ] {
-                if let Some(number) = value("app-scheduler", key).as_f64()
-                    && (number < min || number > max || number.fract() != 0.0)
-                {
-                    issues.push(issue(
-                        &format!("range-app-scheduler-{key}"),
-                        "error",
-                        &format!("{label}超出范围"),
-                        format!("应为 {min}~{max} μs 的整数"),
-                        "app-scheduler",
-                        key,
-                    ));
-                }
-            }
+        if let Err(error) = crate::control_timing::resolve(project, period) {
+            issues.push(issue(
+                &format!("range-app-fault-{}", error.key),
+                "error",
+                "控制时序保护设置无效",
+                error.message,
+                "app-fault",
+                error.key,
+            ));
         }
     }
     let explicit_memory = !array(&project["memory"]["layout"]["banks"]).is_empty();
     for (id, key) in [
-        ("app-control", "outerHz"),
-        ("app-communication", "timeoutMs"),
         ("hw-peripherals", "pwmHz"),
         ("hw-platform", "flashKiB"),
         ("hw-platform", "eraseKiB"),
@@ -120,15 +86,6 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         ("app-params", "parametersKiB"),
         ("app-params", "runtimeRecordsKiB"),
     ] {
-        if id == "app-control"
-            && key == "outerHz"
-            && parameters(project, id).get("torqueDivider").is_some()
-        {
-            continue;
-        }
-        if id == "app-communication" && crate::generator::foc::is_target(project) {
-            continue;
-        }
         if explicit_memory && ["hw-platform", "app-params"].contains(&id) {
             continue;
         }
@@ -139,14 +96,13 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 .and_then(|m| array(&m["params"]).iter().find(|p| p["key"] == key))
                 .map(|p| text(&p["label"]))
                 .unwrap_or(key);
-            let outer = id == "app-control" && key == "outerHz";
             issues.push(issue(
                 &format!("positive-{id}-{key}"),
                 "error",
                 "参数必须大于零",
                 format!("{label}不能为零或负数"),
-                if outer { "app-scheduler" } else { id },
-                if outer { "" } else { key },
+                id,
+                key,
             ));
         }
     }
@@ -833,8 +789,7 @@ fn comms(project: &Value, issues: &mut Vec<Value>) {
     }
     if let Some(bound) = bound
         && (params["bus"] != bound["transport"]
-            || params.get("protocol").unwrap_or(&json!("raw")) != &bound["protocol"]
-            || params["timeoutMs"] != bound["timeoutMs"])
+            || params.get("protocol").unwrap_or(&json!("raw")) != &bound["protocol"])
     {
         add(
             "comms-primary-mismatch".into(),

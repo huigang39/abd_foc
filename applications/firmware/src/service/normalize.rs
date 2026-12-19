@@ -2,9 +2,6 @@ use super::*;
 
 impl ProjectService {
     pub(super) fn normalize_current(&mut self) {
-        if let Some(obj) = self.configuration.as_object_mut() {
-            obj.remove("assembly");
-        }
         if self.configuration["updatedAt"]
             .as_str()
             .is_none_or(|s| s.trim().is_empty())
@@ -83,36 +80,8 @@ impl ProjectService {
             }]);
             self.configuration["catalog"]["activeDriverId"] = json!("driver-0");
         }
-        if crate::project_v3::is_v3(&self.configuration)
-            && self.configuration["board"]["id"] == "neo"
-            && self.configuration["board"]["name"] == "NEO"
-            && let Some(asset) = neo_board_variants().find(|a|
-                a["id"] == self.configuration["actuator"]["id"]
-                && a["motor"]["maxCurrentA"] == self.configuration["board"]["power"]["maxCurrentA"]
-                && a["boardConfig"]["shuntResistanceOhm"] == self.configuration["board"]["power"]["shuntResistanceOhm"])
-        {
-            let board = &mut self.configuration["board"];
-            board["id"] = asset["id"].clone();
-            board["presetId"] = asset["id"].clone();
-            board["name"] = asset["name"].clone();
-        }
         configuration::normalize_project(&mut self.configuration);
-        let idx = self.active_equipment_index("drivers");
-        let board = &self.configuration["catalog"]["drivers"][idx];
-        if matches!(board["id"].as_str(),Some("neo-driver" | "neo_driver")) {
-            let old = board["id"].clone();
-            let id = neo_board_variant_id(&board["name"]).unwrap_or_else(|| json!("neo"));
-            let catalog = &mut self.configuration["catalog"];
-            catalog["drivers"][idx]["id"] = id.clone();
-            catalog["activeDriverId"] = id.clone();
-            if let Some(assemblies) = catalog["assemblies"].as_array_mut() {
-                for assembly in assemblies.iter_mut().filter(|a|a["driverId"]==old) {
-                    assembly["driverId"] = id.clone();
-                }
-            }
-        }
         firmware_policy::initialize(&mut self.configuration);
-        crate::speed_feedback::migrate(&mut self.configuration);
 
         {
             let mut children =
@@ -176,9 +145,6 @@ impl ProjectService {
                 .as_array_mut()
         {
             for r in res_arr {
-                if r["name"].as_str() == Some("逆变器温度") {
-                    r["name"] = json!("驱动板温度");
-                }
                 if let Some(ref ntc) = motor_ntc
                     && (r["id"].as_str() == Some("motor-temperature")
                         || (r["preset"].as_str() == Some("temperature")
@@ -187,32 +153,6 @@ impl ProjectService {
                     let cur_ntc = r["settings"]["ntcModel"].as_str().unwrap_or("");
                     if cur_ntc.is_empty() || cur_ntc == "unselected" || cur_ntc != ntc {
                         r["settings"]["ntcModel"] = json!(ntc);
-                    }
-                }
-            }
-        }
-        if let Some(drivers) = self.configuration["catalog"]["drivers"].as_array_mut() {
-            for drv in drivers {
-                if let Some(res_arr) = drv["hardware"]["hw-peripherals"]["resources"].as_array_mut()
-                {
-                    for r in res_arr {
-                        if r["name"].as_str() == Some("逆变器温度") {
-                            r["name"] = json!("驱动板温度");
-                        }
-                    }
-                }
-            }
-        }
-        if let Some(faults) = self.configuration["design"]["faults"].as_array_mut() {
-            for f in faults {
-                if f["detection"]["kind"].as_str() == Some("inverter_overtemperature") {
-                    if f["name"].as_str() == Some("逆变器过温") {
-                        f["name"] = json!("驱动板过温");
-                    }
-                    if let Some(desc) = f["description"].as_str()
-                        && desc.contains("逆变器")
-                    {
-                        f["description"] = json!(desc.replace("逆变器", "驱动板"));
                     }
                 }
             }
@@ -328,9 +268,6 @@ impl ProjectService {
             && drv_mut["hardware"].is_object()
         {
             drv_mut["hardware"] = hw_snap;
-            if let Some(obj) = drv_mut["hardware"]["hw-drivers"].as_object_mut() {
-                obj.remove("motorEncoderCapability");
-            }
         }
     }
 

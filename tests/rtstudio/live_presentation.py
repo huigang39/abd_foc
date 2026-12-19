@@ -28,7 +28,7 @@ def verify_detached_windows(pid):
         if owner.value == pid:
             title = ct.create_unicode_buffer(512)
             user.GetWindowTextW(hwnd, title, len(title))
-            if title.value.endswith(" · RTStudio"):
+            if title.value.endswith(" · ABD-FOC"):
                 windows[title.value] = hwnd
         return True
 

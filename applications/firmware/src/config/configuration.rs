@@ -11,31 +11,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normalization_preserves_explicit_filter_and_observer_settings() {
+    fn normalization_preserves_explicit_observer_settings() {
         let mut document = json!({"instances": {
             "app-control": {"parameters": {}},
-            "algo-filter": {"parameters": {"children": [
-                {"type": "load_torque_low_pass", "parameters": {"cutoffHz": 400, "velocityCutoffHz": 50, "outputVelocityCutoffHz": 20}}
-            ]}},
             "algo-observer": {"parameters": {"children": [
                 {"type": "torque_dob", "parameters": {"gain": 1, "cutoffHz": 16, "limitNm": 6}}
             ]}}
         }});
         normalize_project(&mut document);
-        let filter = "/instances/app-control/parameters/torqueVelocityCutoffHz";
-        let output_filter = "/instances/app-control/parameters/torqueOutputVelocityCutoffHz";
         let observer = "/instances/algo-observer/parameters/children/0/parameters/slewNmS";
-        assert_eq!(document.pointer(filter), Some(&json!(50)));
-        assert_eq!(document.pointer(output_filter), Some(&json!(20)));
-        assert_eq!(
-            document.pointer("/instances/algo-filter/parameters/children/0/parameters/velocityCutoffHz"),
-            None
-        );
         assert_eq!(document.pointer(observer), Some(&json!(0)));
         *document.pointer_mut(observer).unwrap() = json!(8);
         normalize_project(&mut document);
-        assert_eq!(document.pointer(filter), Some(&json!(50)));
-        assert_eq!(document.pointer(output_filter), Some(&json!(20)));
         assert_eq!(document.pointer(observer), Some(&json!(8)));
     }
 
@@ -128,56 +115,17 @@ pub fn normalize_project(value: &mut Value) {
     if crate::project_v3::is_v3(value) {
         *value = crate::project_v3::expand_v3_to_internal(value);
     }
-    crate::control_modes::migrate_configuration(value);
-    crate::torque_sensor::migrate_configuration(value);
-    crate::temperature_filters::initialize(value);
     crate::sensorless::migrate(value);
     if let Some(children) = value.pointer_mut("/instances/algo-observer/parameters/children").and_then(Value::as_array_mut) {
         for child in children {
             if child["type"] == "torque_dob"
                 && let Some(parameters) = child["parameters"].as_object_mut()
             {
-                parameters.remove("inertia");
                 parameters.entry("slewNmS").or_insert(json!(0));
             }
         }
     }
-    if let Some(children) = value.pointer_mut("/instances/algo-compensator/parameters/children").and_then(Value::as_array_mut) {
-        for child in children {
-            if child["type"] == "current_calibration"
-                && let Some(parameters) = child["parameters"].as_object_mut() {
-                    parameters.remove("durationMs");
-                }
-        }
-    }
     crate::control_loops::initialize(value);
-    let mut migrated_vel: Option<Value> = None;
-    let mut migrated_out_vel: Option<Value> = None;
-    if let Some(children) = value.pointer_mut("/instances/algo-filter/parameters/children").and_then(Value::as_array_mut) {
-        for child in children {
-            if child["type"] == "load_torque_low_pass"
-                && let Some(parameters) = child["parameters"].as_object_mut()
-            {
-                if let Some(v) = parameters.remove("velocityCutoffHz") {
-                    migrated_vel = Some(v);
-                }
-                if let Some(v) = parameters.remove("outputVelocityCutoffHz") {
-                    migrated_out_vel = Some(v);
-                }
-            }
-        }
-    }
-    if let Some(control_params) = value
-        .pointer_mut("/instances/app-control/parameters")
-        .and_then(Value::as_object_mut)
-    {
-        if let Some(v) = migrated_vel {
-            control_params.entry("torqueVelocityCutoffHz").or_insert(v);
-        }
-        if let Some(v) = migrated_out_vel {
-            control_params.entry("torqueOutputVelocityCutoffHz").or_insert(v);
-        }
-    }
     crate::actuator::initialize(value);
     crate::firmware_policy::migrate_configuration(value);
 }
@@ -394,10 +342,6 @@ impl Configuration {
         for module in ["hw-platform", "hw-peripherals", "hw-drivers"] {
             hardware[module] = self.parameters(module).clone();
         }
-
-        if let Some(fields) = hardware["hw-drivers"].as_object_mut() {
-            fields.remove("motorEncoderCapability");
-        }
         let deployment = json!({"memory":self.0["memory"],"execution":self.0["execution"]});
         if let Some(old) = self.0["catalog"]["drivers"]
             .as_array_mut()
@@ -463,16 +407,6 @@ impl Configuration {
                 "rtstore.unsupported_project_version",
                 version = value["schemaVersion"]
             ));
-        }
-
-        for fault in value["design"]["faults"]
-            .as_array_mut()
-            .into_iter()
-            .flatten()
-        {
-            if fault["action"] == "trip" {
-                fault["action"] = Value::String("stop".into());
-            }
         }
 
         if let Some(drivers) = value["catalog"]["drivers"].as_array_mut() {
@@ -569,7 +503,6 @@ impl Configuration {
         crate::speed_feedback::validate_shape(
             &value["instances"]["app-control"]["parameters"]["speedFeedback"],
         )?;
-        crate::speed_feedback::migrate(&mut value);
         Ok(Self(value))
     }
 
@@ -664,156 +597,6 @@ impl Configuration {
             list.push(resource);
         }
     }
-
-    pub fn from_legacy(project: &Project) -> Self {
-        let mut c = Self::empty();
-        c.0["name"] = json!(project.name);
-        c.0["revision"] = json!(project.revision);
-        c.0["target"] = json!({"vendor":"st","mcu":project.target.mcu,"board":if project.target.preset == BoardPreset::NeoH745 {"NEO"} else {""}});
-        let mut actuator = localized(catalog()["equipment"]["actuatorTemplate"].clone());
-        actuator["name"] = json!(project.motor.name);
-        for (key, value) in [
-            ("polePairs", project.motor.pole_pairs as f64),
-            ("resistanceOhm", project.motor.resistance_ohm),
-            ("inductanceDH", project.motor.ld_mh / 1000.0),
-            ("inductanceQH", project.motor.lq_mh / 1000.0),
-            ("ratedCurrentA", project.motor.rated_current_a),
-            ("maxCurrentA", project.motor.peak_current_a),
-            ("maxSpeedRpm", project.motor.max_speed_rpm),
-        ] {
-            actuator["motor"][key] = json!(value);
-        }
-        actuator["reducer"]["ratio"] = json!(project.motor.gear_ratio);
-        c.0["catalog"]["activeActuatorId"] = actuator["id"].clone();
-        c.0["catalog"]["actuators"] = json!([actuator]);
-        let mut driver = localized(catalog()["equipment"]["driverTemplate"].clone());
-        driver["name"] = json!(project.target.mcu);
-        driver["mcu"] = json!(project.target.mcu);
-        driver["board"] = c.0["target"]["board"].clone();
-        for (key, value) in [
-            ("busVoltageV", project.power.nominal_bus_v),
-            ("maxCurrentA", project.protection.overcurrent_a),
-            ("shuntResistanceOhm", project.power.shunt_mohm / 1000.0),
-            ("currentAmplifierGain", project.power.amplifier_gain),
-            ("busVoltageScale", project.power.bus_divider),
-        ] {
-            driver[key] = json!(value);
-        }
-        driver["busVoltageRangeV"] = json!(format!(
-            "{}-{}",
-            project.power.min_bus_v, project.power.max_bus_v
-        ));
-        c.0["catalog"]["activeDriverId"] = driver["id"].clone();
-        c.0["catalog"]["drivers"] = json!([driver]);
-        for (key, value) in [
-            ("pwmHz", project.power.pwm_hz as f64),
-            ("deadtimeNs", project.power.deadtime_ns as f64),
-            ("currentLoopDivider", project.control.current_divider as f64),
-            ("adcReferenceV", project.power.adc_reference_v),
-            (
-                "adcOffsetDurationMs",
-                project.protection.offset_duration_ms as f64,
-            ),
-        ] {
-            c.set_parameter("hw-peripherals", key, json!(value));
-        }
-        c.set_parameter(
-            "hw-platform",
-            "oscillatorHz",
-            json!(project.target.hse_mhz * 1e6),
-        );
-        c.set_parameter("hw-platform", "clockSource", json!("external"));
-        c.set_parameter("hw-platform","coreConfigs",json!({"cm7":{"clockHz":project.target.core_mhz*1e6},"cm4":{"clockHz":project.target.core_mhz*0.5e6}}));
-        c.set_parameter("hw-platform", "flashKiB", json!(project.target.flash_kib));
-        c.set_parameter("algo-current", "kpD", json!(project.control.current_kp));
-        c.set_parameter("algo-current", "kpQ", json!(project.control.current_kp));
-        c.set_parameter("algo-current", "kiD", json!(project.control.current_ki));
-        c.set_parameter("algo-current", "kiQ", json!(project.control.current_ki));
-        c.set_parameter(
-            "algo-modulation",
-            "method",
-            json!(if project.control.modulation == Modulation::Svpwm {
-                "svpwm"
-            } else {
-                "spwm"
-            }),
-        );
-        c.set_parameter("algo-modulation", "dutyMin", json!(project.control.duty_min));
-        c.set_parameter("algo-modulation", "dutyMax", json!(project.control.duty_max));
-        c.set_parameter("app-control", "speedKp", json!(project.control.speed_kp));
-        c.set_parameter("app-control", "speedKi", json!(project.control.speed_ki));
-        if let Some(task) = c.0["design"]["schedule"]["tasks"]
-            .as_array_mut()
-            .and_then(|tasks| tasks.iter_mut().find(|t| t["id"] == "control"))
-        {
-            task["frequencyHz"] = json!(project.speed_hz());
-        }
-        c.set_parameter(
-            "app-control",
-            "activeMode",
-            json!(project.control.mode.design_mode()),
-        );
-        c.0["operation"]["mode"] = json!(project.control.mode.key());
-        c.set_parameter("app-control", "controlLoops", json!(["speed"]));
-        c.set_parameter(
-            "app-calibration",
-            "electricalZeroCurrentA",
-            json!(project.protection.calibration_current_a),
-        );
-        c.set_parameter("app-calibration", "electricalZeroSource", json!("forced"));
-        c.set_parameter("app-calibration", "procedures", json!(["electrical_zero"]));
-        c.set_parameter("hw-drivers", "encoderCapability", json!("present"));
-        c.set_parameter("hw-drivers", "motorEncoderModel", json!("legacy-encoder"));
-        c.set_parameter(
-            "hw-drivers",
-            "motorEncoderInterface",
-            json!(match project.feedback.protocol {
-                EncoderProtocol::Rs485 => "rs485",
-                EncoderProtocol::Spi => "spi",
-                EncoderProtocol::Abi => "abz",
-            }),
-        );
-        c.set_parameter("hw-drivers", "encoderBits", json!(project.feedback.bits));
-        c.set_parameter(
-            "hw-drivers",
-            "motorEncoderBitrate",
-            json!(project.feedback.baud),
-        );
-        c.set_parameter(
-            "hw-drivers",
-            "motorEncoderTimeoutUs",
-            json!(project.feedback.timeout_us),
-        );
-        c.set_parameter(
-            "hw-drivers",
-            "motorEncoderAngleDomain",
-            json!(if project.feedback.domain == AngleDomain::Electrical {
-                "electrical"
-            } else {
-                "mechanical"
-            }),
-        );
-        c.set_parameter(
-            "hw-drivers",
-            "gateDriverEnablePin",
-            json!(project.power.gate_pin),
-        );
-        let mut resources = Vec::new();
-        for i in 0..project.peripherals.current_count.min(3) as usize {
-            resources.push(json!({"id":format!("current-{i}"),"name":format!("ADC {}",i+1),"preset":"phase-current","kind":"adc","instance":project.peripherals.current_adc[i].instance,"pins":{project.peripherals.current_adc[i].channel.clone():project.power.current_pins[i]},"settings":{"sampleCycles":project.peripherals.current_adc[i].sample_cycles,"adcBits":project.power.adc_bits}}));
-        }
-        resources.push(json!({"id":"bus-voltage","name":"Bus voltage","kind":"adc","preset":"bus-voltage","instance":project.peripherals.voltage_adc.instance,"pins":{project.peripherals.voltage_adc.channel.clone():project.power.bus_pin},"settings":{"sampleCycles":project.peripherals.voltage_adc.sample_cycles,"adcBits":project.power.adc_bits}}));
-        let signals = if project.peripherals.pwm_instance.starts_with("HRTIM") {
-            ["A1", "A2", "B1", "B2", "C1", "C2"]
-        } else {
-            ["CH1", "CH1N", "CH2", "CH2N", "CH3", "CH3N"]
-        };
-        resources.push(json!({"id":"pwm","name":"PWM","kind":"pwm","preset":"pwm","instance":project.peripherals.pwm_instance,"pins":signals.into_iter().zip(project.power.pwm_pins.iter()).map(|(signal,pin)|(signal.to_owned(),json!(pin))).collect::<serde_json::Map<_,_>>(),"settings":{"mode":"pwm","alignment":"center","polarity":"high"}}));
-        resources.push(json!({"id":"encoder","name":"Encoder","kind":"uart","instance":project.peripherals.uart_instance,"pins":{"TX":project.feedback.tx_pin,"RX":project.feedback.rx_pin,"DE":project.feedback.de_pin},"settings":{"bitrate":project.feedback.baud,"physical":"rs485","parity":project.peripherals.uart_parity,"stopBits":project.peripherals.uart_stop_bits.to_string()}}));
-        c.set_parameter("hw-drivers", "motorEncoderResource", json!("encoder"));
-        c.set_parameter("hw-peripherals", "resources", json!(resources));
-        c
-    }
 }
 
 impl Project {
@@ -831,11 +614,6 @@ impl Project {
         project.configuration = Some(c);
         project.sync_configuration();
         project
-    }
-    pub fn ensure_configuration(&mut self) {
-        if self.configuration.is_none() {
-            self.configuration = Some(Configuration::from_legacy(self));
-        }
     }
     pub fn sync_configuration(&mut self) {
         if let Some(c) = &mut self.configuration {

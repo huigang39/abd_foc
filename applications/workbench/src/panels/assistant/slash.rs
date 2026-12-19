@@ -15,14 +15,6 @@ use Intent::*;
 
 const ITEMS: [Intent; 5] = [Debug, Hardware, Algorithm, Application, Data];
 
-pub(super) fn legacy_task(text: &str) -> Option<(&str, &str)> {
-    let (name, body) = text.strip_prefix('「')?.split_once('」')?;
-    ITEMS
-        .iter()
-        .any(|item| item.name() == name)
-        .then_some((name, body))
-}
-
 impl Intent {
     pub fn name(self) -> &'static str {
         match self {
@@ -269,12 +261,6 @@ impl Menu {
                 .pb_2()
                 .border_b_1()
                 .border_color(pal::BORDER)
-                .on_wheel(move |e: &WheelEvent| {
-                    let (_, dy) = e.delta.xy();
-                    if dy.abs() > 0.15 {
-                        self.step(if dy > 0. { 1 } else { -1 });
-                    }
-                })
                 .when(items.is_empty(), |v| {
                     v.child(text("无匹配任务").px_2().text_xs().text_color(pal::TEXT_MUTED))
                 });

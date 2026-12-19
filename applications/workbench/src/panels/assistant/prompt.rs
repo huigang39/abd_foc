@@ -105,7 +105,7 @@ pub(super) fn wait(
         match rx.recv_timeout(Duration::from_millis(180)) {
             Ok(v) => return Ok(v),
             Err(mpsc::RecvTimeoutError::Timeout) if alive() => continue,
-            Err(mpsc::RecvTimeoutError::Timeout) => return Err("Codex 已断开，请重试".into()),
+            Err(mpsc::RecvTimeoutError::Timeout) => return Err("AI 助手已断开，请重试".into()),
             Err(_) => return Err("已取消选择，本轮修改未应用".into()),
         }
     }
@@ -276,9 +276,10 @@ fn submit(chat: Chat, request: &Rc<Request>, values: &[String]) {
         return;
     };
     if request.reply.send(value).is_ok() {
+        let speaker = chat.choice.get_untracked().provider.label();
         chat.history.update(|h| {
             for (q, v) in request.questions.iter().zip(values) {
-                h.push(Message::new("Codex", q.question.clone()));
+                h.push(Message::new(speaker, q.question.clone()));
                 h.push(Message::new("我", v.clone()));
             }
         });

@@ -405,7 +405,6 @@ fn substitute_row_placeholders(template: &Value, row: &Value) -> Value {
             if let Some(rk) = s
                 .strip_prefix("{{$row/")
                 .and_then(|t| t.strip_suffix("}}"))
-                .or_else(|| s.strip_prefix("$row/"))
             {
                 row.get(rk).cloned().unwrap_or(Value::Null)
             } else {

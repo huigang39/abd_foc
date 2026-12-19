@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$')][string]$Version,
-    [string]$SigningKey = $(if (Test-Path -LiteralPath "$env:USERPROFILE\.abd-foc-release\ABD-FOC-Releases.pk8") { "$env:USERPROFILE\.abd-foc-release\ABD-FOC-Releases.pk8" } else { "$env:USERPROFILE\.rtstudio-release\RTStudio-Releases.pk8" }),
+    [string]$SigningKey = "$env:USERPROFILE\.abd-foc-release\ABD-FOC-Releases.pk8",
     [string]$Iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe",
     [switch]$UseStagedBinaries
 )
@@ -29,7 +29,7 @@ try {
     $public = & $publisher public $SigningKey
     if ($LASTEXITCODE -ne 0 -or $public -cne 'vzlkhBXHBeLcP4NO4IhDrWLUwMcYMvWChoBbG9ePqCk=') { throw 'Unexpected publisher key' }
     $payload = (New-Item -ItemType Directory -Path "target/public-payload/$Version-$([guid]::NewGuid().ToString('N').Substring(0,8))").FullName
-    $out = (New-Item -ItemType Directory -Path "dist/RTStudio/v$Version" -Force).FullName
+    $out = (New-Item -ItemType Directory -Path "dist/ABD-FOC/v$Version" -Force).FullName
     foreach ($exe in 'rtstudio','rtlink','rtcode','rtscope') {
         Copy-Item -LiteralPath (Join-Path $bins "$exe.exe") -Destination $payload
     }

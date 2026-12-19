@@ -281,9 +281,6 @@ pub mod equipment_profiles {
                 for module in ["hw-platform", "hw-peripherals", "hw-drivers"] {
                     asset["hardware"][module] = self.parameters(module).clone();
                 }
-                if let Some(fields) = asset["hardware"]["hw-drivers"].as_object_mut() {
-                    fields.remove("motorEncoderCapability");
-                }
                 asset["deployment"] =
                     json!({"memory":self.0["memory"],"execution":self.0["execution"]});
             }

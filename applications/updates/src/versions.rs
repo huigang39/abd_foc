@@ -25,7 +25,7 @@ impl Listing {
         let has = |name: &str| self.assets.iter().any(|a| a.name == name && a.state == "uploaded");
         (!self.draft && self.tag_name.starts_with('v') && self.prerelease == !v.pre.is_empty()
             && has(FEED)
-            && (has(&package::archive_name(&v)) || has(&package::legacy_archive_name(&v))))
+            && has(&package::archive_name(&v)))
             .then_some(v)
     }
 }
@@ -77,12 +77,10 @@ mod tests {
     fn only_complete_matching_public_releases_are_selectable() {
         let mut listing = Listing {
             tag_name: "v0.2.1-rc.1".into(), draft: false, prerelease: true,
-            assets: [FEED,"RTStudio-0.2.1-rc.1-windows-x64.zip"].map(|name| Asset {
+            assets: [FEED,"ABD-FOC-0.2.1-rc.1-windows-x64.zip"].map(|name| Asset {
                 name:name.into(), state:"uploaded".into()
             }).into(),
         };
-        assert_eq!(listing.version(), parse_tag("0.2.1-rc.1"));
-        listing.assets[1].name = "ABD-FOC-0.2.1-rc.1-windows-x64.zip".into();
         assert_eq!(listing.version(), parse_tag("0.2.1-rc.1"));
         listing.draft = true;
         assert!(listing.version().is_none());

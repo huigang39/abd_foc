@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn decode_channel_statistics_and_interrupt_times() {
-    let mut raw = [0u8; 116];
+    let mut raw = [0u8; 148];
     let mut put = |idx: usize, val: u32| {
         raw[idx * 4..idx * 4 + 4].copy_from_slice(&val.to_le_bytes());
     };
@@ -16,15 +16,16 @@ fn decode_channel_statistics_and_interrupt_times() {
     put(17, 220);
     put(18, (1 << 8) | 0x37);
     put(19, 1_000 << 16);
-    put(20, 0x314d_4954);
-    put(21, 18);
-    put(22, 22);
-    put(23, 25);
-    put(24, 18_400);
+    put(20, 0x324d_4954);
+    put(21, 7_200);
+    put(22, 8_800);
+    put(23, 10_000);
+    put(24, 7_360);
     put(25, 64);
-    put(26, 51);
+    put(26, 20_400);
     put(27, 15_625);
     put(28, 0);
+    put(36, 400_000_000);
 
     let frame = codec::decode(1, &raw).unwrap();
     assert_eq!(frame.faults, 1 << 22);
@@ -32,7 +33,7 @@ fn decode_channel_statistics_and_interrupt_times() {
     assert_eq!(frame.channels[0].device_status, 4);
     assert_eq!(frame.channels[1].sample_period_us, 1000);
     assert_eq!(frame.timing.unwrap().average_ns, 18400);
-    assert!(codec::decode(1, &raw[..77]).is_err());
+    assert!(codec::decode(1, &raw[..116]).is_err());
     raw[0] = 0;
     assert!(codec::decode(1, &raw).is_err());
 }

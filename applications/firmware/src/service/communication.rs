@@ -39,7 +39,6 @@ pub(super) fn select(project: &mut Value, requested: &[Value]) -> Result<(), Str
     }
     let timeout = project["design"]["protocol"]["timeoutMs"]
         .as_u64()
-        .or_else(|| project["instances"]["app-communication"]["parameters"]["timeoutMs"].as_u64())
         .unwrap_or(50);
     let module = &mut project["instances"]["app-communication"];
     module["enabled"] = json!(!selected.is_empty());
@@ -73,7 +72,6 @@ pub(super) fn select(project: &mut Value, requested: &[Value]) -> Result<(), Str
     if let Some(bus) = primary {
         params["bus"] = bus["transport"].clone();
         params["protocol"] = bus["protocol"].clone();
-        params["timeoutMs"] = json!(timeout);
         params["protocolBusId"] = bus["id"].clone();
     } else {
         params["bus"] = json!("unselected");

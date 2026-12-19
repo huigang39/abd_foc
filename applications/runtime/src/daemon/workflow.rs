@@ -17,12 +17,6 @@ pub(super) fn friction_report(wf: &Value) -> bool {
 }
 
 impl RtlinkDaemonState {
-    pub(super) fn legacy_friction(&self) -> bool {
-        self.connected
-            && (self.has_seqlock_mailbox() || self.has_canfd_pdo() || self.has_ethercat_pdo())
-            && !self.thermal_friction_supported
-    }
-
     pub(super) fn apply_declarative_writes(&mut self, writes_obj: &serde_json::Map<String, Value>) {
         if writes_obj.keys().any(|key| {
             matches!(
@@ -49,7 +43,7 @@ impl RtlinkDaemonState {
                 }
                 self.rxpdo_values.insert(rx_k.to_owned(), bv.clone());
                 if use_seqlock {
-                    if matches!(rx_k, "cal_command" | "flags")
+                    if rx_k == "cal_command"
                         && let Some(v) = as_f64(bv).map(|f| f.round() as i64)
                         && (1..=255).contains(&v)
                     {
@@ -434,18 +428,8 @@ impl RtlinkDaemonState {
         if let Some(writes) = writes_opt {
             let command = writes
                 .get("rxpdo.cal_command")
-                .or_else(|| writes.get("rxpdo.flags"))
                 .and_then(as_f64)
                 .map(|v| v.round() as u8);
-            if matches!(command, Some(0x90..=0x94)) && self.legacy_friction() {
-                let reason = "当前固件不支持分温辨识，请更新源码库并重新编译、烧录固件";
-                self.push_log(
-                    "warn",
-                    "calibration",
-                    format!("「摩擦辨识」未启动，{reason}"),
-                );
-                return Err(reason.into());
-            }
             if matches!(command, Some(0x80 | 0x81 | 0x90..=0x94))
                 && (self.has_seqlock_mailbox() || self.has_canfd_pdo() || self.has_ethercat_pdo())
             {

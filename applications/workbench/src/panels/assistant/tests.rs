@@ -203,6 +203,11 @@ fn subscription_guard() {
     assert!(server::check_usage(&json!({"rateLimits":{"primary":{"usedPercent":100}}})).is_err());
     assert!(server::check_usage(&json!({"ordinaryUsageAllowed":false})).is_err());
     assert!(server::check_usage(&json!({})).is_err());
+    assert_eq!(
+        server::check_usage(&json!({"rateLimits":{"primary":{"usedPercent":20,"windowDurationMins":43200}}}))
+            .unwrap(),
+        "ChatGPT · 月额度剩余 80%"
+    );
     assert!(
         server::check_usage(&json!({"rateLimits":{"primary":{"usedPercent":35}}}))
             .unwrap()
@@ -224,6 +229,24 @@ fn codex_handshake() {
     s.choice = s.choice.resolve(&s.models);
     assert!(!s.choice.model.is_empty());
     s.start(&job).unwrap();
+    assert!(!s.thread.is_empty());
+}
+#[test]
+#[ignore = "Requires a locally signed-in Antigravity CLI (agy). Does not send a model turn."]
+fn antigravity_handshake() {
+    let (_tmp, p) = fixture();
+    let (events, _rx) = mpsc::channel();
+    let job = Job {
+        events,
+        cancel: Arc::new(AtomicBool::new(false)),
+    };
+    let mut s = Session::open_with(models::Provider::Antigravity, Some(p), false, &job).unwrap();
+    s.check(&job, false).unwrap();
+    s.list_models(&job).unwrap();
+    s.choice = s.choice.resolve(&s.models);
+    assert!(!s.choice.model.is_empty());
+    assert!(!s.choice.effort.is_empty());
+    assert!(s.account.contains("剩余"), "unexpected account: {}", s.account);
     assert!(!s.thread.is_empty());
 }
 #[test]

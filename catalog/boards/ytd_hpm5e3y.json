@@ -234,7 +234,6 @@
         "torqueSensorUnit": "unselected",
         "torqueSensorRangeNm": null,
         "torqueSensorScale": null,
-        "torqueSensorDirection": "calibration",
         "torqueSensorTiming": "unselected",
         "torqueSensorBitrate": null,
         "gateDriverCapability": "present",

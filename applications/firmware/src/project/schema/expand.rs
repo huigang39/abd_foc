@@ -44,7 +44,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
     });
 
     let mut compat = Map::new();
-    compat.insert("temperatureFilterPolicy".into(), json!("configurable-v1"));
     if let Some(c_obj) = firmware["compatibility"].as_object() {
         for (k, v) in c_obj {
             compat.insert(k.clone(), v.clone());
@@ -59,11 +58,7 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         .unwrap_or_default();
     if let Some(clocks) = board["clocks"].as_object() {
         for (k, v) in clocks {
-            if k == "cores" && !clocks.contains_key("coreConfigs") {
-                hw_plat_params.insert("coreConfigs".into(), v.clone());
-            } else {
-                hw_plat_params.insert(k.clone(), v.clone());
-            }
+            hw_plat_params.insert(k.clone(), v.clone());
         }
     }
     for k in ["flashKiB", "eraseKiB", "firmwareReserveKiB"] {
@@ -127,13 +122,7 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
     }
     if let Some(me) = actuator["sensors"]["motorEncoder"].as_object() {
         for (k, v) in me {
-            if k == "motorEncoderCapability" {
-                hw_drv_params
-                    .entry("encoderCapability")
-                    .or_insert_with(|| v.clone());
-            } else {
-                hw_drv_params.insert(k.clone(), v.clone());
-            }
+            hw_drv_params.insert(k.clone(), v.clone());
         }
     }
     if let Some(oe) = actuator["sensors"]["outputEncoder"].as_object() {
@@ -309,16 +298,6 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
                 clean_motor.insert(k.to_owned(), v.clone());
             }
         }
-        if !clean_motor.contains_key("fluxWb")
-            && let Some(fl) = m_src.get("fluxLinkageWb")
-        {
-            clean_motor.insert("fluxWb".into(), fl.clone());
-        }
-        if !clean_motor.contains_key("maxCurrentA")
-            && let Some(pk) = m_src.get("peakCurrentA")
-        {
-            clean_motor.insert("maxCurrentA".into(), pk.clone());
-        }
     }
     clean_motor
         .entry("polePairs")
@@ -389,9 +368,9 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         "flashKiB": power.get("flashKiB").cloned().unwrap_or(Value::Null),
         "eraseKiB": power.get("eraseKiB").cloned().unwrap_or(Value::Null),
         "firmwareReserveKiB": power.get("firmwareReserveKiB").cloned().unwrap_or(Value::Null),
-        "phaseCurrentScale": power.get("phaseCurrentScaleA").or_else(|| power.get("phaseCurrentScale")).cloned().unwrap_or(Value::Null),
-        "terminalVoltageScale": power.get("terminalVoltageScaleV").or_else(|| power.get("terminalVoltageScale")).cloned().unwrap_or(Value::Null),
-        "busVoltageScale": power.get("busVoltageScaleV").or_else(|| power.get("busVoltageScale")).cloned().unwrap_or(Value::Null),
+        "phaseCurrentScale": power.get("phaseCurrentScaleA").cloned().unwrap_or(Value::Null),
+        "terminalVoltageScale": power.get("terminalVoltageScaleV").cloned().unwrap_or(Value::Null),
+        "busVoltageScale": power.get("busVoltageScaleV").cloned().unwrap_or(Value::Null),
         "shuntResistanceOhm": power.get("shuntResistanceOhm").cloned().unwrap_or(Value::Null),
         "currentAmplifierGain": power.get("currentAmplifierGain").cloned().unwrap_or(Value::Null),
         "bindings": [],
@@ -437,15 +416,12 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
         };
         let timeout_ms = if out["design"]["protocol"]["timeoutMs"].is_number() {
             out["design"]["protocol"]["timeoutMs"].clone()
-        } else if out["instances"]["app-communication"]["parameters"]["timeoutMs"].is_number() {
-            out["instances"]["app-communication"]["parameters"]["timeoutMs"].clone()
         } else {
             json!(50)
         };
         let comm_params = &mut out["instances"]["app-communication"]["parameters"];
         comm_params["bus"] = json!(bus);
         comm_params["protocol"] = json!(proto_kind);
-        comm_params["timeoutMs"] = timeout_ms.clone();
         if comm_params["buses"]
             .as_array()
             .is_none_or(Vec::is_empty)
@@ -509,15 +485,12 @@ pub fn expand_v3_to_internal(v3: &Value) -> Value {
                 if !faults_arr
                     .iter()
                     .any(|ef| ef["detection"]["kind"].as_str() == Some(kind))
-                    && let Some(inst) = crate::deployment::calibration_faults::legacy_axis_rule(kind)
-                        .or_else(|| crate::deployment::calibration_faults::legacy_sensorless_rule(kind))
-                        .or_else(|| instantiate_catalog_fault(&out, &faults_arr, &[], kind))
+                    && let Some(inst) = instantiate_catalog_fault(&out, &faults_arr, &[], kind)
                 {
                     faults_arr.push(inst);
                 }
             }
         }
-        crate::deployment::calibration_faults::expand_legacy(&mut faults_arr);
         if !firmware["faultTable"].is_object() {
             for rule in &mut faults_arr {
                 if let Some(r) = rule["detection"]["kind"].as_str()

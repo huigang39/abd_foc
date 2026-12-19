@@ -56,7 +56,7 @@ pub mod firmware_policy {
     pub fn fault_category(kind: &str) -> &'static str {
         match kind {
             "phase_loss" | "motor_overtemperature" | "encoder_timeout" | "encoder_checksum"
-            | "torque_timeout" | "torque_checksum" | "legacy_torque_feedback"
+            | "torque_timeout" | "torque_checksum"
             | "gw_overspeed" | "gw_airgap" | "gw_overtemperature" => "执行器",
             "phase_current" | "phase_current_offset" | "adc" | "bus_voltage"
             | "bus_undervoltage" | "bus_overvoltage" | "gate_driver" | "hardware"
@@ -78,9 +78,6 @@ pub mod firmware_policy {
             }
             "torque_checksum" => {
                 "力矩传感器数据帧的 CRC、异或校验或帧尾检查失败。请检查通信干扰与接线；收到正常数据后手动清除"
-            }
-            "legacy_torque_feedback" => {
-                "旧版固件未细分的力矩反馈故障；新版固件分别上报通信超时和数据校验失败"
             }
             "torque_zero" => {
                 "力矩传感器标零期间执行器发生运动、采样超时或数据不稳定。原零位保持不变，请卸载并保持静止后重试"
@@ -165,7 +162,6 @@ pub mod firmware_policy {
 
     pub fn fault_unavailable_reason(kind: &str) -> Option<&'static str> {
         match kind {
-            "torque_sensor" | "legacy_torque_feedback" => Some("此故障已移除"),
             "hardware" | "predriver" => {
                 Some("当前固件未接入对应的硬件保护输入，此条目无法检测实际运行故障，请移除")
             }
@@ -174,9 +170,6 @@ pub mod firmware_policy {
     }
 
     pub fn fault_mask(kind: &str) -> Option<u32> {
-        if matches!(kind, "torque_sensor" | "legacy_torque_feedback") {
-            return None;
-        }
         FAULTS.iter().find(|(_, id, _)| *id == kind).map(|f| f.0)
     }
 
@@ -288,34 +281,6 @@ pub mod firmware_policy {
         let minimum = driver.and_then(|d| d["busVoltageMinV"].as_f64()).or(range.map(|r| r.0));
         let maximum = driver.and_then(|d| d["busVoltageMaxV"].as_f64()).or(range.map(|r| r.1));
         let Some(faults) = project.pointer_mut("/design/faults").and_then(Value::as_array_mut) else { return; };
-        crate::deployment::calibration_faults::merge_encoder_replies(faults);
-        crate::deployment::calibration_faults::expand_sensorless(faults);
-        faults.retain(|fault| !matches!(fault["detection"]["kind"].as_str(),
-            Some("torque_sensor" | "legacy_torque_feedback")));
-        let old = faults.iter().find(|f| f["detection"]["kind"] == "bus_voltage").cloned();
-        if let Some(old) = old {
-            for (kind, title, threshold, legacy_key) in [
-                ("bus_undervoltage", "母线欠压", minimum, "minVoltageV"),
-                ("bus_overvoltage", "母线过压", maximum, "maxVoltageV"),
-            ] {
-                if faults.iter().any(|f| f["detection"]["kind"] == kind) { continue; }
-                let mut fault = old.clone();
-                let prefix = format!("{}-{kind}", string(&old["id"]));
-                let mut id = prefix.clone();
-                let mut suffix = 2;
-                while faults.iter().any(|f| f["id"] == id) {
-                    id = format!("{prefix}-{suffix}");
-                    suffix += 1;
-                }
-                fault["id"] = json!(id);
-                fault["code"] = json!((0x4001u32..).find(|code| !faults.iter().any(|f| f["code"] == *code)).unwrap());
-                fault["name"] = json!(title);
-                fault["description"] = json!(fault_description(kind));
-                fault["detection"] = json!({"kind":kind,"thresholdV":old["detection"][legacy_key].as_f64().or(threshold)});
-                faults.push(fault);
-            }
-            faults.retain(|f| f["detection"]["kind"] != "bus_voltage");
-        }
         for fault in faults {
             match string(&fault["detection"]["kind"]) {
                 "bus_undervoltage" => {
@@ -392,26 +357,10 @@ pub mod firmware_policy {
 
     pub fn initialize(project: &mut Value) {
         crate::core_policy::initialize(project);
-        crate::control_timing::initialize(project);
-        migrate_encoder_faults(project);
         crate::fault_timing::initialize(project);
-        migrate_calibration_faults(project);
-        let old = project
-            .get("firmwarePolicy")
-            .cloned()
-            .unwrap_or(Value::Null);
         if project.get("firmwarePolicy").is_none() {
             project["firmwarePolicy"] = defaults();
         }
-        let timeout = old
-            .get("commandTimeoutMs")
-            .or_else(|| {
-                project
-                    .pointer("/instances/app-communication/parameters/timeoutMs")
-                    .filter(|value| !value.is_null())
-            })
-            .cloned()
-            .unwrap_or(json!(100));
         for fault in project
             .pointer_mut("/design/faults")
             .and_then(Value::as_array_mut)
@@ -420,39 +369,10 @@ pub mod firmware_policy {
             .filter(|fault| fault["detection"]["kind"] == "command")
         {
             if let Some(detection) = fault["detection"].as_object_mut() {
-                detection
-                    .entry("timeoutMs")
-                    .or_insert_with(|| timeout.clone());
-            }
-        }
-        if crate::generator::foc::is_target(project)
-            && let Some(parameters) = project
-                .pointer_mut("/instances/app-communication/parameters")
-                .and_then(Value::as_object_mut)
-        {
-            parameters.remove("timeoutMs");
-            for bus in parameters
-                .get_mut("buses")
-                .and_then(Value::as_array_mut)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_object_mut)
-            {
-                bus.remove("timeoutMs");
+                detection.entry("timeoutMs").or_insert(json!(100));
             }
         }
         crate::schedule::initialize(project);
-        if let Some(policy) = project["firmwarePolicy"].as_object_mut() {
-            for key in [
-                "commandTimeoutMs",
-                "feedbackPeriodUs",
-                "temperatureFreshUs",
-                "inverterDividerOhm",
-                "motorDividerOhm",
-            ] {
-                policy.remove(key);
-            }
-        }
         let update_dividers = |resources: Option<&mut Value>| {
             let Some(resources) = resources.and_then(Value::as_array_mut) else {
                 return;
@@ -461,21 +381,11 @@ pub mod firmware_policy {
                 .iter_mut()
                 .filter(|r| r["preset"] == "temperature")
             {
-                if resource["name"].as_str() == Some("逆变器温度") {
-                    resource["name"] = json!("驱动板温度");
-                }
-                let motor = !matches!(resource["name"].as_str(), Some("驱动板温度" | "逆变器温度"));
-                let key = if motor {
-                    "motorDividerOhm"
-                } else {
-                    "inverterDividerOhm"
-                };
+                let motor = resource["name"].as_str() != Some("驱动板温度");
                 if let Some(settings) = resource["settings"].as_object_mut() {
-                    settings.entry("dividerOhm").or_insert_with(|| {
-                        old.get(key)
-                            .cloned()
-                            .unwrap_or(json!(if motor { 10000 } else { 3300 }))
-                    });
+                    settings
+                        .entry("dividerOhm")
+                        .or_insert(json!(if motor { 10000 } else { 3300 }));
                 }
             }
         };
@@ -486,86 +396,6 @@ pub mod firmware_policy {
             .flatten()
         {
             update_dividers(driver.pointer_mut("/hardware/hw-peripherals/resources"));
-        }
-    }
-
-    fn migrate_calibration_faults(project: &mut Value) {
-        let Some(faults) = project
-            .pointer_mut("/design/faults")
-            .and_then(Value::as_array_mut)
-        else {
-            return;
-        };
-        let legacy: Vec<_> = faults
-            .iter()
-            .filter(|f| f["detection"]["kind"] == "calibration")
-            .cloned()
-            .collect();
-        faults.retain(|f| f["detection"]["kind"] != "calibration");
-        for original in legacy {
-            for (slot, kind) in CALIBRATION_FAULTS {
-                if faults.iter().any(|f| f["detection"]["kind"] == *kind) {
-                    continue;
-                }
-                let mut fault = original.clone();
-                let id = (1u32..)
-                    .map(|n| format!("fault-{kind}-{n}"))
-                    .find(|id| !faults.iter().any(|f| f["id"] == *id))
-                    .unwrap();
-                let code = 0xc000u16 | u16::from(*slot);
-                fault["id"] = json!(id);
-                fault["code"] = json!(code);
-                fault["name"] = json!(kind.to_uppercase());
-                fault["detection"]["kind"] = json!(kind);
-                faults.push(fault);
-            }
-        }
-    }
-
-    fn migrate_encoder_faults(project: &mut Value) {
-        let Some(faults) = project
-            .pointer_mut("/design/faults")
-            .and_then(Value::as_array_mut)
-        else {
-            return;
-        };
-        let old: Vec<_> = faults
-            .iter()
-            .filter(|f| f["detection"]["kind"] == "encoder")
-            .cloned()
-            .collect();
-        faults.retain(|f| f["detection"]["kind"] != "encoder");
-        for original in old {
-            for kind in ["encoder_timeout", "encoder_checksum"] {
-                if faults.iter().any(|f| f["detection"]["kind"] == kind) {
-                    continue;
-                }
-                let mut fault = original.clone();
-                if faults.iter().any(|f| f["id"] == fault["id"]) {
-                    let id = (1u32..)
-                        .map(|n| format!("fault-{kind}-{n}"))
-                        .find(|id| !faults.iter().any(|f| f["id"] == *id))
-                        .unwrap();
-                    fault["id"] = json!(id);
-                }
-                if faults.iter().any(|f| f["code"] == fault["code"]) {
-                    let code = (0x4001u32..)
-                        .find(|code| !faults.iter().any(|f| f["code"] == *code))
-                        .unwrap();
-                    fault["code"] = json!(code);
-                }
-                fault["name"] = json!(format!(
-                    "{}_{}",
-                    original["name"].as_str().unwrap_or("ENCODER"),
-                    if kind == "encoder_timeout" {
-                        "TIMEOUT"
-                    } else {
-                        "CHECKSUM"
-                    }
-                ));
-                fault["detection"]["kind"] = json!(kind);
-                faults.push(fault);
-            }
         }
     }
 
@@ -590,9 +420,6 @@ pub mod firmware_policy {
         let value = project.get("firmwarePolicy").unwrap_or(&defaults);
         let map = value.as_object().ok_or("固件策略格式无效")?;
         for key in map.keys() {
-            if matches!(key.as_str(), "calibrationTravelMinPi" | "calibrationTravelMaxPi") {
-                continue;
-            }
             if !definitions
                 .as_array()
                 .unwrap()

@@ -28,13 +28,7 @@ pub fn background_frequency_hz(project: &Value, id: &str) -> Result<f64, String>
         return Err(crate::terminal::tr_format!("Duplicate {title} task", "{title}任务不能重复"));
     }
 
-    let value = if id == "control" && task["frequencyHz"].is_null() {
-        project
-            .pointer("/instances/app-control/parameters/outerHz")
-            .unwrap_or(&Value::Null)
-    } else {
-        &task["frequencyHz"]
-    };
+    let value = &task["frequencyHz"];
     if id == SOUND_TASK {
         return value.as_f64().filter(|hz| hz.is_finite() && (100.0..=2000.0).contains(hz))
             .ok_or_else(|| crate::terminal::tr("MIDI task rate must be between 100 and 2000 Hz", "MIDI 任务频率应为 100~2000 Hz").into());
@@ -70,79 +64,23 @@ pub fn sort_tasks(tasks: &mut [Value]) {
 }
 
 pub fn initialize(project: &mut Value) {
-    let control_rate = project
-        .pointer("/instances/app-control/parameters/outerHz")
-        .cloned();
-    if let Some(tasks) = project
-        .pointer_mut("/design/schedule/tasks")
-        .and_then(Value::as_array_mut)
-    {
-        tasks.retain(|task| {
-            task["id"] != "maintenance" || task["entries"] != json!(["records.step"])
-        });
-        for task in tasks {
-            if task["id"] == "control" && task["frequencyHz"].is_null() {
-                task["frequencyHz"] = control_rate.clone().unwrap_or(Value::Null);
-            }
-            let name = match (task["id"].as_str(), task["name"].as_str()) {
-                (Some("communication"), Some("通信任务")) => "通信",
-                (Some("calibration"), Some("校准任务")) => "校准",
-                (Some("diagnostics"), Some("故障诊断任务" | "故障")) => "故障检测",
-                (Some("sound"), Some("发声" | "发声任务")) => "MIDI",
-                _ => continue,
-            };
-            task["name"] = json!(name);
-        }
-    }
     if crate::generator::foc::is_target(project)
         && let Some(tasks) = project
-        .pointer_mut("/design/schedule/tasks")
-        .and_then(Value::as_array_mut)
+            .pointer_mut("/design/schedule/tasks")
+            .and_then(Value::as_array_mut)
     {
         for task in tasks
             .iter_mut()
             .filter(|task| task["id"] == "diagnostics" && task["frequencyHz"].is_null())
         {
-            task["frequencyHz"] = control_rate.clone().unwrap_or(json!(1000));
+            task["frequencyHz"] = json!(1000);
         }
-    }
-    let policy = &project["firmwarePolicy"];
-    let frequency = policy
-        .get("temperatureFrequencyHz")
-        .cloned()
-        .or_else(|| {
-            policy.get("temperaturePeriodUs").map(|period| {
-                period
-                    .as_f64()
-                    .filter(|n| n.is_finite() && *n > 0.0)
-                    .map(|n| json!(1_000_000.0 / n))
-                    .unwrap_or(Value::Null)
-            })
-        })
-        .unwrap_or(json!(50));
-    if crate::generator::foc::is_target(project)
-        && let Some(tasks) = project
-        .pointer_mut("/design/schedule/tasks")
-        .and_then(Value::as_array_mut)
-        && !tasks.iter().any(|task| task["id"] == TEMPERATURE_TASK)
-    {
-        tasks.push(
-            json!({"id":TEMPERATURE_TASK,"name":"温度采样","trigger":"periodic",
-            "frequencyHz":frequency,"priority":6,"budgetUs":null,"entries":[]}),
-        );
-    }
-    if let Some(policy) = project["firmwarePolicy"].as_object_mut() {
-        policy.remove("temperatureFrequencyHz");
-        policy.remove("temperaturePeriodUs");
-    }
-    if project["design"]["schedule"]["tasks"]
-        .as_array()
-        .is_some_and(|tasks| tasks.iter().any(|t| t["id"] == "control"))
-        && let Some(parameters) = project
-            .pointer_mut("/instances/app-control/parameters")
-            .and_then(Value::as_object_mut)
-    {
-        parameters.remove("outerHz");
+        if !tasks.iter().any(|task| task["id"] == TEMPERATURE_TASK) {
+            tasks.push(
+                json!({"id":TEMPERATURE_TASK,"name":"温度采样","trigger":"periodic",
+                "frequencyHz":50,"priority":6,"budgetUs":null,"entries":[]}),
+            );
+        }
     }
     if let Some(tasks) = project
         .pointer_mut("/design/schedule/tasks")

@@ -46,7 +46,7 @@ typedef struct {
     bool calibration_seen, backup_calibration_pending;
     bool torque_zero_seen, friction_seen, backup_friction_pending;
     bool ripple_seen, backup_ripple_pending;
-    bool backup_friction_limit_pending, backup_ripple_limit_pending, backup_parameter_cleanup;
+    bool backup_friction_limit_pending, backup_ripple_limit_pending;
     float backup_harmonic[2 + TORQUE_HARMONIC_TERMS];
     float backup_observed[5], backup_migrated[12];
     TorqueResidualModel backup_residual, review_residual;

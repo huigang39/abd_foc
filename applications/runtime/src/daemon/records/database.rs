@@ -40,16 +40,6 @@ impl Store {
             )?;
         }
         db.execute_batch(include_str!("schema.sql"))?;
-        if db
-            .prepare("SELECT * FROM calibration.runs LIMIT 0")?
-            .column_index("curve_json")
-            .is_err()
-        {
-            db.execute(
-                "ALTER TABLE calibration.runs ADD COLUMN curve_json TEXT",
-                [],
-            )?;
-        }
         let id = chrono::Utc::now().timestamp_micros();
         db.execute(
             "INSERT INTO sessions (id,sn,project,transport,started_at) VALUES (?,?,?,?,?)",

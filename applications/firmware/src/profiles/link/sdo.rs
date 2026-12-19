@@ -377,9 +377,6 @@ pub(super) fn build_entries(project: &Value, cal_procs: &[&str], foc: Option<&Va
                         }
                     }
                     if mod_id == "app-control" {
-                        if key == "outerHz" {
-                            continue;
-                        }
                         if key.starts_with("torque") && !control_loops.contains(&"torque") {
                             continue;
                         }

@@ -5,7 +5,7 @@ use actuator_model::status::{
 const DIAG_MAGIC: u32 = 0x3147_4444;
 
 pub(super) fn decode(boot: u32, bytes: &[u8]) -> Result<DiagnosticFrame, &'static str> {
-    if !matches!(bytes.len(), 80 | 116 | 132 | 144 | 148) {
+    if bytes.len() != 148 {
         return Err("诊断帧长度不匹配");
     }
     let word = |i: usize| u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
@@ -36,32 +36,20 @@ pub(super) fn decode(boot: u32, bytes: &[u8]) -> Result<DiagnosticFrame, &'stati
             sample_period_us: word(base + 7) >> 16,
         };
     }
-    let timing = if bytes.len() >= 116 && word(27) > 0 {
-        let scale = match word(20) {
-            0x314d_4954 => Some(1.0),
-            0x324d_4954 if bytes.len() >= 148 && word(36) > 0 => {
-                Some(1_000_000.0 / f64::from(word(36)))
-            }
-            _ => None,
-        };
-        scale.map(|sc| InterruptTiming {
+    let timing = (word(20) == 0x324d_4954 && word(27) > 0 && word(36) > 0).then(|| {
+        let sc = 1_000_000.0 / f64::from(word(36));
+        InterruptTiming {
             latest_us: f64::from(word(21)) * sc,
             window_max_us: f64::from(word(22)) * sc,
             maximum_us: f64::from(word(23)) * sc,
-            average_ns: if word(20) == 0x314d_4954 {
-                word(24)
-            } else {
-                (f64::from(word(24)) * sc * 1_000.0).round() as u32
-            },
+            average_ns: (f64::from(word(24)) * sc * 1_000.0).round() as u32,
             period_us: word(25),
             budget_us: f64::from(word(26)) * sc,
             samples: word(27),
             overruns: word(28),
-        })
-    } else {
-        None
-    };
-    let alert = (bytes.len() >= 144 && word(33) == 0x3153_4e53).then(|| SubsystemAlert {
+        }
+    });
+    let alert = (word(33) == 0x3153_4e53).then(|| SubsystemAlert {
         stage: word(34),
         code: word(35),
     });

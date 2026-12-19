@@ -10,11 +10,11 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 
 def run(stable, candidate, online, background=False, reinstall=False):
-    dist = ROOT / "dist" / "RTStudio"
+    dist = ROOT / "dist" / "ABD-FOC"
     with tempfile.TemporaryDirectory(prefix="rts-upgrade-", ignore_cleanup_errors=True) as tmp:
         temp = Path(tmp)
         env = {k:v for k,v in os.environ.items()
-               if not k.startswith(("ABD_FOC_", "ADB_FOC_", "RTSTUDIO_", "RTCODE_", "RTLINK_", "RTSCOPE_"))}
+               if not k.startswith(("ABD_FOC_", "RTSTUDIO_", "RTCODE_", "RTLINK_", "RTSCOPE_"))}
         for key in ("TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA",
                     "LOCALAPPDATA", "XDG_CONFIG_HOME", "CODEX_HOME"):
             env[key] = str(temp)
@@ -23,13 +23,11 @@ def run(stable, candidate, online, background=False, reinstall=False):
         startup.wShowWindow = subprocess.SW_HIDE
         opts = dict(cwd=temp, env=env, stdin=subprocess.DEVNULL, startupinfo=startup,
                     creationflags=subprocess.CREATE_NO_WINDOW)
-        app = temp / "RTStudio Test"
+        app = temp / "ABD-FOC Test"
         studio = app / "rtstudio.exe"
         def install(version):
             version_dir = dist / ("v" + version)
             setup = version_dir / f"ABD-FOC-{version}-windows-x64-setup.exe"
-            if not setup.is_file():
-                setup = version_dir / f"RTStudio-{version}-windows-x64-setup.exe"
             for line in (version_dir / "SHA256SUMS.txt").read_text().splitlines():
                 checksum, filename = line.split()
                 assert hashlib.sha256((version_dir / filename).read_bytes()).hexdigest() == checksum

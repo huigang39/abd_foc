@@ -52,11 +52,7 @@ pub(super) fn build(value: &Value) -> Result<(), String> {
         choice(environment, &["local", "server"], "构建环境")?;
     }
     if let Some(target) = value.get("firmwareTarget") {
-        choice(
-            target,
-            &["", crate::generator::native::target_id(), "foc-v1"],
-            "固件装配目标",
-        )?;
+        choice(target, &["", "foc-v1"], "固件装配目标")?;
     }
     if let Some(bootloader) = value.get("bootloader") {
         serde_json::from_value::<crate::bootloader::BootSettings>(bootloader.clone())
@@ -277,17 +273,7 @@ fn operation(value: &Value) -> Result<(), String> {
     Ok(())
 }
 fn compatibility(value: &Value) -> Result<(), String> {
-    super::shape::exact(
-        value,
-        &["focSafety", "driverClockPolicy", "temperatureFilterPolicy"],
-        "compatibility",
-    )?;
-    if value
-        .get("temperatureFilterPolicy")
-        .is_some_and(|policy| policy != "configurable-v1")
-    {
-        return Err("compatibility.temperatureFilterPolicy 无效".into());
-    }
+    super::shape::exact(value, &["focSafety", "driverClockPolicy"], "compatibility")?;
     if value
         .get("driverClockPolicy")
         .is_some_and(|policy| policy != "driver-profile-v1")

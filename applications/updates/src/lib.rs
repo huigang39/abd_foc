@@ -18,11 +18,6 @@ use std::{
 pub use switch::{ready, route};
 
 type Result<T> = std::result::Result<T, String>;
-const OLD_REPO: &str = "huigang39/RTStudio-Releases";
-const RELEASE_REPO: &str = "huigang39/ABD-FOC-Releases";
-fn release_repository(repo: &str) -> &str {
-    if repo == OLD_REPO { RELEASE_REPO } else { repo }
-}
 pub const ROOT_FILE: &str = "rtstudio-release.json";
 const FEED: &str = "app-update.json";
 const BASE: &str = "RTSTUDIO_INSTALLED_BASE";
@@ -134,7 +129,7 @@ impl Store {
         Ok(Self { base, home, root, tracker: Default::default() })
     }
     pub fn repository(&self) -> &str {
-        release_repository(&self.root.repository)
+        &self.root.repository
     }
     fn lock(&self, name: &str) -> Result<fs::File> {
         fs::create_dir_all(&self.home).map_err(err)?;

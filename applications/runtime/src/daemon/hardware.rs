@@ -36,7 +36,7 @@ impl RtlinkDaemonState {
     pub(super) fn reset_link_commands(&mut self) {
         self.finish_fault_reset(Err("连接已中断，未确认故障解除".into()));
         self.reset_motion_commands();
-        for key in ["cal_command", "cal_confirm", "flags"] {
+        for key in ["cal_command", "cal_confirm"] {
             if let Some(value) = self.rxpdo_values.get_mut(key) {
                 *value = json!(0);
             }
@@ -59,7 +59,6 @@ impl RtlinkDaemonState {
         self.ethercat_pdo_active = false;
         self.ethercat_pdo_unsupported = false;
         self.ethercat_last_cmd = [0u8; ethercat_pdo::ABD_ETHERCAT_RX_BYTES];
-        self.thermal_friction_supported = false;
         self.workflow_states.clear();
         self.workflow_active_variant.clear();
         self.workflow_scatter.clear();

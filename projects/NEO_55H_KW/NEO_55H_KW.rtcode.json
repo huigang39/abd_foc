@@ -6,8 +6,8 @@
   "revision": 1,
   "updatedAt": "2026-11-18T08:27:46.322Z",
   "board": {
-    "presetId": "neo-driver",
-    "id": "neo-driver",
+    "presetId": "neo_55h_kw",
+    "id": "neo_55h_kw",
     "name": "NEO_55H_KW",
     "boardModel": "NEO",
     "vendor": "st",
@@ -252,7 +252,7 @@
     "peripheralSettings": {
       "currentTopology": "three_shunt",
       "busVoltageV": 48.0,
-      "currentGain": 10.0,
+      "currentGain": 0.08,
       "adcOffsetDurationMs": 50,
       "adcReferenceV": 3.3,
       "pwmHz": 20000,
@@ -297,12 +297,12 @@
       "maxCurrentA": 14.142,
       "ratedSpeedRpm": 2000.0,
       "maxSpeedRpm": 4440.0,
-      "inertiaKgM2": 3.06e-6,
+      "ntcModel": "PT5_25E2",
+      "inertiaKgM2": 3.06e-06,
       "ratedTorqueNm": 0.13,
       "maxTorqueNm": 0.95,
       "warningTemperatureC": 80.0,
-      "maxTemperatureC": 120.0,
-      "ntcModel": "PT5_25E2"
+      "maxTemperatureC": 120.0
     },
     "reducer": {
       "ratio": 51.0,
@@ -333,7 +333,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000047936899621426287,
+            "valueScale": 4.7936899621426287e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -372,7 +372,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 0.000011984224905356572,
+            "valueScale": 1.1984224905356572e-05,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -774,23 +774,6 @@
               }
             },
             {
-              "id": "torque_inertia",
-              "type": "torque_inertia",
-              "name": "负载力矩动态惯量",
-              "compiled": true,
-              "enabled": true,
-              "routing": {},
-              "parameters": {
-                "gain": 0,
-                "inertiaKgM2": 0.114,
-                "stiffnessNmRad": 10200,
-                "internalDamping": 1.5,
-                "externalDamping": 0,
-                "delayMs": 4.6,
-                "limitNm": 10
-              }
-            },
-            {
               "id": "vibration_damping",
               "type": "vibration_damping",
               "name": "振动抑制",
@@ -1126,17 +1109,157 @@
         }
       },
       {
-        "id": "fault-torque_zero",
-        "code": 25001,
-        "name": "TORQUE_ZERO",
-        "source": "hw-drivers",
+        "id": "fault-calibration_c006",
+        "name": "标零前未停稳",
+        "code": 49158,
+        "source": "app-calibration",
         "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
-        "description": "",
+        "description": "标零开始前执行器尚未停稳",
         "detection": {
-          "kind": "torque_zero"
+          "kind": "calibration_c006"
+        }
+      },
+      {
+        "id": "fault-calibration_c040",
+        "name": "标零启动条件不满足",
+        "code": 49216,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "标零启动条件不满足，请检查配置、传感器反馈和零电流状态",
+        "detection": {
+          "kind": "calibration_c040"
+        }
+      },
+      {
+        "id": "fault-calibration_c041",
+        "name": "运动或采样超时",
+        "code": 49217,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "运动或采样超时",
+        "detection": {
+          "kind": "calibration_c041"
+        }
+      },
+      {
+        "id": "fault-calibration_c042",
+        "name": "未稳定回到标零位置",
+        "code": 49218,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "未稳定回到标零采样位置",
+        "detection": {
+          "kind": "calibration_c042"
+        }
+      },
+      {
+        "id": "fault-calibration_c043",
+        "name": "编码器或力矩反馈无效",
+        "code": 49219,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "编码器或力矩传感器反馈无效",
+        "detection": {
+          "kind": "calibration_c043"
+        }
+      },
+      {
+        "id": "fault-calibration_c044",
+        "name": "力矩采样波动过大",
+        "code": 49220,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "力矩采样波动过大",
+        "detection": {
+          "kind": "calibration_c044"
+        }
+      },
+      {
+        "id": "fault-calibration_c045",
+        "name": "力矩采样持续漂移",
+        "code": 49221,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "力矩采样持续漂移",
+        "detection": {
+          "kind": "calibration_c045"
+        }
+      },
+      {
+        "id": "fault-calibration_c046",
+        "name": "正反向力矩差值过大",
+        "code": 49222,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "正反方向的力矩差值过大",
+        "detection": {
+          "kind": "calibration_c046"
+        }
+      },
+      {
+        "id": "fault-calibration_c047",
+        "name": "多次标零结果不一致",
+        "code": 49223,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "多次标零结果不一致",
+        "detection": {
+          "kind": "calibration_c047"
+        }
+      },
+      {
+        "id": "fault-calibration_c048",
+        "name": "采样未停稳或电流未归零",
+        "code": 49224,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "采样时未保持静止，或 PWM 与电流未归零",
+        "detection": {
+          "kind": "calibration_c048"
+        }
+      },
+      {
+        "id": "fault-calibration_c049",
+        "name": "回弹或零点重复性超限",
+        "code": 49225,
+        "source": "app-calibration",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "断电后回弹超出轴承滞回模型的有效范围，或修正后零点重复性不足",
+        "detection": {
+          "kind": "calibration_c049"
         }
       },
       {
@@ -1170,17 +1293,73 @@
         }
       },
       {
-        "id": "fault-sensorless",
-        "code": 16389,
-        "name": "SENSORLESS",
-        "source": "algo-observer",
+        "id": "fault-calibration_c0f5",
+        "name": "无感控制锁定超时",
+        "code": 49397,
+        "source": "app-fault",
         "severity": "error",
         "action": "stop",
         "latched": true,
         "recovery": "command",
-        "description": "",
+        "description": "无感控制锁定超时，未能在规定时间内稳定锁定",
         "detection": {
-          "kind": "sensorless"
+          "kind": "calibration_c0f5"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f6",
+        "name": "无感控制失锁或转速超差",
+        "code": 49398,
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "无感控制失锁或转速超差",
+        "detection": {
+          "kind": "calibration_c0f6"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f8",
+        "name": "无感控制配置无效",
+        "code": 49400,
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "无感控制配置无效，启动参数或高频注入参数未通过检查",
+        "detection": {
+          "kind": "calibration_c0f8"
+        }
+      },
+      {
+        "id": "fault-calibration_c0f9",
+        "name": "无感控制输入无效",
+        "code": 49401,
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "无感控制输入无效，控制周期、目标转速、电流指令或高频注入电流采样无效",
+        "detection": {
+          "kind": "calibration_c0f9"
+        }
+      },
+      {
+        "id": "fault-calibration_c0fa",
+        "name": "高频注入极性辨识失败",
+        "code": 49402,
+        "source": "app-fault",
+        "severity": "error",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "无感控制高频注入极性辨识失败，正反向有效样本不足或电流响应对比度过低",
+        "detection": {
+          "kind": "calibration_c0fa"
         }
       }
     ],
@@ -1201,8 +1380,6 @@
       "calibrationRampS": 1,
       "calibrationSweepS": 1,
       "calibrationHoldS": 1,
-      "calibrationTravelMinPi": 1,
-      "calibrationTravelMaxPi": 3,
       "calibrationRepeatDeg": 30,
       "calibrationReverseDeg": 90,
       "calibrationOutputMinRatio": 0.25,
@@ -1223,10 +1400,24 @@
       "gate_driver",
       "overspeed",
       "control_oscillation",
-      "torque_zero",
+      "calibration_c006",
+      "calibration_c040",
+      "calibration_c041",
+      "calibration_c042",
+      "calibration_c043",
+      "calibration_c044",
+      "calibration_c045",
+      "calibration_c046",
+      "calibration_c047",
+      "calibration_c048",
+      "calibration_c049",
       "torque_timeout",
       "torque_checksum",
-      "sensorless"
+      "calibration_c0f5",
+      "calibration_c0f6",
+      "calibration_c0f8",
+      "calibration_c0f9",
+      "calibration_c0fa"
     ],
     "protocol": {
       "transport": "shared_memory",

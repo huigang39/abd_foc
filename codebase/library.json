@@ -1,6 +1,6 @@
 {
   "id": "abd-foc",
-  "version": "2.8.9",
+  "version": "2.8.10",
   "files": [
     {
       "path": "bootloader/core/boot_hash.c",

@@ -60,8 +60,7 @@
         "speedFeedbackSignal": "default",
         "torqueFeedbackSignal": "default",
         "activeMode": "unselected",
-        "commandSource": "unselected",
-        "outerHz": null
+        "commandSource": "unselected"
       }
     },
     "app-communication": {
@@ -150,10 +149,23 @@
       }
     },
     "algo-filter": {
-      "enabled": false,
-      "runtimeEnabled": false,
+      "enabled": true,
+      "runtimeEnabled": true,
       "parameters": {
-        "children": []
+        "children": [
+          {
+            "id": "temperature_low_pass",
+            "type": "temperature_low_pass",
+            "name": "温度低通滤波器",
+            "compiled": true,
+            "enabled": true,
+            "routing": {},
+            "parameters": {
+              "motorCutoffHz": 0.8,
+              "boardCutoffHz": 0.8
+            }
+          }
+        ]
       }
     },
     "algo-compensator": {
@@ -367,7 +379,6 @@
         "torqueSensorUnit": "unselected",
         "torqueSensorRangeNm": null,
         "torqueSensorScale": null,
-        "torqueSensorDirection": "calibration",
         "torqueSensorTiming": "unselected",
         "torqueSensorBitrate": null,
         "torqueSensorResidualMode": 0,

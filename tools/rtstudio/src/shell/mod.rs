@@ -124,7 +124,6 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     let win_title = loaded_wb.doc["window"]["title"]
         .as_str()
         .or_else(|| loaded_wb.doc["title"].as_str())
-        .filter(|title| !title.eq_ignore_ascii_case("rtstudio") && *title != "ABD-FOC · RTStudio")
         .unwrap_or("ABD-FOC")
         .to_owned();
     let win_w = loaded_wb.doc["window"]["width"].as_f64().unwrap_or(1380.0) as f32;

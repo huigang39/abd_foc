@@ -36,13 +36,8 @@ const ParameterStore *parameter_value_store(const Parameters *parameters, uint32
     const uint32_t first = id < 0x6500u ? 0x6202u : 0x6503u;
     const uint32_t last = id < 0x6500u ? 0x6209u : 0x650bu;
     const ParameterStore *store = &parameters->calibration_store;
-    for (uint32_t key = first; key <= last; ++key) {
-        if (!parameter_calibration_value(key) || !parameter_record(store->data, store->length, key, 0))
-            continue;
-        return store->tag == 0x324c4143u && store->context == parameters->backup_context &&
-               parameter_model_complete(store, first, last) ? store : NULL;
-    }
-    return &parameters->store;
+    return store->tag == 0x324c4143u && store->context == parameters->backup_context &&
+           parameter_model_complete(store, first, last) ? store : NULL;
 }
 
 static bool model_snapshot_valid(const Parameters *parameters, uint32_t first, uint32_t last) {
@@ -61,10 +56,7 @@ uint32_t parameter_snapshot_copy(const Parameters *parameters, uint8_t *data, bo
         const uint8_t *record = store->data + offset;
         const uint32_t id = byte_order_read_u32_le(record);
         const uint32_t bytes = PARAMETER_RECORD_HEADER + byte_order_read_u32_le(record + 12);
-        const bool migrated = parameter_calibration_value(id) &&
-            parameter_value_store(parameters, id) == &parameters->calibration_store;
-        if (byte_order_read_u32_le(record + 4) ||
-            (!migrated && (!output_axis || id != 0x5101u))) {
+        if (byte_order_read_u32_le(record + 4) || !output_axis || id != 0x5101u) {
             memcpy(data + length, record, bytes);
             length += bytes;
         }

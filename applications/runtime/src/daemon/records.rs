@@ -41,7 +41,7 @@ enum Message {
     },
 }
 
-type FrictionKey = ([u32; 5], Option<[u32; 2]>, Option<u64>);
+type FrictionKey = ([u32; 5], [u32; 2], Option<u64>);
 type FrictionReports = BTreeMap<FrictionKey, Value>;
 
 fn bits(value: &Value) -> Option<u32> {
@@ -72,10 +72,10 @@ fn remember_friction(reports: &mut FrictionReports, report: &Value) -> Option<()
         bits(&report["negative"])?,
         bits(&report["width"])?,
     ];
-    let dynamic = match &report["lugre"] {
-        Value::Null => None,
-        model => Some([bits(&model["sigma0"])?, bits(&model["sigma1"])?]),
-    };
+    let dynamic = [
+        bits(&report["lugre"]["sigma0"])?,
+        bits(&report["lugre"]["sigma1"])?,
+    ];
     reports.insert((steady, dynamic, report["targetC"].as_u64()), report.clone());
     Some(())
 }
@@ -158,12 +158,8 @@ impl DeviceSession {
             parameter("param.8280")?,
             parameter("param.8290")?,
         ];
-        let dynamic = parameter("param.82A0")
-            .zip(parameter("param.82B0"))
-            .map(|(k, d)| [k, d]);
-        self.friction_reports
-            .get(&(steady, dynamic, None))
-            .or_else(|| self.friction_reports.get(&(steady, None, None)))
+        let dynamic = [parameter("param.82A0")?, parameter("param.82B0")?];
+        self.friction_reports.get(&(steady, dynamic, None))
     }
 
     pub fn thermal_report(&self, saved: &[Value], current: &Value) -> Value {
@@ -179,7 +175,7 @@ impl DeviceSession {
                 let steady = [bits(&p["coulomb"])?, bits(&p["viscous"])?, bits(&p["positive"])?,
                               bits(&p["negative"])?, bits(&p["width"])?];
                 let dynamic = [bits(&p["lugre"]["sigma0"])?, bits(&p["lugre"]["sigma1"])?];
-                let raw = self.friction_reports.get(&(steady, Some(dynamic), p["targetC"].as_u64()))?;
+                let raw = self.friction_reports.get(&(steady, dynamic, p["targetC"].as_u64()))?;
                 ((raw["meanC"].as_f64()? - p["meanC"].as_f64()?).abs() < 0.006).then_some(raw)
             };
             points.push(capture().unwrap_or(p).clone());

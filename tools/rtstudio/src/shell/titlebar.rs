@@ -77,9 +77,6 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
                 if mid == "help"
                     && let Some(heading) = mitems.iter_mut().find(|item| item["heading"].is_string())
                 {
-                    if matches!(heading["heading"].as_str(), Some("ABD-FOC · RTStudio" | "RTStudio")) {
-                        heading["heading"] = json!("ABD-FOC");
-                    }
                     heading["showVersion"] = Value::Bool(true);
                 }
                 let inc_projects = menu_spec["includeWorkspaceProjects"]

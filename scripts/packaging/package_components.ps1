@@ -87,7 +87,7 @@ function Copy-Component([string]$Id, [string]$Destination) {
         }
         'hpm5e' {
             $source = Find-BuildDependency $HpmSdkDirectory @(
-                (Join-Path $repoRoot 'runtime/sdks/hpm5e'), (Join-Path $repoRoot 'runtime/sdks/hpm'),
+                (Join-Path $repoRoot 'runtime/sdks/hpm5e'),
                 $env:HPM_SDK_BASE, (Join-Path $repoRoot '.tools/hpm-sdk')
             ) 'soc/HPM5E00/HPM5E3Y/hpm_soc.h' 'HPM SDK'
             $required = @('soc/HPM5E00/HPM5E31/toolchains/gcc/start.S', 'drivers/inc/hpm_adc16_drv.h')
@@ -102,7 +102,7 @@ function Copy-Component([string]$Id, [string]$Destination) {
         'ethercat-ssc' {
             $source = Find-BuildDependency $EthercatSscDirectory @(
                 (Join-Path $repoRoot 'runtime/sdks/ethercat-ssc'), $env:ABD_SSC_ROOT,
-                (Join-Path $repoRoot '.workbench-local/dependencies/ssc-5.13'), (Join-Path $repoRoot '.tools/ethercat-ssc')
+                (Join-Path $repoRoot '.tools/ethercat-ssc')
             ) 'ecat_def.h' 'EtherCAT SSC'
             $required = @('ecatslv.c')
         }

@@ -15,7 +15,7 @@ def check(payload, sdk, online=False):
     with tempfile.TemporaryDirectory(prefix="rts-components-") as folder:
         tmp = Path(folder)
         env = {k:v for k,v in os.environ.items()
-               if not k.startswith(("ABD_FOC_", "ADB_FOC_", "RTSTUDIO_", "RTCODE_", "RTLINK_", "RTSCOPE_"))}
+               if not k.startswith(("ABD_FOC_", "RTSTUDIO_", "RTCODE_", "RTLINK_", "RTSCOPE_"))}
         for key in ("TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
                     "XDG_CONFIG_HOME", "CODEX_HOME"):
             env[key] = folder
@@ -90,7 +90,7 @@ def check(payload, sdk, online=False):
         manifest = app / "catalog" / "components.json"
         if manifest.is_file():
             doc = json.loads(base64.b64decode(json.loads(manifest.read_bytes())["body"]))
-            dist = ROOT / "dist" / "RTStudio" / ("v" + version)
+            dist = ROOT / "dist" / "ABD-FOC" / ("v" + version)
             items = []
             for key, asset in doc["components"].items():
                 archive = dist / asset["url"].split("/")[-1]

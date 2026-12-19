@@ -98,32 +98,6 @@ pub(super) fn render_right_toolbar_strip(ctx: &StudioCtx, compact_search: Signal
                                     });
                                 }
                             }
-                        } else if let Some(secs) = ws["sections"].as_array() {
-                            for sec in secs {
-                                let sec_t = sec["title"].as_str().unwrap_or(ws_title);
-                                if let Some(pages) = sec["pages"].as_array() {
-                                    for pg in pages {
-                                        if let (Some(pid), Some(pt)) =
-                                            (pg["id"].as_str(), pg["title"].as_str())
-                                        {
-                                            entries.push(CommandSearchEntry {
-                                                id: format!("page:{ws_id}:{pid}"),
-                                                label: pt.to_owned(),
-                                                group: format!("{ws_title} · {sec_t}"),
-                                                icon: Some("configure"),
-                                                hint: String::new(),
-                                                keywords: vec![
-                                                    pid.to_owned(),
-                                                    sec_t.to_owned(),
-                                                    ws_title.to_owned(),
-                                                ],
-                                                disabled: false,
-                                                checked: false,
-                                            });
-                                        }
-                                    }
-                                }
-                            }
                         }
                         if let Some(panels) = ws["panels"].as_array() {
                             for pn in panels {

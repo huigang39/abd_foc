@@ -1,13 +1,6 @@
 pub const SDO_BUSY: &str = "设备参数正在读写，请稍后重试";
 pub const FRICTION_TEMP_REFUSAL: &str = "摩擦辨识未启动";
 pub const DETAIL_SEPARATOR: &str = "\n\n详情:\n";
-const LEGACY_DETAIL_SEPARATORS: &[&str] = &[
-    "\n\n详情：\n",
-    "\n\n详情: \n",
-    "\n\n技术详情：\n",
-    "\n\n技术详情:\n",
-    "\n\n技术详情: \n",
-];
 
 pub fn ascii_punctuation_block(block: &str) -> String {
     let mut out = String::with_capacity(block.len());
@@ -71,14 +64,10 @@ pub fn ascii_punctuation(text: &str) -> String {
 }
 
 pub fn split(text: &str) -> (&str, Option<&str>) {
-    for separator in
-        std::iter::once(DETAIL_SEPARATOR).chain(LEGACY_DETAIL_SEPARATORS.iter().copied())
-    {
-        if let Some((summary, detail)) = text.split_once(separator) {
-            return (summary.trim(), Some(detail.trim()));
-        }
+    match text.split_once(DETAIL_SEPARATOR) {
+        Some((summary, detail)) => (summary.trim(), Some(detail.trim())),
+        None => (text.trim(), None),
     }
-    (text.trim(), None)
 }
 
 pub fn message(
@@ -116,12 +105,10 @@ mod tests {
     }
 
     #[test]
-    fn old_details_and_new_diagnostics_share_one_separator() {
+    fn canonical_details_split_and_normalize_punctuation() {
         let canonical = message("失败。", "请重试。", "错误：42");
-        for separator in LEGACY_DETAIL_SEPARATORS {
-            let legacy = format!(" 失败。\n请重试。{separator}错误：42。 ");
-            assert_eq!(ascii_punctuation(&legacy), canonical);
-        }
+        let raw = format!(" 失败。\n请重试。{DETAIL_SEPARATOR}错误：42。 ");
+        assert_eq!(ascii_punctuation(&raw), canonical);
         assert_eq!(split(&canonical), ("失败\n请重试", Some("错误: 42")));
     }
 }

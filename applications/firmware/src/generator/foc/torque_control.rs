@@ -146,17 +146,6 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
     if controller && (!sensor || !calibrated) {
         issues.push(issue("torque-control", "力矩环需要力矩传感器和已启用的执行器力矩标定表", "app-control.controlLoops"));
     }
-    if controller
-        && ["torqueKp", "torqueKi", "torqueKd"]
-            .iter()
-            .any(|k| p[*k].as_f64().is_some_and(|v| v != 0.))
-    {
-        issues.push(issue(
-            "torque-control",
-            "旧力矩 PID 参数不能自动换算为 Kt, Ks, Kv. 请清除旧参数并重新设置",
-            "app-control.controlLoops",
-        ));
-    }
     if control["kv"].as_f64().unwrap_or(0.) > 0. && sensors["outputEncoderCapability"] != "present"
     {
         issues.push(issue(
@@ -200,24 +189,22 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
             issues,
         )
     });
-    let velocity_cutoff = if !p["torqueVelocityCutoffHz"].is_null() {
-        number(&p["torqueVelocityCutoffHz"], 100., 1., 200.,
-               "app-control.torqueVelocityCutoffHz", issues)
-    } else {
-        filter.map_or(100., |f| {
-            number(&f["velocityCutoffHz"], 100., 1., 200.,
-                   "algo-filter.load_torque_low_pass.velocityCutoffHz", issues)
-        })
-    };
-    let output_velocity_cutoff = if !p["torqueOutputVelocityCutoffHz"].is_null() {
-        number(&p["torqueOutputVelocityCutoffHz"], 0., 0., 200.,
-               "app-control.torqueOutputVelocityCutoffHz", issues)
-    } else {
-        filter.map_or(0., |f| {
-            number(&f["outputVelocityCutoffHz"], 0., 0., 200.,
-                   "algo-filter.load_torque_low_pass.outputVelocityCutoffHz", issues)
-        })
-    };
+    let velocity_cutoff = number(
+        &p["torqueVelocityCutoffHz"],
+        100.,
+        1.,
+        200.,
+        "app-control.torqueVelocityCutoffHz",
+        issues,
+    );
+    let output_velocity_cutoff = number(
+        &p["torqueOutputVelocityCutoffHz"],
+        0.,
+        0.,
+        200.,
+        "app-control.torqueOutputVelocityCutoffHz",
+        issues,
+    );
     let tracking_q = tracking.map_or(1., |f| {
         number(
             &f["q"],
@@ -243,13 +230,6 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         })
         .collect();
     let harmonic = child(project, "algo-compensator", "torque_harmonic");
-    if array(&project["instances"]["algo-compensator"]["parameters"]["children"]).iter().any(|c|
-        c["type"] == "torque_harmonic" && c["compiled"] == true &&
-        ["cos6", "sin6", "cos10", "sin10"].iter().any(|key|
-            c["parameters"][*key].as_f64().is_some_and(|value| value != 0.))) {
-        issues.push(issue("torque-control", "旧的 6, 10 阶倍频系数不能用于新模型, 请重新进行负载力矩倍频辨识",
-            "algo-compensator.torque_harmonic"));
-    }
     if !sensor && (filter.is_some() || tracking.is_some() || harmonic.is_some()) {
         issues.push(issue(
             "torque-control",
@@ -311,18 +291,12 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         })
         .collect();
     let friction = child(project, "algo-compensator", "friction");
-    let friction_limit_key = friction
-        .and_then(|c| if !c["limitA"].is_null() { Some("limitA") } else if !c["limitNm"].is_null() { Some("limitNm") } else { None })
-        .unwrap_or("limitA");
-    let friction_slew_key = friction
-        .and_then(|c| if !c["slewAS"].is_null() { Some("slewAS") } else if !c["slewNmS"].is_null() { Some("slewNmS") } else { None })
-        .unwrap_or("slewAS");
     let friction_config = json!({"gain":read_child(friction,"gain",0.,0.,100.,"algo-compensator.friction.gain"),
         "coulomb_a":read_child(friction,"coulombA",0.,0.,1e6,"algo-compensator.friction.coulombA"),
         "viscous_a_s":read_child(friction,"viscous",0.,0.,1e6,"algo-compensator.friction.viscous"),
         "transition_rad_s":read_child(friction,"transitionRadS",0.1,0.000001,1e6,"algo-compensator.friction.transitionRadS"),
-        "limit_a":read_child(friction,friction_limit_key,1.,0.000001,1e6,"algo-compensator.friction.limitA"),
-        "slew_a_s":read_child(friction,friction_slew_key,10.,0.000001,1e9,"algo-compensator.friction.slewAS"),
+        "limit_a":read_child(friction,"limitA",1.,0.000001,1e6,"algo-compensator.friction.limitA"),
+        "slew_a_s":read_child(friction,"slewAS",10.,0.000001,1e9,"algo-compensator.friction.slewAS"),
         "static_positive_a":read_child(friction,"staticPositiveA",0.,0.,1e6,"algo-compensator.friction.staticPositiveA"),
         "static_negative_a":read_child(friction,"staticNegativeA",0.,0.,1e6,"algo-compensator.friction.staticNegativeA"),
         "stribeck_rad_s":read_child(friction,"stribeckRadS",0.,0.,1e6,"algo-compensator.friction.stribeckRadS"),

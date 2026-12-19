@@ -110,7 +110,7 @@ impl ProjectService {
                     arr.iter().find(|r| {
                         r["id"].as_str() == Some("inverter-temperature")
                             || (r["preset"].as_str() == Some("temperature")
-                                && matches!(r["name"].as_str(), Some("驱动板温度" | "逆变器温度")))
+                                && r["name"].as_str() == Some("驱动板温度"))
                     })
                 })
                 .and_then(|r| r["settings"]["ntcModel"].as_str())

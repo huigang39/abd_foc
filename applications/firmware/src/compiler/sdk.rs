@@ -128,7 +128,6 @@ pub(crate) fn ssc_sdk(workspace: &Path) -> Result<PathBuf, String> {
         .or_else(|| {
             [
                 workspace.join("runtime/sdks/ethercat-ssc"),
-                workspace.join(".workbench-local/dependencies/ssc-5.13"),
                 workspace.join(".tools/ethercat-ssc"),
             ]
             .into_iter()

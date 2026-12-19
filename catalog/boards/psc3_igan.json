@@ -273,7 +273,7 @@
         "torqueSensorUnit": "nm",
         "torqueSensorRangeNm": null,
         "torqueSensorScale": 1,
-        "torqueSensorDirection": "negative",
+        "torqueSensorGain": -1,
         "torqueSensorTiming": "periodic",
         "torqueSensorBitrate": 256000,
         "gateDriverCapability": "present",

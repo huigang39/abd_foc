@@ -89,7 +89,7 @@ fn diagnostic_card(
     let empty_txt = card["emptyText"].as_str().unwrap_or("").to_owned();
     let footer_lbl = card["footerLabel"].as_str().unwrap_or("").to_owned();
     let footer_txt = card["footerText"].as_str().unwrap_or("").to_owned();
-    let footer_tone = footer_badge_tone(card);
+    let footer_tone = card["footerTone"].as_str().unwrap_or("neutral");
     let is_fault_card = card["id"] == "faults";
     let can_clear = can_clear_faults(card, connected);
 
@@ -291,15 +291,6 @@ fn can_clear_faults(card: &Value, connected: bool) -> bool {
             .is_some_and(|items| !items.is_empty())
 }
 
-fn footer_badge_tone(card: &Value) -> &str {
-    let tone = card["footerTone"].as_str().unwrap_or("neutral");
-    if tone == "neutral" && card["footerText"] == "正常" && card["badgeTone"] == "success" {
-        "success"
-    } else {
-        tone
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,12 +304,5 @@ mod tests {
             &json!({"id":"warnings","items":[{}]}),
             true
         ));
-    }
-    #[test]
-    fn legacy_valid_normal_footer_is_green() {
-        let mut card = json!({"footerText":"正常","footerTone":"neutral","badgeTone":"success"});
-        assert_eq!(footer_badge_tone(&card), "success");
-        card["footerText"] = json!("等待");
-        assert_eq!(footer_badge_tone(&card), "neutral");
     }
 }
