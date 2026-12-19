@@ -25,6 +25,7 @@ impl RtlinkDaemonState {
         self.firmware_file.hash(&mut h);
         self.ethercat_nic.hash(&mut h);
         self.ethercat_slave.hash(&mut h);
+        self.ethercat_pdo_profile.hash(&mut h);
         self.scanned_slaves.len().hash(&mut h);
         self.canfd_adapter.hash(&mut h);
         self.canfd_adapters.len().hash(&mut h);

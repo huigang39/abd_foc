@@ -6,10 +6,13 @@
 #include "ecatappl.h"
 #include "ecatslv.h"
 #include "objdef.h"
+#include "ethercat_pdo.h"
 #include "ethercat_protocol.h"
 extern TOBJECT ApplicationObjDic[];
 extern EthercatCommand ethercat_rx_command;
 extern EthercatFeedback ethercat_tx_feedback;
+extern EthercatRxPdoAssign ethercat_rx_pdo_assign;
+extern EthercatTxPdoAssign ethercat_tx_pdo_assign;
 void APPL_Application(void);
 void APPL_AckErrorInd(UINT16 transition);
 UINT16 APPL_StartMailboxHandler(void);
@@ -19,6 +22,8 @@ UINT16 APPL_StopInputHandler(void);
 UINT16 APPL_StartOutputHandler(void);
 UINT16 APPL_StopOutputHandler(void);
 UINT16 APPL_GenerateMapping(UINT16 *input_size, UINT16 *output_size);
+UINT8 ethercat_pdo_assign_write(UINT16 index, UINT8 subindex, UINT32 size,
+                                UINT16 MBXMEM *data, UINT8 complete);
 UINT8 ethercat_restart_write(UINT16 index, UINT8 subindex, UINT32 size,
                              UINT16 MBXMEM *data, UINT8 complete);
 void APPL_InputMapping(UINT16 *data);

@@ -25,6 +25,7 @@ SOURCES = {
         "parameter_store",
     ),
     "test_encoder_gw": ("gw",),
+    "test_ethercat_pdo": ("ethercat_pdo",),
     "test_fault_categories": ("encoder_nonlinearity", "sensorless_calibration", "sensorless_drive", "hfi_observer", "fault", "lifecycle", "control_mode", "drive_state", "temperature", "speed_observer",
         "torque_zero", "s_curve", "alignment", "speed_controller", "torque_control", "torque_controller",
         "torque_filter", "torque_dob_config", "vibration_damping_config", "actuator"),

@@ -8,17 +8,211 @@ const ETHERCAT_RESTART_INDEX: u16 = 0x2002;
 const ETHERCAT_RESTART_SIGNATURE: u32 = 0x5253_5431;
 const DIAG_MAGIC: u32 = 0x3147_4444;
 
+const RX_PDO_ASSIGN_INDEX: u16 = 0x1C12;
+const TX_PDO_ASSIGN_INDEX: u16 = 0x1C13;
+
+pub(super) const RX_PDO_CONTROL: u16 = 0x1600;
+pub(super) const RX_PDO_TUNING: u16 = 0x1601;
+pub(super) const RX_PDO_MONITOR: u16 = 0x1602;
+
+pub(super) const TX_PDO_FEEDBACK: u16 = 0x1A00;
+pub(super) const TX_PDO_ECHO: u16 = 0x1A01;
+pub(super) const TX_PDO_DIAGNOSTICS: u16 = 0x1A02;
+pub(super) const TX_PDO_MONITOR: u16 = 0x1A03;
+
+fn rx_group_slice(index: u16) -> Option<(usize, usize)> {
+    match index {
+        RX_PDO_CONTROL => Some((0, 32)),
+        RX_PDO_TUNING => Some((32, 36)),
+        RX_PDO_MONITOR => Some((68, 176)),
+        _ => None,
+    }
+}
+
+fn tx_group_slice(index: u16) -> Option<(usize, usize)> {
+    match index {
+        TX_PDO_FEEDBACK => Some((0, 60)),
+        TX_PDO_ECHO => Some((60, 72)),
+        TX_PDO_DIAGNOSTICS => Some((132, 148)),
+        TX_PDO_MONITOR => Some((280, 148)),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct EthercatPdoMapping {
+    pub(super) rx_groups: Vec<u16>,
+    pub(super) tx_groups: Vec<u16>,
+    pub(super) rx_bytes: usize,
+    pub(super) tx_bytes: usize,
+}
+
+impl EthercatPdoMapping {
+    pub(super) fn full() -> Self {
+        Self::from_assigned(
+            &[RX_PDO_CONTROL, RX_PDO_TUNING, RX_PDO_MONITOR],
+            &[
+                TX_PDO_FEEDBACK,
+                TX_PDO_ECHO,
+                TX_PDO_DIAGNOSTICS,
+                TX_PDO_MONITOR,
+            ],
+        )
+        .expect("built-in full PDO mapping")
+    }
+
+    pub(super) fn standard() -> Self {
+        Self::from_assigned(
+            &[RX_PDO_CONTROL, RX_PDO_TUNING],
+            &[TX_PDO_FEEDBACK, TX_PDO_ECHO, TX_PDO_DIAGNOSTICS],
+        )
+        .expect("built-in standard PDO mapping")
+    }
+
+    pub(super) fn compact() -> Self {
+        Self::from_assigned(&[RX_PDO_CONTROL], &[TX_PDO_FEEDBACK])
+            .expect("built-in compact PDO mapping")
+    }
+
+    pub(super) fn from_assigned(rx: &[u16], tx: &[u16]) -> Option<Self> {
+        let mut rx_seen = Vec::with_capacity(rx.len());
+        let mut rx_bytes = 0usize;
+        for &idx in rx {
+            let (_, len) = rx_group_slice(idx)?;
+            if rx_seen.contains(&idx) {
+                return None;
+            }
+            rx_seen.push(idx);
+            rx_bytes += len;
+        }
+        if !rx_seen.contains(&RX_PDO_CONTROL) {
+            return None;
+        }
+
+        let mut tx_seen = Vec::with_capacity(tx.len());
+        let mut tx_bytes = 0usize;
+        for &idx in tx {
+            let (_, len) = tx_group_slice(idx)?;
+            if tx_seen.contains(&idx) {
+                return None;
+            }
+            tx_seen.push(idx);
+            tx_bytes += len;
+        }
+        if !tx_seen.contains(&TX_PDO_FEEDBACK) {
+            return None;
+        }
+
+        Some(Self {
+            rx_groups: rx_seen,
+            tx_groups: tx_seen,
+            rx_bytes,
+            tx_bytes,
+        })
+    }
+
+    pub(super) fn resolve(
+        rx_read: Option<&[u16]>,
+        tx_read: Option<&[u16]>,
+        out_bytes: usize,
+        in_bytes: usize,
+    ) -> Option<Self> {
+        if let (Some(rx), Some(tx)) = (rx_read, tx_read)
+            && let Some(mapped) = Self::from_assigned(rx, tx)
+            && mapped.rx_bytes == out_bytes
+            && mapped.tx_bytes == in_bytes
+        {
+            return Some(mapped);
+        }
+        if out_bytes == ABD_ETHERCAT_RX_BYTES && in_bytes == ABD_ETHERCAT_TX_BYTES {
+            return Some(Self::full());
+        }
+        None
+    }
+
+    pub(super) fn for_profile(profile: &str) -> Option<Self> {
+        match profile {
+            "compact" => Some(Self::compact()),
+            "full" => Some(Self::full()),
+            "slave" => None,
+            _ => Some(Self::standard()),
+        }
+    }
+
+    pub(super) fn has_tx_echo(&self) -> bool {
+        self.tx_groups.contains(&TX_PDO_ECHO)
+    }
+
+    pub(super) fn has_tx_diagnostics(&self) -> bool {
+        self.tx_groups.contains(&TX_PDO_DIAGNOSTICS)
+    }
+
+    pub(super) fn pack_rx(&self, full: &[u8; ABD_ETHERCAT_RX_BYTES]) -> Vec<u8> {
+        let mut wire = Vec::with_capacity(self.rx_bytes);
+        for &idx in &self.rx_groups {
+            if let Some((off, len)) = rx_group_slice(idx) {
+                wire.extend_from_slice(&full[off..off + len]);
+            }
+        }
+        wire
+    }
+
+    pub(super) fn unpack_tx(&self, wire: &[u8]) -> Option<[u8; ABD_ETHERCAT_TX_BYTES]> {
+        if wire.len() < self.tx_bytes {
+            return None;
+        }
+        let mut full = [0u8; ABD_ETHERCAT_TX_BYTES];
+        let mut cursor = 0usize;
+        for &idx in &self.tx_groups {
+            let (off, len) = tx_group_slice(idx)?;
+            full[off..off + len].copy_from_slice(&wire[cursor..cursor + len]);
+            cursor += len;
+        }
+        Some(full)
+    }
+}
+
+fn read_pdo_assign(master: &mut ethercat::Master, slave: u16, assign_index: u16) -> Option<Vec<u16>> {
+    let count = *master.sdo_read(slave, assign_index, 0).ok()?.first()? as usize;
+    if count == 0 || count > 16 {
+        return None;
+    }
+    let mut groups = Vec::with_capacity(count);
+    for sub in 1..=count {
+        let bytes = master.sdo_read(slave, assign_index, sub as u8).ok()?;
+        let pdo = u16::from_le_bytes(bytes.get(..2)?.try_into().ok()?);
+        groups.push(pdo);
+    }
+    Some(groups)
+}
+
+fn write_pdo_assign(
+    master: &mut ethercat::Master,
+    slave: u16,
+    assign_index: u16,
+    groups: &[u16],
+) -> Result<(), String> {
+    master.sdo_write(slave, assign_index, 0, &[0u8])?;
+    for (i, &pdo) in groups.iter().enumerate() {
+        master.sdo_write(slave, assign_index, (i + 1) as u8, &pdo.to_le_bytes())?;
+    }
+    master.sdo_write(slave, assign_index, 0, &[groups.len() as u8])
+}
+
 pub struct LiveEthercatSession {
     pub(super) master: ethercat::Master,
     pub(super) nic: String,
     pub(super) slave: u16,
+    pub(super) pdo_profile: String,
+    pub(super) mapping: EthercatPdoMapping,
 }
 
 impl LiveEthercatSession {
     pub(super) fn stop_safely(mut self, sequence: u32) {
         let mut safe = [0u8; ABD_ETHERCAT_RX_BYTES];
         safe[4..8].copy_from_slice(&sequence.to_le_bytes());
-        let _ = self.master.write_outputs(self.slave, &safe);
+        let wire = self.mapping.pack_rx(&safe);
+        let _ = self.master.write_outputs(self.slave, &wire);
         let _ = self.master.exchange_cycle(2_000);
         let _ = self.master.stop();
     }
@@ -94,22 +288,35 @@ impl RtlinkDaemonState {
         cmd
     }
 
+    #[cfg(test)]
     pub(super) fn decode_ethercat_feedback(&mut self, inputs: &[u8]) -> bool {
-        if inputs.len() < ABD_ETHERCAT_TX_BYTES {
-            return false;
-        }
+        self.decode_ethercat_feedback_mapped(inputs, &EthercatPdoMapping::full())
+            .is_some()
+    }
+
+    pub(super) fn decode_ethercat_feedback_mapped(
+        &mut self,
+        inputs: &[u8],
+        mapping: &EthercatPdoMapping,
+    ) -> Option<(u16, u32)> {
+        let full = mapping.unpack_tx(inputs)?;
+        let has_echo = mapping.has_tx_echo();
+
         let mut buf = [0u8; 256];
         buf[32..100].copy_from_slice(&self.ethercat_last_cmd[0..68]);
-        buf[124..256].copy_from_slice(&inputs[0..132]);
+        buf[124..256].copy_from_slice(&full[0..132]);
 
         update_value(&mut self.txpdo_values, "valid_flags", f64::from(buf[127]));
         let mut got_any = false;
         for entry in &self.profile.pdo.txpdo {
-            if word(&buf, 184) != 0 && entry.key() == "completed_calibrations" {
+            if has_echo && word(&buf, 184) != 0 && entry.key() == "completed_calibrations" {
                 continue;
             }
             if let Some(off) = entry.effective_mailbox_offset() {
                 let off_usize = off as usize;
+                if !has_echo && off_usize >= 184 {
+                    continue;
+                }
                 if off_usize < buf.len()
                     && let Some(val) = entry.decode_from_slice(&buf[off_usize..])
                 {
@@ -120,26 +327,36 @@ impl RtlinkDaemonState {
                 }
             }
         }
-        update_value(
-            &mut self.txpdo_values,
-            "error_code",
-            f64::from(feedback_error(&buf)),
-        );
-        got_any |= self.decode_mailbox_readback(&buf, true);
-        if word(&buf, 184) == 0 {
-            let angle = f32::from_bits(word(&buf, 212));
-            if angle.is_finite() {
-                update_value(
-                    &mut self.txpdo_values,
-                    "electrical_angle_rad",
-                    f64::from(angle),
-                );
+        if has_echo {
+            update_value(
+                &mut self.txpdo_values,
+                "error_code",
+                f64::from(feedback_error(&buf)),
+            );
+            got_any |= self.decode_mailbox_readback(&buf, true);
+            if word(&buf, 184) == 0 {
+                let angle = f32::from_bits(word(&buf, 212));
+                if angle.is_finite() {
+                    update_value(
+                        &mut self.txpdo_values,
+                        "electrical_angle_rad",
+                        f64::from(angle),
+                    );
+                }
             }
         }
-        if u32::from_le_bytes(inputs[132..136].try_into().unwrap()) == DIAG_MAGIC {
-            self.diagnostics.receive_ethercat(&inputs[132..280]);
+        if mapping.has_tx_diagnostics()
+            && u32::from_le_bytes(full[132..136].try_into().unwrap()) == DIAG_MAGIC
+        {
+            self.diagnostics.receive_ethercat(&full[132..280]);
         }
-        got_any
+        if got_any {
+            let statusword = u16::from_le_bytes([full[0], full[1]]);
+            let fb_seq = u32::from_le_bytes([full[8], full[9], full[10], full[11]]);
+            Some((statusword, fb_seq))
+        } else {
+            None
+        }
     }
 
     pub(super) fn close_ethercat_session(&mut self, live: &mut Option<LiveEthercatSession>) {
@@ -238,13 +455,22 @@ impl RtlinkDaemonState {
             );
             return Ok(None);
         }
+        if let Some(desired) = EthercatPdoMapping::for_profile(&self.ethercat_pdo_profile) {
+            let _ = write_pdo_assign(&mut master, slave, RX_PDO_ASSIGN_INDEX, &desired.rx_groups);
+            let _ = write_pdo_assign(&mut master, slave, TX_PDO_ASSIGN_INDEX, &desired.tx_groups);
+        }
+        let rx_read = read_pdo_assign(&mut master, slave, RX_PDO_ASSIGN_INDEX);
+        let tx_read = read_pdo_assign(&mut master, slave, TX_PDO_ASSIGN_INDEX);
+
         master.map()?;
         let Some(info) = master.slaves.iter().find(|s| s.position == slave) else {
             return Err("EtherCAT 从站映射后丢失".into());
         };
         let out_bytes = info.output_bits.div_ceil(8);
         let in_bytes = info.input_bits.div_ceil(8);
-        if out_bytes != ABD_ETHERCAT_RX_BYTES || in_bytes != ABD_ETHERCAT_TX_BYTES {
+        let Some(mapping) =
+            EthercatPdoMapping::resolve(rx_read.as_deref(), tx_read.as_deref(), out_bytes, in_bytes)
+        else {
             self.ethercat_pdo_unsupported = true;
             self.push_log(
                 "info",
@@ -254,7 +480,7 @@ impl RtlinkDaemonState {
                 ),
             );
             return Ok(None);
-        }
+        };
 
         let desired_mode = self
             .rxpdo_values
@@ -266,7 +492,8 @@ impl RtlinkDaemonState {
         self.mbox_sequence = 1;
         let init_cmd =
             self.build_ethercat_command(0, desired_mode, 0, self.mbox_sequence, 0.0, 0.0, 0.0, None);
-        master.write_outputs(slave, &init_cmd)?;
+        let init_wire = mapping.pack_rx(&init_cmd);
+        master.write_outputs(slave, &init_wire)?;
         self.ethercat_last_cmd = init_cmd;
         master.start()?;
 
@@ -281,8 +508,8 @@ impl RtlinkDaemonState {
             "info",
             "ethercat",
             format!(
-                "EtherCAT 周期 PDO 已就绪 ({} · 从站 #{slave})",
-                self.ethercat_nic
+                "EtherCAT 周期 PDO 已就绪 ({} · 从站 #{slave} · Rx {}B / Tx {}B)",
+                self.ethercat_nic, mapping.rx_bytes, mapping.tx_bytes
             ),
         );
         self.revision += 1;
@@ -290,13 +517,16 @@ impl RtlinkDaemonState {
             master,
             nic: self.ethercat_nic.clone(),
             slave,
+            pdo_profile: self.ethercat_pdo_profile.clone(),
+            mapping,
         }))
     }
 
     pub(super) fn tick_ethercat_session(&mut self, live: &mut Option<LiveEthercatSession>) {
         if let Some(session) = live.as_ref()
             && (session.nic != self.ethercat_nic
-                || (self.ethercat_slave > 0 && session.slave != self.ethercat_slave))
+                || (self.ethercat_slave > 0 && session.slave != self.ethercat_slave)
+                || session.pdo_profile != self.ethercat_pdo_profile)
         {
             self.close_ethercat_session(live);
         }
@@ -418,7 +648,8 @@ impl RtlinkDaemonState {
                 eff_q as f32,
                 self.pending_sound_frame,
             );
-            if let Err(e) = session.master.write_outputs(session.slave, &cmd) {
+            let wire = session.mapping.pack_rx(&cmd);
+            if let Err(e) = session.master.write_outputs(session.slave, &wire) {
                 self.lost_ethercat(live, e);
                 return;
             }
@@ -449,10 +680,9 @@ impl RtlinkDaemonState {
                 return;
             }
         };
+        let mapping = session.mapping.clone();
 
-        if self.decode_ethercat_feedback(&inputs) {
-            let statusword = u16::from_le_bytes([inputs[0], inputs[1]]);
-            let fb_seq = u32::from_le_bytes([inputs[8], inputs[9], inputs[10], inputs[11]]);
+        if let Some((statusword, fb_seq)) = self.decode_ethercat_feedback_mapped(&inputs, &mapping) {
             self.revoke_faulted_enable(statusword);
             self.can_echo_received();
             self.record_hardware_sample();
@@ -545,5 +775,80 @@ mod tests {
         assert_eq!(s.txpdo_values["bus_voltage_v"], 48.5);
         assert_eq!(s.rxpdo_actual_values["rx_controlword"], 15.0);
         assert_eq!(s.diagnostics.active_masks().0, 0x0004);
+    }
+
+    #[test]
+    fn dynamic_pdo_mapping_supports_compact_standard_reordered_and_legacy_fallback() {
+        let compact = EthercatPdoMapping::compact();
+        assert_eq!((compact.rx_bytes, compact.tx_bytes), (32, 60));
+
+        let standard = EthercatPdoMapping::standard();
+        assert_eq!((standard.rx_bytes, standard.tx_bytes), (68, 280));
+
+        // Legacy monolithic firmware reports [0x1600]/[0x1A00] with 244/428 bytes.
+        let legacy = EthercatPdoMapping::resolve(
+            Some(&[RX_PDO_CONTROL]),
+            Some(&[TX_PDO_FEEDBACK]),
+            ABD_ETHERCAT_RX_BYTES,
+            ABD_ETHERCAT_TX_BYTES,
+        )
+        .unwrap();
+        assert_eq!(legacy, EthercatPdoMapping::full());
+
+        // Missing mandatory control or feedback group is rejected.
+        assert!(EthercatPdoMapping::from_assigned(&[RX_PDO_TUNING], &[TX_PDO_FEEDBACK]).is_none());
+        assert!(EthercatPdoMapping::from_assigned(&[RX_PDO_CONTROL], &[TX_PDO_ECHO]).is_none());
+        assert!(
+            EthercatPdoMapping::from_assigned(
+                &[RX_PDO_CONTROL, RX_PDO_CONTROL],
+                &[TX_PDO_FEEDBACK]
+            )
+            .is_none()
+        );
+
+        // Compact 32B/60B pack and decode.
+        let mut s = abd_ethercat_state();
+        s.profile.pdo.txpdo = serde_json::from_value(json!([
+            {"id":"statusword","name":"statusword","type":"u16","binding":{"mailboxOffset":124}},
+            {"id":"iq_a","name":"iq_a","type":"f32","binding":{"mailboxOffset":156}},
+            {"id":"bus_voltage_v","name":"bus_voltage_v","type":"f32","binding":{"mailboxOffset":168}}
+        ]))
+        .unwrap();
+        let cmd = s.build_ethercat_command(15, 9, 0, 77, 2.5, 0.0, 0.0, None);
+        let wire_rx = compact.pack_rx(&cmd);
+        assert_eq!(wire_rx.len(), 32);
+        assert_eq!(u32::from_le_bytes(wire_rx[4..8].try_into().unwrap()), 77);
+
+        let mut wire_tx = [0u8; 60];
+        wire_tx[0..2].copy_from_slice(&0x0027u16.to_le_bytes());
+        wire_tx[8..12].copy_from_slice(&99u32.to_le_bytes());
+        wire_tx[32..36].copy_from_slice(&3.5_f32.to_le_bytes());
+        wire_tx[44..48].copy_from_slice(&50.0_f32.to_le_bytes());
+        assert_eq!(
+            s.decode_ethercat_feedback_mapped(&wire_tx, &compact),
+            Some((0x0027, 99))
+        );
+        assert_eq!(s.txpdo_values["iq_a"], 3.5);
+        assert_eq!(s.txpdo_values["bus_voltage_v"], 50.0);
+
+        // Reordered TxPDO groups: [Diagnostics (148 B), Feedback (60 B)] = 208 B.
+        let reordered = EthercatPdoMapping::from_assigned(
+            &[RX_PDO_CONTROL],
+            &[TX_PDO_DIAGNOSTICS, TX_PDO_FEEDBACK],
+        )
+        .unwrap();
+        assert_eq!(reordered.tx_bytes, 208);
+        let mut reordered_wire = vec![0u8; 208];
+        reordered_wire[0..4].copy_from_slice(&DIAG_MAGIC.to_le_bytes());
+        reordered_wire[8..12].copy_from_slice(&0x0010u32.to_le_bytes());
+        reordered_wire[148..150].copy_from_slice(&0x0021u16.to_le_bytes());
+        reordered_wire[156..160].copy_from_slice(&123u32.to_le_bytes());
+        reordered_wire[180..184].copy_from_slice(&(-1.75_f32).to_le_bytes());
+        assert_eq!(
+            s.decode_ethercat_feedback_mapped(&reordered_wire, &reordered),
+            Some((0x0021, 123))
+        );
+        assert_eq!(s.txpdo_values["iq_a"], -1.75);
+        assert_eq!(s.diagnostics.active_masks().0, 0x0010);
     }
 }

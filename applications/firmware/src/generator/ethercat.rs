@@ -119,7 +119,7 @@ fn sii_for(p: &Value, name: &str) -> Vec<u8> {
     general[2] = 2;
     general[3] = 2;
     general[5] = 3;
-    general[12] = 0x11;
+    general[12] = 0x17;
     category(&mut data, &mut offset, 30, general);
     category(&mut data, &mut offset, 40, vec![1, 2, 3, 0]);
     let mut sm = Vec::new();
@@ -134,14 +134,26 @@ fn sii_for(p: &Value, name: &str) -> Vec<u8> {
         sm.extend([control, 0, 1, kind]);
     }
     category(&mut data, &mut offset, 41, sm);
-    for (id, index, sm, key) in [(50, 0x1a00, 3, "tx"), (51, 0x1600, 2, "rx")] {
+    for (id, sm, key, groups_key) in [(50, 3, "tx", "txGroups"), (51, 2, "rx", "rxGroups")] {
         let entries = array(&p[key]);
-        let mut bytes = word(index);
-        bytes.extend([entries.len() as u8, sm, 0, 0, 0, 0]);
-        for row in entries {
-            let (bits, _, _, datatype) = info(text(&row[2]));
-            bytes.extend(word(number(&row[0])));
-            bytes.extend([0, 0, datatype, bits, 0, 0]);
+        let mut bytes = Vec::new();
+        for group in array(&p[groups_key]) {
+            let index = number(&group["index"]);
+            let start = number(&group["start"]) as usize;
+            let count = number(&group["count"]) as usize;
+            let flags = if group["mandatory"] == true {
+                0x0013u32
+            } else {
+                0x0012u32
+            };
+            bytes.extend(word(index));
+            bytes.extend([count as u8, sm, 0, 0]);
+            bytes.extend(word(flags));
+            for row in &entries[start..start + count] {
+                let (bits, _, _, datatype) = info(text(&row[2]));
+                bytes.extend(word(number(&row[0])));
+                bytes.extend([0, 0, datatype, bits, 0, 0]);
+            }
         }
         category(&mut data, &mut offset, id, bytes);
     }
@@ -149,15 +161,32 @@ fn sii_for(p: &Value, name: &str) -> Vec<u8> {
     data
 }
 fn esi_for(p: &Value, name: &str) -> String {
-    let pdo = |tag: &str, index: u32, sm: u8, key: &str| {
-        let mut result = format!(
-            "<{tag} Fixed=\"1\" Mandatory=\"1\" Sm=\"{sm}\"><Index>#x{index:X}</Index><Name>{tag}</Name>"
-        );
-        for row in array(&p[key]) {
-            let (bits, _, datatype, _) = info(text(&row[2]));
-            result.push_str(&format!("<Entry><Index>#x{:X}</Index><SubIndex>0</SubIndex><BitLen>{bits}</BitLen><Name>{}</Name><DataType>{datatype}</DataType></Entry>",number(&row[0]),text(&row[1])));
+    let pdos = |tag: &str, sm: u8, key: &str, groups_key: &str| {
+        let entries = array(&p[key]);
+        let mut result = String::new();
+        for group in array(&p[groups_key]) {
+            let index = number(&group["index"]);
+            let pdo_name = text(&group["name"]);
+            let start = number(&group["start"]) as usize;
+            let count = number(&group["count"]) as usize;
+            let mandatory = if group["mandatory"] == true {
+                " Mandatory=\"1\""
+            } else {
+                ""
+            };
+            result.push_str(&format!(
+                "<{tag} Fixed=\"1\"{mandatory} Sm=\"{sm}\"><Index>#x{index:X}</Index><Name>{pdo_name}</Name>"
+            ));
+            for row in &entries[start..start + count] {
+                let (bits, _, datatype, _) = info(text(&row[2]));
+                result.push_str(&format!(
+                    "<Entry><Index>#x{:X}</Index><SubIndex>0</SubIndex><BitLen>{bits}</BitLen><Name>{}</Name><DataType>{datatype}</DataType></Entry>",
+                    number(&row[0]),
+                    text(&row[1])
+                ));
+            }
+            result.push_str(&format!("</{tag}>"));
         }
-        result.push_str(&format!("</{tag}>"));
         result
     };
     let config = sii_for(p, name)[..14]
@@ -165,15 +194,15 @@ fn esi_for(p: &Value, name: &str) -> String {
         .map(|byte| format!("{byte:02X}"))
         .collect::<String>();
     format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<EtherCATInfo Version=\"1.6\"><Vendor><Id>#x{:X}</Id><Name>FFTAI</Name></Vendor><Descriptions><Groups><Group><Type>{DEVICE_GROUP}</Type><Name>{DEVICE_GROUP}</Name></Group></Groups><Devices><Device Physics=\"YY\"><Type ProductCode=\"#x{:X}\" RevisionNo=\"#x{:X}\">{name}</Type><Name>{name}</Name><GroupType>{DEVICE_GROUP}</GroupType><Profile><ProfileNo>402</ProfileNo></Profile><Fmmu>Outputs</Fmmu><Fmmu>Inputs</Fmmu><Fmmu>MBoxState</Fmmu><Sm DefaultSize=\"128\" StartAddress=\"#x1000\" ControlByte=\"#x26\" Enable=\"1\">MBoxOut</Sm><Sm DefaultSize=\"128\" StartAddress=\"#x1080\" ControlByte=\"#x22\" Enable=\"1\">MBoxIn</Sm><Sm DefaultSize=\"{}\" StartAddress=\"#x1100\" ControlByte=\"#x64\" Enable=\"1\">Outputs</Sm><Sm DefaultSize=\"{}\" StartAddress=\"#x{:X}\" ControlByte=\"#x20\" Enable=\"1\">Inputs</Sm>{}{}<Mailbox DataLinkLayer=\"1\"><CoE SdoInfo=\"1\" PdoAssign=\"0\" PdoConfig=\"0\" CompleteAccess=\"0\"/></Mailbox><Eeprom><ByteSize>2048</ByteSize><ConfigData>{config}</ConfigData></Eeprom></Device></Devices></Descriptions></EtherCATInfo>\n",
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<EtherCATInfo Version=\"1.6\"><Vendor><Id>#x{:X}</Id><Name>FFTAI</Name></Vendor><Descriptions><Groups><Group><Type>{DEVICE_GROUP}</Type><Name>{DEVICE_GROUP}</Name></Group></Groups><Devices><Device Physics=\"YY\"><Type ProductCode=\"#x{:X}\" RevisionNo=\"#x{:X}\">{name}</Type><Name>{name}</Name><GroupType>{DEVICE_GROUP}</GroupType><Profile><ProfileNo>402</ProfileNo></Profile><Fmmu>Outputs</Fmmu><Fmmu>Inputs</Fmmu><Fmmu>MBoxState</Fmmu><Sm DefaultSize=\"128\" StartAddress=\"#x1000\" ControlByte=\"#x26\" Enable=\"1\">MBoxOut</Sm><Sm DefaultSize=\"128\" StartAddress=\"#x1080\" ControlByte=\"#x22\" Enable=\"1\">MBoxIn</Sm><Sm DefaultSize=\"{}\" StartAddress=\"#x1100\" ControlByte=\"#x64\" Enable=\"1\">Outputs</Sm><Sm DefaultSize=\"{}\" StartAddress=\"#x{:X}\" ControlByte=\"#x20\" Enable=\"1\">Inputs</Sm>{}{}<Mailbox DataLinkLayer=\"1\"><CoE SdoInfo=\"1\" PdoAssign=\"1\" PdoConfig=\"0\" CompleteAccess=\"0\"/></Mailbox><Eeprom><ByteSize>2048</ByteSize><ConfigData>{config}</ConfigData></Eeprom></Device></Devices></Descriptions></EtherCATInfo>\n",
         number(&p["vendorId"]),
         number(&p["productCode"]),
         number(&p["revision"]),
         number(&p["rxBytes"]),
         number(&p["txBytes"]),
         input_address(p),
-        pdo("RxPdo", 0x1600, 2, "rx"),
-        pdo("TxPdo", 0x1a00, 3, "tx")
+        pdos("RxPdo", 2, "rx", "rxGroups"),
+        pdos("TxPdo", 3, "tx", "txGroups")
     )
 }
 fn replace(source: String, pattern: &str, replacement: &str) -> Result<String, String> {
@@ -196,6 +225,139 @@ fn dictionary_object(
             "    {{\n        NULL,\n        NULL,\n        0x{index:04x},\n        {{{kind}, {flags}}},\n        {descriptor},\n        (const unsigned char *)\"{name}\\0\\xff\",\n        {data},\n        NULL,\n        NULL,\n        0\n    }}"
         ),
     )
+}
+
+fn dictionary_source(p: &Value, digest: &str) -> String {
+    let mut entries: Vec<(&Value, &str)> = array(&p["rx"])
+        .iter()
+        .map(|row| (row, "rx"))
+        .chain(array(&p["tx"]).iter().map(|row| (row, "tx")))
+        .collect();
+    entries.sort_by_key(|(row, _)| number(&row[0]));
+    let mut source = format!(
+        "#include \"ethercat_application.h\"\n#include \"ethercat_protocol.h\"\n\nEthercatCommand ethercat_rx_command;\nEthercatFeedback ethercat_tx_feedback;\n\nstatic uint32_t protocol_magic = ABD_PROTOCOL_MAGIC;\n\nstatic const uint8_t build_digest[32] = {{\n    {digest}\n}};\n\n"
+    );
+    let mut objects = Vec::<(u32, String)>::new();
+    for (row, dir) in entries {
+        let idx = number(&row[0]);
+        let name = text(&row[1]);
+        let member = row.get(3).and_then(Value::as_str).unwrap_or(name);
+        let (bits, kind, _, _) = info(text(&row[2]));
+        let key = format!("od_{idx:x}");
+        let (access, storage) = if dir == "rx" {
+            ("WRITE | OBJACCESS_RXPDOMAPPING", "ethercat_rx_command")
+        } else {
+            (" | OBJACCESS_TXPDOMAPPING", "ethercat_tx_feedback")
+        };
+        source.push_str(&format!(
+            "static const TSDOINFOENTRYDESC {key} = {{\n    DEFTYPE_{kind}, {bits}, ACCESS_READ{access}\n}};\n\n"
+        ));
+        objects.push(dictionary_object(
+            idx,
+            &format!("DEFTYPE_{kind}"),
+            "OBJCODE_VAR << 8",
+            &format!("&{key}"),
+            name,
+            &format!("&{storage}.{member}"),
+        ));
+    }
+    for (key, groups_key) in [("rx", "rxGroups"), ("tx", "txGroups")] {
+        let all = array(&p[key]);
+        for group in array(&p[groups_key]) {
+            let index = number(&group["index"]);
+            let name = text(&group["name"]);
+            let start = number(&group["start"]) as usize;
+            let count = number(&group["count"]) as usize;
+            let list = &all[start..start + count];
+            let map_key = format!("map_{index:x}");
+            let maps = list
+                .iter()
+                .map(|row| {
+                    format!(
+                        "{}u",
+                        number(&row[0]) * 65536 + info(text(&row[2])).0 as u32
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",\n        ");
+            let descriptions =
+                vec!["    {DEFTYPE_UNSIGNED32, 32, ACCESS_READ},"; list.len()].join("\n");
+            source.push_str(&format!(
+                "static struct {{\n    UINT16 count;\n    UINT32 values[{}];\n}} {map_key} = {{\n    {},\n    {{\n        {maps}\n    }}\n}};\n\nstatic const TSDOINFOENTRYDESC {map_key}_desc[] = {{\n    {{DEFTYPE_UNSIGNED8, 8, ACCESS_READ}},\n{descriptions}\n}};\n\n",
+                list.len(),
+                list.len()
+            ));
+            objects.push(dictionary_object(
+                index,
+                "DEFTYPE_PDOMAPPING",
+                &format!("{} | (OBJCODE_REC << 8)", list.len()),
+                &format!("{map_key}_desc"),
+                name,
+                &format!("&{map_key}"),
+            ));
+        }
+    }
+    for (index, groups_key, ty_name, var_name, desc_name, label) in [
+        (
+            0x1c12u32,
+            "rxGroups",
+            "EthercatRxPdoAssign",
+            "ethercat_rx_pdo_assign",
+            "assign_1c12_desc",
+            "RxPDO assignment",
+        ),
+        (
+            0x1c13u32,
+            "txGroups",
+            "EthercatTxPdoAssign",
+            "ethercat_tx_pdo_assign",
+            "assign_1c13_desc",
+            "TxPDO assignment",
+        ),
+    ] {
+        let groups = array(&p[groups_key]);
+        let defaults = groups
+            .iter()
+            .map(|g| format!("0x{:04x}u", number(&g["index"])))
+            .collect::<Vec<_>>()
+            .join(", ");
+        source.push_str(&format!(
+            "{ty_name} {var_name} = {{{}, {{{defaults}}}}};\n\nstatic const TSDOINFOENTRYDESC {desc_name}[] = {{\n    {{DEFTYPE_UNSIGNED8, 8, ACCESS_READ | ACCESS_WRITE_PREOP}},\n    {{DEFTYPE_UNSIGNED16, 16, ACCESS_READ | ACCESS_WRITE_PREOP}},\n}};\n\n",
+            groups.len()
+        ));
+        objects.push((
+            index,
+            format!(
+                "    {{\n        NULL,\n        NULL,\n        0x{index:04x},\n        {{DEFTYPE_UNSIGNED16, {} | (OBJCODE_ARR << 8)}},\n        {desc_name},\n        (const unsigned char *)\"{label}\\0\\xff\",\n        &{var_name},\n        NULL,\n        ethercat_pdo_assign_write,\n        0\n    }}",
+                groups.len()
+            ),
+        ));
+    }
+    source.push_str("static const TSDOINFOENTRYDESC protocol_desc = {DEFTYPE_UNSIGNED32, 32, ACCESS_READ};\nstatic const TSDOINFOENTRYDESC digest_desc = {DEFTYPE_OCTETSTRING, 256, ACCESS_READ};\n\n");
+    objects.push(dictionary_object(
+        0x2000,
+        "DEFTYPE_UNSIGNED32",
+        "OBJCODE_VAR << 8",
+        "&protocol_desc",
+        "ABD protocol",
+        "&protocol_magic",
+    ));
+    objects.push(dictionary_object(
+        0x2001,
+        "DEFTYPE_OCTETSTRING",
+        "OBJCODE_VAR << 8",
+        "&digest_desc",
+        "Build identity",
+        "(void *)build_digest",
+    ));
+    source.push_str("static UINT32 restart_signature = 0x52535431u;\nstatic const TSDOINFOENTRYDESC restart_desc = {DEFTYPE_UNSIGNED32, 32, ACCESS_READWRITE};\n\n");
+    objects.push((0x2002, "    {NULL, NULL, 0x2002, {DEFTYPE_UNSIGNED32, OBJCODE_VAR << 8}, &restart_desc, (const unsigned char *)\"Restart\\0\\xff\", &restart_signature, NULL, ethercat_restart_write, 0}".into()));
+    objects.sort_by_key(|(id, _)| *id);
+    source.push_str(&format!(
+        "TOBJECT ApplicationObjDic[] = {{\n{},\n    {{NULL, NULL, 0xffff, {{0, 0}}, NULL, NULL, NULL, NULL, NULL, 0}}\n}};\n",
+        objects.into_iter().map(|(_, value)| value).collect::<Vec<_>>().join(",\n")
+    ));
+    source
 }
 
 pub fn generate(root: &Path, ssc: &Path, build_id: &str, project: &Value) -> Result<(), String> {
@@ -309,104 +471,7 @@ pub fn generate(root: &Path, ssc: &Path, build_id: &str, project: &Value) -> Res
         }
         write(&vendor.join(name), source)?;
     }
-    let mut entries: Vec<(&Value, &str)> = array(&protocol()["rx"])
-        .iter()
-        .map(|row| (row, "rx"))
-        .chain(array(&protocol()["tx"]).iter().map(|row| (row, "tx")))
-        .collect();
-    entries.sort_by_key(|(row, _)| number(&row[0]));
-    let mut source = format!(
-        "#include \"ethercat_application.h\"\n#include \"ethercat_protocol.h\"\n\nEthercatCommand ethercat_rx_command;\nEthercatFeedback ethercat_tx_feedback;\n\nstatic uint32_t protocol_magic = ABD_PROTOCOL_MAGIC;\n\nstatic const uint8_t build_digest[32] = {{\n    {digest}\n}};\n\n"
-    );
-    let mut objects = Vec::<(u32, String)>::new();
-    for (row, dir) in entries {
-        let idx = number(&row[0]);
-        let name = text(&row[1]);
-        let member = row.get(3).and_then(Value::as_str).unwrap_or(name);
-        let (bits, kind, _, _) = info(text(&row[2]));
-        let key = format!("od_{idx:x}");
-        let (access, storage) = if dir == "rx" {
-            ("WRITE | OBJACCESS_RXPDOMAPPING", "ethercat_rx_command")
-        } else {
-            (" | OBJACCESS_TXPDOMAPPING", "ethercat_tx_feedback")
-        };
-        source.push_str(&format!(
-            "static const TSDOINFOENTRYDESC {key} = {{\n    DEFTYPE_{kind}, {bits}, ACCESS_READ{access}\n}};\n\n"
-        ));
-        objects.push(dictionary_object(
-            idx,
-            &format!("DEFTYPE_{kind}"),
-            "OBJCODE_VAR << 8",
-            &format!("&{key}"),
-            name,
-            &format!("&{storage}.{member}"),
-        ));
-    }
-    for (index, key) in [(0x1600, "rx"), (0x1a00, "tx")] {
-        let list = array(&protocol()[key]);
-        let key = format!("map_{index:x}");
-        let maps = list
-            .iter()
-            .map(|row| {
-                format!(
-                    "{}u",
-                    number(&row[0]) * 65536 + info(text(&row[2])).0 as u32
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(",\n        ");
-        let descriptions =
-            vec!["    {DEFTYPE_UNSIGNED32, 32, ACCESS_READ},"; list.len()].join("\n");
-        source.push_str(&format!(
-            "static struct {{\n    UINT16 count;\n    UINT32 values[{}];\n}} {key} = {{\n    {},\n    {{\n        {maps}\n    }}\n}};\n\nstatic const TSDOINFOENTRYDESC {key}_desc[] = {{\n    {{DEFTYPE_UNSIGNED8, 8, ACCESS_READ}},\n{descriptions}\n}};\n\n", list.len(), list.len()
-        ));
-        objects.push(dictionary_object(
-            index,
-            "DEFTYPE_PDOMAPPING",
-            &format!("{} | (OBJCODE_REC << 8)", list.len()),
-            &format!("{key}_desc"),
-            "PDO mapping",
-            &format!("&{key}"),
-        ));
-    }
-    for (index, map) in [(0x1c12, 0x1600), (0x1c13, 0x1a00)] {
-        let key = format!("assign_{index:x}");
-        source.push_str(&format!(
-            "static struct {{\n    UINT16 count;\n    UINT16 value;\n}} {key} = {{1, {map}}};\n\nstatic const TSDOINFOENTRYDESC {key}_desc[] = {{\n    {{DEFTYPE_UNSIGNED8, 8, ACCESS_READ}},\n    {{DEFTYPE_UNSIGNED16, 16, ACCESS_READ}},\n}};\n\n"
-        ));
-        objects.push(dictionary_object(
-            index,
-            "DEFTYPE_UNSIGNED16",
-            "1 | (OBJCODE_ARR << 8)",
-            &format!("{key}_desc"),
-            "PDO assignment",
-            &format!("&{key}"),
-        ));
-    }
-    source.push_str("static const TSDOINFOENTRYDESC protocol_desc = {DEFTYPE_UNSIGNED32, 32, ACCESS_READ};\nstatic const TSDOINFOENTRYDESC digest_desc = {DEFTYPE_OCTETSTRING, 256, ACCESS_READ};\n\n");
-    objects.push(dictionary_object(
-        0x2000,
-        "DEFTYPE_UNSIGNED32",
-        "OBJCODE_VAR << 8",
-        "&protocol_desc",
-        "ABD protocol",
-        "&protocol_magic",
-    ));
-    objects.push(dictionary_object(
-        0x2001,
-        "DEFTYPE_OCTETSTRING",
-        "OBJCODE_VAR << 8",
-        "&digest_desc",
-        "Build identity",
-        "(void *)build_digest",
-    ));
-    source.push_str("static UINT32 restart_signature = 0x52535431u;\nstatic const TSDOINFOENTRYDESC restart_desc = {DEFTYPE_UNSIGNED32, 32, ACCESS_READWRITE};\n\n");
-    objects.push((0x2002, "    {NULL, NULL, 0x2002, {DEFTYPE_UNSIGNED32, OBJCODE_VAR << 8}, &restart_desc, (const unsigned char *)\"Restart\\0\\xff\", &restart_signature, NULL, ethercat_restart_write, 0}".into()));
-    objects.sort_by_key(|(id, _)| *id);
-    source.push_str(&format!(
-        "TOBJECT ApplicationObjDic[] = {{\n{},\n    {{NULL, NULL, 0xffff, {{0, 0}}, NULL, NULL, NULL, NULL, NULL, 0}}\n}};\n",
-        objects.into_iter().map(|(_, value)| value).collect::<Vec<_>>().join(",\n")
-    ));
+    let source = dictionary_source(protocol(), &digest);
     write(
         &root.join("firmware/application/communication/ethercat/config/ethercat_dictionary.c"),
         source,
@@ -472,5 +537,51 @@ mod tests {
         assert!(device_name(&json!({"name":"轴".repeat(86)})).is_err());
         assert!(device_name(&json!({"name":"x".repeat(252)})).is_err());
         assert!(device_name(&json!({"name":"  "})).is_err());
+    }
+
+    #[test]
+    fn dynamic_pdo_groups_partition_protocol_and_generate_preop_assign() {
+        let p = protocol();
+        for (entries_key, groups_key, bytes_key) in [
+            ("rx", "rxGroups", "rxBytes"),
+            ("tx", "txGroups", "txBytes"),
+        ] {
+            let entries = array(&p[entries_key]);
+            let groups = array(&p[groups_key]);
+            let mut cursor = 0usize;
+            let mut total_bytes = 0u32;
+            for group in groups {
+                let start = number(&group["start"]) as usize;
+                let count = number(&group["count"]) as usize;
+                assert_eq!(start, cursor);
+                let slice_bytes: u32 = entries[start..start + count]
+                    .iter()
+                    .map(|row| u32::from(info(text(&row[2])).0) / 8)
+                    .sum();
+                assert_eq!(slice_bytes, number(&group["bytes"]));
+                total_bytes += slice_bytes;
+                cursor += count;
+            }
+            assert_eq!(cursor, entries.len());
+            assert_eq!(total_bytes, number(&p[bytes_key]));
+        }
+
+        let xml = esi_for(p, "NEO_TEST");
+        assert!(xml.contains(r#"<CoE SdoInfo="1" PdoAssign="1" PdoConfig="0" CompleteAccess="0"/>"#));
+        assert!(xml.contains(r#"<RxPdo Fixed="1" Mandatory="1" Sm="2"><Index>#x1600</Index><Name>RxPdoControl</Name>"#));
+        assert!(xml.contains(r#"<RxPdo Fixed="1" Sm="2"><Index>#x1601</Index><Name>RxPdoTuning</Name>"#));
+        assert!(xml.contains(r#"<RxPdo Fixed="1" Sm="2"><Index>#x1602</Index><Name>RxPdoMonitor</Name>"#));
+        assert!(xml.contains(r#"<TxPdo Fixed="1" Mandatory="1" Sm="3"><Index>#x1A00</Index><Name>TxPdoFeedback</Name>"#));
+        assert!(xml.contains(r#"<TxPdo Fixed="1" Sm="3"><Index>#x1A01</Index><Name>TxPdoEcho</Name>"#));
+        assert!(xml.contains(r#"<TxPdo Fixed="1" Sm="3"><Index>#x1A02</Index><Name>TxPdoDiagnostics</Name>"#));
+        assert!(xml.contains(r#"<TxPdo Fixed="1" Sm="3"><Index>#x1A03</Index><Name>TxPdoMonitor</Name>"#));
+
+        let dict = dictionary_source(p, "0");
+        assert!(dict.contains("EthercatRxPdoAssign ethercat_rx_pdo_assign = {3, {0x1600u, 0x1601u, 0x1602u}};"));
+        assert!(dict.contains("EthercatTxPdoAssign ethercat_tx_pdo_assign = {4, {0x1a00u, 0x1a01u, 0x1a02u, 0x1a03u}};"));
+        assert!(dict.contains("ACCESS_READ | ACCESS_WRITE_PREOP"));
+        assert!(dict.contains("ethercat_pdo_assign_write"));
+        assert!(dict.contains("0x1602"));
+        assert!(dict.contains("0x1a03"));
     }
 }

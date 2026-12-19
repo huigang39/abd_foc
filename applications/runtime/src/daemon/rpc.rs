@@ -166,6 +166,16 @@ pub(super) fn handle_with_progress(
                 state.ethercat_slave = (slv.round() as u16).clamp(1, 255);
                 state.ethercat_pdo_unsupported = false;
             }
+            if let Some(pdo_profile) = params["ethercatPdoProfile"].as_str() {
+                let normalized = match pdo_profile.trim().to_ascii_lowercase().as_str() {
+                    "compact" => "compact",
+                    "full" => "full",
+                    "slave" => "slave",
+                    _ => "auto",
+                };
+                state.ethercat_pdo_profile = normalized.to_owned();
+                state.ethercat_pdo_unsupported = false;
+            }
             if let Some(adp) = params["canfdAdapter"].as_str() {
                 state.canfd_adapter = adp.to_owned();
             }

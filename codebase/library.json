@@ -895,6 +895,21 @@
       "distributedExecution": "communication"
     },
     {
+      "path": "firmware/application/communication/ethercat/ethercat_pdo.c",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm4",
+      "feature": "ethercat",
+      "distributedExecution": "communication"
+    },
+    {
+      "path": "firmware/application/communication/ethercat/ethercat_pdo.h",
+      "moduleId": "app-communication",
+      "layer": "application",
+      "core": "cm4",
+      "feature": "ethercat"
+    },
+    {
       "path": "firmware/application/communication/ethercat/ethercat_poll.h",
       "moduleId": "app-communication",
       "layer": "application",

@@ -104,6 +104,7 @@ impl RtlinkDaemonState {
             "firmwareFile": self.firmware_file,
             "ethercatNic": self.ethercat_nic,
             "ethercatSlave": if self.ethercat_slave > 0 { json!(self.ethercat_slave) } else { Value::Null },
+            "ethercatPdoProfile": self.ethercat_pdo_profile,
             "canfdAdapter": self.canfd_adapter,
             "canfdAdapters": self.canfd_adapters,
             "canfdNodeId": self.canfd_node_id,

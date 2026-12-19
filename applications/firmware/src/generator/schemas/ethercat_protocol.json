@@ -5,6 +5,66 @@
   "revision": 14,
   "rxBytes": 244,
   "txBytes": 428,
+  "rxGroups": [
+    {
+      "index": 5632,
+      "name": "RxPdoControl",
+      "start": 0,
+      "count": 10,
+      "bytes": 32,
+      "mandatory": true
+    },
+    {
+      "index": 5633,
+      "name": "RxPdoTuning",
+      "start": 10,
+      "count": 9,
+      "bytes": 36,
+      "mandatory": false
+    },
+    {
+      "index": 5634,
+      "name": "RxPdoMonitor",
+      "start": 19,
+      "count": 44,
+      "bytes": 176,
+      "mandatory": false
+    }
+  ],
+  "txGroups": [
+    {
+      "index": 6656,
+      "name": "TxPdoFeedback",
+      "start": 0,
+      "count": 17,
+      "bytes": 60,
+      "mandatory": true
+    },
+    {
+      "index": 6657,
+      "name": "TxPdoEcho",
+      "start": 17,
+      "count": 20,
+      "bytes": 72,
+      "mandatory": false
+    },
+    {
+      "index": 6658,
+      "name": "TxPdoDiagnostics",
+      "start": 37,
+      "count": 37,
+      "bytes": 148,
+      "mandatory": false
+    },
+    {
+      "index": 6659,
+      "name": "TxPdoMonitor",
+      "start": 74,
+      "count": 37,
+      "bytes": 148,
+      "mandatory": false
+    }
+  ],
   "rx": [
     [
       24640,
