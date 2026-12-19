@@ -1,0 +1,351 @@
+use super::*;
+
+pub(in crate::daemon) const CONTROLWORD_TUNING_WRITE: u16 = 0x1000;
+pub(in crate::daemon) const CANFD_TUNING_COB_BASE: u16 = 0x240;
+pub(in crate::daemon) const SLOT_COUNT: usize = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::daemon) struct SlotSpec {
+    pub slot: usize,
+    pub bit: u32,
+    pub pdo_key: &'static str,
+    pub sdo_keys: &'static [&'static str],
+    pub min: f64,
+    pub max: f64,
+}
+
+pub(in crate::daemon) const SLOTS: [SlotSpec; SLOT_COUNT] = [
+    SlotSpec {
+        slot: 0,
+        bit: 1 << 0,
+        pdo_key: "pd_kp",
+        sdo_keys: &["param.4320", "param.4340"],
+        min: 0.0,
+        max: 1000.0,
+    },
+    SlotSpec {
+        slot: 1,
+        bit: 1 << 1,
+        pdo_key: "pd_kd",
+        sdo_keys: &["param.4330", "param.4350"],
+        min: 0.0,
+        max: 1000.0,
+    },
+    SlotSpec {
+        slot: 2,
+        bit: 1 << 2,
+        pdo_key: "velocity_kp",
+        sdo_keys: &["param.4420", "param.4450"],
+        min: 0.0,
+        max: 1000.0,
+    },
+    SlotSpec {
+        slot: 3,
+        bit: 1 << 3,
+        pdo_key: "velocity_ki",
+        sdo_keys: &["param.4430", "param.4460"],
+        min: 0.0,
+        max: 1000.0,
+    },
+    SlotSpec {
+        slot: 4,
+        bit: 1 << 4,
+        pdo_key: "position_kp",
+        sdo_keys: &["param.4520"],
+        min: 0.0,
+        max: 1000.0,
+    },
+    SlotSpec {
+        slot: 5,
+        bit: 1 << 5,
+        pdo_key: "torque_kt",
+        sdo_keys: &["param.4220"],
+        min: 0.0,
+        max: 1000.0,
+    },
+    SlotSpec {
+        slot: 6,
+        bit: 1 << 6,
+        pdo_key: "torque_ks",
+        sdo_keys: &["param.4230"],
+        min: 0.0,
+        max: 100.0,
+    },
+    SlotSpec {
+        slot: 7,
+        bit: 1 << 7,
+        pdo_key: "torque_kv",
+        sdo_keys: &["param.4240"],
+        min: 0.0,
+        max: 1000.0,
+    },
+];
+
+pub(in crate::daemon) fn find_slot(key: &str) -> Option<&'static SlotSpec> {
+    let bare = key
+        .strip_prefix("rxpdo.")
+        .or_else(|| key.strip_prefix("sdo."))
+        .unwrap_or(key);
+    SLOTS
+        .iter()
+        .find(|spec| spec.pdo_key == bare || spec.sdo_keys.contains(&bare))
+}
+
+pub(in crate::daemon) fn encode_canfd_tuning_frame(
+    mask: u32,
+    values: &[f32; SLOT_COUNT],
+) -> [u8; 48] {
+    let mut payload = [0u8; 48];
+    payload[0..4].copy_from_slice(&mask.to_le_bytes());
+    for (i, &val) in values.iter().enumerate() {
+        let off = 4 + i * 4;
+        payload[off..off + 4].copy_from_slice(&val.to_le_bytes());
+    }
+    payload
+}
+
+impl RtlinkDaemonState {
+    pub(in crate::daemon) fn pdo_tuning_supported(&self) -> bool {
+        if !self.connected {
+            return false;
+        }
+        if self.has_seqlock_mailbox() || self.has_canfd_pdo() {
+            return true;
+        }
+        if self.has_ethercat_pdo() {
+            return self.ethercat_pdo_active && self.ethercat_has_rx_tuning;
+        }
+        false
+    }
+
+    pub(in crate::daemon) fn stage_pdo_tuning_entry(
+        &mut self,
+        spec: &SlotSpec,
+        raw: f64,
+    ) -> Result<(), String> {
+        let value = raw as f32;
+        if !raw.is_finite() || !value.is_finite() {
+            return Err(format!("参数 {} 数值无效", spec.pdo_key));
+        }
+        let mut min = spec.min;
+        let mut max = spec.max;
+        if let Some(entries) = self.parameters.entries.as_deref()
+            && let Some(entry) = entries.iter().find(|e| {
+                e["id"]
+                    .as_str()
+                    .is_some_and(|id| spec.sdo_keys.contains(&id))
+            })
+        {
+            if entry["writable"] != true {
+                return Err(format!("参数 {} 当前不可写", spec.pdo_key));
+            }
+            if entry["requiresDisabled"] == true && self.is_drive_enabled() {
+                return Err(format!("参数 {} 需要先失能再修改", spec.pdo_key));
+            }
+            if let Some(lo) = entry["min"].as_f64() {
+                min = min.max(lo);
+            }
+            if let Some(hi) = entry["max"].as_f64() {
+                max = max.min(hi);
+            }
+        }
+        let val64 = f64::from(value);
+        if !(min..=max).contains(&val64) {
+            return Err(format!(
+                "参数 {} 超出范围 [{min}, {max}]",
+                spec.pdo_key
+            ));
+        }
+        self.pending_tuning_mask |= spec.bit;
+        self.pending_tuning_values[spec.slot] = value;
+        self.rxpdo_values
+            .insert(spec.pdo_key.to_owned(), json!(value));
+        self.rxpdo_actual_values
+            .insert(format!("rx_{}", spec.pdo_key), val64);
+        for &sdo_key in spec.sdo_keys {
+            self.sdo_values.insert(sdo_key.to_owned(), json!(value));
+        }
+        if let Some(entries) = self.parameters.entries.as_mut() {
+            let mut updated = false;
+            for entry in entries.iter_mut() {
+                if entry["id"]
+                    .as_str()
+                    .is_some_and(|id| spec.sdo_keys.contains(&id))
+                {
+                    entry["value"] = json!(value);
+                    if !entry["savedValue"].is_null() {
+                        entry["modified"] = json!(entry["savedValue"] != entry["value"]);
+                    }
+                    updated = true;
+                }
+            }
+            if updated {
+                self.parameters.generation = self.parameters.generation.wrapping_add(1);
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::daemon) fn sync_tuning_pdo_from_sdo(&mut self) {
+        for spec in SLOTS {
+            let live = self
+                .parameters
+                .entries
+                .as_deref()
+                .and_then(|entries| {
+                    entries.iter().find_map(|entry| {
+                        entry["id"]
+                            .as_str()
+                            .filter(|id| spec.sdo_keys.contains(id))
+                            .and_then(|_| {
+                                entry["activeValue"]
+                                    .as_f64()
+                                    .or_else(|| entry["value"].as_f64())
+                            })
+                    })
+                })
+                .or_else(|| {
+                    spec.sdo_keys
+                        .iter()
+                        .find_map(|key| self.sdo_values.get(*key).and_then(as_f64))
+                });
+            if let Some(val) = live.filter(|v| v.is_finite()) {
+                let v = val as f32;
+                self.rxpdo_values.insert(spec.pdo_key.to_owned(), json!(v));
+            }
+        }
+    }
+
+    pub(in crate::daemon) fn apply_pdo_tuning_rpc(&mut self, params: &Value) -> Result<(), String> {
+        if !self.connected {
+            return Err("尚未连接关节设备，无法动态修改调参 PDO".into());
+        }
+        if !self.pdo_tuning_supported() {
+            if self.transport == "ethercat" && self.ethercat_pdo_active && !self.ethercat_has_rx_tuning
+            {
+                return Err(
+                    "当前 EtherCAT 精简 PDO 档位未启用 RxPdoTuning，请切换为自动或完整档位".into(),
+                );
+            }
+            return Err("当前连接方式不支持 PDO 动态调参".into());
+        }
+        if let Some(expected) = params["expectedSessionId"].as_i64()
+            && self.device_session.as_ref().map(|s| s.id) != Some(expected)
+        {
+            return Err("设备会话已变化，未下发调参".into());
+        }
+        if let Some(expected) = params["expectedMode"].as_i64()
+            && self.motion_mode() != expected
+        {
+            return Err("控制模式已切换，未下发调参".into());
+        }
+        let values = params["values"]
+            .as_object()
+            .filter(|m| !m.is_empty())
+            .ok_or("缺少调参参数 values")?;
+
+        let mut parsed: Vec<(&'static SlotSpec, f64)> = Vec::with_capacity(values.len());
+        for (key, val) in values {
+            let spec = find_slot(key).ok_or_else(|| format!("不支持通过 PDO 动态修改参数 {key}"))?;
+            let num = as_f64(val).ok_or_else(|| format!("参数 {key} 必须是有效数值"))?;
+            let value = num as f32;
+            if !num.is_finite() || !value.is_finite() {
+                return Err(format!("参数 {key} 数值无效"));
+            }
+            let val64 = f64::from(value);
+            if !(spec.min..=spec.max).contains(&val64) {
+                return Err(format!("参数 {key} 超出范围 [{}, {}]", spec.min, spec.max));
+            }
+            parsed.push((spec, num));
+        }
+
+        for (spec, num) in parsed {
+            self.stage_pdo_tuning_entry(spec, num)?;
+        }
+        self.last_cmd_write_at = None;
+        self.revision += 1;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slot_lookup_matches_pdo_and_sdo_keys() {
+        assert_eq!(find_slot("pd_kp").unwrap().slot, 0);
+        assert_eq!(find_slot("param.4320").unwrap().slot, 0);
+        assert_eq!(find_slot("param.4340").unwrap().slot, 0);
+        assert_eq!(find_slot("velocity_kp").unwrap().slot, 2);
+        assert_eq!(find_slot("rxpdo.velocity_ki").unwrap().slot, 3);
+        assert_eq!(find_slot("param.4460").unwrap().slot, 3);
+        assert_eq!(find_slot("param.4520").unwrap().slot, 4);
+        assert_eq!(find_slot("torque_kt").unwrap().slot, 5);
+        assert_eq!(find_slot("param.4230").unwrap().slot, 6);
+        assert_eq!(find_slot("torque_kv").unwrap().slot, 7);
+        assert!(find_slot("speed_kd").is_none());
+        assert!(find_slot("position_ki").is_none());
+        assert!(find_slot("position_kd").is_none());
+    }
+
+    #[test]
+    fn canfd_tuning_frame_packs_mask_and_eight_floats() {
+        let vals = [1.0f32, 0.2, 5.0, 10.0, 20.0, 1.5, 0.01, 30.0];
+        let buf = encode_canfd_tuning_frame(0xA5, &vals);
+        assert_eq!(u32::from_le_bytes(buf[0..4].try_into().unwrap()), 0xA5);
+        for (i, expected) in vals.iter().enumerate() {
+            let off = 4 + i * 4;
+            assert_eq!(
+                f32::from_le_bytes(buf[off..off + 4].try_into().unwrap()),
+                *expected
+            );
+        }
+    }
+
+    #[test]
+    fn rpc_tuning_updates_pending_mask_rxpdo_and_sdo_entries() {
+        let mut s = RtlinkDaemonState::initialize(None, None);
+        s.connected = true;
+        s.transport = "ethercat".into();
+        s.ethercat_nic = "eth0".into();
+        s.ethercat_pdo_active = true;
+        s.ethercat_has_rx_tuning = true;
+        s.profile.connection.mailbox = Some(MailboxProtocolSpec::default());
+        s.parameters.entries = Some(vec![json!({
+            "id": "param.4450",
+            "type": "f32",
+            "min": 0.0,
+            "max": 1000.0,
+            "value": 5.0,
+            "savedValue": 5.0,
+            "modified": false,
+            "writable": true,
+            "requiresDisabled": false
+        })]);
+
+        assert!(s
+            .apply_pdo_tuning_rpc(&json!({"values": {"param.4450": 9.25, "torque_ks": 0.015}}))
+            .is_ok());
+        assert_eq!(s.pending_tuning_mask, (1 << 2) | (1 << 6));
+        assert_eq!(s.pending_tuning_values[2], 9.25);
+        assert_eq!(s.pending_tuning_values[6], 0.015);
+        assert_eq!(s.rxpdo_values["velocity_kp"], json!(9.25));
+        assert_eq!(s.sdo_values["param.4450"], json!(9.25));
+        let entry = &s.parameters.entries.as_ref().unwrap()[0];
+        assert_eq!(entry["value"], json!(9.25));
+        assert_eq!(entry["modified"], json!(true));
+
+        // Compact EtherCAT profile without RxPdoTuning must reject PDO tuning
+        s.ethercat_has_rx_tuning = false;
+        assert!(s
+            .apply_pdo_tuning_rpc(&json!({"values": {"velocity_kp": 6.0}}))
+            .is_err());
+
+        // Out-of-range torque_ks > 100 must fail
+        s.ethercat_has_rx_tuning = true;
+        assert!(s
+            .apply_pdo_tuning_rpc(&json!({"values": {"torque_ks": 120.0}}))
+            .is_err());
+    }
+}

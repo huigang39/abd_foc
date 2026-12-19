@@ -1,5 +1,38 @@
 #include "high_frequency_injection.h"
 #include <math.h>
+#include <stdatomic.h>
+
+volatile SoundPcmStream sound_pcm_stream;
+
+_Static_assert(sizeof(SoundPcmStream) == 64u + SOUND_PCM_RING_SIZE, "sound pcm stream layout");
+
+void sound_pcm_stream_init(void) {
+    if (sound_pcm_stream.magic == SOUND_PCM_MAGIC &&
+        sound_pcm_stream.version == SOUND_PCM_VERSION &&
+        sound_pcm_stream.capacity == SOUND_PCM_RING_SIZE)
+        return;
+    sound_pcm_stream.version = SOUND_PCM_VERSION;
+    sound_pcm_stream.capacity = SOUND_PCM_RING_SIZE;
+    sound_pcm_stream.sample_rate_hz = 16000u;
+    sound_pcm_stream.flags = 0u;
+    sound_pcm_stream.generation = 0u;
+    sound_pcm_stream.write_pos = 0u;
+    sound_pcm_stream.read_pos = 0u;
+    sound_pcm_stream.amplitude_a = 0.0f;
+    sound_pcm_stream.underruns = 0u;
+    sound_pcm_stream.seek_pos = 0u;
+    atomic_thread_fence(memory_order_release);
+    sound_pcm_stream.magic = SOUND_PCM_MAGIC;
+}
+
+static float ulaw_decode(uint8_t u) {
+    u = (uint8_t)(~u);
+    const int sign = (u & 0x80u) ? -1 : 1;
+    const uint32_t exponent = (uint32_t)((u >> 4) & 0x07u);
+    const uint32_t mantissa = (uint32_t)(u & 0x0fu);
+    const int32_t mag = (int32_t)((((mantissa << 3) + 0x84u) << exponent) - 0x84u);
+    return (float)(sign * mag) * (1.0f / 32124.0f);
+}
 
 static const float sine_table[257] = {
     0.000000000e+00f, 2.454122852e-02f, 4.906767433e-02f, 7.356456360e-02f, 9.801714033e-02f, 1.224106752e-01f, 1.467304745e-01f, 1.709618888e-01f,
@@ -37,20 +70,229 @@ static const float sine_table[257] = {
     -2.449293598e-16f
 };
 
-static float oscillator(uint32_t phase, const SoundOscillatorReference *reference) {
+static float sine_lookup(uint32_t phase) {
     const uint32_t index = phase >> 24;
     const float fraction = (float)(phase & 0xffffffu) * (1.0f / 16777216.0f);
-    const float sine = sine_table[index] + fraction * (sine_table[index + 1] - sine_table[index]);
-    if (reference->third == 0 && reference->fifth == 0)
-        return sine;
-    const float square = sine * sine;
-    return sine + reference->third * sine * (3 - 4 * square) +
-        reference->fifth * sine * (5 - 20 * square + 16 * square * square);
+    return sine_table[index] + fraction * (sine_table[index + 1] - sine_table[index]);
 }
 
-float high_frequency_injection_step(HighFrequencyInjection *state,
-                                    const SoundFrame *frame,
-                                    uint32_t now_us, float current_limit_a) {
+static float oscillator_sample(uint32_t phase, const SoundOscillatorReference *reference,
+                               float *derivative_out) {
+    const float s = sine_lookup(phase);
+    const float c = sine_lookup(phase + 0x40000000u);
+    if (reference->second == 0 && reference->third == 0 && reference->fifth == 0) {
+        *derivative_out = c;
+        return s;
+    }
+    const float s2 = s * s;
+    const float c2 = c * c;
+    float value = s;
+    float deriv = c;
+    if (reference->second != 0) {
+        value += reference->second * (2.0f * s * c);
+        deriv += reference->second * 2.0f * (2.0f * c2 - 1.0f);
+    }
+    if (reference->third != 0) {
+        value += reference->third * s * (3.0f - 4.0f * s2);
+        deriv += reference->third * 3.0f * c * (4.0f * c2 - 3.0f);
+    }
+    if (reference->fifth != 0) {
+        value += reference->fifth * s * (5.0f - 20.0f * s2 + 16.0f * s2 * s2);
+        deriv += reference->fifth * 5.0f * c * (16.0f * c2 * c2 - 20.0f * c2 + 5.0f);
+    }
+    *derivative_out = deriv;
+    return value;
+}
+
+static float soft_limit(float x, float limit) {
+    if (limit <= 0.0f)
+        return 0.0f;
+    const float ax = fabsf(x);
+    const float knee = 0.80f * limit;
+    if (ax <= knee)
+        return x;
+    const float head = limit - knee;
+    const float over = ax - knee;
+    const float mag = knee + head * (over / (over + head));
+    return x < 0.0f ? -mag : mag;
+}
+
+static float drum_noise(SoundDrumState *d) {
+    uint32_t x = d->prng ? d->prng : 0x2468ace1u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    d->prng = x;
+    const float white = (float)(int32_t)x * (1.0f / 2147483648.0f);
+    const float hp = white - d->hp_prev;
+    d->hp_prev = d->hp_prev * 0.72f + white * 0.28f;
+    return fmaxf(-1.0f, fminf(1.0f, hp * 0.75f));
+}
+
+static void drum_trigger(SoundDrumState *d, const SoundDrumReference *ref,
+                         uint32_t now_us, float current_limit_a) {
+    if (d->duck_gain <= 0.0f)
+        d->duck_gain = 1.0f;
+    if (!ref->sequence || ref->sequence == d->sequence)
+        return;
+    d->sequence = ref->sequence;
+    if (now_us - ref->received_us >= 100000u || !isfinite(ref->peak_a) || ref->peak_a <= 0.0f)
+        return;
+    const float peak = fminf(current_limit_a, ref->peak_a);
+    if (ref->kick_kind == SOUND_DRUM_KICK && ref->kick_amp6 > 0u) {
+        const float frac = (float)ref->kick_amp6 * (1.0f / 63.0f);
+        d->kick_amp = peak * frac;
+        d->kick_hz = 175.0f;
+        d->kick_env = 1.0f;
+        d->kick_click = 1.0f;
+        d->kick_phase = 0u;
+        const float duck = fminf(0.60f, (float)ref->duck_pct * 0.01f) * frac;
+        d->duck_gain = fminf(d->duck_gain, 1.0f - duck);
+    }
+    if (ref->snare_kind > 0u && ref->snare_amp6 > 0u) {
+        const float frac = (float)ref->snare_amp6 * (1.0f / 63.0f);
+        d->snare_amp = peak * frac;
+        d->snare_kind = ref->snare_kind;
+        d->snare_hz = 215.0f;
+        d->snare_env = ref->snare_kind == SOUND_DRUM_SNARE ? 1.0f : 0.0f;
+        d->snare_noise_env = 1.0f;
+        d->clap_age_s = 0.0f;
+        d->snare_phase = 0u;
+    }
+    if (ref->hat_kind > 0u && ref->hat_amp6 > 0u) {
+        const float frac = (float)ref->hat_amp6 * (1.0f / 63.0f);
+        d->hat_amp = peak * frac;
+        d->hat_env = 1.0f;
+        d->hat_decay = ref->hat_kind == SOUND_DRUM_HAT_OPEN ? 9.5f : 48.0f;
+    }
+    if (ref->tom_kind > 0u && ref->tom_amp6 > 0u) {
+        const float frac = (float)ref->tom_amp6 * (1.0f / 63.0f);
+        d->tom_amp = peak * frac;
+        d->tom_env = 1.0f;
+        d->tom_phase = 0u;
+        if (ref->tom_kind == SOUND_DRUM_TOM_LOW) {
+            d->tom_hz = 155.0f;
+            d->tom_end_hz = 72.0f;
+            d->tom_decay = 18.0f;
+            d->tom_noise = 0.0f;
+        } else if (ref->tom_kind == SOUND_DRUM_TOM_HIGH) {
+            d->tom_hz = 250.0f;
+            d->tom_end_hz = 115.0f;
+            d->tom_decay = 22.0f;
+            d->tom_noise = 0.0f;
+        } else {
+            d->tom_hz = 960.0f;
+            d->tom_end_hz = 680.0f;
+            d->tom_decay = 65.0f;
+            d->tom_noise = 0.30f;
+        }
+    }
+}
+
+static float drum_step(SoundDrumState *d, float dt, float *di_dt_out, float *peak_out) {
+    if (d->duck_gain <= 0.0f)
+        d->duck_gain = 1.0f;
+    else if (d->duck_gain < 1.0f)
+        d->duck_gain = fminf(1.0f, d->duck_gain + dt * 16.0f);
+
+    if (dt <= 0.0f || dt > 0.002f)
+        return 0.0f;
+    const bool any_active = d->kick_env > 1e-4f || d->snare_env > 1e-4f ||
+        d->snare_noise_env > 1e-4f || d->hat_env > 1e-4f || d->tom_env > 1e-4f;
+    if (!any_active)
+        return 0.0f;
+
+    const float noise = drum_noise(d);
+    float out = 0.0f, di_dt = 0.0f, peak = 0.0f;
+
+    if (d->kick_env > 1e-4f) {
+        d->kick_hz = 52.0f + (d->kick_hz - 52.0f) * fmaxf(0.0f, 1.0f - dt * 55.0f);
+        d->kick_phase += (uint32_t)(d->kick_hz * dt * 4294967296.0f);
+        const float s = sine_lookup(d->kick_phase);
+        const float c = sine_lookup(d->kick_phase + 0x40000000u);
+        const float a = d->kick_amp * d->kick_env;
+        out += a * (0.72f * s + 0.28f * (2.0f * s * c)) + d->kick_amp * 0.25f * d->kick_click * noise;
+        di_dt += a * (6.283185307f * d->kick_hz) * (0.72f * c + 0.56f * (2.0f * c * c - 1.0f));
+        peak += a;
+        d->kick_env *= fmaxf(0.0f, 1.0f - dt * 21.0f);
+        d->kick_click *= fmaxf(0.0f, 1.0f - dt * 400.0f);
+        if (d->kick_env <= 1e-4f) d->kick_env = 0.0f;
+    }
+
+    if (d->snare_env > 1e-4f || d->snare_noise_env > 1e-4f) {
+        if (d->snare_kind == SOUND_DRUM_CLAP) {
+            d->clap_age_s += dt;
+            float env = d->snare_noise_env;
+            if (d->clap_age_s < 0.024f) {
+                const float local = d->clap_age_s - 0.008f * floorf(d->clap_age_s * 125.0f);
+                env = fmaxf(0.15f, 1.0f - local * 110.0f);
+            } else {
+                d->snare_noise_env *= fmaxf(0.0f, 1.0f - dt * 15.0f);
+                env = d->snare_noise_env;
+            }
+            const float a = d->snare_amp * 0.78f * env;
+            out += a * noise;
+            peak += a;
+            if (d->snare_noise_env <= 1e-4f) d->snare_noise_env = 0.0f;
+        } else {
+            float a_body = 0.0f;
+            if (d->snare_env > 1e-4f) {
+                d->snare_hz = 135.0f + (d->snare_hz - 135.0f) * fmaxf(0.0f, 1.0f - dt * 38.0f);
+                d->snare_phase += (uint32_t)(d->snare_hz * dt * 4294967296.0f);
+                const float s = sine_lookup(d->snare_phase);
+                const float c = sine_lookup(d->snare_phase + 0x40000000u);
+                a_body = d->snare_amp * 0.45f * d->snare_env;
+                out += a_body * s;
+                di_dt += a_body * (6.283185307f * d->snare_hz) * c;
+                d->snare_env *= fmaxf(0.0f, 1.0f - dt * 30.0f);
+                if (d->snare_env <= 1e-4f) d->snare_env = 0.0f;
+            }
+            const float a_noise = d->snare_amp * 0.68f * d->snare_noise_env;
+            out += a_noise * noise;
+            peak += a_body + a_noise;
+            d->snare_noise_env *= fmaxf(0.0f, 1.0f - dt * 16.0f);
+            if (d->snare_noise_env <= 1e-4f) d->snare_noise_env = 0.0f;
+        }
+    }
+
+    if (d->hat_env > 1e-4f) {
+        const float f1 = fminf(3120.0f, 0.36f / dt);
+        const float f2 = fminf(4670.0f, 0.39f / dt);
+        d->hat_phase1 += (uint32_t)(f1 * dt * 4294967296.0f);
+        d->hat_phase2 += (uint32_t)(f2 * dt * 4294967296.0f);
+        const float metal = sine_lookup(d->hat_phase1) * sine_lookup(d->hat_phase2);
+        const float a = d->hat_amp * 0.65f * d->hat_env;
+        out += a * (0.72f * noise + 0.28f * metal);
+        peak += a;
+        d->hat_env *= fmaxf(0.0f, 1.0f - dt * d->hat_decay);
+        if (d->hat_env <= 1e-4f) d->hat_env = 0.0f;
+    }
+
+    if (d->tom_env > 1e-4f) {
+        d->tom_hz = d->tom_end_hz + (d->tom_hz - d->tom_end_hz) * fmaxf(0.0f, 1.0f - dt * 35.0f);
+        d->tom_phase += (uint32_t)(d->tom_hz * dt * 4294967296.0f);
+        const float s = sine_lookup(d->tom_phase);
+        const float c = sine_lookup(d->tom_phase + 0x40000000u);
+        const float a = d->tom_amp * d->tom_env;
+        out += a * (0.80f * s + 0.20f * (2.0f * s * c) + d->tom_noise * noise);
+        di_dt += a * (6.283185307f * d->tom_hz) * (0.80f * c + 0.40f * (2.0f * c * c - 1.0f));
+        peak += a;
+        d->tom_env *= fmaxf(0.0f, 1.0f - dt * d->tom_decay);
+        if (d->tom_env <= 1e-4f) d->tom_env = 0.0f;
+    }
+
+    *di_dt_out += di_dt;
+    *peak_out += peak;
+    return out;
+}
+
+float high_frequency_injection_step_with_feedforward(HighFrequencyInjection *state,
+                                                     const SoundFrame *frame,
+                                                     uint32_t now_us, float current_limit_a,
+                                                     float inductance_h, float voltage_limit_v,
+                                                     float *feedforward_v) {
+    if (feedforward_v)
+        *feedforward_v = 0.0f;
     if (!state || !frame || !isfinite(current_limit_a) || current_limit_a <= 0 ||
         !frame->duration_us) {
         if (state) *state = (HighFrequencyInjection){0};
@@ -64,10 +306,16 @@ float high_frequency_injection_step(HighFrequencyInjection *state,
             *state = (HighFrequencyInjection){0};
             return 0;
         }
-        for (unsigned i = 0; i < SOUND_VOICE_COUNT * 2u; ++i) {
+        uint32_t prev_main_phase[SOUND_VOICE_COUNT];
+        for (unsigned i = 0; i < SOUND_VOICE_COUNT; ++i)
+            prev_main_phase[i] = state->phase[i];
+        for (unsigned i = 0; i < SOUND_OSCILLATOR_COUNT; ++i) {
             const SoundOscillatorReference *voice = &frame->voices[i];
-            if (i < SOUND_VOICE_COUNT && voice->note_id != state->note_id[i]) {
-                state->phase[i + SOUND_VOICE_COUNT] = state->phase[i];
+            if (voice->note_id != state->note_id[i]) {
+                if (i >= SOUND_VOICE_COUNT && voice->handoff_source < SOUND_VOICE_COUNT)
+                    state->phase[i] = prev_main_phase[voice->handoff_source];
+                if (i < SOUND_VOICE_COUNT)
+                    state->body_phase[i] = state->phase[i] >> 1;
                 state->note_id[i] = voice->note_id;
             }
             if ((state->injection ^ frame->injection) & 1u)
@@ -75,35 +323,211 @@ float high_frequency_injection_step(HighFrequencyInjection *state,
             const float target = expired ? 0 : voice->amplitude_a;
             state->amplitude_step[i] = (target - state->amplitude[i]) * frame->ramp_step;
         }
+        if (!expired)
+            drum_trigger(&state->drum, &frame->drum, now_us, current_limit_a);
         state->sequence = frame->sequence;
         state->injection = frame->injection;
         state->expired = expired;
         state->remaining_samples = frame->ramp_samples;
     }
-    float peak = 0, output = 0;
-    for (unsigned i = 0; i < SOUND_VOICE_COUNT * 2u; ++i) {
+    float peak = 0, peak_sq = 0, output = 0, di_dt = 0;
+    for (unsigned i = 0; i < SOUND_OSCILLATOR_COUNT; ++i) {
         const SoundOscillatorReference *voice = &frame->voices[i];
         if (state->remaining_samples)
             state->amplitude[i] = fmaxf(0, state->amplitude[i] + state->amplitude_step[i]);
         state->phase[i] += voice->phase_step;
         const float amplitude = state->amplitude[i];
         if (amplitude <= 0) continue;
-        peak += amplitude * (1 + voice->third + voice->fifth);
-        output += amplitude * oscillator(state->phase[i], voice);
+        const float voice_peak = amplitude * (1.0f + voice->second + voice->third + voice->fifth);
+        peak += voice_peak;
+        peak_sq += voice_peak * voice_peak;
+        float deriv = 0.0f;
+        const float sample = oscillator_sample(state->phase[i], voice, &deriv);
+        output += amplitude * sample;
+        di_dt += amplitude * voice->omega_rad_s * deriv;
+        /* Subtle warm sub-octave (0.5x) body under high notes (>750 Hz) to round off stator shrillness. */
+        if (i < SOUND_VOICE_COUNT && voice->omega_rad_s > 4712.0f) {
+            state->body_phase[i] += voice->phase_step >> 1;
+            const float hi_body = fminf(1.0f, (voice->omega_rad_s - 4712.0f) * (1.0f / 6283.0f));
+            const float ba = amplitude * (0.16f * hi_body);
+            const float bs = sine_lookup(state->body_phase[i]);
+            const float bc = sine_lookup(state->body_phase[i] + 0x40000000u);
+            output += ba * bs;
+            di_dt += ba * (voice->omega_rad_s * 0.5f) * bc;
+            peak += ba;
+            peak_sq += ba * ba;
+        }
     }
     if (state->remaining_samples) {
         --state->remaining_samples;
         if (!state->remaining_samples) {
-            for (unsigned i = 0; i < SOUND_VOICE_COUNT * 2u; ++i)
+            for (unsigned i = 0; i < SOUND_OSCILLATOR_COUNT; ++i)
                 state->amplitude[i] = expired ? 0 : frame->voices[i].amplitude_a;
         }
     }
-    if (!isfinite(peak) || !isfinite(output)) {
+    float drum_di_dt = 0.0f, drum_peak = 0.0f;
+    const float drum_out = expired ? 0.0f
+        : drum_step(&state->drum, frame->sample_dt_s, &drum_di_dt, &drum_peak);
+    const float duck = state->drum.duck_gain > 0.0f ? state->drum.duck_gain : 1.0f;
+    output *= duck;
+    di_dt *= duck;
+    peak *= duck;
+    peak_sq *= duck * duck;
+
+    if (!isfinite(peak) || !isfinite(peak_sq) || !isfinite(output) || !isfinite(di_dt) ||
+        !isfinite(drum_out) || !isfinite(drum_di_dt)) {
         *state = (HighFrequencyInjection){0};
         return 0;
     }
-    const float gain = peak > current_limit_a ? current_limit_a / peak : 1;
+    const float rms_peak = sqrtf(peak_sq) * 1.41421356f;
+    const float effective_peak = fminf(peak, fmaxf(rms_peak, peak * 0.65f));
+    const float total_peak = effective_peak + drum_peak;
+    const float gain = total_peak > current_limit_a ? current_limit_a / total_peak : 1.0f;
     state->gain = gain < state->gain ? gain : fminf(gain, state->gain + frame->ramp_step * 0.2f);
-    state->output_amplitude_a = peak * state->gain;
-    return output * state->gain;
+    state->output_amplitude_a = fminf(current_limit_a, total_peak * state->gain);
+    const float raw_output = (output + drum_out) * state->gain;
+    const float limited_output = soft_limit(raw_output, current_limit_a);
+    float ff_v = 0.0f;
+    if (isfinite(inductance_h) && inductance_h > 0.0f &&
+        isfinite(voltage_limit_v) && voltage_limit_v > 0.0f) {
+        const float compression = fabsf(raw_output) > 1e-6f
+            ? fminf(1.0f, fabsf(limited_output) / fabsf(raw_output))
+            : 1.0f;
+        const float raw_v = 0.88f * inductance_h * (di_dt + drum_di_dt) * state->gain * compression;
+        ff_v = soft_limit(raw_v, 0.45f * voltage_limit_v);
+    }
+    state->output_feedforward_v = ff_v;
+    if (feedforward_v)
+        *feedforward_v = ff_v;
+    return limited_output;
+}
+
+float sound_pcm_step(HighFrequencyInjection *state,
+                     float dt_s, float current_limit_a,
+                     float inductance_h, float voltage_limit_v,
+                     float *feedforward_v) {
+    if (feedforward_v)
+        *feedforward_v = 0.0f;
+    if (!state || !isfinite(dt_s) || dt_s <= 0.0f || dt_s > 0.01f ||
+        !isfinite(current_limit_a) || current_limit_a <= 0.0f) {
+        return 0.0f;
+    }
+    if (sound_pcm_stream.magic != SOUND_PCM_MAGIC)
+        sound_pcm_stream_init();
+
+    SoundPcmPlayerState *p = &state->pcm;
+    const uint32_t flags = sound_pcm_stream.flags;
+    const uint32_t generation = sound_pcm_stream.generation;
+    const uint32_t sample_rate_hz = sound_pcm_stream.sample_rate_hz;
+    const float amplitude_a = sound_pcm_stream.amplitude_a;
+    const uint32_t seek_pos = sound_pcm_stream.seek_pos;
+    atomic_thread_fence(memory_order_acquire);
+    const uint32_t write_pos = sound_pcm_stream.write_pos;
+
+    if (generation != p->generation) {
+        p->generation = generation;
+        p->read_pos = seek_pos;
+        sound_pcm_stream.read_pos = seek_pos;
+        p->frac_q16 = 0u;
+        p->prev_sample = 0.0f;
+        p->curr_sample = 0.0f;
+        p->dc_est = 0.0f;
+        p->smooth_out = 0.0f;
+        p->prev_out_a = 0.0f;
+        p->deriv_lpf = 0.0f;
+        p->fade_gain = 0.0f;
+        p->underrun_latched = false;
+    }
+
+    const bool want_active = (flags & SOUND_PCM_FLAG_ACTIVE) != 0u &&
+        sample_rate_hz >= 4000u && sample_rate_hz <= 48000u &&
+        isfinite(amplitude_a) && amplitude_a > 0.0f;
+
+    if (!want_active && p->fade_gain <= 1e-4f) {
+        p->fade_gain = 0.0f;
+        p->prev_out_a = 0.0f;
+        p->deriv_lpf = 0.0f;
+        state->output_amplitude_a = 0.0f;
+        state->output_feedforward_v = 0.0f;
+        return 0.0f;
+    }
+
+    uint32_t avail = write_pos - p->read_pos;
+    if (avail > SOUND_PCM_RING_SIZE) {
+        p->read_pos = write_pos;
+        sound_pcm_stream.read_pos = write_pos;
+        avail = 0u;
+    }
+
+    float raw = p->curr_sample;
+    if (want_active && avail > 0u) {
+        p->underrun_latched = false;
+        p->fade_gain = fminf(1.0f, p->fade_gain + dt_s * 180.0f);
+        const float t = (float)p->frac_q16 * (1.0f / 65536.0f);
+        raw = p->prev_sample + (p->curr_sample - p->prev_sample) * t;
+
+        uint32_t step_q16 = (uint32_t)((float)sample_rate_hz * dt_s * 65536.0f + 0.5f);
+        if (step_q16 < 1u) step_q16 = 1u;
+        if (step_q16 > 262144u) step_q16 = 262144u;
+        p->frac_q16 += step_q16;
+        while (p->frac_q16 >= 65536u) {
+            p->frac_q16 -= 65536u;
+            if ((uint32_t)(write_pos - p->read_pos) > 0u) {
+                p->prev_sample = p->curr_sample;
+                p->curr_sample = ulaw_decode(sound_pcm_stream.data[p->read_pos & SOUND_PCM_RING_MASK]);
+                p->read_pos += 1u;
+            } else {
+                p->prev_sample = p->curr_sample;
+                p->curr_sample *= 0.85f;
+                if (!p->underrun_latched) {
+                    p->underrun_latched = true;
+                    sound_pcm_stream.underruns += 1u;
+                }
+                break;
+            }
+        }
+        atomic_thread_fence(memory_order_release);
+        sound_pcm_stream.read_pos = p->read_pos;
+    } else {
+        if (want_active && avail == 0u && !p->underrun_latched) {
+            p->underrun_latched = true;
+            sound_pcm_stream.underruns += 1u;
+        }
+        p->fade_gain = fmaxf(0.0f, p->fade_gain - dt_s * 140.0f);
+    }
+
+    /* DC-blocking high-pass (~55 Hz) keeps mean injection strictly zero. */
+    const float dc_alpha = fminf(0.5f, dt_s * 345.0f);
+    p->dc_est += (raw - p->dc_est) * dc_alpha;
+    const float ac = raw - p->dc_est;
+
+    /* Anti-imaging 1-pole LPF (~6.5 kHz) smooths linear-interpolation corners. */
+    const float w_dt = dt_s * 40840.0f;
+    const float lpf_alpha = w_dt / (1.0f + w_dt);
+    p->smooth_out += (ac - p->smooth_out) * lpf_alpha;
+
+    const float amp = fminf(current_limit_a, fmaxf(0.0f, isfinite(amplitude_a) ? amplitude_a : 0.0f));
+    const float out_a = soft_limit(p->smooth_out * amp * p->fade_gain, current_limit_a);
+
+    const float raw_di_dt = (out_a - p->prev_out_a) / dt_s;
+    p->prev_out_a = out_a;
+    p->deriv_lpf += (raw_di_dt - p->deriv_lpf) * 0.62f;
+
+    float ff_v = 0.0f;
+    if (isfinite(inductance_h) && inductance_h > 0.0f &&
+        isfinite(voltage_limit_v) && voltage_limit_v > 0.0f) {
+        ff_v = soft_limit(0.85f * inductance_h * p->deriv_lpf, 0.50f * voltage_limit_v);
+    }
+    state->output_amplitude_a = amp * p->fade_gain;
+    state->output_feedforward_v = ff_v;
+    if (feedforward_v)
+        *feedforward_v = ff_v;
+    return out_a;
+}
+
+float high_frequency_injection_step(HighFrequencyInjection *state,
+                                    const SoundFrame *frame,
+                                    uint32_t now_us, float current_limit_a) {
+    return high_frequency_injection_step_with_feedforward(
+        state, frame, now_us, current_limit_a, 0.0f, 0.0f, 0);
 }

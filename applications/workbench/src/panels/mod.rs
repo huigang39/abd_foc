@@ -113,6 +113,7 @@ pub const FAST_FIELDS: &[&str] = &[
     "motionResetRevision",
     "jogActive",
     "sensorless",
+    "pdoTuningSupported",
     "targetUnit",
     "targetMax",
     "modeHasVelFf",

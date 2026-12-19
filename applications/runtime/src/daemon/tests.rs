@@ -295,6 +295,33 @@ fn midi_drag_changes_the_next_sound_frame_without_starting_a_paused_drive() {
 }
 
 #[test]
+fn midi_seek_scrubbing_holds_position_while_sounding_and_resumes_on_release() {
+    let mut state = RtlinkDaemonState::new(Some(&yita_rtlink_path()), None);
+    state.midi.polyphony = 1;
+    state.midi.playing = true;
+    let first = state.midi.current_track().unwrap().notes[0].clone();
+    let mid = first.start_s + first.duration_s * 0.5;
+    let hold = handle_rpc_request(
+        &mut state,
+        &json!({"id":1,"method":"midi.seek","params":{"positionS":mid,"scrubbing":true}}),
+    );
+    assert_eq!(hold["result"]["midi"]["positionS"], mid);
+    assert_eq!(hold["result"]["midi"]["paused"], false);
+    assert!(state.midi.scrubbing);
+    let frame = state.midi.step_mailbox_sound(0.05, 1.0).unwrap();
+    assert!(frame[2] > 20.0);
+    assert_eq!(state.midi.position_s, mid);
+    let release = handle_rpc_request(
+        &mut state,
+        &json!({"id":2,"method":"midi.seek","params":{"positionS":mid,"scrubbing":false}}),
+    );
+    assert_eq!(release["result"]["midi"]["positionS"], mid);
+    assert!(!state.midi.scrubbing);
+    let _ = state.midi.step_mailbox_sound(0.05, 1.0);
+    assert!(state.midi.position_s > mid);
+}
+
+#[test]
 fn encoder_commit_requires_both_axis_flags_for_global_completion() {
     let mut state = RtlinkDaemonState::new(Some(&yita_rtlink_path()), None);
     state.connected = true;

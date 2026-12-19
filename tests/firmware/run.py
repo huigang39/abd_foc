@@ -35,9 +35,20 @@ SOURCES = {
     "test_motion_planning": ("motion", "s_curve"),
     "test_parameter_records": ("byte_order", "parameter_records"),
     "test_parameter_store_geometry": ("byte_order", "checksum", "parameter_records", "parameter_store"),
+    "test_pdo_tuning": (
+        "actuator", "byte_order", "canfd_pdo", "canfd_sdo", "canfd_transport", "checksum",
+        "cia402", "control_mode", "current_controller_config", "ethercat_pdo",
+        "host", "host_fast_torque", "host_mailbox", "host_parameters", "parameter_records",
+        "parameter_store", "speed_observer", "torque_controller",
+    ),
     "test_position_feedback": ("position_tracker", "position_reference"),
     "test_protocol": ("byte_order", "checksum", "host_mailbox", "host_fast_torque"),
     "test_shared_memory": ("byte_order", "checksum", "shared_memory_transport"),
+    "test_sound_injection": (
+        "actuator", "angle_delay", "byte_order", "checksum", "cia402", "control_mode",
+        "current_controller", "current_controller_config", "high_frequency_injection",
+        "host", "host_fast_torque", "host_mailbox", "sound_synthesis",
+    ),
     "test_speed_observer": ("speed_observer",),
     "test_torque_control": (
         "actuator", "algorithm_exchange", "friction", "friction_config", "friction_temperature", "report_harmonics",
@@ -56,6 +67,13 @@ SOURCES["test_alignment_resume"] = tuple(dict.fromkeys((
     *SOURCES["test_calibration_review"], *SOURCES["test_torque_control"],
     "calibration", "drive_state", "lifecycle", "speed_controller",
 )))
+SOURCES["test_startup_sound"] = tuple(dict.fromkeys((
+    *SOURCES["test_alignment_resume"],
+    "sound", "sound_synthesis", "high_frequency_injection",
+    "parameter_service", "parameter_mailbox",
+    "friction_identification", "friction_dynamics", "torque_ripple_identification",
+    "temperature", "current_controller", "current_controller_config",
+)))
 
 
 def compose_headers():
@@ -66,6 +84,7 @@ def compose_headers():
         "current_observer": "none",
         "current_sliding_observer": "none",
         "algorithm_execution": "local",
+        "calibration_storage": "volatile",
     }
     manifest = json.loads((LIBRARY / "library.json").read_text(encoding="utf-8"))
     generated = BUILD / "include" / "composition"
@@ -114,9 +133,9 @@ def main():
     def run(name):
         output = BUILD / (name + (".exe" if os.name == "nt" else ""))
         command = [args.cc, *flags]
-        if name in {"test_alignment_resume", "test_calibration_review", "test_fault_categories"}:
+        if name in {"test_alignment_resume", "test_calibration_review", "test_fault_categories", "test_startup_sound"}:
             command.append("-flto")
-        if name in {"test_alignment_resume", "test_calibration_review", "test_canfd_transport"}:
+        if name in {"test_alignment_resume", "test_calibration_review", "test_canfd_transport", "test_pdo_tuning", "test_startup_sound"}:
             command.append(f"-I{TESTS / 'support'}")
         command.append(TESTS / f"{name}.c")
         command.extend(sources[key] for key in SOURCES[name])

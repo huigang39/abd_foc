@@ -12,8 +12,8 @@ typedef struct {
     uint32_t sequence;
 
     float position, velocity, effort, reserved_current, kp, kd;
-    float speed_kp, speed_ki, speed_kd, position_kp, position_ki, position_kd, torque_kp, torque_ki,
-        torque_kd;
+    float velocity_kp, velocity_ki, position_kp, torque_kt, torque_ks, torque_kv;
+    uint32_t tuning_mask, reserved_tuning_0, reserved_tuning_1;
     VariableMonitorRequest monitor;
 } EthercatCommand;
 

@@ -99,7 +99,7 @@ fn build_root(config: LaunchConfig) -> Root {
         .app_id("dev.rtstudio.app")
         .appearance(Appearance::System)
         .main_window(mw);
-    root = root.font(include_bytes!("../../../assets/fonts/ABD-LCD.ttf").as_slice());
+    root = root.font(include_bytes!("../../../assets/fonts/Digital-7-Mono.ttf").as_slice());
     if let Ok(toks) = nsh_base::tokens_of(Some(rtstudio_ui::theme::GALLERY_THEME_JSON)) {
         root = root.tokens(toks);
     }

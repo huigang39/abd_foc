@@ -1,8 +1,24 @@
 use super::*;
 
+/// Returns whether every character in `text` has a glyph in the embedded `Digital-7 Mono` font.
+pub fn is_lcd_text(text: &str) -> bool {
+    let s = text.trim();
+    !s.is_empty()
+        && s.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(b, b'-' | b'+' | b'.' | b':' | b'/' | b'_' | b'=' | b' ')
+        })
+}
+
 fn measure_digital_lcd(size: f32, text: &str) -> f32 {
     text.chars()
-        .map(|c| if c == '.' { size * 0.34 } else { size * 0.816 })
+        .map(|c| {
+            if matches!(c, '.' | ':') {
+                size * 0.34
+            } else {
+                size * 0.816
+            }
+        })
         .sum()
 }
 
@@ -20,7 +36,7 @@ fn draw_digital_lcd_text_right(
     let mut x = (right_x - total_w).max(min_left_x);
     let font_px = (size * 1.66).clamp(11.0, 36.0);
     let font_spec = format!(
-        "400 {font_px:.1}px 'ABD LCD', -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif"
+        "400 {font_px:.1}px 'Digital-7 Mono', Digital-7, -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif"
     );
 
     p = p
@@ -48,7 +64,11 @@ fn draw_digital_lcd_text_right(
                 .fill_style(rgba_c(fg[0], fg[1], fg[2], ghost_alpha))
                 .fill_text("8", cx, center_y + 0.5);
         }
-        let s = ch.to_ascii_uppercase().to_string();
+        let s = if ch == 'x' {
+            "x".to_owned()
+        } else {
+            ch.to_ascii_uppercase().to_string()
+        };
         p = p
             .fill_style(rgb_c(fg[0], fg[1], fg[2]))
             .fill_text(&s, cx, center_y + 0.5);
@@ -105,17 +125,14 @@ pub fn paint_lcd_pdo_row(
 
     if active_on_scope {
         p = p
-            .stroke_style(rgba_c(ch_rgb[0], ch_rgb[1], ch_rgb[2], 0.55))
-            .line_width(1.0)
+            .stroke_style(rgba_c(ch_rgb[0], ch_rgb[1], ch_rgb[2], 0.95))
+            .line_width(2.0)
             .begin_path()
-            .round_rect(rect_bounds(0.5, 0.5, tile_w - 1.0, h - 1.0), px(4.5))
+            .round_rect(rect_bounds(1.0, 1.0, tile_w - 2.0, h - 2.0), px(4.0))
             .stroke();
     }
 
-    let is_digital = !value_text.is_empty()
-        && value_text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'));
+    let is_digital = is_lcd_text(value_text);
 
     if is_digital {
         let unit_w = measure_digital_lcd(1.0, value_text).max(1.0);
@@ -367,4 +384,40 @@ pub fn paint_pdo_sparkline_canvas(
     }
 
     p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_lcd_text;
+
+    #[test]
+    fn lcd_font_matches_supported_alphanumeric_and_rejects_non_lcd_text() {
+        for ok in [
+            "---",
+            "-",
+            "0",
+            "-0.002",
+            "47.828",
+            "0x0027",
+            "0x00000000",
+            "0xABCD",
+            "CSV",
+            "CSP",
+            "CST",
+            "PD",
+            "PP",
+            "PV",
+            "PT",
+            "HM",
+            "IF",
+            "VF",
+            "ASC",
+            "+12:34",
+        ] {
+            assert!(is_lcd_text(ok), "expected LCD font for {ok:?}");
+        }
+        for ui in ["", "   ", "位置模式", "CSV · 速度", "100%"] {
+            assert!(!is_lcd_text(ui), "expected UI font for {ui:?}");
+        }
+    }
 }

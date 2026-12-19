@@ -1,18 +1,35 @@
 use super::*;
 
-pub(super) fn render_top_titlebar(ctx: &StudioCtx) -> AnyElement {
-    let c_left = ctx.clone();
-    let c_right = ctx.clone();
-    let compact_search = signal(false);
+const TITLEBAR_OUTER_INSET_X: f32 = 8.0; // matches outer `px_2()` in shell/mod.rs
 
-    title_bar()
+fn titlebar_control_insets(area: nsh_core::geometry::Edges<nsh_core::geometry::Points>) -> (f32, f32) {
+    (
+        (area.left.0 - TITLEBAR_OUTER_INSET_X).max(0.0),
+        (area.right.0 - TITLEBAR_OUTER_INSET_X).max(0.0),
+    )
+}
+
+fn render_titlebar_shell(
+    insets: impl Fn() -> (f32, f32) + Copy + 'static,
+    compact_search: Signal<bool>,
+    left: AnyElement,
+    right: AnyElement,
+) -> View {
+    view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .flex_shrink_0()
         .w_full()
         .min_h(px(46.0))
         .h(px(46.0))
+        .pl(move || px(insets().0))
+        .pr(move || px(insets().1))
         .rounded_lg()
         .bg(pal::card_bg())
         .border_1()
         .border_color(pal::BORDER)
+        .window_drag(true)
         .child(
             view()
                 .flex()
@@ -22,18 +39,35 @@ pub(super) fn render_top_titlebar(ctx: &StudioCtx) -> AnyElement {
                 .flex_1()
                 .min_w(px(0.0))
                 .h_full()
-                .on_layout(move |bounds: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
-                    let narrow = bounds.size.width.0 < 1090.;
-                    if compact_search.get_untracked() != narrow {
-                        compact_search.set(narrow);
-                    }
-                })
+                .on_layout(
+                    move |bounds: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                        let narrow = bounds.size.width.0 < 1090.;
+                        if compact_search.get_untracked() != narrow {
+                            compact_search.set(narrow);
+                        }
+                    },
+                )
                 .px_3()
                 .gap_3()
-                .child(render_inline_menubar_and_title(&c_left))
-                .child(render_right_toolbar_strip(&c_right, compact_search)),
+                .child(left)
+                .child(right),
         )
-        .into_element()
+}
+
+pub(super) fn render_top_titlebar(ctx: &StudioCtx) -> AnyElement {
+    let c_left = ctx.clone();
+    let c_right = ctx.clone();
+    let compact_search = signal(false);
+    let win = desktop::current_window();
+    let insets = computed(move || titlebar_control_insets(win.title_bar()));
+
+    render_titlebar_shell(
+        move || insets.get(),
+        compact_search,
+        render_inline_menubar_and_title(&c_left),
+        render_right_toolbar_strip(&c_right, compact_search),
+    )
+    .into_element()
 }
 
 fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
@@ -554,4 +588,106 @@ fn menu_row(
             r.child(text(sc).text_xs().text_color(pal::TEXT_FAINT))
         })
         .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::{
+        ApproxTextEngine, Core, MountItem,
+        element::Root,
+        geometry::{Edges, Points},
+    };
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct TitlebarLayoutProps {}
+
+    #[component]
+    fn TitlebarLayoutTest(_props: TitlebarLayoutProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let compact = signal(false);
+        let win_area = Edges {
+            top: Points(62.0),
+            right: Points(147.0),
+            bottom: Points::ZERO,
+            left: Points::ZERO,
+        };
+        let insets = titlebar_control_insets(win_area);
+        view()
+            .flex()
+            .flex_col()
+            .size_full()
+            .pt_2()
+            .px_2()
+            .child(render_titlebar_shell(
+                move || insets,
+                compact,
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .child(text("NEO_75H_KW").text_sm())
+                    .into_element(),
+                view()
+                    .flex()
+                    .flex_row()
+                    .flex_shrink_0()
+                    .items_center()
+                    .child(text("连接设置").text_xs())
+                    .into_element(),
+            ))
+    }
+
+    #[test]
+    fn titlebar_control_insets_stay_bounded_and_right_toolbar_aligns_right() {
+        assert_eq!(
+            titlebar_control_insets(Edges {
+                top: Points(62.0),
+                right: Points(147.0),
+                bottom: Points::ZERO,
+                left: Points::ZERO,
+            }),
+            (0.0, 139.0)
+        );
+        assert_eq!(
+            titlebar_control_insets(Edges {
+                top: Points(54.0),
+                right: Points::ZERO,
+                bottom: Points::ZERO,
+                left: Points(78.0),
+            }),
+            (70.0, 0.0)
+        );
+        assert_eq!(titlebar_control_insets(Edges::default()), (0.0, 0.0));
+
+        let viewport_w = 1600.0_f32;
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(viewport_w), px(120.0)));
+        core.mount_root(&Root::new::<TitlebarLayoutTest>(
+            TitlebarLayoutProps::default,
+        ));
+        let mount = core.commit().unwrap();
+
+        let mut left_x = None;
+        let mut right_edge = None;
+        for item in &mount.items {
+            let MountItem::Text { id, text, .. } = item else {
+                continue;
+            };
+            let bounds = core.measure(*id).unwrap();
+            match text.text.as_str() {
+                "NEO_75H_KW" => left_x = Some(bounds.page.x.0),
+                "连接设置" => right_edge = Some(bounds.page.x.0 + bounds.frame.size.width.0),
+                _ => {}
+            }
+        }
+
+        let left_x = left_x.expect("left title measured");
+        let right_edge = right_edge.expect("right toolbar measured");
+        assert!(left_x < 40.0, "left title should stay on left: {left_x}");
+        // Right edge should sit just inside outer px_2 (8) + pr (139) + inner px_3 (12) + border (1) = 160
+        let expected_right = viewport_w - 160.0;
+        assert!(
+            (right_edge - expected_right).abs() < 4.0,
+            "right toolbar should align flush to right inset (~{expected_right}), got {right_edge}"
+        );
+    }
 }

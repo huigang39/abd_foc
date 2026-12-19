@@ -331,7 +331,7 @@ fn serve_emits_pure_project_data_without_subnormal_floats_or_ui_bloat() {
 fn reverting_edits_compares_against_build_and_save_independently() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let path = root.join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json");
-    let mut state = ProjectService::initialize(root, Some(&path), true).unwrap();
+    let mut state = ProjectService::initialize(root.clone(), Some(&path), true).unwrap();
     let name = state.configuration["name"].clone();
     let kv = "/instances/app-control/parameters/torqueKv";
     let gain = state.configuration.pointer(kv).unwrap().clone();
@@ -352,13 +352,54 @@ fn reverting_edits_compares_against_build_and_save_independently() {
     assert_eq!(edit(&mut state, "/name", changed, false), (true, false));
     assert_eq!(changes::fingerprint(&json!({"b":[1],"a":0})),
                changes::fingerprint(&json!({"a":-0.0,"b":[1.0]})));
+
+    // Toggling torque loop off and back on updates divider labels dynamically and clears dirty/rebuildPending.
+    let mut loop_state = ProjectService::initialize(root, Some(&path), true).unwrap();
+    let label = |doc: &Value, key: &str| {
+        configuration::items(&doc["moduleCatalog"])
+            .iter()
+            .find(|m| m["id"] == "app-control")
+            .and_then(|m| {
+                configuration::items(&m["params"])
+                    .iter()
+                    .find(|p| p["key"] == key)
+            })
+            .and_then(|p| p["label"].as_str())
+            .unwrap()
+            .to_owned()
+    };
+    let off = loop_state
+        .apply_mutation(&json!({
+            "op": "set_pointer",
+            "pointer": "/instances/app-control/parameters/controlLoops",
+            "value": ["speed", "position", "pd"]
+        }))
+        .unwrap();
+    assert_eq!(off["dirty"], true);
+    assert_eq!(off["rebuildPending"], true);
+    assert_eq!(label(&off, "speedDivider"), "控制任务分频系数");
+    assert_eq!(label(&off, "pdDivider"), "控制任务分频系数");
+    assert_eq!(label(&off, "positionDivider"), "速度环分频系数");
+    let on = loop_state
+        .apply_mutation(&json!({
+            "op": "set_pointer",
+            "pointer": "/instances/app-control/parameters/controlLoops",
+            "value": ["speed", "position", "pd", "torque"]
+        }))
+        .unwrap();
+    assert_eq!(on["dirty"], false);
+    assert_eq!(on["rebuildPending"], false);
+    assert_eq!(label(&on, "torqueDivider"), "控制任务分频系数");
+    assert_eq!(label(&on, "speedDivider"), "力矩环分频系数");
+    assert_eq!(label(&on, "pdDivider"), "力矩环分频系数");
+    assert_eq!(label(&on, "positionDivider"), "速度环分频系数");
 }
 
 #[test]
 fn loop_tables_use_selected_controller_fields_and_put_dividers_first() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let path = root.join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json");
-    let mut state = ProjectService::initialize(root, Some(&path), true).unwrap();
+    let mut state = ProjectService::initialize(root.clone(), Some(&path), true).unwrap();
     let catalog = state.build_localized_module_catalog();
     let rows = |id: &str| {
         let module = catalog.iter().find(|m| m["id"] == id).unwrap();
@@ -967,10 +1008,7 @@ fn blank_project_configures_yita_100p_field_by_field_with_zero_errors() {
         json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/speedFeedback/motor_reduction/bandwidthHz", "value": 159.0}),
         json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/speedKp", "value": 7.0}),
         json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/speedKi", "value": 10.0}),
-        json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/speedKd", "value": 0.0}),
         json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/positionKp", "value": 15.0}),
-        json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/positionKi", "value": 0.0}),
-        json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/positionKd", "value": 0.0}),
         json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/pdKp", "value": 0.5}),
         json!({"op": "set_pointer", "pointer": "/instances/app-control/parameters/pdKd", "value": 0.05}),
         json!({"op": "set_pointer", "pointer": "/instances/app-state/parameters/stateMachine", "value": "cia402"}),
@@ -1440,7 +1478,7 @@ fn microsecond_timer_follows_transport_until_overridden_and_round_trips() {
         assert_eq!(snapshot["v3"]["board"]["clocks"]["microsecondTimer"], id);
         assert_eq!(snapshot["loopRates"], initial["loopRates"]);
         service.save_project(None).unwrap();
-        service.load_project(&path, false).unwrap();
+        service.load_project_inner(&path, false, false).unwrap();
         assert_eq!(service.configuration.pointer(TIMER_POINTER).unwrap(), id);
         let dest = tmp.path().join(id);
         crate::generator::foc::write_project(

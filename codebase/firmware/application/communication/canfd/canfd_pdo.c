@@ -82,6 +82,22 @@ void canfd_sound_receive(CanFdTransport *state, const CanFdRawFrame *rx, uint32_
     publish(state, &command);
 }
 
+void canfd_tuning_receive(CanFdTransport *state, const CanFdRawFrame *rx, uint32_t now_us) {
+    if (!state || !rx || rx->length < 36u)
+        return;
+    const uint32_t mask = byte_order_read_u32_le(rx->data);
+    if (!mask || (mask & ~HOST_TUNING_MASK_ALL) != 0u)
+        return;
+    float values[HOST_TUNING_SLOT_COUNT] = {0};
+    for (unsigned i = 0u; i < HOST_TUNING_SLOT_COUNT; ++i) {
+        if ((mask & (1u << i)) != 0u &&
+            !byte_order_read_f32_le(rx->data + 4u + i * 4u, &values[i]))
+            return;
+    }
+    state->last_master_rx_us = now_us;
+    (void)host_stage_pdo_tuning(&state->host, mask, values);
+}
+
 void canfd_transport_feedback(CanFdTransport *state,
                               const DriveFrame *frame,
                               const DriveConfig *config,

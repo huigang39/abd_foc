@@ -83,9 +83,6 @@ fn control(config: &mut Value, has_tq: bool) {
     if ctrl["speedKi"].is_null() {
         ctrl["speedKi"] = json!(10.0);
     }
-    if ctrl["speedKd"].is_null() {
-        ctrl["speedKd"] = json!(0.0);
-    }
     if ctrl["positionKp"].is_null() {
         ctrl["positionKp"] = json!(5.0);
     }

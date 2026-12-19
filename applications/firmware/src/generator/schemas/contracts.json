@@ -13,7 +13,7 @@
     "app-control": {
       "name": "motion",
       "base": "Motion",
-      "config": "float current_limit, speed_kp, speed_ki, speed_kd, speed_limit, ratio; bool speed_supported; float position_kp, position_ki, position_kd, torque_kp, torque_ki, torque_kd, pd_kp, pd_kd; bool position_supported, torque_supported, pd_supported;"
+      "config": "float current_limit, velocity_kp, velocity_ki, speed_limit, ratio; bool speed_supported; float position_kp, torque_kp, torque_ki, torque_kd, pd_kp, pd_kd; bool position_supported, torque_supported, pd_supported;"
     },
     "app-communication": {
       "name": "commands",

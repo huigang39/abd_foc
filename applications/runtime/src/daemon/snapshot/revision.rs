@@ -60,6 +60,7 @@ impl RtlinkDaemonState {
         self.midi.track_index.hash(&mut h);
         self.midi.playing.hash(&mut h);
         self.midi.paused.hash(&mut h);
+        self.midi.loop_enabled.hash(&mut h);
         self.midi.torque_axis.hash(&mut h);
         self.midi.harmonics.hash(&mut h);
         self.midi.polyphony.hash(&mut h);
@@ -70,12 +71,20 @@ impl RtlinkDaemonState {
         self.midi.amplitude_a.to_bits().hash(&mut h);
         self.midi.rate.to_bits().hash(&mut h);
         self.midi.volume.to_bits().hash(&mut h);
+        self.midi.drum_mode.hash(&mut h);
+        self.midi.drum_volume.to_bits().hash(&mut h);
+        self.midi.song.drums.len().hash(&mut h);
         self.midi.transpose.hash(&mut h);
         self.midi.speed_link.hash(&mut h);
         self.midi.speed_link_max_rad_s.to_bits().hash(&mut h);
         self.midi.speed_link_ref_rad_s.to_bits().hash(&mut h);
         self.midi.speed_link_bidirectional.hash(&mut h);
         self.midi_current_limit_a().to_bits().hash(&mut h);
+        self.audio.track.as_ref().map(|t| (&t.name, t.ulaw_samples.len())).hash(&mut h);
+        self.audio.playing.hash(&mut h);
+        self.audio.paused.hash(&mut h);
+        self.audio.last_error.hash(&mut h);
+        self.pcm_stream_addr().hash(&mut h);
         self.rxpdo_values
             .get("mode")
             .and_then(as_f64)

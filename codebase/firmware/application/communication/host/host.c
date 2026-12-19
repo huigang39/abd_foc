@@ -42,6 +42,24 @@ void host_init_checked(HostState *host_state, volatile HostMailbox *mailbox) {
     init(host_state, mailbox, 4);
 }
 
+bool host_stage_pdo_tuning(HostState *state,
+                           uint32_t mask,
+                           const float values[HOST_TUNING_SLOT_COUNT]) {
+    if (!state || !values || !mask || (mask & ~HOST_TUNING_MASK_ALL) != 0u)
+        return false;
+    for (unsigned i = 0u; i < HOST_TUNING_SLOT_COUNT; ++i) {
+        if ((mask & (1u << i)) != 0u && !isfinite(values[i]))
+            return false;
+    }
+    for (unsigned i = 0u; i < HOST_TUNING_SLOT_COUNT; ++i) {
+        if ((mask & (1u << i)) != 0u) {
+            state->pdo_tuning_values[i] = values[i];
+            state->pdo_tuning_mask |= (1u << i);
+        }
+    }
+    return true;
+}
+
 static void accept(HostState *host_state,
                    volatile HostMailbox *mailbox,
                    uint32_t now,
@@ -65,13 +83,17 @@ static void accept(HostState *host_state,
     const bool friction = flags == 128u;
     const bool ripple = flags == 129u;
     const bool pd_override = !review_action && (flags & 4u) != 0u;
+    const bool tuning_write = !review_action && (word & HOST_CONTROLWORD_TUNING_WRITE) != 0u;
     const uint8_t calibration_kind = ripple ? 5u : friction ? 4u : !nonlinear ? 0u : (flags & 16u) ? 3u
                                                      : (flags & 128u) ? 2u : 1u;
     const uint32_t faults = blocking_faults(mode, previous->faults, (word & 0x0800u) != 0);
     const uint32_t checksum = mailbox->reserved, sequence = mailbox->sequence;
-    float values[15];
+    uint32_t raw_values[15];
+    const volatile uint32_t *src_values = (const volatile uint32_t *)mailbox->values;
     for (unsigned i = 0; i < 15; ++i)
-        values[i] = mailbox->values[i];
+        raw_values[i] = src_values[i];
+    float values[15];
+    memcpy(values, raw_values, sizeof(values));
     atomic_thread_fence(memory_order_seq_cst);
     if (commit != mailbox->commit)
         return;
@@ -84,8 +106,7 @@ static void accept(HostState *host_state,
                                 .mode = mode,
                                 .flags = raw_flags,
                                 .sequence = sequence};
-        for (unsigned i = 0; i < 15; ++i)
-            snapshot.values[i] = values[i];
+        memcpy(snapshot.values, raw_values, sizeof(snapshot.values));
         if (checksum != host_request_checksum(&snapshot))
             return;
     }
@@ -98,6 +119,7 @@ static void accept(HostState *host_state,
         host_state->calibration_hold = false;
         host_state->calibration_commit_pending = false;
         host_state->calibration_discard_pending = false;
+        host_state->pdo_tuning_mask = 0u;
         host_state->statusword = faults ? 8u : 0x40u;
         host_state->feedback_status = 0;
         host_state->feedback_source = 0;
@@ -130,9 +152,15 @@ static void accept(HostState *host_state,
         valid = false;
     if (pd_override && (mode != -128 || (flags & 64u) || values[4] < 0.0f || values[5] < 0.0f))
         valid = false;
+    const uint32_t tuning_mask = tuning_write ? raw_values[12] : 0u;
+    if (tuning_write &&
+        ((flags & 64u) || (tuning_mask & ~HOST_TUNING_MASK_ALL) != 0u ||
+         raw_values[13] != 0u || raw_values[14] != 0u))
+        valid = false;
     if (!review_action && (flags & 1u) && !ripple && !drive_config->calibration_enabled)
         valid = false;
-    for (unsigned i = 0; i < 15; ++i)
+    const unsigned float_count = tuning_write ? 12u : 15u;
+    for (unsigned i = 0; i < float_count; ++i)
         valid = valid && isfinite(values[i]);
     const bool sensorless = (word & 0x0800u) != 0;
     if (sensorless) valid = valid && drive_config->sensorless.source &&
@@ -141,8 +169,11 @@ static void accept(HostState *host_state,
         mode != -126 && mode != -125 && mode != -124 && mode != 6;
     const bool sound_voice = values[11] >= 14000000.0f && values[11] <= 14016383.0f;
     const bool sound_settings = values[11] == 14070000.0f;
-    const bool sound = flags == 0 && (sound_voice || sound_settings ||
-        (values[11] >= 13977066.0f && values[11] <= 13977069.0f));
+    const bool sound_chord = values[11] >= 14080000.0f && values[11] <= 14080255.0f;
+    const bool sound_drum = values[11] >= 14081000.0f && values[11] <= 14081003.0f;
+    const bool sound = !tuning_write && flags == 0 &&
+        (sound_voice || sound_settings || sound_chord || sound_drum ||
+         (values[11] >= 13977066.0f && values[11] <= 13977069.0f));
     if (sound) {
         valid = valid && floorf(values[11]) == values[11] && values[10] >= 0 &&
             values[10] <= 16777215 && floorf(values[10]) == values[10];
@@ -150,7 +181,18 @@ static void accept(HostState *host_state,
             valid = valid && values[12] >= 0 && values[12] <= 16777215 &&
                 floorf(values[12]) == values[12] && values[13] >= 0 && values[13] <= 1 &&
                 values[14] >= 0 && values[14] <= drive_config->current.current_limit_a;
-        else
+        else if (sound_drum)
+            valid = valid && values[12] >= 0 && values[12] <= 16777215 &&
+                floorf(values[12]) == values[12] && values[13] >= 0 && values[13] <= 16777215 &&
+                floorf(values[13]) == values[13] && values[14] >= 0 &&
+                values[14] <= drive_config->current.current_limit_a;
+        else if (sound_chord) {
+            const uint32_t chord_header = (uint32_t)(values[11] - 14080000.0f);
+            valid = valid && (chord_header >> 2) <= 50u &&
+                values[12] >= 0 && values[12] <= 16777215 && floorf(values[12]) == values[12] &&
+                values[13] >= 0 && values[13] <= 16777215 && floorf(values[13]) == values[13] &&
+                values[14] >= 0 && values[14] <= 16777215 && floorf(values[14]) == values[14];
+        } else
             valid = valid && values[12] >= 0 && values[12] <= 8000 &&
                 values[13] >= 0 && values[13] <= drive_config->current.current_limit_a &&
                 values[14] >= 0 && values[14] <= 100000 && floorf(values[14]) == values[14] &&
@@ -192,6 +234,7 @@ static void accept(HostState *host_state,
         host_state->calibration_hold = false;
         host_state->calibration_commit_pending = false;
         host_state->calibration_discard_pending = false;
+        host_state->pdo_tuning_mask = 0u;
         host_state->previous_flags = 0;
         host_state->previous_review_flag = 0;
     }
@@ -216,9 +259,12 @@ static void accept(HostState *host_state,
     host_state->command_commit = commit;
     host_state->command_session = session;
     host_state->command_controlword = word;
-    if (!sound)
-        host_state->sound = (SoundReference){0};
-    else if (host_state->sound.sequence != (uint32_t)values[10]) {
+    if (tuning_write && tuning_mask != 0u)
+        (void)host_stage_pdo_tuning(host_state, tuning_mask, values + 4u);
+    if (!sound) {
+        if (!tuning_write)
+            host_state->sound = (SoundReference){0};
+    } else if (host_state->sound.sequence != (uint32_t)values[10]) {
         SoundReference *reference = &host_state->sound;
         if (sound_settings) {
             const uint32_t packed = (uint32_t)values[12];
@@ -228,6 +274,76 @@ static void accept(HostState *host_state,
             reference->release_s = (float)((packed >> 16) & 255u) * 0.001f;
             reference->sustain = values[13];
             reference->peak_a = values[14];
+        } else if (sound_drum) {
+            const uint32_t inj = (uint32_t)(values[11] - 14081000.0f) & 3u;
+            const uint32_t w0 = (uint32_t)values[12];
+            const uint32_t w1 = (uint32_t)values[13];
+            if (!reference->polyphonic)
+                *reference = (SoundReference){.polyphonic=true, .attack_s=0.008f,
+                    .decay_s=0.05f, .sustain=0.8f, .release_s=0.06f, .peak_a=0.0f};
+            reference->injection = inj;
+            const uint32_t next_seq = reference->drum.sequence + 1u;
+            reference->drum = (SoundDrumReference){
+                .sequence = next_seq ? next_seq : 1u,
+                .received_us = now,
+                .peak_a = fmaxf(0.0f, fminf(drive_config->current.current_limit_a, values[14])),
+                .kick_amp6 = (uint8_t)(w0 & 0x3fu),
+                .kick_kind = (uint8_t)((w0 >> 6) & 0x3u),
+                .snare_amp6 = (uint8_t)((w0 >> 8) & 0x3fu),
+                .snare_kind = (uint8_t)((w0 >> 14) & 0x3u),
+                .hat_amp6 = (uint8_t)((w0 >> 16) & 0x3fu),
+                .hat_kind = (uint8_t)((w0 >> 22) & 0x3u),
+                .tom_amp6 = (uint8_t)(w1 & 0x3fu),
+                .tom_kind = (uint8_t)((w1 >> 6) & 0x3u),
+                .duck_pct = (uint8_t)(((w1 >> 8) & 0xffu) > 60u ? 60u : ((w1 >> 8) & 0xffu)),
+            };
+        } else if (sound_chord) {
+            const uint32_t header = (uint32_t)(values[11] - 14080000.0f);
+            const uint32_t duration_us = (header >> 2) * 2000u;
+            const uint32_t w0 = (uint32_t)values[12];
+            const uint32_t w1 = (uint32_t)values[13];
+            const uint32_t w2 = (uint32_t)values[14];
+            const uint32_t packed_voices[SOUND_VOICE_COUNT] = {
+                w0 & 0x3ffffu,
+                (w0 >> 18) | ((w1 & 0xfffu) << 6),
+                (w1 >> 12) | ((w2 & 0x3fu) << 12),
+                w2 >> 6
+            };
+            if (!reference->polyphonic || !isfinite(reference->peak_a) || reference->peak_a <= 0.0f) {
+                /* Chord amplitudes are relative to peak_a from sound_settings; never fall back to current_limit_a. */
+                for (unsigned i = 0; i < SOUND_VOICE_COUNT; ++i)
+                    reference->voices[i] = (SoundVoiceReference){0};
+            } else {
+                reference->injection = header & 3u;
+                const float max_hz = 400000.0f / ((float)drive_config->sample_period_us *
+                    (float)drive_config->current_divider);
+                const float peak_a = fmaxf(0.0f, fminf(drive_config->current.current_limit_a,
+                    reference->peak_a));
+                for (unsigned i = 0; i < SOUND_VOICE_COUNT; ++i) {
+                    const uint32_t pv = packed_voices[i];
+                    const uint32_t pitch = pv & 0x7fu;
+                    const uint32_t amp6 = (pv >> 7) & 0x3fu;
+                    const uint32_t gen3 = (pv >> 13) & 0x7u;
+                    const uint8_t role = (uint8_t)((pv >> 16) & 0x3u);
+                    if (!amp6 || !duration_us || pitch < 12u || pitch > 118u) {
+                        reference->voices[i] = (SoundVoiceReference){0};
+                        continue;
+                    }
+                    const float hz = 440.0f * exp2f(((float)pitch - 69.0f) * (1.0f / 12.0f));
+                    if (!isfinite(hz) || hz < 8.0f || hz > 8000.0f || hz > max_hz) {
+                        reference->voices[i] = (SoundVoiceReference){0};
+                        continue;
+                    }
+                    reference->voices[i] = (SoundVoiceReference){
+                        .frequency_hz = hz,
+                        .amplitude_a = peak_a * ((float)amp6 * (1.0f / 63.0f)),
+                        .received_us = now,
+                        .duration_us = duration_us,
+                        .note_id = gen3 | (pitch << 3),
+                        .role = role
+                    };
+                }
+            }
         } else if (sound_voice) {
             const uint32_t packed = (uint32_t)(values[11] - 14000000.0f);
             if (!reference->polyphonic)
@@ -237,7 +353,8 @@ static void accept(HostState *host_state,
             reference->injection = packed & 3u;
             reference->voices[(packed >> 2) & 3u] = (SoundVoiceReference){
                 .frequency_hz=values[12], .amplitude_a=values[13], .received_us=now,
-                .duration_us=(uint32_t)values[14], .note_id=packed >> 4};
+                .duration_us=(uint32_t)values[14], .note_id=packed >> 4,
+                .role=SOUND_ROLE_HARMONY};
         } else {
             *reference = (SoundReference){.frequency_hz=values[12], .amplitude_a=values[13],
                 .received_us=now, .duration_us=(uint32_t)values[14],
@@ -329,6 +446,7 @@ static void expire_owner(HostState *host_state, uint32_t now, const DriveConfig 
     host_state->calibration_hold = false;
     host_state->calibration_commit_pending = false;
     host_state->calibration_discard_pending = false;
+    host_state->pdo_tuning_mask = 0u;
     host_state->feedback_status = 4;
     host_state->feedback_source = 0;
     host_state->statusword = 0x40u;

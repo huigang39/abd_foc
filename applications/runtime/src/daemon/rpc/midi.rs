@@ -7,6 +7,7 @@ pub(super) fn handle(
 ) -> Result<Value, String> {
     match method {
         "midi.demo" => {
+            state.audio.unload();
             state.midi.load_demo();
             state.push_log("info", "midi", "已加载内置示例曲目: Nokia Tune");
             state.revision += 1;
@@ -17,6 +18,7 @@ pub(super) fn handle(
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| "缺少 MIDI 文件路径".to_owned())?;
+            state.audio.unload();
             state.midi.load_path(Path::new(p))?;
             state.push_log(
                 "info",
@@ -57,6 +59,9 @@ pub(super) fn handle(
             if state.gravity_running() {
                 return Err("重力控制进行中，无法播放 MIDI".into());
             }
+            state.midi_preview_auto_disable = false;
+            state.midi.clip_end_s = None;
+            state.audio.pause();
             if state.midi.playing && !state.midi.paused {
                 state.midi.pause();
                 state.push_log("info", "midi", "已暂停 MIDI 播放");
@@ -66,6 +71,7 @@ pub(super) fn handle(
                 }
                 state.midi.playing = true;
                 state.midi.paused = false;
+                state.midi.scrubbing = false;
                 state.midi.settings_dirty = true;
                 state.last_sound_step_at = Instant::now();
                 if !state.is_drive_enabled() {
@@ -82,14 +88,144 @@ pub(super) fn handle(
             state.revision += 1;
             Ok(state.build_full_state())
         }
+        "midi.preview_clip" => {
+            if !state.connected {
+                return Err("尚未连接关节设备，无法试播片段".into());
+            }
+            if state.transport == "ethercat" && !state.has_ethercat_pdo() {
+                return Err("当前 EtherCAT 设备不支持周期 PDO 发声".into());
+            }
+            if state.gravity_running() {
+                return Err("重力控制进行中，无法播放 MIDI".into());
+            }
+            let dur = state.midi.duration_s();
+            if dur <= 0.05 {
+                return Err("当前曲目没有可播放的音符".into());
+            }
+            let start_s = params
+                .get("startS")
+                .and_then(as_f64)
+                .unwrap_or(0.0)
+                .clamp(0.0, (dur - 0.05).max(0.0));
+            let end_s = params
+                .get("endS")
+                .and_then(as_f64)
+                .unwrap_or(dur)
+                .clamp((start_s + 0.05).min(dur), dur);
+            let was_disabled = !state.is_drive_enabled();
+            state.midi.stop();
+            state.midi.stop_pulse_pending = false;
+            state.midi.seek(start_s);
+            state.midi.clip_end_s = Some(end_s);
+            state.midi.playing = true;
+            state.midi.paused = false;
+            state.midi.scrubbing = false;
+            state.midi.settings_dirty = true;
+            state.midi_preview_auto_disable = was_disabled;
+            state.last_sound_step_at = Instant::now();
+            if was_disabled {
+                let mut writes = serde_json::Map::new();
+                writes.insert("rxpdo.controlword".into(), json!(15));
+                state.apply_declarative_writes(&writes);
+            }
+            state.push_log(
+                "info",
+                "midi",
+                format!(
+                    "试播所选片段: {} ({start_s:.2}s–{end_s:.2}s)",
+                    state.midi.song.name
+                ),
+            );
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
         "midi.stop" => {
             state.midi.stop();
+            if state.midi_preview_auto_disable {
+                state.midi_preview_auto_disable = false;
+                if state.is_drive_enabled() {
+                    let mut writes = serde_json::Map::new();
+                    writes.insert("rxpdo.controlword".into(), json!(0));
+                    state.apply_declarative_writes(&writes);
+                }
+            }
             state.revision += 1;
             Ok(state.build_full_state())
         }
         "midi.seek" => {
             if let Some(pos) = params.get("positionS").and_then(as_f64) {
                 state.midi.seek(pos);
+            }
+            if let Some(scrubbing) = params.get("scrubbing").and_then(Value::as_bool) {
+                state.midi.scrubbing = scrubbing && state.midi.playing && !state.midi.paused;
+            }
+            state.revision += 1;
+            Ok(state.build_fast_state())
+        }
+        "audio.load" => {
+            let p = params["path"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| "缺少音频文件路径".to_owned())?;
+            let track = actuator_motion::midi::decode_audio_file(Path::new(p))?;
+            let summary = format!(
+                "已加载音频: {} ({:.1}s · {} Hz → {} Hz)",
+                track.name, track.duration_s, track.source_sample_rate_hz, track.sample_rate_hz
+            );
+            state.midi.stop();
+            state.audio.load_track(track);
+            state.push_log("info", "audio", summary);
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "audio.unload" => {
+            state.audio.unload();
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "audio.toggle_play" => {
+            if !state.connected {
+                return Err("尚未连接关节设备，无法推流播放音频".into());
+            }
+            if !state.has_seqlock_mailbox() {
+                return Err("MP3 实时推流需要通过 J-Link 连接关节".into());
+            }
+            if state.gravity_running() {
+                return Err("重力控制进行中，无法播放音频".into());
+            }
+            if state.pcm_stream_addr().is_none() {
+                return Err("当前固件暂不支持 MP3 音频流，请重新编译并烧录固件".into());
+            }
+            state.midi.stop();
+            if state.audio.playing && !state.audio.paused {
+                state.audio.pause();
+                state.push_log("info", "audio", "已暂停 MP3 推流播放");
+            } else {
+                state.audio.resume_or_start()?;
+                if !state.is_drive_enabled() {
+                    let mut writes = serde_json::Map::new();
+                    writes.insert("rxpdo.controlword".into(), json!(15));
+                    state.apply_declarative_writes(&writes);
+                }
+                let name = state
+                    .audio
+                    .track
+                    .as_ref()
+                    .map_or("音频", |t| t.name.as_str())
+                    .to_owned();
+                state.push_log("info", "audio", format!("开始推流播放音频: {name}"));
+            }
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "audio.stop" => {
+            state.audio.stop();
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "audio.seek" => {
+            if let Some(pos) = params.get("positionS").and_then(as_f64) {
+                state.audio.seek(pos);
             }
             state.revision += 1;
             Ok(state.build_fast_state())

@@ -820,28 +820,20 @@
               "meaning": "使用通信 PID 增益"
             },
             {
-              "id": "app-control-input-speed_kp",
-              "name": "speed_kp",
+              "id": "app-control-input-velocity_kp",
+              "name": "velocity_kp",
               "type": "f32",
               "count": 1,
               "unit": "A/(rad/s)",
               "meaning": "通信速度比例增益"
             },
             {
-              "id": "app-control-input-speed_ki",
-              "name": "speed_ki",
+              "id": "app-control-input-velocity_ki",
+              "name": "velocity_ki",
               "type": "f32",
               "count": 1,
               "unit": "A/rad",
               "meaning": "通信速度积分增益"
-            },
-            {
-              "id": "app-control-input-speed_kd",
-              "name": "speed_kd",
-              "type": "f32",
-              "count": 1,
-              "unit": "A/(rad/s²)",
-              "meaning": "通信速度微分增益"
             },
             {
               "id": "app-control-input-position_kp",
@@ -852,44 +844,28 @@
               "meaning": "通信位置比例增益"
             },
             {
-              "id": "app-control-input-position_ki",
-              "name": "position_ki",
-              "type": "f32",
-              "count": 1,
-              "unit": "1/s²",
-              "meaning": "通信位置积分增益"
-            },
-            {
-              "id": "app-control-input-position_kd",
-              "name": "position_kd",
+              "id": "app-control-input-torque_kt",
+              "name": "torque_kt",
               "type": "f32",
               "count": 1,
               "unit": "",
-              "meaning": "通信位置微分增益"
-            },
-            {
-              "id": "app-control-input-torque_kp",
-              "name": "torque_kp",
-              "type": "f32",
-              "count": 1,
-              "unit": "A/(N·m)",
               "meaning": "通信力矩比例增益"
             },
             {
-              "id": "app-control-input-torque_ki",
-              "name": "torque_ki",
+              "id": "app-control-input-torque_ks",
+              "name": "torque_ks",
               "type": "f32",
               "count": 1,
-              "unit": "A/(N·m·s)",
-              "meaning": "通信力矩积分增益"
+              "unit": "s",
+              "meaning": "通信力矩微分增益"
             },
             {
-              "id": "app-control-input-torque_kd",
-              "name": "torque_kd",
+              "id": "app-control-input-torque_kv",
+              "name": "torque_kv",
               "type": "f32",
               "count": 1,
-              "unit": "A·s/(N·m)",
-              "meaning": "通信力矩微分增益"
+              "unit": "N·m/(rad/s)",
+              "meaning": "通信力矩阻尼增益"
             },
             {
               "id": "app-control-input-dynamic_pd",
@@ -1250,18 +1226,6 @@
           "min": 0
         },
         {
-          "key": "speedKd",
-          "label": "Kd",
-          "type": "number",
-          "unit": "A/(rad/s²)",
-          "phase": "init",
-          "description": "输出轴速度反馈变化率到 Iq 的微分增益",
-          "required": false,
-          "defaultValue": null,
-          "min": 0,
-          "hidden": true
-        },
-        {
           "key": "positionKp",
           "label": "Kp",
           "type": "number",
@@ -1271,30 +1235,6 @@
           "required": false,
           "defaultValue": null,
           "min": 0
-        },
-        {
-          "key": "positionKi",
-          "label": "Ki",
-          "type": "number",
-          "unit": "1/s²",
-          "phase": "init",
-          "description": "输出轴位置误差积分到速度给定的积分增益",
-          "required": false,
-          "defaultValue": null,
-          "min": 0,
-          "hidden": true
-        },
-        {
-          "key": "positionKd",
-          "label": "Kd",
-          "type": "number",
-          "unit": "",
-          "phase": "init",
-          "description": "输出轴位置反馈变化率到速度给定的微分增益",
-          "required": false,
-          "defaultValue": null,
-          "min": 0,
-          "hidden": true
         },
         {
           "key": "pdKp",
@@ -1524,7 +1464,7 @@
           "label": "Ks",
           "unit": "s",
           "type": "number",
-          "defaultValue": 0.001,
+          "defaultValue": 0,
           "min": 0,
           "hidden": true
         },
@@ -10427,7 +10367,7 @@
           "label": "Ks",
           "unit": "s",
           "type": "number",
-          "defaultValue": 0.001,
+          "defaultValue": 0,
           "min": 0
         },
         {

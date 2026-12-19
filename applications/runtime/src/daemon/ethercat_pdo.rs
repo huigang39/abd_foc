@@ -139,6 +139,10 @@ impl EthercatPdoMapping {
         }
     }
 
+    pub(super) fn has_rx_tuning(&self) -> bool {
+        self.rx_groups.contains(&RX_PDO_TUNING)
+    }
+
     pub(super) fn has_tx_echo(&self) -> bool {
         self.tx_groups.contains(&TX_PDO_ECHO)
     }
@@ -229,8 +233,14 @@ impl RtlinkDaemonState {
         vel_ff: f32,
         trq_ff: f32,
         sound: Option<[f32; 5]>,
+        tuning: Option<(u32, [f32; motion::tuning::SLOT_COUNT])>,
     ) -> [u8; ABD_ETHERCAT_RX_BYTES] {
         let mut cmd = [0u8; ABD_ETHERCAT_RX_BYTES];
+        let eff_ctrl = if eff_flags == 0 && tuning.is_some_and(|(m, _)| m != 0) {
+            eff_ctrl | motion::tuning::CONTROLWORD_TUNING_WRITE
+        } else {
+            eff_ctrl
+        };
         cmd[0..2].copy_from_slice(&eff_ctrl.to_le_bytes());
         cmd[2] = desired_mode as u8;
         cmd[3] = eff_flags;
@@ -278,6 +288,14 @@ impl RtlinkDaemonState {
             cmd[28..32].copy_from_slice(&(kd as f32).to_le_bytes());
         }
         if eff_flags == 0
+            && let Some((mask, values)) = tuning.filter(|(m, _)| *m != 0)
+        {
+            for (i, &val) in values.iter().enumerate() {
+                let off = 24 + i * 4;
+                cmd[off..off + 4].copy_from_slice(&val.to_le_bytes());
+            }
+            cmd[56..60].copy_from_slice(&mask.to_le_bytes());
+        } else if eff_flags == 0
             && let Some(snd) = sound
         {
             for (i, &val) in snd.iter().enumerate() {
@@ -365,6 +383,7 @@ impl RtlinkDaemonState {
             session.stop_safely(self.mbox_sequence);
         }
         self.ethercat_pdo_active = false;
+        self.ethercat_has_rx_tuning = false;
         self.ethercat_last_cmd = [0u8; ABD_ETHERCAT_RX_BYTES];
     }
 
@@ -382,6 +401,7 @@ impl RtlinkDaemonState {
             s.master
         });
         self.ethercat_pdo_active = false;
+        self.ethercat_has_rx_tuning = false;
         self.ethercat_last_cmd = [0u8; ABD_ETHERCAT_RX_BYTES];
 
         let reboot_res = if let Some(master) = master_opt.as_mut() {
@@ -490,8 +510,17 @@ impl RtlinkDaemonState {
             .unwrap_or(9)
             .clamp(-128, 127) as i8;
         self.mbox_sequence = 1;
-        let init_cmd =
-            self.build_ethercat_command(0, desired_mode, 0, self.mbox_sequence, 0.0, 0.0, 0.0, None);
+        let init_cmd = self.build_ethercat_command(
+            0,
+            desired_mode,
+            0,
+            self.mbox_sequence,
+            0.0,
+            0.0,
+            0.0,
+            None,
+            None,
+        );
         let init_wire = mapping.pack_rx(&init_cmd);
         master.write_outputs(slave, &init_wire)?;
         self.ethercat_last_cmd = init_cmd;
@@ -501,6 +530,7 @@ impl RtlinkDaemonState {
             self.pending_ctrl_pulses.push_front(0);
         }
         self.ethercat_pdo_active = true;
+        self.ethercat_has_rx_tuning = mapping.has_rx_tuning();
         self.last_hw_error_at = None;
         self.last_cmd_write_at = None;
         self.last_cmd_signature = 0;
@@ -626,8 +656,13 @@ impl RtlinkDaemonState {
         let keepalive_due = self
             .last_cmd_write_at
             .is_none_or(|t| t.elapsed() >= Duration::from_millis(20));
+        let has_rx_tuning = live
+            .as_ref()
+            .is_some_and(|session| session.mapping.has_rx_tuning());
+        let send_tuning = eff_flags == 0 && self.pending_tuning_mask != 0 && has_rx_tuning;
         let due_tx = !waiting_echo
             && (force_tx
+                || send_tuning
                 || self.sound_frame_dirty
                 || cmd_sig != self.last_cmd_signature
                 || keepalive_due);
@@ -638,6 +673,8 @@ impl RtlinkDaemonState {
 
         if due_tx {
             self.mbox_sequence = self.mbox_sequence.wrapping_add(1);
+            let tuning_arg =
+                send_tuning.then_some((self.pending_tuning_mask, self.pending_tuning_values));
             let cmd = self.build_ethercat_command(
                 eff_ctrl,
                 desired_mode,
@@ -647,6 +684,7 @@ impl RtlinkDaemonState {
                 eff_v as f32,
                 eff_q as f32,
                 self.pending_sound_frame,
+                tuning_arg,
             );
             let wire = session.mapping.pack_rx(&cmd);
             if let Err(e) = session.master.write_outputs(session.slave, &wire) {
@@ -658,7 +696,9 @@ impl RtlinkDaemonState {
             if force_tx {
                 self.can_pulse_sent(Instant::now());
             }
-            if eff_flags == 0 && self.pending_sound_frame.is_some() {
+            if send_tuning {
+                self.pending_tuning_mask = 0;
+            } else if eff_flags == 0 && self.pending_sound_frame.is_some() {
                 self.sound_frame_dirty = false;
                 if !self.midi.playing || self.midi.paused {
                     self.pending_sound_frame = None;
@@ -725,7 +765,7 @@ mod tests {
     fn ethercat_command_encodes_sound_frame_at_values_10_to_14_only_when_flags_zero() {
         let s = abd_ethercat_state();
         let snd = [7.0_f32, 14_000_018.0, 440.0, 0.6, 80_000.0];
-        let cmd = s.build_ethercat_command(15, 9, 0, 42, 1.5, 0.2, 0.3, Some(snd));
+        let cmd = s.build_ethercat_command(15, 9, 0, 42, 1.5, 0.2, 0.3, Some(snd), None);
         assert_eq!(u16::from_le_bytes([cmd[0], cmd[1]]), 15);
         assert_eq!(cmd[2] as i8, 9);
         assert_eq!(cmd[3], 0);
@@ -741,7 +781,7 @@ mod tests {
             );
         }
 
-        let flagged = s.build_ethercat_command(6, 9, 1, 43, 0.0, 0.0, 0.0, Some(snd));
+        let flagged = s.build_ethercat_command(6, 9, 1, 43, 0.0, 0.0, 0.0, Some(snd), None);
         assert_eq!(&flagged[48..68], &[0u8; 20]);
     }
 
@@ -814,7 +854,7 @@ mod tests {
             {"id":"bus_voltage_v","name":"bus_voltage_v","type":"f32","binding":{"mailboxOffset":168}}
         ]))
         .unwrap();
-        let cmd = s.build_ethercat_command(15, 9, 0, 77, 2.5, 0.0, 0.0, None);
+        let cmd = s.build_ethercat_command(15, 9, 0, 77, 2.5, 0.0, 0.0, None, None);
         let wire_rx = compact.pack_rx(&cmd);
         assert_eq!(wire_rx.len(), 32);
         assert_eq!(u32::from_le_bytes(wire_rx[4..8].try_into().unwrap()), 77);
@@ -850,5 +890,37 @@ mod tests {
         );
         assert_eq!(s.txpdo_values["iq_a"], -1.75);
         assert_eq!(s.diagnostics.active_masks().0, 0x0010);
+    }
+
+    #[test]
+    fn ethercat_command_packs_tuning_mask_and_gains_with_controlword_bit() {
+        let s = abd_ethercat_state();
+        let snd = [7.0_f32, 14_000_018.0, 440.0, 0.6, 80_000.0];
+        let vals = [12.0_f32, 0.5, 8.0, 16.0, 25.0, 2.0, 0.02, 35.0];
+        let mask = 0x55u32;
+        let cmd = s.build_ethercat_command(
+            15,
+            9,
+            0,
+            88,
+            1.0,
+            0.0,
+            0.0,
+            Some(snd),
+            Some((mask, vals)),
+        );
+        assert_eq!(
+            u16::from_le_bytes([cmd[0], cmd[1]]),
+            15 | motion::tuning::CONTROLWORD_TUNING_WRITE
+        );
+        for (i, expected) in vals.iter().enumerate() {
+            let off = 24 + i * 4;
+            assert_eq!(
+                f32::from_le_bytes(cmd[off..off + 4].try_into().unwrap()),
+                *expected
+            );
+        }
+        assert_eq!(u32::from_le_bytes(cmd[56..60].try_into().unwrap()), mask);
+        assert_eq!(&cmd[60..68], &[0u8; 8]);
     }
 }

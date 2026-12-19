@@ -57,6 +57,8 @@ void canfd_transport_poll(CanFdTransport *state,
             canfd_pdo_receive(state, &rx, now_us);
         } else if (rx.id == (uint16_t)(0x220u + state->node_id)) {
             canfd_sound_receive(state, &rx, now_us);
+        } else if (rx.id == (uint16_t)(0x240u + state->node_id)) {
+            canfd_tuning_receive(state, &rx, now_us);
         } else if (rx.id == (uint16_t)(0x2A0u + state->node_id)) {
             handle_stream_cfg_frame(state, rx.data, rx.length, now_us);
         } else if (rx.id == (uint16_t)(0x600u + state->node_id) || rx.id == 0x600u) {

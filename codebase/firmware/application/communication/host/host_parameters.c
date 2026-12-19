@@ -2,9 +2,82 @@
 #include "calibration.h"
 #include <math.h>
 
+static void apply_pdo_tuning(HostState *host_state, DriveState *drive, const DriveConfig *limits) {
+    const uint32_t mask = host_state->pdo_tuning_mask;
+    float staged[HOST_TUNING_SLOT_COUNT];
+    for (unsigned i = 0u; i < HOST_TUNING_SLOT_COUNT; ++i)
+        staged[i] = host_state->pdo_tuning_values[i];
+    host_state->pdo_tuning_mask = 0u;
+    if (!mask || (mask & ~HOST_TUNING_MASK_ALL) != 0u || drive->calibrating ||
+        host_state->calibration_requested || host_state->reset_pending)
+        return;
+
+    DriveConfig next = drive->config;
+    if (mask & HOST_TUNING_PD_KP) {
+        if (!limits->pd_enabled || !isfinite(staged[0]) || staged[0] < 0.0f || staged[0] > 1000.0f)
+            return;
+        next.pd_kp = staged[0];
+    }
+    if (mask & HOST_TUNING_PD_KD) {
+        if (!limits->pd_enabled || !isfinite(staged[1]) || staged[1] < 0.0f || staged[1] > 1000.0f)
+            return;
+        next.pd_kd = staged[1];
+    }
+    if (mask & (HOST_TUNING_VELOCITY_KP | HOST_TUNING_VELOCITY_KI)) {
+#ifdef ABD_ALGORITHMS_CONTROL_LOOP_SPEED_CONTROLLER_H
+        if (mask & HOST_TUNING_VELOCITY_KP) {
+            if (!isfinite(staged[2]) || staged[2] < 0.0f || staged[2] > 1000.0f)
+                return;
+            next.speed.kp = staged[2];
+        }
+        if (mask & HOST_TUNING_VELOCITY_KI) {
+            if (!isfinite(staged[3]) || staged[3] < 0.0f || staged[3] > 1000.0f)
+                return;
+            next.speed.ki = staged[3];
+        }
+#else
+        return;
+#endif
+    }
+    if (mask & HOST_TUNING_POSITION_KP) {
+        const uint32_t pos_modes =
+            CONTROL_MODE_BIT(CONTROL_MODE_PP) | CONTROL_MODE_BIT(CONTROL_MODE_CSP);
+        if (!(limits->supported_modes & pos_modes) || !isfinite(staged[4]) || staged[4] < 0.0f ||
+            staged[4] > 1000.0f)
+            return;
+        next.position.kp = staged[4];
+    }
+    if (mask & (HOST_TUNING_TORQUE_KT | HOST_TUNING_TORQUE_KS | HOST_TUNING_TORQUE_KV)) {
+        if (!limits->torque.controller.enabled)
+            return;
+        if (mask & HOST_TUNING_TORQUE_KT) {
+            if (!isfinite(staged[5]) || staged[5] < 0.0f || staged[5] > 1000.0f)
+                return;
+            next.torque.controller.kt = staged[5];
+        }
+        if (mask & HOST_TUNING_TORQUE_KS) {
+            if (!isfinite(staged[6]) || staged[6] < 0.0f || staged[6] > 100.0f)
+                return;
+            next.torque.controller.ks = staged[6];
+        }
+        if (mask & HOST_TUNING_TORQUE_KV) {
+            if (!isfinite(staged[7]) || staged[7] < 0.0f || staged[7] > 1000.0f)
+                return;
+            next.torque.controller.kv = staged[7];
+        }
+        if (!torque_controller_validate(&next.torque.controller))
+            return;
+    }
+    drive->config = next;
+}
+
 void host_parameters(HostState *host_state, DriveState *drive, const DriveConfig *limits) {
     if (!host_state || !drive || !limits || !drive->configured || !host_state->owner ||
-        host_state->timed_out || host_state->command_bad || !host_state->parameter_request ||
+        host_state->timed_out || host_state->command_bad)
+        return;
+    if (host_state->pdo_tuning_mask)
+        apply_pdo_tuning(host_state, drive, limits);
+    if (!host_state->parameter_request ||
         host_state->parameter_request == host_state->parameter_sequence)
         return;
     const bool write = host_state->parameter_operation == 2u;

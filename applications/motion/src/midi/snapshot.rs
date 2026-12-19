@@ -34,12 +34,26 @@ impl MidiRuntime {
             (0.0, 48, 72, Vec::new())
         };
 
+        let drums_json: Vec<Value> = self
+            .effective_drums()
+            .iter()
+            .take(4096)
+            .map(|d| {
+                json!([
+                    d.kind.code(),
+                    (d.start_s * 1000.0).round() / 1000.0,
+                    d.velocity
+                ])
+            })
+            .collect();
+
         json!({
             "songName": self.song.name,
             "trackIndex": self.track_index,
             "trackOptions": track_opts,
             "playing": self.playing,
             "paused": self.paused,
+            "loop": self.loop_enabled,
             "positionS": self.position_s,
             "durationS": dur_s,
             "activeHz": self.active_hz,
@@ -54,6 +68,11 @@ impl MidiRuntime {
             "rate": self.rate,
             "effectiveRate": self.effective_rate,
             "volumePct": (self.volume * 100.0).round(),
+            "drumMode": self.drum_mode.as_str(),
+            "drumVolumePct": (self.drum_volume * 100.0).round(),
+            "hasNativeDrums": !self.song.drums.is_empty(),
+            "nativeDrumCount": self.song.drums.len(),
+            "drums": drums_json,
             "transpose": self.transpose,
             "speedLink": self.speed_link.as_str(),
             "speedLinkMaxRadS": self.speed_link_max_rad_s,
@@ -71,6 +90,7 @@ impl MidiRuntime {
             "songName": self.song.name,
             "playing": self.playing,
             "paused": self.paused,
+            "loop": self.loop_enabled,
             "positionS": self.position_s,
             "durationS": self.duration_s(),
             "activeHz": self.active_hz,

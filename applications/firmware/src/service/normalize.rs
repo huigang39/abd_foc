@@ -350,6 +350,12 @@ impl ProjectService {
             if !has_speed {
                 loops.retain(|v| v.as_str() != Some("position"));
             }
+            loops.sort_by_key(|v| {
+                crate::control_loops::ORDER
+                    .iter()
+                    .position(|id| *id == v.as_str().unwrap_or(""))
+                    .unwrap_or(crate::control_loops::ORDER.len())
+            });
         }
         crate::control_loops::reconcile_modes(&mut self.configuration);
 

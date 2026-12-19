@@ -416,10 +416,12 @@ pub(crate) fn render_dock_panel_body(ctx: &StudioCtx, p_spec: &Value) -> AnyElem
     let header = blocks
         .first()
         .filter(|block| block["kind"] == "status_control_box");
-    let mut stack = view().flex().flex_col().w_full().p_2p5().gap_2p5();
-    for block in blocks.iter().skip(usize::from(header.is_some())) {
-        stack = stack.child(render_block(ctx, block));
-    }
+    let body_blocks: Vec<Value> = blocks
+        .iter()
+        .skip(usize::from(header.is_some()))
+        .cloned()
+        .collect();
+    let stack = render_panel_blocks(ctx, &body_blocks);
     let content = scroll().w_full().min_h(px(0.)).bg(pal::app_bg()).child(stack);
     if let Some(header) = header {
         view()
@@ -440,5 +442,89 @@ pub(crate) fn render_dock_panel_body(ctx: &StudioCtx, p_spec: &Value) -> AnyElem
             .into_element()
     } else {
         content.h_full().into_element()
+    }
+}
+
+fn render_panel_blocks(ctx: &StudioCtx, blocks: &[Value]) -> AnyElement {
+    let Some(first_cond) = blocks.iter().position(|b| !b["when"].is_null()) else {
+        let mut stack = view().flex().flex_col().w_full().p_2p5().gap_2p5();
+        for block in blocks {
+            stack = stack.child(render_block(ctx, block));
+        }
+        return stack.into_element();
+    };
+    let split = if blocks[first_cond..].iter().all(|b| !b["when"].is_null()) {
+        first_cond
+    } else {
+        0
+    };
+    let leading = &blocks[..split];
+    let trailing: Vec<(Option<Value>, Value)> = blocks[split..]
+        .iter()
+        .map(|block| {
+            let cond = (!block["when"].is_null()).then(|| block["when"].clone());
+            let mut stripped = block.clone();
+            if let Some(obj) = stripped.as_object_mut() {
+                obj.remove("when");
+            }
+            (cond, stripped)
+        })
+        .collect();
+    let needs_fast = trailing.iter().any(|(cond, _)| {
+        cond.as_ref()
+            .and_then(|c| c["path"].as_str())
+            .is_some_and(path_needs_fast_link)
+    });
+    let conds: Rc<Vec<Option<Value>>> =
+        Rc::new(trailing.iter().map(|(c, _)| c.clone()).collect());
+    let c_vis = ctx.clone();
+    let visible = computed(move || {
+        with_tracked_data(&c_vis, needs_fast, false, |dc| {
+            conds
+                .iter()
+                .enumerate()
+                .filter_map(|(i, cond)| match cond {
+                    Some(c) => dc.eval_when(c).then_some(i),
+                    None => Some(i),
+                })
+                .collect::<Vec<_>>()
+        })
+    });
+    let stripped: Rc<Vec<Value>> = Rc::new(trailing.into_iter().map(|(_, b)| b).collect());
+    let has_leading = !leading.is_empty();
+    let c_tail = ctx.clone();
+    let saved_toc = use_context::<PageTocRegistry>();
+    let tail = dynamic(move || {
+        let active = visible.get();
+        if active.is_empty() {
+            return view().into_element();
+        }
+        if let Some(ref t) = saved_toc {
+            provide_context(t.clone());
+        }
+        let mut col = view().flex().flex_col().w_full().gap_2p5();
+        if has_leading {
+            col = col.pt_2p5();
+        }
+        for idx in active {
+            col = col.child(render_block_unconditional(&c_tail, &stripped[idx]));
+        }
+        col.into_element()
+    });
+    if has_leading {
+        let mut head = view().flex().flex_col().w_full().gap_2p5();
+        for block in leading {
+            head = head.child(render_block(ctx, block));
+        }
+        view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .p_2p5()
+            .child(head)
+            .child(tail)
+            .into_element()
+    } else {
+        view().flex().flex_col().w_full().p_2p5().child(tail).into_element()
     }
 }

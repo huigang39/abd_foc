@@ -238,7 +238,6 @@ pub mod actuator {
             field["unit"] = match field["key"].as_str().unwrap_or("") {
                 "speedKp" | "pdKd" => format!("{unit}/(rad/s)"),
                 "speedKi" | "pdKp" => format!("{unit}/rad"),
-                "speedKd" => format!("{unit}/(rad/s²)"),
                 "profileTorqueSlopeNmS" => format!("{unit}/s"),
                 "profileTorqueWindowNm" => unit.to_owned(),
                 _ => continue,

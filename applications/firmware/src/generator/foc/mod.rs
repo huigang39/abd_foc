@@ -979,12 +979,9 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 0.0
             });
         }
-        let kd = if speed_loop && !motion["speedKd"].is_null() {
-            number(&motion["speedKd"], "app-control.speedKd", 0., 1000., false, &mut errors)
-        } else { 0. };
         let torque = |current| crate::actuator::torque_at_current(&torque_curve, current);
         let output_limit = torque(limit).min(-torque(-limit));
-        config["speed"] = json!({"kp":gains[0],"ki":gains[1],"kd":kd,"output_limit":output_limit,"speed_limit_rad_s":speed_limit});
+        config["speed"] = json!({"kp":gains[0],"ki":gains[1],"kd":0.0,"output_limit":output_limit,"speed_limit_rad_s":speed_limit});
         config["speed_output_axis"] = json!(output_axis);
     }
     let flux_observer = match crate::generator::foc_flux::configure(project, &mut config) {

@@ -501,7 +501,6 @@
           ],
           "speedKp": 5,
           "speedKi": 10,
-          "speedKd": 0,
           "positionKp": 5,
           "pdKp": 2,
           "pdKd": 0.2,

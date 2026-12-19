@@ -249,7 +249,9 @@ pub(super) fn template_parameter_row(
     is_disabled: bool,
 ) -> ParameterRow {
     let control_kind = item["control"].as_str().unwrap_or("text");
-    let range_txt = if matches!(control_kind, "number" | "integer" | "slider_number") {
+    let range_txt = if let Some(range) = item["rangeText"].as_str().filter(|s| !s.is_empty()) {
+        range.to_owned()
+    } else if matches!(control_kind, "number" | "integer" | "slider_number") {
         format_range_bounds(
             item["min"].as_f64(),
             item["exclusiveMin"].as_bool().unwrap_or(false),

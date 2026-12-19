@@ -79,6 +79,7 @@ struct StatusMain {
     jump_ws: String,
     detail_id: Option<u64>,
     show_rebuild: bool,
+    sdo_reboot: Option<&'static str>,
     quota: String,
     period: u32,
     ai_pulse: bool,
@@ -172,6 +173,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
         let has_job = job.is_some();
         let busy = has_job || running_wf.is_some();
         let show_rebuild = !busy && c.rebuild_pending.get();
+        let sdo_reboot = (!busy).then(|| sdo_reboot_notice(fast["connected"] == true, &lf)).flatten();
         let (mut tone, mut head, mut summary) = if let Some(job_title) = job {
             if let Some(p) = &progress {
                 right_badge = format!("{}%", p.percent);
@@ -409,6 +411,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 jump_ws: cur_ws,
                 detail_id,
                 show_rebuild,
+                sdo_reboot,
                 quota,
                 period,
                 ai_pulse,
@@ -439,6 +442,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             jump_ws,
             detail_id,
             show_rebuild,
+            sdo_reboot,
             quota,
             period,
             ai_pulse,
@@ -554,6 +558,31 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             .when(!quota.is_empty(), |r| {
                 r.child(text(quota).text_xs().app_class("tabular-nums")
                     .text_color(sub_c).max_w(relative(0.28)).truncate())
+            })
+            .when_some(sdo_reboot, |r, notice| {
+                let warn_c = if matches!(tone, "neutral" | "info") {
+                    pal::WARNING
+                } else {
+                    sub_c
+                };
+                r.child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .flex_shrink_0()
+                        .max_w(relative(0.65))
+                        .gap_1p5()
+                        .child(icon_svg("triangle-alert", 14.).text_color(warn_c).flex_shrink_0())
+                        .child(
+                            text(notice)
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(warn_c)
+                                .min_w(px(0.))
+                                .truncate(),
+                        ),
+                )
             })
             .when(show_rebuild, |r| {
                 r.child(
@@ -696,6 +725,79 @@ fn breathing_rgb(peak: u32, amount: f32) -> u32 {
         (255. - (255 - end) as f32 * amount).round() as u32
     };
     (channel(16) << 16) | (channel(8) << 8) | channel(0)
+}
+
+fn sdo_value_f64(value: &Value) -> Option<f64> {
+    value
+        .as_f64()
+        .or_else(|| value.as_bool().map(|b| if b { 1.0 } else { 0.0 }))
+}
+
+fn sdo_values_equal(a: &Value, b: &Value) -> bool {
+    match (sdo_value_f64(a), sdo_value_f64(b)) {
+        (Some(x), Some(y)) => (x - y).abs() <= 1e-5 * x.abs().max(y.abs()).max(1.0),
+        _ => a == b,
+    }
+}
+
+fn is_tuning_sdo(entry: &Value) -> bool {
+    matches!(
+        entry["parameterId"].as_u64(),
+        Some(
+            0x4220
+                | 0x4230
+                | 0x4240
+                | 0x42C0
+                | 0x4320
+                | 0x4330
+                | 0x4340
+                | 0x4350
+                | 0x4420
+                | 0x4430
+                | 0x4440
+                | 0x4450
+                | 0x4460
+                | 0x4470
+                | 0x4520
+                | 0x4530
+                | 0x4540
+                | 0x9320
+        )
+    )
+}
+
+fn sdo_reboot_notice(connected: bool, full: &Value) -> Option<&'static str> {
+    if !connected || full["connected"] != true || full["sdoSource"] != "firmware" {
+        return None;
+    }
+    let entries = full["sdoEntries"].as_array()?;
+    let mut has_staged = false;
+    let mut has_saved_pending = false;
+    for entry in entries {
+        if entry["writable"] != true
+            || entry["readback"] == true
+            || entry["preview"] == true
+            || entry["activeValue"].is_null()
+        {
+            continue;
+        }
+        let active = &entry["activeValue"];
+        if entry["modified"] == true && !sdo_values_equal(&entry["value"], active) {
+            has_staged = true;
+        } else if !is_tuning_sdo(entry)
+            && !entry["savedValue"].is_null()
+            && !sdo_values_equal(&entry["savedValue"], active)
+        {
+            has_saved_pending = true;
+        }
+    }
+    if has_staged {
+        Some("SDO 需写入并重启生效")
+    } else if has_saved_pending {
+        Some("SDO 已写入，重启后生效")
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -882,5 +984,51 @@ mod tests {
             assert!((intensity(period as f32 * 0.00075, period) - 0.5).abs() < 1e-5);
             assert_eq!(sample(1.), peak);
         }
+    }
+
+    #[test]
+    fn sdo_reboot_notice_tracks_staged_and_saved_pending_reboot_only() {
+        let mut full = json!({
+            "connected": true,
+            "sdoSource": "firmware",
+            "sdoEntries": [
+                {
+                    "id": "param.6120",
+                    "parameterId": 0x6120,
+                    "writable": true,
+                    "preview": false,
+                    "value": 1.0,
+                    "savedValue": 0.0,
+                    "activeValue": 0.0,
+                    "modified": true
+                }
+            ]
+        });
+        assert_eq!(sdo_reboot_notice(true, &full), Some("SDO 需写入并重启生效"));
+        full["sdoEntries"][0]["savedValue"] = json!(1.0);
+        full["sdoEntries"][0]["modified"] = json!(false);
+        assert_eq!(sdo_reboot_notice(true, &full), Some("SDO 已写入，重启后生效"));
+        full["sdoEntries"][0]["activeValue"] = json!(1.0);
+        assert_eq!(sdo_reboot_notice(true, &full), None);
+
+        // Live temporary tuning (e.g. Kt = 0) should not trigger a reboot-required warning.
+        let tuning_only = json!({
+            "connected": true,
+            "sdoSource": "firmware",
+            "sdoEntries": [
+                {
+                    "id": "param.4220",
+                    "parameterId": 0x4220,
+                    "writable": true,
+                    "preview": false,
+                    "value": 1.0,
+                    "savedValue": 1.0,
+                    "activeValue": 0.0,
+                    "modified": false
+                }
+            ]
+        });
+        assert_eq!(sdo_reboot_notice(true, &tuning_only), None);
+        assert_eq!(sdo_reboot_notice(false, &full), None);
     }
 }

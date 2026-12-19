@@ -1,6 +1,93 @@
 #include "byte_order.h"
+#include "checksum.h"
 #include "parameter_internal.h"
 #include <math.h>
+
+bool startup_sound_parse(const uint8_t *blob, uint32_t size, uint32_t crc32, StartupSoundData *out) {
+    if (!blob || !out || size < STARTUP_SOUND_HEADER_BYTES || size > STARTUP_SOUND_MAX_BYTES)
+        return false;
+    if (byte_order_read_u32_le(blob) != STARTUP_SOUND_MAGIC)
+        return false;
+    if (blob[4] != STARTUP_SOUND_VERSION)
+        return false;
+    const uint8_t flags = blob[5];
+    const uint8_t attack_ms = blob[6];
+    const uint8_t release_ms = blob[7];
+    const uint16_t amplitude_ma = byte_order_read_u16_le(blob + 8);
+    const uint16_t duration_ms = byte_order_read_u16_le(blob + 10);
+    const uint16_t note_count = byte_order_read_u16_le(blob + 12);
+    const uint8_t decay_ms = blob[14];
+    const uint8_t sustain_u8 = blob[15];
+    if (note_count == 0u || note_count > STARTUP_SOUND_MAX_NOTES)
+        return false;
+    if (duration_ms == 0u || duration_ms > STARTUP_SOUND_MAX_DURATION_MS)
+        return false;
+    if (amplitude_ma < 50u || amplitude_ma > STARTUP_SOUND_MAX_AMPLITUDE_MA)
+        return false;
+    if (size != STARTUP_SOUND_HEADER_BYTES + (uint32_t)note_count * STARTUP_SOUND_NOTE_BYTES)
+        return false;
+    StartupSoundData parsed;
+    memset(&parsed, 0, sizeof(parsed));
+    parsed.stored = true;
+    parsed.enabled = (flags & STARTUP_SOUND_FLAG_ENABLED) != 0u;
+    parsed.harmonics = (flags & STARTUP_SOUND_FLAG_HARMONICS) != 0u;
+    parsed.attack_ms = attack_ms < 2u ? 2u : attack_ms;
+    parsed.decay_ms = decay_ms < 2u ? 2u : decay_ms;
+    parsed.release_ms = release_ms < 4u ? 4u : release_ms;
+    parsed.sustain_u8 = sustain_u8;
+    parsed.amplitude_ma = amplitude_ma;
+    parsed.duration_ms = duration_ms;
+    parsed.note_count = note_count;
+    parsed.total_bytes = size;
+    parsed.crc32 = crc32;
+    memcpy(parsed.name, blob + 16, STARTUP_SOUND_NAME_BYTES);
+    uint16_t prev_start = 0;
+    for (unsigned i = 0; i < note_count; ++i) {
+        const uint8_t *entry = blob + STARTUP_SOUND_HEADER_BYTES + i * STARTUP_SOUND_NOTE_BYTES;
+        const uint16_t start_ms = byte_order_read_u16_le(entry);
+        const uint16_t dur_ms = byte_order_read_u16_le(entry + 2);
+        const uint8_t pitch = entry[4];
+        const uint8_t velocity = entry[5];
+        if (start_ms < prev_start || start_ms > duration_ms || dur_ms == 0u ||
+            dur_ms > STARTUP_SOUND_MAX_DURATION_MS || pitch < 12u || pitch > 118u ||
+            velocity == 0u || velocity > 127u)
+            return false;
+        prev_start = start_ms;
+        parsed.notes[i] = (StartupSoundNote){
+            .start_ms = start_ms,
+            .duration_ms = dur_ms,
+            .pitch = pitch,
+            .velocity = velocity,
+        };
+    }
+    *out = parsed;
+    return true;
+}
+
+void parameter_startup_sound_load(const ParameterStore *store, DriveState *drive, bool arm_pending) {
+    if (!drive)
+        return;
+    memset(&drive->startup_sound, 0, sizeof(drive->startup_sound));
+    for (unsigned s = 0; s < SOUND_VOICE_COUNT; ++s)
+        drive->startup_sound.voice_slots[s] = -1;
+    if (!store)
+        return;
+    const uint8_t *record =
+        parameter_record(store->data, store->length, STARTUP_SOUND_RECORD_ID, 0);
+    if (!record)
+        return;
+    if (byte_order_read_u32_le(record + 8) != STARTUP_SOUND_RECORD_TYPE)
+        return;
+    const uint32_t bytes = byte_order_read_u32_le(record + 12);
+    const uint8_t *blob = record + PARAMETER_RECORD_HEADER;
+    if (bytes < STARTUP_SOUND_HEADER_BYTES || bytes > STARTUP_SOUND_MAX_BYTES)
+        return;
+    const uint32_t crc = checksum_crc32(blob, bytes);
+    if (startup_sound_parse(blob, bytes, crc, &drive->startup_sound.data) && arm_pending &&
+        drive->startup_sound.data.enabled) {
+        drive->startup_sound.pending = true;
+    }
+}
 
 bool parameter_calibration_value(uint32_t id) {
     return (id >= 0x6202u && id <= 0x620bu && id != 0x6205u) ||
@@ -164,6 +251,7 @@ void parameters_init(Parameters *parameters,
         if (parameters->definitions[i].flags & PARAMETER_READ_ONLY)
             parameters->values[i] = parameters->saved[i] = parameters->observed[i];
     }
+    parameter_startup_sound_load(&parameters->store, drive, true);
 }
 
 bool parameters_saving(const Parameters *parameters) {

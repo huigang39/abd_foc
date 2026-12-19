@@ -1,5 +1,5 @@
 use super::audio::AudioOutput;
-use super::synth::{LocalPlaybackState, MidiSynth, SynthNote, SynthParams};
+use super::synth::{LocalPlaybackState, MidiSynth, SynthDrumHit, SynthNote, SynthParams};
 use super::*;
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
@@ -10,6 +10,8 @@ pub(super) struct LocalMidi {
     synth: Arc<Mutex<MidiSynth>>,
     output: Rc<RefCell<Option<AudioOutput>>>,
     song_key: Rc<RefCell<Option<(String, usize, usize, u64)>>>,
+    drum_key: Rc<RefCell<Option<(String, String, usize)>>>,
+    audio_key: Rc<RefCell<Option<String>>>,
     ticker_active: Rc<std::cell::Cell<bool>>,
 }
 
@@ -20,6 +22,8 @@ impl LocalMidi {
             synth: Arc::new(Mutex::new(MidiSynth::default())),
             output: Rc::new(RefCell::new(None)),
             song_key: Rc::new(RefCell::new(None)),
+            drum_key: Rc::new(RefCell::new(None)),
+            audio_key: Rc::new(RefCell::new(None)),
             ticker_active: Rc::new(std::cell::Cell::new(false)),
         }
     }
@@ -66,21 +70,77 @@ impl LocalMidi {
         let dur_s = m["durationS"].as_f64().unwrap_or(0.0).max(0.0);
         let notes_arr = m["notes"].as_array();
         let notes_len = notes_arr.map_or(0, Vec::len);
-        let key = (song_name, track_idx, notes_len, (dur_s * 1000.0).round() as u64);
+        let drums_arr = m["drums"].as_array();
+        let drums_len = drums_arr.map_or(0, Vec::len);
+        let drum_mode = m["drumMode"].as_str().unwrap_or("track").to_owned();
+        let key = (song_name.clone(), track_idx, notes_len, (dur_s * 1000.0).round() as u64);
+        let d_key = (song_name, drum_mode, drums_len);
 
         let params = SynthParams {
             volume: m["volumePct"].as_f64().unwrap_or(100.0) / 100.0,
+            drum_volume: m["drumVolumePct"].as_f64().unwrap_or(75.0) / 100.0,
             rate: m["rate"].as_f64().unwrap_or(1.0),
             transpose: m["transpose"].as_i64().unwrap_or(0) as i32,
+            loop_enabled: m["loop"].as_bool().unwrap_or(false),
             attack_ms: m["attackMs"].as_f64().unwrap_or(8.0),
             decay_ms: m["decayMs"].as_f64().unwrap_or(50.0),
             sustain: m["sustain"].as_f64().unwrap_or(0.78),
             release_ms: m["releaseMs"].as_f64().unwrap_or(60.0),
         };
 
+        let parse_drums = || {
+            let mut drums = Vec::with_capacity(drums_len);
+            if let Some(arr) = drums_arr {
+                for item in arr {
+                    if let Some(a) = item.as_array()
+                        && let (Some(kind), Some(start_s)) = (
+                            a.first().and_then(Value::as_u64),
+                            a.get(1).and_then(Value::as_f64),
+                        )
+                    {
+                        drums.push(SynthDrumHit {
+                            kind: kind as u8,
+                            start_s,
+                            velocity: a.get(2).and_then(Value::as_u64).unwrap_or(100) as u8,
+                        });
+                    }
+                }
+            }
+            drums
+        };
+
         let song_changed = self.song_key.borrow().as_ref() != Some(&key);
-        if song_changed {
+        let drums_changed = self.drum_key.borrow().as_ref() != Some(&d_key);
+        let audio = &m["audio"];
+        let audio_loaded = audio["loaded"] == true;
+        let audio_path = audio["path"].as_str().map(str::to_owned);
+        if audio_loaded {
+            if *self.audio_key.borrow() != audio_path {
+                *self.audio_key.borrow_mut() = audio_path.clone();
+                self.output.borrow_mut().take();
+                if let Some(p) = audio_path.as_deref()
+                    && let Ok(track) = actuator_motion::midi::decode_audio_file(std::path::Path::new(p))
+                {
+                    let pcm: Vec<f32> = track
+                        .ulaw_samples
+                        .iter()
+                        .map(|&u| actuator_motion::midi::ulaw_decode(u))
+                        .collect();
+                    if let Ok(mut synth) = self.synth.lock() {
+                        synth.set_audio(Some(Arc::new(pcm)), track.sample_rate_hz, track.duration_s);
+                        synth.set_params(params);
+                        self.state.set(synth.telemetry());
+                    }
+                }
+            } else if let Ok(mut synth) = self.synth.lock() {
+                synth.set_params(params);
+            }
+            return;
+        }
+        let left_audio = self.audio_key.borrow_mut().take().is_some();
+        if song_changed || left_audio {
             *self.song_key.borrow_mut() = Some(key);
+            *self.drum_key.borrow_mut() = Some(d_key);
             let mut notes = Vec::with_capacity(notes_len);
             if let Some(arr) = notes_arr {
                 for item in arr {
@@ -100,13 +160,19 @@ impl LocalMidi {
                     }
                 }
             }
+            let drums = parse_drums();
             self.output.borrow_mut().take();
             if let Ok(mut synth) = self.synth.lock() {
                 synth.set_song(notes, dur_s);
+                synth.set_drums(drums);
                 synth.set_params(params);
                 self.state.set(synth.telemetry());
             }
         } else if let Ok(mut synth) = self.synth.lock() {
+            if drums_changed {
+                *self.drum_key.borrow_mut() = Some(d_key);
+                synth.set_drums(parse_drums());
+            }
             synth.set_params(params);
         }
     }
@@ -118,6 +184,42 @@ impl LocalMidi {
             self.pause();
             return;
         }
+        self.resume(ctx);
+    }
+
+    pub(super) fn play_clip(&self, ctx: &StudioCtx, start_s: f64, end_s: f64) {
+        self.sync_from_midi(&ctx.link_full.get_untracked()["midi"]);
+        let started = self
+            .synth
+            .lock()
+            .map(|mut synth| synth.start_clip(start_s, end_s))
+            .unwrap_or(false);
+        if !started {
+            ctx.push_toast("warning", "无法播放", "当前曲目没有可播放的音符");
+            return;
+        }
+        if self.output.borrow().is_none() {
+            match AudioOutput::start(Arc::clone(&self.synth)) {
+                Ok(out) => {
+                    *self.output.borrow_mut() = Some(out);
+                }
+                Err(err) => {
+                    if let Ok(mut synth) = self.synth.lock() {
+                        synth.stop();
+                        self.state.set(synth.telemetry());
+                    }
+                    ctx.push_toast("warning", "本机音频播放失败", err);
+                    return;
+                }
+            }
+        }
+        if let Ok(synth) = self.synth.lock() {
+            self.state.set(synth.telemetry());
+        }
+        self.ensure_ticker(ctx);
+    }
+
+    pub(super) fn resume(&self, ctx: &StudioCtx) {
         let started = self
             .synth
             .lock()
@@ -161,6 +263,12 @@ impl LocalMidi {
         if let Ok(mut synth) = self.synth.lock() {
             synth.stop();
             self.state.set(synth.telemetry());
+        }
+    }
+
+    pub(super) fn set_scrubbing(&self, scrubbing: bool) {
+        if let Ok(mut synth) = self.synth.lock() {
+            synth.set_scrubbing(scrubbing);
         }
     }
 

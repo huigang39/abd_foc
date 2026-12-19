@@ -1834,7 +1834,8 @@
                     {
                       "kind": "field",
                       "control": "button",
-                      "label": "固件镜像文件（.hex / .bin / .elf）",
+                      "label": "固件镜像文件",
+                      "rangeText": ".hex / .bin / .elf",
                       "valuePath": "$link/connection/firmwareFile",
                       "buttonLabel": "选择固件…",
                       "buttonIcon": "folder",

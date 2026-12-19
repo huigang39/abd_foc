@@ -120,6 +120,8 @@ typedef struct DriveCommand {
 typedef struct DriveState {
     SoundFrame sound;
     SoundSynthesis sound_synthesis;
+    StartupSoundState startup_sound;
+    uint32_t sound_pcm_addr;
     DriveConfig config;
     DriveSample sample;
     DriveCommand command;

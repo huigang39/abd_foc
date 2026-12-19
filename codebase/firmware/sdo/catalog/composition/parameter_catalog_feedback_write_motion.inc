@@ -9,7 +9,3 @@
     case 0x4012:
         drive_config->speed.ki = v;
         break;
-    case 0x4003:
-    case 0x4013:
-        drive_config->speed.kd = v;
-        break;

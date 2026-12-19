@@ -13,6 +13,7 @@ impl RtlinkDaemonState {
         self.excitation_shape = "none".into();
         self.midi.stop();
         self.midi.stop_pulse_pending = false;
+        self.audio.stop();
         self.pending_sound_frame = None;
         self.sound_frame_dirty = false;
     }
@@ -44,6 +45,8 @@ impl RtlinkDaemonState {
         }
         self.pending_ctrl_pulses.clear();
         self.pending_flag_pulses.clear();
+        self.pending_tuning_mask = 0;
+        self.pending_tuning_values = [0.0; motion::tuning::SLOT_COUNT];
         self.last_pulse_step_at = None;
         self.last_cmd_write_at = None;
         self.last_diag_poll_at = None;
@@ -52,6 +55,7 @@ impl RtlinkDaemonState {
 
     pub(super) fn end_link(&mut self) {
         self.connected = false;
+        self.audio.on_disconnect();
         self.host_capabilities = None;
         self.reset_link_commands();
         self.parameters.reset();
@@ -60,6 +64,7 @@ impl RtlinkDaemonState {
         self.last_mbox_feedback = None;
         self.mbox_storage_busy = false;
         self.ethercat_pdo_active = false;
+        self.ethercat_has_rx_tuning = false;
         self.ethercat_pdo_unsupported = false;
         self.ethercat_last_cmd = [0u8; ethercat_pdo::ABD_ETHERCAT_RX_BYTES];
         self.workflow_states.clear();

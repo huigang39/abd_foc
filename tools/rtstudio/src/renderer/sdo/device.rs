@@ -14,6 +14,7 @@ pub(super) fn render_device_table(
         let state = fast.get();
         !offline
             && (state["enabled"] == true
+                || state["disableAvailable"] == true
                 || state["workflows"]
                     .as_array()
                     .is_some_and(|list| list.iter().any(|wf| wf["phase"] == "running")))
@@ -224,27 +225,69 @@ pub(super) fn render_device_table(
                     .child(dynamic(move || {
                         let cs = cs.clone();
                         let busy = sdo_pending.get().is_some() || conn_pending.get();
+                        let is_enabled = enabled.get();
                         let pending = cs.link_full.get()["sdoEntries"]
                             .as_array()
                             .is_some_and(|rows| rows.iter().any(|row| row["modified"] == true));
-                        action_btn(
-                            "写入",
-                            Some("download"),
-                            if pending { BtnTone::Primary } else { BtnTone::Outline },
-                            !can_store || busy,
-                            move || SdoAction::Write.send(&cs, json!({})),
-                        )
+                        view()
+                            .child(action_btn(
+                                "写入",
+                                Some("download"),
+                                if pending && !is_enabled {
+                                    BtnTone::Primary
+                                } else {
+                                    BtnTone::Outline
+                                },
+                                !can_store || busy || is_enabled,
+                                move || SdoAction::Write.send(&cs, json!({})),
+                            ))
+                            .when(is_enabled, |v| {
+                                v.tooltip(
+                                    view()
+                                        .px_2()
+                                        .py_1()
+                                        .rounded(px(5.))
+                                        .bg(pal::POPOVER_BG)
+                                        .border_1()
+                                        .border_color(pal::control_border())
+                                        .child(
+                                            text("请先失能后再写入 Flash")
+                                                .text_xs()
+                                                .text_color(pal::TEXT_PRIMARY),
+                                        ),
+                                )
+                            })
+                            .into_element()
                     }))
                     .child(dynamic(move || {
                         let ct = ct.clone();
                         let busy = sdo_pending.get().is_some() || conn_pending.get();
-                        action_btn(
-                            "重置",
-                            Some("rotate-ccw"),
-                            BtnTone::Outline,
-                            !can_store || busy,
-                            move || SdoAction::Reset.send(&ct, json!({})),
-                        )
+                        let is_enabled = enabled.get();
+                        view()
+                            .child(action_btn(
+                                "重置",
+                                Some("rotate-ccw"),
+                                BtnTone::Outline,
+                                !can_store || busy || is_enabled,
+                                move || SdoAction::Reset.send(&ct, json!({})),
+                            ))
+                            .when(is_enabled, |v| {
+                                v.tooltip(
+                                    view()
+                                        .px_2()
+                                        .py_1()
+                                        .rounded(px(5.))
+                                        .bg(pal::POPOVER_BG)
+                                        .border_1()
+                                        .border_color(pal::control_border())
+                                        .child(
+                                            text("请先失能后再重置默认参数")
+                                                .text_xs()
+                                                .text_color(pal::TEXT_PRIMARY),
+                                        ),
+                                )
+                            })
+                            .into_element()
                     })),
             )
         });

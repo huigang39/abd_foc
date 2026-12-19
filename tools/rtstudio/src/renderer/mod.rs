@@ -126,7 +126,7 @@ pub fn render_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     render_block_unconditional(ctx, block)
 }
 
-fn render_block_unconditional(ctx: &StudioCtx, block: &Value) -> AnyElement {
+pub(super) fn render_block_unconditional(ctx: &StudioCtx, block: &Value) -> AnyElement {
     match block["kind"].as_str().unwrap_or("stack") {
         "card" => render_card_block(ctx, block),
         "grid" => render_grid_block(ctx, block),

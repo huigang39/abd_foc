@@ -26,6 +26,7 @@ fn field(id: u32) -> (&'static str, &'static str) {
         0x9102 => ("电机轴编码器方向", ""),
         0x9103 => ("输出轴编码器方向", ""),
         0x9109 => ("校准状态", ""),
+        0x9301 => ("上电音效", ""),
         0xa001 => ("启动计数", ""),
         0xa003 => ("故障字", ""),
         0xa028 => ("故障码", ""),
@@ -115,6 +116,24 @@ fn value(id: u32, ty: u32, bytes: &[u8]) -> Result<String, String> {
             Ok(raw.to_string())
         }
         (0..=4, _) => Err("备份记录类型或长度无效".into()),
+        (5, len) if id == 0x9301 && len >= 40 => {
+            let enabled = (bytes[5] & 1) != 0;
+            let amp_ma = u16::from_le_bytes([bytes[8], bytes[9]]);
+            let dur_ms = u16::from_le_bytes([bytes[10], bytes[11]]);
+            let notes = u16::from_le_bytes([bytes[12], bytes[13]]);
+            let name = String::from_utf8_lossy(
+                bytes[16..40].split(|&b| b == 0).next().unwrap_or_default(),
+            )
+            .trim()
+            .to_owned();
+            let title = if name.is_empty() { "未命名" } else { &name };
+            Ok(format!(
+                "{} · {title} ({:.2}s · {notes} 音符 · {:.2} A)",
+                if enabled { "开启" } else { "关闭" },
+                f64::from(dur_ms) / 1000.0,
+                f64::from(amp_ma) / 1000.0
+            ))
+        }
         _ => Ok(bytes.iter().map(|b| format!("{b:02X}")).collect::<String>()),
     }
 }

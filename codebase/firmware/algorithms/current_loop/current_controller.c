@@ -16,22 +16,26 @@ static float magnitude(float x, float y) {
     return hypotf(x, y);
 }
 
-bool current_controller_step_with_speed(const CurrentControllerConfig *controller_config,
-                                        CurrentControllerState *controller_state,
-                                        const float phase_a[3],
-                                        float angle_rad,
-                                        float electrical_speed_rad_s,
-                                        float id_reference_a,
-                                        float iq_reference_a,
-                                        float voltage_limit_v,
-                                        float dt_s,
-                                        CurrentControllerOutput *output) {
+bool current_controller_step_with_feedforward(const CurrentControllerConfig *controller_config,
+                                              CurrentControllerState *controller_state,
+                                              const float phase_a[3],
+                                              float angle_rad,
+                                              float electrical_speed_rad_s,
+                                              float id_reference_a,
+                                              float iq_reference_a,
+                                              float extra_vd_ff_v,
+                                              float extra_vq_ff_v,
+                                              float voltage_limit_v,
+                                              float dt_s,
+                                              CurrentControllerOutput *output) {
     if (output == NULL)
         return false;
     *output = (CurrentControllerOutput){0};
     if (controller_config == NULL || controller_state == NULL ||
         phase_a == NULL || !isfinite(angle_rad) || !isfinite(electrical_speed_rad_s) ||
-        !isfinite(id_reference_a) || !isfinite(iq_reference_a) || !isfinite(dt_s) || dt_s <= 0.0f ||
+        !isfinite(id_reference_a) || !isfinite(iq_reference_a) ||
+        !isfinite(extra_vd_ff_v) || !isfinite(extra_vq_ff_v) ||
+        !isfinite(dt_s) || dt_s <= 0.0f ||
         !isfinite(voltage_limit_v) || voltage_limit_v <= 0.0f) {
         current_controller_reset(controller_state);
         return false;
@@ -76,16 +80,18 @@ bool current_controller_step_with_speed(const CurrentControllerConfig *controlle
     const float id_a = cosine * current_alpha_a + sine * current_beta_a,
                 iq_a = -sine * current_alpha_a + cosine * current_beta_a;
     const float feedforward_d_v =
-        controller_config->feedforward
+        (controller_config->feedforward
             ? controller_config->resistance_ohm * id_reference_a -
                   electrical_speed_rad_s * controller_config->inductance_q_h * iq_a
-            : 0.0f;
+            : 0.0f) +
+        extra_vd_ff_v;
     const float feedforward_q_v =
-        controller_config->feedforward
+        (controller_config->feedforward
             ? controller_config->resistance_ohm * iq_reference_a +
                   electrical_speed_rad_s *
                       (controller_config->inductance_d_h * id_a + controller_config->flux_wb)
-            : 0.0f;
+            : 0.0f) +
+        extra_vq_ff_v;
     const float error_d_a = id_reference_a - id_a, error_q_a = iq_reference_a - iq_a;
     const float proportional_d_v = controller_config->kp_d * error_d_a,
                 proportional_q_v = controller_config->kp_q * error_q_a;
@@ -129,6 +135,30 @@ bool current_controller_step_with_speed(const CurrentControllerConfig *controlle
         return false;
     }
     return true;
+}
+
+bool current_controller_step_with_speed(const CurrentControllerConfig *controller_config,
+                                        CurrentControllerState *controller_state,
+                                        const float phase_a[3],
+                                        float angle_rad,
+                                        float electrical_speed_rad_s,
+                                        float id_reference_a,
+                                        float iq_reference_a,
+                                        float voltage_limit_v,
+                                        float dt_s,
+                                        CurrentControllerOutput *output) {
+    return current_controller_step_with_feedforward(controller_config,
+                                                    controller_state,
+                                                    phase_a,
+                                                    angle_rad,
+                                                    electrical_speed_rad_s,
+                                                    id_reference_a,
+                                                    iq_reference_a,
+                                                    0.0f,
+                                                    0.0f,
+                                                    voltage_limit_v,
+                                                    dt_s,
+                                                    output);
 }
 
 bool current_controller_step(const CurrentControllerConfig *config,

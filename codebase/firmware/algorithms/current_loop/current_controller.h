@@ -42,5 +42,17 @@ bool current_controller_step_with_speed(const CurrentControllerConfig *config,
                                         float voltage_limit_v,
                                         float dt_s,
                                         CurrentControllerOutput *output);
+bool current_controller_step_with_feedforward(const CurrentControllerConfig *config,
+                                              CurrentControllerState *state,
+                                              const float phase_a[3],
+                                              float angle_rad,
+                                              float electrical_speed_rad_s,
+                                              float id_ref_a,
+                                              float iq_ref_a,
+                                              float extra_vd_ff_v,
+                                              float extra_vq_ff_v,
+                                              float voltage_limit_v,
+                                              float dt_s,
+                                              CurrentControllerOutput *output);
 
 #endif

@@ -252,12 +252,18 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                     let key_press = key.clone();
                     let drag_label = lbl.clone();
                     let drag_key = key.clone();
-                    let key_dot = key.clone();
                     let turn_key = key.clone();
                     let position_view = c_tbl.position_view;
-                    let key_tile = key;
+                    let key_active = key;
                     let unit_paint = unit.clone();
                     let active_chs_sig = c_tbl.active_scope_channels;
+                    let scope_active = computed(move || {
+                        scope_tog
+                            && active_chs_sig
+                                .get()
+                                .iter()
+                                .any(|x| x == &key_active)
+                    });
                     let scope_gen_sig = c_tbl.pdo_gen;
                     let scope_buf_val = Rc::clone(&c_tbl.scope_buf);
                     let scope_buf_spark = Rc::clone(&c_tbl.scope_buf);
@@ -315,8 +321,10 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                             {
                                 let k_int = (f.round() as i64).to_string();
                                 if let Some(lbl_s) = map.get(&k_int).and_then(Value::as_str) {
-                                    let is_ascii = lbl_s.is_ascii();
-                                    return (lbl_s.to_owned(), is_ascii);
+                                    return (
+                                        lbl_s.to_owned(),
+                                        crate::canvas_plot::is_lcd_text(lbl_s),
+                                    );
                                 }
                             }
                             if let Some(f) = num_v {
@@ -331,8 +339,8 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                             } else {
                                 let s = format_enum_or_value(&raw_v, None);
                                 let out = if s == "-" { "---".into() } else { s };
-                                let is_ascii = out.is_ascii();
-                                (out, is_ascii)
+                                let use_lcd = crate::canvas_plot::is_lcd_text(&out);
+                                (out, use_lcd)
                             }
                         })
                     });
@@ -356,8 +364,7 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                         .gap_1p5()
                         .min_w(px(0.0))
                         .child(dynamic(move || {
-                            let vis =
-                                scope_tog && active_chs_sig.get().iter().any(|x| x == &key_dot);
+                            let vis = scope_active.get();
                             view()
                                 .size(px(if vis { 7.0 } else { 5.5 }))
                                 .rounded_full()
@@ -389,12 +396,18 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                         .gap_1()
                         .rounded(px(7.0))
                         .bg(pal::card_bg())
-                        .border_1()
-                        .border_color(pal::BORDER)
+                        .border(move || px(if scope_active.get() { 1.5 } else { 1.0 }))
+                        .border_color(move || {
+                            if scope_active.get() {
+                                ch_col.opacity(0.85)
+                            } else {
+                                pal::BORDER
+                            }
+                        })
                         .when(scope_tog, |v| {
                             c_tbl.pdo_drag.source(v, &c_tbl, drag_key, drag_label)
                                 .cursor(Cursor::Pointer)
-                                .hover(|h| h.border_color(pal::BORDER_STRONG))
+                                .hover(|h| h.bg(pal::HOVER_WHISPER))
                                 .on_press(move || {
                                     let panel = c_card.active_scope();
                                     let action =
@@ -457,15 +470,10 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                         )
                                         .rounded(px(5.0))
                                         .bg(tile_bg_col)
-                                        .border_1()
+                                        .border_2()
                                         .border_color(move || {
-                                            let vis = scope_tog
-                                                && active_chs_sig
-                                                    .get()
-                                                    .iter()
-                                                    .any(|x| x == &key_tile);
-                                            if vis {
-                                                ch_col.opacity(0.60)
+                                            if scope_active.get() {
+                                                ch_col
                                             } else {
                                                 AdaptiveColor::TRANSPARENT
                                             }
@@ -475,7 +483,13 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                             if use_lcd {
                                                 let units: f32 = txt
                                                     .chars()
-                                                    .map(|ch| if ch == '.' { 0.35 } else { 0.62 })
+                                                    .map(|ch| {
+                                                        if matches!(ch, '.' | ':') {
+                                                            0.35
+                                                        } else {
+                                                            0.62
+                                                        }
+                                                    })
                                                     .sum();
                                                 let font_sz = ((display_w.get() - 16.)
                                                     / units.max(1.))

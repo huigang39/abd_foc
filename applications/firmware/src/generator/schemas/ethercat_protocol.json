@@ -118,48 +118,48 @@
     ],
     [
       8456,
-      "speed_kp",
+      "velocity_kp",
       "f32"
     ],
     [
       8457,
-      "speed_ki",
+      "velocity_ki",
       "f32"
     ],
     [
       8458,
-      "speed_kd",
-      "f32"
-    ],
-    [
-      8459,
       "position_kp",
       "f32"
     ],
     [
+      8459,
+      "torque_kt",
+      "f32"
+    ],
+    [
       8460,
-      "position_ki",
+      "torque_ks",
       "f32"
     ],
     [
       8461,
-      "position_kd",
+      "torque_kv",
       "f32"
     ],
     [
       8462,
-      "torque_kp",
-      "f32"
+      "tuning_mask",
+      "u32"
     ],
     [
       8463,
-      "torque_ki",
-      "f32"
+      "reserved_tuning_0",
+      "u32"
     ],
     [
       8464,
-      "torque_kd",
-      "f32"
+      "reserved_tuning_1",
+      "u32"
     ],
     [
       9472,

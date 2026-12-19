@@ -53,12 +53,14 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
                            .mode_sequence = drive_state->mode_sequence,
                            .electrical_offset_rad = drive_state->electrical_offset_rad,
                            .encoder_direction = drive_state->encoder_direction};
-    ref->capture_offset = drive_config->offset_on_enable && cmd->valid &&
-                          (cmd->enable || (cmd->controlword & 0x8fu) == 15u || cmd->calibrate ||
-                           drive_state->torque.zero.active);
+    ref->capture_offset = drive_config->offset_on_enable && (
+        (cmd->valid && (cmd->enable || (cmd->controlword & 0x8fu) == 15u || cmd->calibrate)) ||
+        drive_state->torque.zero.active ||
+        drive_state->startup_sound.capturing_offset ||
+        drive_state->startup_sound.active);
     const uint32_t blocking = (drive_state->faults | drive_state->policy_faults) &
                               ~((drive_state->calibrating || cmd->sensorless || control_mode_is_open_loop(cmd->mode) ||
-                                 cmd->mode == CONTROL_MODE_HM)
+                                 cmd->mode == CONTROL_MODE_HM || drive_state->startup_sound.active)
                                     ? (uint32_t)FAULT_ELECTRICAL_OFFSET
                                     : 0u);
     if (blocking) {
@@ -67,6 +69,28 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
             drive_state->sample.output.offset_ready) {
             ref->enabled = ref->forced = ref->short_circuit = true;
         }
+        return;
+    }
+    if (drive_state->startup_sound.active && drive_state->sample.output.offset_ready &&
+        !drive_state->reset_pending && !drive_state->calibrating &&
+        !drive_state->torque.zero.active &&
+        !(cmd->valid && (cmd->enable || cmd->calibrate || cmd->zero_torque))) {
+        const bool use_encoder =
+            drive_state->aligned && drive_config->angle_source == ANGLE_ENCODER &&
+            drive_state->sample.frame.motor_valid &&
+            isfinite(drive_state->sample.frame.motor_angle_rad) &&
+            !(drive_state->sample.frame.motor_encoder_faults &
+              (FAULT_ENCODER_TIMEOUT | FAULT_ENCODER_CHECKSUM));
+        ref->id_a = 0.0f;
+        ref->iq_a = 0.0f;
+        if (!use_encoder) {
+            ref->forced = true;
+            ref->sound_only = true;
+            ref->angle_rad = 0.0f;
+            ref->electrical_speed_rad_s = 0.0f;
+        }
+        ref->enabled = true;
+        ref->sound = drive_state->sound;
         return;
     }
     if (!drive_state->sample.output.offset_ready || !cmd->valid || drive_state->reset_pending ||

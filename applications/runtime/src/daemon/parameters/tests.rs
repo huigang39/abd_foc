@@ -661,3 +661,35 @@ fn refresh_never_writes_defaults_and_manual_save_keeps_ram_values() {
     assert_eq!(client.entries.as_ref().unwrap()[0]["value"], 2.);
     assert!(!client.running());
 }
+
+#[test]
+fn enabled_drive_rejects_flash_save_reset_and_disabled_only_write_without_clearing_sdo() {
+    let profile = crate::project_profiles::yita_dir().join("YITA_100P.rtlink.json");
+    let mut state = RtlinkDaemonState::initialize(Some(&profile), None);
+    state.connected = true;
+    state.txpdo_values.insert("statusword".into(), 0x0027 as f64);
+    assert!(state.disable_available());
+    state.parameters.entries = Some(vec![json!({
+        "id": "param.6702",
+        "parameterId": 0x6702,
+        "type": "float",
+        "min": 0.0,
+        "max": 100.0,
+        "value": 10.0,
+        "writable": true,
+        "requiresDisabled": true
+    })]);
+    let shared = Mutex::new(state);
+    for req in [
+        json!({"id": 1, "method": "sdo.save_flash", "params": {}}),
+        json!({"id": 2, "method": "sdo.restore_defaults", "params": {}}),
+        json!({"id": 3, "method": "sdo.write", "params": {"key": "param.6702", "value": 20.0}}),
+    ] {
+        let reply = dispatch(&shared, &req);
+        assert!(reply["error"]["message"].as_str().is_some_and(|m| m.contains("失能")));
+    }
+    let state = shared.lock().unwrap();
+    assert!(!state.parameters.failed);
+    assert!(state.parameters.entries.is_some());
+    assert!(!state.parameters.running());
+}

@@ -21,7 +21,8 @@ static void test_default_full_layout(void) {
     expected_rx.flags = 4u;
     expected_rx.sequence = 1234u;
     expected_rx.position = 1.5f;
-    expected_rx.torque_kd = 0.25f;
+    expected_rx.torque_kv = 0.25f;
+    expected_rx.tuning_mask = 0xffu;
     expected_rx.monitor.revision = 42u;
 
     EthercatCommand unpacked = {0};
@@ -72,20 +73,20 @@ static void test_compact_and_reordered_assignments(void) {
     src_rx.mode = 8;
     src_rx.sequence = 99u;
     src_rx.position = -3.25f;
-    src_rx.speed_kp = 9.0f;
+    src_rx.velocity_kp = 9.0f;
     src_rx.monitor.revision = 7u;
 
     uint8_t compact_rx_wire[32];
     memcpy(compact_rx_wire, &src_rx, sizeof(compact_rx_wire));
     EthercatCommand unpacked = {0};
-    unpacked.speed_kp = 123.0f;
+    unpacked.velocity_kp = 123.0f;
     unpacked.monitor.revision = 55u;
     ethercat_pdo_unpack_rx(&compact, compact_rx_wire, &unpacked);
     assert(unpacked.controlword == 0x000fu);
     assert(unpacked.mode == 8);
     assert(unpacked.sequence == 99u);
     assert(unpacked.position == -3.25f);
-    assert(unpacked.speed_kp == 0.0f);
+    assert(unpacked.velocity_kp == 0.0f);
     assert(unpacked.monitor.revision == 0u);
 
     /* Reordered TxPDO: [Diagnostics (148 B), Feedback (60 B)] = 208 B */

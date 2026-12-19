@@ -25,7 +25,7 @@ enum {
     TX_MONITOR_SIZE = 148u
 };
 
-_Static_assert(offsetof(EthercatCommand, speed_kp) == RX_CONTROL_SIZE, "RxPdoControl size");
+_Static_assert(offsetof(EthercatCommand, velocity_kp) == RX_CONTROL_SIZE, "RxPdoControl size");
 _Static_assert(offsetof(EthercatCommand, monitor) == RX_MONITOR_OFFSET, "RxPdoTuning size");
 _Static_assert(sizeof(((EthercatCommand *)0)->monitor) == RX_MONITOR_SIZE, "RxPdoMonitor size");
 _Static_assert(RX_CONTROL_SIZE + RX_TUNING_SIZE + RX_MONITOR_SIZE == sizeof(EthercatCommand),

@@ -7,12 +7,29 @@ mod workflows;
 
 impl RtlinkDaemonState {
     pub fn build_fast_state(&self) -> Value {
-        self.live_state(None, self.midi.to_fast_json())
+        let mut midi = self.midi.to_fast_json();
+        midi["audio"] = self.audio.to_fast_json();
+        self.live_state(None, midi)
     }
 
     pub fn build_full_state(&self) -> Value {
         let mut midi = self.midi.to_full_json();
         midi["currentLimitA"] = json!(self.midi_current_limit_a());
+        let pcm_supported = self.connected && self.has_seqlock_mailbox() && self.pcm_stream_addr().is_some();
+        let transport_supported = !self.connected || self.has_seqlock_mailbox();
+        midi["audio"] = self.audio.to_full_json(pcm_supported, transport_supported);
+        midi["startupSound"] = if !self.connected {
+            Value::Null
+        } else if !self.has_seqlock_mailbox() || parameters::address(&self.profile).is_none() {
+            json!({
+                "supported": false,
+                "stored": false,
+                "enabled": false,
+                "reason": "当前连接方式暂不支持在线写入上电音效，请使用 J-Link 连接"
+            })
+        } else {
+            self.parameters.startup_sound.clone()
+        };
         let mut state = self.live_state(self.probe_serials.first().copied(), midi);
         state["modeOptions"] = json!(self.motion_catalog.options);
         state["assistedControlVersion"] = json!(1);
@@ -65,6 +82,7 @@ impl RtlinkDaemonState {
             "motionResetRevision": self.motion_reset_revision,
             "jogActive": self.jog_deadline.is_some(),
             "sensorless": self.sensorless_snapshot(),
+            "pdoTuningSupported": self.pdo_tuning_supported(),
             "targetUnit": target_unit,
             "targetMax": target_max,
             "modeHasVelFf": mode_has_vel_ff,

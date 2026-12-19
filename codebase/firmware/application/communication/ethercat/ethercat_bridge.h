@@ -49,11 +49,12 @@ static inline void ethercat_publish_command(volatile HostMailbox *mailbox,
     mailbox->mode = command ? command->mode : 10;
     mailbox->flags = command ? command->flags : 0;
     mailbox->sequence = command ? command->sequence : 0;
-    float values[15] = {0};
+    uint32_t raw_values[15] = {0};
     if (command)
-        memcpy(values, &command->position, sizeof(values));
+        memcpy(raw_values, &command->position, sizeof(raw_values));
+    volatile uint32_t *dst_values = (volatile uint32_t *)mailbox->values;
     for (unsigned i = 0; i < 15; i++)
-        mailbox->values[i] = values[i];
+        dst_values[i] = raw_values[i];
     atomic_thread_fence(memory_order_seq_cst);
     mailbox->commit = commit;
     atomic_thread_fence(memory_order_seq_cst);

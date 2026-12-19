@@ -41,6 +41,13 @@ impl RtlinkDaemonState {
                     }
                     continue;
                 }
+                if use_seqlock
+                    && let Some(spec) = motion::tuning::find_slot(rx_k)
+                    && let Some(val_f64) = as_f64(bv)
+                {
+                    let _ = self.stage_pdo_tuning_entry(spec, val_f64);
+                    continue;
+                }
                 self.rxpdo_values.insert(rx_k.to_owned(), bv.clone());
                 if use_seqlock {
                     if rx_k == "cal_command"

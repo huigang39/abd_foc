@@ -184,9 +184,9 @@ fn motion(project: &Value) -> Result<Value, String> {
         0.0
     };
     Ok(
-        json!({"current_limit":motion_current_limit(project)?,"speed_supported":speed,"speed_kp":if speed{number("speedKp",false)?}else{0.0},"speed_ki":if speed{number("speedKi",false)?}else{0.0},"speed_kd":0.0,
+        json!({"current_limit":motion_current_limit(project)?,"speed_supported":speed,"velocity_kp":if speed{number("speedKp",false)?}else{0.0},"velocity_ki":if speed{number("speedKi",false)?}else{0.0},
         "speed_limit":if speed{crate::model::max_output_speed_rad_s(project)?}else{0.0},"ratio":ratio,
-        "position_kp":if position{number("positionKp",false)?}else{0.0},"position_ki":0.0,"position_kd":0.0,"torque_kp":if torque||pd{number("torqueKp",false)?}else{0.0},"torque_ki":if torque||pd{number("torqueKi",false)?}else{0.0},"torque_kd":torque_kd,
+        "position_kp":if position{number("positionKp",false)?}else{0.0},"torque_kp":if torque||pd{number("torqueKp",false)?}else{0.0},"torque_ki":if torque||pd{number("torqueKi",false)?}else{0.0},"torque_kd":torque_kd,
         "pd_kp":if pd{number("pdKp",false)?}else{0.0},"pd_kd":if pd{number("pdKd",false)?}else{0.0},"position_supported":position,"torque_supported":torque||pd,"pd_supported":pd}),
     )
 }

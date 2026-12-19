@@ -399,7 +399,6 @@
           ],
           "speedKp": 5.0,
           "speedKi": 10.0,
-          "speedKd": 0.0,
           "positionKp": 5.0,
           "pdKp": 2.0,
           "pdKd": 0.2,

@@ -336,6 +336,21 @@ impl RtlinkDaemonState {
             }
         }
 
+        if self.pending_tuning_mask != 0
+            && let Some(ch_ref) = live_canfd.as_ref()
+        {
+            let brs = self.canfd_data_bps > self.canfd_nominal_bps;
+            let tune_buf = motion::tuning::encode_canfd_tuning_frame(
+                self.pending_tuning_mask,
+                &self.pending_tuning_values,
+            );
+            let tune_cob =
+                u32::from(motion::tuning::CANFD_TUNING_COB_BASE + u16::from(self.canfd_node_id));
+            if ch_ref.send_fd(tune_cob, false, brs, &tune_buf).is_ok() {
+                self.pending_tuning_mask = 0;
+            }
+        }
+
         if self.sound_frame_dirty
             && let Some(snd) = self.pending_sound_frame
             && let Some(ch_ref) = live_canfd.as_ref()

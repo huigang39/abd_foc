@@ -1,3 +1,4 @@
+use super::drums::{DrumKind, MidiDrumHit};
 use midly::{MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -46,6 +47,10 @@ impl MidiTrackData {
 pub struct MidiSong {
     pub name: String,
     pub tracks: Vec<MidiTrackData>,
+    #[serde(default)]
+    pub drums: Vec<MidiDrumHit>,
+    #[serde(default)]
+    pub beat_times_s: Vec<f64>,
 }
 
 impl Default for MidiSong {
@@ -67,6 +72,8 @@ impl Default for MidiSong {
                 });
                 t += d;
             }
+            let beat_count = ((t / 0.5).ceil() as usize).max(1) + 1;
+            let beat_times_s = (0..beat_count).map(|i| i as f64 * 0.5).collect();
             Self {
                 name: "Nokia Tune (示例)".into(),
                 tracks: vec![MidiTrackData {
@@ -76,6 +83,8 @@ impl Default for MidiSong {
                     max_pitch: 78,
                     notes,
                 }],
+                drums: Vec::new(),
+                beat_times_s,
             }
         })
     }
@@ -113,6 +122,8 @@ impl MidiSong {
 
         let mut tracks_out = Vec::new();
         let mut all_notes_merged = Vec::new();
+        let mut drums_out: Vec<MidiDrumHit> = Vec::new();
+        let mut max_tick = 0u64;
 
         for (t_idx, track) in smf.tracks.iter().enumerate() {
             let mut abs_tick = 0u64;
@@ -123,12 +134,31 @@ impl MidiSong {
 
             for ev in track {
                 abs_tick += u64::from(ev.delta.as_int());
+                if abs_tick > max_tick {
+                    max_tick = abs_tick;
+                }
                 match ev.kind {
                     TrackEventKind::Meta(MetaMessage::TrackName(raw)) if track_name.is_empty() => {
                         track_name = String::from_utf8_lossy(raw).trim().to_owned();
                     }
-                    TrackEventKind::Midi { message, .. } => {
+                    TrackEventKind::Midi { channel, message } => {
                         let cur_s = timeline.seconds_at(abs_tick);
+                        // GM Channel 10 (0-based index 9) is percussion: keep out of melodic chords.
+                        if channel.as_int() == 9 {
+                            if let MidiMessage::NoteOn { key, vel } = message {
+                                let v = vel.as_int();
+                                if v > 0
+                                    && let Some(kind) = DrumKind::from_gm_key(key.as_int())
+                                {
+                                    drums_out.push(MidiDrumHit {
+                                        kind,
+                                        velocity: v,
+                                        start_s: cur_s,
+                                    });
+                                }
+                            }
+                            continue;
+                        }
                         match message {
                             MidiMessage::NoteOn { key, vel } => {
                                 let k = key.as_int();
@@ -208,10 +238,24 @@ impl MidiSong {
             }
         }
 
+        drums_out.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
+
         if tracks_out.is_empty() {
-            return Err("MIDI 文件中未找到可播放的音符轨道".into());
-        }
-        if tracks_out.len() > 1 {
+            if drums_out.is_empty() {
+                return Err("MIDI 文件中未找到可播放的音符轨道".into());
+            }
+            let drum_dur = drums_out
+                .last()
+                .map_or(0.5, |d| d.start_s + 0.25)
+                .max(0.5);
+            tracks_out.push(MidiTrackData {
+                title: format!("鼓轨 ({} 记)", drums_out.len()),
+                duration_s: drum_dur,
+                min_pitch: 48,
+                max_pitch: 72,
+                notes: Vec::new(),
+            });
+        } else if tracks_out.len() > 1 {
             all_notes_merged.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
             for (idx, n) in all_notes_merged.iter_mut().enumerate() {
                 n.id = wire_note_id((idx as u16).wrapping_add(1));
@@ -219,6 +263,7 @@ impl MidiSong {
             let dur = all_notes_merged
                 .iter()
                 .map(|n| n.start_s + n.duration_s)
+                .chain(drums_out.last().map(|d| d.start_s + 0.25))
                 .fold(0.2, f64::max);
             let min_p = all_notes_merged.iter().map(|n| n.pitch).min().unwrap_or(48);
             let max_p = all_notes_merged.iter().map(|n| n.pitch).max().unwrap_or(72);
@@ -234,9 +279,26 @@ impl MidiSong {
             );
         }
 
+        let max_dur = tracks_out
+            .iter()
+            .map(|t| t.duration_s)
+            .fold(0.2, f64::max);
+        let beat_ticks = ppq.max(1.0);
+        let max_beats = (((max_tick as f64 / beat_ticks).ceil() as usize) + 4).min(8192);
+        let mut beat_times_s = Vec::with_capacity(max_beats.min(512));
+        for b in 0..max_beats {
+            let t = timeline.seconds_at((b as f64 * beat_ticks).round() as u64);
+            if t > max_dur + 0.05 && beat_times_s.len() >= 2 {
+                break;
+            }
+            beat_times_s.push(t);
+        }
+
         Ok(Self {
             name: name.to_owned(),
             tracks: tracks_out,
+            drums: drums_out,
+            beat_times_s,
         })
     }
 }

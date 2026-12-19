@@ -63,17 +63,19 @@ pub(super) fn handle_with_progress(
         "state.get" | "state.full" => Ok(state.build_full_state()),
         "state.fast" => Ok(state.build_fast_state()),
         "workflow.start" | "gravity.start_id" | "gravity.toggle_comp" | "midi.toggle_play"
-        | "waveform.toggle" | "control.set_sensorless" if state.jog_deadline.is_some() => {
+        | "audio.toggle_play" | "waveform.toggle" | "control.set_sensorless" | "control.tune" if state.jog_deadline.is_some() => {
             Err("限时试转尚未结束，请先失能停机".into())
         }
         "conn.set"
         | "conn.toggle_enable"
         | "control.zero"
         | "control.set_sensorless"
+        | "control.tune"
         | "workflow.start"
         | "gravity.start_id"
         | "gravity.toggle_comp"
         | "midi.toggle_play"
+        | "audio.toggle_play"
         | "waveform.toggle"
         | "conn.reboot"
         | "conn.reset"
@@ -575,6 +577,10 @@ pub(super) fn handle_with_progress(
             state.set_sensorless(params)?;
             Ok(state.build_fast_state())
         }
+        "control.tune" => {
+            state.apply_pdo_tuning_rpc(params)?;
+            Ok(state.build_fast_state())
+        }
         "control.write" => {
             if !state.connected {
                 return Err("尚未连接关节设备，无法下发控制指令".into());
@@ -710,7 +716,7 @@ pub(super) fn handle_with_progress(
             Ok(state.build_full_state())
         }
         m if m.starts_with("gravity.") => gravity::handle(state, method, params),
-        m if m.starts_with("midi.") => midi::handle(state, method, params),
+        m if m.starts_with("midi.") || m.starts_with("audio.") => midi::handle(state, method, params),
         "sdo.write" | "sdo.refresh" | "sdo.save_flash" | "sdo.restore_defaults" => {
             if !state.connected {
                 return Err("尚未连接关节设备，无法操作 SDO".into());

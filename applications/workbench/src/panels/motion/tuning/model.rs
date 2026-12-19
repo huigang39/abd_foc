@@ -25,6 +25,35 @@ pub(super) enum Source {
     Device(Session),
 }
 
+pub(super) fn pdo_key(key: &str) -> Option<&'static str> {
+    match key {
+        "param.4320" | "param.4340" => Some("pd_kp"),
+        "param.4330" | "param.4350" => Some("pd_kd"),
+        "param.4420" | "param.4450" => Some("velocity_kp"),
+        "param.4430" | "param.4460" => Some("velocity_ki"),
+        "param.4520" => Some("position_kp"),
+        "param.4220" => Some("torque_kt"),
+        "param.4230" => Some("torque_ks"),
+        "param.4240" => Some("torque_kv"),
+        _ => None,
+    }
+}
+
+fn pdo_tuning_mode(state: &Value) -> bool {
+    state["pdoTuningSupported"] == true
+}
+
+fn switch_enabled_in_profile(state: &Value, key: &str) -> bool {
+    state["sdoEntries"]
+        .as_array()
+        .and_then(|entries| entries.iter().find(|entry| entry["id"] == key))
+        .is_some_and(|entry| match &entry["value"] {
+            Value::Bool(b) => *b,
+            Value::Number(n) => n.as_i64() == Some(1) || n.as_f64() == Some(1.0),
+            _ => false,
+        })
+}
+
 impl Source {
     pub(super) fn resolve(fast: &Value, full: &Value) -> Option<Self> {
         if fast["connected"] == false && full["connected"] == false {
@@ -48,16 +77,33 @@ impl Source {
     pub(super) fn gains(self, state: &Value, group: &Group) -> Vec<Gain> {
         match self {
             Self::Project(_) if group.enable_key.is_none() => {
-                group_gains(&state["sdoPreview"], group, true)
+                group_gains(&state["sdoPreview"], group, true, None)
             }
-            Self::Device(session)
-                if Session::read(state) == Some(session)
-                    && state["sdoSource"] == "firmware"
-                    && group.enable_key.as_deref().is_none_or(|key| {
-                        live_switch(state, key).is_some_and(|(_, checked)| checked)
-                    }) =>
-            {
-                group_gains(&state["sdoEntries"], group, false)
+            Self::Device(session) if Session::read(state) == Some(session) => {
+                if state["sdoSource"] == "firmware" {
+                    if group.enable_key.as_deref().is_some_and(|key| {
+                        !live_switch(state, key).is_some_and(|(_, checked)| checked)
+                    }) {
+                        return Vec::new();
+                    }
+                    group_gains(&state["sdoEntries"], group, false, None)
+                } else if pdo_tuning_mode(state) && state["sdoSource"] == "unsupported" {
+                    if group
+                        .enable_key
+                        .as_deref()
+                        .is_some_and(|key| !switch_enabled_in_profile(state, key))
+                    {
+                        return Vec::new();
+                    }
+                    group_gains(
+                        &state["sdoEntries"],
+                        group,
+                        true,
+                        Some(&state["rxpdoValues"]),
+                    )
+                } else {
+                    Vec::new()
+                }
             }
             _ => Vec::new(),
         }
@@ -95,6 +141,7 @@ impl Group {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Gain {
     pub(super) key: String,
+    pub(super) pdo: Option<&'static str>,
     anchor: Option<f64>,
     pub(super) label: String,
     pub(super) unit: String,
@@ -107,10 +154,10 @@ pub(super) struct Gain {
 
 impl Gain {
     pub(super) fn read(entry: &Value) -> Option<Self> {
-        Self::from_entry(entry, false)
+        Self::from_entry(entry, false, None)
     }
 
-    fn from_entry(entry: &Value, preview: bool) -> Option<Self> {
+    fn from_entry(entry: &Value, preview: bool, pdo_live: Option<&Value>) -> Option<Self> {
         if !sdo::visible_sdo_entry(entry, preview)
             || !(entry["type"] == "f32" || (preview && entry["type"].is_null()))
             || entry["integer"] == true
@@ -118,8 +165,16 @@ impl Gain {
             return None;
         }
         let key = entry["id"].as_str()?.trim();
+        let pdo = pdo_key(key);
+        if pdo_live.is_some() && pdo.is_none() {
+            return None;
+        }
         let (min, max) = (entry["min"].as_f64()?, entry["max"].as_f64()?);
-        let value = entry["activeValue"].as_f64().or_else(|| entry["value"].as_f64())?;
+        let value = pdo_live
+            .and_then(|rx| pdo.and_then(|pk| rx[pk].as_f64()))
+            .filter(|v| v.is_finite() && (min..=max).contains(v))
+            .or_else(|| entry["activeValue"].as_f64())
+            .or_else(|| entry["value"].as_f64())?;
         if key.is_empty()
             || !(min as f32).is_finite()
             || min >= max
@@ -130,6 +185,7 @@ impl Gain {
         }
         Some(Self {
             key: key.to_owned(),
+            pdo,
             anchor: None,
             label: entry["label"].as_str()?.to_owned(),
             unit: entry["unit"].as_str().unwrap_or("").replace('*', "·"),
@@ -137,7 +193,7 @@ impl Gain {
             min,
             max,
             disabled_only: entry["requiresDisabled"] == true,
-            preview,
+            preview: preview && pdo_live.is_none(),
         })
     }
 
@@ -182,7 +238,12 @@ pub(super) fn available_groups(state: &Value, groups: &[Group], source: Source) 
         .collect()
 }
 
-fn group_gains(entries: &Value, group: &Group, preview: bool) -> Vec<Gain> {
+fn group_gains(
+    entries: &Value,
+    group: &Group,
+    preview: bool,
+    pdo_live: Option<&Value>,
+) -> Vec<Gain> {
     let Some(entries) = entries.as_array() else {
         return vec![];
     };
@@ -193,7 +254,7 @@ fn group_gains(entries: &Value, group: &Group, preview: bool) -> Vec<Gain> {
         .filter(|key| seen.insert(*key))
         .filter_map(|key| {
             let entry = entries.iter().find(|v| v["id"] == *key)?;
-            let mut gain = Gain::from_entry(entry, preview)?;
+            let mut gain = Gain::from_entry(entry, preview, pdo_live)?;
             gain.anchor = group.anchors.get(key).copied();
             Some(gain)
         })
@@ -231,7 +292,8 @@ mod tests {
     fn sample() -> Value {
         let mut state = json!({
             "connected": true, "deviceSessionId":1234, "sdoSource":"firmware",
-            "effectiveMode":9.0,"deviceSn":"2","sdoEntries":[]
+            "pdoTuningSupported": true, "effectiveMode":9.0, "deviceSn":"2",
+            "sdoEntries":[], "rxpdoValues":{}
         });
         for (id, label, value) in [
             (0x4220, "Kt", 1.),
@@ -239,7 +301,6 @@ mod tests {
             (0x4240, "Kv", 30.),
             (0x4450, "Kp", 5.),
             (0x4460, "Ki", 10.),
-            (0x4470, "Kd", 0.),
             (0x4520, "Kp", 4.),
             (0x4320, "Kp", 20.),
             (0x4330, "Kd", 0.1),
@@ -289,6 +350,33 @@ mod tests {
         assert!(visible(&state).is_empty());
         state["effectiveMode"] = json!(9);
         assert_eq!(visible(&state), [1]);
+    }
+
+    #[test]
+    fn pdo_only_transports_expose_live_pdo_gains_from_profile_and_rxpdo() {
+        let groups = groups();
+        let mut state = sample();
+        state["sdoSource"] = json!("unsupported");
+        state["pdoTuningSupported"] = json!(true);
+        for row in state["sdoEntries"].as_array_mut().unwrap() {
+            row["preview"] = json!(true);
+            row["writable"] = json!(false);
+        }
+        state["rxpdoValues"] = json!({"velocity_kp": 8.5, "torque_kt": 2.25});
+
+        let speed = gains(&state, &groups[1]);
+        assert_eq!(speed.len(), 2);
+        assert_eq!(speed[0].pdo, Some("velocity_kp"));
+        assert_eq!(speed[0].value, 8.5);
+        assert!(!speed[0].preview);
+        assert_eq!(speed[1].value, 10.0);
+
+        let torque = gains(&state, &groups[3]);
+        assert_eq!(torque.len(), 3);
+        assert_eq!(torque[0].value, 2.25);
+
+        state["pdoTuningSupported"] = json!(false);
+        assert!(gains(&state, &groups[1]).is_empty());
     }
 
     #[test]
@@ -393,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn tabs_follow_live_banks_and_speed_excludes_both_derivative_parameters() {
+    fn tabs_follow_live_banks_and_speed_only_exposes_kp_and_ki() {
         let groups = groups();
         let mut s = sample();
         let visible = |s: &mut Value, mode: i64| {
@@ -408,7 +496,6 @@ mod tests {
             match entry["id"].as_str().unwrap() {
                 "param.4450" => entry["id"] = json!("param.4420"),
                 "param.4460" => entry["id"] = json!("param.4430"),
-                "param.4470" => entry["id"] = json!("param.4440"),
                 "param.4520" => entry["writable"] = json!(false),
                 _ => {}
             }
@@ -452,6 +539,7 @@ mod tests {
         assert!(!groups[0].matches(9));
         let params = gains(&s, &groups[0]);
         assert_eq!(params.len(), 1);
+        assert_eq!(params[0].pdo, None);
         assert_eq!(params[0].change(-0.2).unwrap().key, "x.bias");
         assert!(Group::parse(&Value::Null).is_empty());
     }

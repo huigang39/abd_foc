@@ -123,6 +123,35 @@ void parameters_respond(Parameters *parameters, const DriveState *drive,
     }
     if (request[2] == PARAMETER_DIAGNOSTICS && status == PARAMETER_OK)
         memcpy(response_words + 7, parameters->diagnostics, sizeof(parameters->diagnostics));
+    if (request[2] == PARAMETER_STARTUP_SOUND &&
+        (status == PARAMETER_OK || status == PARAMETER_STORAGE_ERROR)) {
+        const StartupSoundData *sd = &drive->startup_sound.data;
+        if (status == PARAMETER_OK) {
+            if (sd->stored) {
+                const uint32_t flags = (sd->enabled ? STARTUP_SOUND_FLAG_ENABLED : 0u) |
+                                       (sd->harmonics ? STARTUP_SOUND_FLAG_HARMONICS : 0u);
+                response_words[7] = STARTUP_SOUND_MAGIC;
+                response_words[8] = flags | ((uint32_t)sd->note_count << 16);
+                response_words[9] = (uint32_t)sd->duration_ms | ((uint32_t)sd->amplitude_ma << 16);
+                response_words[10] = (uint32_t)sd->attack_ms | ((uint32_t)sd->decay_ms << 8) |
+                                     ((uint32_t)sd->release_ms << 16) | ((uint32_t)sd->sustain_u8 << 24);
+                response_words[11] = sd->total_bytes;
+                response_words[12] = sd->crc32;
+                memcpy(response_words + 13, sd->name, STARTUP_SOUND_NAME_BYTES);
+            } else {
+                response_words[7] = STARTUP_SOUND_EMPTY_MAGIC;
+            }
+        }
+        response_words[19] =
+            parameter_startup_sound_free_bytes(parameters, drive->config.position_output_axis);
+        response_words[20] = 0x31434150u;
+        response_words[21] = parameters->startup_sound_error_cause;
+        response_words[22] = parameters->startup_sound_error_needed;
+        if (drive->sound_pcm_addr != 0u) {
+            response_words[23] = SOUND_PCM_MAGIC;
+            response_words[24] = drive->sound_pcm_addr;
+        }
+    }
     parameters_backup_response(parameters, response_words, request);
     response_words[63] = checksum_crc32(response_words, 252);
     mailbox->response[0] = 0;

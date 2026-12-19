@@ -1,6 +1,7 @@
 use super::*;
 mod history;
 mod install;
+mod startup_sound;
 use crc32fast::hash as crc32_ieee;
 use install::Readback;
 pub(super) use install::install_project;
@@ -108,6 +109,7 @@ fn description(reply: &[u8; 256]) -> Result<Value, String> {
 #[derive(Default)]
 pub(super) struct Client {
     pub entries: Option<Vec<Value>>,
+    pub startup_sound: Value,
     pub confirmed_objects: std::collections::BTreeSet<String>,
     pub generation: u64,
     pub failed: bool,
@@ -115,6 +117,7 @@ pub(super) struct Client {
     pub electrical_zero_rad: Option<f32>,
     pub thermal_models: Vec<Value>,
     friction_requested: bool,
+    startup_sound_requested: bool,
     calibration_refresh: Option<CalibrationRefresh>,
     calibration_reader: Option<Sender<Result<(), String>>>,
     sequence: u32,
@@ -134,6 +137,7 @@ enum CalibrationRefresh {
 enum Completion {
     Live(Sender<Result<(), String>>),
     History(history::Read),
+    StartupSound(startup_sound::Op),
 }
 
 struct Job {
@@ -166,6 +170,7 @@ impl Client {
                         let _ = tx.send(Err(reason.to_owned()));
                     }
                     Completion::History(read) => read.complete(Err(reason.to_owned())),
+                    Completion::StartupSound(op) => op.complete(Err(reason.to_owned())),
                 }
             }
             if let Some(reader) = self.calibration_reader.take() {
@@ -173,6 +178,8 @@ impl Client {
             }
         }
         self.entries = None;
+        self.startup_sound = Value::Null;
+        self.startup_sound_requested = false;
         self.electrical_zero_rad = None;
         self.thermal_models.clear();
         self.calibration_refresh = None;
@@ -189,22 +196,36 @@ impl Client {
             .as_ref()
             .is_some_and(|job| job.started.elapsed() >= TIMEOUT)
         {
-            if let Some(Completion::History(read)) = self.job.take().map(|job| job.completed) {
-                read.complete(Err("读取备份超时".into()));
-                return;
+            if let Some(completed) = self.job.take().map(|job| job.completed) {
+                match completed {
+                    Completion::History(read) => {
+                        read.complete(Err("读取备份超时".into()));
+                        return;
+                    }
+                    Completion::StartupSound(op) => {
+                        op.complete(Err("上电音效操作超时".into()));
+                        return;
+                    }
+                    Completion::Live(_) => {}
+                }
             }
             self.reset();
             self.failed = true;
         }
     }
     pub(super) fn mutating(&self) -> bool {
-        self.job
-            .as_ref()
-            .is_some_and(|job| matches!(job.command[2], WRITE | TUNE | SAVE | DEFAULTS))
+        self.job.as_ref().is_some_and(|job| {
+            matches!(job.command[2], WRITE | TUNE | SAVE | DEFAULTS)
+                || startup_sound::Op::is_mutating(&job.command)
+        })
     }
 
     pub fn running(&self) -> bool {
         self.job.is_some() || self.friction_requested
+    }
+
+    pub fn has_pending_probe(&self) -> bool {
+        self.startup_sound_requested
     }
 
     pub fn clear_friction(&mut self) {
@@ -425,6 +446,15 @@ impl Client {
             let mut cmd = [0; 9];
             cmd[2] = FRICTION;
             drop(self.enqueue(cmd));
+        } else if self.job.is_none() && self.startup_sound_requested {
+            self.startup_sound_requested = false;
+            if self.boot != 0 {
+                let mut cmd = [0; 9];
+                cmd[2] = startup_sound::OP_STARTUP_SOUND;
+                cmd[3] = startup_sound::SUBOP_INFO;
+                cmd[8] = self.boot;
+                self.start_job(cmd, Completion::StartupSound(startup_sound::Op::info(None, true)));
+            }
         }
         let Some(mut job) = self.job.take() else {
             return;
@@ -440,6 +470,21 @@ impl Client {
             Completion::Live(sender) => sender,
             Completion::History(read) => {
                 read.complete(result);
+                return;
+            }
+            Completion::StartupSound(op) => {
+                let outcome = match result {
+                    Ok(_) => {
+                        let status = job.staged.pop().unwrap_or(Value::Null);
+                        if !status.is_null() {
+                            self.startup_sound = status.clone();
+                            self.generation = self.generation.wrapping_add(1);
+                        }
+                        Ok(status)
+                    }
+                    Err(e) => Err(e),
+                };
+                op.complete(outcome);
                 return;
             }
         };
@@ -465,6 +510,9 @@ impl Client {
             self.revision = job.command[7];
             if job.command[2] != SAVE {
                 self.entries = Some(job.staged);
+                if self.startup_sound.is_null() && job.readback == Readback::Normal {
+                    self.startup_sound_requested = true;
+                }
             } else if let Some(entries) = &mut self.entries {
                 mark_saved(entries);
             }
@@ -618,8 +666,9 @@ impl Job {
                 || word(&reply, 45) != crc
                 || word(&reply, 63) != crc32_ieee(&reply[..252])
             {
-                if at.elapsed() > Duration::from_secs(if self.command[2] == SAVE { 10 } else { 2 })
-                {
+                let slow_write = self.command[2] == SAVE
+                    || startup_sound::Op::is_flash_write(&self.command);
+                if at.elapsed() > Duration::from_secs(if slow_write { 10 } else { 2 }) {
                     return Err("未收到有效参数应答，请重新读取".into());
                 }
                 return Ok(false);
@@ -633,10 +682,21 @@ impl Job {
                 }
                 return self.send(base, owner, sequence, write);
             }
+            if let Completion::StartupSound(op) = &mut self.completed {
+                if let Some(status) = op.receive(&mut self.command, &reply)? {
+                    self.staged.push(status);
+                    return Ok(true);
+                }
+                return self.send(base, owner, sequence, write);
+            }
             match word(&reply, 1) {
                 1 => {}
                 2 => return Err("设备不支持此参数操作".into()),
                 3 => return Err("设备拒绝了参数或参数组合".into()),
+                4 if self.readback != Readback::Normal => {
+                    std::thread::sleep(Duration::from_millis(80));
+                    return self.send(base, owner, sequence, write);
+                }
                 4 => return Err("设备正忙或需要先停机".into()),
                 5 => return Err("设备参数版本已改变，请重新读取".into()),
                 6 => return Err("设备保存参数失败".into()),
@@ -721,6 +781,9 @@ impl Job {
         sequence: &mut u32,
         write: impl Fn(u32, &[u8]) -> Result<(), String>,
     ) -> Result<bool, String> {
+        if let Completion::StartupSound(op) = &self.completed {
+            op.prepare_send(&mut self.command, base, &write)?;
+        }
         *sequence = sequence.wrapping_add(1) | 0x8000_0000;
         self.command[0] = *sequence;
         self.command[1] = owner;
@@ -832,11 +895,70 @@ pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, req: &Value) -> Value 
             drop(state);
             return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":snapshot.view(&entries)?}));
         }
+        if method == "audio.load" {
+            let p = req["params"]["path"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| "缺少音频文件路径".to_owned())?
+                .to_owned();
+            drop(state);
+            let track = actuator_motion::midi::decode_audio_file(Path::new(&p))?;
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            let summary = format!(
+                "已加载音频: {} ({:.1}s · {} Hz → {} Hz)",
+                track.name, track.duration_s, track.source_sample_rate_hz, track.sample_rate_hz
+            );
+            state.midi.stop();
+            state.audio.load_track(track);
+            state.push_log("info", "audio", summary);
+            state.revision += 1;
+            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
+        }
+        if matches!(
+            method,
+            "midi.startup_info"
+                | "midi.startup_save"
+                | "midi.startup_toggle"
+                | "midi.startup_clear"
+                | "midi.startup_preview"
+        ) {
+            session = state.device_session.as_ref().map(|s| s.id);
+            let (rx, device, log_msg) = startup_sound::begin(&mut state, method, &req["params"])?;
+            session = Some(device);
+            drop(state);
+            let _status = rx
+                .recv_timeout(TIMEOUT + Duration::from_secs(1))
+                .map_err(|_| "上电音效操作超时或连接已断开")??;
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            if !state.connected || state.device_session.as_ref().map(|s| s.id) != Some(device) {
+                return Err("设备已切换，请重新连接".into());
+            }
+            if let Some(msg) = log_msg {
+                state.push_log("info", "midi", msg);
+            }
+            state.revision += 1;
+            return Ok(json!({"jsonrpc":"2.0","id":req["id"],"result":state.build_full_state()}));
+        }
         if !method.starts_with("sdo.") || !state.connected || !state.has_seqlock_mailbox() {
             return Ok(handle_rpc_request(&mut state, req));
         }
         if state.fault_reset.is_some() && method != "sdo.refresh" {
             return Err("正在清除故障，请等待设备确认".into());
+        }
+        if matches!(method, "sdo.save_flash" | "sdo.restore_defaults") && state.disable_available() {
+            return Err("请先失能后再写入或重置 SDO".into());
+        }
+        if method == "sdo.write"
+            && state.disable_available()
+            && state
+                .parameters
+                .entries
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .any(|entry| entry["id"] == req["params"]["key"] && entry["requiresDisabled"] == true)
+        {
+            return Err("请先失能后再修改此参数".into());
         }
         if method == "sdo.write" || req["params"].get("expectedSessionId").is_some() {
             check_write_context(&state, &req["params"])?;

@@ -139,8 +139,8 @@ impl RtlinkDaemonState {
         }
 
         let start = Instant::now();
-        let mut sent = None;
-        while start.elapsed() < Duration::from_millis(500) {
+        let mut sent: Option<(u32, Instant)> = None;
+        while start.elapsed() < Duration::from_millis(1200) {
             read(base + 100, &mut buf[100..])?;
             if !valid_feedback(&buf) {
                 continue;
@@ -148,24 +148,26 @@ impl RtlinkDaemonState {
             if word(&buf, 236) & 2 != 0 && !owned_by(&buf, spec.session_id()) {
                 return Err("设备已有其他控制会话".into());
             }
-            if let Some(publication) = sent {
-                if word(&buf, 100) == publication || word(&buf, 112) != self.mbox_commit {
+            if let Some((publication, sent_at)) = sent {
+                if word(&buf, 100) != publication && word(&buf, 112) == self.mbox_commit {
+                    if word(&buf, 116) != spec.session_id()
+                        || !owned_by(&buf, spec.session_id())
+                        || word(&buf, 228) != self.mbox_commit
+                        || word(&buf, 248) as u16 != 0
+                    {
+                        return Err("设备未接受失能握手，请检查控制模式与会话占用".into());
+                    }
+                    self.last_mbox_feedback = Some((word(&buf, 100), Instant::now()));
+                    self.mbox_storage_busy = false;
+                    self.record_host_capabilities(&buf);
+                    return Ok(());
+                }
+                if sent_at.elapsed() < Duration::from_millis(80) {
                     continue;
                 }
-                if word(&buf, 116) != spec.session_id()
-                    || !owned_by(&buf, spec.session_id())
-                    || word(&buf, 228) != self.mbox_commit
-                    || word(&buf, 248) as u16 != 0
-                {
-                    return Err("设备未接受失能握手，请检查控制模式与会话占用".into());
-                }
-                self.last_mbox_feedback = Some((word(&buf, 100), Instant::now()));
-                self.mbox_storage_busy = false;
-                self.record_host_capabilities(&buf);
-                return Ok(());
             }
             self.write_seqlock_mailbox_command(&write, base, &spec, &buf, Request::Claim, 0.0)?;
-            sent = Some(word(&buf, 100));
+            sent = Some((word(&buf, 100), Instant::now()));
         }
         Err(if sent.is_some() {
             "设备未确认本次失能握手，请检查 J-Link 通信".into()
@@ -195,16 +197,20 @@ impl RtlinkDaemonState {
         let params = parameters::address(&self.profile).ok_or("参数邮箱地址无效")?;
         self.reset_link_commands();
         self.claim_mailbox(&read, &write)?;
+        let mut header = [0; 12];
+        read(base, &mut header)?;
         let mut last = Instant::now();
+        let feedback_timeout = spec.command_deadline().max(Duration::from_millis(500));
         let mut send = |request| {
             let mut buf = [0; 256];
+            buf[..12].copy_from_slice(&header);
             let started = Instant::now();
             loop {
-                read(base, &mut buf)?;
+                read(base + 100, &mut buf[100..])?;
                 if valid_feedback(&buf) {
                     break;
                 }
-                if started.elapsed() >= spec.command_refresh_interval() {
+                if started.elapsed() >= feedback_timeout {
                     return Err("未收到有效的失能反馈".into());
                 }
             }
@@ -362,6 +368,12 @@ impl RtlinkDaemonState {
         };
 
         self.mbox_sequence = self.mbox_sequence.wrapping_add(1);
+        let send_tuning = request == Request::Command && eff_flags == 0 && self.pending_tuning_mask != 0;
+        let eff_ctrl = if send_tuning {
+            eff_ctrl | motion::tuning::CONTROLWORD_TUNING_WRITE
+        } else {
+            eff_ctrl
+        };
         let mut req_buf = [0u8; 100];
         req_buf[12..16].copy_from_slice(&self.mbox_commit.to_le_bytes());
         req_buf[16..20].copy_from_slice(&session_id.to_le_bytes());
@@ -394,7 +406,13 @@ impl RtlinkDaemonState {
             if routed_off != 48 && trq_ff.is_finite() {
                 req_buf[48..52].copy_from_slice(&trq_ff.to_le_bytes());
             }
-            if eff_flags == 0
+            if send_tuning {
+                for (i, &val) in self.pending_tuning_values.iter().enumerate() {
+                    let off = 56 + i * 4;
+                    req_buf[off..off + 4].copy_from_slice(&val.to_le_bytes());
+                }
+                req_buf[88..92].copy_from_slice(&self.pending_tuning_mask.to_le_bytes());
+            } else if eff_flags == 0
                 && let Some(snd) = self.pending_sound_frame
             {
                 for (i, &val) in snd.iter().enumerate() {
@@ -410,7 +428,9 @@ impl RtlinkDaemonState {
         write(mbox_base + 16, &req_buf[16..100])?;
         write(mbox_base + 12, &req_buf[12..16])?;
         if request == Request::Command {
-            if eff_flags == 0 && self.pending_sound_frame.is_some() {
+            if send_tuning {
+                self.pending_tuning_mask = 0;
+            } else if eff_flags == 0 && self.pending_sound_frame.is_some() {
                 self.sound_frame_dirty = false;
                 if !self.midi.playing || self.midi.paused {
                     self.pending_sound_frame = None;
@@ -553,6 +573,12 @@ impl RtlinkDaemonState {
         if let Some(snd) = self.pending_sound_frame {
             snd[0].to_bits().hash(&mut h);
         }
+        if self.pending_tuning_mask != 0 {
+            self.pending_tuning_mask.hash(&mut h);
+            for v in self.pending_tuning_values {
+                v.to_bits().hash(&mut h);
+            }
+        }
         h.finish()
     }
 
@@ -563,6 +589,9 @@ impl RtlinkDaemonState {
             .is_some_and(|reset| reset.awaiting_echo.is_some())
         {
             return false;
+        }
+        if self.pending_tuning_mask != 0 {
+            return true;
         }
         let interval = spec.command_refresh_interval();
         if !self.pending_ctrl_pulses.is_empty() || !self.pending_flag_pulses.is_empty() {
@@ -696,6 +725,38 @@ impl RtlinkDaemonState {
         let statusword = word(&buf, 124) as u16;
         self.revoke_faulted_enable(statusword);
         self.step_midi();
+        {
+            let pcm_addr = self.pcm_stream_addr();
+            let drive_en = self.is_drive_enabled();
+            let amp_a = self.midi.amplitude_a * self.midi.volume;
+            let torque_axis = self.midi.torque_axis;
+            let loop_en = self.midi.loop_enabled;
+            let curr_lim = self.midi_current_limit_a();
+            match self.audio.tick_jlink(
+                pcm_addr,
+                drive_en,
+                amp_a,
+                torque_axis,
+                loop_en,
+                curr_lim,
+                |addr, out| jl.read(addr, out),
+                |addr, data| jl.write(addr, data),
+            ) {
+                Ok(true) => {
+                    if let Some(err) = self.audio.last_error.clone() {
+                        self.push_log("warn", "audio", err);
+                    }
+                    self.revision += 1;
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    self.audio.stop();
+                    self.audio.last_error = Some(format!("音频推流通信失败: {e}"));
+                    self.push_log("warn", "audio", format!("音频推流通信失败: {e}"));
+                    self.revision += 1;
+                }
+            }
+        }
         let cmd_sig = self.desired_command_signature(statusword, &spec);
         if self.command_due(&spec, cmd_sig, Instant::now()) {
             self.write_seqlock_mailbox_command(
@@ -710,7 +771,7 @@ impl RtlinkDaemonState {
             self.last_cmd_signature = cmd_sig;
         }
 
-        if self.parameters.running()
+        if (self.parameters.running() || self.parameters.has_pending_probe())
             && let Some(base) = parameters::address(&self.profile)
         {
             self.parameters.tick(

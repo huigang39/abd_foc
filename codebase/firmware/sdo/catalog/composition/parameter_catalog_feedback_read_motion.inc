@@ -6,6 +6,3 @@
     case 0x4002:
     case 0x4012:
         return drive_config->speed.ki;
-    case 0x4003:
-    case 0x4013:
-        return drive_config->speed.kd;

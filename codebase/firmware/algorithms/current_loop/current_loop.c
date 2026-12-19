@@ -499,14 +499,15 @@ void current_loop_step(CurrentLoopState *realtime,
     realtime->voltage_amplitude_v = 0;
     realtime->voltage_current_limit_v = 0;
     const float voltage_limit = modulation_voltage_limit(&ref->modulation, sample_frame->bus_v);
+    float sound_vd_ff_v = 0.0f, sound_vq_ff_v = 0.0f;
 #include "composition/current_sound_step.inc"
     const float electrical_speed = ref->friction_calibration ? friction->speed_rad_s
         : ref->forced ? ref->electrical_speed_rad_s
         : ref->sensorless ? realtime->sensorless.output.speed_rad_s
                           : realtime->encoder_feedback.speed_rad_s;
-    const bool controlled = current_controller_step_with_speed(
+    const bool controlled = current_controller_step_with_feedforward(
         &ref->current, &realtime->current, controller_phase_a, angle, electrical_speed,
-        id_a, iq_a, voltage_limit, dt, &current);
+        id_a, iq_a, sound_vd_ff_v, sound_vq_ff_v, voltage_limit, dt, &current);
     if (!controlled ||
         !modulation_step(&ref->modulation,
                          current.alpha_v + sensorless_alpha_v,

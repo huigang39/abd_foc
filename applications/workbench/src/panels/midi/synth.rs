@@ -15,10 +15,19 @@ pub(super) struct SynthNote {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct SynthDrumHit {
+    pub kind: u8,
+    pub start_s: f64,
+    pub velocity: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct SynthParams {
     pub volume: f64,
+    pub drum_volume: f64,
     pub rate: f64,
     pub transpose: i32,
+    pub loop_enabled: bool,
     pub attack_ms: f64,
     pub decay_ms: f64,
     pub sustain: f64,
@@ -29,8 +38,10 @@ impl Default for SynthParams {
     fn default() -> Self {
         Self {
             volume: 1.0,
+            drum_volume: 0.75,
             rate: 1.0,
             transpose: 0,
+            loop_enabled: false,
             attack_ms: 8.0,
             decay_ms: 50.0,
             sustain: 0.78,
@@ -68,16 +79,265 @@ struct Voice {
     release_s: f64,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct LocalDrumEngine {
+    prng: u32,
+    hp_prev: f32,
+    duck_gain: f32,
+    kick_phase: f64,
+    kick_hz: f64,
+    kick_env: f32,
+    kick_amp: f32,
+    kick_click: f32,
+    snare_phase: f64,
+    snare_hz: f64,
+    snare_env: f32,
+    snare_noise_env: f32,
+    snare_amp: f32,
+    snare_is_clap: bool,
+    clap_age_s: f64,
+    hat_env: f32,
+    hat_amp: f32,
+    hat_decay: f32,
+    hat_phase1: f64,
+    hat_phase2: f64,
+    tom_phase: f64,
+    tom_hz: f64,
+    tom_end_hz: f64,
+    tom_env: f32,
+    tom_amp: f32,
+    tom_decay: f32,
+    tom_noise: f32,
+}
+
+impl Default for LocalDrumEngine {
+    fn default() -> Self {
+        Self {
+            prng: 0x2468_ace1,
+            hp_prev: 0.0,
+            duck_gain: 1.0,
+            kick_phase: 0.0,
+            kick_hz: 160.0,
+            kick_env: 0.0,
+            kick_amp: 0.0,
+            kick_click: 0.0,
+            snare_phase: 0.0,
+            snare_hz: 210.0,
+            snare_env: 0.0,
+            snare_noise_env: 0.0,
+            snare_amp: 0.0,
+            snare_is_clap: false,
+            clap_age_s: 0.0,
+            hat_env: 0.0,
+            hat_amp: 0.0,
+            hat_decay: 48.0,
+            hat_phase1: 0.0,
+            hat_phase2: 0.0,
+            tom_phase: 0.0,
+            tom_hz: 180.0,
+            tom_end_hz: 80.0,
+            tom_env: 0.0,
+            tom_amp: 0.0,
+            tom_decay: 20.0,
+            tom_noise: 0.0,
+        }
+    }
+}
+
+impl LocalDrumEngine {
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    fn noise(&mut self) -> f32 {
+        let mut x = if self.prng == 0 { 0x2468_ace1 } else { self.prng };
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.prng = x;
+        let white = (x as i32) as f32 / 2_147_483_648.0;
+        let hp = white - self.hp_prev;
+        self.hp_prev = self.hp_prev * 0.72 + white * 0.28;
+        (hp * 0.75).clamp(-1.0, 1.0)
+    }
+
+    fn trigger(&mut self, hit: SynthDrumHit) {
+        let amp = (f32::from(hit.velocity.max(16)) / 127.0).sqrt();
+        match hit.kind {
+            1 => {
+                // Kick
+                self.kick_amp = amp * 1.15;
+                self.kick_hz = 165.0;
+                self.kick_env = 1.0;
+                self.kick_click = 1.0;
+                self.kick_phase = 0.0;
+                self.duck_gain = self.duck_gain.min(1.0 - 0.28 * amp);
+            }
+            2 => {
+                // Snare
+                self.snare_amp = amp * 0.90;
+                self.snare_is_clap = false;
+                self.snare_hz = 215.0;
+                self.snare_env = 1.0;
+                self.snare_noise_env = 1.0;
+                self.snare_phase = 0.0;
+            }
+            3 => {
+                // Clap
+                self.snare_amp = amp * 0.85;
+                self.snare_is_clap = true;
+                self.snare_env = 0.0;
+                self.snare_noise_env = 1.0;
+                self.clap_age_s = 0.0;
+            }
+            4 => {
+                // Closed Hi-Hat
+                self.hat_amp = amp * 0.52;
+                self.hat_env = 1.0;
+                self.hat_decay = 48.0;
+            }
+            5 => {
+                // Open Hi-Hat / Cymbal
+                self.hat_amp = amp * 0.56;
+                self.hat_env = 1.0;
+                self.hat_decay = 9.5;
+            }
+            6 => {
+                // Low Tom
+                self.tom_amp = amp * 0.90;
+                self.tom_hz = 155.0;
+                self.tom_end_hz = 72.0;
+                self.tom_env = 1.0;
+                self.tom_decay = 18.0;
+                self.tom_noise = 0.0;
+                self.tom_phase = 0.0;
+            }
+            7 => {
+                // High Tom
+                self.tom_amp = amp * 0.85;
+                self.tom_hz = 250.0;
+                self.tom_end_hz = 115.0;
+                self.tom_env = 1.0;
+                self.tom_decay = 22.0;
+                self.tom_noise = 0.0;
+                self.tom_phase = 0.0;
+            }
+            8 => {
+                // Rimshot
+                self.tom_amp = amp * 0.72;
+                self.tom_hz = 960.0;
+                self.tom_end_hz = 680.0;
+                self.tom_env = 1.0;
+                self.tom_decay = 65.0;
+                self.tom_noise = 0.30;
+                self.tom_phase = 0.0;
+            }
+            _ => {}
+        }
+    }
+
+    fn step(&mut self, dt: f64) -> (f32, f32) {
+        let dt_f = dt as f32;
+        if self.duck_gain < 1.0 {
+            self.duck_gain = (self.duck_gain + dt_f * 16.0).min(1.0);
+        }
+        let active = self.kick_env > 1e-4
+            || self.snare_env > 1e-4
+            || self.snare_noise_env > 1e-4
+            || self.hat_env > 1e-4
+            || self.tom_env > 1e-4;
+        if !active {
+            return (0.0, self.duck_gain);
+        }
+        let n = self.noise();
+        let mut out = 0.0_f32;
+
+        if self.kick_env > 1e-4 {
+            self.kick_hz = 50.0 + (self.kick_hz - 50.0) * (1.0 - dt * 52.0).max(0.0);
+            self.kick_phase = (self.kick_phase + TAU * self.kick_hz * dt) % TAU;
+            let s = self.kick_phase.sin() as f32;
+            let s2 = (2.0 * self.kick_phase).sin() as f32;
+            out += self.kick_amp * self.kick_env * (0.78 * s + 0.22 * s2)
+                + self.kick_amp * 0.22 * self.kick_click * n;
+            self.kick_env *= (1.0 - dt_f * 19.0).max(0.0);
+            self.kick_click *= (1.0 - dt_f * 380.0).max(0.0);
+            if self.kick_env <= 1e-4 {
+                self.kick_env = 0.0;
+            }
+        }
+        if self.snare_env > 1e-4 || self.snare_noise_env > 1e-4 {
+            if self.snare_is_clap {
+                self.clap_age_s += dt;
+                let env = if self.clap_age_s < 0.024 {
+                    let local = (self.clap_age_s % 0.008) as f32;
+                    (1.0 - local * 110.0).max(0.15)
+                } else {
+                    self.snare_noise_env *= (1.0 - dt_f * 15.0).max(0.0);
+                    self.snare_noise_env
+                };
+                out += self.snare_amp * 0.78 * env * n;
+                if self.snare_noise_env <= 1e-4 {
+                    self.snare_noise_env = 0.0;
+                }
+            } else {
+                if self.snare_env > 1e-4 {
+                    self.snare_hz = 135.0 + (self.snare_hz - 135.0) * (1.0 - dt * 38.0).max(0.0);
+                    self.snare_phase = (self.snare_phase + TAU * self.snare_hz * dt) % TAU;
+                    out += self.snare_amp * 0.45 * self.snare_env * (self.snare_phase.sin() as f32);
+                    self.snare_env *= (1.0 - dt_f * 30.0).max(0.0);
+                    if self.snare_env <= 1e-4 {
+                        self.snare_env = 0.0;
+                    }
+                }
+                out += self.snare_amp * 0.68 * self.snare_noise_env * n;
+                self.snare_noise_env *= (1.0 - dt_f * 16.0).max(0.0);
+                if self.snare_noise_env <= 1e-4 {
+                    self.snare_noise_env = 0.0;
+                }
+            }
+        }
+        if self.hat_env > 1e-4 {
+            self.hat_phase1 = (self.hat_phase1 + TAU * 3120.0 * dt) % TAU;
+            self.hat_phase2 = (self.hat_phase2 + TAU * 4670.0 * dt) % TAU;
+            let metal = (self.hat_phase1.sin() * self.hat_phase2.sin()) as f32;
+            out += self.hat_amp * 0.65 * self.hat_env * (0.72 * n + 0.28 * metal);
+            self.hat_env *= (1.0 - dt_f * self.hat_decay).max(0.0);
+            if self.hat_env <= 1e-4 {
+                self.hat_env = 0.0;
+            }
+        }
+        if self.tom_env > 1e-4 {
+            self.tom_hz = self.tom_end_hz + (self.tom_hz - self.tom_end_hz) * (1.0 - dt * 35.0).max(0.0);
+            self.tom_phase = (self.tom_phase + TAU * self.tom_hz * dt) % TAU;
+            let s = self.tom_phase.sin() as f32;
+            let s2 = (2.0 * self.tom_phase).sin() as f32;
+            out += self.tom_amp * self.tom_env * (0.80 * s + 0.20 * s2 + self.tom_noise * n);
+            self.tom_env *= (1.0 - dt_f * self.tom_decay).max(0.0);
+            if self.tom_env <= 1e-4 {
+                self.tom_env = 0.0;
+            }
+        }
+        (out, self.duck_gain)
+    }
+}
+
 pub(super) struct MidiSynth {
     notes: Arc<Vec<SynthNote>>,
+    drums: Arc<Vec<SynthDrumHit>>,
+    pcm_samples: Option<Arc<Vec<f32>>>,
+    pcm_sample_rate: u32,
     duration_s: f64,
     params: SynthParams,
     playing: bool,
     paused: bool,
+    scrubbing: bool,
     position_s: f64,
+    clip_end_s: Option<f64>,
+    last_drum_pos_s: f64,
     active_hz: f64,
     voices: Vec<Voice>,
     triggered_notes: Vec<usize>,
+    drum_engine: LocalDrumEngine,
     drain_blocks: u8,
 }
 
@@ -85,14 +345,21 @@ impl Default for MidiSynth {
     fn default() -> Self {
         Self {
             notes: Arc::new(Vec::new()),
+            drums: Arc::new(Vec::new()),
+            pcm_samples: None,
+            pcm_sample_rate: 16_000,
             duration_s: 0.0,
             params: SynthParams::default(),
             playing: false,
             paused: false,
+            scrubbing: false,
             position_s: 0.0,
+            clip_end_s: None,
+            last_drum_pos_s: -1.0,
             active_hz: 0.0,
             voices: Vec::with_capacity(MAX_LOCAL_VOICES),
             triggered_notes: Vec::with_capacity(MAX_LOCAL_VOICES),
+            drum_engine: LocalDrumEngine::default(),
             drain_blocks: 0,
         }
     }
@@ -101,20 +368,51 @@ impl Default for MidiSynth {
 impl MidiSynth {
     pub(super) fn set_song(&mut self, mut notes: Vec<SynthNote>, duration_s: f64) {
         notes.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
+        self.pcm_samples = None;
         self.notes = Arc::new(notes);
         self.duration_s = duration_s.max(0.0);
         self.stop();
     }
 
+    pub(super) fn set_audio(
+        &mut self,
+        samples: Option<Arc<Vec<f32>>>,
+        sample_rate_hz: u32,
+        duration_s: f64,
+    ) {
+        self.pcm_samples = samples;
+        self.pcm_sample_rate = sample_rate_hz.max(1);
+        if self.pcm_samples.is_some() {
+            self.duration_s = duration_s.max(0.0);
+        }
+        self.stop();
+    }
+
+    pub(super) fn set_drums(&mut self, mut drums: Vec<SynthDrumHit>) {
+        drums.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
+        self.drums = Arc::new(drums);
+        self.last_drum_pos_s = if self.position_s <= 1e-6 {
+            -1.0
+        } else {
+            self.position_s
+        };
+    }
+
     pub(super) fn has_notes(&self) -> bool {
-        !self.notes.is_empty() && self.duration_s > 0.0
+        let has_pcm = self
+            .pcm_samples
+            .as_ref()
+            .is_some_and(|s| !s.is_empty());
+        (has_pcm || !self.notes.is_empty() || !self.drums.is_empty()) && self.duration_s > 0.0
     }
 
     pub(super) fn set_params(&mut self, params: SynthParams) {
         self.params = SynthParams {
             volume: params.volume.clamp(0.0, 1.0),
+            drum_volume: params.drum_volume.clamp(0.0, 1.0),
             rate: params.rate.clamp(0.25, 4.0),
             transpose: params.transpose.clamp(-24, 24),
+            loop_enabled: params.loop_enabled,
             attack_ms: params.attack_ms.clamp(5.0, 200.0),
             decay_ms: params.decay_ms.clamp(15.0, 400.0),
             sustain: params.sustain.clamp(0.1, 1.0),
@@ -126,42 +424,83 @@ impl MidiSynth {
         if !self.has_notes() {
             return false;
         }
+        self.clip_end_s = None;
         if !self.playing || self.position_s >= self.duration_s - 0.02 {
             self.position_s = 0.0;
+            self.last_drum_pos_s = -1.0;
             self.voices.clear();
             self.triggered_notes.clear();
+            self.drum_engine.reset();
         }
         self.drain_blocks = 0;
         self.playing = true;
         self.paused = false;
+        self.scrubbing = false;
+        true
+    }
+
+    pub(super) fn start_clip(&mut self, start_s: f64, end_s: f64) -> bool {
+        if !self.has_notes() {
+            return false;
+        }
+        let s = start_s.clamp(0.0, (self.duration_s - 0.05).max(0.0));
+        let e = end_s.clamp((s + 0.05).min(self.duration_s), self.duration_s);
+        self.position_s = s;
+        self.clip_end_s = Some(e);
+        self.last_drum_pos_s = if s <= 1e-6 { -1.0 } else { s };
+        self.voices.clear();
+        self.triggered_notes.clear();
+        self.drum_engine.reset();
+        self.drain_blocks = 0;
+        self.playing = true;
+        self.paused = false;
+        self.scrubbing = false;
         true
     }
 
     pub(super) fn pause(&mut self) {
+        self.scrubbing = false;
         if self.playing && !self.paused {
             self.paused = true;
             self.active_hz = 0.0;
             self.drain_blocks = 0;
             self.voices.clear();
             self.triggered_notes.clear();
+            self.drum_engine.reset();
         }
     }
 
     pub(super) fn stop(&mut self) {
         self.playing = false;
         self.paused = false;
+        self.scrubbing = false;
         self.position_s = 0.0;
+        self.clip_end_s = None;
+        self.last_drum_pos_s = -1.0;
         self.active_hz = 0.0;
         self.drain_blocks = 0;
         self.voices.clear();
         self.triggered_notes.clear();
+        self.drum_engine.reset();
+    }
+
+    pub(super) fn set_scrubbing(&mut self, scrubbing: bool) {
+        self.scrubbing = scrubbing && self.playing && !self.paused;
     }
 
     pub(super) fn seek(&mut self, pos_s: f64) {
         self.position_s = pos_s.clamp(0.0, self.duration_s);
+        self.last_drum_pos_s = if self.position_s <= 1e-6 {
+            -1.0
+        } else {
+            self.position_s
+        };
         self.drain_blocks = 0;
-        self.voices.clear();
-        self.triggered_notes.clear();
+        if !self.scrubbing {
+            self.voices.clear();
+            self.triggered_notes.clear();
+            self.drum_engine.reset();
+        }
         if !self.playing || self.paused {
             self.active_hz = 0.0;
         }
@@ -285,6 +624,41 @@ impl MidiSynth {
             return self.telemetry();
         }
 
+        if let Some(pcm) = self.pcm_samples.clone() {
+            let frames = out.len() / CHANNELS;
+            let dt_audio = 1.0 / f64::from(SAMPLE_RATE);
+            let sr = f64::from(self.pcm_sample_rate.max(1));
+            let vol = (self.params.volume as f32) * 0.72;
+            let len = pcm.len();
+            self.active_hz = 0.0;
+            if len == 0 {
+                self.stop();
+                return self.telemetry();
+            }
+            for frame in 0..frames {
+                if self.position_s >= self.duration_s {
+                    if self.params.loop_enabled && self.duration_s > 0.0 {
+                        self.position_s %= self.duration_s;
+                    } else {
+                        self.position_s = self.duration_s;
+                        self.drain_blocks = 2;
+                        break;
+                    }
+                }
+                let fidx = self.position_s * sr;
+                let i0 = (fidx.floor() as usize).min(len - 1);
+                let i1 = (i0 + 1).min(len - 1);
+                let frac = (fidx - fidx.floor()) as f32;
+                let sample = (pcm[i0] + (pcm[i1] - pcm[i0]) * frac) * vol;
+                out[frame * CHANNELS] = sample;
+                out[frame * CHANNELS + 1] = sample;
+                if !self.scrubbing {
+                    self.position_s += dt_audio;
+                }
+            }
+            return self.telemetry();
+        }
+
         let frames = out.len() / CHANNELS;
         let dt_audio = 1.0 / f64::from(SAMPLE_RATE);
         let dt_song = dt_audio * self.params.rate;
@@ -293,12 +667,34 @@ impl MidiSynth {
         let sustain = self.params.sustain as f32;
         let release_s = (self.params.release_ms * 0.001).max(0.020);
         let master = (self.params.volume as f32) * 0.24;
+        let drum_gain = (self.params.volume * self.params.drum_volume) as f32 * 0.42;
         let transpose = self.params.transpose;
 
         let mut frame = 0usize;
         while frame < frames {
             if frame % 64 == 0 {
                 self.sync_voices();
+                if !self.scrubbing && drum_gain > 1e-4 && !self.drums.is_empty() {
+                    let pos = self.position_s;
+                    let inclusive = self.last_drum_pos_s < 0.0;
+                    let lo = if inclusive { 0.0 } else { self.last_drum_pos_s };
+                    if pos >= lo {
+                        let start = self.drums.partition_point(|h| {
+                            if inclusive {
+                                h.start_s < lo
+                            } else {
+                                h.start_s <= lo
+                            }
+                        });
+                        for hit in &self.drums[start..] {
+                            if hit.start_s > pos {
+                                break;
+                            }
+                            self.drum_engine.trigger(*hit);
+                        }
+                        self.last_drum_pos_s = pos;
+                    }
+                }
             }
             let mut left = 0.0_f32;
             let mut right = 0.0_f32;
@@ -361,30 +757,51 @@ impl MidiSynth {
             self.voices
                 .retain(|v| !(v.stage == EnvStage::Release && v.env <= 1e-4));
 
-            out[frame * CHANNELS] = (left * master).tanh();
-            out[frame * CHANNELS + 1] = (right * master).tanh();
+            let (drum_sample, duck) = self.drum_engine.step(dt_audio);
+            let drum_mix = drum_sample * drum_gain;
+            out[frame * CHANNELS] = (left * master * duck + drum_mix).tanh();
+            out[frame * CHANNELS + 1] = (right * master * duck + drum_mix).tanh();
 
-            self.position_s += dt_song;
-            if self.position_s >= self.duration_s {
-                self.position_s = self.duration_s;
-                if self.voices.is_empty() {
-                    self.active_hz = 0.0;
-                    self.drain_blocks = 2;
-                    break;
-                }
-                for voice in &mut self.voices {
-                    if voice.stage != EnvStage::Release {
-                        voice.note_index = None;
-                        voice.stage = EnvStage::Release;
-                        voice.release_start_env = voice.env;
-                        voice.release_s = 0.0;
+            if !self.scrubbing {
+                self.position_s += dt_song;
+            }
+            let end_limit = self.clip_end_s.map_or(self.duration_s, |e| e.min(self.duration_s));
+            if self.position_s >= end_limit {
+                if self.clip_end_s.is_none() && self.params.loop_enabled {
+                    self.position_s %= self.duration_s;
+                    self.last_drum_pos_s = -1.0;
+                    for voice in &mut self.voices {
+                        if voice.stage != EnvStage::Release {
+                            voice.note_index = None;
+                            voice.stage = EnvStage::Release;
+                            voice.release_start_env = voice.env;
+                            voice.release_s = 0.0;
+                        }
+                    }
+                    self.triggered_notes.clear();
+                    self.sync_voices();
+                } else {
+                    self.position_s = end_limit;
+                    if self.voices.is_empty() {
+                        self.active_hz = 0.0;
+                        self.drain_blocks = 2;
+                        break;
+                    }
+                    for voice in &mut self.voices {
+                        if voice.stage != EnvStage::Release {
+                            voice.note_index = None;
+                            voice.stage = EnvStage::Release;
+                            voice.release_start_env = voice.env;
+                            voice.release_s = 0.0;
+                        }
                     }
                 }
             }
             frame += 1;
         }
 
-        if self.position_s >= self.duration_s && self.voices.is_empty() && self.drain_blocks == 0 {
+        let end_limit = self.clip_end_s.map_or(self.duration_s, |e| e.min(self.duration_s));
+        if self.position_s >= end_limit && self.voices.is_empty() && self.drain_blocks == 0 {
             self.active_hz = 0.0;
             self.drain_blocks = 2;
         }
@@ -497,5 +914,66 @@ mod tests {
         assert!(!done.paused);
         assert_eq!(done.position_s, 0.0);
         assert_eq!(done.active_hz, 0.0);
+    }
+
+    #[test]
+    fn synth_scrubbing_sounds_note_at_cursor_without_advancing() {
+        let mut synth = MidiSynth::default();
+        synth.set_song(
+            vec![
+                SynthNote { pitch: 60, start_s: 0.0, duration_s: 0.5, velocity: 100 },
+                SynthNote { pitch: 69, start_s: 0.5, duration_s: 0.5, velocity: 100 },
+            ],
+            1.2,
+        );
+        assert!(synth.start_or_resume());
+        synth.set_scrubbing(true);
+        synth.seek(0.2);
+        let mut buf = vec![0.0_f32; BLOCK_FRAMES * CHANNELS];
+        let st1 = synth.render_stereo_f32(&mut buf);
+        assert_eq!(st1.position_s, 0.2);
+        assert!(st1.active_hz > 255.0 && st1.active_hz < 268.0);
+        assert!(buf.iter().any(|s| s.abs() > 0.01));
+
+        synth.seek(0.7);
+        let st2 = synth.render_stereo_f32(&mut buf);
+        assert_eq!(st2.position_s, 0.7);
+        assert!(st2.active_hz > 435.0 && st2.active_hz < 445.0);
+
+        synth.set_scrubbing(false);
+        let st3 = synth.render_stereo_f32(&mut buf);
+        assert!(st3.position_s > 0.7);
+    }
+
+    #[test]
+    fn synth_loops_continuously_when_loop_enabled() {
+        let mut synth = MidiSynth::default();
+        synth.set_song(
+            vec![SynthNote {
+                pitch: 69,
+                start_s: 0.0,
+                duration_s: 0.08,
+                velocity: 100,
+            }],
+            0.10,
+        );
+        synth.set_params(SynthParams {
+            loop_enabled: true,
+            ..SynthParams::default()
+        });
+        assert!(synth.start_or_resume());
+
+        let mut buf = vec![0.0_f32; BLOCK_FRAMES * CHANNELS];
+        let mut wrapped = false;
+        let mut prev_pos = 0.0;
+        for _ in 0..16 {
+            let st = synth.render_stereo_f32(&mut buf);
+            assert!(st.playing);
+            if st.position_s < prev_pos {
+                wrapped = true;
+            }
+            prev_pos = st.position_s;
+        }
+        assert!(wrapped, "looping synth must wrap cursor past song end");
     }
 }

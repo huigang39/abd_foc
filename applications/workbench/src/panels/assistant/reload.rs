@@ -186,9 +186,11 @@ fn update(ctx: &StudioCtx, change: Update) {
         ctx.call_rtcode(
             "project.mutate",
             json!({"op":"reload_schemas","syncProfiles":false}),
-            Some("源码库已刷新"),
+            Some(if change.sources { "源码库已刷新" } else { "配置字典已刷新" }),
         );
-        ctx.mark_firmware_changed();
+        if change.sources {
+            ctx.mark_firmware_changed();
+        }
     }
 }
 

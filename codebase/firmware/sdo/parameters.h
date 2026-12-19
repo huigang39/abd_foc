@@ -74,6 +74,12 @@ typedef struct {
     uint32_t sequence[2];
     int save_client;
     bool external_save;
+    bool startup_sound_saving;
+    bool startup_sound_cancelling;
+    uint8_t startup_sound_error_cause;
+    uint32_t startup_sound_error_needed;
+    uint32_t startup_sound_staged_len;
+    uint8_t startup_sound_staging[STARTUP_SOUND_MAX_BYTES];
     uint8_t buffer[PARAMETER_DATA_MAX];
 } Parameters;
 

@@ -34,7 +34,7 @@ use crate::{
 use nsh_base::{
     Anchor, PopoverEvent, SwipeDirection, ToastManager, ToastMotion, ToastStackState, button,
     dock::{DockArea, DockAreaApi, PanelId},
-    popover, tab, tabs, title_bar, toast, toast_stack,
+    popover, tab, tabs, toast, toast_stack,
 };
 use nsh_core::{
     desktop::{QuitRequestOptions, WindowAttributes, WindowPosition},

@@ -46,7 +46,7 @@ def command(binary, args, rounds, env, output_root=None):
 
 def measure(binary, project, rounds, sandbox):
     calls = {
-        "project.open": {"path": str(project), "syncProfiles": False},
+        "project.open": {"path": str(project), "syncProfiles": False, "allowMissingSdk": True},
         "project.state": {},
         "project.profile": {},
         "project.scope_profile": {},

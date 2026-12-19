@@ -136,7 +136,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
     };
     let control = json!({"enabled":controller,
         "kt":if controller { read("torqueKt",0.5,0.,1000.) } else {0.},
-        "ks":if controller { read("torqueKs",0.001,0.,100.) } else {0.},
+        "ks":if controller { read("torqueKs",0.0,0.,100.) } else {0.},
         "kv":if controller { read("torqueKv",0.,0.,1000.) } else {0.},
         "slew_nm_s":if controller { read("torqueSlewNmS",0.,0.,1e9) } else {0.},
         "reference_cutoff_hz":if controller { read("torqueReferenceCutoffHz",0.,0.,200.) } else {0.},

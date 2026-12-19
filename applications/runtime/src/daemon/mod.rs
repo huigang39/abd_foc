@@ -1,4 +1,5 @@
 mod archive;
+mod audio_stream;
 mod canfd;
 mod diagnostics;
 mod ethercat_pdo;
@@ -83,6 +84,7 @@ pub struct RtlinkDaemonState {
     pub ethercat_slave: u16,
     pub ethercat_pdo_profile: String,
     pub ethercat_pdo_active: bool,
+    pub ethercat_has_rx_tuning: bool,
     pub ethercat_pdo_unsupported: bool,
     pub ethercat_last_cmd: [u8; ethercat_pdo::ABD_ETHERCAT_RX_BYTES],
     pub scanned_slaves: Vec<Value>,
@@ -123,9 +125,13 @@ pub struct RtlinkDaemonState {
     pub gravity: actuator_motion::gravity::GravityRuntime,
     gravity_link: motion::gravity::GravityLink,
     pub midi: actuator_motion::midi::MidiRuntime,
+    pub audio: audio_stream::AudioStreamHost,
+    pub midi_preview_auto_disable: bool,
     pub pending_sound_frame: Option<[f32; 5]>,
     pub sound_frame_dirty: bool,
     pub last_sound_step_at: Instant,
+    pub pending_tuning_mask: u32,
+    pub pending_tuning_values: [f32; motion::tuning::SLOT_COUNT],
     pub workflow_states: BTreeMap<String, WorkflowPhase>,
     pub workflow_active_variant: BTreeMap<String, String>,
     pub workflow_scatter: BTreeMap<String, Vec<[f64; 2]>>,
@@ -135,6 +141,7 @@ pub struct RtlinkDaemonState {
     last_recording_error: Option<String>,
     last_device_faults: (u32, u32, u16),
     pub elf_symbols: Vec<(String, u32, String)>,
+    pub elf_pcm_stream_addr: Option<u32>,
     pub logs: VecDeque<LogEntry>,
     pub scope_port: Option<u16>,
     scope_checked: Option<Instant>,
@@ -192,6 +199,7 @@ impl RtlinkDaemonState {
             ethercat_slave: 0,
             ethercat_pdo_profile: "auto".into(),
             ethercat_pdo_active: false,
+            ethercat_has_rx_tuning: false,
             ethercat_pdo_unsupported: false,
             ethercat_last_cmd: [0u8; ethercat_pdo::ABD_ETHERCAT_RX_BYTES],
             scanned_slaves: Vec::new(),
@@ -238,9 +246,13 @@ impl RtlinkDaemonState {
             gravity: actuator_motion::gravity::GravityRuntime::default(),
             gravity_link: motion::gravity::GravityLink::default(),
             midi: actuator_motion::midi::MidiRuntime::default(),
+            audio: audio_stream::AudioStreamHost::default(),
+            midi_preview_auto_disable: false,
             pending_sound_frame: None,
             sound_frame_dirty: false,
             last_sound_step_at: Instant::now(),
+            pending_tuning_mask: 0,
+            pending_tuning_values: [0.0; motion::tuning::SLOT_COUNT],
             workflow_states: BTreeMap::new(),
             workflow_active_variant: BTreeMap::new(),
             workflow_scatter: BTreeMap::new(),
@@ -250,6 +262,7 @@ impl RtlinkDaemonState {
             last_recording_error: None,
             last_device_faults: (0, 0, 0),
             elf_symbols: Vec::new(),
+            elf_pcm_stream_addr: None,
             logs: VecDeque::with_capacity(256),
             scope_port,
             scope_checked: None,
@@ -479,6 +492,7 @@ impl RtlinkDaemonState {
         self.reset_gravity_session();
         self.waveform_running = false;
         self.midi.stop();
+        self.audio.stop();
         self.workflow_states.clear();
         self.workflow_active_variant.clear();
         self.workflow_scatter.clear();
@@ -491,6 +505,9 @@ impl RtlinkDaemonState {
         }
         self.pending_flag_pulses.clear();
         self.pending_ctrl_pulses.clear();
+        self.pending_tuning_mask = 0;
+        self.pending_tuning_values = [0.0; motion::tuning::SLOT_COUNT];
+        self.sync_tuning_pdo_from_sdo();
         self.last_cmd_write_at = None;
         self.last_cmd_signature = 0;
         self.last_diag_poll_at = None;
@@ -500,8 +517,23 @@ impl RtlinkDaemonState {
         self.push_log("info", "profile", format!("已加载设备描述包: {name}"));
     }
 
+    pub(super) fn pcm_stream_addr(&self) -> Option<u32> {
+        self.parameters
+            .startup_sound
+            .get("pcmStreamAddr")
+            .and_then(Value::as_u64)
+            .map(|v| v as u32)
+            .filter(|&a| a != 0)
+            .or(self.elf_pcm_stream_addr)
+    }
+
     fn reload_elf_symbols(&mut self, path: &Path) {
         if let Ok(table) = symbols::load(path) {
+            self.elf_pcm_stream_addr = table
+                .variables
+                .iter()
+                .find(|v| v.name == "sound_pcm_stream.magic")
+                .map(|v| v.address);
             self.elf_symbols = table
                 .variables
                 .into_iter()

@@ -4,6 +4,7 @@ pub(super) mod gravity;
 mod reset;
 mod jog;
 pub(super) mod sensorless;
+pub(super) mod tuning;
 pub(super) use reset::PositionEdge;
 use super::*;
 
@@ -118,14 +119,32 @@ impl RtlinkDaemonState {
     }
 
     pub(super) fn step_midi(&mut self) {
-        if self.midi.playing || self.midi.stop_pulse_pending {
+        if self.midi.stop_pulse_pending {
+            self.last_sound_step_at = Instant::now();
+            let curr_lim = self.midi_current_limit_a();
+            if let Some(frame) = self.midi.step_mailbox_sound_with_speed(0.004, curr_lim, None) {
+                self.pending_sound_frame = Some(frame);
+                self.sound_frame_dirty = true;
+            }
+            return;
+        }
+        if self.midi.playing && !self.midi.paused {
+            if !self.is_drive_enabled() {
+                // Hold MIDI settings & playback until the drive reaches Operation Enabled (0x27)
+                // so firmware never discards the initial SOUND_SETTINGS_MAGIC (peak_a) frame.
+                self.midi.settings_dirty = true;
+                self.last_sound_step_at = Instant::now();
+                return;
+            }
+            let was_playing = self.midi.playing;
             let elapsed_midi = self.last_sound_step_at.elapsed().as_secs_f64();
-            if elapsed_midi >= 0.004 || self.midi.stop_pulse_pending {
+            let urgent_flush = !self.sound_frame_dirty && self.midi.has_urgent_frame();
+            if elapsed_midi >= 0.004 || urgent_flush {
                 self.last_sound_step_at = Instant::now();
                 let curr_lim = self.midi_current_limit_a();
                 let actual_speed = self.actual_shaft_speed_rad_s();
                 if let Some(frame) = self.midi.step_mailbox_sound_with_speed(
-                    elapsed_midi.clamp(0.002, 0.05),
+                    elapsed_midi.clamp(0.001, 0.05),
                     curr_lim,
                     actual_speed,
                 ) {
@@ -133,7 +152,18 @@ impl RtlinkDaemonState {
                     self.sound_frame_dirty = true;
                 }
             }
+            if was_playing && !self.midi.playing && self.midi_preview_auto_disable {
+                self.midi_preview_auto_disable = false;
+                if self.is_drive_enabled() {
+                    let mut writes = serde_json::Map::new();
+                    writes.insert("rxpdo.controlword".into(), json!(0));
+                    self.apply_declarative_writes(&writes);
+                }
+            }
         } else {
+            if !self.midi.playing {
+                self.midi_preview_auto_disable = false;
+            }
             self.midi.linked_speed_rad_s = 0.0;
             self.last_sound_step_at = Instant::now();
         }

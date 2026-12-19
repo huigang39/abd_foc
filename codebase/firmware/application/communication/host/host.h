@@ -6,6 +6,21 @@
 #include "host_fast_torque.h"
 #include "host_mailbox.h"
 
+#define HOST_CONTROLWORD_TUNING_WRITE 0x1000u
+
+enum {
+    HOST_TUNING_PD_KP = 1u << 0,
+    HOST_TUNING_PD_KD = 1u << 1,
+    HOST_TUNING_VELOCITY_KP = 1u << 2,
+    HOST_TUNING_VELOCITY_KI = 1u << 3,
+    HOST_TUNING_POSITION_KP = 1u << 4,
+    HOST_TUNING_TORQUE_KT = 1u << 5,
+    HOST_TUNING_TORQUE_KS = 1u << 6,
+    HOST_TUNING_TORQUE_KV = 1u << 7,
+    HOST_TUNING_MASK_ALL = 0xffu,
+    HOST_TUNING_SLOT_COUNT = 8u
+};
+
 typedef struct {
     uint32_t owner, last_commit, last_command_us, feedback_sequence, lease_us;
     SoundReference sound;
@@ -30,6 +45,8 @@ typedef struct {
     uint32_t parameter_request, parameter_sequence, parameter_status;
     uint32_t parameter_group, parameter_operation;
     float parameter_input[8], parameter_values[8];
+    uint32_t pdo_tuning_mask;
+    float pdo_tuning_values[HOST_TUNING_SLOT_COUNT];
     volatile HostFastTorque fast_torque;
 } HostState;
 
@@ -63,5 +80,8 @@ void host_feedback(HostState *state,
                    const DriveOutput *output);
 
 void host_parameters(HostState *state, DriveState *drive, const DriveConfig *limits);
+bool host_stage_pdo_tuning(HostState *state,
+                           uint32_t mask,
+                           const float values[HOST_TUNING_SLOT_COUNT]);
 
 #endif

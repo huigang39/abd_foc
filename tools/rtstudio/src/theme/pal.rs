@@ -29,7 +29,7 @@ live_colors! {
 
 pub const FONT_UI: &str = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif";
 pub const FONT_MONO: &str = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
-pub const FONT_LCD: &str = "ABD LCD";
+pub const FONT_LCD: &str = "'Digital-7 Mono', 'Digital-7'";
 
 pub const APP_BG: AdaptiveColor = AdaptiveColor::rgb(0xF6F6F9, 0x16191F);
 pub const DOCK_CHROME_BG: AdaptiveColor = AdaptiveColor::rgb(0xF1F2F5, 0x1A1D23);

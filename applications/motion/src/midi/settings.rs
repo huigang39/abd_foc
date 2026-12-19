@@ -1,4 +1,4 @@
-use super::{MidiRuntime, SpeedLinkMode};
+use super::{DrumMode, MidiRuntime, SpeedLinkMode};
 use serde_json::Value;
 
 impl MidiRuntime {
@@ -16,6 +16,9 @@ impl MidiRuntime {
                 }
                 retune = true;
             }
+        }
+        if let Some(v) = params.get("loop").and_then(Value::as_bool) {
+            self.loop_enabled = v;
         }
         if let Some(ax) = params.get("torqueAxis").and_then(Value::as_str) {
             if ax.eq_ignore_ascii_case("q") {
@@ -41,6 +44,16 @@ impl MidiRuntime {
         if let Some(v) = params.get("volumePct").and_then(crate::number) {
             self.volume = (v / 100.0).clamp(0.0, 1.0);
             self.settings_dirty = true;
+        }
+        if let Some(mode) = params
+            .get("drumMode")
+            .and_then(Value::as_str)
+            .and_then(DrumMode::from_str)
+        {
+            self.set_drum_mode(mode);
+        }
+        if let Some(v) = params.get("drumVolumePct").and_then(crate::number) {
+            self.drum_volume = (v / 100.0).clamp(0.0, 1.0);
         }
         if let Some(v) = params.get("transpose").and_then(crate::number) {
             let next = (v.round() as i32).clamp(-24, 24);
@@ -73,6 +86,7 @@ impl MidiRuntime {
         }
         if retune {
             self.auto_tune_track();
+            self.rebuild_drums();
         }
     }
 }

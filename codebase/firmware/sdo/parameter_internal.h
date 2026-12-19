@@ -27,7 +27,17 @@ enum {
     PARAMETER_HISTORY = 9,
     PARAMETER_HISTORY_READ = 10,
     PARAMETER_FRICTION = 11,
-    PARAMETER_TUNE = 12
+    PARAMETER_TUNE = 12,
+    PARAMETER_STARTUP_SOUND = 13
+};
+
+enum {
+    STARTUP_SOUND_OP_INFO = 0,
+    STARTUP_SOUND_OP_STAGE = 1,
+    STARTUP_SOUND_OP_COMMIT = 2,
+    STARTUP_SOUND_OP_SET_ENABLED = 3,
+    STARTUP_SOUND_OP_CLEAR = 4,
+    STARTUP_SOUND_OP_PREVIEW = 5
 };
 
 enum {
@@ -64,6 +74,8 @@ bool parameter_calibration_value(uint32_t id);
 bool parameter_model_complete(const ParameterStore *, uint32_t first, uint32_t last);
 const ParameterStore *parameter_value_store(const Parameters *, uint32_t id);
 uint32_t parameter_snapshot_copy(const Parameters *, uint8_t *, bool output_axis);
+uint32_t parameter_startup_sound_free_bytes(const Parameters *, bool output_axis);
+void parameter_startup_sound_load(const ParameterStore *, DriveState *, bool arm_pending);
 void parameters_backup_open(Parameters *, const DriveConfig *, ParameterStorage);
 uint32_t parameter_calibration_context(const DriveConfig *limits, const DriveConfig *config);
 float parameter_config_value(const DriveConfig *, uint32_t id);

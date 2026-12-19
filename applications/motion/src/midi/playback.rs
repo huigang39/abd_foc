@@ -1,11 +1,89 @@
+use super::drums::{
+    DrumMode, MidiDrumHit, PackedDrumTrigger, generate_auto_drums, pack_drum_frame,
+};
 use super::{MidiSong, MidiTrackData};
 use std::path::Path;
 
 pub const SOUND_WIRE_MAGIC: f32 = 13_977_066.0;
+#[allow(dead_code)]
 pub const SOUND_VOICE_BASE: f32 = 14_000_000.0;
 pub const SOUND_SETTINGS_MAGIC: f32 = 14_070_000.0;
+pub const SOUND_CHORD_BASE: f32 = 14_080_000.0;
 pub const SOUND_LEASE_US: u32 = 100_000;
 pub const MAX_VOICES: usize = 4;
+
+pub const VOICE_ROLE_HARMONY: u8 = 0;
+pub const VOICE_ROLE_MELODY: u8 = 1;
+pub const VOICE_ROLE_BASS: u8 = 2;
+pub const VOICE_ROLE_ACCENT: u8 = 3;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PackedChordVoice {
+    pub pitch: u8,
+    pub amp6: u8,
+    pub gen3: u8,
+    pub role: u8,
+}
+
+pub fn pack_chord_frame(
+    seq: u32,
+    injection: u32,
+    lease_us: u32,
+    voices: [PackedChordVoice; MAX_VOICES],
+) -> [f32; 5] {
+    let lease_code = if lease_us == 0 {
+        0
+    } else {
+        ((lease_us.min(SOUND_LEASE_US) + 1000) / 2000).clamp(1, 50)
+    };
+    let header = (injection & 3) | (lease_code << 2);
+    let mut pv = [0u32; MAX_VOICES];
+    for (i, v) in voices.iter().enumerate() {
+        pv[i] = (u32::from(v.pitch) & 0x7f)
+            | ((u32::from(v.amp6) & 0x3f) << 7)
+            | ((u32::from(v.gen3) & 0x7) << 13)
+            | ((u32::from(v.role) & 0x3) << 16);
+    }
+    let w0 = pv[0] | ((pv[1] & 0x3f) << 18);
+    let w1 = (pv[1] >> 6) | ((pv[2] & 0xfff) << 12);
+    let w2 = (pv[2] >> 12) | (pv[3] << 6);
+    [
+        seq as f32,
+        SOUND_CHORD_BASE + header as f32,
+        w0 as f32,
+        w1 as f32,
+        w2 as f32,
+    ]
+}
+
+#[cfg(test)]
+pub fn unpack_chord_frame(frame: [f32; 5]) -> Option<(u32, u32, [PackedChordVoice; MAX_VOICES])> {
+    if !(SOUND_CHORD_BASE..=SOUND_CHORD_BASE + 255.0).contains(&frame[1]) {
+        return None;
+    }
+    let header = (frame[1] - SOUND_CHORD_BASE).round() as u32;
+    let injection = header & 3;
+    let lease_us = (header >> 2) * 2000;
+    let w0 = frame[2] as u32;
+    let w1 = frame[3] as u32;
+    let w2 = frame[4] as u32;
+    let raw = [
+        w0 & 0x3ffff,
+        (w0 >> 18) | ((w1 & 0xfff) << 6),
+        (w1 >> 12) | ((w2 & 0x3f) << 12),
+        w2 >> 6,
+    ];
+    let mut voices = [PackedChordVoice::default(); MAX_VOICES];
+    for (i, &pv) in raw.iter().enumerate() {
+        voices[i] = PackedChordVoice {
+            pitch: (pv & 0x7f) as u8,
+            amp6: ((pv >> 7) & 0x3f) as u8,
+            gen3: ((pv >> 13) & 0x7) as u8,
+            role: ((pv >> 16) & 0x3) as u8,
+        };
+    }
+    Some((injection, lease_us, voices))
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SpeedLinkMode {
@@ -42,6 +120,9 @@ pub struct MidiRuntime {
     pub track_index: usize,
     pub playing: bool,
     pub paused: bool,
+    pub loop_enabled: bool,
+    pub clip_end_s: Option<f64>,
+    pub scrubbing: bool,
     pub position_s: f64,
     pub torque_axis: bool,
     pub harmonics: bool,
@@ -53,6 +134,9 @@ pub struct MidiRuntime {
     pub amplitude_a: f64,
     pub rate: f64,
     pub volume: f64,
+    pub drum_mode: DrumMode,
+    pub drum_volume: f64,
+    pub drum_duck_pct: u8,
     pub transpose: i32,
     pub active_hz: f64,
     pub speed_link: SpeedLinkMode,
@@ -65,11 +149,27 @@ pub struct MidiRuntime {
     pub settings_dirty: bool,
     pub stop_pulse_pending: bool,
     voice_slots: [Option<usize>; MAX_VOICES],
-    voice_dirty: [bool; MAX_VOICES],
-    voice_release_pending: [bool; MAX_VOICES],
-    voice_robin: usize,
+    voice_gen: [u8; MAX_VOICES],
+    chord_dirty: bool,
+    chord_refresh_s: f64,
+    settings_refresh_s: f64,
+    drum_cache: Vec<MidiDrumHit>,
+    drums_dirty: bool,
+    drum_trigger_id: u8,
+    last_drum_cursor_s: f64,
+    pending_drum_frame: Option<[f32; 5]>,
     filtered_abs_speed_rad_s: f64,
     mono_stalled_silent: bool,
+}
+
+#[derive(Clone, Copy)]
+struct ActiveNote {
+    idx: usize,
+    pitch: u8,
+    velocity: u8,
+    rem_s: f64,
+    start_s: f64,
+    role: u8,
 }
 
 impl Default for MidiRuntime {
@@ -79,6 +179,9 @@ impl Default for MidiRuntime {
             track_index: 0,
             playing: false,
             paused: false,
+            loop_enabled: false,
+            clip_end_s: None,
+            scrubbing: false,
             position_s: 0.0,
             torque_axis: false,
             harmonics: false,
@@ -90,6 +193,9 @@ impl Default for MidiRuntime {
             amplitude_a: 0.8,
             rate: 1.0,
             volume: 1.0,
+            drum_mode: DrumMode::Track,
+            drum_volume: 0.75,
+            drum_duck_pct: 28,
             transpose: 0,
             active_hz: 0.0,
             speed_link: SpeedLinkMode::Off,
@@ -102,13 +208,20 @@ impl Default for MidiRuntime {
             settings_dirty: true,
             stop_pulse_pending: false,
             voice_slots: [None; MAX_VOICES],
-            voice_dirty: [false; MAX_VOICES],
-            voice_release_pending: [false; MAX_VOICES],
-            voice_robin: 0,
+            voice_gen: [0; MAX_VOICES],
+            chord_dirty: false,
+            chord_refresh_s: 0.0,
+            settings_refresh_s: 0.0,
+            drum_cache: Vec::new(),
+            drums_dirty: true,
+            drum_trigger_id: 0,
+            last_drum_cursor_s: -1.0,
+            pending_drum_frame: None,
             filtered_abs_speed_rad_s: 0.0,
             mono_stalled_silent: false,
         };
         rt.auto_tune_track();
+        rt.rebuild_drums();
         rt
     }
 }
@@ -153,12 +266,10 @@ impl MidiRuntime {
         }
         let polyphony = if peak_poly >= 3 { 4 } else { 2 };
 
-        let mut pitches: Vec<u8> = track.notes.iter().map(|n| n.pitch).collect();
-        pitches.sort_unstable();
-        let median_pitch = pitches[pitches.len() / 2];
         let eff_min = i32::from(track.min_pitch) + self.transpose;
-        let eff_median = i32::from(median_pitch) + self.transpose;
-        let harmonics = eff_min < 55 || eff_median < 64;
+        // Firmware applies frequency-dependent dynamic harmonics (tapering off above ~700 Hz),
+        // so enabling harmonics whenever low-mid/bass notes exist keeps high notes pure sine.
+        let harmonics = eff_min < 64;
 
         let rate = self.rate.clamp(0.25, 4.0);
         let mut durs_ms: Vec<f64> = track
@@ -191,17 +302,14 @@ impl MidiRuntime {
         );
         if next != prev {
             self.settings_dirty = true;
+            self.chord_dirty = true;
         }
     }
 
     pub(super) fn set_torque_axis(&mut self, torque_axis: bool) {
         if self.torque_axis != torque_axis {
             self.torque_axis = torque_axis;
-            for s in 0..MAX_VOICES {
-                if self.voice_slots[s].is_some() {
-                    self.voice_dirty[s] = true;
-                }
-            }
+            self.chord_dirty = true;
         }
     }
 
@@ -221,9 +329,41 @@ impl MidiRuntime {
 
     pub(super) fn reset_voices(&mut self) {
         self.voice_slots = [None; MAX_VOICES];
-        self.voice_dirty = [false; MAX_VOICES];
-        self.voice_release_pending = [false; MAX_VOICES];
-        self.voice_robin = 0;
+        self.chord_dirty = false;
+        self.chord_refresh_s = 0.0;
+        self.last_drum_cursor_s = -1.0;
+        self.pending_drum_frame = None;
+    }
+
+    pub fn has_urgent_frame(&self) -> bool {
+        self.stop_pulse_pending
+            || self.pending_drum_frame.is_some()
+            || (self.playing && !self.paused && (self.chord_dirty || (self.settings_dirty && self.polyphony > 1)))
+    }
+
+    pub fn set_drum_mode(&mut self, mode: DrumMode) {
+        if self.drum_mode != mode {
+            self.drum_mode = mode;
+            self.drums_dirty = true;
+            self.pending_drum_frame = None;
+            self.rebuild_drums();
+        }
+    }
+
+    pub fn rebuild_drums(&mut self) {
+        self.drums_dirty = false;
+        let dur = self.duration_s();
+        self.drum_cache = match self.drum_mode {
+            DrumMode::Off => Vec::new(),
+            DrumMode::Track => self.song.drums.clone(),
+            DrumMode::Metronome | DrumMode::Pop | DrumMode::Rnb | DrumMode::Electronic => {
+                generate_auto_drums(self.drum_mode, &self.song.beat_times_s, dur)
+            }
+        };
+    }
+
+    pub fn effective_drums(&self) -> &[MidiDrumHit] {
+        &self.drum_cache
     }
 
     pub fn current_track(&self) -> Option<&MidiTrackData> {
@@ -243,6 +383,8 @@ impl MidiRuntime {
         self.track_index = 0;
         self.position_s = 0.0;
         self.auto_tune_track();
+        self.drums_dirty = true;
+        self.rebuild_drums();
     }
 
     pub fn load_path(&mut self, path: &Path) -> Result<(), String> {
@@ -252,10 +394,13 @@ impl MidiRuntime {
         self.track_index = 0;
         self.position_s = 0.0;
         self.auto_tune_track();
+        self.drums_dirty = true;
+        self.rebuild_drums();
         Ok(())
     }
 
     pub fn pause(&mut self) {
+        self.scrubbing = false;
         if self.playing && !self.paused {
             self.paused = true;
             self.stop_pulse_pending = true;
@@ -279,6 +424,8 @@ impl MidiRuntime {
         }
         self.playing = false;
         self.paused = false;
+        self.clip_end_s = None;
+        self.scrubbing = false;
         self.position_s = 0.0;
         self.active_hz = 0.0;
         self.linked_speed_rad_s = 0.0;
@@ -296,6 +443,13 @@ impl MidiRuntime {
     pub fn seek(&mut self, pos: f64) {
         let dur = self.duration_s();
         self.position_s = pos.clamp(0.0, dur.max(0.0));
+        self.chord_dirty = true;
+        self.last_drum_cursor_s = if self.position_s <= 1e-6 {
+            -1.0
+        } else {
+            self.position_s
+        };
+        self.pending_drum_frame = None;
     }
 
     fn next_seq(&mut self) -> u32 {
@@ -307,10 +461,127 @@ impl MidiRuntime {
         u32::from(self.torque_axis) | (u32::from(self.harmonics) << 1)
     }
 
+    fn shifted_pitch(&self, pitch: u8) -> u8 {
+        (i32::from(pitch) + self.transpose).clamp(12, 118) as u8
+    }
+
     fn pitch_to_hz(&self, pitch: u8) -> f32 {
-        let shifted = (i32::from(pitch) + self.transpose).clamp(12, 118);
+        let shifted = self.shifted_pitch(pitch);
         let hz = 440.0 * 2.0_f64.powf((f64::from(shifted) - 69.0) / 12.0);
         (hz as f32).clamp(20.0, 7900.0)
+    }
+
+    fn select_chord_notes(
+        &self,
+        cursor: f64,
+        eff_rate: f64,
+        max_poly: usize,
+    ) -> Vec<ActiveNote> {
+        let Some(tr) = self.current_track() else {
+            return Vec::new();
+        };
+
+        let mut candidates: Vec<ActiveNote> = tr
+            .notes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| cursor >= n.start_s && cursor < n.start_s + n.duration_s)
+            .map(|(idx, n)| {
+                let rem_s = if self.scrubbing {
+                    f64::from(SOUND_LEASE_US) * 1e-6
+                } else {
+                    ((n.start_s + n.duration_s - cursor) / eff_rate.max(0.15)).max(0.008)
+                };
+                ActiveNote {
+                    idx,
+                    pitch: n.pitch,
+                    velocity: n.velocity,
+                    rem_s,
+                    start_s: n.start_s,
+                    role: VOICE_ROLE_HARMONY,
+                }
+            })
+            .collect();
+
+        if candidates.is_empty() {
+            return candidates;
+        }
+
+        // Deduplicate identical pitches, preferring already-pinned slots, then louder/newer notes.
+        candidates.sort_by(|a, b| {
+            a.pitch
+                .cmp(&b.pitch)
+                .then_with(|| {
+                    self.voice_slots[..max_poly]
+                        .contains(&Some(b.idx))
+                        .cmp(&self.voice_slots[..max_poly].contains(&Some(a.idx)))
+                })
+                .then_with(|| b.velocity.cmp(&a.velocity))
+                .then_with(|| b.start_s.total_cmp(&a.start_s))
+                .then_with(|| a.idx.cmp(&b.idx))
+        });
+        candidates.dedup_by_key(|n| n.pitch);
+
+        // Highest pitch first.
+        candidates.sort_by(|a, b| {
+            b.pitch
+                .cmp(&a.pitch)
+                .then_with(|| b.start_s.total_cmp(&a.start_s))
+                .then_with(|| a.idx.cmp(&b.idx))
+        });
+
+        let mut selected = if candidates.len() <= max_poly || max_poly <= 1 {
+            candidates.truncate(max_poly);
+            candidates
+        } else {
+            let mut chosen = Vec::with_capacity(max_poly);
+            let melody = candidates[0];
+            let bass = candidates[candidates.len() - 1];
+            chosen.push(melody);
+            chosen.push(bass);
+
+            let mut used_pc: u16 = (1u16 << (melody.pitch % 12)) | (1u16 << (bass.pitch % 12));
+            let mut pool: Vec<ActiveNote> = candidates[1..candidates.len() - 1].to_vec();
+
+            while chosen.len() < max_poly && !pool.is_empty() {
+                let best_pos = pool
+                    .iter()
+                    .enumerate()
+                    .max_by(|(_, a), (_, b)| {
+                        let a_unique = (used_pc & (1u16 << (a.pitch % 12))) == 0;
+                        let b_unique = (used_pc & (1u16 << (b.pitch % 12))) == 0;
+                        let a_pinned = self.voice_slots[..max_poly].contains(&Some(a.idx));
+                        let b_pinned = self.voice_slots[..max_poly].contains(&Some(b.idx));
+                        a_unique
+                            .cmp(&b_unique)
+                            .then_with(|| a_pinned.cmp(&b_pinned))
+                            .then_with(|| a.velocity.cmp(&b.velocity))
+                            .then_with(|| a.start_s.total_cmp(&b.start_s))
+                            .then_with(|| a.pitch.cmp(&b.pitch))
+                    })
+                    .map(|(i, _)| i)
+                    .unwrap_or(0);
+                let pick = pool.swap_remove(best_pos);
+                used_pc |= 1u16 << (pick.pitch % 12);
+                chosen.push(pick);
+            }
+
+            chosen.sort_by(|a, b| b.pitch.cmp(&a.pitch));
+            chosen
+        };
+
+        if let Some(first) = selected.first_mut() {
+            first.role = VOICE_ROLE_MELODY;
+        }
+        if selected.len() >= 2 {
+            let top_pitch = selected[0].pitch;
+            if let Some(last) = selected.last_mut()
+                && (last.pitch < 60 || top_pitch.saturating_sub(last.pitch) >= 7)
+            {
+                last.role = VOICE_ROLE_BASS;
+            }
+        }
+        selected
     }
 
     pub fn step_mailbox_sound(&mut self, dt_s: f64, current_limit_a: f64) -> Option<[f32; 5]> {
@@ -336,11 +607,22 @@ impl MidiRuntime {
         if !self.playing || self.paused {
             self.active_hz = 0.0;
             self.linked_speed_rad_s = 0.0;
+            self.pending_drum_frame = None;
             return None;
+        }
+
+        if let Some(drum_frame) = self.pending_drum_frame.take() {
+            return Some(drum_frame);
+        }
+
+        if self.drums_dirty {
+            self.rebuild_drums();
         }
 
         if self.settings_dirty && self.polyphony > 1 {
             self.settings_dirty = false;
+            self.settings_refresh_s = 0.0;
+            self.chord_dirty = true;
             let seq = self.next_seq() as f32;
             let packed_env = u32::from(self.attack_ms.max(2))
                 | (u32::from(self.decay_ms.max(2)) << 8)
@@ -365,7 +647,10 @@ impl MidiRuntime {
         let max_poly = usize::from(self.polyphony).clamp(1, MAX_VOICES);
         let inj = self.injection_code();
 
-        let eff_rate = if self.speed_link == SpeedLinkMode::SpeedToMusic {
+        let eff_rate = if self.scrubbing {
+            self.mono_stalled_silent = false;
+            self.rate.clamp(0.25, 4.0)
+        } else if self.speed_link == SpeedLinkMode::SpeedToMusic {
             let raw_abs = actual_speed_rad_s
                 .filter(|v| v.is_finite())
                 .map_or(0.0, f64::abs);
@@ -386,18 +671,18 @@ impl MidiRuntime {
                     }
                     return None;
                 }
-                for s in 0..MAX_VOICES {
-                    if self.voice_slots[s].is_some() {
-                        self.voice_slots[s] = None;
-                        self.voice_dirty[s] = false;
-                        self.voice_release_pending[s] = true;
-                    }
-                }
-                if let Some(slot) = (0..MAX_VOICES).find(|&s| self.voice_release_pending[s]) {
-                    self.voice_release_pending[slot] = false;
-                    let packed = (slot as u32) * 4 + inj;
-                    let seq = self.next_seq() as f32;
-                    return Some([seq, SOUND_VOICE_BASE + packed as f32, 0.0, 0.0, 0.0]);
+                let had_active = self.voice_slots.iter().any(Option::is_some);
+                if had_active {
+                    self.voice_slots = [None; MAX_VOICES];
+                    self.chord_dirty = false;
+                    self.chord_refresh_s = 0.0;
+                    let seq = self.next_seq();
+                    return Some(pack_chord_frame(
+                        seq,
+                        inj,
+                        0,
+                        [PackedChordVoice::default(); MAX_VOICES],
+                    ));
                 }
                 return None;
             }
@@ -411,50 +696,98 @@ impl MidiRuntime {
         };
         self.effective_rate = eff_rate;
 
-        self.position_s += dt * eff_rate;
-        if self.position_s >= dur {
-            self.stop();
-            self.stop_pulse_pending = false;
-            let seq = self.next_seq() as f32;
-            let magic = SOUND_WIRE_MAGIC + self.injection_code() as f32;
-            return Some([seq, magic, 0.0, 0.0, 0.0]);
+        let prev_cursor = self.position_s;
+        let mut wrapped = false;
+        if !self.scrubbing {
+            self.position_s += dt * eff_rate;
+        }
+        let stop_at = self.clip_end_s.map_or(dur, |e| e.min(dur));
+        if self.position_s >= stop_at {
+            if self.clip_end_s.is_none() && self.loop_enabled {
+                self.position_s %= dur;
+                self.voice_slots = [None; MAX_VOICES];
+                self.chord_dirty = true;
+                wrapped = true;
+            } else {
+                self.stop();
+                self.stop_pulse_pending = false;
+                let seq = self.next_seq() as f32;
+                let magic = SOUND_WIRE_MAGIC + self.injection_code() as f32;
+                return Some([seq, magic, 0.0, 0.0, 0.0]);
+            }
         }
 
         let cursor = self.position_s;
         let base_amp = (self.amplitude_a * self.volume).clamp(0.0, f64::from(max_a));
-
-        let active_notes: Vec<(usize, u16, u8, u8, f64, f64)> = self
-            .current_track()
-            .map(|tr| {
-                let mut found: Vec<(usize, u16, u8, u8, f64, f64)> = tr
-                    .notes
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, n)| cursor >= n.start_s && cursor < n.start_s + n.duration_s)
-                    .map(|(idx, n)| {
-                        let rem_s =
-                            ((n.start_s + n.duration_s - cursor) / eff_rate.max(0.15)).max(0.008);
-                        (idx, n.id, n.pitch, n.velocity, rem_s, n.start_s)
-                    })
-                    .collect();
-                found.sort_by(|a, b| {
-                    b.2.cmp(&a.2)
-                        .then_with(|| b.5.total_cmp(&a.5))
-                        .then_with(|| a.0.cmp(&b.0))
+        let drum_frame = if !self.scrubbing
+            && self.drum_mode != DrumMode::Off
+            && self.drum_volume > 1e-4
+            && base_amp > 1e-4
+            && !self.drum_cache.is_empty()
+        {
+            let mut trigger = PackedDrumTrigger::default();
+            let mut collect_range = |lo: f64, hi: f64, inclusive_lo: bool| {
+                let start = self.drum_cache.partition_point(|h| {
+                    if inclusive_lo {
+                        h.start_s < lo
+                    } else {
+                        h.start_s <= lo
+                    }
                 });
-                found.truncate(max_poly);
-                found
-            })
-            .unwrap_or_default();
+                for hit in &self.drum_cache[start..] {
+                    if hit.start_s > hi {
+                        break;
+                    }
+                    trigger.merge_hit(*hit);
+                }
+            };
+            if wrapped {
+                let start_from = if self.last_drum_cursor_s < 0.0 {
+                    0.0
+                } else {
+                    self.last_drum_cursor_s
+                };
+                collect_range(start_from, dur, self.last_drum_cursor_s < 0.0);
+                collect_range(0.0, cursor, true);
+            } else if self.last_drum_cursor_s < 0.0 {
+                collect_range(prev_cursor, cursor, true);
+            } else if cursor > self.last_drum_cursor_s {
+                collect_range(self.last_drum_cursor_s, cursor, false);
+            }
+            self.last_drum_cursor_s = cursor;
+            if !trigger.is_empty() {
+                self.drum_trigger_id = self.drum_trigger_id.wrapping_add(1).max(1);
+                let drum_peak = ((base_amp * self.drum_volume) as f32).clamp(0.0, max_a);
+                let seq = self.next_seq();
+                Some(pack_drum_frame(
+                    seq,
+                    inj,
+                    trigger,
+                    self.drum_duck_pct,
+                    self.drum_trigger_id,
+                    drum_peak,
+                ))
+            } else {
+                None
+            }
+        } else {
+            if !self.scrubbing {
+                self.last_drum_cursor_s = cursor;
+            }
+            None
+        };
+
+        let active_notes = self.select_chord_notes(cursor, eff_rate, max_poly);
 
         if self.speed_link == SpeedLinkMode::MusicToSpeed {
-            let raw_speed = if let Some(&(_, _, pitch, vel, _, _)) = active_notes.first() {
+            let raw_speed = if let Some(top) = active_notes.first() {
                 let (min_p, max_p) = self
                     .current_track()
                     .map_or((48u8, 76u8), |t| (t.min_pitch, t.max_pitch));
                 let span = f64::from(max_p.saturating_sub(min_p)).max(12.0);
-                let pitch_norm = ((f64::from(pitch) - f64::from(min_p)) / span).clamp(0.0, 1.0);
-                let vel_gain = (f64::from(vel.max(20)) / 127.0).sqrt();
+                let pitch_norm =
+                    ((f64::from(top.pitch) - f64::from(min_p)) / span).clamp(0.0, 1.0);
+                let vel_gain = (f64::from(top.velocity.max(20)) / 127.0).sqrt();
                 let energy = 0.65 + 0.35 * vel_gain;
                 let max_speed = self.speed_link_max_rad_s.clamp(0.1, 20.0);
                 if self.speed_link_bidirectional {
@@ -476,88 +809,118 @@ impl MidiRuntime {
 
         if max_poly <= 1 {
             self.reset_voices();
-            if active_notes.is_empty() {
+            self.last_drum_cursor_s = cursor;
+            let mono_frame = if active_notes.is_empty() {
                 self.active_hz = 0.0;
                 let seq = self.next_seq() as f32;
                 let magic = SOUND_WIRE_MAGIC + inj as f32;
-                return Some([seq, magic, 0.0, 0.0, 0.0]);
+                [seq, magic, 0.0, 0.0, 0.0]
+            } else {
+                let top = active_notes[0];
+                let hz = self.pitch_to_hz(top.pitch);
+                self.active_hz = f64::from(hz);
+                let vel_gain = (f64::from(top.velocity.max(20)) / 127.0).sqrt();
+                let amp = ((base_amp * vel_gain) as f32).clamp(0.0, max_a);
+                let dur_us =
+                    ((top.rem_s * 1_000_000.0).round() as u32).clamp(15_000, SOUND_LEASE_US);
+                let seq = self.next_seq() as f32;
+                [seq, SOUND_WIRE_MAGIC + inj as f32, hz, amp, dur_us as f32]
+            };
+            if let Some(df) = drum_frame {
+                self.pending_drum_frame = Some(df);
             }
-            let (_, _, pitch, vel, rem_s, _) = active_notes[0];
-            let hz = self.pitch_to_hz(pitch);
-            self.active_hz = f64::from(hz);
-            let vel_gain = (f64::from(vel.max(20)) / 127.0).sqrt();
-            let amp = ((base_amp * vel_gain) as f32).clamp(0.0, max_a);
-            let dur_us = ((rem_s * 1_000_000.0).round() as u32).clamp(15_000, SOUND_LEASE_US);
-            let seq = self.next_seq() as f32;
-            return Some([seq, SOUND_WIRE_MAGIC + inj as f32, hz, amp, dur_us as f32]);
+            return Some(mono_frame);
         }
 
+        let mut slots_changed = false;
         for s in 0..MAX_VOICES {
             if let Some(old_idx) = self.voice_slots[s]
-                && (s >= max_poly || !active_notes.iter().any(|n| n.0 == old_idx))
+                && (s >= max_poly || !active_notes.iter().any(|n| n.idx == old_idx))
             {
                 self.voice_slots[s] = None;
-                self.voice_dirty[s] = false;
-                self.voice_release_pending[s] = true;
+                slots_changed = true;
             }
         }
-        for &(idx, _, _, _, _, _) in &active_notes {
-            if !self.voice_slots[..max_poly].contains(&Some(idx))
+        for note in &active_notes {
+            if !self.voice_slots[..max_poly].contains(&Some(note.idx))
                 && let Some(free) = (0..max_poly).find(|&s| self.voice_slots[s].is_none())
             {
-                self.voice_slots[free] = Some(idx);
-                self.voice_dirty[free] = true;
-                self.voice_release_pending[free] = false;
+                self.voice_slots[free] = Some(note.idx);
+                self.voice_gen[free] = (self.voice_gen[free] % 7) + 1;
+                slots_changed = true;
             }
         }
 
         self.active_hz = active_notes
             .first()
-            .map_or(0.0, |n| f64::from(self.pitch_to_hz(n.2)));
+            .map_or(0.0, |n| f64::from(self.pitch_to_hz(n.pitch)));
 
-        if let Some(slot) = (0..max_poly).find(|&s| self.voice_dirty[s] && self.voice_slots[s].is_some()) {
-            self.voice_dirty[slot] = false;
-            return self.emit_poly_slot(slot, &active_notes, base_amp, max_a, inj);
+        self.chord_refresh_s += dt;
+        self.settings_refresh_s += dt;
+        if self.settings_refresh_s >= 0.45 && self.polyphony > 1 {
+            self.settings_refresh_s = 0.0;
+            self.settings_dirty = true;
         }
-        if let Some(slot) = (0..MAX_VOICES).find(|&s| self.voice_release_pending[s]) {
-            self.voice_release_pending[slot] = false;
-            let packed = (slot as u32) * 4 + inj;
-            let seq = self.next_seq() as f32;
-            return Some([seq, SOUND_VOICE_BASE + packed as f32, 0.0, 0.0, 0.0]);
+        let has_active = self.voice_slots[..max_poly].iter().any(Option::is_some);
+        if !slots_changed && !self.chord_dirty && (!has_active || self.chord_refresh_s < 0.036) {
+            return drum_frame;
         }
-        for offset in 0..max_poly {
-            let slot = (self.voice_robin + offset) % max_poly;
-            if self.voice_slots[slot].is_some() {
-                self.voice_robin = (slot + 1) % max_poly;
-                return self.emit_poly_slot(slot, &active_notes, base_amp, max_a, inj);
+        self.chord_dirty = false;
+        self.chord_refresh_s = 0.0;
+
+        let mut weights = [0.0_f64; MAX_VOICES];
+        let mut sum_sq = 0.0_f64;
+        let mut max_rem_s = 0.0_f64;
+        for s in 0..max_poly {
+            if let Some(idx) = self.voice_slots[s]
+                && let Some(note) = active_notes.iter().find(|n| n.idx == idx)
+            {
+                let role_w = match note.role {
+                    VOICE_ROLE_MELODY => 1.18,
+                    VOICE_ROLE_BASS => 1.02,
+                    VOICE_ROLE_ACCENT => 1.22,
+                    _ => 0.82,
+                };
+                let vel_gain = (f64::from(note.velocity.max(20)) / 127.0).sqrt();
+                let w = role_w * vel_gain;
+                weights[s] = w;
+                sum_sq += w * w;
+                if note.rem_s > max_rem_s {
+                    max_rem_s = note.rem_s;
+                }
             }
         }
-        None
-    }
+        let rms_norm = sum_sq.sqrt().max(1.0);
 
-    fn emit_poly_slot(
-        &mut self,
-        slot: usize,
-        active_notes: &[(usize, u16, u8, u8, f64, f64)],
-        base_amp: f64,
-        max_a: f32,
-        inj: u32,
-    ) -> Option<[f32; 5]> {
-        let note_idx = self.voice_slots[slot]?;
-        let &(_, note_id, pitch, vel, rem_s, _) = active_notes.iter().find(|n| n.0 == note_idx)?;
-        let hz = self.pitch_to_hz(pitch);
-        let voice_scale = 1.0 / (active_notes.len().max(1) as f64).sqrt();
-        let vel_gain = (f64::from(vel.max(20)) / 127.0).sqrt();
-        let amp = ((base_amp * vel_gain * voice_scale) as f32).clamp(0.0, max_a);
-        let dur_us = ((rem_s * 1_000_000.0).round() as u32).clamp(20_000, SOUND_LEASE_US);
-        let packed = u32::from(note_id & 1023) * 16 + (slot as u32 % 4) * 4 + inj;
-        let seq = self.next_seq() as f32;
-        Some([
-            seq,
-            SOUND_VOICE_BASE + packed as f32,
-            hz,
-            amp,
-            dur_us as f32,
-        ])
+        let mut packed = [PackedChordVoice::default(); MAX_VOICES];
+        for s in 0..max_poly {
+            if let Some(idx) = self.voice_slots[s]
+                && let Some(note) = active_notes.iter().find(|n| n.idx == idx)
+            {
+                let frac = (weights[s] / rms_norm).clamp(0.0, 1.0);
+                let amp6 = if base_amp <= 0.0 {
+                    0
+                } else {
+                    ((frac * 63.0).round() as u8).clamp(1, 63)
+                };
+                packed[s] = PackedChordVoice {
+                    pitch: self.shifted_pitch(note.pitch),
+                    amp6,
+                    gen3: self.voice_gen[s].clamp(1, 7),
+                    role: note.role & 3,
+                };
+            }
+        }
+
+        let lease_us = if has_active {
+            ((max_rem_s * 1_000_000.0).round() as u32).clamp(24_000, SOUND_LEASE_US)
+        } else {
+            0
+        };
+        let seq = self.next_seq();
+        if let Some(df) = drum_frame {
+            self.pending_drum_frame = Some(df);
+        }
+        Some(pack_chord_frame(seq, inj, lease_us, packed))
     }
 }

@@ -301,6 +301,14 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         json!({ "id": "torque_ff", "name": "torque_ff", "label": effort_label, "group": if torque_calibrated {"力矩"} else {"电流"}, "type": "f32", "unit": effort_unit, "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 48, "index": "0x60B2:0x00" } }),
         json!({ "id": "cal_command", "name": "cal_command", "label": "校准控制字", "group": "状态", "type": "u8", "defaultValue": 0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 35, "index": "0x2701:0x01" } }),
         json!({ "id": "cal_confirm", "name": "cal_confirm", "label": "校准确认字", "group": "状态", "type": "u8", "defaultValue": 0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 35, "index": "0x2701:0x02" } }),
+        json!({ "id": "pd_kp", "name": "pd_kp", "label": "PD 环 Kp", "group": "调参", "type": "f32", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 56, "index": "0x2106:0x00" } }),
+        json!({ "id": "pd_kd", "name": "pd_kd", "label": "PD 环 Kd", "group": "调参", "type": "f32", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 60, "index": "0x2107:0x00" } }),
+        json!({ "id": "velocity_kp", "name": "velocity_kp", "label": "速度环 Kp", "group": "调参", "type": "f32", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 64, "index": "0x2108:0x00" } }),
+        json!({ "id": "velocity_ki", "name": "velocity_ki", "label": "速度环 Ki", "group": "调参", "type": "f32", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 68, "index": "0x2109:0x00" } }),
+        json!({ "id": "position_kp", "name": "position_kp", "label": "位置环 Kp", "group": "调参", "type": "f32", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 72, "index": "0x210A:0x00" } }),
+        json!({ "id": "torque_kt", "name": "torque_kt", "label": "力矩环 Kt", "group": "调参", "type": "f32", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 76, "index": "0x210B:0x00" } }),
+        json!({ "id": "torque_ks", "name": "torque_ks", "label": "力矩环 Ks", "group": "调参", "type": "f32", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 80, "index": "0x210C:0x00" } }),
+        json!({ "id": "torque_kv", "name": "torque_kv", "label": "力矩环 Kv", "group": "调参", "type": "f32", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 84, "index": "0x210D:0x00" } }),
     ];
 
     let host_commands = vec![
@@ -339,6 +347,46 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "id": "cmd_controlword", "name": "cmd_controlword", "label": "控制字",
             "group": "状态", "type": "u16", "unit": "", "format": "hex", "defaultValue": 6, "writable": false,
             "binding": { "mailboxOffset": 32, "index": "0x6040:0x00" }
+        }),
+        json!({
+            "id": "pd_kp", "name": "pd_kp", "label": "PD 环 Kp",
+            "group": "调参", "type": "f32", "unit": "", "defaultValue": 0.0, "writable": false,
+            "binding": { "index": "0x2106:0x00" }
+        }),
+        json!({
+            "id": "pd_kd", "name": "pd_kd", "label": "PD 环 Kd",
+            "group": "调参", "type": "f32", "unit": "", "defaultValue": 0.0, "writable": false,
+            "binding": { "index": "0x2107:0x00" }
+        }),
+        json!({
+            "id": "velocity_kp", "name": "velocity_kp", "label": "速度环 Kp",
+            "group": "调参", "type": "f32", "unit": "", "defaultValue": 0.0, "writable": false,
+            "binding": { "index": "0x2108:0x00" }
+        }),
+        json!({
+            "id": "velocity_ki", "name": "velocity_ki", "label": "速度环 Ki",
+            "group": "调参", "type": "f32", "unit": "", "defaultValue": 0.0, "writable": false,
+            "binding": { "index": "0x2109:0x00" }
+        }),
+        json!({
+            "id": "position_kp", "name": "position_kp", "label": "位置环 Kp",
+            "group": "调参", "type": "f32", "unit": "", "defaultValue": 0.0, "writable": false,
+            "binding": { "index": "0x210A:0x00" }
+        }),
+        json!({
+            "id": "torque_kt", "name": "torque_kt", "label": "力矩环 Kt",
+            "group": "调参", "type": "f32", "unit": "", "defaultValue": 0.0, "writable": false,
+            "binding": { "index": "0x210B:0x00" }
+        }),
+        json!({
+            "id": "torque_ks", "name": "torque_ks", "label": "力矩环 Ks",
+            "group": "调参", "type": "f32", "unit": "", "defaultValue": 0.0, "writable": false,
+            "binding": { "index": "0x210C:0x00" }
+        }),
+        json!({
+            "id": "torque_kv", "name": "torque_kv", "label": "力矩环 Kv",
+            "group": "调参", "type": "f32", "unit": "", "defaultValue": 0.0, "writable": false,
+            "binding": { "index": "0x210D:0x00" }
         }),
     ];
 

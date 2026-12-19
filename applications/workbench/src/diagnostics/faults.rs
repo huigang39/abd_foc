@@ -34,7 +34,14 @@ pub(super) fn append(cards: &mut Vec<Value>, defs: &Value, eff_faults: u32, eff_
         if has_error && (detail.is_some() || decoded.is_empty())
             || (sensorless && mask & sensorless_bit != 0)
         {
-            active_items.push(json!({"text": rt_shared::drive_error::describe_mapped(error, identity, 0, 0), "tone": tone}));
+            let text = match detail {
+                Some((group, reason)) if group == rt_shared::drive_error::SOFTWARE => {
+                    reason.to_owned()
+                }
+                Some((group, reason)) => format!("{group} · {reason}"),
+                None => rt_shared::drive_error::describe_mapped(error, identity, 0, 0),
+            };
+            active_items.push(json!({"text": text, "tone": tone}));
         }
         active_items.extend(decoded);
         if remaining != 0 {
@@ -72,7 +79,8 @@ fn sensorless_alert_describes_fault_and_warning_codes() {
             append(&mut cards, &defs, faults, warnings, code, code);
             let items = cards.last().unwrap()["items"].as_array().unwrap();
             assert_eq!(items.len(), 1);
-            assert_eq!(items[0]["text"], rt_shared::drive_error::describe(code, 0, 0));
+            let (_, reason) = rt_shared::drive_error::calibration_detail(code).unwrap();
+            assert_eq!(items[0]["text"], reason);
             if warning { assert_eq!(cards[0]["badgeLabel"], "正常"); }
         }
     }
@@ -112,7 +120,7 @@ fn omits_bare_fault_code_when_fault_bits_are_decoded() {
     assert_eq!(
         texts,
         [
-            rt_shared::drive_error::describe(0xc052, 0, 0).as_str(),
+            "摩擦辨识 · 电流或速度超过辨识限制",
             "电角度零位未校准"
         ]
     );

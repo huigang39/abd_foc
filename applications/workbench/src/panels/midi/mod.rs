@@ -9,11 +9,15 @@ use rtstudio_ui::{
     state::live_parameter,
     theme::{dark, icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, choice_bar_reactive, dropdown_select,
-        instrument_panel, make_synced_slider, section_card,
+        BtnTone, action_btn, action_btn_flex, choice_bar_reactive, compact_btn,
+        compact_btn_with_icon, dropdown_select, instrument_panel, make_synced_slider,
+        section_card, status_badge,
     },
 };
-use canvas::{MIDI_PIANO_KEY_W, paint_midi_piano_roll_canvas};
+use canvas::{
+    MIDI_PIANO_KEY_W, paint_audio_overview_bar, paint_audio_waveform_canvas,
+    paint_midi_overview_bar, paint_midi_piano_roll_canvas,
+};
 use nsh_core::element::{ClaimRequest, ResponderEvent, TouchClaim, canvas};
 
 pub(super) fn playback_snapshot(midi: &Value) -> Value {
@@ -21,7 +25,8 @@ pub(super) fn playback_snapshot(midi: &Value) -> Value {
            "paused":midi["paused"],"positionS":midi["positionS"],
            "durationS":midi["durationS"],"activeHz":midi["activeHz"],
            "speedLink":midi["speedLink"],"effectiveRate":midi["effectiveRate"],
-           "linkedSpeedRadS":midi["linkedSpeedRadS"]})
+           "linkedSpeedRadS":midi["linkedSpeedRadS"],
+           "audio":midi["audio"]})
 }
 
 pub(super) fn bind(ctx: &StudioCtx) {
@@ -31,7 +36,9 @@ pub(super) fn bind(ctx: &StudioCtx) {
 pub(super) fn toggle(ctx: &StudioCtx) {
     let state = ctx.link_fast.get_untracked();
     if state["connected"] == true {
-        if state["midi"]["playing"] == true {
+        if state["midi"]["audio"]["loaded"] == true {
+            ctx.call_rtlink("audio.toggle_play", json!({}), None);
+        } else if state["midi"]["playing"] == true {
             ctx.call_rtlink("midi.toggle_play", json!({}), None);
         }
     } else {
@@ -49,13 +56,35 @@ struct MidiViewMeta {
     min_p: u8,
     max_p: u8,
     notes_rc: Rc<Vec<(u8, f64, f64, u8)>>,
+    audio_loaded: bool,
+    audio_name: String,
+    audio_dur_s: f64,
+    audio_sr_hz: u64,
+    audio_supported: bool,
+    audio_transport_supported: bool,
+    audio_peaks: Rc<Vec<u8>>,
+    audio_rms: Rc<Vec<u8>>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ClipDrag {
+    New { start: f64, span: f64, anchor: f64 },
+    ResizeStart { start: f64, span: f64, fixed_end: f64 },
+    ResizeEnd { start: f64, span: f64, fixed_start: f64 },
+    Move { start: f64, span: f64, grab_offset: f64, len: f64 },
 }
 
 pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
     let roll_size = signal((640.0_f32, 260.0_f32));
     let view_window = signal((0.0_f64, 12.0_f64));
+    let audio_view_window = signal((0.0_f64, 30.0_f64));
     let scrubbing = signal(None::<(f64, f64, f64)>);
-    let seek_position = live_parameter(ctx.clone(), "midi.seek", "positionS");
+    let clip_range = signal(None::<(f64, f64)>);
+    let select_mode = signal(false);
+    let clip_drag = signal(None::<ClipDrag>);
+    let overview_drag = signal(None::<(f64, f64)>);
+    let scrub_send = midi_scrubber(ctx.clone());
+    let audio_scrub_send = audio_scrubber(ctx.clone());
     let fast_sig = ctx.link_fast;
     let local = LocalMidi::get(ctx);
 
@@ -81,6 +110,23 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 })
                 .collect(),
         );
+        let audio = &m["audio"];
+        let audio_peaks: Rc<Vec<u8>> = Rc::new(
+            audio["waveform"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_u64().map(|x| x.min(255) as u8))
+                .collect(),
+        );
+        let audio_rms: Rc<Vec<u8>> = Rc::new(
+            audio["waveformRms"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_u64().map(|x| x.min(255) as u8))
+                .collect(),
+        );
         MidiViewMeta {
             is_conn,
             song_name: m["songName"].as_str().unwrap_or("Nokia Tune").to_owned(),
@@ -90,6 +136,14 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             min_p: m["minPitch"].as_u64().unwrap_or(48) as u8,
             max_p: m["maxPitch"].as_u64().unwrap_or(76) as u8,
             notes_rc,
+            audio_loaded: audio["loaded"] == true,
+            audio_name: audio["name"].as_str().unwrap_or("").to_owned(),
+            audio_dur_s: audio["durationS"].as_f64().unwrap_or(0.0).max(0.1),
+            audio_sr_hz: audio["sampleRateHz"].as_u64().unwrap_or(16_000),
+            audio_supported: audio["supported"] == true,
+            audio_transport_supported: audio["transportSupported"].as_bool().unwrap_or(true),
+            audio_peaks,
+            audio_rms,
         }
     });
 
@@ -108,16 +162,29 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         }
     });
     {
-        let last_song = Rc::new(std::cell::RefCell::new(None::<(String, u64)>));
+        let last_song = Rc::new(std::cell::RefCell::new(None::<(String, u64, u64)>));
+        let last_audio = Rc::new(std::cell::RefCell::new(None::<(String, u64)>));
         effect(move || {
             let meta = midi_full_memo.get();
-            let key = (meta.song_name, (meta.dur_s * 1000.0).round() as u64);
+            let key = (meta.song_name, meta.track_idx, (meta.dur_s * 1000.0).round() as u64);
             let mut prev = last_song.borrow_mut();
             if prev.as_ref() != Some(&key) {
                 if prev.is_some() {
                     view_window.set((0.0, 12.0));
+                    clip_range.set(None);
+                    clip_drag.set(None);
                 }
                 *prev = Some(key);
+            }
+            if meta.audio_loaded {
+                let akey = (meta.audio_name, (meta.audio_dur_s * 1000.0).round() as u64);
+                let mut aprev = last_audio.borrow_mut();
+                if aprev.as_ref() != Some(&akey) {
+                    audio_view_window.set((0.0, meta.audio_dur_s.max(2.0)));
+                    *aprev = Some(akey);
+                }
+            } else {
+                *last_audio.borrow_mut() = None;
             }
         });
     }
@@ -132,29 +199,47 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             min_p,
             max_p,
             notes_rc,
+            audio_loaded,
+            audio_name,
+            audio_dur_s,
+            audio_sr_hz,
+            audio_supported,
+            audio_transport_supported,
+            audio_peaks,
+            audio_rms,
         } = midi_full_memo.get();
 
         let c_demo = c.clone();
         let c_pick = c.clone();
+        let c_pick_audio = c.clone();
         let c_trk = c.clone();
         let c_play = c.clone();
         let c_stop = c.clone();
+        let c_loop = c.clone();
+        let full_sig = c.link_full;
+        let scrub_grant = scrub_send.clone();
+        let scrub_move = scrub_send.clone();
+        let scrub_release = scrub_send.clone();
+        let scrub_term = scrub_send.clone();
         let local_demo = local.clone();
         let local_bar = local.clone();
         let local_btn = local.clone();
+        let local_grant = local.clone();
         let local_drag = local.clone();
         let local_seek = local.clone();
+        let local_term = local.clone();
         let fast_tbar = fast_sig;
-        let has_notes = !notes_rc.is_empty();
+        let has_notes = if audio_loaded { true } else { !notes_rc.is_empty() };
 
         let file_controls = view()
             .flex()
             .flex_row()
-            .w_full()
             .flex_wrap()
+            .w_full()
+            .min_w(px(0.0))
             .items_center()
-            .gap_2()
-            .child(action_btn(
+            .gap_1p5()
+            .child(view().flex_shrink_0().child(action_btn(
                 "示例",
                 None,
                 BtnTone::Outline,
@@ -164,8 +249,8 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     view_window.set((0.0, 12.0));
                     c_demo.call_rtlink("midi.demo", json!({}), None);
                 },
-            ))
-            .child(action_btn(
+            )))
+            .child(view().flex_shrink_0().child(action_btn(
                 "打开 MIDI…",
                 Some("folder"),
                 BtnTone::Outline,
@@ -188,19 +273,57 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         None,
                     );
                 },
-            ))
-            .when(track_opts.len() > 1, |r| {
-                r.child(dropdown_select(
-                    &json!(track_idx),
-                    &track_opts,
-                    "选择轨道",
-                    210.0,
-                    move |v| {
-                        c_trk.call_rtlink("midi.set", json!({"trackIndex": v}), None);
-                    },
-                ))
+            )))
+            .child(view().flex_shrink_0().child(action_btn(
+                "打开 MP3…",
+                Some("music"),
+                if audio_loaded {
+                    BtnTone::Primary
+                } else {
+                    BtnTone::Outline
+                },
+                false,
+                move || {
+                    c_pick_audio.execute_action(
+                        &json!({
+                            "action": "pick_path",
+                            "kind": "file",
+                            "title": "选择音频文件 (MP3 / WAV / FLAC / OGG)",
+                            "extensions": ["mp3", "wav", "flac", "ogg"],
+                            "then": {
+                                "action": "rpc",
+                                "service": "rtlink",
+                                "method": "audio.load",
+                                "params": { "path": "$picked" }
+                            }
+                        }),
+                        Value::Null,
+                        None,
+                    );
+                },
+            )))
+            .when(!audio_loaded && track_opts.len() > 1, |r| {
+                r.child(
+                    view()
+                        .flex_1()
+                        .min_w(px(120.0))
+                        .child(dropdown_select(
+                            &json!(track_idx),
+                            &track_opts,
+                            "选择轨道",
+                            0.0,
+                            move |v| {
+                                c_trk.call_rtlink("midi.set", json!({"trackIndex": v}), None);
+                            },
+                        )),
+                )
             })
             .into_element();
+        let display_title = if audio_loaded && !audio_name.is_empty() {
+            audio_name.clone()
+        } else {
+            song_name.clone()
+        };
         let top_bar = view()
             .flex()
             .flex_row()
@@ -222,13 +345,23 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .gap_1p5()
                     .child(icon_svg("music", 14.0).text_color(pal::ACCENT_BLUE))
                     .child(
-                        text(song_name)
+                        text(display_title)
                             .max_w(px(200.))
                             .truncate()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal::TEXT_PRIMARY),
-                    ),
+                    )
+                    .when(audio_loaded, |row| {
+                        let (label, tone) = if is_conn && !audio_transport_supported {
+                            ("需 J-Link".to_owned(), "warning")
+                        } else if is_conn && !audio_supported {
+                            ("需更新固件".to_owned(), "warning")
+                        } else {
+                            (format!("{} kHz", audio_sr_hz / 1000), "success")
+                        };
+                        row.child(status_badge(&label, tone))
+                    }),
             )
             .child(
                 view()
@@ -239,6 +372,39 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .items_center()
                     .gap_2()
                     .child(dynamic(move || {
+                        if audio_loaded {
+                            let (pos_raw, dur, buf_pct, streaming) = if is_conn {
+                                let af = &fast_tbar.get()["midi"]["audio"];
+                                (
+                                    af["positionS"].as_f64().unwrap_or(0.0),
+                                    af["durationS"].as_f64().unwrap_or(audio_dur_s),
+                                    af["bufferPct"].as_f64().unwrap_or(0.0),
+                                    af["playing"] == true && af["paused"] != true,
+                                )
+                            } else {
+                                let st = local_bar.state.get();
+                                (st.position_s, audio_dur_s, 0.0, false)
+                            };
+                            let pos = scrubbing
+                                .get()
+                                .map(|(_, _, p)| p)
+                                .unwrap_or(pos_raw);
+                            let fmt_t = |s: f64| {
+                                let total = s.max(0.0) as u64;
+                                format!("{}:{:02}", total / 60, total % 60)
+                            };
+                            let txt = if streaming {
+                                format!("{} / {} · 缓冲 {buf_pct:.0}%", fmt_t(pos), fmt_t(dur))
+                            } else {
+                                format!("{} / {}", fmt_t(pos), fmt_t(dur))
+                            };
+                            return text(txt)
+                                .app_class("tabular-nums")
+                                .text_xs()
+                                .font_family(pal::FONT_MONO)
+                                .text_color(pal::TEXT_MUTED)
+                                .into_element();
+                        }
                         let (pos_raw, dur, hz, link_badge) = if is_conn {
                             let mf = &fast_tbar.get()["midi"];
                             let playing = mf["playing"] == true && mf["paused"] != true;
@@ -288,14 +454,33 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             .into_element()
                     }))
                     .child({
+                        let loop_memo = computed(move || {
+                            full_sig.get()["midi"]["loop"].as_bool().unwrap_or(false)
+                        });
+                        dynamic(move || {
+                            let active = loop_memo.get();
+                            let cl = c_loop.clone();
+                            compact_btn_with_icon("循环", Some("repeat"), active, move || {
+                                cl.call_rtlink("midi.set", json!({"loop": !active}), None);
+                            })
+                        })
+                    })
+                    .child({
                         let fast_btn = fast_sig;
                         let local_state_btn = local_btn.state;
                         let play_state_memo = computed(move || {
                             if is_conn {
-                                let mf = &fast_btn.get()["midi"];
-                                let pl = mf["playing"].as_bool() == Some(true);
-                                let pa = mf["paused"].as_bool() == Some(true);
-                                (pl, pa)
+                                if audio_loaded {
+                                    let af = &fast_btn.get()["midi"]["audio"];
+                                    let pl = af["playing"].as_bool() == Some(true);
+                                    let pa = af["paused"].as_bool() == Some(true);
+                                    (pl, pa)
+                                } else {
+                                    let mf = &fast_btn.get()["midi"];
+                                    let pl = mf["playing"].as_bool() == Some(true);
+                                    let pa = mf["paused"].as_bool() == Some(true);
+                                    (pl, pa)
+                                }
                             } else {
                                 let st = local_state_btn.get();
                                 (st.playing, st.paused)
@@ -308,6 +493,11 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             let cs = c_stop.clone();
                             let lp = local_btn.clone();
                             let ls = local_btn.clone();
+                            let disabled = if audio_loaded && is_conn {
+                                !audio_supported || !audio_transport_supported
+                            } else {
+                                !has_notes
+                            };
                             view()
                                 .flex()
                                 .flex_row()
@@ -325,10 +515,15 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                     },
                                     Some(if active_play { "pause" } else { "play" }),
                                     BtnTone::Primary,
-                                    !has_notes,
+                                    disabled,
                                     move || {
                                         if is_conn {
-                                            cp.call_rtlink("midi.toggle_play", json!({}), None);
+                                            let m = if audio_loaded {
+                                                "audio.toggle_play"
+                                            } else {
+                                                "midi.toggle_play"
+                                            };
+                                            cp.call_rtlink(m, json!({}), None);
                                         } else {
                                             lp.toggle_play(&cp);
                                         }
@@ -342,7 +537,12 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                         false,
                                         move || {
                                             if is_conn {
-                                                cs.call_rtlink("midi.stop", json!({}), None);
+                                                let m = if audio_loaded {
+                                                    "audio.stop"
+                                                } else {
+                                                    "midi.stop"
+                                                };
+                                                cs.call_rtlink(m, json!({}), None);
                                             } else {
                                                 ls.stop();
                                             }
@@ -355,35 +555,58 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             );
 
         let notes_paint = Rc::clone(&notes_rc);
-        let seek = seek_position.clone();
-        let drag = seek.clone();
+        let notes_overview = Rc::clone(&notes_rc);
+        // (was_playing, active_start, last_manual_start, last_manual_span)
+        let follow_state = Rc::new(std::cell::Cell::new((false, 0.0_f64, 0.0_f64, 12.0_f64)));
+        let follow_sync = follow_state.clone();
         let displayed = computed(move || {
             let (pos, playing) = playback.get();
             if let Some((start, span, preview)) = scrubbing.get() {
                 return (start, span, preview, playing);
             }
-            let (start, span) = view_window.get();
-            let span = span.min(dur_s.max(2.5));
-            let start = if pos < start || pos > start + span * 0.88 {
-                (pos - span * 0.12).clamp(0., (dur_s - span).max(0.))
+            if let Some(drag) = clip_drag.get() {
+                let (start, span) = match drag {
+                    ClipDrag::New { start, span, .. }
+                    | ClipDrag::ResizeStart { start, span, .. }
+                    | ClipDrag::ResizeEnd { start, span, .. }
+                    | ClipDrag::Move { start, span, .. } => (start, span),
+                };
+                return (start, span, pos, playing);
+            }
+            let (raw_start, raw_span) = view_window.get();
+            let span = raw_span.min(dur_s.max(2.5));
+            let max_start = (dur_s - span).max(0.0);
+            let (was_playing, last_start, prev_raw_start, prev_raw_span) = follow_sync.get();
+            let manual_changed = (raw_start - prev_raw_start).abs() > 1e-6
+                || (raw_span - prev_raw_span).abs() > 1e-6;
+            let start = if playing {
+                let base = if !was_playing || manual_changed {
+                    raw_start.clamp(0.0, max_start)
+                } else {
+                    last_start.clamp(0.0, max_start)
+                };
+                let right_edge = base + span * 0.85;
+                let s = if pos > right_edge {
+                    (pos - span * 0.85).clamp(0.0, max_start)
+                } else if pos < base {
+                    (pos - span * 0.12).clamp(0.0, max_start)
+                } else {
+                    base
+                };
+                follow_sync.set((true, s, raw_start, raw_span));
+                s
+            } else if was_playing {
+                let s = last_start.clamp(0.0, max_start);
+                follow_sync.set((false, s, s, span));
+                view_window.set((s, span));
+                s
             } else {
-                start
+                let s = raw_start.clamp(0.0, max_start);
+                follow_sync.set((false, s, raw_start, raw_span));
+                s
             };
             (start, span, pos, playing)
         });
-        let preview_at = move |x: f32| {
-            let (start, span, _, _) = displayed.get_untracked();
-            let pos = position_at(x, roll_size.get_untracked().0, start, span, dur_s);
-            if scrubbing.get_untracked() != Some((start, span, pos)) {
-                scrubbing.set(Some((start, span, pos)));
-                if is_conn {
-                    drag(pos);
-                } else {
-                    local_drag.seek(pos);
-                }
-            }
-        };
-        let begin = preview_at.clone();
         let roll_canvas = view()
             .flex_1()
             .w_full()
@@ -400,32 +623,206 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 },
             )
             .on_wheel(move |e: &WheelEvent| {
-                let (_, dy) = e.delta.xy();
-                if dy.abs() < 0.05 {
+                let (dx, dy) = e.delta.xy();
+                if dx.abs() < 0.05 && dy.abs() < 0.05 {
                     return;
                 }
-                let (vs, vsp, _, _) = displayed.get_untracked();
-                let max_sp = dur_s.max(4.0).min(120.0);
-                let factor = if dy < 0.0 { 0.82 } else { 1.22 };
-                let next_sp = (vsp * factor).clamp(2.0, max_sp);
-                let next_st = vs.clamp(0.0, (dur_s - next_sp).max(0.0));
-                view_window.set((next_st, next_sp));
+                let (mut vs, mut vsp, _, _) = displayed.get_untracked();
+                let w = roll_size.get_untracked().0;
+                let grid_w = (w - MIDI_PIANO_KEY_W).max(40.0);
+                let max_sp = dur_s.max(4.0);
+                if dx.abs() > 0.05 {
+                    vs = (vs + (f64::from(dx) / f64::from(grid_w)) * vsp * 1.2)
+                        .clamp(0.0, (dur_s - vsp).max(0.0));
+                }
+                if dy.abs() > 0.05 {
+                    let anchor_frac =
+                        f64::from(((e.position.x.0 - MIDI_PIANO_KEY_W) / grid_w).clamp(0.0, 1.0));
+                    let anchor_t = vs + anchor_frac * vsp;
+                    let factor = if dy < 0.0 { 0.82 } else { 1.22 };
+                    vsp = (vsp * factor).clamp(2.0, max_sp);
+                    vs = (anchor_t - anchor_frac * vsp).clamp(0.0, (dur_s - vsp).max(0.0));
+                }
+                view_window.set((vs, vsp));
             })
             .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| {
                 req.claim();
             }))
             .keep_touches(true)
             .on_responder_grant(move |e: &ResponderEvent| {
-                if e.location.x.0 >= MIDI_PIANO_KEY_W {
-                    begin(e.location.x.0);
+                if e.location.x.0 < MIDI_PIANO_KEY_W {
+                    return;
+                }
+                let (start, span, _, _) = displayed.get_untracked();
+                let w = roll_size.get_untracked().0;
+                let pos = position_at(e.location.x.0, w, start, span, dur_s);
+                let grid_w = (w - MIDI_PIANO_KEY_W).max(1.0);
+                let x_of = |t: f64| MIDI_PIANO_KEY_W + (((t - start) / span.max(0.1)) as f32) * grid_w;
+                if let Some((c0, c1)) = clip_range.get_untracked() {
+                    let x0 = x_of(c0);
+                    let x1 = x_of(c1);
+                    if (e.location.x.0 - x0).abs() <= 8.0 {
+                        clip_drag.set(Some(ClipDrag::ResizeStart {
+                            start,
+                            span,
+                            fixed_end: c1,
+                        }));
+                        return;
+                    }
+                    if (e.location.x.0 - x1).abs() <= 8.0 {
+                        clip_drag.set(Some(ClipDrag::ResizeEnd {
+                            start,
+                            span,
+                            fixed_start: c0,
+                        }));
+                        return;
+                    }
+                    if e.location.y.0 <= canvas::MIDI_RULER_H
+                        && e.location.x.0 > x0
+                        && e.location.x.0 < x1
+                    {
+                        clip_drag.set(Some(ClipDrag::Move {
+                            start,
+                            span,
+                            grab_offset: pos - c0,
+                            len: c1 - c0,
+                        }));
+                        return;
+                    }
+                }
+                if select_mode.get_untracked() {
+                    clip_drag.set(Some(ClipDrag::New {
+                        start,
+                        span,
+                        anchor: pos,
+                    }));
+                    return;
+                }
+                scrubbing.set(Some((start, span, pos)));
+                if is_conn {
+                    scrub_grant(pos, true);
+                } else {
+                    local_grant.set_scrubbing(true);
+                    local_grant.seek(pos);
                 }
             })
             .on_responder_move(move |e: &ResponderEvent| {
-                if scrubbing.get_untracked().is_some() {
-                    preview_at(e.location.x.0);
+                let w = roll_size.get_untracked().0;
+                let pan_at_edge = |x: f32, start: f64, span: f64| -> f64 {
+                    let edge = 38.0_f32;
+                    let left_lim = MIDI_PIANO_KEY_W + edge;
+                    let right_lim = (w - edge).max(left_lim + 1.0);
+                    let max_start = (dur_s - span).max(0.0);
+                    if x > right_lim && start < max_start {
+                        let k = f64::from(((x - right_lim) / edge).clamp(0.15, 2.5));
+                        (start + span * 0.035 * k).min(max_start)
+                    } else if x < left_lim && start > 0.0 {
+                        let k = f64::from(((left_lim - x) / edge).clamp(0.15, 2.5));
+                        (start - span * 0.035 * k).max(0.0)
+                    } else {
+                        start
+                    }
+                };
+                if let Some(drag) = clip_drag.get_untracked() {
+                    match drag {
+                        ClipDrag::New { start, span, anchor } => {
+                            let next_start = pan_at_edge(e.location.x.0, start, span);
+                            if (next_start - start).abs() > 1e-6 {
+                                view_window.set((next_start, span));
+                                clip_drag.set(Some(ClipDrag::New {
+                                    start: next_start,
+                                    span,
+                                    anchor,
+                                }));
+                            }
+                            let pos = position_at(e.location.x.0, w, next_start, span, dur_s);
+                            let (a, b) = if pos >= anchor { (anchor, pos) } else { (pos, anchor) };
+                            if b - a >= 0.08 {
+                                clip_range.set(Some((a, b)));
+                            }
+                        }
+                        ClipDrag::ResizeStart { start, span, fixed_end } => {
+                            let next_start = pan_at_edge(e.location.x.0, start, span);
+                            if (next_start - start).abs() > 1e-6 {
+                                view_window.set((next_start, span));
+                                clip_drag.set(Some(ClipDrag::ResizeStart {
+                                    start: next_start,
+                                    span,
+                                    fixed_end,
+                                }));
+                            }
+                            let pos = position_at(e.location.x.0, w, next_start, span, dur_s)
+                                .min((fixed_end - 0.15).max(0.0));
+                            clip_range.set(Some((pos, fixed_end)));
+                        }
+                        ClipDrag::ResizeEnd { start, span, fixed_start } => {
+                            let next_start = pan_at_edge(e.location.x.0, start, span);
+                            if (next_start - start).abs() > 1e-6 {
+                                view_window.set((next_start, span));
+                                clip_drag.set(Some(ClipDrag::ResizeEnd {
+                                    start: next_start,
+                                    span,
+                                    fixed_start,
+                                }));
+                            }
+                            let pos = position_at(e.location.x.0, w, next_start, span, dur_s)
+                                .max((fixed_start + 0.15).min(dur_s));
+                            clip_range.set(Some((fixed_start, pos)));
+                        }
+                        ClipDrag::Move { start, span, grab_offset, len } => {
+                            let next_start = pan_at_edge(e.location.x.0, start, span);
+                            if (next_start - start).abs() > 1e-6 {
+                                view_window.set((next_start, span));
+                                clip_drag.set(Some(ClipDrag::Move {
+                                    start: next_start,
+                                    span,
+                                    grab_offset,
+                                    len,
+                                }));
+                            }
+                            let pos = position_at(e.location.x.0, w, next_start, span, dur_s);
+                            let c0 = (pos - grab_offset).clamp(0.0, (dur_s - len).max(0.0));
+                            clip_range.set(Some((c0, (c0 + len).min(dur_s))));
+                        }
+                    }
+                    return;
+                }
+                if let Some((start, span, prev)) = scrubbing.get_untracked() {
+                    let next_start = pan_at_edge(e.location.x.0, start, span);
+                    if (next_start - start).abs() > 1e-6 {
+                        view_window.set((next_start, span));
+                    }
+                    let pos = position_at(e.location.x.0, w, next_start, span, dur_s);
+                    if (pos - prev).abs() >= 1e-4 || (next_start - start).abs() > 1e-6 {
+                        scrubbing.set(Some((next_start, span, pos)));
+                        if is_conn {
+                            scrub_move(pos, true);
+                        } else {
+                            local_drag.seek(pos);
+                        }
+                    }
                 }
             })
             .on_responder_release(move |e: &ResponderEvent| {
+                if let Some(drag) = clip_drag.get_untracked() {
+                    let (start, span) = match drag {
+                        ClipDrag::New { start, span, .. }
+                        | ClipDrag::ResizeStart { start, span, .. }
+                        | ClipDrag::ResizeEnd { start, span, .. }
+                        | ClipDrag::Move { start, span, .. } => (start, span),
+                    };
+                    view_window.set((start, span));
+                    clip_drag.set(None);
+                    if let Some((c0, _)) = clip_range.get_untracked() {
+                        if is_conn {
+                            scrub_release(c0, false);
+                        } else {
+                            local_seek.set_scrubbing(false);
+                            local_seek.seek(c0);
+                        }
+                    }
+                    return;
+                }
                 if let Some((start, span, _)) = scrubbing.get_untracked() {
                     let pos = position_at(
                         e.location.x.0,
@@ -436,13 +833,37 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     );
                     view_window.set((start, span));
                     scrubbing.set(None);
-                    if !is_conn {
+                    if is_conn {
+                        scrub_release(pos, false);
+                    } else {
+                        local_seek.set_scrubbing(false);
                         local_seek.seek(pos);
                     }
-                    seek(pos);
                 }
             })
-            .on_responder_terminate(move |_: &ResponderEvent| scrubbing.set(None))
+            .on_responder_terminate(move |_: &ResponderEvent| {
+                if let Some(drag) = clip_drag.get_untracked() {
+                    let (start, span) = match drag {
+                        ClipDrag::New { start, span, .. }
+                        | ClipDrag::ResizeStart { start, span, .. }
+                        | ClipDrag::ResizeEnd { start, span, .. }
+                        | ClipDrag::Move { start, span, .. } => (start, span),
+                    };
+                    view_window.set((start, span));
+                    clip_drag.set(None);
+                    return;
+                }
+                if let Some((start, span, pos)) = scrubbing.get_untracked() {
+                    view_window.set((start, span));
+                    scrubbing.set(None);
+                    if is_conn {
+                        scrub_term(pos, false);
+                    } else {
+                        local_term.set_scrubbing(false);
+                        local_term.seek(pos);
+                    }
+                }
+            })
             .child(
                 canvas(move || {
                     let (w, h) = roll_size.get();
@@ -458,13 +879,343 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         vs,
                         eff_sp,
                         playing,
+                        clip_range.get(),
                         dark(),
                     )
                 })
                 .size_full(),
             );
 
-        let controls = settings::render(&c, file_controls);
+        let overview_bar = view()
+            .w_full()
+            .h(px(20.0))
+            .cursor(Cursor::Pointer)
+            .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| {
+                req.claim();
+            }))
+            .keep_touches(true)
+            .on_responder_grant(move |e: &ResponderEvent| {
+                if e.location.x.0 < MIDI_PIANO_KEY_W {
+                    return;
+                }
+                let w = roll_size.get_untracked().0;
+                let (vs, vsp, _, _) = displayed.get_untracked();
+                let t = position_at(e.location.x.0, w, 0.0, dur_s, dur_s);
+                let grab = if t >= vs && t <= vs + vsp {
+                    t - vs
+                } else {
+                    let next = (t - vsp * 0.5).clamp(0.0, (dur_s - vsp).max(0.0));
+                    view_window.set((next, vsp));
+                    vsp * 0.5
+                };
+                overview_drag.set(Some((grab, vsp)));
+            })
+            .on_responder_move(move |e: &ResponderEvent| {
+                if let Some((grab, vsp)) = overview_drag.get_untracked() {
+                    let w = roll_size.get_untracked().0;
+                    let t = position_at(e.location.x.0, w, 0.0, dur_s, dur_s);
+                    let next = (t - grab).clamp(0.0, (dur_s - vsp).max(0.0));
+                    view_window.set((next, vsp));
+                }
+            })
+            .on_responder_release(move |_: &ResponderEvent| {
+                overview_drag.set(None);
+            })
+            .on_responder_terminate(move |_: &ResponderEvent| {
+                overview_drag.set(None);
+            })
+            .child(
+                canvas(move || {
+                    let (w, _) = roll_size.get();
+                    let (vs, eff_sp, cur_s, _) = displayed.get();
+                    paint_midi_overview_bar(
+                        w,
+                        20.0,
+                        &notes_overview,
+                        min_p,
+                        max_p,
+                        dur_s,
+                        cur_s,
+                        vs,
+                        eff_sp,
+                        clip_range.get(),
+                        dark(),
+                    )
+                })
+                .size_full(),
+            );
+
+        let controls = settings::render(&c, file_controls, clip_range, select_mode, audio_loaded);
+        if audio_loaded {
+            let peaks_paint = Rc::clone(&audio_peaks);
+            let rms_paint = Rc::clone(&audio_rms);
+            let overview_src = if !audio_rms.is_empty() {
+                Rc::clone(&audio_rms)
+            } else {
+                Rc::clone(&audio_peaks)
+            };
+            let fast_wave = fast_sig;
+            let local_wave_state = local.state;
+            let local_wave_grant = local.clone();
+            let local_wave_move = local.clone();
+            let local_wave_rel = local.clone();
+            let local_wave_term = local.clone();
+            let a_scrub_grant = audio_scrub_send.clone();
+            let a_scrub_move = audio_scrub_send.clone();
+            let a_scrub_rel = audio_scrub_send.clone();
+
+            let audio_playback = computed(move || {
+                if is_conn {
+                    let af = &fast_wave.get()["midi"]["audio"];
+                    (
+                        af["positionS"].as_f64().unwrap_or(0.0),
+                        af["playing"] == true && af["paused"] != true,
+                    )
+                } else {
+                    let st = local_wave_state.get();
+                    (st.position_s, st.playing && !st.paused)
+                }
+            });
+
+            let audio_follow = Rc::new(std::cell::Cell::new((false, 0.0_f64, 0.0_f64, audio_dur_s)));
+            let audio_follow_sync = audio_follow.clone();
+            let audio_displayed = computed(move || {
+                let (pos, playing) = audio_playback.get();
+                if let Some((start, span, preview)) = scrubbing.get() {
+                    return (start, span, preview, playing);
+                }
+                let (raw_start, raw_span) = audio_view_window.get();
+                let span = raw_span.clamp(2.0_f64.min(audio_dur_s), audio_dur_s.max(2.0));
+                let max_start = (audio_dur_s - span).max(0.0);
+                let (was_playing, last_start, prev_raw_start, prev_raw_span) =
+                    audio_follow_sync.get();
+                let manual_changed = (raw_start - prev_raw_start).abs() > 1e-6
+                    || (raw_span - prev_raw_span).abs() > 1e-6;
+                let start = if playing {
+                    let base = if !was_playing || manual_changed {
+                        raw_start.clamp(0.0, max_start)
+                    } else {
+                        last_start.clamp(0.0, max_start)
+                    };
+                    let right_edge = base + span * 0.85;
+                    let s = if pos > right_edge {
+                        (pos - span * 0.85).clamp(0.0, max_start)
+                    } else if pos < base {
+                        (pos - span * 0.12).clamp(0.0, max_start)
+                    } else {
+                        base
+                    };
+                    audio_follow_sync.set((true, s, raw_start, raw_span));
+                    s
+                } else if was_playing {
+                    let s = last_start.clamp(0.0, max_start);
+                    audio_follow_sync.set((false, s, s, span));
+                    audio_view_window.set((s, span));
+                    s
+                } else {
+                    let s = raw_start.clamp(0.0, max_start);
+                    audio_follow_sync.set((false, s, raw_start, raw_span));
+                    s
+                };
+                (start, span, pos, playing)
+            });
+
+            let wave_pos_at = move |x: f32, width: f32, start: f64, span: f64| -> f64 {
+                let pad = 12.0_f32;
+                let frac = ((x - pad) / (width - pad * 2.0).max(1.0)).clamp(0.0, 1.0);
+                (start + span * f64::from(frac)).clamp(0.0, audio_dur_s)
+            };
+
+            let wave_canvas = view()
+                .flex_1()
+                .w_full()
+                .min_h(px(140.0))
+                .cursor(Cursor::Pointer)
+                .on_layout(
+                    move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                        let s = (b.size.width.0.max(200.0), b.size.height.0.max(120.0));
+                        let (ow, oh) = roll_size.get_untracked();
+                        if (ow - s.0).abs() > 1.0 || (oh - s.1).abs() > 1.0 {
+                            roll_size.set(s);
+                        }
+                    },
+                )
+                .on_wheel(move |e: &WheelEvent| {
+                    let (dx, dy) = e.delta.xy();
+                    if dx.abs() < 0.05 && dy.abs() < 0.05 {
+                        return;
+                    }
+                    let (mut vs, mut vsp, _, _) = audio_displayed.get_untracked();
+                    let w = roll_size.get_untracked().0;
+                    let pad = 12.0_f32;
+                    let grid_w = (w - pad * 2.0).max(40.0);
+                    let min_sp = 2.0_f64.min(audio_dur_s);
+                    let max_sp = audio_dur_s.max(2.0);
+                    if dx.abs() > 0.05 {
+                        vs = (vs + (f64::from(dx) / f64::from(grid_w)) * vsp * 1.2)
+                            .clamp(0.0, (audio_dur_s - vsp).max(0.0));
+                    }
+                    if dy.abs() > 0.05 {
+                        let anchor_frac =
+                            f64::from(((e.position.x.0 - pad) / grid_w).clamp(0.0, 1.0));
+                        let anchor_t = vs + anchor_frac * vsp;
+                        let factor = if dy < 0.0 { 0.82 } else { 1.22 };
+                        vsp = (vsp * factor).clamp(min_sp, max_sp);
+                        vs = (anchor_t - anchor_frac * vsp)
+                            .clamp(0.0, (audio_dur_s - vsp).max(0.0));
+                    }
+                    audio_view_window.set((vs, vsp));
+                })
+                .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| {
+                    req.claim();
+                }))
+                .keep_touches(true)
+                .on_responder_grant(move |e: &ResponderEvent| {
+                    let (start, span, _, _) = audio_displayed.get_untracked();
+                    let w = roll_size.get_untracked().0;
+                    let pos = wave_pos_at(e.location.x.0, w, start, span);
+                    scrubbing.set(Some((start, span, pos)));
+                    if is_conn {
+                        a_scrub_grant(pos, true);
+                    } else {
+                        local_wave_grant.set_scrubbing(true);
+                        local_wave_grant.seek(pos);
+                    }
+                })
+                .on_responder_move(move |e: &ResponderEvent| {
+                    let Some((start, span, _)) = scrubbing.get_untracked() else {
+                        return;
+                    };
+                    let w = roll_size.get_untracked().0;
+                    let pad = 12.0_f32;
+                    let edge = 36.0_f32;
+                    let left_lim = pad + edge;
+                    let right_lim = (w - pad - edge).max(left_lim + 1.0);
+                    let max_start = (audio_dur_s - span).max(0.0);
+                    let next_start = if e.location.x.0 > right_lim && start < max_start {
+                        let k = f64::from(((e.location.x.0 - right_lim) / edge).clamp(0.15, 2.5));
+                        (start + span * 0.035 * k).min(max_start)
+                    } else if e.location.x.0 < left_lim && start > 0.0 {
+                        let k = f64::from(((left_lim - e.location.x.0) / edge).clamp(0.15, 2.5));
+                        (start - span * 0.035 * k).max(0.0)
+                    } else {
+                        start
+                    };
+                    if (next_start - start).abs() > 1e-6 {
+                        audio_view_window.set((next_start, span));
+                    }
+                    let pos = wave_pos_at(e.location.x.0, w, next_start, span);
+                    scrubbing.set(Some((next_start, span, pos)));
+                    if is_conn {
+                        a_scrub_move(pos, true);
+                    } else {
+                        local_wave_move.seek(pos);
+                    }
+                })
+                .on_responder_release(move |_: &ResponderEvent| {
+                    if let Some((_, _, pos)) = scrubbing.get_untracked() {
+                        scrubbing.set(None);
+                        if is_conn {
+                            a_scrub_rel(pos, false);
+                        } else {
+                            local_wave_rel.set_scrubbing(false);
+                            local_wave_rel.seek(pos);
+                        }
+                    }
+                })
+                .on_responder_terminate(move |_: &ResponderEvent| {
+                    if let Some((_, _, _)) = scrubbing.get_untracked() {
+                        scrubbing.set(None);
+                        if !is_conn {
+                            local_wave_term.set_scrubbing(false);
+                        }
+                    }
+                })
+                .child(
+                    canvas(move || {
+                        let (w, h) = roll_size.get();
+                        let (vs, eff_sp, cur_s, playing) = audio_displayed.get();
+                        paint_audio_waveform_canvas(
+                            w,
+                            h,
+                            &peaks_paint,
+                            &rms_paint,
+                            audio_dur_s,
+                            cur_s,
+                            vs,
+                            eff_sp,
+                            playing,
+                            dark(),
+                        )
+                    })
+                    .size_full(),
+                );
+
+            let audio_overview_bar = view()
+                .w_full()
+                .h(px(20.0))
+                .cursor(Cursor::Pointer)
+                .claim_touches(TouchClaim::on_start().ask(|req: &ClaimRequest| {
+                    req.claim();
+                }))
+                .keep_touches(true)
+                .on_responder_grant(move |e: &ResponderEvent| {
+                    let w = roll_size.get_untracked().0;
+                    let (vs, vsp, _, _) = audio_displayed.get_untracked();
+                    let t = wave_pos_at(e.location.x.0, w, 0.0, audio_dur_s);
+                    let grab = if t >= vs && t <= vs + vsp {
+                        t - vs
+                    } else {
+                        let next = (t - vsp * 0.5).clamp(0.0, (audio_dur_s - vsp).max(0.0));
+                        audio_view_window.set((next, vsp));
+                        vsp * 0.5
+                    };
+                    overview_drag.set(Some((grab, vsp)));
+                })
+                .on_responder_move(move |e: &ResponderEvent| {
+                    if let Some((grab, vsp)) = overview_drag.get_untracked() {
+                        let w = roll_size.get_untracked().0;
+                        let t = wave_pos_at(e.location.x.0, w, 0.0, audio_dur_s);
+                        let next = (t - grab).clamp(0.0, (audio_dur_s - vsp).max(0.0));
+                        audio_view_window.set((next, vsp));
+                    }
+                })
+                .on_responder_release(move |_: &ResponderEvent| {
+                    overview_drag.set(None);
+                })
+                .on_responder_terminate(move |_: &ResponderEvent| {
+                    overview_drag.set(None);
+                })
+                .child(
+                    canvas(move || {
+                        let (w, _) = roll_size.get();
+                        let (vs, eff_sp, cur_s, _) = audio_displayed.get();
+                        paint_audio_overview_bar(
+                            w,
+                            20.0,
+                            &overview_src,
+                            audio_dur_s,
+                            cur_s,
+                            vs,
+                            eff_sp,
+                            dark(),
+                        )
+                    })
+                    .size_full(),
+                );
+
+            let audio_view = view()
+                .flex()
+                .flex_col()
+                .size_full()
+                .min_h(px(0.))
+                .child(top_bar)
+                .child(wave_canvas)
+                .child(audio_overview_bar)
+                .into_element();
+            return (audio_view, controls);
+        }
+
         let piano = view()
             .flex()
             .flex_col()
@@ -472,9 +1223,99 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             .min_h(px(0.))
             .child(top_bar)
             .child(roll_canvas)
+            .child(overview_bar)
             .into_element();
         (piano, controls)
     })
+}
+
+fn audio_scrubber(ctx: StudioCtx) -> impl Fn(f64, bool) + Clone {
+    let pending = Rc::new(std::cell::Cell::new(None::<(f64, bool)>));
+    let busy = Rc::new(std::cell::Cell::new(false));
+    move |pos, active| {
+        pending.set(Some((pos, active)));
+        if busy.replace(true) {
+            return;
+        }
+        let queue = pending.clone();
+        let running = busy.clone();
+        let sender = ctx.clone();
+        ctx.spawn_task(async move {
+            while let Some((position, scrubbing)) = queue.take() {
+                let orch = sender.orch.clone();
+                let reply = nsh_core::element::blocking(move || {
+                    let reply =
+                        orch.call("rtlink", "audio.seek", json!({"positionS": position}));
+                    if scrubbing {
+                        std::thread::sleep(std::time::Duration::from_millis(35));
+                    }
+                    reply
+                })
+                .await;
+                match reply {
+                    Ok(Ok(payload)) if queue.get().is_none() => {
+                        sender.apply_rtlink_payload(payload, None)
+                    }
+                    Ok(Ok(_)) => (),
+                    Ok(Err(e)) => {
+                        sender.push_toast("danger", "进度跳转失败", e);
+                        break;
+                    }
+                    Err(_) => {
+                        sender.push_toast("danger", "进度跳转失败", "通信任务异常退出");
+                        break;
+                    }
+                }
+            }
+            running.set(false);
+        });
+    }
+}
+
+fn midi_scrubber(ctx: StudioCtx) -> impl Fn(f64, bool) + Clone {
+    let pending = Rc::new(std::cell::Cell::new(None::<(f64, bool)>));
+    let busy = Rc::new(std::cell::Cell::new(false));
+    move |pos, active| {
+        pending.set(Some((pos, active)));
+        if busy.replace(true) {
+            return;
+        }
+        let queue = pending.clone();
+        let running = busy.clone();
+        let sender = ctx.clone();
+        ctx.spawn_task(async move {
+            while let Some((position, scrubbing)) = queue.take() {
+                let orch = sender.orch.clone();
+                let reply = nsh_core::element::blocking(move || {
+                    let reply = orch.call(
+                        "rtlink",
+                        "midi.seek",
+                        json!({"positionS": position, "scrubbing": scrubbing}),
+                    );
+                    if scrubbing {
+                        std::thread::sleep(std::time::Duration::from_millis(12));
+                    }
+                    reply
+                })
+                .await;
+                match reply {
+                    Ok(Ok(payload)) if queue.get().is_none() => {
+                        sender.apply_rtlink_payload(payload, None)
+                    }
+                    Ok(Ok(_)) => (),
+                    Ok(Err(e)) => {
+                        sender.push_toast("danger", "参数更新失败", e);
+                        break;
+                    }
+                    Err(_) => {
+                        sender.push_toast("danger", "参数更新失败", "通信任务异常退出");
+                        break;
+                    }
+                }
+            }
+            running.set(false);
+        });
+    }
 }
 
 fn position_at(x: f32, width: f32, start: f64, span: f64, duration: f64) -> f64 {
