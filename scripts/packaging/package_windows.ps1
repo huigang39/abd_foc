@@ -28,7 +28,8 @@ param(
     [int]$Jobs = 3,
     [string]$UpdateUrl = 'https://github.com/huigang39/abd_foc/releases/latest/download/latest.json',
     [string]$DownloadBaseUrl,
-    [string]$ReleaseNotesFile
+    [string]$ReleaseNotesFile,
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = 'Stop'
@@ -176,6 +177,15 @@ try {
     $env:CARGO_ENCODED_RUSTFLAGS = '-C' + [char]31 + 'target-feature=+crt-static'
     & cargo build --release --locked --offline -j $Jobs --workspace --bins --target $buildTarget --target-dir $BuildDirectory
     if ($LASTEXITCODE -ne 0) { throw "Release build failed ($LASTEXITCODE)." }
+    $env:CARGO_ENCODED_RUSTFLAGS = $previousFlags
+
+    if (-not $SkipTests) {
+        $python = Get-Command python -ErrorAction SilentlyContinue
+        if (-not $python) { $python = Get-Command py -ErrorAction Stop }
+        $pythonArgs = if ($python.Name -like 'py*') { @('-3') } else { @() }
+        & $python.Source @pythonArgs (Join-Path $repoRoot 'tests/run.py') --offline --bin-dir (Join-Path $BuildDirectory "$buildTarget/release")
+        if ($LASTEXITCODE -ne 0) { throw "Pre-release tests failed ($LASTEXITCODE)." }
+    }
 
     $metadataJson = & cargo metadata --locked --offline --format-version 1 --filter-platform $buildTarget
     if ($LASTEXITCODE -ne 0) { throw "Cargo metadata failed ($LASTEXITCODE)." }

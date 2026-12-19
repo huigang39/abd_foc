@@ -7,6 +7,7 @@ cd "$REPO_ROOT"
 VERSION=""
 ARCH=""
 SKIP_BUILD=0
+SKIP_TESTS=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -22,6 +23,10 @@ while [ $# -gt 0 ]; do
             SKIP_BUILD=1
             shift
             ;;
+        --skip-tests)
+            SKIP_TESTS=1
+            shift
+            ;;
         *)
             echo "Unknown argument: $1" >&2
             exit 1
@@ -31,9 +36,17 @@ done
 
 if [ -z "$VERSION" ]; then
     VERSION=$(python3 -c '
-import tomllib
+import re
 from pathlib import Path
-print(tomllib.loads(Path("applications/workbench/Cargo.toml").read_text())["package"]["version"])
+text = Path("applications/workbench/Cargo.toml").read_text(encoding="utf-8")
+try:
+    import tomllib
+    print(tomllib.loads(text)["package"]["version"])
+except ModuleNotFoundError:
+    match = re.search(r"^version\s*=\s*\"([^\"]+)\"", text, re.MULTILINE)
+    if not match:
+        raise SystemExit("Unable to parse version from applications/workbench/Cargo.toml")
+    print(match.group(1))
 ')
 fi
 
@@ -68,6 +81,11 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
     export CARGO_PROFILE_RELEASE_OPT_LEVEL="2"
     cargo build --locked --release --target "$RUST_TARGET" --target-dir "$TARGET_DIR" \
         -p rtstudio -p rtcode -p rtlink -p rtscope --bins
+    unset CARGO_ENCODED_RUSTFLAGS CARGO_PROFILE_RELEASE_STRIP CARGO_PROFILE_RELEASE_CODEGEN_UNITS CARGO_PROFILE_RELEASE_OPT_LEVEL
+fi
+
+if [ "$SKIP_TESTS" -eq 0 ]; then
+    python3 "$REPO_ROOT/tests/run.py" --bin-dir "$BIN_DIR"
 fi
 
 OUT_DIR="$REPO_ROOT/dist/ABD-FOC/v$VERSION"

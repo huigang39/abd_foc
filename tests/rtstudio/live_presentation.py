@@ -143,7 +143,20 @@ def run(studio, temp, wide, check_codex):
     shutil.copytree(ROOT / "catalog", catalog)
     shutil.copytree(ROOT / "codebase", library)
     name = source.name + ".rtstudio.json"
-    workbench = json.loads((source / name).read_bytes())
+    workbench_file = source / name
+    if workbench_file.is_file():
+        workbench = json.loads(workbench_file.read_bytes())
+    else:
+        workbench = {
+            "schema": "rtstudio-workbench/v1",
+            "name": source.name,
+            "extends": "../../catalog/templates/joint-module.rtstudio.json",
+            "project": f"{source.name}.rtcode.json",
+            "rtlinkProfile": f"{source.name}.rtlink.json",
+            "rtscopeProfile": f"{source.name}.rtscope.json",
+            "overrides": {},
+            "custom": {},
+        }
     if wide:
         workbench["overrides"] = {"window": {"width": 2320, "minWidth": 2240}}
     (project.parent / name).write_text(json.dumps(workbench), encoding="utf-8")

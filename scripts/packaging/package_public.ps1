@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$')][string]$Version,
     [string]$SigningKey = "$env:USERPROFILE\.abd-foc-release\ABD-FOC-Releases.pk8",
     [string]$Iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe",
-    [switch]$UseStagedBinaries
+    [switch]$UseStagedBinaries,
+    [switch]$SkipTests
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -16,13 +17,30 @@ try {
     if ($UseStagedBinaries) {
         $bins = "target/public-bins/$Version"
     } else {
-        $env:RTSTUDIO_RELEASE_VERSION = $Version
-        $env:CARGO_ENCODED_RUSTFLAGS = @('-C','target-feature=+crt-static','--remap-path-prefix',"$repoRoot=.",'--remap-path-prefix',"$env:USERPROFILE=/build/user") -join [char]31
-        $env:CARGO_PROFILE_RELEASE_STRIP = 'debuginfo'
-        $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '16'
-        $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = '2'
-        cargo build --locked --release --target x86_64-pc-windows-msvc --target-dir $target --workspace --bins
-        if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+        $prevReleaseVersion = $env:RTSTUDIO_RELEASE_VERSION
+        $prevRustflags = $env:CARGO_ENCODED_RUSTFLAGS
+        $prevStrip = $env:CARGO_PROFILE_RELEASE_STRIP
+        $prevCodegen = $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS
+        $prevOpt = $env:CARGO_PROFILE_RELEASE_OPT_LEVEL
+        try {
+            $env:RTSTUDIO_RELEASE_VERSION = $Version
+            $env:CARGO_ENCODED_RUSTFLAGS = @('-C','target-feature=+crt-static','--remap-path-prefix',"$repoRoot=.",'--remap-path-prefix',"$env:USERPROFILE=/build/user") -join [char]31
+            $env:CARGO_PROFILE_RELEASE_STRIP = 'debuginfo'
+            $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '16'
+            $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = '2'
+            cargo build --locked --release --target x86_64-pc-windows-msvc --target-dir $target --workspace --bins
+            if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+        } finally {
+            $env:RTSTUDIO_RELEASE_VERSION = $prevReleaseVersion
+            $env:CARGO_ENCODED_RUSTFLAGS = $prevRustflags
+            $env:CARGO_PROFILE_RELEASE_STRIP = $prevStrip
+            $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $prevCodegen
+            $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = $prevOpt
+        }
+    }
+    if (-not $SkipTests) {
+        python -X utf8 (Join-Path $repoRoot 'tests/run.py') --bin-dir (Resolve-Path $bins).Path
+        if ($LASTEXITCODE -ne 0) { throw "Pre-release tests failed ($LASTEXITCODE)." }
     }
     $publisher = Join-Path $bins 'rt-publish.exe'
     $repo = 'huigang39/ABD-FOC-Releases'

@@ -14,6 +14,8 @@ python tests/rtstudio/release_upgrade.py --stable 0.2.5 --candidate 0.2.6 --rein
 python tests/rtstudio/release_upgrade.py --stable 0.2.5 --candidate 0.2.6
 ```
 
+`package_public.ps1`、`package_windows.ps1` 和 `package_macos.sh` 在编译完可执行文件后，默认会先用待打包的二进制目录执行 `tests/run.py --bin-dir <目录>`，任一项失败即中止打包；仅在明确需要跳过时传入 `-SkipTests`（macOS 为 `--skip-tests`）。
+
 检查 `dist/ABD-FOC/v<版本>` 的安装包、更新 ZIP、三个组件 ZIP、`app-update.json`、`components.json` 和 `SHA256SUMS.txt`。用这八个文件在发布仓库创建草稿，核对远端 SHA-256 后发布。每个正式版均需包含两份签名清单。安装包名为 `ABD-FOC-<版本>-windows-x64-setup.exe`，应用更新包名为 `ABD-FOC-<版本>-windows-x64.zip`。发布前核对签名清单的 `archive`、GitHub 附件文件名和 `SHA256SUMS.txt` 一致。
 
 `public_components.py` 按 `codebase/library.json` 的文件清单打包源码库，核对审核过的源码摘要，并按上游提交和 Git 对象校验厂商文件。需要 Git、Python、gh 和 curl。发布前核实脚本中的摘要、提交及许可范围，并用生成的组件包实际编译工程。发布后执行 `python tests/rtstudio/release_components.py <payload目录> --online` 测试在线安装。各版本使用不同标签，预发布版本标记为 prerelease。安装程序提供 SHA-256 校验，更新清单使用 Ed25519 签名。每次启动切换前，程序会核对已暂存文件，启动后检查三个服务。失败时保留上个可用版本并暂停自动更新。

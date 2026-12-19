@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      with_gui:
+        description: "Run RTStudio GUI smoke tests in addition to headless checks"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONUTF8: "1"
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS
+            os: macos-latest
+          - label: Windows
+            os: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Ensure host GCC on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
+            foreach ($dir in @('C:\msys64\mingw64\bin', 'C:\msys64\ucrt64\bin', 'C:\mingw64\bin')) {
+              if (Test-Path (Join-Path $dir 'gcc.exe')) {
+                Add-Content -Path $env:GITHUB_PATH -Value $dir
+                $env:PATH = "$dir;$env:PATH"
+                break
+              }
+            }
+          }
+          gcc --version
+
+      - name: Run regression suite
+        shell: bash
+        run: |
+          EXTRA_ARGS=()
+          if [ "${{ inputs.with_gui }}" = "true" ]; then
+            EXTRA_ARGS+=(--with-gui)
+          fi
+          python tests/run.py --ci --keep-going "${EXTRA_ARGS[@]}" \
+            --json-report "target/test-report-${{ matrix.label }}.json"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report_path = Path("target") / f"test-report-{os.environ['MATRIX_LABEL']}.json"
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if not report_path.is_file() or not summary_path:
+              raise SystemExit(0)
+          data = json.loads(report_path.read_text(encoding="utf-8"))
+          lines = [
+              f"### {os.environ['MATRIX_LABEL']} 回归测试汇总 (`{data['commit']}`)",
+              "",
+              f"- 结果：{'通过' if data['ok'] else '失败'}（{data['passed']} 通过 / {data['failed']} 失败 / {data['skipped']} 跳过，耗时 {data['totalSeconds']}s）",
+              "",
+              "| 测试项 | 状态 | 耗时 | 说明 |",
+              "| --- | --- | ---: | --- |",
+          ]
+          for step in data["steps"]:
+              lines.append(
+                  f"| `{step['name']}` | **{step['status']}** | {step['seconds']:.2f}s | {step['detail']} |"
+              )
+          lines.append("")
+          with open(summary_path, "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines))
+          PY
+        env:
+          MATRIX_LABEL: ${{ matrix.label }}
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report-${{ matrix.label }}
+          path: target/test-report-${{ matrix.label }}.json
+          if-no-files-found: ignore
