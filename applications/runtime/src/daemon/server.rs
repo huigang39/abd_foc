@@ -112,16 +112,22 @@ pub fn run_daemon(
                 guard.live_jlink = live_jlink;
                 guard.track_device_faults();
 
-                if !guard.pending_scope_rows.is_empty()
-                    && (last_scope_flush.elapsed() >= Duration::from_millis(8)
-                        || guard.pending_scope_rows.len() >= 128)
-                {
+                let has_rpcs = !guard.pending_scope_rpcs.is_empty();
+                let flush_rows = !guard.pending_scope_rows.is_empty()
+                    && (has_rpcs
+                        || last_scope_flush.elapsed() >= Duration::from_millis(8)
+                        || guard.pending_scope_rows.len() >= 128);
+                if flush_rows || has_rpcs {
                     if let Some(port) = guard.resolve_scope_port() {
-                        if scope_stream::enqueue(&scope_tx, &mut guard, port) {
+                        if flush_rows && scope_stream::enqueue(&scope_tx, &mut guard, port) {
                             last_scope_flush = Instant::now();
+                        }
+                        if has_rpcs {
+                            scope_stream::enqueue_rpcs(&scope_tx, &mut guard, port);
                         }
                     } else {
                         guard.pending_scope_rows.clear();
+                        guard.pending_scope_rpcs.clear();
                     }
                 }
             }
@@ -178,7 +184,10 @@ fn handle_client(stream: TcpStream, state: Arc<Mutex<RtlinkDaemonState>>) {
                     let _ = writer.flush();
                     std::process::exit(0);
                 }
-                if req["method"].as_str() == Some("conn.flash") {
+                if matches!(
+                    req["method"].as_str(),
+                    Some("conn.flash" | "conn.erase_backup")
+                ) {
                     let need_wait = state
                         .lock()
                         .map(|g| g.mbox_release_requested)
@@ -191,7 +200,11 @@ fn handle_client(stream: TcpStream, state: Arc<Mutex<RtlinkDaemonState>>) {
                     records::characteristics::dispatch(&state, &req)
                 } else if req["method"] == "conn.clear_fault" {
                     fault_reset::dispatch(&state, &req)
-                } else if req["method"] == "conn.flash" && req["params"]["streamProgress"] == true {
+                } else if matches!(
+                    req["method"].as_str(),
+                    Some("conn.flash" | "conn.erase_backup")
+                ) && req["params"]["streamProgress"] == true
+                {
                     flash_progress::dispatch(&state, &req, &mut writer)
                 } else {
                     parameters::dispatch(&state, &req)

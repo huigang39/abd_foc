@@ -154,6 +154,7 @@ static bool initialize(void *context, uint32_t session) {
 
 static bool start(void *context) {
     (void)context;
+    application_runtime_refresh_clock();
     return hardware_runtime_start();
 }
 

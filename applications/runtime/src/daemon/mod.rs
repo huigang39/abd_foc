@@ -110,6 +110,8 @@ pub struct RtlinkDaemonState {
     pub excitation_amp: f64,
     pub excitation_freq_hz: f64,
     pub waveform_running: bool,
+    pub(super) sensorless_enabled: bool,
+    pub(super) host_capabilities: Option<u32>,
     motion_reset_revision: u64,
     jog_deadline: Option<Instant>,
     pp_hold: motion::PositionEdge,
@@ -141,6 +143,7 @@ pub struct RtlinkDaemonState {
     pub mbox_commit: u32,
     pub mbox_sequence: u32,
     last_mbox_feedback: Option<(u32, Instant)>,
+    mbox_storage_busy: bool,
     pub mbox_release_requested: bool,
     pub reboot_requested: bool,
     fault_reset: Option<fault_reset::Pending>,
@@ -152,6 +155,7 @@ pub struct RtlinkDaemonState {
     pub last_diag_poll_at: Option<Instant>,
     scope_layout: telemetry::batch::Layout,
     pending_scope_rows: telemetry::batch::Rows,
+    pending_scope_rpcs: VecDeque<(&'static str, Value)>,
 }
 
 impl RtlinkDaemonState {
@@ -216,6 +220,8 @@ impl RtlinkDaemonState {
             excitation_amp: 2.0,
             excitation_freq_hz: 1.0,
             waveform_running: false,
+            sensorless_enabled: false,
+            host_capabilities: None,
             motion_reset_revision: 0,
             jog_deadline: None,
             pp_hold: Default::default(),
@@ -251,6 +257,7 @@ impl RtlinkDaemonState {
             mbox_commit: 0,
             mbox_sequence: 0,
             last_mbox_feedback: None,
+            mbox_storage_busy: false,
             mbox_release_requested: false,
             reboot_requested: false,
             fault_reset: None,
@@ -262,11 +269,12 @@ impl RtlinkDaemonState {
             last_diag_poll_at: None,
             scope_layout: Default::default(),
             pending_scope_rows: Default::default(),
+            pending_scope_rpcs: VecDeque::new(),
         };
 
         if let Some(p) = profile_path {
             if let Err(e) = s.load_profile_file(p) {
-                s.push_log("warn", "rtlink", format!("加载设备描述包失败：{e}"));
+                s.push_log("warn", "rtlink", format!("加载设备描述包失败: {e}"));
             }
         }
         s.push_log("info", "rtlink", "rtlink 通信服务已就绪");
@@ -363,29 +371,70 @@ impl RtlinkDaemonState {
             }
         }
 
-        self.sdo_values.clear();
+        let changed_project = normalized_project_dir(self.profile.base_dir.as_deref())
+            != normalized_project_dir(prof.base_dir.as_deref())
+            || self.profile.name != prof.name;
+        let same_live_target = self.connected
+            && !changed_project
+            && self.profile.mailbox_base_address() == prof.mailbox_base_address()
+            && parameters::address(&self.profile).is_some()
+            && parameters::address(&self.profile) == parameters::address(&prof);
+
+        if !same_live_target {
+            self.sdo_values.clear();
+        }
         for entry in &prof.sdo {
             let init_val = entry.default_value.clone().unwrap_or_else(|| json!(0.0));
-            self.sdo_values.insert(entry.key().to_owned(), init_val);
+            if same_live_target {
+                self.sdo_values
+                    .entry(entry.key().to_owned())
+                    .or_insert(init_val);
+            } else {
+                self.sdo_values.insert(entry.key().to_owned(), init_val);
+            }
         }
 
-        self.txpdo_values.clear();
+        if !same_live_target {
+            self.txpdo_values.clear();
+        }
         for entry in &prof.pdo.txpdo {
             let init = entry.default_value.as_ref().and_then(as_f64).unwrap_or(0.0);
-            self.txpdo_values.insert(entry.key().to_owned(), init);
+            if same_live_target {
+                self.txpdo_values
+                    .entry(entry.key().to_owned())
+                    .or_insert(init);
+            } else {
+                self.txpdo_values.insert(entry.key().to_owned(), init);
+            }
         }
 
-        self.rxpdo_actual_values.clear();
+        if !same_live_target {
+            self.rxpdo_actual_values.clear();
+        }
         for entry in &prof.pdo.rxpdo {
             let init = entry.default_value.as_ref().and_then(as_f64).unwrap_or(0.0);
-            self.rxpdo_actual_values
-                .insert(entry.key().to_owned(), init);
+            if same_live_target {
+                self.rxpdo_actual_values
+                    .entry(entry.key().to_owned())
+                    .or_insert(init);
+            } else {
+                self.rxpdo_actual_values
+                    .insert(entry.key().to_owned(), init);
+            }
         }
 
-        self.rxpdo_values.clear();
+        if !same_live_target {
+            self.rxpdo_values.clear();
+        }
         for entry in &prof.pdo.rxpdo {
             let init = entry.default_value.clone().unwrap_or_else(|| json!(0));
-            self.rxpdo_values.insert(entry.key().to_owned(), init);
+            if same_live_target {
+                self.rxpdo_values
+                    .entry(entry.key().to_owned())
+                    .or_insert(init);
+            } else {
+                self.rxpdo_values.insert(entry.key().to_owned(), init);
+            }
         }
         for entry in &prof.pdo.host_commands {
             let init = entry.default_value.clone().unwrap_or_else(|| json!(0));
@@ -404,7 +453,6 @@ impl RtlinkDaemonState {
             }
         }
 
-        let changed_project = self.profile.base_dir != prof.base_dir;
         let name = prof.name.clone();
         self.motion_catalog = motion::catalog::Catalog::from_profile(&prof);
         self.profile = prof;
@@ -433,9 +481,12 @@ impl RtlinkDaemonState {
         self.workflow_active_variant.clear();
         self.workflow_scatter.clear();
         self.archive.cancel();
-        self.diagnostics.reset();
-        self.parameters.reset();
-        self.finish_fault_reset(Err("设备配置已切换".into()));
+        if !same_live_target {
+            self.diagnostics.reset();
+            self.parameters
+                .reset_with_reason("设备配置已切换，请重新读取参数");
+            self.finish_fault_reset(Err("设备配置已切换".into()));
+        }
         self.pending_flag_pulses.clear();
         self.pending_ctrl_pulses.clear();
         self.last_cmd_write_at = None;
@@ -665,5 +716,20 @@ impl HardwareOptions {
         if state.network_adapters.is_empty() {
             state.network_adapters = self.network;
         }
+    }
+}
+
+fn normalized_project_dir(path: Option<&Path>) -> Option<String> {
+    let raw = path?.display().to_string();
+    let trimmed = raw
+        .trim_start_matches(r"\\?\")
+        .trim_end_matches(['\\', '/']);
+    #[cfg(windows)]
+    {
+        Some(trimmed.replace('/', "\\").to_ascii_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        Some(trimmed.to_owned())
     }
 }

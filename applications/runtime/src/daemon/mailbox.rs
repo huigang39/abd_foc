@@ -122,13 +122,13 @@ impl RtlinkDaemonState {
             .mailbox_base_address()
             .ok_or("当前配置缺少有效的主邮箱地址")?;
         let mut buf = [0; 256];
-        read(base, &mut buf[..12]).map_err(|e| format!("读取主邮箱失败（0x{base:08X}），{e}"))?;
+        read(base, &mut buf[..12]).map_err(|e| format!("读取主邮箱失败 (0x{base:08X}), {e}"))?;
         if word(&buf, 0) != expected_magic(&spec)
             || !matches!(word(&buf, 4), 3 | 4)
             || word(&buf, 8) != 256
         {
             return Err(format!(
-                "设备主邮箱不可用（0x{base:08X}），请核对工程与设备固件"
+                "设备主邮箱不可用 (0x{base:08X}), 请核对工程与设备固件"
             ));
         }
         if self.profile.connection.parameters_address.is_some()
@@ -160,6 +160,8 @@ impl RtlinkDaemonState {
                     return Err("设备未接受失能握手，请检查控制模式与会话占用".into());
                 }
                 self.last_mbox_feedback = Some((word(&buf, 100), Instant::now()));
+                self.mbox_storage_busy = false;
+                self.record_host_capabilities(&buf);
                 return Ok(());
             }
             self.write_seqlock_mailbox_command(&write, base, &spec, &buf, Request::Claim, 0.0)?;
@@ -228,6 +230,7 @@ impl RtlinkDaemonState {
         );
         let release = send(Request::Release);
         self.last_mbox_feedback = None;
+        self.mbox_storage_busy = false;
         self.parameters.reset();
         result.and(release)
     }
@@ -239,8 +242,9 @@ impl RtlinkDaemonState {
     ) -> Result<(), String> {
         self.reset_link_commands();
         self.last_mbox_feedback = None;
+        self.mbox_storage_busy = false;
         if let Err(reason) = self.claim_mailbox(read, write) {
-            let message = format!("已检测到 J-Link 调试器，但连接关节失败：{reason}");
+            let message = format!("已检测到 J-Link 调试器, 但连接关节失败: {reason}");
             self.push_log("warn", "connect", &message);
             return Err(message);
         }
@@ -309,7 +313,7 @@ impl RtlinkDaemonState {
 
         if word(mbox_snapshot, 0) != expected_magic {
             return Err(format!(
-                "设备固件通信协议标识不匹配（0x{:08X}），请核对工程与固件版本",
+                "设备固件通信协议标识不匹配 (0x{:08X}), 请核对工程与固件版本",
                 word(mbox_snapshot, 0)
             ));
         }
@@ -354,7 +358,7 @@ impl RtlinkDaemonState {
             } else {
                 want_cw
             };
-            (1u32, self.pp_controlword(stepped_cw, cur_statusword), 0u8)
+            (1u32, self.command_controlword(stepped_cw, cur_statusword), 0u8)
         };
 
         self.mbox_sequence = self.mbox_sequence.wrapping_add(1);
@@ -528,7 +532,7 @@ impl RtlinkDaemonState {
         } else {
             want_cw
         };
-        self.pp_controlword(stepped_cw, cur_statusword).hash(&mut h);
+        self.command_controlword(stepped_cw, cur_statusword).hash(&mut h);
         self.pp_hold.hash(&mut h);
         self.rxpdo_values
             .get("mode")
@@ -574,6 +578,7 @@ impl RtlinkDaemonState {
     }
 
     pub(super) fn decode_mailbox_readback(&mut self, buf: &[u8; 256], request_ok: bool) -> bool {
+        self.record_host_capabilities(buf);
         let mut got_any = false;
         for entry in &self.profile.pdo.rxpdo {
             let Some(off) = entry.effective_mailbox_offset().map(|v| v as usize) else {
@@ -596,22 +601,33 @@ impl RtlinkDaemonState {
         buf: &[u8; 256],
         now: Instant,
     ) -> Result<bool, String> {
+        const HOST_STATUS_STORAGE_BUSY: u32 = 5;
+        const STORAGE_BUSY_DEADLINE: Duration = Duration::from_secs(6);
         let (previous, at) = self.last_mbox_feedback.ok_or("尚未确认设备会话")?;
-        if now.saturating_duration_since(at) >= spec.command_deadline() {
+        let header_ok = word(buf, 0) == expected_magic(spec)
+            && matches!(word(buf, 4), 3 | 4)
+            && word(buf, 8) == 256
+            && valid_feedback(buf);
+        let frame_storage_busy = header_ok && word(buf, 104) == HOST_STATUS_STORAGE_BUSY;
+        if frame_storage_busy {
+            self.mbox_storage_busy = true;
+        }
+        let deadline = if self.mbox_storage_busy {
+            spec.command_deadline().max(STORAGE_BUSY_DEADLINE)
+        } else {
+            spec.command_deadline()
+        };
+        if now.saturating_duration_since(at) >= deadline {
             return Err("实时反馈超时，请检查 SWD 速率与接线".into());
         }
-        if word(buf, 0) != expected_magic(spec)
-            || !matches!(word(buf, 4), 3 | 4)
-            || word(buf, 8) != 256
-            || word(buf, 100) == previous
-            || !valid_feedback(buf)
-        {
+        if !header_ok || word(buf, 100) == previous {
             return Ok(false);
         }
         if !owned_by(buf, spec.session_id()) {
             return Err("固件已失去本次控制会话，请重新连接".into());
         }
         self.last_mbox_feedback = Some((word(buf, 100), now));
+        self.mbox_storage_busy = frame_storage_busy;
         if let Some(reset) = self.fault_reset.as_mut()
             && let Some((commit, control)) = reset.awaiting_echo
             && word(buf, 236) & 1 != 0
@@ -703,10 +719,15 @@ impl RtlinkDaemonState {
                 |addr, out| jl.read(addr, out),
                 |addr, data| jl.write(addr, data),
             );
-        } else if self
-            .last_diag_poll_at
-            .is_none_or(|t| t.elapsed() >= Duration::from_millis(250))
-        {
+            self.reconcile_sensorless(true);
+        } else if self.last_diag_poll_at.is_none_or(|t| {
+            let interval = if self.fault_reset.is_some() {
+                Duration::from_millis(40)
+            } else {
+                Duration::from_millis(250)
+            };
+            t.elapsed() >= interval
+        }) {
             self.diagnostics.poll_via_raw(
                 &self.profile,
                 |addr, out| jl.read(addr, out),
@@ -990,8 +1011,26 @@ mod tests {
             s.new_feedback(&spec, &live, start + spec.command_deadline())
                 .is_err()
         );
-        assert!(s.new_feedback(&spec, &live, now).unwrap());
-        assert_eq!(s.last_mbox_feedback, Some((4, now)));
+        let mut busy = feedback(2, 2, spec.session_id());
+        busy[104..108].copy_from_slice(&5u32.to_le_bytes());
+        let crc = RtlinkDaemonState::seqlock_crc(&[&busy[104..120], &busy[124..]]);
+        busy[120..124].copy_from_slice(&crc.to_le_bytes());
+        let resumed = start + Duration::from_secs(2);
+        assert!(!s.new_feedback(&spec, &busy, resumed).unwrap());
+        // Torn seqlock read while firmware transitions out of storage busy must keep the 6s deadline.
+        assert!(
+            !s.new_feedback(&spec, &feedback(3, 2, spec.session_id()), resumed)
+                .unwrap()
+        );
+        assert!(s.new_feedback(&spec, &busy, start + Duration::from_secs(6)).is_err());
+        // First normal feedback after Flash finishes (>100ms later) must succeed and restore normal deadline.
+        assert!(s.new_feedback(&spec, &live, resumed).unwrap());
+        assert_eq!(s.last_mbox_feedback, Some((4, resumed)));
+        assert!(!s.mbox_storage_busy);
+        assert!(
+            s.new_feedback(&spec, &feedback(6, 2, spec.session_id()), resumed + spec.command_deadline())
+                .is_err()
+        );
     }
 
     #[test]

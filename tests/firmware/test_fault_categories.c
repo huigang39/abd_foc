@@ -270,9 +270,54 @@ static void test_sensorless_software_faults(void) {
     assert(!sensorless_failure_reason(0) && !sensorless_reason(CAL_ENCODER_FLOW_TIMEOUT));
 }
 
+static void test_encoder_recalibration_invalidates_electrical_zero(void) {
+    for (uint8_t kind = 1u; kind <= 3u; ++kind) {
+        DriveState d = encoder_test_state();
+        d.command.calibration_kind = d.calibration_kind = kind;
+        d.config.encoder_calibration_observer = 0;
+        d.config.angle_source = ANGLE_ENCODER;
+        d.config.electrical_fault_enabled = true;
+        d.config.fault_enabled_mask = FAULT_ELECTRICAL_OFFSET;
+        d.aligned = true;
+        d.electrical_offset_rad = -1.6f;
+        d.encoder_direction = 1.0f;
+        d.calibration_cycles = 20u;
+        d.position_origin_ready = true;
+        calibration_stage_alignment(&d);
+        d.encoder_calibration_requested = true;
+        d.sample.frame.encoder_calibration_completed = true;
+        encoder_nonlinearity_step(&d, 2000000u);
+        calibration_settle_alignment(&d);
+        assert(!d.calibrating && d.encoder_calibration_progress == ((0x11u << 16) | 1000u));
+        d.command.calibrate = false;
+        fault_update_diagnostics(&d, &(DriveMonitor){0}, 1000u, 1000u);
+        if (kind == 1u || kind == 2u) {
+            assert(!d.aligned && d.electrical_offset_rad == 0.0f && d.calibration_cycles == 0u);
+            assert(!d.position_origin_ready);
+            assert((d.policy_faults & FAULT_ELECTRICAL_OFFSET) != 0u);
+        } else {
+            assert(d.aligned && d.electrical_offset_rad == -1.6f);
+            assert((d.policy_faults & FAULT_ELECTRICAL_OFFSET) == 0u);
+        }
+    }
+    DriveState failed = encoder_test_state();
+    failed.command.calibration_kind = failed.calibration_kind = 2u;
+    failed.aligned = true;
+    failed.electrical_offset_rad = -1.6f;
+    failed.encoder_direction = 1.0f;
+    calibration_stage_alignment(&failed);
+    failed.encoder_calibration_requested = true;
+    failed.sample.frame.encoder_calibration_failed = true;
+    failed.sample.frame.encoder_calibration_progress = 0xe1u << 24;
+    encoder_nonlinearity_step(&failed, 1000u);
+    calibration_settle_alignment(&failed);
+    assert(!failed.calibrating && failed.aligned && failed.electrical_offset_rad == -1.6f);
+}
+
 int main(void) {
     test_sensorless_software_faults();
     test_encoder_error_sources();
+    test_encoder_recalibration_invalidates_electrical_zero();
     test_reason_policies();
     assert(FAULT_SENSORLESS_CONTROL == (1u << 30));
     assert(FAULT_SENSORLESS == FAULT_SENSORLESS_CONTROL);

@@ -52,8 +52,14 @@ impl MidiRuntime {
             "releaseMs": self.release_ms,
             "amplitudeA": self.amplitude_a,
             "rate": self.rate,
+            "effectiveRate": self.effective_rate,
             "volumePct": (self.volume * 100.0).round(),
             "transpose": self.transpose,
+            "speedLink": self.speed_link.as_str(),
+            "speedLinkMaxRadS": self.speed_link_max_rad_s,
+            "speedLinkRefRadS": self.speed_link_ref_rad_s,
+            "speedLinkDirection": if self.speed_link_bidirectional { "bidirectional" } else { "unidirectional" },
+            "linkedSpeedRadS": self.linked_speed_rad_s,
             "minPitch": min_p,
             "maxPitch": max_p,
             "notes": notes_json
@@ -67,7 +73,10 @@ impl MidiRuntime {
             "paused": self.paused,
             "positionS": self.position_s,
             "durationS": self.duration_s(),
-            "activeHz": self.active_hz
+            "activeHz": self.active_hz,
+            "speedLink": self.speed_link.as_str(),
+            "effectiveRate": self.effective_rate,
+            "linkedSpeedRadS": self.linked_speed_rad_s
         })
     }
 }

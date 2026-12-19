@@ -244,6 +244,13 @@ impl ProjectService {
                         }));
                     }
                 }
+                if !crate::control_loops::selected(&self.configuration, "torque") {
+                    for param in &mut visible_params {
+                        if matches!(param["key"].as_str(), Some("speedDivider" | "pdDivider")) {
+                            param["label"] = json!("控制任务分频系数");
+                        }
+                    }
+                }
             }
             if mod_id == "algo-current" {
                 let owner = "hw-peripherals";

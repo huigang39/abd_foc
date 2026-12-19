@@ -6,7 +6,7 @@ const SETTLE: Duration = Duration::from_millis(40);
 
 pub(super) struct Pending {
     started: Instant,
-    released: bool,
+    released_at: Option<Instant>,
     pub(super) awaiting_echo: Option<(u32, u16)>,
     can_echo: Option<u16>,
     healthy_since: Option<Instant>,
@@ -41,13 +41,13 @@ impl RtlinkDaemonState {
         self.pending_ctrl_pulses.extend([6, 128, 6]);
         self.fault_reset = Some(Pending {
             started: Instant::now(),
-            released: false,
+            released_at: None,
             awaiting_echo: None,
             can_echo: None,
             healthy_since: None,
             reply,
         });
-        self.push_log("info", "control", "已请求清除故障，等待设备确认");
+        self.push_log("info", "control", "已请求清除故障, 等待设备确认");
         self.revision += 1;
         Ok(())
     }
@@ -91,9 +91,9 @@ impl RtlinkDaemonState {
     pub(super) fn fault_reset_sent(&mut self) {
         if self.pending_ctrl_pulses.is_empty()
             && let Some(reset) = self.fault_reset.as_mut()
-            && !reset.released
+            && reset.released_at.is_none()
         {
-            reset.released = true;
+            reset.released_at = Some(Instant::now());
             self.diagnostics.request_refresh();
             self.last_diag_poll_at = None;
         }
@@ -134,9 +134,9 @@ impl RtlinkDaemonState {
         let Some(reset) = self.fault_reset.as_mut() else {
             return;
         };
-        if !reset.released {
+        let Some(released_at) = reset.released_at else {
             return;
-        }
+        };
         let status = self.txpdo_values.get("statusword").copied();
         let faults = self.txpdo_values.get("fault_bits").copied();
         let healthy = status.is_some_and(|sw| sw.is_finite() && (sw as u16 & 0x006f) == 0x21)
@@ -155,7 +155,7 @@ impl RtlinkDaemonState {
                 .txpdo_values
                 .get("rx_controlword")
                 .is_none_or(|word| *word == 6.)
-            && self.diagnostics.active_masks().0 == 0;
+            && self.diagnostics.active_faults_since(released_at) == 0;
         if !healthy {
             reset.healthy_since = None;
         } else if now.duration_since(*reset.healthy_since.get_or_insert(now)) >= SETTLE {
@@ -164,15 +164,48 @@ impl RtlinkDaemonState {
     }
 
     pub(super) fn expire_fault_reset(&mut self, now: Instant) {
-        if self
+        let Some(released_at) = self
             .fault_reset
             .as_ref()
-            .is_some_and(|pending| now.duration_since(pending.started) >= DEADLINE)
-        {
-            self.finish_fault_reset(Err(
-                "未确认故障解除，请检查当前故障和设备反馈，关节保持失能请求".into(),
-            ));
-        }
+            .filter(|pending| now.duration_since(pending.started) >= DEADLINE)
+            .map(|pending| pending.released_at)
+        else {
+            return;
+        };
+        let reason = if let Some(since) = released_at {
+            let pdo_faults = self
+                .txpdo_values
+                .get("fault_bits")
+                .copied()
+                .filter(|v| v.is_finite())
+                .map_or(0, |v| v as u32);
+            let active_faults = pdo_faults | self.diagnostics.active_faults_since(since);
+            let status = self
+                .txpdo_values
+                .get("statusword")
+                .copied()
+                .filter(|v| v.is_finite())
+                .map(|v| v as u16);
+            if active_faults == ELECTRICAL_OFFSET {
+                "电角度零位未校准无法通过复位清除，请先完成电角度零位校准，关节保持失能请求"
+                    .into()
+            } else if active_faults != 0 {
+                format!(
+                    "仍有活动故障 (0x{active_faults:04X})，请检查当前故障，关节保持失能请求"
+                )
+            } else if let Some(sw) = status
+                && (sw & 0x006f) != 0x21
+            {
+                format!(
+                    "设备状态字为 0x{sw:04X}（未回到就绪失能状态），关节保持失能请求"
+                )
+            } else {
+                "未确认故障解除，请检查当前故障和设备反馈，关节保持失能请求".into()
+            }
+        } else {
+            "复位指令未收到设备回显，关节保持失能请求".into()
+        };
+        self.finish_fault_reset(Err(reason));
     }
 
     pub(super) fn finish_fault_reset(&mut self, result: Result<(), String>) {
@@ -183,7 +216,7 @@ impl RtlinkDaemonState {
         self.last_pulse_step_at = None;
         self.last_cmd_write_at = None;
         match &result {
-            Ok(()) => self.push_log("info", "control", "设备已确认故障清除，关节已失能"),
+            Ok(()) => self.push_log("info", "control", "设备已确认故障清除, 关节已失能"),
             Err(err) => self.push_log("warn", "control", err),
         }
         self.revision += 1;
@@ -317,7 +350,7 @@ mod tests {
                 .insert("rx_controlword".into(), f64::from(control));
             state.can_echo_received();
             assert!(!state.can_waiting_for_echo());
-            assert_eq!(state.fault_reset.as_ref().unwrap().released, idx == 3);
+            assert_eq!(state.fault_reset.as_ref().unwrap().released_at.is_some(), idx == 3);
         }
     }
 
@@ -342,5 +375,44 @@ mod tests {
         assert!(s.fault_reset.is_some());
         s.observe_fault_reset(now + SETTLE * 4);
         assert!(s.fault_reset.is_none());
+    }
+
+    #[test]
+    fn stale_pre_reset_diagnostics_do_not_block_healthy_pdo_confirmation() {
+        let mut s = RtlinkDaemonState::initialize(None, None);
+        s.connected = true;
+        s.diagnostics.accept(actuator_model::status::DiagnosticFrame {
+            faults: 0x0004,
+            ..Default::default()
+        });
+        assert_eq!(s.diagnostics.active_masks().0, 0x0004);
+        let (tx, rx) = mpsc::channel();
+        s.begin_fault_reset(Some(tx)).unwrap();
+        std::thread::sleep(Duration::from_millis(2));
+        s.pending_ctrl_pulses.clear();
+        s.fault_reset_sent();
+        s.txpdo_values.insert("statusword".into(), 33.);
+        s.txpdo_values.insert("fault_bits".into(), 0.);
+        let now = Instant::now();
+        s.observe_fault_reset(now);
+        s.observe_fault_reset(now + SETTLE);
+        assert!(s.fault_reset.is_none());
+        assert_eq!(rx.try_recv().unwrap(), Ok(()));
+    }
+
+    #[test]
+    fn electrical_offset_fault_reports_specific_calibration_hint() {
+        let mut s = RtlinkDaemonState::initialize(None, None);
+        s.connected = true;
+        s.txpdo_values.insert("statusword".into(), 8.);
+        s.txpdo_values
+            .insert("fault_bits".into(), ELECTRICAL_OFFSET as f64);
+        let (tx, rx) = mpsc::channel();
+        s.begin_fault_reset(Some(tx)).unwrap();
+        s.pending_ctrl_pulses.clear();
+        s.fault_reset_sent();
+        s.expire_fault_reset(Instant::now() + DEADLINE);
+        let err = rx.try_recv().unwrap().unwrap_err();
+        assert!(err.contains("电角度零位未校准"), "unexpected err: {err}");
     }
 }

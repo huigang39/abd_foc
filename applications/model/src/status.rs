@@ -42,12 +42,22 @@ pub struct SubsystemAlert {
     pub code: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageUsage {
     pub address: u32,
     pub capacity_bytes: u32,
     pub written_bytes: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub readonly: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundDiagnostics {
+    pub amplitude_a: f32,
+    pub available_a: f32,
+    pub current_limit_a: f32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -59,6 +69,8 @@ pub struct DiagnosticFrame {
     pub channels: Vec<ChannelStatistics>,
     pub timing: Option<InterruptTiming>,
     pub alert: Option<SubsystemAlert>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<SoundDiagnostics>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub storage: BTreeMap<String, StorageUsage>,
 }

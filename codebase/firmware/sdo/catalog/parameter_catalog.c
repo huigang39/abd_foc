@@ -183,8 +183,8 @@ float parameter_config_value(const DriveConfig *drive_config, uint32_t id) {
     case 0x6102:
         return drive_config->torque.zero_nm;
     case 0x6103: return (float)drive_config->torque.residual.mode;
-    case 0x6104: return drive_config->torque.residual.model.positive_raw_nm;
-    case 0x6105: return drive_config->torque.residual.model.stiffness_raw_nm_rad;
+    case 0x6104: return drive_config->torque.residual.model.positive_nm;
+    case 0x6105: return drive_config->torque.residual.model.stiffness_nm_rad;
     case 0x6107: return drive_config->torque.residual.noise_nm;
     default:
         return runtime_parameter_value(drive_config, id);
@@ -465,8 +465,8 @@ void parameter_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         drive_config->torque.zero_nm = v;
         break;
     case 0x6103: drive_config->torque.residual.mode = (uint32_t)v; break;
-    case 0x6104: drive_config->torque.residual.model.positive_raw_nm = v; break;
-    case 0x6105: drive_config->torque.residual.model.stiffness_raw_nm_rad = v; break;
+    case 0x6104: drive_config->torque.residual.model.positive_nm = v; break;
+    case 0x6105: drive_config->torque.residual.model.stiffness_nm_rad = v; break;
     case 0x6107: drive_config->torque.residual.noise_nm = v; break;
     default:
         runtime_parameter_assign(drive_config, id, v);
@@ -652,8 +652,8 @@ void parameter_config_apply(DriveState *drive, const DriveConfig *drive_config) 
     }
     const TorqueResidualConfig *old = &drive->config.torque.residual;
     const TorqueResidualConfig *next = &drive_config->torque.residual;
-    if (old->model.positive_raw_nm != next->model.positive_raw_nm ||
-        old->model.stiffness_raw_nm_rad != next->model.stiffness_raw_nm_rad ||
+    if (old->model.positive_nm != next->model.positive_nm ||
+        old->model.stiffness_nm_rad != next->model.stiffness_nm_rad ||
         drive->config.torque.sensor_gain != drive_config->torque.sensor_gain ||
         drive->config.torque.zero_nm != drive_config->torque.zero_nm)
         drive->torque.residual = (TorqueResidualState){0};
@@ -950,13 +950,13 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             PARAMETER_FLOAT32,
             PARAMETER_DISABLED | PARAMETER_CALIBRATION,
             "出轴编码器标零",
-            "标零结果",
+            "零位",
             "rad",
             -1e9f,
             1e9f);
     if (limits->torque.controller.enabled) {
         add(parameters, limits, 0x6000, PARAMETER_BOOLEAN, 0,
-            "力矩环", "闭环使能", "", 0, 1);
+            "力矩环", "力矩闭环", "", 0, 1);
         add(parameters, limits, 0x6004, PARAMETER_FLOAT32, PARAMETER_DISABLED,
             "力矩环", "指令低通(0 关闭)", "Hz", 0, 200);
         add(parameters, limits, 0x6005, PARAMETER_FLOAT32, PARAMETER_DISABLED,
@@ -995,7 +995,7 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             PARAMETER_FLOAT32,
             PARAMETER_DISABLED | PARAMETER_CALIBRATION,
             "力矩传感器",
-            "标零结果 (增益前)",
+            "标零结果",
             "N*m",
             -1e6f,
             1e6f);
@@ -1003,9 +1003,9 @@ void parameter_catalog_init(Parameters *parameters, const DriveConfig *limits) {
             add(parameters, limits, 0x6103, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_INTEGER,
                 "力矩传感器", "上报补偿 (0关 1记忆 2滞回)", "", 0, 2);
             add(parameters, limits, 0x6104, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-                "力矩传感器", "正向残余 (增益前)", "N*m", -1e6f, 1e6f);
+                "力矩传感器", "正向残余", "N*m", -1e6f, 1e6f);
             add(parameters, limits, 0x6105, PARAMETER_FLOAT32, PARAMETER_DISABLED | PARAMETER_CALIBRATION,
-                "力矩传感器", "辨识刚度 (增益前)", "N*m/rad", 0, 1e6f);
+                "力矩传感器", "辨识刚度", "N*m/rad", 0, 1e6f);
             add(parameters, limits, 0x6107, PARAMETER_FLOAT32, PARAMETER_DISABLED,
                 "力矩传感器", "上报零点噪声带", "N*m", 0, .1f);
         }

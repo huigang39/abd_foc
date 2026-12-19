@@ -27,13 +27,12 @@ static void (*temperature_task)(void);
 static void (*service_communication)(void);
 static uint32_t power_resume_us;
 static bool power_resume_pending;
+static bool storage_busy;
 
-void application_runtime_resume(void) {
+void application_runtime_refresh_clock(void) {
     if (!application_clock_us)
         return;
     const uint32_t now = application_clock_us();
-    power_resume_us = now;
-    power_resume_pending = true;
     control_exchange_resume(&control_exchange, now);
     hardware_exchange_cancel(&hardware_exchange, now);
     hardware_exchange_publish(&hardware_exchange, now);
@@ -41,6 +40,17 @@ void application_runtime_resume(void) {
         scheduler.tasks[i].released_us = now;
         scheduler.tasks[i].executed_us = now;
     }
+}
+
+void application_runtime_resume(void) {
+    if (!application_clock_us)
+        return;
+    storage_busy = false;
+    power_resume_us = application_clock_us();
+    power_resume_pending = true;
+    if (host.owner && !host.timed_out)
+        host.last_command_us = power_resume_us;
+    application_runtime_refresh_clock();
 }
 
 static void background_tasks(uint32_t now) {
@@ -52,13 +62,15 @@ static void background_tasks(uint32_t now) {
         return;
     if (ready & (1u << TASK_DIAGNOSTICS))
         control_exchange_request_diagnostics(&control_exchange);
+    const bool output_active = drive.previous_output.gate_enabled || drive.command.enable ||
+                               drive.command.calibrate || drive.calibrating;
     DriveMonitor monitor = control_exchange.monitor;
-    if (!control_exchange.healthy)
+    if (!control_exchange.healthy && output_active)
         monitor.events |= FAULT_TIMING;
     hardware_exchange_read(&hardware_exchange, application_clock_us);
     hardware_exchange_capture(&hardware_exchange, &sample.frame);
     const bool torque_valid = sample.frame.load_torque_valid;
-    if (!hardware_exchange.healthy)
+    if (!hardware_exchange.healthy && output_active)
         monitor.events |= FAULT_TIMING;
     if (sample.reset_sequence == drive.reset_sequence)
         monitor.events |= control_exchange.feedback.delivery_faults;
@@ -184,7 +196,7 @@ static void background_tasks(uint32_t now) {
                        applied_parameter_revision,
                        host.owner && !host.timed_out && !host.command_bad,
                        disabled);
-    if (ready & (1u << TASK_COMMUNICATION)) {
+    if ((ready & (1u << TASK_COMMUNICATION)) && !storage_busy) {
         if (service_communication) service_communication();
         DriveOutput feedback = drive.previous_output;
         feedback.gate_enabled = sample.output.gate_enabled;
@@ -211,6 +223,7 @@ bool application_runtime_init(CurrentTransport *current,
                               void (*temperature_poll)(void),
                               void (*communication_poll)(void)) {
     application_clock_us = 0;
+    storage_busy = false;
     temperature_task = temperature_poll;
     service_communication = communication_poll;
     if (!clock_us || !session || !drive_init(&drive, &project_config) ||
@@ -268,6 +281,8 @@ void application_runtime_maintenance(void) {
 }
 
 void application_runtime_prepare_storage(void) {
-    if (application_clock_us)
+    if (application_clock_us) {
+        storage_busy = true;
         host_storage_begin(&host_mailbox);
+    }
 }

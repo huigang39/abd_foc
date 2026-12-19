@@ -236,16 +236,20 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
     let temperature = signal(String::new());
     let source = computed(move || {
         let state = full.get();
+        let connected = state["connected"] == true;
         let report = &state["frictionResult"];
         let report = if report.is_object() {
             report.clone()
         } else {
             saved_friction(&state).unwrap_or_default()
         };
-        (state["deviceSessionId"].clone(), report)
+        (connected, state["deviceSessionId"].clone(), report)
     });
     dynamic(move || {
-        let (session, report) = source.get();
+        let (connected, session, report) = source.get();
+        if !connected {
+            return view().size_full().bg(pal::app_bg()).into_element();
+        }
         let models = report["temperatures"].as_array().map(Vec::as_slice).unwrap_or_default();
         let selection = temperature.get().parse::<u64>().ok();
         let data = models.iter().find(|p| p["targetC"].as_u64() == selection).unwrap_or(&report);
@@ -293,7 +297,15 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         trial,
                     ))),
             )
-            .child(view().flex_1().min_h(px(0.)).child(chart))
+            .child(
+                view()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .w_full()
+                    .min_h(px(0.))
+                    .child(chart),
+            )
             .into_element()
     })
     .into_element()
@@ -443,10 +455,9 @@ fn torque_characteristic(state: &Value, zero: bool) -> Option<(String, ScopePlot
     let blue = [45, 138, 245];
     let orange = [244, 125, 48];
     if zero {
-        let gain = p("param.1210")?;
         let offset = p("param.1220")?;
-        let peak = p("param.1240")? * gain;
-        let k = p("param.1250")? * gain.abs();
+        let peak = p("param.1240")?;
+        let k = p("param.1250")?;
         let mode = match p("param.1230")? as u32 {
             1 => "方向记忆",
             2 => "动态滞回",
@@ -477,7 +488,7 @@ fn torque_characteristic(state: &Value, zero: bool) -> Option<(String, ScopePlot
             "双向残余 · 未辨识出刚度".into()
         };
         Some((
-            format!("原始零偏 {offset:.5} N·m · 正向残余 {peak:+.4} N·m · {model} · {mode}"),
+            format!("标零结果 {offset:.5} N·m · 正向残余 {peak:+.4} N·m · {model} · {mode}"),
             ScopePlot {
                 axes: json!({"compact":true,"xMin":-bound,"xMax":bound,"xUnit":"rad","xSymbol":"Δθ"}),
                 curves: vec![
@@ -631,10 +642,7 @@ pub(super) fn render_torque(ctx: &StudioCtx, zero: bool) -> AnyElement {
     dynamic(move || {
         let state = entries.get();
         if state["connected"] != true {
-            return text("暂未读取到设备标定参数")
-                .text_sm()
-                .text_color(pal::TEXT_SECONDARY)
-                .into_element();
+            return view().size_full().bg(pal::app_bg()).into_element();
         }
         let capture = history(&ctx, kind, state["deviceSessionId"].clone(), None);
         let mode = signal("motor".to_owned());
@@ -699,6 +707,7 @@ pub(super) fn render_torque(ctx: &StudioCtx, zero: bool) -> AnyElement {
                             view()
                                 .flex()
                                 .flex_1()
+                                .w_full()
                                 .items_center()
                                 .justify_center()
                                 .child(text(note).text_xs().text_color(pal::TEXT_SECONDARY))
@@ -722,9 +731,17 @@ pub(super) fn render_torque(ctx: &StudioCtx, zero: bool) -> AnyElement {
                     .into_element();
             }
             let Some((caption, mut plot)) = torque_characteristic(&state, zero) else {
-                return text("暂未读取到设备标定参数")
-                    .text_sm()
-                    .text_color(pal::TEXT_SECONDARY)
+                return view()
+                    .flex()
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .bg(pal::app_bg())
+                    .child(
+                        text("暂未读取到设备标定参数")
+                            .text_sm()
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
                     .into_element();
             };
             let info = data.as_ref().map_or_else(
@@ -860,7 +877,7 @@ mod tests {
             ("1210", -1.),
             ("1220", 4.67),
             ("1230", 0.),
-            ("1240", -0.41),
+            ("1240", 0.41),
             ("1250", 206.),
             ("8230", 0.5),
             ("8240", 0.2),

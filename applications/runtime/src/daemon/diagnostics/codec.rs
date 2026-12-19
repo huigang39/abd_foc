@@ -1,5 +1,5 @@
 use actuator_model::status::{
-    ChannelStatistics, DiagnosticFrame, InterruptTiming, SubsystemAlert,
+    ChannelStatistics, DiagnosticFrame, InterruptTiming, SoundDiagnostics, SubsystemAlert,
 };
 
 const DIAG_MAGIC: u32 = 0x3147_4444;
@@ -49,6 +49,20 @@ pub(super) fn decode(boot: u32, bytes: &[u8]) -> Result<DiagnosticFrame, &'stati
             overruns: word(28),
         }
     });
+    let sound = (word(29) == 0x3144_4e53).then(|| {
+        let amplitude_a = f32::from_bits(word(30));
+        let available_a = f32::from_bits(word(31));
+        let current_limit_a = f32::from_bits(word(32));
+        (amplitude_a.is_finite()
+            && available_a.is_finite()
+            && current_limit_a.is_finite()
+            && current_limit_a > 0.0)
+            .then_some(SoundDiagnostics {
+                amplitude_a,
+                available_a,
+                current_limit_a,
+            })
+    }).flatten();
     let alert = (word(33) == 0x3153_4e53).then(|| SubsystemAlert {
         stage: word(34),
         code: word(35),
@@ -60,6 +74,7 @@ pub(super) fn decode(boot: u32, bytes: &[u8]) -> Result<DiagnosticFrame, &'stati
         channels,
         timing,
         alert,
+        sound,
         storage: Default::default(),
     })
 }

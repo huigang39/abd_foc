@@ -75,10 +75,10 @@ static bool torque_zero_control_update(DriveState *drive, TorqueMotion motion, b
         config->residual.model = state->zero.model;
         state->residual = (TorqueResidualState){.direction = -1};
         const TorqueResidualModel model = state->zero.model;
-        if (model.stiffness_raw_nm_rad > 0 && model.positive_raw_nm != 0 &&
+        if (model.stiffness_nm_rad > 0 && model.positive_nm != 0 &&
             state->zero.recoil_rad[1] > 0 && isfinite(frame->output_angle_rad)) {
-            const float fraction = fminf(1, -1 + model.stiffness_raw_nm_rad *
-                state->zero.recoil_rad[1] / fabsf(model.positive_raw_nm));
+            const float fraction = fminf(1, -1 + model.stiffness_nm_rad *
+                state->zero.recoil_rad[1] / fabsf(model.positive_nm));
             state->residual.tracking = true;
             state->residual.lower = state->residual.upper = fraction;
             state->residual.direction_rad = state->residual.angle_rad =

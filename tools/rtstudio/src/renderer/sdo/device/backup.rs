@@ -177,6 +177,7 @@ fn catalog_rows(
     for row in &mut rows {
         if matches!(storage_key(row), Some(0x5101 | 0x5102)) {
             section(row, "", ("输出轴零位", "target"));
+            row["label"] = json!("零位");
         } else if torque_result(row) {
             section(row, "应用", TORQUE_ZERO);
             row["page"] = json!("校准");
@@ -250,9 +251,8 @@ fn completed_mask(items: &[&Value]) -> Option<u16> {
     u16::from_str_radix(row["value"].as_str()?.strip_prefix("0x")?, 16).ok()
 }
 
-const STATUS_ROWS: [(&str, u16, &str, &str); 7] = [
-    ("电机轴编码器", 2, "已标定", "未标定"),
-    ("输出轴编码器", 4, "已标定", "未标定"),
+const STATUS_ROWS: [(&str, u16, &str, &str); 6] = [
+    ("编码器", 6, "已标定", "未标定"),
     ("电角度零位", 1, "已校准", "未校准"),
     ("摩擦辨识", 16, "已辨识", "未辨识"),
     ("负载力矩倍频辨识", 32, "已辨识", "未辨识"),
@@ -277,6 +277,14 @@ pub(super) fn summary(items: &[&Value]) -> AnyElement {
         let points = mask.map(|bits| (bits >> 8) & 15).unwrap_or(0);
         let (name, tone) = match state {
             None => ("无记录".to_owned(), ""),
+            _ if flag == 6 => {
+                let axes = mask.unwrap_or(0) & 6;
+                match axes {
+                    6 => ("已标定".to_owned(), "success"),
+                    2 | 4 => ("已标定 1/2".to_owned(), "info"),
+                    _ => ("未标定".to_owned(), ""),
+                }
+            }
             _ if flag == 16 && points != 0 => (format!("已辨识 {}/4", points.count_ones()),
                 if points == 15 { "success" } else { "info" }),
             Some(true) if flag == 16 => ("普通模型已辨识".to_owned(), "info"),
@@ -284,6 +292,15 @@ pub(super) fn summary(items: &[&Value]) -> AnyElement {
             Some(false) => (pending.to_owned(), ""),
         };
         status = status.child(status_badge(name, tone));
+        if flag == 6 && let Some(bits) = mask {
+            for (axis, bit) in [("电机轴", 2u16), ("输出轴", 4u16)] {
+                let calibrated = bits & bit != 0;
+                status = status.child(status_badge(
+                    format!("{axis} {}", if calibrated { "已标定" } else { "未标定" }),
+                    if calibrated { "success" } else { "" },
+                ));
+            }
+        }
         if flag == 16 && mask.is_some() {
             for i in 0..4 {
                 let (label, tone) = if points & (1 << i) != 0 {
@@ -334,7 +351,8 @@ mod tests {
     fn saved_completion_distinguishes_a_general_model_from_independent_points() {
         let row = json!({"key":"0x9109","value":"0x003F"});
         let mask = completed_mask(&[&row]);
-        assert_eq!(STATUS_ROWS.map(|r| completion(mask,r.1).unwrap()), [true,true,true,true,true,true,false]);
+        assert_eq!(STATUS_ROWS.map(|r| completion(mask,r.1).unwrap()), [true,true,true,true,true,false]);
+        assert_eq!([2,4].map(|bit| completion(mask,bit).unwrap()), [true,true]);
         assert_eq!(completion(mask,0xf00), Some(false));
         let one = json!({"key":"0x9109","value":"0x0410"});
         let mask = completed_mask(&[&one]);

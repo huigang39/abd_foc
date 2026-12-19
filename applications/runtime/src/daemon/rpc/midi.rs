@@ -31,7 +31,19 @@ pub(super) fn handle(
             Ok(state.build_full_state())
         }
         "midi.set" => {
+            let prev_link = state.midi.speed_link;
             state.midi.set_params(params);
+            if state.midi.speed_link != prev_link
+                && state.midi.speed_link == actuator_motion::midi::SpeedLinkMode::MusicToSpeed
+                && state.connected
+                && !matches!(state.motion_mode(), 3 | 9)
+            {
+                state.push_log(
+                    "info",
+                    "midi",
+                    "已选择「乐动转速」模式，请切换至速度模式 (CSV / PV) 以输出联动转速",
+                );
+            }
             state.revision += 1;
             Ok(state.build_full_state())
         }

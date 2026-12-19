@@ -163,13 +163,13 @@ pub fn rpc_call_port(port: u16, method: &str, params: Value) -> Result<Value, St
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-pub(crate) struct JobUpdate {
+pub struct JobUpdate {
     pub percent: u8,
     pub detail: String,
 }
 
 impl CliOrchestrator {
-    pub(crate) fn run_job(
+    pub fn run_job(
         &self,
         method: &str,
         params: Value,
@@ -177,7 +177,7 @@ impl CliOrchestrator {
     ) -> Result<Value, String> {
         let endpoint = match method {
             "project.generate" | "project.build" => &self.rtcode_ep,
-            "conn.flash" => &self.rtlink_ep,
+            "conn.flash" | "conn.erase_backup" => &self.rtlink_ep,
             _ => return Err("此操作不支持进度通知".into()),
         };
         let port = {

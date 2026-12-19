@@ -173,6 +173,8 @@ fn storage_reply() -> [u8; 256] {
         4096,
         0x314a_4b42,
         0x700,
+        0,
+        1,
     ];
     for (bytes, word) in reply[184..].chunks_exact_mut(4).zip(words) {
         bytes.copy_from_slice(&word.to_le_bytes());
@@ -204,6 +206,43 @@ fn flash_usage_ignores_missing_busy_and_invalid_regions_independently() {
         assert!(!partial.contains_key(region));
     }
     assert!(storage::from_mailbox(&[0; 256]).is_empty());
+}
+
+#[test]
+fn flash_usage_detects_readonly_partitions_from_bits_errors_and_unrecognized_data() {
+    let mut reply = storage_reply();
+    let healthy = storage::from_mailbox(&reply);
+    assert!(!healthy["parameters"].readonly);
+    assert!(!healthy["motion-calibration"].readonly);
+    assert!(!healthy["fault-records"].readonly);
+
+    // Written bytes > 0 with generation == 0 flags readonly on legacy firmware.
+    reply[55 * 4..56 * 4].copy_from_slice(&4096u32.to_le_bytes());
+    reply[61 * 4..62 * 4].copy_from_slice(&0u32.to_le_bytes());
+    reply[62 * 4..63 * 4].copy_from_slice(&0u32.to_le_bytes());
+    let legacy_ro = storage::from_mailbox(&reply);
+    assert!(legacy_ro["motion-calibration"].readonly);
+    assert!(legacy_ro["fault-records"].readonly);
+
+    // Valid calibration generation >= 1 with written bytes > 0 is writable.
+    reply[61 * 4..62 * 4].copy_from_slice(&3u32.to_le_bytes());
+    reply[62 * 4..63 * 4].copy_from_slice(&1u32.to_le_bytes());
+    let restored = storage::from_mailbox(&reply);
+    assert!(!restored["motion-calibration"].readonly);
+    assert!(!restored["fault-records"].readonly);
+
+    // Explicit firmware readonly flags (0x800 / 0x1000) or parameter readonly bit (word 6 bit 1).
+    reply[6 * 4..7 * 4].copy_from_slice(&2u32.to_le_bytes());
+    reply[60 * 4..61 * 4].copy_from_slice(&(0x700u32 | 0x800u32 | 0x1000u32).to_le_bytes());
+    let flagged = storage::from_mailbox(&reply);
+    assert!(flagged["parameters"].readonly);
+    assert!(flagged["motion-calibration"].readonly);
+    assert!(flagged["fault-records"].readonly);
+
+    // backup_error == 1 also flags calibration readonly.
+    reply[60 * 4..61 * 4].copy_from_slice(&(0x700u32 | 1u32).to_le_bytes());
+    let erred = storage::from_mailbox(&reply);
+    assert!(erred["motion-calibration"].readonly);
 }
 
 #[test]
@@ -243,4 +282,19 @@ fn canfd_flash_usage_matches_mailbox_only_after_complete_cycle() {
     assert!(cycle(&last[..48]).storage.is_empty());
     last[32] ^= 1;
     assert!(cycle(&last).storage.is_empty());
+}
+
+#[test]
+fn decodes_snd1_sound_diagnostics_and_current_limit() {
+    let mut bytes = [0u8; 148];
+    bytes[0..4].copy_from_slice(&0x3147_4444u32.to_le_bytes());
+    bytes[29 * 4..30 * 4].copy_from_slice(&0x3144_4e53u32.to_le_bytes());
+    bytes[30 * 4..31 * 4].copy_from_slice(&4.5f32.to_le_bytes());
+    bytes[31 * 4..32 * 4].copy_from_slice(&28.0f32.to_le_bytes());
+    bytes[32 * 4..33 * 4].copy_from_slice(&33.234f32.to_le_bytes());
+    let frame = codec::decode(1, &bytes).unwrap();
+    let sound = frame.sound.expect("SND1 decoded");
+    assert!((sound.amplitude_a - 4.5).abs() < 1e-5);
+    assert!((sound.available_a - 28.0).abs() < 1e-5);
+    assert!((sound.current_limit_a - 33.234).abs() < 1e-3);
 }

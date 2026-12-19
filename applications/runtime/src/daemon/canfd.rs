@@ -241,7 +241,7 @@ impl RtlinkDaemonState {
             } else {
                 want_cw
             };
-            (self.pp_controlword(stepped_cw, cur_statusword), 0u8, false)
+            (self.command_controlword(stepped_cw, cur_statusword), 0u8, false)
         };
 
         let (eff_target, eff_vel_ff, eff_trq_ff) =

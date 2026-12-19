@@ -416,13 +416,13 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
     let vib_lp_hz = number(&vp["lowpassHz"], 55., 5., 200., "algo-compensator.vibration_damping.lowpassHz", issues);
     let vib_limit = number(&vp["limitNm"], 8., 0., 30., "algo-compensator.vibration_damping.limitNm", issues);
     if vib_lp_hz <= vib_hp_hz {
-        issues.push(issue("algo-compensator", "振动抑制低通截止频率必须大于高通截止频率", "algo-compensator.vibration_damping.lowpassHz"));
+        issues.push(issue("algo-compensator", "振动抑制低通滤波截止频率必须大于高通滤波截止频率", "algo-compensator.vibration_damping.lowpassHz"));
     }
     json!({"sensor_enabled":sensor,"zero_enabled":zero,
         "zero_output_encoder":sensors["outputEncoderCapability"] == "present",
         "sensor_gain":gain,"zero_nm":zero_nm,
         "residual":{"mode":residual_mode as u32,"noise_nm":residual_noise,
-                    "model":{"positive_raw_nm":0.0,"stiffness_raw_nm_rad":0.0}},
+                    "model":{"positive_nm":0.0,"stiffness_nm_rad":0.0}},
         "velocity_cutoff_hz":velocity_cutoff,"output_velocity_cutoff_hz":output_velocity_cutoff,
         "sensor_period_us":(1e6/sample_hz).round().max(1.) as u32,
         "tracking_filter_configured":tracking.is_some(),

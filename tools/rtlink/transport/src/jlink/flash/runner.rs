@@ -275,15 +275,17 @@ pub fn erase_with_progress(
     std::fs::write(&script, commands)
         .map_err(|e| crate::diagnostics::io_error("保存擦除脚本", &script, &e))?;
     let args = options.command_args(&script);
-    progress("[擦除] 正在连接 J-Link 并执行 Flash 擦除");
-    let (status, text) = super::process::run(&executable, &args, &mut |_| {})?;
+    let mut tracker = super::progress::EraseProgress::new();
+    progress("[连接] 连接 J-Link 与设备");
+    let (status, text) =
+        super::process::run(&executable, &args, &mut |line| tracker.feed(line, progress))?;
     let log = reports.join("erase.log");
     std::fs::write(&log, &text)
         .map_err(|e| crate::diagnostics::io_error("保存擦除日志", &log, &e))?;
     if !erased(status.success(), &text) {
         return Err(super::diagnostics::failure(&text, &log));
     }
-    progress("[完成] Flash 擦除完成");
+    progress("[完成 1/1] Flash 擦除完成");
     Ok(log)
 }
 
@@ -510,5 +512,38 @@ mod tests {
 
         let ok = "J-Link>connect\nJ-Link>r\nJ-Link>h\nJ-Link>erase\nErasing done.\nJ-Link>r\nJ-Link>g\nJ-Link>qc\nScript processing completed.\n";
         assert!(erased(true, ok));
+    }
+
+    #[test]
+    fn erase_progress_reports_connect_compare_erase_and_reset_stages() {
+        let mut tracker = super::super::progress::EraseProgress::new();
+        let events = std::sync::Mutex::new(Vec::new());
+        for line in [
+            "J-Link>connect",
+            "J-Link>erase 0x080E0000, 0x080FFFFF",
+            "Comparing flash   [000%]",
+            "Comparing flash   [100%] Done.",
+            "Erasing flash     [050%]",
+            "Erasing flash     [100%] Done.",
+            "Erasing done.",
+            "J-Link>r",
+            "J-Link>g",
+        ] {
+            tracker.feed(line, &|msg| events.lock().unwrap().push(msg.to_owned()));
+        }
+        assert_eq!(
+            *events.lock().unwrap(),
+            vec![
+                "[连接] 连接目标芯片",
+                "[擦除 0/100] 擦除 Flash",
+                "[比较 0/100] 检查待擦除扇区",
+                "[比较 100/100] 检查待擦除扇区",
+                "[擦除 50/100] 擦除 Flash",
+                "[擦除 100/100] 擦除 Flash",
+                "[擦除 100/100] Flash 擦除完成",
+                "[复位 0/1] 复位设备",
+                "[复位 1/1] 启动设备",
+            ]
+        );
     }
 }

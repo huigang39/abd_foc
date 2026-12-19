@@ -153,8 +153,8 @@ static void pair_gap_in_output_units(float gain, float raw_half_gap, bool pass) 
             return;
         }
     }
-    assert(pass && !drive.faults && fabsf(c->zero_nm - .25f) < 1e-6f);
-    assert(fabsf(c->residual.model.positive_raw_nm - raw_half_gap) < 1e-6f);
+    assert(pass && !drive.faults && fabsf(c->zero_nm - .25f * gain) < 1e-6f);
+    assert(fabsf(c->residual.model.positive_nm - raw_half_gap * gain) < 1e-6f);
 }
 
 static void feedback_sequence(bool noisy) {
@@ -177,16 +177,16 @@ static void feedback_sequence(bool noisy) {
             assert(!advance(&drive));
             assert(zero->error == 0x44 && drive.faults == FAULT_TORQUE_ZERO);
             assert(drive.config.torque.zero_nm == -.5f);
-            assert(drive.config.torque.residual.model.positive_raw_nm == .03f);
-            assert(drive.config.torque.residual.model.stiffness_raw_nm_rad == 100);
+            assert(drive.config.torque.residual.model.positive_nm == .03f);
+            assert(drive.config.torque.residual.model.stiffness_nm_rad == 100);
             return;
         }
         assert(advance(&drive) == (leg == 3));
     }
     assert(zero->completed && !zero->active && !drive.faults);
-    assert(drive.config.torque.zero_nm == .25f && drive.torque.zero_current_a == 0);
-    assert(drive.config.torque.residual.model.positive_raw_nm == 0);
-    assert(drive.config.torque.residual.model.stiffness_raw_nm_rad == 0);
+    assert(fabsf(drive.config.torque.zero_nm - .25f * -1.1939f) < 1e-6f && drive.torque.zero_current_a == 0);
+    assert(drive.config.torque.residual.model.positive_nm == 0);
+    assert(drive.config.torque.residual.model.stiffness_nm_rad == 0);
     assert(!advance(&drive));
 }
 
@@ -235,11 +235,11 @@ static void paired_reversals(unsigned ramp_directions, bool reverse_sensor, bool
         assert(!advance(&drive) && z->count == 1);
         assert(advance(&drive) == (leg == 3));
     }
-    assert(!drive.faults && z->completed && fabsf(t->zero_nm - .25f) < 1e-6f);
-    assert(fabsf(t->residual.model.positive_raw_nm - residual) < 1e-6f);
+    assert(!drive.faults && z->completed && fabsf(t->zero_nm - .25f * t->sensor_gain) < 1e-6f);
+    assert(fabsf(t->residual.model.positive_nm - .3f) < 1e-6f);
     assert(drive.torque.residual.direction == -1);
-    const float expected_k = ramp_directions == 2 ? 150 : 0;
-    assert(fabsf(t->residual.model.stiffness_raw_nm_rad - expected_k) < .1f);
+    const float expected_k = ramp_directions == 2 ? 300 : 0;
+    assert(fabsf(t->residual.model.stiffness_nm_rad - expected_k) < .1f);
     if (recoil) {
         assert(drive.torque.residual.tracking);
         assert(fabsf(drive.torque.residual.lower + .92f) < 1e-4f);

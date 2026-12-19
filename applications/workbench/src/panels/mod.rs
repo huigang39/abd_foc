@@ -112,6 +112,7 @@ pub const FAST_FIELDS: &[&str] = &[
     "effectiveMode",
     "motionResetRevision",
     "jogActive",
+    "sensorless",
     "targetUnit",
     "targetMax",
     "modeHasVelFf",

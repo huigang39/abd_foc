@@ -13,7 +13,7 @@ const DriveConfig project_config = {
         .sensor_enabled = true,
         .sensor_period_us = 250,
         .sensor_gain = 2,
-        .zero_nm = 0.25f,
+        .zero_nm = 0.5f,
         .velocity_cutoff_hz = 60,
         .controller = {.enabled = true, .kv = 30, .limit_nm = 4},
     },
@@ -121,9 +121,10 @@ static void residual_reporting(void) {
     TorqueControlState *t = &drive.torque;
     DriveFrame *f = &drive.sample.frame;
     c->sensor_gain = -2;
+    c->zero_nm = -.5f;
     c->zero_output_encoder = true;
     c->zero.output_step_rad = .00001f;
-    c->residual.model.positive_raw_nm = -.15f;
+    c->residual.model.positive_nm = .3f;
     c->residual.mode = RESIDUAL_MEMORY;
     f->raw_load_torque_nm = .1f;
     f->output_angle_rad = .00025f;
@@ -169,38 +170,38 @@ static void residual_reporting(void) {
 }
 
 static void maxwell_reversals(void) {
-    TorqueResidualConfig c = {.mode = RESIDUAL_MAXWELL, .model = {-.15f, 150}};
+    TorqueResidualConfig c = {.mode = RESIDUAL_MAXWELL, .model = {.3f, 300}};
     TorqueResidualState s = {0};
     const float step = 1e-5f;
-    assert(torque_residual_validate(&c, step, 1.2f, -2));
-    assert(!torque_residual_validate(&c, 0, 1.2f, -2));
-    TorqueResidualConfig attenuated = c;
-    attenuated.model.positive_raw_nm = -.7f;
-    assert(torque_residual_validate(&attenuated, step, 1.2f, -.5f));
-    assert(!torque_residual_validate(&attenuated, step, 1.2f, 1));
-    assert(torque_residual_report(&c, &s, step, -2, 0, .3f) == .3f);
-    assert(torque_residual_report(&c, &s, step, -2, .0004f, .3f) == .3f);
-    assert(fabsf(torque_residual_report(&c, &s, step, -2, .003f, .3f)) < 1e-6f);
+    assert(torque_residual_validate(&c, step, 1.2f));
+    assert(!torque_residual_validate(&c, 0, 1.2f));
+    TorqueResidualConfig excessive = c;
+    excessive.model.positive_nm = -.7f;
+    assert(torque_residual_validate(&excessive, step, 1.6f));
+    assert(!torque_residual_validate(&excessive, step, 1.2f));
+    assert(torque_residual_report(&c, &s, step, 0, .3f) == .3f);
+    assert(torque_residual_report(&c, &s, step, .0004f, .3f) == .3f);
+    assert(fabsf(torque_residual_report(&c, &s, step, .003f, .3f)) < 1e-6f);
     assert(s.active_mode == RESIDUAL_MAXWELL);
-    assert(fabsf(torque_residual_report(&c, &s, step, -2, .0025f, .35f) - .2f) < 1e-6f);
-    assert(fabsf(torque_residual_report(&c, &s, step, -2, .00251f, .35f) - .2f) < 1e-6f);
-    assert(fabsf(torque_residual_report(&c, &s, step, -2, .002f, .2f) - .2f) < 1e-6f);
-    assert(fabsf(torque_residual_report(&c, &s, step, -2, 0, -.1f) - .2f) < 1e-6f);
+    assert(fabsf(torque_residual_report(&c, &s, step, .0025f, .35f) - .2f) < 1e-6f);
+    assert(fabsf(torque_residual_report(&c, &s, step, .00251f, .35f) - .2f) < 1e-6f);
+    assert(fabsf(torque_residual_report(&c, &s, step, .002f, .2f) - .2f) < 1e-6f);
+    assert(fabsf(torque_residual_report(&c, &s, step, 0, -.1f) - .2f) < 1e-6f);
     c.noise_nm = .01f;
-    assert(torque_residual_report(&c, &s, step, -2, 0, -.296f) == 0);
-    assert(fabsf(torque_residual_report(&c, &s, step, -2, 0, -.285f) - .0075f) < 1e-6f);
-    assert(fabsf(torque_residual_report(&c, &s, step, -2, 0, -.1f) - .2f) < 1e-6f);
-    c.model.stiffness_raw_nm_rad = 50;
+    assert(torque_residual_report(&c, &s, step, 0, -.296f) == 0);
+    assert(fabsf(torque_residual_report(&c, &s, step, 0, -.285f) - .0075f) < 1e-6f);
+    assert(fabsf(torque_residual_report(&c, &s, step, 0, -.1f) - .2f) < 1e-6f);
+    c.model.stiffness_nm_rad = 100;
     s = (TorqueResidualState){.direction = -1};
-    assert(torque_residual_report(&c, &s, step, -2, 0, -.3f) == 0);
-    assert(fabsf(torque_residual_report(&c, &s, step, -2, .001f, 0) - .2f) < 1e-6f);
-    assert(torque_residual_report(&c, &s, step, -2, NAN, .2f) == .2f && !s.tracking);
-    c.model.stiffness_raw_nm_rad = 0;
+    assert(torque_residual_report(&c, &s, step, 0, -.3f) == 0);
+    assert(fabsf(torque_residual_report(&c, &s, step, .001f, 0) - .2f) < 1e-6f);
+    assert(torque_residual_report(&c, &s, step, NAN, .2f) == .2f && !s.tracking);
+    c.model.stiffness_nm_rad = 0;
     s = (TorqueResidualState){.direction = -1};
-    assert(torque_residual_report(&c, &s, step, -2, 0, -.3f) == 0);
+    assert(torque_residual_report(&c, &s, step, 0, -.3f) == 0);
     assert(s.active_mode == RESIDUAL_MEMORY);
-    c.model.stiffness_raw_nm_rad = NAN;
-    assert(!torque_residual_validate(&c, step, 1.2f, -2));
+    c.model.stiffness_nm_rad = NAN;
+    assert(!torque_residual_validate(&c, step, 1.2f));
 }
 
 static void calibrated_report_does_not_change_current(float sensor_gain, bool use_harmonic) {
@@ -258,9 +259,9 @@ static void calibrated_report_does_not_change_current(float sensor_gain, bool us
         }
     }
     assert(drive.torque.zero.completed);
-    assert(fabsf(c->zero_nm - .25f) < 1e-6f);
-    assert(fabsf(c->residual.model.positive_raw_nm * sensor_gain - .3f) < 1e-6f);
-    assert(fabsf(c->residual.model.stiffness_raw_nm_rad * fabsf(sensor_gain) - 300.f) < .1f);
+    assert(fabsf(c->zero_nm - .25f * sensor_gain) < 1e-6f);
+    assert(fabsf(c->residual.model.positive_nm - .3f) < 1e-6f);
+    assert(fabsf(c->residual.model.stiffness_nm_rad - 300.f) < .1f);
     assert(fabsf(drive.torque.corrected_nm + .3f) < 1e-6f);
     assert(drive.torque.residual.active_mode == RESIDUAL_MAXWELL);
     assert(fabsf(drive.torque.reported_nm) < 1e-6f);

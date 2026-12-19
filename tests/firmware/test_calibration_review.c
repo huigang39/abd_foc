@@ -130,8 +130,8 @@ static void review_residual_model(bool accept) {
         parameter_config_assign(&restored, ids[i], v);
     }
     assert(restored.torque.zero_nm == .25f);
-    assert(restored.torque.residual.model.positive_raw_nm == -.15f);
-    assert(restored.torque.residual.model.stiffness_raw_nm_rad == 150);
+    assert(restored.torque.residual.model.positive_nm == -.15f);
+    assert(restored.torque.residual.model.stiffness_nm_rad == 150);
 }
 
 static void review_lugre(bool accept) {
@@ -245,7 +245,36 @@ static void review_ripple(bool accept) {
     for (unsigned id = 0x650c; id <= 0x650f; ++id) assert(!parameter_value_store(&p, id));
 }
 
+static void encoder_recalibration_clears_zero_completion(void) {
+    DriveState drive = {
+        .aligned = true,
+        .electrical_offset_rad = -1.6f,
+        .encoder_direction = 1.0f,
+        .output_encoder_direction = 1.0f,
+        .output_direction_ready = true,
+        .calibrating = true,
+        .calibration_kind = 2u,
+    };
+    Parameters params = {.save_client = -1, .completed_calibrations = 7};
+    params.backup_observed[0] = drive.electrical_offset_rad;
+    params.backup_observed[1] = params.backup_observed[2] = 1.0f;
+    params.backup_observed[3] = params.backup_observed[4] = 1.0f;
+    calibration_stage_alignment(&drive);
+    parameters_backup_service(&params, &drive, false);
+    drive.aligned = false;
+    drive.electrical_offset_rad = 0.0f;
+    drive.encoder_calibration_progress = (0x11u << 16) | 1000u;
+    calibration_commit_alignment(&drive);
+    drive.calibrating = false;
+    parameters_backup_service(&params, &drive, true);
+    assert((params.completed_calibrations & 1u) == 0u);
+    assert((params.completed_calibrations & 2u) != 0u);
+    assert(params.backup_calibration_pending);
+    assert(!params.review_awaiting);
+}
+
 int main(void) {
+    encoder_recalibration_clears_zero_completion();
     review_ripple(false);
     review_ripple(true);
     review_lugre(true);

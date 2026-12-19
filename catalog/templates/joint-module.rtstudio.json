@@ -445,22 +445,6 @@
                         "method": "project.mutate",
                         "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/name", "value": "$value" }
                       }
-                    },
-                    {
-                      "kind": "field",
-                      "control": "select",
-                      "label": "NTC 型号",
-                      "valuePath": "$act/motor/ntcModel",
-                      "sdoProjectLabel": "NTC 型号",
-                      "sdoEditOffline": true,
-                      "maxWidth": 220,
-                      "options": [
-                        { "value": "B3900_100K", "label": "100kΩ B3900" },
-                        { "value": "NCP15XV103J03RC", "label": "NCP15XV103J03RC" },
-                        { "value": "PT5_25E2", "label": "PT5-25E2" },
-                        { "value": "CA_NTC24C018", "label": "CA-NTC24C018" }
-                      ],
-                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/ntcModel", "value": "$value" } }
                     }
                   ]
                 }
@@ -602,6 +586,22 @@
                       "min": 0,
                       "exclusiveMin": true,
                       "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/maxSpeedRpm", "value": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "select",
+                      "label": "NTC 型号",
+                      "valuePath": "$act/motor/ntcModel",
+                      "sdoProjectLabel": "NTC 型号",
+                      "sdoEditOffline": true,
+                      "maxWidth": 220,
+                      "options": [
+                        { "value": "B3900_100K", "label": "100kΩ B3900" },
+                        { "value": "NCP15XV103J03RC", "label": "NCP15XV103J03RC" },
+                        { "value": "PT5_25E2", "label": "PT5-25E2" },
+                        { "value": "CA_NTC24C018", "label": "CA-NTC24C018" }
+                      ],
+                      "onChange": { "action": "rpc", "service": "rtcode", "method": "project.mutate", "params": { "op": "set_pointer", "pointer": "{{$actPtr}}/motor/ntcModel", "value": "$value" } }
                     }
                   ]
                 }
@@ -1337,13 +1337,13 @@
                   "title": "速度环",
                   "rightText": "{{$code/loopRates/speedHz:.0}} Hz",
                   "when": { "path": "$code/configuration/instances/app-control/parameters/controlLoops", "contains": "speed" },
-                  "keys": ["speedDivider", "speedKp", "speedKi", "speedKd"]
+                  "keys": ["speedDivider", "speedKp", "speedKi"]
                 },
                 {
                   "title": "位置环",
                   "rightText": "{{$code/loopRates/positionHz:.0}} Hz",
                   "when": { "path": "$code/configuration/instances/app-control/parameters/controlLoops", "contains": "position" },
-                  "keys": ["positionDivider", "positionKp", "positionKi", "positionKd"]
+                  "keys": ["positionDivider", "positionKp"]
                 }
               ]
             }
@@ -1504,7 +1504,7 @@
                       "kind": "field",
                       "requiresSdo": true,
                       "control": "number",
-                      "label": "正向残余（增益前）",
+                      "label": "正向残余",
                       "valuePath": "$sdo/param.1240",
                       "unit": "N·m",
                       "readonly": true,
@@ -1514,7 +1514,7 @@
                       "kind": "field",
                       "requiresSdo": true,
                       "control": "number",
-                      "label": "辨识刚度（增益前）",
+                      "label": "辨识刚度",
                       "valuePath": "$sdo/param.1250",
                       "unit": "N·m/rad",
                       "readonly": true,
@@ -2014,12 +2014,20 @@
             },
             {
               "kind": "motion_command_panel",
-              "switch": {
-                "key": "param.42C0",
-                "label": "力矩闭环",
-                "testId": "motion-torque-loop",
-                "tooltip": "立即写入 RAM 生效。关闭后将绕过力矩环限幅与扰动补偿，切换瞬间输出力矩可能突变。"
-              },
+              "switches": [
+                {
+                  "key": "param.42C0",
+                  "label": "力矩闭环",
+                  "testId": "motion-torque-loop",
+                  "tooltip": "立即写入 RAM 生效。关闭后将绕过力矩环限幅与扰动补偿，切换瞬间输出力矩可能突变。"
+                },
+                {
+                  "kind": "sensorless",
+                  "label": "无感",
+                  "testId": "motion-sensorless",
+                  "tooltip": "通过控制字切换无感运行，无需编码器电角度零位即可使能。强拖启动支持 CSV/PV，高频注入支持闭环模式。"
+                }
+              ],
               "tuning": [
                 {
                   "label": "位置环",

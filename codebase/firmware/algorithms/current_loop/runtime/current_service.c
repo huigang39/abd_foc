@@ -73,7 +73,12 @@ bool current_service_execute(CurrentService *service, const CurrentRequest *requ
              (uint32_t)(completed - request->frame.now_us) > service->deadline_us)
         status = CURRENT_SERVICE_STALE;
     if (status != CURRENT_SERVICE_READY) {
-        current_loop_timing_fault(&service->current);
+        const bool output_active = request->setpoint.enabled ||
+                                   service->current.sample.output.gate_enabled ||
+                                   request->setpoint.status.calibrating;
+        if (output_active ||
+            (status != CURRENT_SERVICE_OVERRUN && status != CURRENT_SERVICE_STALE))
+            current_loop_timing_fault(&service->current);
         service->current.sample.output.gate_enabled = false;
         service->current.sample.output.short_circuit = false;
         for (unsigned i = 0; i < 3; ++i)

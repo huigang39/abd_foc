@@ -1,5 +1,4 @@
 pub(crate) mod records;
-use nsh_base::button;
 use nsh_core::{element::scroll, prelude::*};
 use rt_shared::device_sn;
 use rtstudio_ui::{
@@ -9,8 +8,11 @@ use rtstudio_ui::{
 };
 use serde_json::json;
 use std::{
+    cell::RefCell,
     fs,
     path::{Path, PathBuf},
+    rc::Rc,
+    time::{Duration, Instant},
 };
 
 fn recent_devices(root: &Path) -> Vec<String> {
@@ -69,6 +71,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             return records::render(&ctx, &request);
         }
         let draft = signal(request["draft"].as_str().unwrap_or_default().to_owned());
+        let filter_query = signal(String::new());
         let input = nsh_core::element::element_ref();
         let project = ctx.code_state.get_untracked()["projectName"]
             .as_str()
@@ -78,8 +81,10 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             .as_str()
             .map(PathBuf::from);
         let enter = ctx.clone();
+        let dbl_ctx = ctx.clone();
         let submit = ctx.clone();
         let history = root.as_deref().map(recent_devices).unwrap_or_default();
+        let last_click: Rc<RefCell<Option<(String, Instant)>>> = Rc::new(RefCell::new(None));
         on_key_with(
             "escape",
             KeyOptions {
@@ -127,6 +132,10 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     )
                     .child(
                         editable_input(draft, input)
+                            .on_change(move |s: &str| {
+                                draft.set(s.to_owned());
+                                filter_query.set(s.to_owned());
+                            })
                             .test_id("device-sn-input")
                             .w_full()
                             .h(px(34.))
@@ -162,7 +171,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .child(text("最近使用").text_xs().text_color(pal::TEXT_SECONDARY))
                     .child(scroll().w_full().max_h(px(150.)).child(dynamic(move || {
                         let value = draft.get();
-                        let filter = value.trim().to_lowercase();
+                        let filter = filter_query.get().trim().to_lowercase();
                         let mut list = view().flex().flex_col().gap_0p5().w_full();
                         for sn in history
                             .iter()
@@ -170,8 +179,14 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         {
                             let selected = value.trim() == sn;
                             let choice = sn.clone();
+                            let dbl = dbl_ctx.clone();
+                            let last_click = Rc::clone(&last_click);
                             list = list.child(
-                                button()
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
                                     .w_full()
                                     .h(px(29.))
                                     .px_2()
@@ -183,27 +198,39 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                     })
                                     .hover(|h| h.bg(pal::HOVER_SURFACE))
                                     .cursor(Cursor::Pointer)
-                                    .on_press(move || {
-                                        draft.set(choice.clone());
-                                        input.focus();
+                                    .on_press(move |e: &PressEvent| {
+                                        let now = Instant::now();
+                                        let double = {
+                                            let prev = last_click.borrow();
+                                            let same_item = prev
+                                                .as_ref()
+                                                .is_none_or(|(item, _)| item == &choice);
+                                            (e.clicks >= 2 && same_item)
+                                                || prev.as_ref().is_some_and(|(item, at)| {
+                                                    item == &choice
+                                                        && now.duration_since(*at)
+                                                            <= Duration::from_millis(400)
+                                                })
+                                        };
+                                        if double {
+                                            *last_click.borrow_mut() = None;
+                                            draft.set(choice.clone());
+                                            connect(&dbl, &choice);
+                                        } else {
+                                            *last_click.borrow_mut() = Some((choice.clone(), now));
+                                            draft.set(choice.clone());
+                                            input.focus();
+                                        }
                                     })
                                     .child(
-                                        view()
-                                            .flex()
-                                            .flex_row()
-                                            .w_full()
-                                            .items_center()
-                                            .justify_between()
-                                            .child(
-                                                text(sn.clone())
-                                                    .text_xs()
-                                                    .text_color(pal::TEXT_PRIMARY),
-                                            )
-                                            .child(
-                                                text(if selected { "已选择" } else { "选择" })
-                                                    .text_xs()
-                                                    .text_color(pal::TEXT_FAINT),
-                                            ),
+                                        text(sn.clone())
+                                            .text_xs()
+                                            .text_color(pal::TEXT_PRIMARY),
+                                    )
+                                    .child(
+                                        text(if selected { "已选择" } else { "选择" })
+                                            .text_xs()
+                                            .text_color(pal::TEXT_FAINT),
                                     ),
                             );
                         }

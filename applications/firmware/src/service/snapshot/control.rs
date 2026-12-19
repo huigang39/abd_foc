@@ -8,14 +8,19 @@ pub(super) fn loop_rates(config: &Value) -> Value {
         pwm["pwmHz"].as_f64().unwrap_or(20_000.0) / divider(&pwm["currentLoopDivider"]);
     let ctrl_base_hz =
         crate::schedule::background_frequency_hz(config, "control").unwrap_or(4000.0);
-    let speed_hz = ctrl_base_hz / divider(&control["speedDivider"]);
+    let torque_hz = if crate::control_loops::selected(config, "torque") {
+        ctrl_base_hz / divider(&control["torqueDivider"])
+    } else {
+        ctrl_base_hz
+    };
+    let speed_hz = torque_hz / divider(&control["speedDivider"]);
     json!({
         "currentHz": current_hz,
         "controlBaseHz": ctrl_base_hz,
         "speedHz": speed_hz,
         "positionHz": speed_hz / divider(&control["positionDivider"]),
-        "pdHz": ctrl_base_hz / divider(&control["pdDivider"]),
-        "torqueHz": ctrl_base_hz / divider(&control["torqueDivider"])
+        "pdHz": torque_hz / divider(&control["pdDivider"]),
+        "torqueHz": torque_hz
     })
 }
 

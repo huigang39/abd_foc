@@ -319,9 +319,9 @@ pub(super) fn render(
     let run_disabled = !is_conn || (!wave_running && !any_wave_on);
     wave_col = wave_col.child(action_btn_flex(
         if wave_running {
-            "停止波形"
+            "停止下发"
         } else {
-            "启动波形"
+            "下发指令"
         },
         Some(if wave_running { "stop" } else { "play" }),
         if wave_running {

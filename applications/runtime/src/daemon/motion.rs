@@ -3,6 +3,7 @@ pub(super) mod catalog;
 pub(super) mod gravity;
 mod reset;
 mod jog;
+pub(super) mod sensorless;
 pub(super) use reset::PositionEdge;
 use super::*;
 
@@ -65,8 +66,55 @@ impl RtlinkDaemonState {
                     eff_q_base,
                 );
             }
+            if self.midi.playing
+                && !self.midi.paused
+                && self.midi.speed_link == actuator_motion::midi::SpeedLinkMode::MusicToSpeed
+                && matches!(self.motion_mode(), 3 | 9)
+            {
+                let span = self.motion_catalog.velocity_span.max(0.1);
+                let speed = self.midi.linked_speed_rad_s.clamp(-span, span);
+                return (speed, 0.0, 0.0);
+            }
         }
         (base_target, eff_v_base, eff_q_base)
+    }
+
+    pub(super) fn midi_current_limit_a(&self) -> f64 {
+        if let Some(lim) = self.diagnostics.sound_current_limit_a() {
+            return lim.clamp(0.05, 50.0);
+        }
+        let sdo_pos = |keys: &[&str]| -> Option<f64> {
+            keys.iter()
+                .find_map(|k| self.sdo_values.get(*k).and_then(as_f64))
+                .filter(|v| v.is_finite() && *v > 0.0)
+        };
+        let motor_peak = sdo_pos(&["actuator.max_current_a", "actuator.motor.maxCurrentA"]);
+        let board_peak = sdo_pos(&["board.max_current_a", "board.maxCurrentA"]);
+        let peak = match (motor_peak, board_peak) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => sdo_pos(&["actuator.rated_current_a", "actuator.motor.ratedCurrentA"]),
+        };
+        let fallback = if self.motion_catalog.effort_unit == "A" {
+            self.motion_catalog.effort_span
+        } else {
+            15.0
+        };
+        peak.unwrap_or(fallback).clamp(0.05, 50.0)
+    }
+
+    fn actual_shaft_speed_rad_s(&self) -> Option<f64> {
+        self.txpdo_values
+            .get("output_speed_rad_s")
+            .copied()
+            .filter(|v| v.is_finite())
+            .or_else(|| {
+                self.txpdo_values
+                    .get("motor_speed_rpm")
+                    .copied()
+                    .filter(|v| v.is_finite())
+                    .map(|rpm| rpm * (std::f64::consts::TAU / 60.0))
+            })
     }
 
     pub(super) fn step_midi(&mut self) {
@@ -74,22 +122,19 @@ impl RtlinkDaemonState {
             let elapsed_midi = self.last_sound_step_at.elapsed().as_secs_f64();
             if elapsed_midi >= 0.004 || self.midi.stop_pulse_pending {
                 self.last_sound_step_at = Instant::now();
-                let effort_span = self.motion_catalog.effort_span;
-                let curr_lim = self
-                    .sdo_values
-                    .get("actuator.motor.ratedCurrentA")
-                    .or_else(|| self.sdo_values.get("board.maxCurrentA"))
-                    .and_then(as_f64)
-                    .unwrap_or_else(|| effort_span.clamp(0.5, 30.0));
-                if let Some(frame) = self
-                    .midi
-                    .step_mailbox_sound(elapsed_midi.clamp(0.002, 0.05), curr_lim)
-                {
+                let curr_lim = self.midi_current_limit_a();
+                let actual_speed = self.actual_shaft_speed_rad_s();
+                if let Some(frame) = self.midi.step_mailbox_sound_with_speed(
+                    elapsed_midi.clamp(0.002, 0.05),
+                    curr_lim,
+                    actual_speed,
+                ) {
                     self.pending_sound_frame = Some(frame);
                     self.sound_frame_dirty = true;
                 }
             }
         } else {
+            self.midi.linked_speed_rad_s = 0.0;
             self.last_sound_step_at = Instant::now();
         }
     }

@@ -15,6 +15,10 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
     let skeleton = computed(move || {
         with_tracked_data(&c_memo, true, false, |dc| {
             let connected = dc.resolve_ref("$link/connected").as_bool() == Some(true);
+            let diag_fresh = connected && dc.resolve_ref("$link/diagnostics/stale") == &json!(false);
+            let cal_readonly = diag_fresh
+                && dc.resolve_ref("$link/diagnostics/sample/storage/motion-calibration/readonly")
+                    == &json!(true);
             let list = dc
                 .rows(&wf_path)
                 .iter()
@@ -40,13 +44,13 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                     })
                 })
                 .collect::<Vec<Value>>();
-            (connected, list)
+            (connected, cal_readonly, list)
         })
     });
 
     let c = ctx.clone();
     dynamic(move || {
-        let (is_connected, items) = skeleton.get();
+        let (is_connected, cal_readonly, items) = skeleton.get();
         if items.is_empty() {
             return view().into_element();
         }
@@ -55,6 +59,23 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
             .iter()
             .any(|item| matches!(item["phase"].as_str(), Some("running" | "pending_confirm")));
         let mut stack = view().flex().flex_col().w_full().gap_2();
+        if cal_readonly {
+            stack = stack.child(
+                view()
+                    .w_full()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(6.0))
+                    .bg(pal::WARNING_SOFT)
+                    .border_1()
+                    .border_color(pal::WARNING)
+                    .child(
+                        text("校准区存在不兼容数据，已只读保护，校准结果无法写入 Flash；请先在「备份」面板擦除校准区后再校准")
+                            .text_xs()
+                            .text_color(pal::WARNING),
+                    ),
+            );
+        }
         for (idx, wf) in items.iter().enumerate() {
             let wf_id = wf["id"].as_str().unwrap_or("").to_owned();
             let step = wf["step"].as_u64().unwrap_or((idx + 1) as u64);

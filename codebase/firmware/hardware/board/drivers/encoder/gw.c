@@ -61,21 +61,29 @@ static void receive(uint8_t byte) {
         fail(error >= 0xe1u && error <= 0xe7u ? error : 0xf3u);
         return;
     }
-    calibration.status.stage = stage;
     if (stage == 0x11u) {
+        calibration.status.stage = stage;
         calibration.status.progress = 1000u;
         calibration.status.completed = true;
         calibration.status.active = false;
     } else if (stage == 0x36u || stage == 0x3fu) {
+        calibration.status.stage = stage;
         calibration.operation = 0x0au;
     } else if (stage <= 0x10u) {
-        unsigned progress = calibration.target == 2u ? (stage >= 9u ? (stage - 8u) * 100u : 0u)
+        const unsigned output_step =
+            calibration.target == 2u ? (stage >= 9u ? stage - 8u : stage) : 0u;
+        calibration.status.stage =
+            (calibration.target == 2u && stage >= 1u && stage <= 8u)
+                ? (uint8_t)(stage + 8u)
+                : stage;
+        unsigned progress = calibration.target == 2u ? output_step * 100u
                             : calibration.target == 1u ? stage * 100u : stage * 55u;
         if (progress > 900u)
             progress = 900u;
         if (progress > calibration.status.progress)
             calibration.status.progress = (uint16_t)progress;
     } else {
+        calibration.status.stage = stage;
         fail(0xf3u);
     }
 }
@@ -111,7 +119,7 @@ static void calibration_service(uint8_t instance, uint32_t now_us) {
     }
     if (uart_busy(instance) ||
         (calibration.started && calibration.operation != 0x0au &&
-         now_us - calibration.sent_us < 5000000u))
+         now_us - calibration.sent_us < 1000000u))
         return;
     const uint8_t operation = !calibration.started ? 0u
                                : calibration.operation == 0x0au ? 0x0au : 1u;

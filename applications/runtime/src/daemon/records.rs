@@ -362,7 +362,7 @@ impl RtlinkDaemonState {
         let sn = device_sn::normalize(input)?;
         let root = self.device_root();
         let session = DeviceSession::open(&root, sn, &self.profile.name, &self.transport)
-            .map_err(|e| format!("无法打开设备记录数据库 {}，{e}", root.display()))?;
+            .map_err(|e| format!("无法打开设备记录数据库 {}, {e}", root.display()))?;
         let dir = session.dir.display().to_string();
         self.device_session = Some(session);
         self.last_recording_error = None;
@@ -404,8 +404,12 @@ impl RtlinkDaemonState {
             self.push_log(
                 level,
                 "device",
-                rt_shared::drive_error::describe_mapped(error,
-                    rt_shared::drive_error::identity(&self.profile.diagnostics, error), faults, warnings),
+                rt_shared::drive_error::describe_with_diagnostics(
+                    &self.profile.diagnostics,
+                    error,
+                    faults,
+                    warnings,
+                ),
             );
         }
     }

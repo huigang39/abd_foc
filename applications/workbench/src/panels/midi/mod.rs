@@ -9,7 +9,7 @@ use rtstudio_ui::{
     state::live_parameter,
     theme::{dark, icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, dropdown_select,
+        BtnTone, action_btn, choice_bar_reactive, dropdown_select,
         instrument_panel, make_synced_slider, section_card,
     },
 };
@@ -19,7 +19,9 @@ use nsh_core::element::{ClaimRequest, ResponderEvent, TouchClaim, canvas};
 pub(super) fn playback_snapshot(midi: &Value) -> Value {
     json!({"songName":midi["songName"],"playing":midi["playing"],
            "paused":midi["paused"],"positionS":midi["positionS"],
-           "durationS":midi["durationS"],"activeHz":midi["activeHz"]})
+           "durationS":midi["durationS"],"activeHz":midi["activeHz"],
+           "speedLink":midi["speedLink"],"effectiveRate":midi["effectiveRate"],
+           "linkedSpeedRadS":midi["linkedSpeedRadS"]})
 }
 
 pub(super) fn bind(ctx: &StudioCtx) {
@@ -237,25 +239,46 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .items_center()
                     .gap_2()
                     .child(dynamic(move || {
-                        let (pos_raw, dur, hz) = if is_conn {
+                        let (pos_raw, dur, hz, link_badge) = if is_conn {
                             let mf = &fast_tbar.get()["midi"];
+                            let playing = mf["playing"] == true && mf["paused"] != true;
+                            let badge = if playing {
+                                match mf["speedLink"].as_str().unwrap_or("off") {
+                                    "music_to_speed" => {
+                                        let spd = mf["linkedSpeedRadS"].as_f64().unwrap_or(0.0);
+                                        format!(" · {spd:+.2} rad/s")
+                                    }
+                                    "speed_to_music" => {
+                                        let r = mf["effectiveRate"].as_f64().unwrap_or(0.0);
+                                        if r > 0.01 {
+                                            format!(" · {r:.2}x")
+                                        } else {
+                                            " · 等待转动".to_owned()
+                                        }
+                                    }
+                                    _ => String::new(),
+                                }
+                            } else {
+                                String::new()
+                            };
                             (
                                 mf["positionS"].as_f64().unwrap_or(0.0),
                                 mf["durationS"].as_f64().unwrap_or(dur_s),
                                 mf["activeHz"].as_f64().unwrap_or(0.0),
+                                badge,
                             )
                         } else {
                             let st = local_bar.state.get();
-                            (st.position_s, dur_s, st.active_hz)
+                            (st.position_s, dur_s, st.active_hz, String::new())
                         };
                         let pos = scrubbing
                             .get()
                             .map(|(_, _, pos)| pos)
                             .unwrap_or(pos_raw);
                         let txt = if hz >= 20.0 {
-                            format!("{pos:05.2}s / {dur:05.2}s · {hz:.0} Hz")
+                            format!("{pos:05.2}s / {dur:05.2}s · {hz:.0} Hz{link_badge}")
                         } else {
-                            format!("{pos:05.2}s / {dur:05.2}s")
+                            format!("{pos:05.2}s / {dur:05.2}s{link_badge}")
                         };
                         text(txt)
                             .app_class("tabular-nums")

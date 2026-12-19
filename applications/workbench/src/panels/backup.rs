@@ -51,8 +51,17 @@ struct Cache {
     pages: [Signal<Rc<Value>>; 3],
     latest_parameters: Signal<Rc<Value>>,
     loading: Signal<Option<usize>>,
+    erasing: Signal<bool>,
     request: Signal<Option<(usize, Option<String>)>>,
     selected: Signal<usize>,
+}
+
+fn region_label(index: usize) -> &'static str {
+    match index {
+        0 => "参数区",
+        1 => "校准区",
+        _ => "日志区",
+    }
 }
 
 impl Cache {
@@ -64,10 +73,109 @@ impl Cache {
 
     fn read(&self, index: usize, sequence: Option<String>) {
         if self.loading.get_untracked().is_none()
+            && !self.erasing.get_untracked()
             && matches!(self.source.get_untracked(), Source::Ready(_))
         {
             self.request.set(Some((index, sequence)));
         }
+    }
+
+    fn erase(self, ctx: &StudioCtx, index: usize) {
+        if self.erasing.get_untracked() || self.loading.get_untracked().is_some() {
+            return;
+        }
+        let fast = ctx.link_fast.get_untracked();
+        if fast["transport"] != "jlink" || fast["enabled"] == true {
+            return;
+        }
+        let was_connected = fast["connected"] == true;
+        let device_sn = fast["deviceSn"].clone();
+        let label = region_label(index);
+        let Some(updates) = ctx.start_job(
+            "conn.erase_backup",
+            "job:erase_backup",
+            format!("正在擦除{label}…"),
+        ) else {
+            return;
+        };
+        self.erasing.set(true);
+        let orch = ctx.orch.clone();
+        let ctx_task = ctx.clone();
+        ctx.spawn_task(async move {
+            let result = blocking(move || {
+                let erased =
+                    orch.run_job("conn.erase_backup", json!({"region": index}), &updates)?;
+                let state = if was_connected {
+                    let _ = updates.send(rtstudio_ui::cli_client::JobUpdate {
+                        percent: 96,
+                        detail: "擦除完成，正在重新连接设备…".into(),
+                    });
+                    let connect_params = if device_sn.is_string() {
+                        json!({"deviceSn": device_sn})
+                    } else {
+                        json!({})
+                    };
+                    let reconnected = orch.call("rtlink", "conn.connect", connect_params);
+                    match reconnected {
+                        Ok(v) if v["connected"] == true => {
+                            orch.call("rtlink", "state.get", json!({})).ok().or(Some(v))
+                        }
+                        _ => orch.call("rtlink", "state.get", json!({})).ok(),
+                    }
+                } else {
+                    erased.get("state").filter(|v| v.is_object()).cloned()
+                };
+                Ok::<_, String>((erased, state))
+            })
+            .await;
+            self.erasing.set(false);
+            match result {
+                Ok(Ok((erased, state))) => {
+                    let msg = erased["message"]
+                        .as_str()
+                        .unwrap_or("分区已擦除")
+                        .to_owned();
+                    if let Some(full) = state {
+                        let reconnected = full["connected"] == true;
+                        ctx_task.apply_rtlink_payload(full, None);
+                        if !was_connected || reconnected {
+                            ctx_task.finish_job(
+                                "job:erase_backup",
+                                "success",
+                                &format!("已擦除{label}"),
+                                msg,
+                            );
+                        } else {
+                            ctx_task.finish_job(
+                                "job:erase_backup",
+                                "warning",
+                                &format!("已擦除{label}，请手动重新连接"),
+                                msg,
+                            );
+                        }
+                    } else {
+                        ctx_task.finish_job(
+                            "job:erase_backup",
+                            "success",
+                            &format!("已擦除{label}"),
+                            msg,
+                        );
+                    }
+                }
+                Ok(Err(err)) => ctx_task.finish_job(
+                    "job:erase_backup",
+                    "danger",
+                    &format!("擦除{label}失败"),
+                    err,
+                ),
+                Err(_) => ctx_task.finish_job(
+                    "job:erase_backup",
+                    "danger",
+                    &format!("擦除{label}失败"),
+                    "擦除任务异常退出",
+                ),
+            }
+        });
     }
 
     async fn load(
@@ -122,6 +230,7 @@ pub(super) fn bind(ctx: &StudioCtx) {
         pages: std::array::from_fn(|_| signal(Rc::new(Value::Null))),
         latest_parameters: signal(Rc::new(Value::Null)),
         loading: signal(None),
+        erasing: signal(false),
         request: signal(None),
         selected: signal(0),
     };
@@ -184,6 +293,13 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
     let cache = Cache::get(ctx);
     let region = cache.selected;
     let query = signal(String::new());
+    let confirm_erase = signal(None::<usize>);
+    let erase_ctx = ctx.clone();
+    let fast = ctx.link_fast;
+    let can_erase_link = computed(move || {
+        let link = fast.get();
+        link["transport"] == "jlink" && link["enabled"] != true
+    });
     let bar = view()
         .flex()
         .flex_row()
@@ -205,6 +321,7 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 if let Ok(id @ 0..=2) = key.parse::<usize>() {
                     if region.get_untracked() != id {
                         query.set(String::new());
+                        confirm_erase.set(None);
                         region.set(id);
                     }
                 }
@@ -243,13 +360,54 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
         })))
         .child(dynamic(move || {
             let loading = cache.loading.get().is_some();
+            let erasing = cache.erasing.get();
             action_btn(
                 if loading { "读取中" } else { "读取" },
                 Some("upload"),
                 BtnTone::Outline,
-                loading || !matches!(cache.source.get(), Source::Ready(_)),
-                move || cache.read(region.get_untracked(), None),
+                loading || erasing || !matches!(cache.source.get(), Source::Ready(_)),
+                move || {
+                    confirm_erase.set(None);
+                    cache.read(region.get_untracked(), None);
+                },
             )
+        }))
+        .child(dynamic(move || {
+            let i = region.get();
+            let loading = cache.loading.get().is_some();
+            let erasing = cache.erasing.get();
+            let busy_job = erase_ctx.active_job.get().is_some();
+            let can_erase = !loading && !erasing && !busy_job && can_erase_link.get();
+            if confirm_erase.get() == Some(i) && can_erase {
+                let c = erase_ctx.clone();
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .child(action_btn(
+                        format!("确认擦除{}", region_label(i)),
+                        Some("trash"),
+                        BtnTone::Danger,
+                        false,
+                        move || {
+                            confirm_erase.set(None);
+                            cache.erase(&c, i);
+                        },
+                    ))
+                    .child(action_btn("取消", None, BtnTone::Outline, false, move || {
+                        confirm_erase.set(None);
+                    }))
+                    .into_element()
+            } else {
+                action_btn(
+                    if erasing { "擦除中" } else { "擦除" },
+                    Some("trash"),
+                    BtnTone::Danger,
+                    !can_erase,
+                    move || confirm_erase.set(Some(i)),
+                )
+            }
         }));
     let ctx = ctx.clone();
     view()
@@ -259,49 +417,59 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
         .min_h(px(0.))
         .bg(pal::app_bg())
         .child(bar)
-        .child(dynamic(move || {
-            match cache.source.get() {
-                Source::Offline => return message("请先连接设备", false),
-                Source::Waiting => return message("等待读取 SDO…", false),
-                Source::Unavailable => return message("当前连接不支持设备备份", false),
-                Source::Failed => return message("未能读取 SDO，请在 SDO 页重新读取", true),
-                Source::Ready(_) => {}
-            }
-            let i = region.get();
-            let v = cache.pages[i].get();
-            if v.is_null() {
-                return message("正在读取备份…", false);
-            }
-            if let Some(err) = v["error"].as_str() {
-                return message(err, true);
-            }
-            let warning = issue_message(&v);
-            let mut pane = view().flex().flex_col().flex_1().min_h(px(0.)).w_full();
-            if v["rows"].as_array().is_none_or(|rows| rows.is_empty()) {
-                return if let Some(w) = warning {
-                    message(&w, true)
-                } else {
-                    message("该分区暂无记录", false)
-                };
-            }
-            if let Some(w) = warning {
-                pane = pane.child(
-                    view()
-                        .px_3()
-                        .py_1()
-                        .bg(pal::WARNING_SOFT)
-                        .child(text(w).text_xs().text_color(pal::WARNING)),
-                );
-            }
-            pane.child(rtstudio_ui::renderer::render_backup_table(
-                &ctx,
-                v,
-                (i == 1).then(|| cache.latest_parameters.get()),
-                query,
-                "configure",
-            ))
-            .into_element()
-        }))
+        .child(
+            view()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.))
+                .w_full()
+                .child(dynamic(move || {
+                    match cache.source.get() {
+                        Source::Offline => return view().size_full().into_element(),
+                        Source::Waiting => return message("等待读取 SDO...", false),
+                        Source::Unavailable => return message("当前连接不支持设备备份", false),
+                        Source::Failed => {
+                            return message("未能读取 SDO, 请在 SDO 页重新读取", true);
+                        }
+                        Source::Ready(_) => {}
+                    }
+                    let i = region.get();
+                    let v = cache.pages[i].get();
+                    if v.is_null() {
+                        return message("正在读取备份...", false);
+                    }
+                    if let Some(err) = v["error"].as_str() {
+                        return message(err, true);
+                    }
+                    let warning = issue_message(&v);
+                    let mut pane = view().flex().flex_col().flex_1().min_h(px(0.)).w_full();
+                    if v["rows"].as_array().is_none_or(|rows| rows.is_empty()) {
+                        return if let Some(w) = warning {
+                            message(&w, true)
+                        } else {
+                            message("该分区暂无记录", false)
+                        };
+                    }
+                    if let Some(w) = warning {
+                        pane = pane.child(
+                            view()
+                                .px_3()
+                                .py_1()
+                                .bg(pal::WARNING_SOFT)
+                                .child(text(w).text_xs().text_color(pal::WARNING)),
+                        );
+                    }
+                    pane.child(rtstudio_ui::renderer::render_backup_table(
+                        &ctx,
+                        v,
+                        (i == 1).then(|| cache.latest_parameters.get()),
+                        query,
+                        "configure",
+                    ))
+                    .into_element()
+                })),
+        )
         .into_element()
 }
 
@@ -314,11 +482,14 @@ fn issue_message(data: &Value) -> Option<String> {
     let empty = data["versions"].as_array().is_none_or(|v| v.is_empty());
     let unknown = issues.iter().any(|v| v["code"] == 2);
     if data["region"] == 1 && empty && unknown {
-        return Some("校准区含有无法识别的数据，当前只读，无法保存新的校准结果".into());
+        return Some(
+            "校准区存在不兼容数据, 已只读保护, 无法保存新的校准结果; 请擦除该分区后重试".into(),
+        );
     }
     if data["region"] == 2 && empty && unknown {
         return Some(
-            "日志区包含无法识别的旧格式数据，固件已将该区设为只读，暂无可读取的日志".into(),
+            "日志区存在不兼容数据, 已只读保护, 暂无可读取的日志, 且无法写入新日志; 请擦除该分区后重试"
+                .into(),
         );
     }
     let mut reasons = Vec::new();
@@ -332,7 +503,7 @@ fn issue_message(data: &Value) -> Option<String> {
     let detail = if reasons.is_empty() {
         String::new()
     } else {
-        format!("（{}）", reasons.join("、"))
+        format!(" ({})", reasons.join(", "))
     };
     Some(format!("已跳过 {n} 个无效记录槽{detail}"))
 }
@@ -354,7 +525,7 @@ fn versions(v: &Value) -> Vec<Value> {
 fn message(label: &str, warning: bool) -> AnyElement {
     view()
         .flex()
-        .flex_1()
+        .size_full()
         .items_center()
         .justify_center()
         .p_3()

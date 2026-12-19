@@ -240,7 +240,7 @@ pub(super) fn build_sensorless_fields(config: &Value) -> Vec<Value> {
         }),
         json!({
             "key": "sensorlessStartup",
-            "label": "低速启动",
+            "label": "零速启动",
             "type": "select",
             "value": startup,
             "options": [

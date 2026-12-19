@@ -106,7 +106,7 @@ impl RtlinkDaemonState {
         self.last_cmd_write_at = None;
         self.revision += 1;
         self.motion_reset_revision = self.revision;
-        self.push_log("info", "control", "限时试转结束，已撤销使能并清零速度");
+        self.push_log("info", "control", "限时试转结束, 已撤销使能并清零速度");
     }
 }
 

@@ -61,9 +61,14 @@ impl RtlinkDaemonState {
         } else {
             "disabled"
         };
-        let error = if self.connected {
-            self.txpdo_values.get("error_code").copied().unwrap_or_default() as u16
-        } else { 0 };
+        let error = if self.connected && !(offset_only && fault == 0) {
+            self.txpdo_values
+                .get("error_code")
+                .copied()
+                .unwrap_or_default() as u16
+        } else {
+            0
+        };
         json!({"state": state, "faultBits": fault, "warningBits": warnings, "errorCode": error})
     }
 }

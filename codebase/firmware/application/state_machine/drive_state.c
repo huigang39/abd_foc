@@ -24,12 +24,18 @@ bool drive_state_resume_feedback(const DriveState *state,
 
     const bool continuing = state->calibrating && state->calibration_kind == command->calibration_kind;
     const DriveFrame *frame = &state->sample.frame;
+    const uint32_t encoder_blocking =
+        FAULT_ENCODER_TIMEOUT | FAULT_ENCODER_CHECKSUM |
+        (state->config.fault_enabled_mask & ~state->config.fault_ignore_mask);
     return (!state->output_direction_ready || continuing) &&
            torque_frame_valid && state->torque.sample_ready &&
            state->torque.feedback_error == TORQUE_FEEDBACK_OUTPUT &&
            isfinite(frame->raw_load_torque_nm) && !frame->hardware_fault &&
-           frame->motor_valid && !frame->motor_encoder_faults && isfinite(frame->motor_angle_rad) &&
-           frame->output_valid && !frame->output_encoder_faults && isfinite(frame->output_angle_rad);
+           ((continuing && command->calibration_kind != 0) ||
+            (frame->motor_valid && !(frame->motor_encoder_faults & encoder_blocking) &&
+             isfinite(frame->motor_angle_rad) && frame->output_valid &&
+             !(frame->output_encoder_faults & encoder_blocking) &&
+             isfinite(frame->output_angle_rad)));
 }
 
 void drive_state_disable(DriveState *drive_state, DriveOutput *out) {

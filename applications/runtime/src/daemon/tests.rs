@@ -578,3 +578,40 @@ fn calibration_changes_the_stop_action_without_faking_the_drive_status() {
     assert!(s.pending_flag_pulses.is_empty());
     assert_eq!(s.workflow_states["electrical_zero"], WorkflowPhase::PendingConfirm);
 }
+
+#[test]
+fn reloading_same_connected_profile_keeps_live_parameters_and_diagnostics() {
+    let mut s = RtlinkDaemonState::new(Some(&yita_rtlink_path()), None);
+    s.connected = true;
+    s.parameters.entries = Some(vec![json!({"id": "param.1110", "value": 0.15})]);
+    let mut frame = actuator_model::status::DiagnosticFrame::default();
+    frame.storage.insert(
+        "motion-calibration".into(),
+        actuator_model::status::StorageUsage {
+            address: 0x080C_0000,
+            capacity_bytes: 0x2_0000,
+            written_bytes: 120 * 1024,
+            readonly: true,
+        },
+    );
+    s.diagnostics.accept(frame);
+
+    // Same project & same parameter mailbox (e.g. incremental build finished while connected).
+    let same = s.profile.clone();
+    s.apply_profile(same, None);
+    assert!(s.parameters.entries.is_some());
+    assert!(s.diagnostics.storage_readonly("motion-calibration"));
+
+    // Calibration start and confirm are blocked while calibration storage is readonly.
+    assert!(s.start_workflow("electrical_zero", None).is_err());
+    s.workflow_states
+        .insert("electrical_zero".into(), WorkflowPhase::PendingConfirm);
+    assert!(s.confirm_workflow("electrical_zero").is_err());
+
+    // Switching to another project resets live parameters and diagnostics.
+    let mut other = s.profile.clone();
+    other.name = "OTHER_PROJECT".into();
+    s.apply_profile(other, None);
+    assert!(s.parameters.entries.is_none());
+    assert!(!s.diagnostics.storage_readonly("motion-calibration"));
+}

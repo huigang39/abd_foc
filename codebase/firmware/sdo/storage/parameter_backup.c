@@ -146,6 +146,7 @@ void parameters_backup_init(Parameters *parameters, DriveState *drive, const Dri
         saved_mask <= 65535.0f) {
         parameters->completed_calibrations |= (uint32_t)saved_mask;
     }
+    if (!drive->aligned) parameters->completed_calibrations &= ~1u;
     const unsigned points = (parameters->completed_calibrations >> FT_COMPLETED_SHIFT) & FT_ALL;
     drive->friction_table = (FrictionTable){0};
     if (valid && limits->friction_configured && store->tag == 0x324c4143u &&
@@ -170,8 +171,8 @@ void parameters_backup_poll(Parameters *parameters) {
                         if (parameters->values[i] == parameters->saved[i]) parameters->edited[i] = false;
                     }
                     if (parameters->backup_residual_pending && (id == 0x6104u || id == 0x6105u)) {
-                        parameters->saved[i] = id == 0x6104u ? parameters->backup_residual.positive_raw_nm
-                                                            : parameters->backup_residual.stiffness_raw_nm_rad;
+                        parameters->saved[i] = id == 0x6104u ? parameters->backup_residual.positive_nm
+                                                            : parameters->backup_residual.stiffness_nm_rad;
                         parameters->rejected[i] = false;
                         if (parameters->values[i] == parameters->saved[i]) parameters->edited[i] = false;
                     }
@@ -218,8 +219,10 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
         !drive->calibration_error && drive->calibration_kind >= 1u && drive->calibration_kind <= 3u &&
         (drive->encoder_calibration_progress & 0xffffu) == 1000u;
     if (encoder_done) {
-        if (drive->calibration_kind == 1u || drive->calibration_kind == 2u)
+        if (drive->calibration_kind == 1u || drive->calibration_kind == 2u) {
             parameters->completed_calibrations |= 2u;
+            parameters->completed_calibrations &= ~1u;
+        }
         if (drive->calibration_kind == 1u || drive->calibration_kind == 3u)
             parameters->completed_calibrations |= 4u;
         parameters->backup_calibration_pending = true;
@@ -441,6 +444,7 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
         for (unsigned i = 0; i < 3; ++i)
             valid = number(parameters->buffer, &length, 0x9101 + i, values[i]) && valid;
         if (drive->aligned) parameters->completed_calibrations |= 1u;
+        else parameters->completed_calibrations &= ~1u;
         valid = number(parameters->buffer, &length, 0x9109u,
                        (float)(parameters->completed_calibrations & 0xffffu)) && valid;
         const uint32_t flags = (drive->aligned ? 1u : 0u) | (drive->output_direction_ready ? 2u : 0u);
@@ -469,8 +473,8 @@ void parameters_backup_service(Parameters *parameters, DriveState *drive, bool d
                     number(parameters->buffer, &length, 0x6102, parameters->backup_migrated[1]);
         if (parameters->backup_residual_pending)
             valid = valid &&
-                    number(parameters->buffer, &length, 0x6104, parameters->backup_residual.positive_raw_nm) &&
-                    number(parameters->buffer, &length, 0x6105, parameters->backup_residual.stiffness_raw_nm_rad);
+                    number(parameters->buffer, &length, 0x6104, parameters->backup_residual.positive_nm) &&
+                    number(parameters->buffer, &length, 0x6105, parameters->backup_residual.stiffness_nm_rad);
         if (!parameters->backup_friction_pending && parameters->backup_friction_limit_pending)
             valid = number(parameters->buffer, &length, 0x6205, parameters->backup_migrated[5]) && valid;
         if (!parameters->backup_ripple_pending && parameters->backup_ripple_limit_pending)
@@ -491,6 +495,8 @@ void parameters_backup_response(Parameters *parameters, uint32_t response[64],
     response[60] = parameters->backup_error | (parameters->store.available ? 0x100u : 0u) |
                    (parameters->calibration_store.available ? 0x200u : 0u) |
                    (parameters->fault_store.available ? 0x400u : 0u) |
+                   (parameters->calibration_store.readonly ? 0x800u : 0u) |
+                   (parameters->fault_store.readonly ? 0x1000u : 0u) |
                    ((parameters->completed_calibrations & 0xffffu) << 16);
     response[61] = (uint32_t)parameters->calibration_store.generation;
     response[62] = (uint32_t)parameters->fault_store.generation;

@@ -542,8 +542,8 @@ fn temperature_filter_inputs_round_trip_to_independent_firmware_parameters() {
     let fields = configuration::items(&filter["fields"]);
     assert_eq!(fields.len(), 2);
     for (field, key, label, index, hz) in [
-        (&fields[0], "motorCutoffHz", "电机截止频率", "0x7310", 1.0),
-        (&fields[1], "boardCutoffHz", "驱动板截止频率", "0x7320", 2.0),
+        (&fields[0], "motorCutoffHz", "电机温度低通滤波截止频率", "0x7310", 1.0),
+        (&fields[1], "boardCutoffHz", "驱动板温度低通滤波截止频率", "0x7320", 2.0),
     ] {
         assert_eq!(field["key"], key);
         assert_eq!(field["label"], label);
@@ -1207,7 +1207,7 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
         }
         if name == "YITA_100P" {
             for id in [
-                0x5120, 0x4440, 0x4410, 0x4530, 0x4540, 0x4510, 0x4310, 0xD110, 0xD210, 0xD310,
+                0x5120, 0x4410, 0x4510, 0x4310, 0xD110, 0xD210, 0xD310,
                 0xD320, 0xD330, 0xD410, 0xD420, 0xD430,
             ]
             .into_iter()
@@ -1219,7 +1219,9 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
                     "{name} {id:#x}"
                 );
             }
-            assert!(!rows.iter().any(|e| e["parameterId"] == 0x4610));
+            for removed in [0x4440, 0x4470, 0x4530, 0x4540, 0x4610] {
+                assert!(!rows.iter().any(|e| e["parameterId"] == removed), "{name} {removed:#x}");
+            }
         }
         assert!(rows.len() <= 192, "{name} exceeds the device SDO capacity");
         if name == "NEO_75H_LD" || name == "NEO_75H_KW" {

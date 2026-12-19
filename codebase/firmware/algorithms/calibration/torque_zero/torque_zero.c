@@ -159,11 +159,10 @@ static TorqueResidualModel residual_model(const TorqueZeroConfig *config, const 
             ++count[d];
         }
     }
-    result.positive_raw_nm = (.5f * sum / (float)state->pair) / state->sensor_gain;
+    result.positive_nm = .5f * sum / (float)state->pair;
     if (count[0] && count[1] && high <= 2 * low) {
         const float k = .5f * (slopes[0] / count[0] + slopes[1] / count[1]);
-        const float raw = k / fabsf(state->sensor_gain);
-        if (positive(raw) && raw <= 1e6f) result.stiffness_raw_nm_rad = raw;
+        if (positive(k) && k <= 1e6f) result.stiffness_nm_rad = k;
     }
     return result;
 }
@@ -225,9 +224,9 @@ static void move(const TorqueZeroConfig *config, TorqueZeroState *state,
 
 static bool correct_recoil(const TorqueZeroConfig *config, TorqueZeroState *state,
                            TorqueResidualModel *model, float *zero) {
-    const float k = model->stiffness_raw_nm_rad * fabsf(state->sensor_gain);
-    if (k == 0 || model->positive_raw_nm == 0) return true;
-    const float signed_k = copysignf(k, model->positive_raw_nm * state->sensor_gain);
+    const float k = model->stiffness_nm_rad;
+    if (k == 0 || model->positive_nm == 0) return true;
+    const float signed_k = copysignf(k, model->positive_nm);
     double sum = 0, gap_sum = 0;
     float lo = INFINITY, hi = -INFINITY;
     for (unsigned i = 0; i < state->pair; ++i) {
@@ -244,12 +243,12 @@ static bool correct_recoil(const TorqueZeroConfig *config, TorqueZeroState *stat
         gap_sum += gap;
     }
     if (hi - lo > config->repeat_nm) return false;
-    *zero = (float)(sum / state->pair / state->sensor_gain);
-    model->positive_raw_nm = (float)(.5 * gap_sum / state->pair / state->sensor_gain);
+    *zero = (float)(sum / state->pair);
+    model->positive_nm = (float)(.5 * gap_sum / state->pair);
     return true;
 }
 
-static bool pair_complete(const TorqueZeroConfig *config, TorqueZeroState *state, float *zero_raw_nm) {
+static bool pair_complete(const TorqueZeroConfig *config, TorqueZeroState *state, float *zero_nm) {
     const float middle = .5f * state->means[0] + .5f * state->means[1];
     if (!isfinite(middle)) { fail(state, 0x43u); return false; }
     if (fabsf(state->means[0] - state->means[1]) > config->pair_gap_nm) {
@@ -289,18 +288,18 @@ static bool pair_complete(const TorqueZeroConfig *config, TorqueZeroState *state
             state->direction_max[i] - state->direction_min[i] <= config->direction_repeat_nm;
     state->repeat_pending = state->pair == config->pairs && !consistent;
     if (state->pair == config->pairs && consistent) {
-        float raw = (float)(state->result_sum / config->pairs / state->sensor_gain);
+        float zero = (float)(state->result_sum / config->pairs);
         TorqueResidualModel model = residual_model(config, state);
-        if (!correct_recoil(config, state, &model, &raw)) {
+        if (!correct_recoil(config, state, &model, &zero)) {
             fail(state, 0x49u);
             return false;
         }
-        if (!isfinite(raw) || fabsf(raw) > 1e6f ||
-            !isfinite(model.positive_raw_nm) || fabsf(model.positive_raw_nm) > 1e6f) {
+        if (!isfinite(zero) || fabsf(zero) > 1e6f ||
+            !isfinite(model.positive_nm) || fabsf(model.positive_nm) > 1e6f) {
             fail(state, 0x43u);
             return false;
         }
-        *zero_raw_nm = raw;
+        *zero_nm = zero;
         state->model = model;
         state->active = state->driving = false;
         state->completed = true;
@@ -313,8 +312,8 @@ static bool pair_complete(const TorqueZeroConfig *config, TorqueZeroState *state
 }
 
 bool torque_zero_step(const TorqueZeroConfig *config, TorqueZeroState *state,
-                      const TorqueZeroInput *input, float *zero_raw_nm) {
-    if (!state || !state->active || !zero_raw_nm) return false;
+                      const TorqueZeroInput *input, float *zero_nm) {
+    if (!state || !state->active || !zero_nm) return false;
     if (!feedback_valid(input) || input->sensor_gain != state->sensor_gain) {
         fail(state, 0x43u);
         return false;
@@ -408,7 +407,7 @@ bool torque_zero_step(const TorqueZeroConfig *config, TorqueZeroState *state,
         state->stage = TORQUE_ZERO_PREPARE;
         return false;
     }
-    return pair_complete(config, state, zero_raw_nm);
+    return pair_complete(config, state, zero_nm);
 }
 
 uint32_t torque_zero_progress(const TorqueZeroConfig *config, const TorqueZeroState *state) {

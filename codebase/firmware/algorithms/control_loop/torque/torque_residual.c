@@ -1,14 +1,11 @@
 #include "torque_residual.h"
 #include <math.h>
 
-bool torque_residual_validate(const TorqueResidualConfig *c, float step_rad, float gap_nm,
-                              float sensor_gain) {
-    const float scale = fabsf(sensor_gain);
-    const float raw_limit = .5f * gap_nm / (scale > 0 && scale < 1 ? scale : 1);
+bool torque_residual_validate(const TorqueResidualConfig *c, float step_rad, float gap_nm) {
     return c->mode <= RESIDUAL_MAXWELL && (c->mode == RESIDUAL_OFF || step_rad > 0) &&
-           isfinite(c->model.positive_raw_nm) &&
-           fabsf(c->model.positive_raw_nm) <= fminf(raw_limit, 1e6f) &&
-           c->model.stiffness_raw_nm_rad >= 0 && c->model.stiffness_raw_nm_rad <= 1e6f &&
+           isfinite(c->model.positive_nm) &&
+           fabsf(c->model.positive_nm) <= fminf(.5f * gap_nm, 1e6f) &&
+           c->model.stiffness_nm_rad >= 0 && c->model.stiffness_nm_rad <= 1e6f &&
            c->noise_nm >= 0 && c->noise_nm <= .1f;
 }
 
@@ -23,13 +20,13 @@ static float clamp_fraction(float x) {
 }
 
 float torque_residual_report(const TorqueResidualConfig *c, TorqueResidualState *s,
-                             float step_rad, float gain, float angle_rad, float measured_nm) {
-    const float positive_nm = c->model.positive_raw_nm * gain;
+                             float step_rad, float angle_rad, float measured_nm) {
+    const float positive_nm = c->model.positive_nm;
     if (!(step_rad > 0) || !isfinite(angle_rad) || !isfinite(positive_nm) || positive_nm == 0) {
         *s = (TorqueResidualState){0};
         return measured_nm;
     }
-    const float stiffness = c->model.stiffness_raw_nm_rad * fabsf(gain);
+    const float stiffness = c->model.stiffness_nm_rad;
     if (!s->tracking) {
         s->tracking = true;
         s->angle_rad = s->direction_rad = angle_rad;

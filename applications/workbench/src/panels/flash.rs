@@ -19,6 +19,7 @@ pub(super) fn apply_usage(plan: &mut Value, storage: &Value) {
     let Some(segments) = plan["segments"].as_array_mut() else {
         return;
     };
+    let mut readonly_names = Vec::new();
     for segment in segments {
         if segment["isFirmware"] != false || segment["conflict"] == true {
             continue;
@@ -36,9 +37,31 @@ pub(super) fn apply_usage(plan: &mut Value, storage: &Value) {
         {
             continue;
         }
+        let label = usage.readonly.then(|| {
+            segment["label"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(region)
+                .to_owned()
+        });
         segment["usedKib"] = json!(f64::from(usage.written_bytes) / 1024.);
-        segment["status"] = json!("设备实测");
+        segment["status"] = json!(if usage.readonly { "只读保护" } else { "设备实测" });
         segment["meterRow"] = json!(1);
+        if let Some(label) = label {
+            readonly_names.push(label);
+        }
+    }
+    if !readonly_names.is_empty() {
+        let warning = format!(
+            "{}存在不兼容数据，已只读保护，请先在「备份」面板擦除后再使用",
+            readonly_names.join("、")
+        );
+        let existing = plan["notice"].as_str().unwrap_or_default().trim();
+        plan["notice"] = json!(if existing.is_empty() {
+            warning
+        } else {
+            format!("{existing} · {warning}")
+        });
     }
 }
 
@@ -95,5 +118,16 @@ mod tests {
         storage["motion-calibration"]["capacityBytes"] = json!(8192);
         storage["fault-records"]["writtenBytes"] = json!(4097);
         assert_eq!(project(&link), plan);
+
+        let ro_link = json!({"connected":true,"diagnostics":{"stale":false,"sample":{"storage":{
+            "motion-calibration":{"address":8192,"capacityBytes":4096,"writtenBytes":3800,"readonly":true}
+        }}}});
+        let ro_plan = project(&ro_link);
+        assert_eq!(ro_plan["segments"][2]["status"], "只读保护");
+        assert!(
+            ro_plan["notice"]
+                .as_str()
+                .is_some_and(|n| n.contains("只读保护"))
+        );
     }
 }

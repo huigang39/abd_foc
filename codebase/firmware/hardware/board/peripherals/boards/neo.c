@@ -437,7 +437,8 @@ void board_poll(void) {
     __disable_irq();
     if (running && (BOARD_FAULT_MASK & FAULT_TIMING) &&
         (uint32_t)(board_now_us() - last_frame_us) > BOARD_FRAME_TIMEOUT_US) {
-        board_fault |= FAULT_TIMING;
+        if (gate_on)
+            board_fault |= FAULT_TIMING;
         board_gate_off();
     }
     __set_PRIMASK(interrupt_state);

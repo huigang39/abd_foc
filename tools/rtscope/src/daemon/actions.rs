@@ -204,6 +204,9 @@ impl RtscopeDaemonState {
             }));
         }
 
+        if params["quiet"] == true {
+            return Ok(json!({"ok": true}));
+        }
         Ok(self.build_scope_frame())
     }
 }

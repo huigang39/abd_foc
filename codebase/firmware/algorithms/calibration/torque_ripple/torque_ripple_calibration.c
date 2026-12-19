@@ -29,15 +29,17 @@ void torque_ripple_calibration_step(DriveState *drive, uint32_t elapsed_us) {
             drive->torque.motor_speed * skew_us * 1e-6f,
         .output_phase_rad = frame->output_angle_rad * drive->output_encoder_direction +
             drive->torque.output_speed * skew_us * 1e-6f,
-        .output_valid = drive->output_direction_ready && frame->output_valid &&
-            !frame->output_encoder_faults && isfinite(frame->output_angle_rad),
+        .output_valid = drive->output_direction_ready &&
+            !fault_encoder_flags(
+                frame->output_valid, frame->output_angle_rad, frame->output_encoder_faults),
         .speed_rad_s = drive->torque.motor_speed / drive->config.ratio,
         .raw_nm = frame->raw_load_torque_nm * drive->config.torque.sensor_gain,
         .valid = drive->config.torque_ripple_identification_enabled && drive->aligned &&
             drive->config.angle_source == ANGLE_ENCODER && sample->motor_position_valid &&
             frame->motor_valid && drive->torque.angles_ready && frame->load_torque_valid &&
             (!drive->config.position_output_axis || (drive->output_direction_ready &&
-                frame->output_valid && !frame->output_encoder_faults && isfinite(frame->output_angle_rad))) &&
+                !fault_encoder_flags(
+                    frame->output_valid, frame->output_angle_rad, frame->output_encoder_faults))) &&
             frame->now_us - frame->load_torque_sample_us < ABD_RIPPLE_DATA_US &&
                 skew_us > -(int32_t)ABD_RIPPLE_DATA_US && skew_us < (int32_t)ABD_RIPPLE_DATA_US
     };
@@ -70,7 +72,7 @@ void torque_ripple_calibration_step(DriveState *drive, uint32_t elapsed_us) {
             drive->config.torque.harmonic = state->result;
             drive->config.torque.harmonic.gain = gain;
             if (!drive->config.torque.zero_enabled || !drive->config.torque.zero.output_step_rad)
-                drive->config.torque.zero_nm = state->zero_nm / drive->config.torque.sensor_gain;
+                drive->config.torque.zero_nm = state->zero_nm;
         }
     }
     drive->calibrating = state->active;

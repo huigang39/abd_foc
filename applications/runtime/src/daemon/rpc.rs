@@ -63,12 +63,13 @@ pub(super) fn handle_with_progress(
         "state.get" | "state.full" => Ok(state.build_full_state()),
         "state.fast" => Ok(state.build_fast_state()),
         "workflow.start" | "gravity.start_id" | "gravity.toggle_comp" | "midi.toggle_play"
-        | "waveform.toggle" if state.jog_deadline.is_some() => {
+        | "waveform.toggle" | "control.set_sensorless" if state.jog_deadline.is_some() => {
             Err("限时试转尚未结束，请先失能停机".into())
         }
         "conn.set"
         | "conn.toggle_enable"
         | "control.zero"
+        | "control.set_sensorless"
         | "workflow.start"
         | "gravity.start_id"
         | "gravity.toggle_comp"
@@ -77,6 +78,7 @@ pub(super) fn handle_with_progress(
         | "conn.reboot"
         | "conn.reset"
         | "conn.flash"
+        | "conn.erase_backup"
             if state.fault_reset.is_some() =>
         {
             Err("正在清除故障，请等待设备确认".into())
@@ -231,7 +233,7 @@ pub(super) fn handle_with_progress(
                         "info",
                         "connect",
                         format!(
-                            "已接入现有 J-Link 连接（{}，{} kHz）",
+                            "已接入现有 J-Link 连接 ({}, {} kHz)",
                             state.jlink_device, state.jlink_speed_khz
                         ),
                     );
@@ -267,13 +269,13 @@ pub(super) fn handle_with_progress(
                                     "info",
                                     "connect",
                                     format!(
-                                        "已连接 J-Link（S/N {serial} · {} @ {} kHz）",
+                                        "已连接 J-Link (S/N {serial} · {} @ {} kHz)",
                                         state.jlink_device, state.jlink_speed_khz
                                     ),
                                 );
                             }
                             Err(e) => {
-                                let msg = format!("无法连接目标芯片（{}）：{e}", state.jlink_device);
+                                let msg = format!("无法连接目标芯片 ({}): {e}", state.jlink_device);
                                 state.push_log("warn", "connect", &msg);
                                 notice = json!({
                                     "tone": "warning",
@@ -328,7 +330,7 @@ pub(super) fn handle_with_progress(
                                 "info",
                                 "connect",
                                 format!(
-                                    "已连接 CAN-FD（{lbl} · {}M/{}M · 节点 #{}）",
+                                    "已连接 CAN-FD ({lbl} · {}M/{}M · 节点 #{})",
                                     state.canfd_nominal_bps / 1_000_000,
                                     state.canfd_data_bps / 1_000_000,
                                     state.canfd_node_id
@@ -336,7 +338,7 @@ pub(super) fn handle_with_progress(
                             );
                         }
                         Err(e) => {
-                            state.push_log("warn", "connect", format!("连接 CAN-FD 失败：{e}"));
+                            state.push_log("warn", "connect", format!("连接 CAN-FD 失败: {e}"));
                             notice = json!({"tone": "warning", "title": "连接 CAN-FD 失败", "detail": e});
                         }
                     }
@@ -355,7 +357,7 @@ pub(super) fn handle_with_progress(
                         "info",
                         "connect",
                         format!(
-                            "已连接 EtherCAT（网卡 {} · 从站 #{}）",
+                            "已连接 EtherCAT (网卡 {} · 从站 #{})",
                             state.ethercat_nic, state.ethercat_slave
                         ),
                     );
@@ -449,7 +451,7 @@ pub(super) fn handle_with_progress(
             state.push_log(
                 "info",
                 "ethercat",
-                format!("已刷新有线网卡列表（检测到 {count} 张网卡）"),
+                format!("已刷新有线网卡列表 (检测到 {count} 张网卡)"),
             );
             state.revision += 1;
             Ok(json!({
@@ -481,7 +483,7 @@ pub(super) fn handle_with_progress(
             state.push_log(
                 "info",
                 "canfd",
-                format!("已刷新 CAN-FD 适配器列表（检测到 {count} 个通道）"),
+                format!("已刷新 CAN-FD 适配器列表 (检测到 {count} 个通道)"),
             );
             state.revision += 1;
             Ok(json!({
@@ -516,7 +518,7 @@ pub(super) fn handle_with_progress(
             state.push_log(
                 "info",
                 "jlink",
-                format!("已刷新调试器列表（检测到 {count} 台 J-Link）"),
+                format!("已刷新调试器列表 (检测到 {count} 台 J-Link)"),
             );
             state.revision += 1;
             Ok(json!({
@@ -554,9 +556,14 @@ pub(super) fn handle_with_progress(
             }))
         }
         "conn.flash" => programming::flash(state, params, progress),
+        "conn.erase_backup" => programming::erase_backup(state, params, progress),
         "control.zero" => {
             state.reset_target(params)?;
             Ok(state.build_full_state())
+        }
+        "control.set_sensorless" => {
+            state.set_sensorless(params)?;
+            Ok(state.build_fast_state())
         }
         "control.write" => {
             if !state.connected {
@@ -599,7 +606,11 @@ pub(super) fn handle_with_progress(
                     state.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
                     state.rxpdo_values.insert("torque_ff".into(), json!(0.0));
                 }
+                let mode_changed = writes.contains_key("rxpdo.mode") || writes.contains_key("mode");
                 state.apply_declarative_writes(writes);
+                if mode_changed {
+                    state.reconcile_sensorless(true);
+                }
             }
             if let Some(exc) = params["excitation"].as_object() {
                 if let Some(s) = exc.get("shape").and_then(Value::as_str) {
@@ -811,7 +822,7 @@ pub(super) fn handle_with_progress(
                     state.apply_profile(prof, None);
                     Ok(state.build_full_state())
                 }
-                Err(e) => Err(format!("解析设备描述配置失败：{e}")),
+                Err(e) => Err(format!("解析设备描述配置失败: {e}")),
             }
         }
         "pdo.inject" => {
@@ -867,7 +878,7 @@ pub(super) fn handle_with_progress(
             "txpdo": state.txpdo_values,
             "rxpdo": state.rxpdo_values
         })),
-        _ => Err(format!("不支持的通信服务方法：{method}")),
+        _ => Err(format!("不支持的通信服务方法: {method}")),
     })();
 
     match result {

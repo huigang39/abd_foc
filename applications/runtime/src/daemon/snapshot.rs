@@ -11,10 +11,9 @@ impl RtlinkDaemonState {
     }
 
     pub fn build_full_state(&self) -> Value {
-        let mut state = self.live_state(
-            self.probe_serials.first().copied(),
-            self.midi.to_full_json(),
-        );
+        let mut midi = self.midi.to_full_json();
+        midi["currentLimitA"] = json!(self.midi_current_limit_a());
+        let mut state = self.live_state(self.probe_serials.first().copied(), midi);
         state["modeOptions"] = json!(self.motion_catalog.options);
         state["assistedControlVersion"] = json!(1);
         state["diagnosticProfile"] = json!(self.profile.diagnostics);
@@ -65,6 +64,7 @@ impl RtlinkDaemonState {
             "effectiveMode": effective_mode,
             "motionResetRevision": self.motion_reset_revision,
             "jogActive": self.jog_deadline.is_some(),
+            "sensorless": self.sensorless_snapshot(),
             "targetUnit": target_unit,
             "targetMax": target_max,
             "modeHasVelFf": mode_has_vel_ff,

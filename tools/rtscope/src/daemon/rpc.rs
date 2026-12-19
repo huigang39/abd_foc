@@ -20,12 +20,19 @@ pub fn handle_rpc_request(state: &mut RtscopeDaemonState, req: &Value) -> Value 
             "channels": state.channels
         })),
         "scope.frame" => Ok(state.frame(params["summaryOnly"] == true)),
-        "scope.clear" => state.apply_scope_action(&json!({"action":"clear"})),
+        "scope.clear" => state.apply_scope_action(&json!({
+            "action": "clear",
+            "quiet": params["quiet"] == true
+        })),
         "scope.action" => state.apply_scope_action(params),
         "scope.load_profile" => match params["path"].as_str() {
-            Some(p) => state
-                .load_profile_from_path(Path::new(p))
-                .map(|()| state.build_scope_frame()),
+            Some(p) => state.load_profile_from_path(Path::new(p)).map(|()| {
+                if params["quiet"] == true {
+                    json!({"ok": true})
+                } else {
+                    state.build_scope_frame()
+                }
+            }),
             None => Err("缺少 path 参数".into()),
         },
         "scope.apply_profile" => state
@@ -129,7 +136,13 @@ pub fn handle_rpc_request(state: &mut RtscopeDaemonState, req: &Value) -> Value 
                 .unwrap_or_default();
             state
                 .open_model(model_id, tab_id, committed, &pvals, &scatter)
-                .map(|()| state.build_scope_frame())
+                .map(|()| {
+                    if params["quiet"] == true {
+                        json!({"ok": true})
+                    } else {
+                        state.build_scope_frame()
+                    }
+                })
         }
         _ => Err(format!("未知 rtscope RPC 方法: {method}")),
     };

@@ -27,30 +27,14 @@ impl RtlinkDaemonState {
         None
     }
 
-    pub(super) fn send_to_rtscope(&mut self, method: &str, params: Value) {
-        let Some(port) = self.resolve_scope_port() else {
-            return;
-        };
-        let Ok(mut stream) = TcpStream::connect_timeout(
-            &SocketAddr::from(([127, 0, 0, 1], port)),
-            Duration::from_millis(80),
-        ) else {
-            self.scope_port = None;
-            return;
-        };
-        let _ = stream.set_read_timeout(Some(Duration::from_millis(80)));
-        let _ = stream.set_write_timeout(Some(Duration::from_millis(80)));
-        let msg = json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": method,
-            "params": params
-        });
-        if writeln!(stream, "{msg}").is_ok() && stream.flush().is_ok() {
-            let mut reader = BufReader::new(stream);
-            let mut ack = String::new();
-            let _ = reader.read_line(&mut ack);
+    pub(super) fn send_to_rtscope(&mut self, method: &'static str, mut params: Value) {
+        if let Some(obj) = params.as_object_mut() {
+            obj.entry("quiet").or_insert(json!(true));
         }
+        if self.pending_scope_rpcs.len() >= 32 {
+            self.pending_scope_rpcs.pop_front();
+        }
+        self.pending_scope_rpcs.push_back((method, params));
     }
 
     pub(super) fn build_host_command_preview_packet(&self, now_s: f64) -> [u8; 100] {
@@ -63,12 +47,13 @@ impl RtlinkDaemonState {
             .map(|v| v.round() as i64)
             .unwrap_or(9)
             .clamp(-128, 127) as i8;
-        let want_cw = self
-            .rxpdo_values
-            .get("controlword")
-            .and_then(as_f64)
-            .map(|v| v.round().clamp(0.0, 65535.0) as u16)
-            .unwrap_or(6);
+        let want_cw = self.with_sensorless_bit(
+            self.rxpdo_values
+                .get("controlword")
+                .and_then(as_f64)
+                .map(|v| v.round().clamp(0.0, 65535.0) as u16)
+                .unwrap_or(6),
+        );
         req_buf[32..34].copy_from_slice(&want_cw.to_le_bytes());
         req_buf[34] = desired_mode as u8;
 

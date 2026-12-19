@@ -108,3 +108,41 @@ fn require_the_expected_build_entry_and_valid_boot_before_applying_parameters() 
         id[offset] ^= 1;
     }
 }
+
+#[test]
+fn erase_backup_validates_region_connection_and_storage_range() {
+    let mut state = RtlinkDaemonState::new(None, None);
+    state.profile = profile(include_bytes!(
+        "../../../../../projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"
+    ));
+    assert!(erase_backup(&mut state, &json!({"region": 9}), &|_| {}).is_err());
+    assert!(erase_backup(&mut state, &json!({"region": 0}), &|_| {}).is_err());
+    state.connected = true;
+    state.transport = "canfd".into();
+    assert!(erase_backup(&mut state, &json!({"region": 0}), &|_| {}).is_err());
+    state.transport = "jlink".into();
+    // Missing live diagnostics storage address is rejected safely.
+    assert!(erase_backup(&mut state, &json!({"region": 1}), &|_| {}).is_err());
+
+    // Erasing a backup partition removes only that exact target range from protected_regions.
+    let ranges = vec![
+        0x0800_0000..0x0802_0000,
+        0x080A_0000..0x080C_0000,
+        0x080C_0000..0x080E_0000,
+        0x080E_0000..0x0810_0000,
+        0x0810_0000..0x0820_0000,
+    ];
+    let filtered = protected_for_backup_erase(ranges.clone(), 0x080C_0000, 0x2_0000).unwrap();
+    assert_eq!(
+        filtered,
+        vec![
+            0x0800_0000..0x0802_0000,
+            0x080A_0000..0x080C_0000,
+            0x080E_0000..0x0810_0000,
+            0x0810_0000..0x0820_0000,
+        ]
+    );
+    // Partial/mismatched ranges do NOT strip bootloader protection.
+    let kept = protected_for_backup_erase(ranges, 0x0800_0000, 0x1_0000).unwrap();
+    assert!(kept.contains(&(0x0800_0000..0x0802_0000)));
+}

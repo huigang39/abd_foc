@@ -344,6 +344,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
             .title(&win_title)
             .default_size(Size::new(px(win_w), px(win_h)))
             .default_position(WindowPosition::Center)
+            .restore_bounds(true)
             .attributes(attrs)
             .on_close_press(move |_| {
                 if close_w.active_job.get_untracked().is_some() {

@@ -192,7 +192,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "observer-startup",
                 "pending",
                 "观测器启动策略待确定",
-                "估算角度需要明确初始位置, 低速启动和失锁退出条件",
+                "估算角度需要明确初始位置, 零速启动和失锁退出条件",
                 "algo-observer",
                 "startupStrategy",
             ));

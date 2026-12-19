@@ -14,15 +14,16 @@ pub struct JobProgress {
 }
 
 impl StudioCtx {
-    pub(super) fn start_job(
+    pub fn start_job(
         &self,
         method: &'static str,
         key: &'static str,
-        title: &'static str,
+        title: impl Into<String>,
     ) -> Option<Sender<JobUpdate>> {
         if self.active_job.get_untracked().is_some() {
             return None;
         }
+        let title = title.into();
         let mut current = JobProgress {
             method,
             percent: 0,
@@ -30,9 +31,9 @@ impl StudioCtx {
             seconds: 0,
             started: Instant::now(),
         };
-        self.active_job.set(Some(title.into()));
+        self.active_job.set(Some(title.clone()));
         self.job_progress.set(Some(current.clone()));
-        let id = self.push_keyed_toast(key, "loading", title, &current.detail);
+        let id = self.push_keyed_toast(key, "loading", &title, &current.detail);
         let (tx, rx) = channel::<JobUpdate>();
         let progress = self.job_progress;
         let toasts = self.toast_contents;
@@ -69,7 +70,7 @@ impl StudioCtx {
         Some(tx)
     }
 
-    pub(super) fn finish_job(&self, key: &str, tone: &str, title: &str, detail: impl Into<String>) {
+    pub fn finish_job(&self, key: &str, tone: &str, title: &str, detail: impl Into<String>) {
         self.job_progress.set(None);
         self.active_job.set(None);
         let detail = detail.into();

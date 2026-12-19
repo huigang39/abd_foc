@@ -28,7 +28,7 @@ impl RtlinkDaemonState {
         self.push_log(
             "warn",
             "control",
-            "驱动故障，已撤销使能请求并清零目标和前馈",
+            "驱动故障, 已撤销使能请求并清零目标和前馈",
         );
         self.revision += 1;
     }
@@ -36,6 +36,7 @@ impl RtlinkDaemonState {
     pub(super) fn reset_link_commands(&mut self) {
         self.finish_fault_reset(Err("连接已中断，未确认故障解除".into()));
         self.reset_motion_commands();
+        self.sensorless_enabled = false;
         for key in ["cal_command", "cal_confirm"] {
             if let Some(value) = self.rxpdo_values.get_mut(key) {
                 *value = json!(0);
@@ -51,11 +52,13 @@ impl RtlinkDaemonState {
 
     pub(super) fn end_link(&mut self) {
         self.connected = false;
+        self.host_capabilities = None;
         self.reset_link_commands();
         self.parameters.reset();
         self.actual_sample_hz = 0.0;
         self.sample_window_count = 0;
         self.last_mbox_feedback = None;
+        self.mbox_storage_busy = false;
         self.ethercat_pdo_active = false;
         self.ethercat_pdo_unsupported = false;
         self.ethercat_last_cmd = [0u8; ethercat_pdo::ABD_ETHERCAT_RX_BYTES];
@@ -214,6 +217,7 @@ impl RtlinkDaemonState {
             }
             *live_jlink = None;
             self.last_mbox_feedback = None;
+        self.mbox_storage_busy = false;
             self.mbox_release_requested = false;
         }
     }
@@ -227,6 +231,7 @@ impl RtlinkDaemonState {
             self.reboot_requested = false;
             self.parameters.reset();
             self.last_mbox_feedback = None;
+        self.mbox_storage_busy = false;
             self.pending_flag_pulses.clear();
             self.pending_ctrl_pulses.clear();
             let mut reset_ok = false;
@@ -262,7 +267,7 @@ impl RtlinkDaemonState {
             if reset_ok {
                 self.push_log("info", "jlink", "已重启目标设备");
             } else {
-                self.push_log("warn", "jlink", "尝试重启目标设备失败，请检查调试器连接");
+                self.push_log("warn", "jlink", "尝试重启目标设备失败, 请检查调试器连接");
             }
             self.revision += 1;
             thread::sleep(Duration::from_millis(120));
@@ -298,7 +303,7 @@ impl RtlinkDaemonState {
                                         "info",
                                         "jlink",
                                         format!(
-                                            "实时内存通道已建立（S/N {serial} @ {actual_spd} kHz）"
+                                            "实时内存通道已建立 (S/N {serial} @ {actual_spd} kHz)"
                                         ),
                                     );
                                 }
@@ -306,7 +311,7 @@ impl RtlinkDaemonState {
                                 self.last_hw_error_at = None;
                             }
                             Err(e) => {
-                                self.lost_jlink(format!("打开 J-Link 失败：{e}"));
+                                self.lost_jlink(format!("打开 J-Link 失败: {e}"));
                                 return;
                             }
                         }

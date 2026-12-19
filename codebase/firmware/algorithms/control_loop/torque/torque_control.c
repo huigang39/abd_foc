@@ -12,7 +12,7 @@ bool torque_control_validate(const TorqueControlConfig *config) {
         !torque_harmonic_validate(&config->harmonic) || !friction_validate(&config->friction) ||
         !vibration_damping_validate(&config->vibration_damping) ||
         !torque_residual_validate(&config->residual, config->zero.output_step_rad,
-                                  config->zero.pair_gap_nm, config->sensor_gain) ||
+                                  config->zero.pair_gap_nm) ||
         (config->residual.mode && (!config->zero_output_encoder || !config->zero_enabled)) ||
         !isfinite(config->output_velocity_cutoff_hz) || config->output_velocity_cutoff_hz < 0 ||
         config->output_velocity_cutoff_hz > 200)
@@ -63,8 +63,12 @@ static float prepare_measurement(DriveState *drive, TorqueMotion motion) {
 
     const float skew = (float)(int32_t)(frame->load_torque_sample_us - frame->motor_sample_us) * 1e-6f;
     const float phase = frame->motor_angle_rad * drive->encoder_direction + state->motor_speed * skew;
-    const float output_phase = motion.output_ready && !frame->output_encoder_faults
-        ? frame->output_angle_rad * drive->output_encoder_direction + state->output_speed * skew : NAN;
+    const float output_phase =
+        motion.output_ready &&
+                !fault_encoder_flags(
+                    frame->output_valid, frame->output_angle_rad, frame->output_encoder_faults)
+            ? frame->output_angle_rad * drive->output_encoder_direction + state->output_speed * skew
+            : NAN;
     state->feedback_error =
         (!elapsed || elapsed >= 0x80000000u ? TORQUE_FEEDBACK_TIME : 0u) |
         (!sensorless && config->harmonic.gain != 0 && !motion.motor_ready ? TORQUE_FEEDBACK_MOTOR
@@ -83,7 +87,7 @@ static void process_measurement(DriveState *drive, TorqueMotion motion, float ph
     const DriveFrame *frame = &drive->sample.frame;
     const bool sensorless = drive->command.sensorless;
     state->corrected_nm =
-        (frame->raw_load_torque_nm - config->zero_nm) * config->sensor_gain - state->harmonic_nm;
+        frame->raw_load_torque_nm * config->sensor_gain - config->zero_nm - state->harmonic_nm;
     if (!isfinite(state->corrected_nm))
         state->feedback_error |= TORQUE_FEEDBACK_NUMBER;
     state->filtered_nm = state->corrected_nm;
@@ -192,12 +196,14 @@ void torque_control_sample(DriveState *drive, float dt) {
     if (new_sample && state->valid && config->controller.enabled && config->dob.gain > 0)
         update_disturbance(drive, motion);
     if (!state->valid || !motion.output_ready || state->zero.active || drive->calibrating ||
-        drive->command.sensorless || frame->output_encoder_faults) {
+        drive->command.sensorless ||
+        fault_encoder_flags(
+            frame->output_valid, frame->output_angle_rad, frame->output_encoder_faults)) {
         state->residual = (TorqueResidualState){0};
         state->reported_nm = state->uncompensated_nm;
     } else if (new_sample) {
         state->reported_nm = torque_residual_report(&config->residual, &state->residual,
-            config->zero.output_step_rad, config->sensor_gain,
+            config->zero.output_step_rad,
             frame->output_angle_rad * drive->output_encoder_direction, state->uncompensated_nm);
     }
     frame->load_torque_nm = state->reported_nm;

@@ -373,7 +373,7 @@ impl RtlinkDaemonState {
             } else {
                 want_cw
             };
-            (self.pp_controlword(stepped_cw, cur_statusword), 0u8, false)
+            (self.command_controlword(stepped_cw, cur_statusword), 0u8, false)
         };
 
         let (eff_t, eff_v, eff_q) = self.compute_effective_motion_commands(cur_statusword, now_s);

@@ -45,6 +45,37 @@ impl DeviceDiagnostics {
         }
     }
 
+    pub(super) fn active_faults_since(&self, since: Instant) -> u32 {
+        match &self.latest {
+            Some((frame, at)) if !self.stale() && *at >= since => frame.faults,
+            _ => 0,
+        }
+    }
+
+    pub(super) fn storage_region(&self, key: &str) -> Option<(u32, u32)> {
+        let (frame, _) = self.latest.as_ref()?;
+        if self.stale() {
+            return None;
+        }
+        let usage = frame.storage.get(key)?;
+        (usage.capacity_bytes > 0).then_some((usage.address, usage.capacity_bytes))
+    }
+
+    pub(super) fn sound_current_limit_a(&self) -> Option<f64> {
+        let (frame, _) = self.latest.as_ref()?;
+        if self.stale() {
+            return None;
+        }
+        let lim = f64::from(frame.sound?.current_limit_a);
+        (lim.is_finite() && lim > 0.0).then_some(lim)
+    }
+
+    pub(super) fn storage_readonly(&self, key: &str) -> bool {
+        self.latest.as_ref().is_some_and(|(frame, _)| {
+            !self.stale() && frame.storage.get(key).is_some_and(|u| u.readonly)
+        })
+    }
+
     pub(super) fn snapshot(&self) -> Value {
         json!({
             "sample": self.latest.as_ref().map(|(frame, _)| frame),

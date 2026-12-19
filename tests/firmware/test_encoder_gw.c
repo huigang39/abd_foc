@@ -46,7 +46,7 @@ static void start(uint8_t target) {
     assert(operation == 0u);
 }
 
-static void reply(uint8_t motor, uint8_t output, bool valid) {
+static void reply_at(uint8_t motor, uint8_t output, bool valid, uint32_t now_us) {
     queued = operation == 0x0au ? 9u : 5u;
     memset(response, 0, sizeof(response));
     response[0] = 0x76u;
@@ -55,7 +55,11 @@ static void reply(uint8_t motor, uint8_t output, bool valid) {
     if (queued == 9u) response[5] = output;
     for (size_t i = 0; i < queued - 1u; ++i) response[queued - 1u] ^= response[i];
     if (!valid) response[queued - 1u] ^= 1u;
-    encoder_driver.calibration_service(0, 500u);
+    encoder_driver.calibration_service(0, now_us);
+}
+
+static void reply(uint8_t motor, uint8_t output, bool valid) {
+    reply_at(motor, output, valid, 500u);
 }
 
 static void failure(uint8_t code) {
@@ -105,6 +109,32 @@ int main(void) {
     reply(0x3fu, 0u, true);
     reply(0xe7u, 0u, false);
     failure(0xf2u);
+    start(2u);
+    reply_at(0x00u, 0u, true, 500u);
+    assert(encoder_driver.calibration_status().active);
+    assert(encoder_driver.calibration_status().stage == 0u);
+    assert(encoder_driver.calibration_status().progress == 0u);
+    encoder_driver.calibration_service(0, 999999u);
+    assert(operation == 0u);
+    encoder_driver.calibration_service(0, 1000000u);
+    assert(operation == 1u);
+    reply_at(0x01u, 0u, true, 1000500u);
+    assert(encoder_driver.calibration_status().stage == 9u);
+    assert(encoder_driver.calibration_status().progress == 100u);
+    encoder_driver.calibration_service(0, 2000000u);
+    reply_at(0x03u, 0u, true, 2000500u);
+    assert(encoder_driver.calibration_status().stage == 11u);
+    assert(encoder_driver.calibration_status().progress == 300u);
+    encoder_driver.calibration_service(0, 3000000u);
+    reply_at(0x0cu, 0u, true, 3000500u);
+    assert(encoder_driver.calibration_status().stage == 12u);
+    assert(encoder_driver.calibration_status().progress == 400u);
+    encoder_driver.calibration_service(0, 4000000u);
+    reply_at(0x11u, 0u, true, 4000500u);
+    assert(!encoder_driver.calibration_status().active &&
+           encoder_driver.calibration_status().completed &&
+           encoder_driver.calibration_status().stage == 0x11u &&
+           encoder_driver.calibration_status().progress == 1000u);
     start(2u);
     reply(0x88u, 0u, true);
     failure(0xf3u);

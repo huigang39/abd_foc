@@ -38,6 +38,9 @@ impl RtlinkDaemonState {
         self.excitation_amp.to_bits().hash(&mut h);
         self.excitation_freq_hz.to_bits().hash(&mut h);
         self.waveform_running.hash(&mut h);
+        self.host_capabilities.hash(&mut h);
+        self.sensorless_enabled.hash(&mut h);
+        self.sensorless_available().hash(&mut h);
         self.wave_target.hash_into(&mut h);
         self.wave_vel_ff.hash_into(&mut h);
         self.wave_trq_ff.hash_into(&mut h);
@@ -67,6 +70,11 @@ impl RtlinkDaemonState {
         self.midi.rate.to_bits().hash(&mut h);
         self.midi.volume.to_bits().hash(&mut h);
         self.midi.transpose.hash(&mut h);
+        self.midi.speed_link.hash(&mut h);
+        self.midi.speed_link_max_rad_s.to_bits().hash(&mut h);
+        self.midi.speed_link_ref_rad_s.to_bits().hash(&mut h);
+        self.midi.speed_link_bidirectional.hash(&mut h);
+        self.midi_current_limit_a().to_bits().hash(&mut h);
         self.rxpdo_values
             .get("mode")
             .and_then(as_f64)

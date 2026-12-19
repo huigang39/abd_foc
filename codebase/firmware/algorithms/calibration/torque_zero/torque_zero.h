@@ -16,7 +16,7 @@ typedef struct {
 } TorqueZeroConfig;
 
 typedef struct {
-    float positive_raw_nm, stiffness_raw_nm_rad;
+    float positive_nm, stiffness_nm_rad;
 } TorqueResidualModel;
 
 typedef struct {
@@ -82,7 +82,7 @@ bool torque_zero_begin(const TorqueZeroConfig *config, TorqueZeroState *state,
 void torque_zero_cancel(TorqueZeroState *state);
 
 bool torque_zero_step(const TorqueZeroConfig *config, TorqueZeroState *state,
-                      const TorqueZeroInput *input, float *zero_raw_nm);
+                      const TorqueZeroInput *input, float *zero_nm);
 uint32_t torque_zero_progress(const TorqueZeroConfig *config, const TorqueZeroState *state);
 
 #endif

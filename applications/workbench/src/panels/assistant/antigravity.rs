@@ -52,16 +52,19 @@ fn binary() -> Option<PathBuf> {
     } else {
         &["agy"]
     };
-    let mut extra = Vec::new();
+    #[cfg(windows)]
+    let extra = Vec::new();
     #[cfg(not(windows))]
-    {
+    let extra = {
+        let mut dirs = Vec::new();
         if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            extra.push(home.join(".gemini/bin"));
+            dirs.push(home.join(".gemini/bin"));
         }
-        extra.push(PathBuf::from(
+        dirs.push(PathBuf::from(
             "/Applications/Antigravity.app/Contents/Resources/app/bin",
         ));
-    }
+        dirs
+    };
     find_cli(names, &extra)
 }
 

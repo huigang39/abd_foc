@@ -1,10 +1,10 @@
 {
   "id": "ytd-hpm5e3y",
-  "name": "YTD HPM5E3Y",
+  "name": "YITA",
   "projectDefaults": { "dutyMin": 0.05 },
   "driver": {
     "id": "ytd-hpm5e3y",
-    "name": "YTD HPM5E3Y",
+    "name": "YITA",
     "vendor": "hpmicro",
     "mcu": "HPM5E3Y",
     "board": "YTD-DRV-HPMMAIN62H-V101",

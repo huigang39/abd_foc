@@ -194,15 +194,6 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
             0.,
             1000.,
         );
-        rows.add(
-            base + 3,
-            "速度环",
-            "Kd",
-            &format!("{effort}/(rad/s²)"),
-            number(&config["speed"]["kd"]),
-            0.,
-            1000.,
-        );
     }
     if config["overspeed_enabled"] == true {
         rows.add(
@@ -259,8 +250,8 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
         .map(number)
         .unwrap_or(f64::NAN);
     for (id, key, name) in [
-        (0x6301, "motor_temperature_filter_us", "电机截止频率"),
-        (0x6302, "inverter_temperature_filter_us", "驱动板截止频率"),
+        (0x6301, "motor_temperature_filter_us", "电机温度低通滤波截止频率"),
+        (0x6302, "inverter_temperature_filter_us", "驱动板温度低通滤波截止频率"),
     ] {
         let us = number(&config[key]);
         if us > 0. {
@@ -442,7 +433,7 @@ fn observers(rows: &mut Catalog, c: &Value, dt: f64, current_dt: f64, capacity: 
             sensor,
             "无感",
             &[
-                (0x6601, "startup", "低速启动", "", 0., 1.),
+                (0x6601, "startup", "零速启动", "", 0., 1.),
                 (0x6602, "source", "观测器", "", lo, hi),
                 (0x6603, "current_a", "强拖电流", "A", 0.001, capacity),
             ],
@@ -503,7 +494,7 @@ fn observers(rows: &mut Catalog, c: &Value, dt: f64, current_dt: f64, capacity: 
 fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) {
     let controller = &t["controller"];
     if controller["enabled"] == true {
-        rows.boolean(0x6000, "力矩环", "闭环使能", &controller["enabled"]);
+        rows.boolean(0x6000, "力矩环", "力矩闭环", &controller["enabled"]);
         rows.fields(
             controller,
             "力矩环",
@@ -536,8 +527,8 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
                 &t["residual"]["model"],
                 "力矩传感器",
                 &[
-                    (0x6104, "positive_raw_nm", "正向残余（增益前）", "N·m", -1e6, 1e6),
-                    (0x6105, "stiffness_raw_nm_rad", "辨识刚度（增益前）", "N·m/rad", 0., 1e6),
+                    (0x6104, "positive_nm", "正向残余", "N·m", -1e6, 1e6),
+                    (0x6105, "stiffness_nm_rad", "辨识刚度", "N·m/rad", 0., 1e6),
                 ],
             );
             rows.fields(
@@ -561,8 +552,8 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
                         0.,
                         200.,
                     ),
-                    (0x6a04, "highpass_hz", "高通截止频率", "Hz", 0.1, 20.),
-                    (0x6a05, "lowpass_hz", "低通截止频率", "Hz", 5., 200.),
+                    (0x6a04, "highpass_hz", "高通滤波截止频率", "Hz", 0.1, 20.),
+                    (0x6a05, "lowpass_hz", "低通滤波截止频率", "Hz", 5., 200.),
                     (0x6a06, "limit_nm", "限幅", "N·m", 0., 30.),
                 ],
             );
@@ -588,8 +579,8 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             &[
                 (0x6701, "gain", "增益", "", 0., 1.),
                 (0x6702, "cutoff_hz", "截止频率", "Hz", 0.001, 99000. / dt),
-                (0x6703, "limit_nm", "补偿上限", "N·m", 1e-6, 1e6),
-                (0x6704, "slew_nm_s", "补偿变化率", "N·m/s", 0., 1000.),
+                (0x6703, "limit_nm", "限幅", "N·m", 1e-6, 1e6),
+                (0x6704, "slew_nm_s", "变化率限幅", "N·m/s", 0., 1000.),
             ],
         );
     }

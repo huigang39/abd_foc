@@ -237,7 +237,7 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
             if p["frictionModel"] != "coulomb_viscous" {
                 return Err("请选择库仑与黏滞摩擦模型".into());
             }
-            json!({"viscous":bounded(&p["viscousNmPerRadS"],"黏滞系数",0.0,1e6)?,"coulomb":bounded(&p["coulombNm"],"库仑摩擦",0.0,1e6)?,"transition":positive(&p["transitionRadS"],"平滑速度")?,"limit":positive(&p["maxCompensationNm"],"补偿上限")?})
+            json!({"viscous":bounded(&p["viscousNmPerRadS"],"黏滞系数",0.0,1e6)?,"coulomb":bounded(&p["coulombNm"],"库仑摩擦",0.0,1e6)?,"transition":positive(&p["transitionRadS"],"平滑速度")?,"limit":positive(&p["maxCompensationNm"],"限幅")?})
         }
         "app-state" => {
             if !matches!(text(&p["stateMachine"]), "local" | "cia402") {

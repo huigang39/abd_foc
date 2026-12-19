@@ -1,5 +1,7 @@
 use super::*;
-use crate::jlink::flash::{FlashOptions, Segment, flash_checked_with_progress, read_image};
+use crate::jlink::flash::{
+    FlashOptions, Segment, erase_with_progress, flash_checked_with_progress, read_image,
+};
 use std::ops::Range;
 
 type Progress<'a> = &'a (dyn Fn(&str) + Send + Sync);
@@ -319,11 +321,136 @@ pub(super) fn flash(
     }
     progress("[完成 1/1] 固件和工程参数均已校验");
     let message = format!(
-        "{} 固件及工程参数已写入并校验完成（J-Link S/N {serial}）",
+        "{} 固件及工程参数已写入并校验完成 (J-Link S/N {serial})",
         state.profile.name
     );
     state.push_log("info", "flash", &message);
     Ok(json!({"ok":true,"message":message,"state":state.build_full_state()}))
+}
+
+fn backup_region_spec(index: u64) -> Result<(&'static str, &'static str), String> {
+    match index {
+        0 => Ok(("parameters", "参数区")),
+        1 => Ok(("motion-calibration", "校准区")),
+        2 => Ok(("fault-records", "日志区")),
+        _ => Err("无效的备份分区".into()),
+    }
+}
+
+fn manifest_backup_region(state: &RtlinkDaemonState, key: &str) -> Result<(u32, u32), String> {
+    let file = image_path(state, &Value::Null);
+    let path = file.with_file_name("manifest.json");
+    let manifest: Value = serde_json::from_slice(
+        &fs::read(&path).map_err(|_| "未获取到设备分区地址，请先编译或连接设备后再擦除")?,
+    )
+    .map_err(|_| "固件构建清单无效，请重新编译当前工程")?;
+    let range = region(&manifest["flashLayout"]["backup"][key])?;
+    Ok((range.start, range.end - range.start))
+}
+
+fn protected_for_backup_erase(
+    ranges: Vec<Range<u32>>,
+    address: u32,
+    capacity: u32,
+) -> Result<Vec<Range<u32>>, String> {
+    let target_end = address
+        .checked_add(capacity)
+        .filter(|&end| end > address)
+        .ok_or("分区擦除结束地址溢出")?;
+    Ok(ranges
+        .into_iter()
+        .filter(|r| !(r.start == address && r.end == target_end))
+        .collect())
+}
+
+pub(super) fn erase_backup(
+    state: &mut RtlinkDaemonState,
+    params: &Value,
+    progress: Progress<'_>,
+) -> Result<Value, String> {
+    progress("[准备] 核对备份分区范围");
+    let region_index = params["region"]
+        .as_u64()
+        .ok_or("请指定要擦除的备份分区")?;
+    let (key, label) = backup_region_spec(region_index)?;
+    if state.transport != "jlink" {
+        return Err("擦除 Flash 备份分区需要选择 J-Link 连接方式".into());
+    }
+    if state.connected && (state.is_drive_enabled() || state.feedback_calibrating()) {
+        return Err("请先失能电机并停止校准后再擦除分区".into());
+    }
+    let (address, capacity) = match state.diagnostics.storage_region(key) {
+        Some(live) => live,
+        None => manifest_backup_region(state, key)?,
+    };
+    let end = address
+        .checked_add(capacity - 1)
+        .ok_or("分区擦除结束地址溢出")?;
+    let protected =
+        protected_for_backup_erase(state.profile.protected_ranges()?, address, capacity)?;
+    progress("[调试器] 检测 J-Link 调试器");
+    let connected_serial = state.live_jlink.as_ref().and_then(Jlink::serial);
+    let serial = if state.jlink_probe == "auto" {
+        if let Some(serial) = connected_serial {
+            serial
+        } else {
+            let probes = list_probes();
+            match probes.as_slice() {
+                [serial] => *serial,
+                [] => return Err("请连接 J-Link 调试器并确认目标板供电后再执行擦除".into()),
+                _ => return Err("检测到多台 J-Link，请明确选择调试器".into()),
+            }
+        }
+    } else {
+        state
+            .jlink_probe
+            .parse::<u32>()
+            .map_err(|_| "J-Link 调试器序列号无效")?
+    };
+    let opts = FlashOptions {
+        probe: Some(serial),
+        speed_khz: state.jlink_speed_khz,
+        device: state.jlink_device.clone(),
+        transport: Some(state.current_debug_interface()),
+        address: Some(address),
+        protected_regions: protected,
+    };
+
+    if state.connected {
+        progress("[断开] 断开设备在线连接");
+        state.end_link();
+        state.mbox_release_requested = true;
+        let mut live = state.live_jlink.take();
+        state.release_jlink(&mut live);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+
+    let result = erase_with_progress(opts, Some((address, end)), &|line| {
+        if !line.starts_with("[完成") {
+            progress(line);
+        }
+    });
+    state.revision += 1;
+    if let Err(e) = result {
+        state.push_log("error", "flash", format!("擦除{label}失败：{e}"));
+        return Err(e);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    progress("[完成 1/1] 分区擦除完成");
+    let message = format!(
+        "已擦除{label} (0x{address:08X}–0x{end:08X}, {} KiB)",
+        capacity / 1024
+    );
+    state.push_log("info", "flash", &message);
+    Ok(json!({
+        "ok": true,
+        "region": region_index,
+        "label": label,
+        "address": address,
+        "bytes": capacity,
+        "message": message,
+        "state": state.build_full_state()
+    }))
 }
 
 #[cfg(test)]

@@ -104,12 +104,17 @@ fn fields(values: &Value) -> Vec<Field> {
     let max_divider = (1e6 / config["task_period_us"][3].as_f64().unwrap_or(1e6))
         .floor()
         .clamp(1., 65535.);
+    let outer_divider_label = if config["torque"]["controller"]["enabled"] == true {
+        "力矩环分频系数"
+    } else {
+        "控制任务分频系数"
+    };
     if values["speedEnabled"] == true && (mode(1) || pp || pv || mode(7)) {
         add(
             0x4004,
             "loop_dividers.speed",
             "速度环",
-            "分频系数",
+            outer_divider_label,
             "",
             1.,
             max_divider,
@@ -118,21 +123,10 @@ fn fields(values: &Value) -> Vec<Field> {
     }
     if pp || mode(7) {
         add(
-            0x4202,
-            "position.ki",
-            "位置环",
-            "Ki",
-            "1/s²",
-            0.,
-            1000.,
-            Float,
-        );
-        add(0x4203, "position.kd", "位置环", "Kd", "", 0., 1000., Float);
-        add(
             0x4204,
             "loop_dividers.position",
             "位置环",
-            "分频系数",
+            "速度环分频系数",
             "",
             1.,
             max_divider,
@@ -144,7 +138,7 @@ fn fields(values: &Value) -> Vec<Field> {
             0x4304,
             "loop_dividers.pd",
             "PD 环",
-            "分频系数",
+            outer_divider_label,
             "",
             1.,
             max_divider,
@@ -212,7 +206,7 @@ fn fields(values: &Value) -> Vec<Field> {
             0x6009,
             "loop_dividers.torque",
             "力矩环",
-            "分频系数",
+            "控制任务分频系数",
             "",
             1.,
             max_divider,

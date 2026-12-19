@@ -51,7 +51,12 @@ mod tests {
         assert!(board_ids.contains(&"neo"));
         assert!(board_ids.contains(&"ytd-hpm5e3y"));
         assert!(board_ids.contains(&"psc3-igan"));
-        assert_eq!(items(&cat["actuatorPresets"]).len(), 16);
+        let actuator_ids: Vec<&str> = items(&cat["actuatorPresets"])
+            .iter()
+            .filter_map(|a| a.pointer("/asset/id").or_else(|| a.get("id")).and_then(Value::as_str))
+            .collect();
+        assert_eq!(actuator_ids.len(), 17);
+        assert!(actuator_ids.contains(&"yita-100p"));
 
         assert!(items(&cat["modules"]).iter().all(|entry| entry.get("legacyIds").is_none()));
     }

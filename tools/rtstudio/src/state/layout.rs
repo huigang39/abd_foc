@@ -33,6 +33,51 @@ fn collect_node_panels(node: &DockNode, out: &mut Vec<String>) {
     }
 }
 
+fn collect_all_layout_panels(layout: &DockAreaLayout) -> Vec<String> {
+    let mut out = Vec::new();
+    collect_node_panels(&layout.center, &mut out);
+    if let Some(r) = layout.left.as_ref() {
+        collect_node_panels(&r.layout, &mut out);
+    }
+    if let Some(r) = layout.right.as_ref() {
+        collect_node_panels(&r.layout, &mut out);
+    }
+    if let Some(r) = layout.bottom.as_ref() {
+        collect_node_panels(&r.layout, &mut out);
+    }
+    out
+}
+
+pub fn strip_transient_panels(
+    layout: &DockAreaLayout,
+    ws_panels: Option<&[Value]>,
+) -> DockAreaLayout {
+    let transient: Vec<String> = collect_all_layout_panels(layout)
+        .into_iter()
+        .filter(|id| match ws_panels {
+            Some(panels) => crate::workbench::panels::is_transient(panels, id),
+            None => crate::workbench::panels::is_transient_id(id),
+        })
+        .collect();
+    if transient.is_empty() {
+        return layout.clone();
+    }
+    let (mut center, mut docks) = layout.to_trees();
+    for id in &transient {
+        center.remove_panel(id);
+        for (_, tree, _) in &mut docks {
+            tree.remove_panel(id);
+        }
+    }
+    DockAreaLayout::from_trees(
+        &center,
+        docks
+            .iter()
+            .filter(|(_, tree, _)| tree.panels().next().is_some())
+            .map(|(placement, tree, dock)| (*placement, tree, dock)),
+    )
+}
+
 pub fn layout_has_panel(layout: &DockAreaLayout, target: &str) -> bool {
     node_has_panel(&layout.center, target)
         || layout
@@ -149,7 +194,13 @@ pub fn initial_workspace_states(
                         .get(&ws_id)
                         .cloned()
                         .and_then(|v| serde_json::from_value::<DockAreaState>(v).ok())
-                        .map(|st| DockAreaLayout::from_state(&st, &mut PanelKeys))
+                        .map(|st| {
+                            let layout = DockAreaLayout::from_state(&st, &mut PanelKeys);
+                            strip_transient_panels(
+                                &layout,
+                                ws["panels"].as_array().map(Vec::as_slice),
+                            )
+                        })
                         .filter(|layout| layout_matches_workspace(layout, ws))
                         .unwrap_or(from_preset)
                 };
@@ -183,7 +234,8 @@ fn default_fallback_dock_layout(ws_spec: &Value) -> DockAreaLayout {
 pub fn persist_dock_layouts(layouts: &BTreeMap<String, DockAreaLayout>) {
     let mut map = serde_json::Map::new();
     for (ws_id, layout) in layouts {
-        if let Ok(val) = serde_json::to_value(layout.to_state(&PanelKeys)) {
+        let cleaned = strip_transient_panels(layout, None);
+        if let Ok(val) = serde_json::to_value(cleaned.to_state(&PanelKeys)) {
             map.insert(ws_id.clone(), val);
         }
     }
@@ -323,5 +375,48 @@ mod tests {
             &json!({"center":{"kind":"tabs","panels":["one","stale"]}}),
         );
         assert!(!layout_matches_workspace(&removed, &ws));
+    }
+
+    #[test]
+    fn strip_transient_panels_removes_workflow_scopes_and_keeps_numbered_scopes() {
+        let ws_panels = vec![
+            json!({"id":"op::scope","blocks":[{"kind":"oscilloscope"}]}),
+            json!({"id":"op::control"}),
+        ];
+        let mut layout = build_dock_layout_from_json(&json!({
+            "left": { "size": 300, "root": { "kind": "tabs", "panels": ["op::control"] } },
+            "center": { "kind": "tabs", "panels": ["op::scope", "op::scope:2", "op::scope:electrical_zero"] },
+            "right": { "size": 300, "root": { "kind": "tabs", "panels": ["op::scope:friction_id"] } }
+        }));
+        if let DockNode::Tabs { active_index, .. } = &mut layout.center {
+            *active_index = 2;
+        }
+        let cleaned = strip_transient_panels(&layout, Some(&ws_panels));
+        assert!(layout_has_panel(&cleaned, "op::scope"));
+        assert!(layout_has_panel(&cleaned, "op::scope:2"));
+        assert!(layout_has_panel(&cleaned, "op::control"));
+        assert!(!layout_contains_panel(&cleaned, "op::scope:electrical_zero"));
+        assert!(!layout_contains_panel(&cleaned, "op::scope:friction_id"));
+        assert!(cleaned.right.is_none());
+        fn first_tabs(node: &DockNode) -> Option<(&[PanelId], usize)> {
+            match node {
+                DockNode::Tabs {
+                    panels,
+                    active_index,
+                    ..
+                } => Some((panels, *active_index)),
+                DockNode::Split { children, .. } => children.iter().find_map(first_tabs),
+            }
+        }
+        let (panels, active_index) = first_tabs(&cleaned.center).expect("tabs in center");
+        assert_eq!(panels.len(), 2);
+        assert!(active_index < panels.len());
+
+        let cleaned_for_save = strip_transient_panels(&layout, None);
+        assert!(layout_has_panel(&cleaned_for_save, "op::scope"));
+        assert!(layout_has_panel(&cleaned_for_save, "op::scope:2"));
+        assert!(!layout_contains_panel(&cleaned_for_save, "op::scope:electrical_zero"));
+        assert!(!layout_contains_panel(&cleaned_for_save, "op::scope:friction_id"));
+        assert!(cleaned_for_save.right.is_none());
     }
 }

@@ -259,10 +259,23 @@ fn read_during_calibration_propagates_timeout_and_reset() {
         c.begin("sdo.save_flash", &Value::Null).unwrap_err(),
         SDO_BUSY
     );
-    c.calibration_refresh = Some(CalibrationRefresh::AwaitingDevice(Instant::now() - TIMEOUT));
+    c.calibration_refresh = Some(CalibrationRefresh::AwaitingDevice {
+        started: Instant::now() - TIMEOUT,
+        wait_confirm_clear: true,
+    });
     let err = c.poll_calibration_refresh(false).unwrap().unwrap_err();
     assert_eq!(reader.try_recv().unwrap().unwrap_err(), err);
     assert!(c.entries.is_none() && c.failed);
+
+    // Pending confirmation refresh reads INFO as soon as motion is idle,
+    // without waiting for pending_calibration_confirm to clear.
+    let mut c = dev.loaded();
+    c.refresh_pending_calibration();
+    assert!(c.poll_calibration_refresh_state(false, false).is_none());
+    assert!(!c.running());
+    assert!(c.poll_calibration_refresh_state(true, false).is_none());
+    dev.cycle(&mut c);
+    assert_eq!(word(&*dev.memory.borrow(), 6), INFO);
 
     let mut c = dev.loaded();
     c.refresh_after_calibration();

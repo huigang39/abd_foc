@@ -31,11 +31,11 @@ fn field(id: u32) -> (&'static str, &'static str) {
         0xa028 => ("故障码", ""),
         0xa004 => ("警告码", ""),
         0xa015 => ("本次运行时长", "s"),
-        0xa016 => ("累计通电时长", "µs"),
-        0xa017 => ("累计使能时长", "µs"),
+        0xa016 => ("累计通电时长", "s"),
+        0xa017 => ("累计使能时长", "s"),
         0xa018 => ("异常重启次数", ""),
         0xa019 => ("计时中断次数", ""),
-        0xa020 => ("本次运行时长", "µs"),
+        0xa020 => ("本次运行时长", "s"),
         0xa021 => ("新增故障", ""),
         0xa022 => ("已解除故障", ""),
         0xa023 => ("新增警告", ""),
@@ -45,6 +45,16 @@ fn field(id: u32) -> (&'static str, &'static str) {
         0xa027 => ("力矩故障原因", ""),
         _ => ("未识别记录", ""),
     }
+}
+
+fn microseconds_to_seconds(us: u64) -> String {
+    let whole = us / 1_000_000;
+    let frac = us % 1_000_000;
+    if frac == 0 {
+        return whole.to_string();
+    }
+    let frac = format!("{frac:06}");
+    format!("{whole}.{}", frac.trim_end_matches('0'))
 }
 
 fn value(id: u32, ty: u32, bytes: &[u8]) -> Result<String, String> {
@@ -97,7 +107,13 @@ fn value(id: u32, ty: u32, bytes: &[u8]) -> Result<String, String> {
             }
             Ok(raw.to_string())
         }
-        (4, 8) => Ok(wide(bytes, 0).to_string()),
+        (4, 8) => {
+            let raw = wide(bytes, 0);
+            if matches!(id, 0xa016 | 0xa017 | 0xa020) {
+                return Ok(microseconds_to_seconds(raw));
+            }
+            Ok(raw.to_string())
+        }
         (0..=4, _) => Err("备份记录类型或长度无效".into()),
         _ => Ok(bytes.iter().map(|b| format!("{b:02X}")).collect::<String>()),
     }

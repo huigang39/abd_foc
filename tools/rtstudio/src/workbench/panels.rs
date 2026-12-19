@@ -69,6 +69,28 @@ fn derived_scope<'a, 'b>(panels: &'a [Value], id: &'b str) -> Option<(&'a Value,
         .min_by_key(|(_, suffix)| suffix.len())
 }
 
+fn is_numbered_scope_suffix(suffix: &str) -> bool {
+    !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit())
+}
+
+pub(crate) fn is_transient(panels: &[Value], pid: &str) -> bool {
+    if let Some(found) = panels.iter().find(|p| p["id"].as_str() == Some(pid)) {
+        return found["transient"].as_bool().unwrap_or(false);
+    }
+    if let Some((_, suffix)) = derived_scope(panels, pid) {
+        return !is_numbered_scope_suffix(suffix);
+    }
+    (extension::current().dynamic_panel)(pid).is_some()
+}
+
+pub(crate) fn is_transient_id(pid: &str) -> bool {
+    let tail = pid.rsplit_once("::").map_or(pid, |(_, after)| after);
+    if let Some((_, suffix)) = tail.split_once(':') {
+        return !is_numbered_scope_suffix(suffix);
+    }
+    (extension::current().dynamic_panel)(pid).is_some()
+}
+
 pub fn resolve<'a>(panels: &'a [Value], pid: &str) -> Option<Cow<'a, Value>> {
     if let Some(found) = panels.iter().find(|p| p["id"].as_str() == Some(pid)) {
         return Some(Cow::Borrowed(found));

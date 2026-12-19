@@ -139,7 +139,10 @@ impl RtlinkDaemonState {
         let active = self.feedback_calibrating();
         let confirmed =
             !active && self.txpdo_values.get("pending_calibration_confirm") == Some(&0.);
-        if let Some(result) = self.parameters.poll_calibration_refresh(confirmed) {
+        if let Some(result) = self
+            .parameters
+            .poll_calibration_refresh_state(!active, confirmed)
+        {
             match result {
                 Ok(()) => self.record_parameters("calibration.refresh", &self.build_full_state()),
                 Err(err) => self.push_log("error", "calibration", err),
@@ -248,11 +251,11 @@ impl RtlinkDaemonState {
                     .txpdo_values
                     .get("motor_temp_c")
                     .filter(|v| identity == 0xc05d && v.is_finite())
-                    .map(|v| format!("，绕组温度 {v:.2} °C"))
+                    .map(|v| format!(", 绕组温度 {v:.2} °C"))
                     .unwrap_or_default();
                 aborted.push((
                     wf.clone(),
-                    format!("未启动，{detail}{temperature}（故障码 0x{error:04X}）"),
+                    format!("未启动, {detail}{temperature} (故障码 0x{error:04X})"),
                 ));
                 continue;
             }
@@ -264,18 +267,23 @@ impl RtlinkDaemonState {
                 self.revision += 1;
                 let detail = if let Some((_, reason)) = rt_shared::drive_error::calibration_detail(identity) {
                     let axis = match (wf_id, stage) {
-                        ("encoder_joint", Some(value)) if value == 0x36 as f64 => "输出轴：",
-                        ("encoder_joint", Some(value)) if value == 0x3f as f64 => "电机轴：",
+                        ("encoder_joint", Some(value)) if value == 0x36 as f64 => "输出轴: ",
+                        ("encoder_joint", Some(value)) if value == 0x3f as f64 => "电机轴: ",
                         _ => "",
                     };
-                    format!("{axis}故障码 0x{error:04X}，{reason}")
+                    format!("{axis}故障码 0x{error:04X}, {reason}")
                 } else {
-                    rt_shared::drive_error::describe_mapped(error, identity, faults, 0)
+                    rt_shared::drive_error::describe_with_diagnostics(
+                        &self.profile.diagnostics,
+                        error,
+                        faults,
+                        0,
+                    )
                 };
                 finished.push((
                     "error",
                     format!(
-                        "「{}」失败，{detail}",
+                        "「{}」失败, {detail}",
                         wf["title"].as_str().unwrap_or(wf_id)
                     ),
                 ));
@@ -312,18 +320,27 @@ impl RtlinkDaemonState {
                     WorkflowPhase::PendingConfirm
                 } else {
                     let title = wf["title"].as_str().unwrap_or(wf_id);
-                    let label = self
-                        .workflow_active_variant
-                        .get(wf_id)
+                    let variant = self.workflow_active_variant.get(wf_id).map(String::as_str);
+                    let label = variant
                         .and_then(|id| {
                             wf["variants"]
                                 .as_array()?
                                 .iter()
-                                .find(|v| v["id"].as_str() == Some(id.as_str()))?["label"]
+                                .find(|v| v["id"].as_str() == Some(id))?["label"]
                                 .as_str()
                         })
                         .unwrap_or(title);
-                    finished.push(("info", format!("「{label}」完成")));
+                    let invalidates_zero =
+                        wf_id == "encoder_joint" && !matches!(variant, Some("output"));
+                    if invalidates_zero {
+                        self.parameters.electrical_zero_rad = None;
+                        finished.push((
+                            "info",
+                            format!("「{label}」完成，电角度零位已失效，请重新校准电角度零位"),
+                        ));
+                    } else {
+                        finished.push(("info", format!("「{label}」完成")));
+                    }
                     WorkflowPhase::Committed
                 };
                 self.workflow_states.insert(wf_id.to_owned(), phase);
@@ -365,11 +382,15 @@ impl RtlinkDaemonState {
             let title = wf["title"].as_str().unwrap_or(wf_id);
             let confirm_lbl = wf["onConfirm"]["label"].as_str().unwrap_or("写入");
             let discard_lbl = wf["onDiscard"]["label"].as_str().unwrap_or("放弃");
+            let action_lbl = wf["actionLabel"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("校准");
             self.push_log(
                 "info",
                 "workflow",
                 format!(
-                    "「{title}」采集完成，请核对特性曲线后点击「{confirm_lbl}」或「{discard_lbl}」"
+                    "「{title}」采集完成，请核对{action_lbl}结果后点击「{confirm_lbl}」或「{discard_lbl}」"
                 ),
             );
             if friction_report(&wf) {
@@ -381,7 +402,7 @@ impl RtlinkDaemonState {
                 continue;
             }
             if self.has_seqlock_mailbox() && parameters::address(&self.profile).is_some() {
-                self.parameters.refresh_after_calibration();
+                self.parameters.refresh_pending_calibration();
             }
             if let Some(model_id) = wf["poll"]["previewScopeModel"]
                 .as_str()
@@ -403,6 +424,18 @@ impl RtlinkDaemonState {
         else {
             return Err(format!("未找到校准流程: {wf_id}"));
         };
+        if self.diagnostics.storage_readonly("motion-calibration") {
+            let msg = "校准区存在不兼容数据，已只读保护，校准结果无法写入 Flash；请先在「备份」面板擦除校准区后再校准";
+            self.push_log("warn", "calibration", msg);
+            return Err(msg.into());
+        }
+        if matches!(wf_id, "load_torque_zero" | "position_zero")
+            && self.diagnostics.storage_readonly("parameters")
+        {
+            let msg = "参数区存在不兼容数据，已只读保护，零位结果无法写入 Flash；请先在「备份」面板擦除参数区后再校准";
+            self.push_log("warn", "calibration", msg);
+            return Err(msg.into());
+        }
         if self.workflow_states.values().any(|phase| {
             matches!(
                 phase,
@@ -516,6 +549,18 @@ impl RtlinkDaemonState {
             || self.workflow_states.get(wf_id) != Some(&WorkflowPhase::PendingConfirm)
         {
             return Err("此流程没有待写入的校准结果".into());
+        }
+        if self.diagnostics.storage_readonly("motion-calibration") {
+            let msg = "校准区处于只读保护状态，无法写入 Flash；请先在「备份」面板擦除校准区后重新校准";
+            self.push_log("error", "calibration", msg);
+            return Err(msg.into());
+        }
+        if matches!(wf_id, "load_torque_zero" | "position_zero")
+            && self.diagnostics.storage_readonly("parameters")
+        {
+            let msg = "参数区处于只读保护状态，无法写入 Flash；请先在「备份」面板擦除参数区后重新校准";
+            self.push_log("error", "calibration", msg);
+            return Err(msg.into());
         }
         if let Some(writes) = wf["onConfirm"]["writes"].as_object().cloned() {
             self.apply_declarative_writes(&writes);

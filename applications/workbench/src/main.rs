@@ -91,6 +91,7 @@ fn build_root(config: LaunchConfig) -> Root {
 
     let mut mw = MainWindowOptions::default();
     mw.default_size = Some(Size::new(px(1380.0), px(860.0)));
+    mw.restore_bounds = true;
     mw.attributes.title_bar = Some(tb);
     mw.attributes.min_size = Some(Some(Size::new(px(1020.0), px(660.0))));
 

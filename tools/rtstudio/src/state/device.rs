@@ -146,11 +146,62 @@ impl StudioCtx {
                     );
                     return;
                 }
+                let fast = ctx.link_fast.get_untracked();
+                let was_connected = fast["connected"] == true;
+                let device_sn = fast["deviceSn"].clone();
                 let res = blocking(move || {
                     let profile = orch.call("rtcode", "project.profile", json!({}))?;
                     let mut params = params;
                     params["projectFingerprint"] = profile["projectFingerprint"].clone();
-                    orch.run_job("conn.flash", params, &updates)
+                    if was_connected {
+                        let _ = updates.send(crate::cli_client::JobUpdate {
+                            percent: 2,
+                            detail: "正在断开设备连接…".into(),
+                        });
+                        orch.call("rtlink", "conn.disconnect", json!({}))?;
+                    }
+                    let mut payload = orch.run_job("conn.flash", params, &updates)?;
+                    if was_connected && payload["ok"] == true {
+                        let _ = updates.send(crate::cli_client::JobUpdate {
+                            percent: 97,
+                            detail: "烧录完成，正在重新连接设备…".into(),
+                        });
+                        let connect_params = if device_sn.is_string() {
+                            json!({"deviceSn": device_sn})
+                        } else {
+                            json!({})
+                        };
+                        let reconnect = orch.call("rtlink", "conn.connect", connect_params);
+                        match reconnect {
+                            Ok(reconnected) if reconnected["connected"] == true => {
+                                payload["state"] = orch
+                                    .call("rtlink", "state.get", json!({}))
+                                    .unwrap_or(reconnected);
+                                let msg = payload["message"]
+                                    .as_str()
+                                    .unwrap_or("固件烧录完成");
+                                payload["message"] = json!(format!("{msg}，已自动重新连接"));
+                            }
+                            Ok(reconnected) => {
+                                let detail = reconnected["notice"]["detail"]
+                                    .as_str()
+                                    .unwrap_or("请手动重新连接");
+                                let msg = payload["message"]
+                                    .as_str()
+                                    .unwrap_or("固件烧录完成");
+                                payload["message"] =
+                                    json!(format!("{msg}（自动重连失败：{detail}）"));
+                            }
+                            Err(err) => {
+                                let msg = payload["message"]
+                                    .as_str()
+                                    .unwrap_or("固件烧录完成");
+                                payload["message"] =
+                                    json!(format!("{msg}（自动重连失败：{err}）"));
+                            }
+                        }
+                    }
+                    Ok::<_, String>(payload)
                 })
                 .await
                 .unwrap_or_else(|_| Err("烧录任务异常退出".into()));
@@ -173,7 +224,13 @@ impl StudioCtx {
                     live_switch(full, key).map(|(entry, _)| {
                         (
                             key.to_owned(),
-                            entry["label"].as_str().unwrap_or(key).to_owned(),
+                            toast_msg
+                                .map(str::trim)
+                                .filter(|msg| !msg.is_empty())
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| {
+                                    entry["label"].as_str().unwrap_or(key).to_owned()
+                                }),
                         )
                     })
                 })
@@ -205,6 +262,7 @@ impl StudioCtx {
             self.connection_pending.set(true);
         }
         let starting = method == "workflow.start";
+        let clearing_fault = method == "conn.clear_fault";
         let op_key = operation_key(method, &params);
         let staged_key = (method == "sdo.write" && params["temporary"] != true)
             .then(|| params["key"].as_str().map(str::to_owned))
@@ -224,6 +282,9 @@ impl StudioCtx {
                 })
             {
                 ctx.resolve_errors(&op_key);
+                if starting {
+                    ctx.resolve_errors("link:conn.clear_fault:normal:");
+                }
                 if sdo && let Some(id) = ctx.keyed_toast_ids.borrow().get(SDO_BUSY_NOTICE).copied()
                 {
                     ctx.dismiss_toast(id);
@@ -273,7 +334,12 @@ impl StudioCtx {
                     ctx.push_keyed_toast(SDO_BUSY_NOTICE, "warning", "SDO 正在读写", "请稍后重试");
                 }
                 (Ok(Err(e)), _) => {
-                    ctx.push_keyed_toast(&op_key, "danger", "通信操作失败", e);
+                    let title = if clearing_fault {
+                        "清除故障失败"
+                    } else {
+                        "通信操作失败"
+                    };
+                    ctx.push_keyed_toast(&op_key, "danger", title, e);
                 }
                 (Err(_), _) => {
                     ctx.push_keyed_toast(&op_key, "danger", "通信任务异常退出", "");

@@ -24,7 +24,7 @@ pub(super) fn render(ctx: &StudioCtx, block: &Value) -> AnyElement {
         .flex_col()
         .w_full()
         .gap_3()
-        .child(command_card(ctx, block["switch"].clone()))
+        .child(command_card(ctx, switches::configs(block)))
         .child(tuning::panel(ctx, &block["tuning"]))
         .into_element()
 }
@@ -39,7 +39,7 @@ fn reset_command(ctx: &StudioCtx, selected_mode: Option<Value>) {
     );
 }
 
-fn command_card(ctx: &StudioCtx, switch: Value) -> AnyElement {
+fn command_card(ctx: &StudioCtx, switches: Vec<Value>) -> AnyElement {
     let input_mode = signal("manual".to_owned());
     let wave_ch = signal("target".to_owned());
     let draft = manual::Draft::new();
@@ -101,14 +101,14 @@ fn command_card(ctx: &StudioCtx, switch: Value) -> AnyElement {
                     .items_center()
                     .justify_between()
                     .w_full()
-                    .gap_1()
+                    .gap_2()
                     .child(
                         text("控制模式")
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(pal::TEXT_SECONDARY),
                     )
-                    .child(switches::render(&c, &switch)),
+                    .child(switches::render_row(&c, &switches)),
             )
             .child(mode_ctrl);
 

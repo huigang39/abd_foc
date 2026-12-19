@@ -61,6 +61,15 @@ pub(super) fn layout_entries(
                             }
                             rows.push(row);
                         }
+                        if index == "0x4210"
+                            && let Some(&toggle_pos) = by_index.get("0x42C0")
+                        {
+                            let mut toggle = device[toggle_pos].take();
+                            if !toggle.is_null() {
+                                toggle["group"] = json!(title);
+                                rows.push(toggle);
+                            }
+                        }
                     }
                 }
                 if matched

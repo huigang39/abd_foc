@@ -1,8 +1,11 @@
 use serde_json::Value;
 
-pub const TEMPORARY_READBACK: &str = "已从设备读回，尚未写入";
+pub const TEMPORARY_READBACK: &str = "已从设备读回, 尚未写入";
 
 pub fn grouped_label<'a>(group: &str, label: &'a str) -> &'a str {
+    if group == "输出轴零位" && label == "标零结果" {
+        return "零位";
+    }
     match label.strip_prefix(group).map(str::trim_start) {
         Some(short @ ("型号" | "波特率")) => short,
         _ => label,
@@ -33,8 +36,24 @@ pub fn is_live_entry(entry: &Value) -> bool {
     visible_sdo_entry(entry, false) && entry["writable"] == true && entry["readback"] != true
 }
 
+fn hidden_legacy_sdo(entry: &Value) -> bool {
+    const HIDDEN_IDS: [u64; 4] = [0x4440, 0x4470, 0x4530, 0x4540];
+    entry["parameterId"]
+        .as_u64()
+        .is_some_and(|id| HIDDEN_IDS.contains(&id))
+        || matches!(
+            entry["index"].as_str(),
+            Some("0x4440" | "0x4470" | "0x4530" | "0x4540")
+        )
+        || matches!(
+            entry["id"].as_str(),
+            Some("param.4440" | "param.4470" | "param.4530" | "param.4540")
+        )
+}
+
 pub fn visible_sdo_entry(entry: &Value, offline: bool) -> bool {
-    entry["hidden"] != true
+    !hidden_legacy_sdo(entry)
+        && entry["hidden"] != true
         && !matches!(entry["phase"].as_str(), Some("compile" | "reboot"))
         && entry["preview"] == offline
         && if offline {
@@ -70,8 +89,12 @@ mod tests {
 
     #[test]
     fn only_live_controls_from_present_firmware_are_editable() {
-        let live = json!({"id":"param.42C0","type":"bool","label":"闭环使能","writable":true,"preview":false});
+        let live = json!({"id":"param.42C0","type":"bool","label":"力矩闭环","writable":true,"preview":false});
         assert!(is_live_entry(&live));
+        for id in [0x4440u64, 0x4470, 0x4530, 0x4540] {
+            let unused = json!({"parameterId": id, "id": format!("param.{id:04X}"), "writable": true, "preview": false});
+            assert!(!visible_sdo_entry(&unused, false));
+        }
         for (key, value) in [
             ("writable", json!(false)),
             ("preview", json!(true)),
@@ -97,4 +120,5 @@ fn grouped_sensor_rows_omit_only_the_repeated_device_name() {
     }
     assert_eq!(grouped_label("电机参数", "NTC 型号"), "NTC 型号");
     assert_eq!(grouped_label("编码器", "编码器方向"), "编码器方向");
+    assert_eq!(grouped_label("输出轴零位", "标零结果"), "零位");
 }

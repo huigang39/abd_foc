@@ -6,6 +6,23 @@ pub(super) struct SwitchState {
     pub(super) locked: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SensorlessSwitchState {
+    pub(super) checked: Option<bool>,
+    pub(super) locked: bool,
+    pub(super) tooltip: Option<String>,
+}
+
+pub(super) fn configs(block: &Value) -> Vec<Value> {
+    if let Some(items) = block["switches"].as_array() {
+        items.clone()
+    } else if block["switch"].is_object() {
+        vec![block["switch"].clone()]
+    } else {
+        Vec::new()
+    }
+}
+
 pub(super) fn same_device(full: &Value, fast: &Value) -> bool {
     fast["connected"] == true
         && full["connected"] == true
@@ -33,7 +50,64 @@ pub(super) fn switch_state(key: &str, full: &Value, fast: &Value, pending: bool)
     }
 }
 
+pub(super) fn sensorless_switch_state(
+    fast: &Value,
+    pending: bool,
+    default_tip: &str,
+) -> SensorlessSwitchState {
+    if fast["connected"] != true {
+        return SensorlessSwitchState {
+            checked: None,
+            locked: true,
+            tooltip: None,
+        };
+    }
+    let sl = &fast["sensorless"];
+    if sl["supported"] != true {
+        return SensorlessSwitchState {
+            checked: None,
+            locked: true,
+            tooltip: Some("当前固件未启用无感控制".to_owned()),
+        };
+    }
+    let available = sl["available"] == true;
+    let busy = pending || sl["busy"] == true || fast["faultResetPending"] == true;
+    let checked = sl["enabled"] == true;
+    let locked = busy || !available;
+    let tooltip = if !available {
+        let mode = fast["effectiveMode"].as_i64().unwrap_or(9);
+        Some(
+            if matches!(mode, -126 | -125 | -124 | 6) {
+                "当前控制模式不支持无感运行"
+            } else {
+                "强拖启动仅支持 CSV / PV 模式，其他闭环模式需将零速启动设为高频注入"
+            }
+            .to_owned(),
+        )
+    } else if !locked && !default_tip.is_empty() {
+        Some(default_tip.to_owned())
+    } else {
+        None
+    };
+    SensorlessSwitchState {
+        checked: Some(checked),
+        locked,
+        tooltip,
+    }
+}
+
+pub(super) fn render_row(ctx: &StudioCtx, items: &[Value]) -> AnyElement {
+    let mut row = view().flex().flex_row().items_center().gap_3();
+    for config in items {
+        row = row.child(render(ctx, config));
+    }
+    row.into_element()
+}
+
 pub(super) fn render(ctx: &StudioCtx, config: &Value) -> AnyElement {
+    if config["kind"] == "sensorless" {
+        return render_sensorless(ctx, config);
+    }
     let Some(key) = config["key"].as_str().filter(|key| !key.is_empty()) else {
         return view().into_element();
     };
@@ -67,6 +141,7 @@ pub(super) fn render(ctx: &StudioCtx, config: &Value) -> AnyElement {
         let locked = current.locked;
         let write = c.clone();
         let key = key.clone();
+        let toast_label = title.clone();
         view()
             .flex()
             .flex_row()
@@ -91,7 +166,7 @@ pub(super) fn render(ctx: &StudioCtx, config: &Value) -> AnyElement {
                         "sdo.write",
                         json!({"key":key,"value":u8::from(*next), "expectedValue":u8::from(!*next), "temporary":true,
                             "expectedSessionId": fast.get_untracked()["deviceSessionId"]}),
-                        None,
+                        Some(&toast_label),
                     );
                 },
             ))
@@ -105,6 +180,82 @@ pub(super) fn render(ctx: &StudioCtx, config: &Value) -> AnyElement {
                         .border_1()
                         .border_color(pal::control_border())
                         .child(text(tip.clone()).text_xs().text_color(pal::TEXT_PRIMARY)),
+                )
+            })
+            .into_element()
+    })
+    .into_element()
+}
+
+fn render_sensorless(ctx: &StudioCtx, config: &Value) -> AnyElement {
+    let title = config["label"].as_str().unwrap_or("无感").to_owned();
+    let tip = config["tooltip"]
+        .as_str()
+        .unwrap_or("通过控制字切换无感运行")
+        .to_owned();
+    let test_id = config["testId"]
+        .as_str()
+        .unwrap_or("motion-sensorless")
+        .to_owned();
+    let fast = ctx.link_fast;
+    let connecting = ctx.connection_pending;
+    let default_tip = tip.clone();
+    let state = computed(move || {
+        sensorless_switch_state(&fast.get(), connecting.get(), &default_tip)
+    });
+    let c = ctx.clone();
+    dynamic(move || {
+        let current = state.get();
+        let checked = current.checked.unwrap_or(false);
+        let locked = current.locked;
+        let write = c.clone();
+        let toast_label = title.clone();
+        let tooltip = current.tooltip.clone();
+        view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1p5()
+            .child(
+                text(title.clone())
+                    .text_xs()
+                    .text_color(pal::TEXT_SECONDARY),
+            )
+            .child(toggle(
+                &test_id,
+                title.clone(),
+                checked,
+                locked,
+                move |next: &bool| {
+                    let live = state.get_untracked();
+                    if live.locked || live.checked != Some(!*next) {
+                        return;
+                    }
+                    let msg = if *next {
+                        format!("{toast_label}已开启")
+                    } else {
+                        format!("{toast_label}已关闭")
+                    };
+                    write.call_rtlink(
+                        "control.set_sensorless",
+                        json!({
+                            "enabled": *next,
+                            "expectedSessionId": fast.get_untracked()["deviceSessionId"]
+                        }),
+                        Some(&msg),
+                    );
+                },
+            ))
+            .when_some(tooltip, |v, msg| {
+                v.tooltip(
+                    view()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(pal::POPOVER_BG)
+                        .border_1()
+                        .border_color(pal::control_border())
+                        .child(text(msg).text_xs().text_color(pal::TEXT_PRIMARY)),
                 )
             })
             .into_element()
@@ -188,5 +339,70 @@ mod tests {
                 None
             );
         }
+    }
+
+    #[test]
+    fn sensorless_switch_tracks_support_availability_and_busy_flags() {
+        let offline = sensorless_switch_state(&json!({"connected": false}), false, "tip");
+        assert_eq!(offline.checked, None);
+        assert!(offline.locked);
+        assert_eq!(offline.tooltip, None);
+
+        let unsupported = sensorless_switch_state(
+            &json!({"connected": true, "sensorless": {"supported": false}}),
+            false,
+            "tip",
+        );
+        assert_eq!(unsupported.checked, None);
+        assert!(unsupported.locked);
+        assert!(unsupported.tooltip.as_deref().unwrap().contains("未启用"));
+
+        let wrong_mode = sensorless_switch_state(
+            &json!({
+                "connected": true,
+                "effectiveMode": 10,
+                "sensorless": {"supported": true, "available": false, "enabled": false, "busy": false}
+            }),
+            false,
+            "tip",
+        );
+        assert_eq!(wrong_mode.checked, Some(false));
+        assert!(wrong_mode.locked);
+        assert!(wrong_mode.tooltip.as_deref().unwrap().contains("强拖"));
+
+        let ready = sensorless_switch_state(
+            &json!({
+                "connected": true,
+                "effectiveMode": 9,
+                "sensorless": {"supported": true, "available": true, "enabled": true, "busy": false}
+            }),
+            false,
+            "tip",
+        );
+        assert_eq!(ready.checked, Some(true));
+        assert!(!ready.locked);
+        assert_eq!(ready.tooltip.as_deref(), Some("tip"));
+
+        let busy = sensorless_switch_state(
+            &json!({
+                "connected": true,
+                "effectiveMode": 9,
+                "sensorless": {"supported": true, "available": true, "enabled": true, "busy": true}
+            }),
+            false,
+            "tip",
+        );
+        assert_eq!(busy.checked, Some(true));
+        assert!(busy.locked);
+    }
+
+    #[test]
+    fn switch_configs_accept_array_and_legacy_single_object() {
+        assert_eq!(
+            configs(&json!({"switches":[{"key":"param.42C0"},{"kind":"sensorless"}]})).len(),
+            2
+        );
+        assert_eq!(configs(&json!({"switch":{"key":"param.42C0"}})).len(), 1);
+        assert!(configs(&json!({})).is_empty());
     }
 }

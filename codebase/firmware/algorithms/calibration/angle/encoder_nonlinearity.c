@@ -89,12 +89,20 @@ void encoder_nonlinearity_step(DriveState *state, uint32_t elapsed_us) {
             state->forced_speed_rad_s *= 1 - calibration_blend(u);
             state->calibration_id_a *= 1 - calibration_blend(u - 1);
             state->calibration_iq_a = state->encoder_release_iq_a * (1 - calibration_blend(u));
-            if (u < (observer ? 1 : 2)) {
+            const bool observer_valid = !observer ||
+                current_loop_observer_feedback(&state->sample, config->encoder_calibration_observer).valid;
+            if (u < (observer ? 1 : 2) && observer_valid) {
                 state->encoder_calibration_progress = (0x10u << 16) | 999u;
                 drive_state_update(state, out);
                 return;
             }
             state->encoder_calibration_progress = (0x11u << 16) | 1000u;
+            if (state->calibration_kind == 1u || state->calibration_kind == 2u) {
+                state->aligned = false;
+                state->electrical_offset_rad = 0.0f;
+                state->calibration_cycles = 0u;
+                state->position_origin_ready = false;
+            }
             calibration_commit_alignment(state);
             if (state->aligned) {
                 state->faults &= ~(uint32_t)FAULT_ELECTRICAL_OFFSET;

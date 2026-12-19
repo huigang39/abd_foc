@@ -1,8 +1,8 @@
 use serde_json::{Value, json};
 
 pub(super) fn append(cards: &mut Vec<Value>, defs: &Value, eff_faults: u32, eff_warnings: u32, error: u16, identity: u16) {
-    let sensorless = rt_shared::drive_error::calibration_detail(identity)
-        .is_some_and(|(group, _)| group == rt_shared::drive_error::SOFTWARE);
+    let detail = rt_shared::drive_error::calibration_detail(identity);
+    let sensorless = detail.is_some_and(|(group, _)| group == rt_shared::drive_error::SOFTWARE);
     let sensorless_bit = 1u32 << 30;
     let warning_only = sensorless && eff_faults & sensorless_bit == 0 && eff_warnings & sensorless_bit != 0;
     for (mask, heading, is_warn) in [
@@ -14,16 +14,10 @@ pub(super) fn append(cards: &mut Vec<Value>, defs: &Value, eff_faults: u32, eff_
         }
         let tone = if is_warn { "warning" } else { "danger" };
         let mut remaining = mask;
-        let mut active_items = Vec::new();
         let has_error = error != 0 && is_warn == warning_only;
-        if has_error {
-            active_items.push(json!({"text": rt_shared::drive_error::describe_mapped(error, identity, 0, 0), "tone": tone}));
-        }
+        let mut decoded = Vec::new();
         if sensorless && mask & sensorless_bit != 0 {
             remaining &= !sensorless_bit;
-            if !has_error {
-                active_items.push(json!({"text":rt_shared::drive_error::describe_mapped(error, identity, 0, 0), "tone":tone}));
-            }
         }
         for def in defs.as_array().into_iter().flatten() {
             let Some(bit) = def["bit"].as_u64().and_then(|v| u32::try_from(v).ok()) else {
@@ -32,10 +26,17 @@ pub(super) fn append(cards: &mut Vec<Value>, defs: &Value, eff_faults: u32, eff_
             if remaining & bit != 0
                 && let Some(title) = def["title"].as_str()
             {
-                active_items.push(json!({"text": title, "tone": tone}));
+                decoded.push(json!({"text": title, "tone": tone}));
                 remaining &= !bit;
             }
         }
+        let mut active_items = Vec::new();
+        if has_error && (detail.is_some() || decoded.is_empty())
+            || (sensorless && mask & sensorless_bit != 0)
+        {
+            active_items.push(json!({"text": rt_shared::drive_error::describe_mapped(error, identity, 0, 0), "tone": tone}));
+        }
+        active_items.extend(decoded);
         if remaining != 0 {
             active_items.push(json!({"text": format!("故障位 0x{remaining:08X}"), "tone": tone}));
         }
@@ -75,4 +76,44 @@ fn sensorless_alert_describes_fault_and_warning_codes() {
             if warning { assert_eq!(cards[0]["badgeLabel"], "正常"); }
         }
     }
+}
+
+#[test]
+fn omits_bare_fault_code_when_fault_bits_are_decoded() {
+    let defs = json!([
+        {"bit": 64, "id": "timing", "title": "控制周期异常"},
+        {"bit": 2048, "id": "encoder_electrical_offset", "title": "电角度零位未校准"}
+    ]);
+    let mut cards = Vec::new();
+    append(&mut cards, &defs, 64 | 2048, 0, 0x4010, 0x4010);
+    let texts: Vec<_> = cards[0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["text"].as_str())
+        .collect();
+    assert_eq!(texts, ["控制周期异常", "电角度零位未校准"]);
+
+    // Operation failure without fault bits still displays the error code.
+    cards.clear();
+    append(&mut cards, &defs, 0, 0, 0x4010, 0x4010);
+    assert_eq!(cards[0]["badgeLabel"], "操作失败");
+    assert_eq!(cards[0]["items"][0]["text"], "故障码 0x4010");
+
+    // Detailed calibration error keeps its descriptive line alongside decoded bits.
+    cards.clear();
+    append(&mut cards, &defs, 2048, 0, 0xc052, 0xc052);
+    let texts: Vec<_> = cards[0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["text"].as_str())
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            rt_shared::drive_error::describe(0xc052, 0, 0).as_str(),
+            "电角度零位未校准"
+        ]
+    );
 }

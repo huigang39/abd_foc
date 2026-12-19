@@ -41,10 +41,10 @@ pub(super) fn read_header(
     read: impl Fn(u32, &mut [u8]) -> Result<(), String>,
 ) -> Result<[u8; 20], String> {
     let mut header = [0; 20];
-    read(base, &mut header).map_err(|e| format!("读取参数邮箱失败（0x{base:08X}），{e}"))?;
+    read(base, &mut header).map_err(|e| format!("读取参数邮箱失败 (0x{base:08X}), {e}"))?;
     if word(&header, 0) != 0x3152_4150 || word(&header, 1) != 1 || word(&header, 3) != 512 {
         return Err(format!(
-            "设备参数邮箱不可用（0x{base:08X}），请核对工程与设备固件"
+            "设备参数邮箱不可用 (0x{base:08X}), 请核对工程与设备固件"
         ));
     }
     Ok(header)
@@ -124,7 +124,10 @@ pub(super) struct Client {
 }
 
 enum CalibrationRefresh {
-    AwaitingDevice(Instant),
+    AwaitingDevice {
+        started: Instant,
+        wait_confirm_clear: bool,
+    },
     Reading(Receiver<Result<(), String>>),
 }
 
@@ -148,6 +151,27 @@ struct Job {
 
 impl Client {
     pub fn reset(&mut self) {
+        self.reset_internal(None);
+    }
+
+    pub fn reset_with_reason(&mut self, reason: &str) {
+        self.reset_internal(Some(reason));
+    }
+
+    fn reset_internal(&mut self, reason: Option<&str>) {
+        if let Some(reason) = reason {
+            if let Some(job) = self.job.take() {
+                match job.completed {
+                    Completion::Live(tx) => {
+                        let _ = tx.send(Err(reason.to_owned()));
+                    }
+                    Completion::History(read) => read.complete(Err(reason.to_owned())),
+                }
+            }
+            if let Some(reader) = self.calibration_reader.take() {
+                let _ = reader.send(Err(reason.to_owned()));
+            }
+        }
         self.entries = None;
         self.electrical_zero_rad = None;
         self.thermal_models.clear();
@@ -196,23 +220,49 @@ impl Client {
         self.generation = self.generation.wrapping_add(1);
     }
 
+    pub fn refresh_pending_calibration(&mut self) {
+        self.calibration_refresh = Some(CalibrationRefresh::AwaitingDevice {
+            started: Instant::now(),
+            wait_confirm_clear: false,
+        });
+    }
+
     pub fn refresh_after_calibration(&mut self) {
         if self.entries.is_some() {
-            self.calibration_refresh = Some(CalibrationRefresh::AwaitingDevice(Instant::now()));
+            self.calibration_refresh = Some(CalibrationRefresh::AwaitingDevice {
+                started: Instant::now(),
+                wait_confirm_clear: true,
+            });
         }
     }
 
+    #[cfg(test)]
     pub fn poll_calibration_refresh(&mut self, ready: bool) -> Option<Result<(), String>> {
-        let result = self.advance_calibration_refresh(ready)?;
+        self.poll_calibration_refresh_state(ready, ready)
+    }
+
+    pub fn poll_calibration_refresh_state(
+        &mut self,
+        idle: bool,
+        confirmed: bool,
+    ) -> Option<Result<(), String>> {
+        let result = self.advance_calibration_refresh(idle, confirmed)?;
         if let Some(reader) = self.calibration_reader.take() {
             let _ = reader.send(result.clone());
         }
         Some(result)
     }
 
-    fn advance_calibration_refresh(&mut self, ready: bool) -> Option<Result<(), String>> {
+    fn advance_calibration_refresh(
+        &mut self,
+        idle: bool,
+        confirmed: bool,
+    ) -> Option<Result<(), String>> {
         match self.calibration_refresh.as_ref()? {
-            CalibrationRefresh::AwaitingDevice(started) => {
+            CalibrationRefresh::AwaitingDevice {
+                started,
+                wait_confirm_clear,
+            } => {
                 if started.elapsed() >= TIMEOUT {
                     self.calibration_refresh = None;
                     self.entries = None;
@@ -220,6 +270,7 @@ impl Client {
                     self.generation = self.generation.wrapping_add(1);
                     return Some(Err("等待设备确认校准超时，请重新读取参数".into()));
                 }
+                let ready = if *wait_confirm_clear { confirmed } else { idle };
                 if ready && !self.running() {
                     let mut command = [0; 9];
                     command[2] = INFO;

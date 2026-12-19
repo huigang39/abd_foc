@@ -245,6 +245,63 @@ mod progress {
             )
         }
     }
+
+    pub(super) struct EraseProgress {
+        erasing: bool,
+        done: bool,
+        last: String,
+    }
+
+    impl EraseProgress {
+        pub(super) fn new() -> Self {
+            Self {
+                erasing: false,
+                done: false,
+                last: String::new(),
+            }
+        }
+
+        pub(super) fn feed(&mut self, line: &str, report: &dyn Fn(&str)) {
+            let line = line.trim();
+            let lower = line.to_ascii_lowercase();
+            let message = if lower.starts_with("j-link>connect") {
+                Some("[连接] 连接目标芯片".to_owned())
+            } else if lower.starts_with("j-link>erase") {
+                self.erasing = true;
+                Some("[擦除 0/100] 擦除 Flash".to_owned())
+            } else if !self.erasing {
+                None
+            } else if lower == "erasing done." || lower.ends_with("deleted.") {
+                self.done = true;
+                Some("[擦除 100/100] Flash 擦除完成".to_owned())
+            } else if lower == "j-link>r" && self.done {
+                Some("[复位 0/1] 复位设备".to_owned())
+            } else if lower == "j-link>g" && self.done {
+                Some("[复位 1/1] 启动设备".to_owned())
+            } else {
+                [
+                    ("comparing flash", "比较", "检查待擦除扇区"),
+                    ("erasing flash", "擦除", "擦除 Flash"),
+                ]
+                .into_iter()
+                .find_map(|(prefix, stage, label)| {
+                    if !lower.starts_with(prefix) {
+                        return None;
+                    }
+                    let end = lower.rfind('%')?;
+                    let digits = lower[..end].rsplit(|c: char| !c.is_ascii_digit()).next()?;
+                    let percent = digits.parse::<u8>().ok().filter(|value| *value <= 100)?;
+                    Some(format!("[{stage} {percent}/100] {label}"))
+                })
+            };
+            if let Some(message) = message
+                && self.last != message
+            {
+                report(&message);
+                self.last = message;
+            }
+        }
+    }
 }
 mod image;
 mod runner;

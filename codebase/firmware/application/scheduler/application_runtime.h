@@ -17,6 +17,7 @@ bool application_runtime_init(CurrentTransport *current,
 const struct DriveConfig *application_runtime_config(void);
 void application_runtime_poll(void);
 void application_runtime_resume(void);
+void application_runtime_refresh_clock(void);
 void application_runtime_maintenance(void);
 void application_runtime_prepare_storage(void);
 

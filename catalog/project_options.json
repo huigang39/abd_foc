@@ -1609,7 +1609,7 @@
         },
         {
           "key": "torqueDivider",
-          "label": "分频系数",
+          "label": "控制任务分频系数",
           "type": "number",
           "defaultValue": 1,
           "min": 1,
@@ -1619,7 +1619,7 @@
         },
         {
           "key": "speedDivider",
-          "label": "分频系数",
+          "label": "力矩环分频系数",
           "type": "number",
           "defaultValue": 1,
           "min": 1,
@@ -1629,7 +1629,7 @@
         },
         {
           "key": "positionDivider",
-          "label": "分频系数",
+          "label": "速度环分频系数",
           "type": "number",
           "defaultValue": 1,
           "min": 1,
@@ -1639,7 +1639,7 @@
         },
         {
           "key": "pdDivider",
-          "label": "分频系数",
+          "label": "力矩环分频系数",
           "type": "number",
           "defaultValue": 1,
           "min": 1,
@@ -3911,7 +3911,7 @@
         },
         {
           "key": "sensorlessStartup",
-          "label": "低速启动",
+          "label": "零速启动",
           "type": "select",
           "defaultValue": "forced",
           "group": "无感",
@@ -8763,7 +8763,7 @@
           },
           {
             "key": "bandwidthHz",
-            "label": "观测带宽",
+            "label": "带宽",
             "unit": "Hz",
             "type": "number",
             "defaultValue": null,
@@ -9032,7 +9032,7 @@
         "fields": [
           {
             "key": "cutoffHz",
-            "label": "观测带宽",
+            "label": "带宽",
             "unit": "Hz",
             "type": "number",
             "defaultValue": 5,
@@ -9049,7 +9049,7 @@
           },
           {
             "key": "limitNm",
-            "label": "补偿上限",
+            "label": "限幅",
             "unit": "N·m",
             "type": "number",
             "defaultValue": 1,
@@ -9057,7 +9057,7 @@
           },
           {
             "key": "slewNmS",
-            "label": "补偿变化率",
+            "label": "变化率限幅",
             "unit": "N·m/s",
             "type": "number",
             "defaultValue": 0,
@@ -9372,7 +9372,7 @@
         "fields": [
           {
             "key": "motorCutoffHz",
-            "label": "电机截止频率",
+            "label": "电机温度低通滤波截止频率",
             "unit": "Hz",
             "type": "number",
             "min": 0.001,
@@ -9380,7 +9380,7 @@
           },
           {
             "key": "boardCutoffHz",
-            "label": "驱动板截止频率",
+            "label": "驱动板温度低通滤波截止频率",
             "unit": "Hz",
             "type": "number",
             "min": 0.001,
@@ -9501,7 +9501,7 @@
           },
           {
             "key": "limitA",
-            "label": "补偿上限",
+            "label": "限幅",
             "unit": "A",
             "type": "number",
             "defaultValue": 1,
@@ -9569,7 +9569,7 @@
           },
           {
             "key": "limitNm",
-            "label": "补偿上限",
+            "label": "限幅",
             "unit": "N·m",
             "type": "number",
             "defaultValue": 1,
@@ -9642,7 +9642,7 @@
           },
           {
             "key": "highpassHz",
-            "label": "高通截止频率",
+            "label": "高通滤波截止频率",
             "unit": "Hz",
             "type": "number",
             "defaultValue": 1,
@@ -9651,7 +9651,7 @@
           },
           {
             "key": "lowpassHz",
-            "label": "低通截止频率",
+            "label": "低通滤波截止频率",
             "unit": "Hz",
             "type": "number",
             "defaultValue": 55,
@@ -11324,8 +11324,8 @@
         "code": 16385,
         "name": "GW_OVERSPEED",
         "source": "hw-drivers",
-        "severity": "error",
-        "action": "stop",
+        "severity": "warning",
+        "action": "none",
         "latched": true,
         "recovery": "command",
         "description": "",
@@ -11373,8 +11373,8 @@
         "code": 16385,
         "name": "GW_AIRGAP",
         "source": "hw-drivers",
-        "severity": "error",
-        "action": "stop",
+        "severity": "warning",
+        "action": "none",
         "latched": true,
         "recovery": "command",
         "description": "",
@@ -11422,8 +11422,8 @@
         "code": 16385,
         "name": "GW_OVERTEMPERATURE",
         "source": "hw-drivers",
-        "severity": "error",
-        "action": "stop",
+        "severity": "warning",
+        "action": "none",
         "latched": true,
         "recovery": "command",
         "description": "",

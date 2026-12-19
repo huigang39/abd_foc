@@ -4,7 +4,7 @@ mod rpc;
 mod workspace;
 pub use config::{DiscoveredTools, ToolPathsConfig};
 use discovery::*;
-pub(crate) use rpc::JobUpdate;
+pub use rpc::JobUpdate;
 use rpc::ProviderEndpoint;
 pub use rpc::rpc_call_port;
 

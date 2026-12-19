@@ -28,6 +28,7 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
     let panel = ctx.clone();
     let spec = block.clone();
     view()
+        .flex()
         .size_full()
         .min_w(px(0.0))
         .min_h(px(0.0))

@@ -270,3 +270,50 @@ fn main_scope_and_control_docks_can_close() {
         assert_eq!(resolve(panels, id).unwrap()["closable"], true);
     }
 }
+
+#[test]
+fn transient_observation_and_characteristic_docks_are_stripped_from_persistence() {
+    crate::install();
+    let loaded = workbench::load_workbench(None, None, None);
+    let ws = loaded.doc["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == "operate")
+        .unwrap();
+    let panels = ws["panels"].as_array().unwrap();
+    let layout = workbench::build_dock_layout_from_json(&json!({
+        "left": { "size": 320, "root": { "kind": "tabs", "panels": ["op::control"] } },
+        "center": {
+            "kind": "tabs",
+            "panels": [
+                "op::scope",
+                "op::scope:2",
+                "op::scope:electrical_zero",
+                "op::scope:encoder_joint",
+                "op::friction_result",
+                "op::ripple_result",
+                "op::zero_result"
+            ]
+        },
+        "bottom": { "size": 180, "root": { "kind": "tabs", "panels": ["op::logs"] } }
+    }));
+    for cleaned in [
+        state::strip_transient_panels(&layout, Some(panels.as_slice())),
+        state::strip_transient_panels(&layout, None),
+    ] {
+        assert!(state::layout_has_panel(&cleaned, "op::scope"));
+        assert!(state::layout_has_panel(&cleaned, "op::scope:2"));
+        assert!(state::layout_has_panel(&cleaned, "op::control"));
+        assert!(state::layout_has_panel(&cleaned, "op::logs"));
+        for transient in [
+            "op::scope:electrical_zero",
+            "op::scope:encoder_joint",
+            "op::friction_result",
+            "op::ripple_result",
+            "op::zero_result",
+        ] {
+            assert!(!state::layout_has_panel(&cleaned, transient), "{transient}");
+        }
+    }
+}

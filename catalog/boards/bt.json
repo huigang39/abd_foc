@@ -1,9 +1,9 @@
 {
   "id": "psc3-igan",
-  "name": "PSC3 iGaN / Fourier",
+  "name": "BT",
   "driver": {
     "id": "psc3-igan",
-    "name": "PSC3 iGaN / Fourier",
+    "name": "BT",
     "vendor": "infineon",
     "mcu": "PSC3M5",
     "board": "PSC3_IGAN_FOURIER",

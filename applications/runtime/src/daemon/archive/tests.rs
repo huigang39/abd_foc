@@ -166,7 +166,7 @@ fn friction_failure_quotes_the_title_and_explains_the_device_code() {
     let failure = s.logs.iter().find(|row| row.source == "calibration" && row.level == "error").unwrap();
     assert_eq!(
         failure.message,
-        "「摩擦辨识」失败，故障码 0xC052，电流或速度超过辨识限制"
+        "「摩擦辨识」失败, 故障码 0xC052, 电流或速度超过辨识限制"
     );
     assert!(exports(root.path(), &mut s).is_empty());
 }

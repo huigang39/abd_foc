@@ -7,6 +7,36 @@ pub const SOUND_SETTINGS_MAGIC: f32 = 14_070_000.0;
 pub const SOUND_LEASE_US: u32 = 100_000;
 pub const MAX_VOICES: usize = 4;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SpeedLinkMode {
+    #[default]
+    Off,
+    MusicToSpeed,
+    SpeedToMusic,
+}
+
+impl SpeedLinkMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::MusicToSpeed => "music_to_speed",
+            Self::SpeedToMusic => "speed_to_music",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Option<Self> {
+        if value.eq_ignore_ascii_case("off") {
+            Some(Self::Off)
+        } else if value.eq_ignore_ascii_case("music_to_speed") {
+            Some(Self::MusicToSpeed)
+        } else if value.eq_ignore_ascii_case("speed_to_music") {
+            Some(Self::SpeedToMusic)
+        } else {
+            None
+        }
+    }
+}
+
 pub struct MidiRuntime {
     pub song: MidiSong,
     pub track_index: usize,
@@ -25,6 +55,12 @@ pub struct MidiRuntime {
     pub volume: f64,
     pub transpose: i32,
     pub active_hz: f64,
+    pub speed_link: SpeedLinkMode,
+    pub speed_link_max_rad_s: f64,
+    pub speed_link_ref_rad_s: f64,
+    pub speed_link_bidirectional: bool,
+    pub linked_speed_rad_s: f64,
+    pub effective_rate: f64,
     pub sequence: u32,
     pub settings_dirty: bool,
     pub stop_pulse_pending: bool,
@@ -32,6 +68,8 @@ pub struct MidiRuntime {
     voice_dirty: [bool; MAX_VOICES],
     voice_release_pending: [bool; MAX_VOICES],
     voice_robin: usize,
+    filtered_abs_speed_rad_s: f64,
+    mono_stalled_silent: bool,
 }
 
 impl Default for MidiRuntime {
@@ -54,6 +92,12 @@ impl Default for MidiRuntime {
             volume: 1.0,
             transpose: 0,
             active_hz: 0.0,
+            speed_link: SpeedLinkMode::Off,
+            speed_link_max_rad_s: 1.5,
+            speed_link_ref_rad_s: 1.0,
+            speed_link_bidirectional: false,
+            linked_speed_rad_s: 0.0,
+            effective_rate: 1.0,
             sequence: 1,
             settings_dirty: true,
             stop_pulse_pending: false,
@@ -61,6 +105,8 @@ impl Default for MidiRuntime {
             voice_dirty: [false; MAX_VOICES],
             voice_release_pending: [false; MAX_VOICES],
             voice_robin: 0,
+            filtered_abs_speed_rad_s: 0.0,
+            mono_stalled_silent: false,
         };
         rt.auto_tune_track();
         rt
@@ -70,7 +116,6 @@ impl Default for MidiRuntime {
 impl MidiRuntime {
     pub fn auto_tune_track(&mut self) {
         let prev = (
-            self.torque_axis,
             self.harmonics,
             self.polyphony,
             self.attack_ms,
@@ -78,7 +123,6 @@ impl MidiRuntime {
             self.sustain.to_bits(),
             self.release_ms,
         );
-        self.torque_axis = false;
         let Some(track) = self.current_track() else {
             self.harmonics = false;
             self.polyphony = 2;
@@ -138,7 +182,6 @@ impl MidiRuntime {
         self.release_ms = release_ms;
 
         let next = (
-            self.torque_axis,
             self.harmonics,
             self.polyphony,
             self.attack_ms,
@@ -148,6 +191,31 @@ impl MidiRuntime {
         );
         if next != prev {
             self.settings_dirty = true;
+        }
+    }
+
+    pub(super) fn set_torque_axis(&mut self, torque_axis: bool) {
+        if self.torque_axis != torque_axis {
+            self.torque_axis = torque_axis;
+            for s in 0..MAX_VOICES {
+                if self.voice_slots[s].is_some() {
+                    self.voice_dirty[s] = true;
+                }
+            }
+        }
+    }
+
+    pub fn set_speed_link(&mut self, mode: SpeedLinkMode) {
+        if self.speed_link != mode {
+            self.speed_link = mode;
+            self.linked_speed_rad_s = 0.0;
+            self.filtered_abs_speed_rad_s = 0.0;
+            self.mono_stalled_silent = false;
+            self.effective_rate = if mode == SpeedLinkMode::SpeedToMusic {
+                0.0
+            } else {
+                self.rate
+            };
         }
     }
 
@@ -193,6 +261,14 @@ impl MidiRuntime {
             self.stop_pulse_pending = true;
             self.settings_dirty = true;
             self.active_hz = 0.0;
+            self.linked_speed_rad_s = 0.0;
+            self.filtered_abs_speed_rad_s = 0.0;
+            self.mono_stalled_silent = false;
+            self.effective_rate = if self.speed_link == SpeedLinkMode::SpeedToMusic {
+                0.0
+            } else {
+                self.rate
+            };
             self.reset_voices();
         }
     }
@@ -205,6 +281,14 @@ impl MidiRuntime {
         self.paused = false;
         self.position_s = 0.0;
         self.active_hz = 0.0;
+        self.linked_speed_rad_s = 0.0;
+        self.filtered_abs_speed_rad_s = 0.0;
+        self.mono_stalled_silent = false;
+        self.effective_rate = if self.speed_link == SpeedLinkMode::SpeedToMusic {
+            0.0
+        } else {
+            self.rate
+        };
         self.settings_dirty = true;
         self.reset_voices();
     }
@@ -230,10 +314,20 @@ impl MidiRuntime {
     }
 
     pub fn step_mailbox_sound(&mut self, dt_s: f64, current_limit_a: f64) -> Option<[f32; 5]> {
+        self.step_mailbox_sound_with_speed(dt_s, current_limit_a, None)
+    }
+
+    pub fn step_mailbox_sound_with_speed(
+        &mut self,
+        dt_s: f64,
+        current_limit_a: f64,
+        actual_speed_rad_s: Option<f64>,
+    ) -> Option<[f32; 5]> {
         let max_a = current_limit_a.clamp(0.05, 50.0) as f32;
         if self.stop_pulse_pending {
             self.stop_pulse_pending = false;
             self.active_hz = 0.0;
+            self.linked_speed_rad_s = 0.0;
             self.reset_voices();
             let seq = self.next_seq() as f32;
             let magic = SOUND_WIRE_MAGIC + self.injection_code() as f32;
@@ -241,6 +335,7 @@ impl MidiRuntime {
         }
         if !self.playing || self.paused {
             self.active_hz = 0.0;
+            self.linked_speed_rad_s = 0.0;
             return None;
         }
 
@@ -266,7 +361,57 @@ impl MidiRuntime {
             return None;
         }
 
-        self.position_s += dt_s.clamp(0.0, 0.08) * self.rate.clamp(0.25, 4.0);
+        let dt = dt_s.clamp(0.0, 0.08);
+        let max_poly = usize::from(self.polyphony).clamp(1, MAX_VOICES);
+        let inj = self.injection_code();
+
+        let eff_rate = if self.speed_link == SpeedLinkMode::SpeedToMusic {
+            let raw_abs = actual_speed_rad_s
+                .filter(|v| v.is_finite())
+                .map_or(0.0, f64::abs);
+            let alpha = 1.0 - (-dt / 0.04).exp();
+            self.filtered_abs_speed_rad_s += alpha * (raw_abs - self.filtered_abs_speed_rad_s);
+            let ref_speed = self.speed_link_ref_rad_s.clamp(0.1, 20.0);
+            let deadband = (ref_speed * 0.06).clamp(0.03, 0.25);
+            if self.filtered_abs_speed_rad_s < deadband {
+                self.effective_rate = 0.0;
+                self.linked_speed_rad_s = 0.0;
+                self.active_hz = 0.0;
+                if max_poly <= 1 {
+                    if !self.mono_stalled_silent {
+                        self.mono_stalled_silent = true;
+                        let seq = self.next_seq() as f32;
+                        let magic = SOUND_WIRE_MAGIC + inj as f32;
+                        return Some([seq, magic, 0.0, 0.0, 0.0]);
+                    }
+                    return None;
+                }
+                for s in 0..MAX_VOICES {
+                    if self.voice_slots[s].is_some() {
+                        self.voice_slots[s] = None;
+                        self.voice_dirty[s] = false;
+                        self.voice_release_pending[s] = true;
+                    }
+                }
+                if let Some(slot) = (0..MAX_VOICES).find(|&s| self.voice_release_pending[s]) {
+                    self.voice_release_pending[slot] = false;
+                    let packed = (slot as u32) * 4 + inj;
+                    let seq = self.next_seq() as f32;
+                    return Some([seq, SOUND_VOICE_BASE + packed as f32, 0.0, 0.0, 0.0]);
+                }
+                return None;
+            }
+            self.mono_stalled_silent = false;
+            ((self.filtered_abs_speed_rad_s / ref_speed) * self.rate.clamp(0.25, 4.0))
+                .clamp(0.15, 4.0)
+        } else {
+            self.mono_stalled_silent = false;
+            self.filtered_abs_speed_rad_s = 0.0;
+            self.rate.clamp(0.25, 4.0)
+        };
+        self.effective_rate = eff_rate;
+
+        self.position_s += dt * eff_rate;
         if self.position_s >= dur {
             self.stop();
             self.stop_pulse_pending = false;
@@ -276,9 +421,7 @@ impl MidiRuntime {
         }
 
         let cursor = self.position_s;
-        let max_poly = usize::from(self.polyphony).clamp(1, MAX_VOICES);
         let base_amp = (self.amplitude_a * self.volume).clamp(0.0, f64::from(max_a));
-        let inj = self.injection_code();
 
         let active_notes: Vec<(usize, u16, u8, u8, f64, f64)> = self
             .current_track()
@@ -290,7 +433,7 @@ impl MidiRuntime {
                     .filter(|(_, n)| cursor >= n.start_s && cursor < n.start_s + n.duration_s)
                     .map(|(idx, n)| {
                         let rem_s =
-                            ((n.start_s + n.duration_s - cursor) / self.rate.max(0.25)).max(0.008);
+                            ((n.start_s + n.duration_s - cursor) / eff_rate.max(0.15)).max(0.008);
                         (idx, n.id, n.pitch, n.velocity, rem_s, n.start_s)
                     })
                     .collect();
@@ -303,6 +446,33 @@ impl MidiRuntime {
                 found
             })
             .unwrap_or_default();
+
+        if self.speed_link == SpeedLinkMode::MusicToSpeed {
+            let raw_speed = if let Some(&(_, _, pitch, vel, _, _)) = active_notes.first() {
+                let (min_p, max_p) = self
+                    .current_track()
+                    .map_or((48u8, 76u8), |t| (t.min_pitch, t.max_pitch));
+                let span = f64::from(max_p.saturating_sub(min_p)).max(12.0);
+                let pitch_norm = ((f64::from(pitch) - f64::from(min_p)) / span).clamp(0.0, 1.0);
+                let vel_gain = (f64::from(vel.max(20)) / 127.0).sqrt();
+                let energy = 0.65 + 0.35 * vel_gain;
+                let max_speed = self.speed_link_max_rad_s.clamp(0.1, 20.0);
+                if self.speed_link_bidirectional {
+                    max_speed * (pitch_norm * 2.0 - 1.0) * energy
+                } else {
+                    max_speed * (0.2 + 0.8 * pitch_norm) * energy
+                }
+            } else {
+                0.0
+            };
+            let alpha = 1.0 - (-dt / 0.06).exp();
+            self.linked_speed_rad_s += alpha * (raw_speed - self.linked_speed_rad_s);
+            if raw_speed == 0.0 && self.linked_speed_rad_s.abs() < 1e-3 {
+                self.linked_speed_rad_s = 0.0;
+            }
+        } else {
+            self.linked_speed_rad_s = 0.0;
+        }
 
         if max_poly <= 1 {
             self.reset_voices();

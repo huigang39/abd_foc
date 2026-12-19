@@ -59,6 +59,13 @@ pub fn segment_view(wf: &Value) -> Option<SegmentView<'_>> {
         (stage as usize)
             .checked_sub(first)
             .filter(|index| *index <= per_row * rows.len())
+            .map(|index| {
+                if selected.is_some() && offset > 0 && index < per_row {
+                    index + offset
+                } else {
+                    index
+                }
+            })
     } else {
         inferred_stage(wf, offset, count, selected.is_some())
     };
@@ -191,5 +198,48 @@ mod tests {
         assert!(!segment_view(&wf).unwrap().progress.scanning);
         wf["progressView"]["perRow"] = json!(0);
         assert!(segment_view(&wf).is_none());
+    }
+
+    #[test]
+    fn single_output_variant_maps_both_local_and_global_stages() {
+        let mut wf = json!({
+            "phase": "running",
+            "activeVariant": "output",
+            "feedbackSeen": true,
+            "stage": 1,
+            "progressView": {
+                "type": "segments",
+                "firstStage": 1,
+                "perRow": 8,
+                "waiting": "等待编码器反馈",
+                "finishing": "正在读取标定结果",
+                "rows": [
+                    {"variant": "motor", "label": "电机轴", "status": "电机轴标定中"},
+                    {"variant": "output", "label": "输出轴", "status": "输出轴标定中"}
+                ]
+            }
+        });
+        let view = segment_view(&wf).unwrap();
+        assert_eq!(view.status, Some("输出轴标定中"));
+        assert_eq!(view.progress.completed, 0);
+        assert!(view.progress.scanning);
+
+        wf["stage"] = json!(3);
+        let view = segment_view(&wf).unwrap();
+        assert_eq!(view.status, Some("输出轴标定中"));
+        assert_eq!(view.progress.completed, 2);
+        assert!(view.progress.scanning);
+
+        wf["stage"] = json!(11);
+        let view = segment_view(&wf).unwrap();
+        assert_eq!(view.status, Some("输出轴标定中"));
+        assert_eq!(view.progress.completed, 2);
+        assert!(view.progress.scanning);
+
+        wf["stage"] = json!(17);
+        let view = segment_view(&wf).unwrap();
+        assert_eq!(view.status, Some("正在读取标定结果"));
+        assert_eq!(view.progress.completed, 8);
+        assert!(!view.progress.scanning);
     }
 }

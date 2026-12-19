@@ -201,7 +201,10 @@ void current_loop_step(CurrentLoopState *realtime,
     }
     diagnostic_monitor->bus_min_v = fminf(diagnostic_monitor->bus_min_v, sample_frame->bus_v);
     diagnostic_monitor->bus_max_v = fmaxf(diagnostic_monitor->bus_max_v, sample_frame->bus_v);
-    diagnostic_monitor->events |= sample_frame->source_faults;
+    const bool output_active = ref->enabled || previous.gate_enabled || ref->status.calibrating;
+    const uint32_t frame_source_faults =
+        output_active ? sample_frame->source_faults : (sample_frame->source_faults & ~(uint32_t)FAULT_TIMING);
+    diagnostic_monitor->events |= frame_source_faults;
     uint32_t encoder_faults = 0;
     if (ref->enabled && !ref->sensorless && (!ref->forced || (ref->status.calibrating && !ref->encoder_calibration)))
         encoder_faults |= fault_encoder_flags(sample_frame->motor_valid,
@@ -235,11 +238,14 @@ void current_loop_step(CurrentLoopState *realtime,
     if (!elapsed || elapsed >= 0x80000000u ||
         ((drive_config->fault_enabled_mask & FAULT_TIMING) &&
          elapsed > drive_config->control_interval_limit_us)) {
-        invalid(realtime, FAULT_TIMING);
+        if (output_active)
+            invalid(realtime, FAULT_TIMING);
+        else
+            off(realtime);
         return;
     }
-    if (sample_frame->source_faults & action_mask) {
-        invalid(realtime, sample_frame->source_faults & action_mask);
+    if (frame_source_faults & action_mask) {
+        invalid(realtime, frame_source_faults & action_mask);
         return;
     }
     if (sample_frame->hardware_fault) {
@@ -356,6 +362,11 @@ void current_loop_step(CurrentLoopState *realtime,
         return;
     }
     if (ref->observer_blend > 0 && !observed_feedback.valid) {
+        if (ref->encoder_calibration &&
+            ref->status.calibration_progress == ((0x10u << 16) | 999u)) {
+            off(realtime);
+            return;
+        }
         realtime->pending_sensorless_reason = SENSORLESS_LOCK_LOST;
         invalid(realtime, FAULT_SENSORLESS_CONTROL);
         return;

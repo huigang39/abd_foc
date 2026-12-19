@@ -383,16 +383,21 @@ fn grouped_body(
                         }
                     }
                     if buckets.is_empty() {
+                        if !stored && rows.is_empty() && offline {
+                            return view().size_full().into_element();
+                        }
                         let msg = if stored {
                             "无匹配记录"
-                        } else if rows.is_empty() && offline {
-                            "无可预览参数"
                         } else if rows.is_empty() {
                             "无可调参数"
                         } else {
                             "无匹配参数"
                         };
                         return view()
+                            .flex()
+                            .size_full()
+                            .items_center()
+                            .justify_center()
                             .p_4()
                             .child(text(msg).text_sm().text_color(pal::TEXT_MUTED))
                             .into_element();

@@ -17,11 +17,16 @@ impl RtlinkDaemonState {
             return Err("当前位置反馈缺失或已超时，未修改目标".into());
         }
         let tx = &self.txpdo_values;
-        if self.feedback_calibrating()
-            || tx
-                .get("valid_flags")
-                .is_some_and(|v| !v.is_finite() || *v as u32 & 2 == 0)
+        if self.feedback_calibrating() {
+            return Err("输出轴位置反馈无效，未修改目标".into());
+        }
+        if tx
+            .get("valid_flags")
+            .is_some_and(|v| !v.is_finite() || *v as u32 & 2 == 0)
         {
+            if self.sensorless_active() {
+                return Ok(0.);
+            }
             return Err("输出轴位置反馈无效，未修改目标".into());
         }
         let position = tx
@@ -49,7 +54,6 @@ impl RtlinkDaemonState {
             return Err("设备或模式已切换，未修改目标".into());
         }
         if self.gravity_running()
-            || self.midi.playing
             || self.feedback_calibrating()
             || self
                 .workflow_states
@@ -57,6 +61,10 @@ impl RtlinkDaemonState {
                 .any(|w| matches!(w, WorkflowPhase::Running { .. }))
         {
             return Err("请先停止正在执行的控制或校准流程".into());
+        }
+        if self.midi.speed_link == actuator_motion::midi::SpeedLinkMode::MusicToSpeed {
+            self.midi
+                .set_speed_link(actuator_motion::midi::SpeedLinkMode::Off);
         }
         let mode = if params["mode"].is_null() {
             self.motion_mode()
@@ -132,6 +140,9 @@ impl RtlinkDaemonState {
         self.waveform_running = false;
         self.excitation_shape = "none".into();
         self.apply_declarative_writes(&writes);
+        if set_mode {
+            self.reconcile_sensorless(true);
+        }
         self.pp_hold = edge;
     }
 
@@ -148,7 +159,7 @@ impl RtlinkDaemonState {
     }
 
     pub(in crate::daemon) fn pp_sent(&mut self, word: u16) {
-        self.pp_hold = match (self.pp_hold, word) {
+        self.pp_hold = match (self.pp_hold, word & !motion::sensorless::SENSORLESS_CONTROLWORD) {
             (PositionEdge::Lower, 15) => PositionEdge::Raise,
             _ => PositionEdge::Idle,
         };
@@ -318,5 +329,59 @@ mod tests {
         assert!(handle_rpc_request(&mut s, &toggle)["error"].is_null());
         assert_eq!(s.rxpdo_values["target"], 8.9);
         assert_eq!(s.rxpdo_values["controlword"], 15);
+    }
+
+    #[test]
+    fn zero_works_during_midi_and_disengages_music_to_speed() {
+        let mut s = fixture(9);
+        s.midi.playing = true;
+        s.midi
+            .set_speed_link(actuator_motion::midi::SpeedLinkMode::MusicToSpeed);
+        s.midi.linked_speed_rad_s = 1.8;
+        let (eff_t, _, _) = s.compute_effective_motion_commands(39, 0.0);
+        assert!(eff_t > 1.0);
+        let reply = handle_rpc_request(
+            &mut s,
+            &json!({"method":"control.zero","params":{"expectedMode":9}}),
+        );
+        assert!(reply["error"].is_null(), "{reply}");
+        assert!(s.midi.playing, "zeroing target must not stop MIDI playback");
+        assert_eq!(
+            s.midi.speed_link,
+            actuator_motion::midi::SpeedLinkMode::Off
+        );
+        assert_eq!(s.rxpdo_values["target"], 0.);
+        assert_eq!(s.compute_effective_motion_commands(39, 0.0), (0., 0., 0.));
+    }
+
+    #[test]
+    fn midi_current_limit_uses_firmware_and_snake_case_sdo_not_torque_span() {
+        let mut s = fixture(9);
+        let mut profile = DeviceProfile::default();
+        profile.panels.push(json!({"widgets":[{"bind":"rxpdo.mode","options":[
+            {"value":9,"quantity":"velocity","unit":"rad/s","defaultSpan":5.0},
+            {"value":10,"quantity":"effort","unit":"N·m","defaultSpan":1.05}
+        ]}]}));
+        s.apply_profile(profile, None);
+        // Without SDOs and with torque effort_unit ("N·m"), must not clamp to 1.05 A.
+        assert_eq!(s.midi_current_limit_a(), 15.0);
+        s.sdo_values
+            .insert("actuator.rated_current_a".into(), json!(10.889));
+        assert!((s.midi_current_limit_a() - 10.889).abs() < 1e-6);
+        s.sdo_values
+            .insert("actuator.max_current_a".into(), json!(33.234));
+        s.sdo_values
+            .insert("board.max_current_a".into(), json!(25.0));
+        assert!((s.midi_current_limit_a() - 25.0).abs() < 1e-6);
+        s.diagnostics
+            .accept(actuator_model::status::DiagnosticFrame {
+                sound: Some(actuator_model::status::SoundDiagnostics {
+                    amplitude_a: 2.0,
+                    available_a: 20.0,
+                    current_limit_a: 22.5,
+                }),
+                ..Default::default()
+            });
+        assert!((s.midi_current_limit_a() - 22.5).abs() < 1e-6);
     }
 }

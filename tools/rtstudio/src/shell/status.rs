@@ -70,6 +70,29 @@ fn pulse_period(tone: &str, busy: bool, thinking: bool) -> u32 {
     }
 }
 
+#[derive(Clone, PartialEq)]
+struct StatusMain {
+    tone: &'static str,
+    head: String,
+    summary: String,
+    jump_page: Option<String>,
+    jump_ws: String,
+    detail_id: Option<u64>,
+    show_rebuild: bool,
+    quota: String,
+    period: u32,
+    ai_pulse: bool,
+    has_fraction: bool,
+    has_right: bool,
+}
+
+#[derive(Clone, PartialEq)]
+struct StatusRight {
+    fraction: Option<f32>,
+    right_badge: String,
+    elapsed_seconds: Option<u64>,
+}
+
 pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
     let c = ctx.clone();
     let contents = ctx.toast_contents;
@@ -109,7 +132,9 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             }
         });
     });
-    dynamic(move || {
+    let c_state = c.clone();
+    let state = computed(move || {
+        let c = &c_state;
         let wb = c.workbench.get();
         let cur_ws = c.active_workspace.get();
         let job = c
@@ -144,7 +169,8 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
 
         let progress = c.job_progress.get();
         let mut fraction = progress.as_ref().map(|p| p.percent as f32 / 100.);
-        let busy = job.is_some() || running_wf.is_some();
+        let has_job = job.is_some();
+        let busy = has_job || running_wf.is_some();
         let show_rebuild = !busy && c.rebuild_pending.get();
         let (mut tone, mut head, mut summary) = if let Some(job_title) = job {
             if let Some(p) = &progress {
@@ -319,12 +345,8 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 2 => "warning",
                 _ => "success",
             };
-            if rank == 3 && (busy || (is_dock_ws && fast["connected"] == true)) {
-                summary = if brief.is_empty() { title } else { format!("{title} · {brief}") };
-            } else {
-                head = title;
-                summary = brief;
-            }
+            head = title;
+            summary = brief;
             jump_page = None;
             detail_id = has_details.then_some(id);
             if !busy {
@@ -335,7 +357,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 }
             }
         }
-        if fast["connected"] == true {
+        if !has_job && fast["connected"] == true {
             let status = &fast["statusSummary"];
             let alert = match status["tone"].as_str() {
                 Some("danger" | "error") => Some(("danger", "故障", "faults")),
@@ -378,9 +400,51 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
         if ai_pulse {
             tone = "accent";
         }
+        (
+            StatusMain {
+                tone,
+                head,
+                summary,
+                jump_page,
+                jump_ws: cur_ws,
+                detail_id,
+                show_rebuild,
+                quota,
+                period,
+                ai_pulse,
+                has_fraction: fraction.is_some(),
+                has_right: !right_badge.is_empty() || elapsed_seconds.is_some(),
+            },
+            StatusRight {
+                fraction,
+                right_badge,
+                elapsed_seconds,
+            },
+        )
+    });
+    let main_memo = computed(move || state.get().0);
+    let right_memo = computed(move || state.get().1);
+    effect(move || {
+        let period = main_memo.get().period;
         if period_ms.get_untracked() != period {
             period_ms.set(period);
         }
+    });
+    dynamic(move || {
+        let StatusMain {
+            tone,
+            head,
+            summary,
+            jump_page,
+            jump_ws,
+            detail_id,
+            show_rebuild,
+            quota,
+            period,
+            ai_pulse,
+            has_fraction,
+            has_right,
+        } = main_memo.get();
         let peak = if tone == "danger" { 0xFF6565 } else { 0xFACC15 };
         let (bg_c, border_c, head_c, sub_c) = match tone {
             "danger" => (
@@ -416,7 +480,6 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
         };
 
         let c_jump = c.clone();
-        let ws_for_jump = cur_ws.clone();
         let selected = c.notification_detail;
         let left_head = if let Some(dest) = jump_page {
             button()
@@ -425,7 +488,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 .items_center()
                 .cursor(Cursor::Pointer)
                 .on_press(move || {
-                    c_jump.navigate_page(Some(&ws_for_jump), &dest);
+                    c_jump.navigate_page(Some(&jump_ws), &dest);
                 })
                 .child(
                     text(format!("● {head}"))
@@ -533,7 +596,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                         ),
                 )
             })
-            .when_some(fraction, |r, value| {
+            .when(has_fraction, |r| {
                 r.child(
                     view()
                         .w(relative(0.24))
@@ -543,52 +606,70 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                         .rounded_full()
                         .overflow_hidden()
                         .bg(head_c.opacity(0.19))
-                        .child(
+                        .child(dynamic(move || {
+                            let value = right_memo.get().fraction.unwrap_or(0.);
                             view()
                                 .h_full()
                                 .w(relative(value.clamp(0., 1.)))
                                 .rounded_full()
-                                .bg(head_c),
-                        ),
+                                .bg(head_c)
+                                .into_element()
+                        })),
                 )
             })
-            .when(!right_badge.is_empty(), |r| {
-                r.child(
+            .when(has_right, |r| {
+                r.child(dynamic(move || {
+                    let StatusRight {
+                        fraction,
+                        right_badge,
+                        elapsed_seconds,
+                    } = right_memo.get();
                     view()
                         .flex()
                         .flex_row()
                         .items_center()
-                        .justify_end()
+                        .gap_2p5()
                         .flex_shrink_0()
-                        .when(fraction.is_some(), |slot| slot.w(px(48.)))
-                        .child(
-                            text(right_badge)
-                                .app_class("tabular-nums")
-                                .text_xs()
-                                .font_family(pal::FONT_MONO)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(head_c),
-                        ),
-                )
-            })
-            .when_some(elapsed_seconds, |r, seconds| {
-                r.child(text("·").text_xs().text_color(head_c)).child(
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_end()
-                        .flex_shrink_0()
-                        .w(px(48.))
-                        .child(
-                            text(format!("{seconds} s"))
-                                .app_class("tabular-nums")
-                                .text_xs()
-                                .font_family(pal::FONT_MONO)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(head_c),
-                        ),
-                )
+                        .when(!right_badge.is_empty(), |r| {
+                            r.child(
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_end()
+                                    .flex_shrink_0()
+                                    .when(fraction.is_some(), |slot| slot.w(px(48.)))
+                                    .child(
+                                        text(right_badge)
+                                            .app_class("tabular-nums")
+                                            .text_xs()
+                                            .font_family(pal::FONT_MONO)
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(head_c),
+                                    ),
+                            )
+                        })
+                        .when_some(elapsed_seconds, |r, seconds| {
+                            r.child(text("·").text_xs().text_color(head_c)).child(
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_end()
+                                    .flex_shrink_0()
+                                    .w(px(48.))
+                                    .child(
+                                        text(format!("{seconds} s"))
+                                            .app_class("tabular-nums")
+                                            .text_xs()
+                                            .font_family(pal::FONT_MONO)
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(head_c),
+                                    ),
+                            )
+                        })
+                        .into_element()
+                }))
             })
             .into_element()
     })

@@ -81,8 +81,15 @@ static void guards(void) {
     d.sample.frame.output_valid = false;
     assert(!drive_state_resume_feedback(&d, &cmd, true, &pending));
     d.sample.frame.output_valid = true;
-    d.sample.frame.motor_encoder_faults = 1;
+    d.sample.frame.motor_encoder_faults = FAULT_ENCODER_TIMEOUT;
     assert(!drive_state_resume_feedback(&d, &cmd, true, &pending));
+    d.config.fault_enabled_mask = FAULT_GW_OVERSPEED;
+    d.config.fault_ignore_mask = FAULT_GW_OVERSPEED;
+    d.sample.frame.motor_encoder_faults = FAULT_GW_OVERSPEED;
+    assert(drive_state_resume_feedback(&d, &cmd, true, &pending));
+    d.config.fault_ignore_mask = 0;
+    assert(!drive_state_resume_feedback(&d, &cmd, true, &pending));
+    d.config.fault_enabled_mask = 0;
     d.sample.frame.motor_encoder_faults = 0;
     d.policy_faults |= FAULT_MOTOR_TEMPERATURE;
     assert(!drive_state_resume_feedback(&d, &cmd, true, &pending));
