@@ -158,7 +158,7 @@ fn launch(config: LaunchConfig) -> std::process::ExitCode {
         login_item: false,
         ..AppOptions::default()
     };
-    run_app(AppSource::Rust(root), options)
+    run_app(AppSource::Rust(root), options).into()
 }
 
 fn main() -> std::process::ExitCode {

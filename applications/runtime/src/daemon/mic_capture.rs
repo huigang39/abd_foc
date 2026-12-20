@@ -1,3 +1,4 @@
+#[cfg(target_os = "windows")]
 use actuator_motion::midi::{LiveVoiceProcessor, SOUND_PCM_SAMPLE_RATE_HZ};
 use std::collections::VecDeque;
 use std::sync::{

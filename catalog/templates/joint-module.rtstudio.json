@@ -1491,38 +1491,6 @@
                   "prefixes": ["ripple"]
                 }
               ]
-            },
-            {
-              "kind": "card",
-              "title": "力矩传感器标零",
-              "when": { "path": "$code/configuration/instances/app-params/parameters/zeroing", "contains": "torque_zero" },
-              "children": [
-                {
-                  "kind": "param_table",
-                  "children": [
-                    {
-                      "kind": "field",
-                      "requiresSdo": true,
-                      "control": "number",
-                      "label": "正向残余",
-                      "valuePath": "$sdo/param.1240",
-                      "unit": "N·m",
-                      "readonly": true,
-                      "placeholder": "—"
-                    },
-                    {
-                      "kind": "field",
-                      "requiresSdo": true,
-                      "control": "number",
-                      "label": "辨识刚度",
-                      "valuePath": "$sdo/param.1250",
-                      "unit": "N·m/rad",
-                      "readonly": true,
-                      "placeholder": "—"
-                    }
-                  ]
-                }
-              ]
             }
           ]
         },

@@ -1151,25 +1151,15 @@ fn torque_sensor_controls_and_calibration_readbacks_have_separate_cards() {
     let calibration = configuration::items(&template["workspaces"]).iter()
         .flat_map(|w| configuration::items(&w["pages"]))
         .find(|p| p["id"] == "app-calibration").unwrap();
-    let results = configuration::items(&calibration["blocks"]).iter()
-        .find(|b| b["title"] == "力矩传感器标零").unwrap();
-    let gate = &results["when"];
-    let path = gate["path"].as_str().unwrap().strip_prefix("$code").unwrap();
-    assert_eq!(gate["contains"], "torque_zero");
-    assert!(configuration::items(initial.pointer(path).unwrap()).contains(&gate["contains"]));
+    assert!(!configuration::items(&calibration["blocks"]).iter()
+        .any(|b| b["title"] == "力矩传感器标零"));
     for index in ["0x1240", "0x1250"] {
         let path = format!("$sdo/param.{}", &index[2..]);
-        let rows = configuration::items(&results["children"][0]["children"]);
-        let field = rows.iter().find(|f| f["valuePath"] == path).unwrap();
         assert!(!fields.iter().any(|f| f["valuePath"] == path));
         assert_eq!(initial["sdoFieldIndices"][&path], index);
-        assert_eq!(field["requiresSdo"], true);
-        assert_eq!(field["readonly"], true);
-        assert!(field["onChange"].is_null());
         let preview = configuration::items(&initial["sdoPreview"]).iter()
             .find(|e| e["index"] == index).unwrap();
         assert_eq!(preview["moduleId"], "app-calibration");
-        assert_eq!(preview["group"], results["title"]);
         assert_eq!(preview["writable"], false);
     }
     let retired = "torqueSensorResidualStiffnessNmRad";

@@ -123,10 +123,17 @@ def spawn_rtlink_daemon(rtlink: Path, profile_path: Path, env: Dict[str, str], c
     raise RuntimeError("等待 rtlink daemon 启动超时")
 
 
-def sample_telemetry(rpc: RpcClient, duration_s: float, interval_s: float = 0.04) -> List[Dict[str, float]]:
+def sample_telemetry(
+    rpc: RpcClient,
+    duration_s: float,
+    interval_s: float = 0.04,
+    min_samples: int = 0,
+) -> List[Dict[str, float]]:
     samples: List[Dict[str, float]] = []
-    deadline = time.monotonic() + duration_s
-    while time.monotonic() < deadline:
+    started = time.monotonic()
+    deadline = started + duration_s
+    hard_deadline = started + max(duration_s, 2.0)
+    while time.monotonic() < deadline or (len(samples) < min_samples and time.monotonic() < hard_deadline):
         st = rpc.call("state.fast")
         tx = st.get("txpdoValues") or {}
         if tx:
@@ -408,7 +415,7 @@ def run_hil_smoke(args: argparse.Namespace) -> Tuple[bool, Dict[str, Any]]:
             try:
                 rpc.call("conn.disable")
                 time.sleep(0.25)
-                stab_samples = sample_telemetry(rpc, args.stability_s)
+                stab_samples = sample_telemetry(rpc, args.stability_s, min_samples=5)
                 if len(stab_samples) < 5:
                     raise RuntimeError(f"静止稳定性采样帧数不足: {len(stab_samples)}")
                 motor_temps = [s["motor_temp_c"] for s in stab_samples if "motor_temp_c" in s]
