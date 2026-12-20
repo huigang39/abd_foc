@@ -6,6 +6,7 @@ pub(super) fn render(
     clip_range: Signal<Option<(f64, f64)>>,
     select_mode: Signal<bool>,
     audio_mode: bool,
+    live_audio_mode: bool,
 ) -> AnyElement {
     let c = ctx.clone();
     let settings = ctx.link_full;
@@ -162,7 +163,7 @@ pub(super) fn render(
                     "volumePct",
                 )),
         )
-        .when(!audio_mode, |col| {
+        .when(!audio_mode && !live_audio_mode, |col| {
             col.child(
                 view()
                     .flex()
@@ -711,9 +712,11 @@ pub(super) fn render(
         .flex_col()
         .w_full()
         .gap_2p5()
-        .child(section_card("曲目", "", None, file_controls))
+        .when(!live_audio_mode, |col| {
+            col.child(section_card("曲目", "", None, file_controls))
+        })
         .child(section_card("参数", "", param_header_right, levels))
-        .when(!audio_mode, |col| {
+        .when(!audio_mode && !live_audio_mode, |col| {
             col.child(section_card("鼓点", "", drum_header_right, drum_body))
                 .child(section_card("转速联动", "", None, speed_link_body))
                 .child(section_card("上电音效", "", startup_header_right, startup_body))

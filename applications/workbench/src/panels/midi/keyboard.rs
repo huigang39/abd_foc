@@ -335,12 +335,22 @@ fn dispatch_all_off(ctx: &StudioCtx, local: &LocalMidi, is_conn: bool) {
     }
 }
 
-pub(super) fn render(ctx: &StudioCtx, is_conn: bool, local: LocalMidi) -> AnyElement {
+pub(super) fn render(
+    ctx: &StudioCtx,
+    is_conn: bool,
+    local: LocalMidi,
+    live_pitches: Signal<BTreeSet<u8>>,
+) -> AnyElement {
     let octave = signal(4i32); // C4..G6 by default
     let sustain = signal(false);
     let focused = signal(true);
     let pressed = signal(BTreeSet::<u8>::new());
     let sustained = signal(BTreeSet::<u8>::new());
+    effect(move || {
+        let mut active = pressed.get();
+        active.extend(sustained.get());
+        live_pitches.set(active);
+    });
     let kb_size = signal((640.0_f32, 92.0_f32));
     // Track which pitch each physical key code triggered (so shifting octave mid-hold still releases cleanly).
     let code_map = Rc::new(std::cell::RefCell::new(HashMap::<String, u8>::new()));

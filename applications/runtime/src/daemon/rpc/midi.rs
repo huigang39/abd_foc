@@ -189,12 +189,6 @@ pub(super) fn handle(
                 if state.midi.playing && !state.midi.paused {
                     state.midi.pause();
                 }
-                if state.audio.playing && !state.audio.paused {
-                    state.audio.pause();
-                }
-                if state.audio.mic_active {
-                    state.audio.stop_mic();
-                }
                 state.midi.live_note_on(pitch, velocity);
                 if !state.is_drive_enabled() {
                     let mut writes = serde_json::Map::new();
@@ -245,7 +239,6 @@ pub(super) fn handle(
                 return Err("当前固件暂不支持 MP3 音频流，请重新编译并烧录固件".into());
             }
             state.midi.stop();
-            state.midi.live_all_off();
             if state.audio.playing && !state.audio.paused {
                 state.audio.pause();
                 state.push_log("info", "audio", "已暂停 MP3 推流播放");
@@ -308,7 +301,6 @@ pub(super) fn handle(
                 return Err("当前固件暂不支持音频流，请重新编译并烧录固件".into());
             }
             state.midi.stop();
-            state.midi.live_all_off();
             let label = state.audio.start_mic(requested_source, requested_device)?;
             if !state.is_drive_enabled() {
                 let mut writes = serde_json::Map::new();

@@ -622,6 +622,122 @@ impl LiveVoiceProcessor {
     }
 }
 
+pub const SPECTRUM_BANDS: usize = 32;
+pub const SPECTRUM_FFT_SIZE: usize = 512;
+
+/// Compute a 32-band logarithmic audio magnitude spectrum (`0..=255`) from normalized PCM samples.
+///
+/// Covers ~60 Hz to ~7.5 kHz (or Nyquist) using a Hann-windowed 512-point radix-2 FFT.
+pub fn compute_pcm_spectrum(samples: &[f32], sample_rate_hz: u32) -> [u8; SPECTRUM_BANDS] {
+    if samples.is_empty() || sample_rate_hz == 0 {
+        return [0u8; SPECTRUM_BANDS];
+    }
+    let mut re = [0.0f32; SPECTRUM_FFT_SIZE];
+    let mut im = [0.0f32; SPECTRUM_FFT_SIZE];
+    let take = samples.len().min(SPECTRUM_FFT_SIZE);
+    let start = samples.len() - take;
+    let offset = SPECTRUM_FFT_SIZE - take;
+    let inv_n = 1.0 / (SPECTRUM_FFT_SIZE - 1) as f32;
+    for i in 0..take {
+        let idx = offset + i;
+        let hann = 0.5 * (1.0 - (std::f32::consts::TAU * idx as f32 * inv_n).cos());
+        re[idx] = samples[start + i] * hann;
+    }
+
+    // Bit-reversal permutation
+    let mut j = 0usize;
+    for i in 1..SPECTRUM_FFT_SIZE {
+        let mut bit = SPECTRUM_FFT_SIZE >> 1;
+        while (j & bit) != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j ^= bit;
+        if i < j {
+            re.swap(i, j);
+            im.swap(i, j);
+        }
+    }
+
+    // Iterative Cooley-Tukey radix-2 FFT
+    let mut len = 2usize;
+    while len <= SPECTRUM_FFT_SIZE {
+        let half = len >> 1;
+        let angle = -std::f32::consts::TAU / len as f32;
+        let wlen_re = angle.cos();
+        let wlen_im = angle.sin();
+        let mut i = 0usize;
+        while i < SPECTRUM_FFT_SIZE {
+            let mut w_re = 1.0f32;
+            let mut w_im = 0.0f32;
+            for k in 0..half {
+                let u_re = re[i + k];
+                let u_im = im[i + k];
+                let v_re = re[i + k + half] * w_re - im[i + k + half] * w_im;
+                let v_im = re[i + k + half] * w_im + im[i + k + half] * w_re;
+                re[i + k] = u_re + v_re;
+                im[i + k] = u_im + v_im;
+                re[i + k + half] = u_re - v_re;
+                im[i + k + half] = u_im - v_im;
+                let next_re = w_re * wlen_re - w_im * wlen_im;
+                w_im = w_re * wlen_im + w_im * wlen_re;
+                w_re = next_re;
+            }
+            i += len;
+        }
+        len <<= 1;
+    }
+
+    let half_bins = SPECTRUM_FFT_SIZE / 2;
+    let sr = sample_rate_hz as f32;
+    let bin_hz = sr / SPECTRUM_FFT_SIZE as f32;
+    let f_min = 60.0f32;
+    let f_max = (sr * 0.47).clamp(f_min + 100.0, 7600.0);
+    let log_ratio = (f_max / f_min).ln();
+    let norm = 2.0 / (SPECTRUM_FFT_SIZE as f32 * 0.5); // compensate for Hann window gain
+
+    let mut out = [0u8; SPECTRUM_BANDS];
+    let mut prev_bin = 1usize;
+    for (b, slot) in out.iter_mut().enumerate() {
+        let t0 = b as f32 / SPECTRUM_BANDS as f32;
+        let t1 = (b + 1) as f32 / SPECTRUM_BANDS as f32;
+        let f0 = f_min * (log_ratio * t0).exp();
+        let f1 = f_min * (log_ratio * t1).exp();
+        let mut lo = (f0 / bin_hz).floor() as usize;
+        let mut hi = (f1 / bin_hz).ceil() as usize;
+        lo = lo.max(prev_bin).min(half_bins - 1);
+        hi = hi.max(lo + 1).min(half_bins);
+        prev_bin = lo;
+
+        let mut peak_mag = 0.0f32;
+        for bin in lo..hi {
+            let mag = (re[bin] * re[bin] + im[bin] * im[bin]).sqrt() * norm;
+            if mag > peak_mag {
+                peak_mag = mag;
+            }
+        }
+        // dB mapping: -54 dB -> 0, -4 dB -> 255
+        let db = 20.0 * (peak_mag + 1e-6).log10();
+        let scaled = ((db + 54.0) / 50.0).clamp(0.0, 1.0);
+        *slot = (scaled * 255.0).round() as u8;
+    }
+    out
+}
+
+/// Compute a 32-band logarithmic spectrum (`0..=255`) directly from 16 kHz u-law PCM samples.
+pub fn compute_ulaw_spectrum(samples: &[u8], sample_rate_hz: u32) -> [u8; SPECTRUM_BANDS] {
+    if samples.is_empty() {
+        return [0u8; SPECTRUM_BANDS];
+    }
+    let take = samples.len().min(SPECTRUM_FFT_SIZE);
+    let start = samples.len() - take;
+    let mut pcm = [0.0f32; SPECTRUM_FFT_SIZE];
+    for (dst, &u) in pcm[SPECTRUM_FFT_SIZE - take..].iter_mut().zip(&samples[start..]) {
+        *dst = ulaw_decode(u);
+    }
+    compute_pcm_spectrum(&pcm, sample_rate_hz)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -703,5 +819,26 @@ mod tests {
             out.len()
         );
         assert!(last_lvl > 35.0, "expected audible level, got {last_lvl}");
+    }
+
+    #[test]
+    fn spectrum_peaks_at_test_tone_band_and_is_zero_on_silence() {
+        let silent = vec![0.0f32; SPECTRUM_FFT_SIZE];
+        assert!(compute_pcm_spectrum(&silent, SOUND_PCM_SAMPLE_RATE_HZ).iter().all(|&v| v == 0));
+
+        let tone: Vec<f32> = (0..SPECTRUM_FFT_SIZE)
+            .map(|i| 0.6 * (std::f32::consts::TAU * 1000.0 * i as f32 / 16_000.0).sin())
+            .collect();
+        let bands = compute_pcm_spectrum(&tone, SOUND_PCM_SAMPLE_RATE_HZ);
+        let (peak_idx, &peak_val) = bands
+            .iter()
+            .enumerate()
+            .max_by_key(|&(_, v)| v)
+            .unwrap();
+        assert!(peak_val > 180, "expected strong 1 kHz peak, got {peak_val}");
+        assert!(
+            (15..=21).contains(&peak_idx),
+            "expected 1 kHz in upper-mid log band 15..=21, got {peak_idx}"
+        );
     }
 }

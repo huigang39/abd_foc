@@ -239,9 +239,9 @@ fn log_rows(
                 )
                 .child(
                     text(src.to_owned())
-                        .w(px(76.0))
+                        .min_w(px(128.0))
                         .flex_shrink_0()
-                        .truncate()
+                        .whitespace_nowrap()
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(lvl_c),

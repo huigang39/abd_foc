@@ -2,7 +2,7 @@ use super::mic_capture::{AudioInputDevice, AudioSourceKind, MicCapture, list_inp
 use actuator_motion::midi::{
     AudioTrack, SOUND_PCM_FLAG_ACTIVE, SOUND_PCM_FLAG_TORQUE_AXIS, SOUND_PCM_HEADER_BYTES,
     SOUND_PCM_MAGIC, SOUND_PCM_RING_MASK, SOUND_PCM_RING_SIZE, SOUND_PCM_SAMPLE_RATE_HZ,
-    SOUND_PCM_VERSION,
+    SOUND_PCM_VERSION, SPECTRUM_BANDS, SPECTRUM_FFT_SIZE, compute_ulaw_spectrum,
 };
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -267,6 +267,28 @@ impl AudioStreamHost {
             .map_or(0.0, |m| f64::from(m.shared.level_pct()))
     }
 
+    pub fn spectrum_bands(&self) -> [u8; SPECTRUM_BANDS] {
+        if self.mic_active {
+            return self
+                .mic
+                .as_ref()
+                .map_or([0u8; SPECTRUM_BANDS], |m| m.shared.spectrum_bands());
+        }
+        if self.playing
+            && !self.paused
+            && let Some(track) = &self.track
+            && !track.ulaw_samples.is_empty()
+        {
+            let sr = track.sample_rate_hz.max(1);
+            let center = ((self.position_s * f64::from(sr)).round() as usize)
+                .min(track.ulaw_samples.len());
+            let end = (center + SPECTRUM_FFT_SIZE / 2).min(track.ulaw_samples.len());
+            let start = end.saturating_sub(SPECTRUM_FFT_SIZE);
+            return compute_ulaw_spectrum(&track.ulaw_samples[start..end], sr);
+        }
+        [0u8; SPECTRUM_BANDS]
+    }
+
     pub fn resume_or_start(&mut self) -> Result<(), String> {
         self.stop_mic();
         let Some(track) = &self.track else {
@@ -320,6 +342,7 @@ impl AudioStreamHost {
             "liveSource": self.live_source.as_str(),
             "liveDeviceId": self.live_device_id,
             "liveLabel": self.live_label,
+            "spectrum": self.spectrum_bands().as_slice(),
             "error": self.last_error,
         })
     }

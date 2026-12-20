@@ -1,3 +1,6 @@
+use actuator_motion::midi::{
+    SOUND_PCM_SAMPLE_RATE_HZ, SPECTRUM_BANDS, SPECTRUM_FFT_SIZE, compute_ulaw_spectrum,
+};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::{
@@ -132,6 +135,8 @@ pub fn list_input_devices() -> Vec<AudioInputDevice> {
 
 pub struct MicShared {
     queue: Mutex<VecDeque<u8>>,
+    recent: Mutex<VecDeque<u8>>,
+    spectrum: Mutex<[u8; SPECTRUM_BANDS]>,
     error: Mutex<Option<String>>,
     level_bits: AtomicU32,
     gain_bits: AtomicU32,
@@ -143,12 +148,18 @@ impl MicShared {
     fn new(gain: f32, noise_gate: bool, music_mode: bool) -> Self {
         Self {
             queue: Mutex::new(VecDeque::with_capacity(MAX_QUEUE_BYTES)),
+            recent: Mutex::new(VecDeque::with_capacity(SPECTRUM_FFT_SIZE)),
+            spectrum: Mutex::new([0u8; SPECTRUM_BANDS]),
             error: Mutex::new(None),
             level_bits: AtomicU32::new(0.0f32.to_bits()),
             gain_bits: AtomicU32::new(gain.clamp(0.25, 8.0).to_bits()),
             noise_gate: AtomicBool::new(noise_gate),
             music_mode: AtomicBool::new(music_mode),
         }
+    }
+
+    pub fn spectrum_bands(&self) -> [u8; SPECTRUM_BANDS] {
+        self.spectrum.lock().map_or([0u8; SPECTRUM_BANDS], |s| *s)
     }
 
     #[allow(dead_code)]
@@ -229,6 +240,27 @@ impl MicShared {
                 }
             }
             q.extend(bytes.iter().copied());
+        }
+        if !bytes.is_empty()
+            && let Ok(mut rec) = self.recent.lock()
+        {
+            if rec.len() + bytes.len() > SPECTRUM_FFT_SIZE {
+                let drop_n = (rec.len() + bytes.len()) - SPECTRUM_FFT_SIZE;
+                for _ in 0..drop_n.min(rec.len()) {
+                    rec.pop_front();
+                }
+            }
+            rec.extend(bytes.iter().copied());
+            let mut window = [0xFFu8; SPECTRUM_FFT_SIZE];
+            let n = rec.len().min(SPECTRUM_FFT_SIZE);
+            let dst_off = SPECTRUM_FFT_SIZE - n;
+            for (i, &b) in rec.iter().skip(rec.len().saturating_sub(n)).enumerate() {
+                window[dst_off + i] = b;
+            }
+            let bands = compute_ulaw_spectrum(&window, SOUND_PCM_SAMPLE_RATE_HZ);
+            if let Ok(mut spec) = self.spectrum.lock() {
+                *spec = bands;
+            }
         }
     }
 }

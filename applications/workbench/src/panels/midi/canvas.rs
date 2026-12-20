@@ -707,6 +707,105 @@ pub fn paint_audio_overview_bar(
     p
 }
 
+pub fn paint_audio_spectrum_canvas(
+    width: f32,
+    height: f32,
+    bands: &[f32; 32],
+    peaks: &[f32; 32],
+    is_dark: bool,
+) -> Painter {
+    let w = width.max(180.0);
+    let h = height.max(72.0);
+    let bg = if is_dark { [18, 21, 27] } else { [247, 248, 250] };
+    let grid = if is_dark { [44, 49, 58] } else { [224, 227, 232] };
+    let text_mut = if is_dark { [144, 150, 162] } else { [104, 110, 120] };
+    let low_col = if is_dark { [176, 232, 92] } else { [132, 184, 24] };
+    let high_col = if is_dark { [96, 178, 255] } else { [54, 118, 224] };
+    let peak_col = if is_dark { [236, 244, 255] } else { [46, 62, 86] };
+
+    let mut p = Painter::new()
+        .fill_style(rgb_c(bg[0], bg[1], bg[2]))
+        .fill_rect(0.0, 0.0, w, h);
+
+    let pad_l = 12.0_f32;
+    let pad_r = 12.0_f32;
+    let pad_t = 10.0_f32;
+    let axis_h = 18.0_f32;
+    let plot_w = (w - pad_l - pad_r).max(60.0);
+    let plot_h = (h - pad_t - axis_h).max(24.0);
+    let base_y = pad_t + plot_h;
+
+    for i in 0..=3 {
+        let y = pad_t + plot_h * (i as f32 / 3.0);
+        p = p
+            .stroke_style(rgba_c(grid[0], grid[1], grid[2], if i == 3 { 0.9 } else { 0.5 }))
+            .line_width(if i == 3 { 1.0 } else { 0.7 })
+            .begin_path()
+            .move_to(pad_l, y)
+            .line_to(w - pad_r, y)
+            .stroke();
+    }
+
+    let n = bands.len();
+    let slot_w = plot_w / n as f32;
+    let bar_w = (slot_w * 0.72).clamp(2.5, 22.0);
+    let radius = px((bar_w * 0.28).min(3.5));
+
+    for i in 0..n {
+        let t = i as f32 / (n - 1).max(1) as f32;
+        let r = (low_col[0] as f32 + (high_col[0] as f32 - low_col[0] as f32) * t).round() as u8;
+        let g = (low_col[1] as f32 + (high_col[1] as f32 - low_col[1] as f32) * t).round() as u8;
+        let b = (low_col[2] as f32 + (high_col[2] as f32 - low_col[2] as f32) * t).round() as u8;
+
+        let cx = pad_l + (i as f32 + 0.5) * slot_w;
+        let x0 = cx - bar_w * 0.5;
+        let mag = bands[i].clamp(0.0, 1.0);
+        let bh = (mag * plot_h).max(if mag > 0.01 { 2.0 } else { 0.0 });
+        if bh >= 1.5 {
+            p = p
+                .fill_style(rgba_c(r, g, b, 0.88))
+                .begin_path()
+                .round_rect(rect_bounds(x0, base_y - bh, bar_w, bh), radius)
+                .fill();
+        }
+        let pk = peaks[i].clamp(0.0, 1.0);
+        if pk > 0.025 {
+            let py = (base_y - pk * plot_h).clamp(pad_t, base_y - 2.0);
+            p = p
+                .fill_style(rgba_c(peak_col[0], peak_col[1], peak_col[2], 0.78))
+                .fill_rect(x0, py, bar_w, 2.0);
+        }
+    }
+
+    let ticks = [
+        (60.0_f32, "60 Hz"),
+        (160.0, "160 Hz"),
+        (400.0, "400 Hz"),
+        (1000.0, "1 kHz"),
+        (2500.0, "2.5 kHz"),
+        (6000.0, "6 kHz"),
+    ];
+    let log_span = (7600.0_f32 / 60.0_f32).ln();
+    for &(hz, label) in &ticks {
+        let frac = ((hz / 60.0).ln() / log_span).clamp(0.0, 1.0);
+        let tx = pad_l + frac * plot_w;
+        p = p
+            .font("500 9.5px ui-monospace, 'SF Mono', Consolas, monospace")
+            .fill_style(rgb_c(text_mut[0], text_mut[1], text_mut[2]))
+            .text_align(if frac < 0.08 {
+                CanvasTextAlign::Left
+            } else if frac > 0.92 {
+                CanvasTextAlign::Right
+            } else {
+                CanvasTextAlign::Center
+            })
+            .text_baseline(CanvasTextBaseline::Middle)
+            .fill_text(label, tx, base_y + axis_h * 0.55);
+    }
+
+    p
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

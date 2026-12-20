@@ -16,8 +16,8 @@ use rtstudio_ui::{
     },
 };
 use canvas::{
-    MIDI_PIANO_KEY_W, paint_audio_overview_bar, paint_audio_waveform_canvas,
-    paint_midi_overview_bar, paint_midi_piano_roll_canvas,
+    MIDI_PIANO_KEY_W, paint_audio_overview_bar, paint_audio_spectrum_canvas,
+    paint_audio_waveform_canvas, paint_midi_overview_bar, paint_midi_piano_roll_canvas,
 };
 use nsh_core::element::{ClaimRequest, ResponderEvent, TouchClaim, canvas};
 
@@ -58,6 +58,7 @@ struct MidiViewMeta {
     max_p: u8,
     notes_rc: Rc<Vec<(u8, f64, f64, u8)>>,
     audio_loaded: bool,
+    mic_active: bool,
     audio_name: String,
     audio_dur_s: f64,
     audio_sr_hz: u64,
@@ -77,12 +78,30 @@ enum ClipDrag {
 
 pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
     let roll_size = signal((640.0_f32, 260.0_f32));
+    let spectrum_size = signal((640.0_f32, 112.0_f32));
     let view_window = signal((0.0_f64, 12.0_f64));
     let audio_view_window = signal((0.0_f64, 30.0_f64));
     let scrubbing = signal(None::<(f64, f64, f64)>);
     let clip_range = signal(None::<(f64, f64)>);
     let select_mode = signal(false);
     let keyboard_open = signal(false);
+    let live_pitches = signal(std::collections::BTreeSet::<u8>::new());
+    let kb_spec_tick = signal(0_u64);
+    effect(move || {
+        if !keyboard_open.get() {
+            live_pitches.set(std::collections::BTreeSet::new());
+            return;
+        }
+        nsh_core::element::spawn(async move {
+            loop {
+                nsh_core::element::next_frame().await;
+                if !keyboard_open.get_untracked() {
+                    break;
+                }
+                kb_spec_tick.set(kb_spec_tick.get_untracked().wrapping_add(1));
+            }
+        });
+    });
     let clip_drag = signal(None::<ClipDrag>);
     let overview_drag = signal(None::<(f64, f64)>);
     let scrub_send = midi_scrubber(ctx.clone());
@@ -139,6 +158,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             max_p: m["maxPitch"].as_u64().unwrap_or(76) as u8,
             notes_rc,
             audio_loaded: audio["loaded"] == true,
+            mic_active: audio["micActive"] == true,
             audio_name: audio["name"].as_str().unwrap_or("").to_owned(),
             audio_dur_s: audio["durationS"].as_f64().unwrap_or(0.0).max(0.1),
             audio_sr_hz: audio["sampleRateHz"].as_u64().unwrap_or(16_000),
@@ -202,6 +222,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             max_p,
             notes_rc,
             audio_loaded,
+            mic_active,
             audio_name,
             audio_dur_s,
             audio_sr_hz,
@@ -457,14 +478,11 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     }))
                     .child({
                         let c_spk_btn = c.clone();
-                        let spk_state_memo = computed(move || {
-                            let a = &full_sig.get()["midi"]["audio"];
-                            let active = a["micActive"] == true;
-                            let src = a["liveSource"].as_str().unwrap_or("loopback").to_owned();
-                            (active && src != "mic", src)
+                        let spk_active_memo = computed(move || {
+                            full_sig.get()["midi"]["audio"]["micActive"] == true
                         });
                         dynamic(move || {
-                            let (active, _) = spk_state_memo.get();
+                            let active = spk_active_memo.get();
                             let cs = c_spk_btn.clone();
                             let default_src = if cfg!(target_os = "linux") {
                                 "virtual_speaker"
@@ -484,42 +502,12 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                         );
                                         return;
                                     }
-                                    cs.call_rtlink(
-                                        "audio.mic_toggle",
-                                        json!({"source": default_src}),
-                                        None,
-                                    );
-                                },
-                            )
-                        })
-                    })
-                    .child({
-                        let c_mic_btn = c.clone();
-                        let mic_active_memo = computed(move || {
-                            let a = &full_sig.get()["midi"]["audio"];
-                            a["micActive"] == true && a["liveSource"].as_str() == Some("mic")
-                        });
-                        dynamic(move || {
-                            let active = mic_active_memo.get();
-                            let cm = c_mic_btn.clone();
-                            compact_btn_with_icon(
-                                "麦克风",
-                                Some("mic"),
-                                active,
-                                move || {
-                                    if !is_conn {
-                                        cm.push_toast(
-                                            "warning",
-                                            "未连接设备",
-                                            "请先通过 J-Link 连接关节后再开启麦克风模式",
-                                        );
-                                        return;
-                                    }
-                                    cm.call_rtlink(
-                                        "audio.mic_toggle",
-                                        json!({"source": "mic"}),
-                                        None,
-                                    );
+                                    let params = if active {
+                                        json!({})
+                                    } else {
+                                        json!({"source": default_src})
+                                    };
+                                    cs.call_rtlink("audio.mic_toggle", params, None);
                                 },
                             )
                         })
@@ -1050,6 +1038,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             if !mic_active_bar.get() {
                 return view().into_element();
             }
+            let cm_src = c_mic_bar.clone();
             let cm_dev = c_mic_bar.clone();
             let cm_gate = c_mic_bar.clone();
             let cm_gain = c_mic_bar.clone();
@@ -1092,6 +1081,44 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         .flex_wrap()
                         .items_center()
                         .gap_2()
+                        .child({
+                            let sys_src = if cfg!(target_os = "linux") {
+                                "virtual_speaker"
+                            } else {
+                                "loopback"
+                            };
+                            view()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    text("音频来源")
+                                        .text_size(px(11.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(pal::TEXT_SECONDARY),
+                                )
+                                .child(choice_bar_reactive(
+                                    move || {
+                                        let (src, _, _) = src_memo.get();
+                                        if src == "mic" {
+                                            "mic".to_owned()
+                                        } else {
+                                            sys_src.to_owned()
+                                        }
+                                    },
+                                    &[(sys_src, "系统声音"), ("mic", "麦克风")],
+                                    true,
+                                    false,
+                                    move |v| {
+                                        cm_src.call_rtlink(
+                                            "audio.mic_set",
+                                            json!({"source": v}),
+                                            None,
+                                        );
+                                    },
+                                ))
+                        })
                         .child(
                             view()
                                 .w(px(120.0))
@@ -1203,15 +1230,110 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
 
         let c_kb = c.clone();
         let l_kb = local.clone();
-        let keyboard_dock = dynamic(move || {
-            if keyboard_open.get() {
-                keyboard::render(&c_kb, is_conn, l_kb.clone())
-            } else {
-                view().into_element()
-            }
-        });
+        let kb_open = keyboard_open.get();
+        let keyboard_dock = if kb_open {
+            keyboard::render(&c_kb, is_conn, l_kb, live_pitches)
+        } else {
+            view().into_element()
+        };
 
-        let controls = settings::render(&c, file_controls, clip_range, select_mode, audio_loaded);
+        let controls = settings::render(
+            &c,
+            file_controls,
+            clip_range,
+            select_mode,
+            audio_loaded,
+            mic_active || kb_open,
+        );
+
+        let build_spectrum_canvas = |fill_height: bool| {
+            let fast_spec = fast_sig;
+            let local_spec = local.state;
+            let smooth = Rc::new(std::cell::RefCell::new(([0.0_f32; 32], [0.0_f32; 32])));
+            let mut box_v = view()
+                .w_full()
+                .on_layout(
+                    move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                        let s = (b.size.width.0.max(180.0), b.size.height.0.max(72.0));
+                        let (ow, oh) = spectrum_size.get_untracked();
+                        if (ow - s.0).abs() > 1.0 || (oh - s.1).abs() > 1.0 {
+                            spectrum_size.set(s);
+                        }
+                    },
+                );
+            box_v = if fill_height {
+                box_v.flex_1().min_h(px(140.0))
+            } else {
+                box_v
+                    .h(px(112.0))
+                    .flex_shrink_0()
+                    .border_t_1()
+                    .border_color(pal::BORDER)
+            };
+            box_v
+                .child(
+                    canvas(move || {
+                        let (w, h) = spectrum_size.get();
+                        let _ = kb_spec_tick.get();
+                        let mut raw = if is_conn {
+                            let mut arr = [0.0_f32; 32];
+                            if let Some(items) = fast_spec.get()["midi"]["audio"]["spectrum"].as_array()
+                            {
+                                for (dst, v) in arr.iter_mut().zip(items.iter()) {
+                                    *dst = (v.as_u64().unwrap_or(0).min(255) as f32) / 255.0;
+                                }
+                            }
+                            arr
+                        } else {
+                            let st = local_spec.get();
+                            let mut arr = [0.0_f32; 32];
+                            for (dst, &v) in arr.iter_mut().zip(st.spectrum.iter()) {
+                                *dst = f32::from(v) / 255.0;
+                            }
+                            arr
+                        };
+                        let kb_raw = keyboard_pitches_spectrum(&live_pitches.get());
+                        for i in 0..32 {
+                            if kb_raw[i] > raw[i] {
+                                raw[i] = kb_raw[i];
+                            }
+                        }
+                        let mut st = smooth.borrow_mut();
+                        let (ref mut bands, ref mut peaks) = *st;
+                        for i in 0..32 {
+                            let target = raw[i];
+                            bands[i] = if target >= bands[i] {
+                                bands[i] + (target - bands[i]) * 0.65
+                            } else {
+                                bands[i] * 0.78 + target * 0.22
+                            };
+                            if bands[i] >= peaks[i] {
+                                peaks[i] = bands[i];
+                            } else {
+                                peaks[i] = (peaks[i] - 0.024).max(bands[i]);
+                            }
+                        }
+                        paint_audio_spectrum_canvas(w, h, bands, peaks, dark())
+                    })
+                    .size_full(),
+                )
+                .into_element()
+        };
+
+        if mic_active || kb_open {
+            let live_view = view()
+                .flex()
+                .flex_col()
+                .size_full()
+                .min_h(px(0.))
+                .child(top_bar)
+                .child(mic_strip)
+                .child(build_spectrum_canvas(true))
+                .child(keyboard_dock)
+                .into_element();
+            return (live_view, controls);
+        }
+
         if audio_loaded {
             let peaks_paint = Rc::clone(&audio_peaks);
             let rms_paint = Rc::clone(&audio_rms);
@@ -1478,6 +1600,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .child(top_bar)
                 .child(mic_strip)
                 .child(wave_canvas)
+                .child(build_spectrum_canvas(false))
                 .child(audio_overview_bar)
                 .child(keyboard_dock)
                 .into_element();
@@ -1497,6 +1620,35 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             .into_element();
         (piano, controls)
     })
+}
+
+fn keyboard_pitches_spectrum(pitches: &std::collections::BTreeSet<u8>) -> [f32; 32] {
+    let mut out = [0.0_f32; 32];
+    if pitches.is_empty() {
+        return out;
+    }
+    let f_min = 60.0_f32;
+    let f_max = 7600.0_f32;
+    let log_span = (f_max / f_min).ln();
+    let harmonics = [(1.0_f32, 0.92_f32), (2.0, 0.56), (3.0, 0.30), (4.0, 0.16)];
+    for &pitch in pitches {
+        let f0 = 440.0_f32 * 2.0_f32.powf((f32::from(pitch) - 69.0) / 12.0);
+        for &(mult, amp) in &harmonics {
+            let hz = f0 * mult;
+            if !(f_min * 0.8..=f_max * 1.1).contains(&hz) {
+                continue;
+            }
+            let pos = ((hz / f_min).ln() / log_span) * 31.0;
+            for (i, slot) in out.iter_mut().enumerate() {
+                let d = i as f32 - pos;
+                let contrib = amp * (-0.5 * d * d / 0.85).exp();
+                if contrib > *slot {
+                    *slot = contrib;
+                }
+            }
+        }
+    }
+    out
 }
 
 fn paint_mic_vu_meter(width: f32, height: f32, level_pct: f32, is_dark: bool) -> nsh_core::element::Painter {

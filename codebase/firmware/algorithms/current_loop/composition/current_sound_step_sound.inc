@@ -13,12 +13,29 @@
         const float room = fmaxf(0, sqrtf(fmaxf(0, limit * limit - other * other)) - fabsf(base));
         const float axis_inductance = torque_axis ? ref->current.inductance_q_h
                                                   : ref->current.inductance_d_h;
-        float sound_ff_v = 0.0f;
-        const float sound_a = pcm_active
-            ? sound_pcm_step(&realtime->sound, dt, room, axis_inductance, voltage_limit, &sound_ff_v)
-            : high_frequency_injection_step_with_feedforward(
-                  &realtime->sound, &ref->sound, sample_frame->now_us, room,
-                  axis_inductance, voltage_limit, &sound_ff_v);
+        float pcm_ff_v = 0.0f;
+        float pcm_a = 0.0f;
+        float pcm_amp = 0.0f;
+        if (pcm_active) {
+            pcm_a = sound_pcm_step(&realtime->sound, dt, room, axis_inductance, voltage_limit,
+                                   &pcm_ff_v);
+            pcm_amp = realtime->sound.output_amplitude_a;
+        }
+        float synth_ff_v = 0.0f;
+        const float synth_a = high_frequency_injection_step_with_feedforward(
+            &realtime->sound, &ref->sound, sample_frame->now_us, room,
+            axis_inductance, voltage_limit, &synth_ff_v);
+        const float synth_amp = realtime->sound.output_amplitude_a;
+        float sound_a = pcm_a + synth_a;
+        if (sound_a > room)
+            sound_a = room;
+        else if (sound_a < -room)
+            sound_a = -room;
+        float sound_ff_v = pcm_ff_v + synth_ff_v;
+        if (sound_ff_v > voltage_limit)
+            sound_ff_v = voltage_limit;
+        else if (sound_ff_v < -voltage_limit)
+            sound_ff_v = -voltage_limit;
         if (torque_axis) {
             iq_a += sound_a;
             sound_vq_ff_v = sound_ff_v;
@@ -26,6 +43,8 @@
             id_a += sound_a;
             sound_vd_ff_v = sound_ff_v;
         }
+        const float combined_amp = pcm_amp + synth_amp;
+        realtime->sound.output_amplitude_a = combined_amp > room ? room : combined_amp;
         realtime->sample.sound_amplitude_a = realtime->sound.output_amplitude_a;
         realtime->sample.sound_available_a = room;
     }

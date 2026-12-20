@@ -56,6 +56,7 @@ pub(super) struct LocalPlaybackState {
     pub paused: bool,
     pub position_s: f64,
     pub active_hz: f64,
+    pub spectrum: [u8; actuator_motion::midi::SPECTRUM_BANDS],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -561,11 +562,25 @@ impl MidiSynth {
     }
 
     pub(super) fn telemetry(&self) -> LocalPlaybackState {
+        let spectrum = if self.playing
+            && !self.paused
+            && let Some(pcm) = &self.pcm_samples
+            && !pcm.is_empty()
+        {
+            let sr = self.pcm_sample_rate.max(1);
+            let center = ((self.position_s * f64::from(sr)).round() as usize).min(pcm.len());
+            let end = (center + actuator_motion::midi::SPECTRUM_FFT_SIZE / 2).min(pcm.len());
+            let start = end.saturating_sub(actuator_motion::midi::SPECTRUM_FFT_SIZE);
+            actuator_motion::midi::compute_pcm_spectrum(&pcm[start..end], sr)
+        } else {
+            [0u8; actuator_motion::midi::SPECTRUM_BANDS]
+        };
         LocalPlaybackState {
             playing: self.playing,
             paused: self.paused,
             position_s: self.position_s,
             active_hz: self.active_hz,
+            spectrum,
         }
     }
 
