@@ -472,7 +472,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 "loopback"
                             };
                             compact_btn_with_icon(
-                                if active { "扬声器中" } else { "扬声器" },
+                                "扬声器",
                                 Some("speaker"),
                                 active,
                                 move || {
