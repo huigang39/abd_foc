@@ -444,6 +444,7 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
     });
     let failed = computed(move || full.get()["sdoSource"] == "failed");
     let has_firmware_sdo = computed(move || full.get()["sdoSource"] == "firmware");
+    let pdo_supported = computed(move || fast.get()["pdoTuningSupported"] == true);
     let c = ctx.clone();
     dynamic(move || {
         let Some(src) = source.get() else {
@@ -457,7 +458,7 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
         }
         let reader = c.clone();
         let has_sdo = has_firmware_sdo.get();
-        let pdo_avail = fast.get()["pdoTuningSupported"] == true;
+        let pdo_avail = pdo_supported.get();
         let header = (!preview && (has_sdo || pdo_avail)).then(|| {
             dynamic(move || {
                 let reader = reader.clone();
