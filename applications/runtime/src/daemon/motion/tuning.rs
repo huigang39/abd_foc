@@ -178,10 +178,7 @@ impl RtlinkDaemonState {
                     .as_str()
                     .is_some_and(|id| spec.sdo_keys.contains(&id))
                 {
-                    entry["value"] = json!(value);
-                    if !entry["savedValue"].is_null() {
-                        entry["modified"] = json!(entry["savedValue"] != entry["value"]);
-                    }
+                    entry["activeValue"] = json!(value);
                     updated = true;
                 }
             }
@@ -265,11 +262,18 @@ impl RtlinkDaemonState {
             parsed.push((spec, num));
         }
 
+        let mut summary_parts = Vec::with_capacity(parsed.len());
         for (spec, num) in parsed {
             self.stage_pdo_tuning_entry(spec, num)?;
+            summary_parts.push(format!("{} = {}", spec.pdo_key, num as f32));
         }
         self.last_cmd_write_at = None;
         self.revision += 1;
+        self.push_log(
+            "info",
+            "control",
+            format!("PDO 动态调参: {}", summary_parts.join(", ")),
+        );
         Ok(())
     }
 
@@ -478,8 +482,9 @@ mod tests {
         assert_eq!(s.rxpdo_values["velocity_kp"], json!(9.25));
         assert_eq!(s.sdo_values["param.4450"], json!(9.25));
         let entry = &s.parameters.entries.as_ref().unwrap()[0];
-        assert_eq!(entry["value"], json!(9.25));
-        assert_eq!(entry["modified"], json!(true));
+        assert_eq!(entry["activeValue"], json!(9.25));
+        assert_eq!(entry["value"], json!(5.0));
+        assert_eq!(entry["modified"], json!(false));
 
         // Compact EtherCAT profile without RxPdoTuning must reject PDO tuning
         s.ethercat_has_rx_tuning = false;
