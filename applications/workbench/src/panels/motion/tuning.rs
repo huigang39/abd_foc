@@ -219,6 +219,7 @@ fn group_view(
     source: Source,
     group: &Group,
     selected: Signal<String>,
+    reload_rev: Signal<u64>,
 ) -> AnyElement {
     let fast = ctx.link_fast;
     let busy = ctx.sdo_pending;
@@ -263,6 +264,7 @@ fn group_view(
                     .map_or(init_val, |g| g.value)
             });
             effect(move || {
+                let _ = reload_rev.get();
                 let v = live_val.get();
                 if !interacting.get_untracked() && draft.get_untracked() as f32 != v {
                     draft.set(f64::from(v));
@@ -397,6 +399,7 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
     let failed = computed(move || full.get()["sdoSource"] == "failed");
     let has_firmware_sdo = computed(move || full.get()["sdoSource"] == "firmware");
     let pdo_supported = computed(move || fast.get()["pdoTuningSupported"] == true);
+    let reload_rev = signal(0_u64);
     let c = ctx.clone();
     dynamic(move || {
         let Some(src) = source.get() else {
@@ -430,6 +433,7 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
                         } else {
                             reader.call_rtlink("state.get", json!({}), Some("PDO 参数已读取"));
                         }
+                        reload_rev.set(reload_rev.get_untracked().wrapping_add(1));
                     },
                 )
             })
@@ -459,7 +463,7 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
                 move |key| selected.set(key),
             ));
             for i in visible {
-                body = body.child(group_view(&c, src, &groups[i], selected));
+                body = body.child(group_view(&c, src, &groups[i], selected, reload_rev));
             }
         }
         section_card("参数", "", header, body.into_element())
