@@ -146,3 +146,45 @@ fn erase_backup_validates_region_connection_and_storage_range() {
     let kept = protected_for_backup_erase(ranges, 0x0800_0000, 0x1_0000).unwrap();
     assert!(kept.contains(&(0x0800_0000..0x0802_0000)));
 }
+
+#[test]
+fn flash_preserve_parameters_defaults_off_and_toggles_via_conn_set() {
+    let mut state = RtlinkDaemonState::new(None, None);
+    assert!(!state.flash_preserve_parameters);
+    let initial = state.build_full_state();
+    assert_eq!(initial["connection"]["flashPreserveParameters"], json!(false));
+    let fp_before = initial["fullRevision"].clone();
+
+    let resp = handle_rpc_request(
+        &mut state,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "conn.set",
+            "params": { "flashPreserveParameters": true }
+        }),
+    );
+    assert!(resp.get("error").is_none(), "{resp}");
+    assert!(state.flash_preserve_parameters);
+    assert_eq!(
+        resp["result"]["connection"]["flashPreserveParameters"],
+        json!(true)
+    );
+    assert_ne!(resp["result"]["fullRevision"], fp_before);
+
+    let resp_off = handle_rpc_request(
+        &mut state,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "conn.set",
+            "params": { "flashPreserveParameters": false }
+        }),
+    );
+    assert!(resp_off.get("error").is_none(), "{resp_off}");
+    assert!(!state.flash_preserve_parameters);
+    assert_eq!(
+        resp_off["result"]["connection"]["flashPreserveParameters"],
+        json!(false)
+    );
+}

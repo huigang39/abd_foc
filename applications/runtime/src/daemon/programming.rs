@@ -190,12 +190,12 @@ impl Firmware {
         Ok(boot)
     }
 
-    fn provision(
+    fn verify_booted(
         &self,
-        state: &mut RtlinkDaemonState,
+        state: &RtlinkDaemonState,
         serial: u32,
         progress: Progress<'_>,
-    ) -> Result<(), String> {
+    ) -> Result<(Jlink, u32), String> {
         progress("[参数 0/4] 等待新固件启动并核对标识");
         let (probe, _) = tuning::open_device_with_attach_tuned(
             Some(serial),
@@ -224,7 +224,27 @@ impl Firmware {
                 Err(_) => thread::sleep(Duration::from_millis(50)),
             }
         };
-        state.install_flash_parameters(boot, read, |a, b| probe.write(a, b), progress)
+        Ok((probe, boot))
+    }
+
+    fn provision(
+        &self,
+        state: &mut RtlinkDaemonState,
+        serial: u32,
+        preserve_parameters: bool,
+        progress: Progress<'_>,
+    ) -> Result<(), String> {
+        let (probe, boot) = self.verify_booted(state, serial, progress)?;
+        if preserve_parameters {
+            progress("[参数 4/4] 已跳过参数区覆盖，保留设备原有参数");
+            return Ok(());
+        }
+        state.install_flash_parameters(
+            boot,
+            |addr, out| probe.read(addr, out),
+            |a, b| probe.write(a, b),
+            progress,
+        )
     }
 }
 
@@ -295,6 +315,9 @@ pub(super) fn flash(
     {
         return Err("J-Link 调试器已变化，请重新确认烧录".into());
     }
+    let preserve_parameters = params["preserveParameters"]
+        .as_bool()
+        .unwrap_or(state.flash_preserve_parameters);
     let opts = FlashOptions {
         probe: Some(serial),
         speed_khz: state.jlink_speed_khz,
@@ -311,21 +334,45 @@ pub(super) fn flash(
     })
     .and_then(|_| {
         firmware
-            .provision(state, serial, progress)
-            .map_err(|e| format!("固件已烧录，工程参数写入或校验未完成。{e}"))
+            .provision(state, serial, preserve_parameters, progress)
+            .map_err(|e| {
+                if preserve_parameters {
+                    format!("固件已烧录，新固件启动标识校验未完成（未覆盖参数区）。{e}")
+                } else {
+                    format!("固件已烧录，工程参数写入或校验未完成。{e}")
+                }
+            })
     });
     state.revision += 1;
     if let Err(e) = result {
         state.push_log("error", "flash", &e);
         return Err(e);
     }
-    progress("[完成 1/1] 固件和工程参数均已校验");
-    let message = format!(
-        "{} 固件及工程参数已写入并校验完成 (J-Link S/N {serial})",
-        state.profile.name
-    );
+    let (done_detail, message) = if preserve_parameters {
+        (
+            "[完成 1/1] 固件已校验（已保留设备参数区）",
+            format!(
+                "{} 固件已写入并校验完成，已保留设备原有参数区 (J-Link S/N {serial})",
+                state.profile.name
+            ),
+        )
+    } else {
+        (
+            "[完成 1/1] 固件和工程参数均已校验",
+            format!(
+                "{} 固件及工程参数已写入并校验完成 (J-Link S/N {serial})",
+                state.profile.name
+            ),
+        )
+    };
+    progress(done_detail);
     state.push_log("info", "flash", &message);
-    Ok(json!({"ok":true,"message":message,"state":state.build_full_state()}))
+    Ok(json!({
+        "ok": true,
+        "preservedParameters": preserve_parameters,
+        "message": message,
+        "state": state.build_full_state()
+    }))
 }
 
 fn backup_region_spec(index: u64) -> Result<(&'static str, &'static str), String> {

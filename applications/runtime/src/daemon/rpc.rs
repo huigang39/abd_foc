@@ -158,6 +158,9 @@ pub(super) fn handle_with_progress(
             if let Some(fw) = params["firmwareFile"].as_str() {
                 state.firmware_file = fw.to_owned();
             }
+            if let Some(preserve) = params["flashPreserveParameters"].as_bool() {
+                state.flash_preserve_parameters = preserve;
+            }
             if let Some(nic) = params["ethercatNic"].as_str() {
                 let changed = state.ethercat_nic != nic;
                 state.ethercat_nic = nic.to_owned();

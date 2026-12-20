@@ -23,6 +23,7 @@ impl RtlinkDaemonState {
         self.jlink_speed_khz.hash(&mut h);
         self.elf_path.hash(&mut h);
         self.firmware_file.hash(&mut h);
+        self.flash_preserve_parameters.hash(&mut h);
         self.ethercat_nic.hash(&mut h);
         self.ethercat_slave.hash(&mut h);
         self.ethercat_pdo_profile.hash(&mut h);
@@ -86,6 +87,10 @@ impl RtlinkDaemonState {
         self.audio.mic_active.hash(&mut h);
         self.audio.mic_gain.to_bits().hash(&mut h);
         self.audio.mic_noise_gate.hash(&mut h);
+        self.audio.live_source.as_str().hash(&mut h);
+        self.audio.live_device_id.hash(&mut h);
+        self.audio.live_label.hash(&mut h);
+        self.audio.live_devices.len().hash(&mut h);
         self.audio.last_error.hash(&mut h);
         self.pcm_stream_addr().hash(&mut h);
         self.rxpdo_values

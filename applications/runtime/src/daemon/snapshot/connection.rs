@@ -104,6 +104,7 @@ impl RtlinkDaemonState {
             "jlinkSpeedKhz": self.jlink_speed_khz,
             "elfPath": self.elf_path,
             "firmwareFile": self.firmware_file,
+            "flashPreserveParameters": self.flash_preserve_parameters,
             "ethercatNic": self.ethercat_nic,
             "ethercatSlave": if self.ethercat_slave > 0 { json!(self.ethercat_slave) } else { Value::Null },
             "ethercatPdoProfile": self.ethercat_pdo_profile,

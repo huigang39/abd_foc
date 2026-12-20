@@ -1858,6 +1858,13 @@
                       "min": 100,
                       "max": 50000,
                       "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "jlinkSpeedKhz": "$value" } }
+                    },
+                    {
+                      "kind": "field",
+                      "control": "boolean",
+                      "label": "烧录时不覆盖参数区",
+                      "valuePath": "$link/connection/flashPreserveParameters",
+                      "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "flashPreserveParameters": "$value" } }
                     }
                   ]
                 },
