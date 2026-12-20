@@ -1050,7 +1050,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             if !mic_active_bar.get() {
                 return view().into_element();
             }
-            let cm_src = c_mic_bar.clone();
             let cm_dev = c_mic_bar.clone();
             let cm_gate = c_mic_bar.clone();
             let cm_gain = c_mic_bar.clone();
@@ -1069,7 +1068,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 let a = &full_mic.get()["midi"]["audio"];
                 (
                     a["liveSource"].as_str().unwrap_or("loopback").to_owned(),
-                    a["liveLabel"].as_str().unwrap_or("实时音频").to_owned(),
                     a["liveDeviceId"].as_str().unwrap_or("").to_owned(),
                     a["liveDevices"].as_array().cloned().unwrap_or_default(),
                 )
@@ -1094,32 +1092,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         .flex_wrap()
                         .items_center()
                         .gap_2()
-                        .child(dynamic(move || {
-                            let (_, lbl, _, _) = src_memo.get();
-                            status_badge(&format!("{lbl} → 电机"), "danger")
-                        }))
-                        .child(dynamic(move || {
-                            let (cur_src, _, _, _) = src_memo.get();
-                            let cs = cm_src.clone();
-                            let sources = [
-                                ("loopback", "系统声音"),
-                                ("virtual_speaker", "虚拟扬声器"),
-                                ("mic", "麦克风"),
-                            ];
-                            let mut row = view().flex().flex_row().items_center().gap_1();
-                            for (key, lbl) in sources {
-                                let active = cur_src == key;
-                                let c_one = cs.clone();
-                                row = row.child(compact_btn(lbl, active, move || {
-                                    c_one.call_rtlink(
-                                        "audio.mic_set",
-                                        json!({"source": key}),
-                                        None,
-                                    );
-                                }));
-                            }
-                            row.into_element()
-                        }))
                         .child(
                             view()
                                 .w(px(120.0))
@@ -1155,7 +1127,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         .items_center()
                         .gap_1p5()
                         .child(dynamic(move || {
-                            let (cur_src, _, cur_dev, devs) = src_memo.get();
+                            let (cur_src, cur_dev, devs) = src_memo.get();
                             if cur_src == "loopback" || devs.is_empty() {
                                 return view().into_element();
                             }
