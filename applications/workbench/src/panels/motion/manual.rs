@@ -105,39 +105,67 @@ pub(super) fn render(ctx: &StudioCtx, meta: &MotionMeta, draft: Draft) -> AnyEle
             !is_conn,
         ));
     }
+    let fast = ctx.link_fast;
+    let live_target = computed(move || {
+        fast.get()["rxpdoValues"]["target"]
+            .as_f64()
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0)
+    });
+    let live_vel = computed(move || {
+        fast.get()["rxpdoValues"]["velocity_ff"]
+            .as_f64()
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0)
+    });
+    let live_trq = computed(move || {
+        fast.get()["rxpdoValues"]["torque_ff"]
+            .as_f64()
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0)
+    });
+    let dirty = computed(move || {
+        (draft.target.value.get() - live_target.get()).abs() > 1e-6
+            || (has_vel_ff && (draft.velocity.value.get() - live_vel.get()).abs() > 1e-6)
+            || (has_trq_ff && (draft.effort.value.get() - live_trq.get()).abs() > 1e-6)
+    });
     let c_send = ctx.clone();
-    manual_col = manual_col.child(action_btn_flex(
-        "下发指令",
-        Some("check"),
-        BtnTone::Primary,
-        !is_conn,
-        true,
-        false,
-        move || {
-            let t = draft.target.value.get_untracked();
-            let vf = if has_vel_ff {
-                draft.velocity.value.get_untracked()
-            } else {
-                0.0
-            };
-            let qf = if has_trq_ff {
-                draft.effort.value.get_untracked()
-            } else {
-                0.0
-            };
-            c_send.call_rtlink(
-                "control.write",
-                json!({
-                    "writes": {
-                        "rxpdo.target": t,
-                        "rxpdo.velocity_ff": vf,
-                        "rxpdo.torque_ff": qf
-                    },
-                    "log": "下发目标与前馈"
-                }),
-                None,
-            );
-        },
-    ));
+    manual_col = manual_col.child(dynamic(move || {
+        let c_send = c_send.clone();
+        let disabled = !is_conn || !dirty.get();
+        action_btn_flex(
+            "下发指令",
+            Some("check"),
+            BtnTone::Primary,
+            disabled,
+            true,
+            false,
+            move || {
+                let t = draft.target.value.get_untracked();
+                let vf = if has_vel_ff {
+                    draft.velocity.value.get_untracked()
+                } else {
+                    0.0
+                };
+                let qf = if has_trq_ff {
+                    draft.effort.value.get_untracked()
+                } else {
+                    0.0
+                };
+                c_send.call_rtlink(
+                    "control.write",
+                    json!({
+                        "writes": {
+                            "rxpdo.target": t,
+                            "rxpdo.velocity_ff": vf,
+                            "rxpdo.torque_ff": qf
+                        },
+                        "log": "下发目标与前馈"
+                    }),
+                    None,
+                );
+            },
+        )
+    }));
     manual_col.into_element()
 }
