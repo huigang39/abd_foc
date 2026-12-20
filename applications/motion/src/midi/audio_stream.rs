@@ -414,11 +414,18 @@ pub fn decode_audio_file(path: &Path) -> Result<AudioTrack, String> {
     )
 }
 
-/// Real-time 16 kHz mono voice DSP for live microphone-to-motor playback:
-/// 180 Hz HPF + 2.2 kHz vocal presence boost + smooth noise gate + AGC/limiter -> mu-law.
+/// Real-time 16 kHz mono DSP for live microphone, system loopback, and virtual speaker playback:
+/// streaming resampler + motor-conditioned HPF/presence EQ + optional noise gate + AGC/limiter -> mu-law.
 pub struct LiveVoiceProcessor {
     hpf: Biquad,
     presence: Biquad,
+    music_hpf: Biquad,
+    music_presence: Biquad,
+    aa_lpf: Biquad,
+    aa_src_rate_hz: u32,
+    resample_phase: f64,
+    resample_prev: f32,
+    resample_has_prev: bool,
     env: f32,
     gate: f32,
     agc_gain: f32,
@@ -431,6 +438,13 @@ impl LiveVoiceProcessor {
         Self {
             hpf: Biquad::highpass(fs, 180.0, 0.7071),
             presence: Biquad::peaking(fs, 2200.0, 0.85, 4.5),
+            music_hpf: Biquad::highpass(fs, 150.0, 0.7071),
+            music_presence: Biquad::peaking(fs, 2000.0, 0.85, 3.5),
+            aa_lpf: Biquad::lowpass(fs, (fs * 0.42).min(6800.0), 0.7071),
+            aa_src_rate_hz: sample_rate_hz.max(8000),
+            resample_phase: 0.0,
+            resample_prev: 0.0,
+            resample_has_prev: false,
             env: 0.0,
             gate: 0.0,
             agc_gain: 2.0,
@@ -438,7 +452,8 @@ impl LiveVoiceProcessor {
         }
     }
 
-    /// Processes a block of 16-bit mono PCM samples into mu-law bytes and returns input level `0..100`.
+    /// Processes a block of 16-bit mono PCM samples at the processor's native rate into mu-law bytes
+    /// and returns input level `0..100`.
     pub fn process_i16(
         &mut self,
         pcm: &[i16],
@@ -449,6 +464,94 @@ impl LiveVoiceProcessor {
         if pcm.is_empty() {
             return 0.0;
         }
+        let mono: Vec<f32> = pcm.iter().map(|&s| f32::from(s) * (1.0 / 32768.0)).collect();
+        self.process_f32_native(&mono, user_gain, noise_gate, false, out_ulaw)
+    }
+
+    /// Processes a block of normalized mono `f32` samples at `src_rate_hz` (resampling smoothly to
+    /// `self.sample_rate_hz` when needed) into mu-law bytes and returns input level `0..100`.
+    pub fn process_f32(
+        &mut self,
+        mono: &[f32],
+        src_rate_hz: u32,
+        user_gain: f32,
+        noise_gate: bool,
+        music_mode: bool,
+        out_ulaw: &mut Vec<u8>,
+    ) -> f32 {
+        if mono.is_empty() || src_rate_hz == 0 {
+            return 0.0;
+        }
+        let dst_rate = self.sample_rate_hz.round().max(8000.0) as u32;
+        if src_rate_hz == dst_rate {
+            return self.process_f32_native(mono, user_gain, noise_gate, music_mode, out_ulaw);
+        }
+        if self.aa_src_rate_hz != src_rate_hz {
+            let fs = src_rate_hz as f64;
+            let fc = (f64::from(dst_rate) * 0.42).min(6800.0);
+            self.aa_lpf = Biquad::lowpass(fs, fc, 0.7071);
+            self.aa_src_rate_hz = src_rate_hz;
+            self.resample_phase = 0.0;
+            self.resample_has_prev = false;
+        }
+        let use_lpf = f64::from(src_rate_hz) > f64::from(dst_rate) * 1.05;
+        let step = f64::from(src_rate_hz) / f64::from(dst_rate);
+        let mut filtered = Vec::with_capacity(mono.len());
+        for &s in mono {
+            let clamped = if s.is_finite() { s.clamp(-2.0, 2.0) } else { 0.0 };
+            let v = if use_lpf {
+                self.aa_lpf.process(f64::from(clamped)) as f32
+            } else {
+                clamped
+            };
+            filtered.push(v);
+        }
+
+        let est_out = ((filtered.len() as f64 / step).ceil() as usize).saturating_add(2);
+        let mut resampled = Vec::with_capacity(est_out);
+        let n = filtered.len() as f64;
+        let prev = if self.resample_has_prev {
+            self.resample_prev
+        } else {
+            filtered[0]
+        };
+        let mut pos = self.resample_phase;
+        while pos < n {
+            let idx = pos.floor() as isize;
+            let frac = (pos - idx as f64) as f32;
+            let s0 = if idx < 0 {
+                prev
+            } else {
+                filtered[idx as usize]
+            };
+            let s1 = if idx + 1 < 0 {
+                prev
+            } else if ((idx + 1) as usize) < filtered.len() {
+                filtered[(idx + 1) as usize]
+            } else {
+                break;
+            };
+            resampled.push(s0 + (s1 - s0) * frac);
+            pos += step;
+        }
+        self.resample_phase = pos - n;
+        self.resample_prev = *filtered.last().unwrap_or(&0.0);
+        self.resample_has_prev = true;
+
+        self.process_f32_native(&resampled, user_gain, noise_gate, music_mode, out_ulaw)
+    }
+
+    fn process_f32_native(
+        &mut self,
+        mono: &[f32],
+        user_gain: f32,
+        noise_gate: bool,
+        music_mode: bool,
+        out_ulaw: &mut Vec<u8>,
+    ) -> f32 {
+        if mono.is_empty() {
+            return 0.0;
+        }
         let gain = user_gain.clamp(0.25, 8.0);
         let env_atk = (-1.0 / (0.005 * self.sample_rate_hz)).exp();
         let env_rel = (-1.0 / (0.080 * self.sample_rate_hz)).exp();
@@ -456,14 +559,18 @@ impl LiveVoiceProcessor {
         let gate_close = (-1.0 / (0.140 * self.sample_rate_hz)).exp();
         let agc_atk = (-1.0 / (0.015 * self.sample_rate_hz)).exp();
         let agc_rel = (-1.0 / (0.280 * self.sample_rate_hz)).exp();
-        let gate_thresh = 0.014_f32;
+        let gate_thresh = if music_mode { 0.004_f32 } else { 0.014_f32 };
 
-        out_ulaw.reserve(pcm.len());
+        out_ulaw.reserve(mono.len());
         let mut sum_sq = 0.0_f64;
 
-        for &sample in pcm {
-            let x = f64::from(sample) * (1.0 / 32768.0);
-            let y = self.presence.process(self.hpf.process(x)) as f32;
+        for &sample in mono {
+            let x = f64::from(if sample.is_finite() { sample } else { 0.0 });
+            let y = if music_mode {
+                self.music_presence.process(self.music_hpf.process(x)) as f32
+            } else {
+                self.presence.process(self.hpf.process(x)) as f32
+            };
             let ay = y.abs();
             sum_sq += f64::from(ay) * f64::from(ay);
 
@@ -482,26 +589,36 @@ impl LiveVoiceProcessor {
             };
             self.gate = gc * self.gate + (1.0 - gc) * gate_target;
 
-            if self.env > gate_thresh {
-                let desired = (0.42 / self.env.max(0.02)).clamp(0.5, 6.0);
+            let out = if self.gate < 0.002 {
+                0.0
+            } else if music_mode {
+                // Gentle musical leveling + soft saturation so system audio stays punchy without pumping.
+                let desired = (0.55 / self.env.max(0.10)).clamp(0.75, 2.2);
                 let ac = if desired < self.agc_gain {
                     agc_atk
                 } else {
                     agc_rel
                 };
                 self.agc_gain = ac * self.agc_gain + (1.0 - ac) * desired;
-            }
-
-            let out = if self.gate < 0.002 {
-                0.0
+                ((y * self.agc_gain * gain * self.gate) * 1.10).tanh() * 0.96
             } else {
+                if self.env > gate_thresh {
+                    let desired = (0.42 / self.env.max(0.02)).clamp(0.5, 6.0);
+                    let ac = if desired < self.agc_gain {
+                        agc_atk
+                    } else {
+                        agc_rel
+                    };
+                    self.agc_gain = ac * self.agc_gain + (1.0 - ac) * desired;
+                }
                 ((y * self.agc_gain * gain * self.gate) * 1.15).tanh() * 0.95
             };
             out_ulaw.push(ulaw_encode(out));
         }
 
-        let rms = (sum_sq / pcm.len() as f64).sqrt() as f32;
-        (rms * gain * 3.8).sqrt().clamp(0.0, 1.0) * 100.0
+        let rms = (sum_sq / mono.len() as f64).sqrt() as f32;
+        let meter_scale = if music_mode { 2.4 } else { 3.8 };
+        (rms * gain * meter_scale).sqrt().clamp(0.0, 1.0) * 100.0
     }
 }
 
@@ -564,5 +681,27 @@ mod tests {
             .map(|&u| ulaw_decode(u).abs())
             .fold(0.0f32, f32::max);
         assert!(max_out > 0.5 && max_out <= 1.0);
+    }
+
+    #[test]
+    fn live_processor_resamples_48k_music_stream_to_16k_ulaw() {
+        let mut proc = LiveVoiceProcessor::new(SOUND_PCM_SAMPLE_RATE_HZ);
+        let mut out = Vec::new();
+        let mut last_lvl = 0.0f32;
+        for chunk in 0..10 {
+            let block: Vec<f32> = (0..480)
+                .map(|i| {
+                    let t = (chunk * 480 + i) as f32 / 48_000.0;
+                    0.4 * (std::f32::consts::TAU * 1000.0 * t).sin()
+                })
+                .collect();
+            last_lvl = proc.process_f32(&block, 48_000, 1.0, false, true, &mut out);
+        }
+        assert!(
+            (1590..=1610).contains(&out.len()),
+            "expected ~1600 resampled samples for 100ms @ 16kHz, got {}",
+            out.len()
+        );
+        assert!(last_lvl > 35.0, "expected audible level, got {last_lvl}");
     }
 }

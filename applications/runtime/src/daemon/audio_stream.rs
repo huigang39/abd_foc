@@ -1,4 +1,4 @@
-use super::mic_capture::MicCapture;
+use super::mic_capture::{AudioInputDevice, AudioSourceKind, MicCapture, list_input_devices};
 use actuator_motion::midi::{
     AudioTrack, SOUND_PCM_FLAG_ACTIVE, SOUND_PCM_FLAG_TORQUE_AXIS, SOUND_PCM_HEADER_BYTES,
     SOUND_PCM_MAGIC, SOUND_PCM_RING_MASK, SOUND_PCM_RING_SIZE, SOUND_PCM_SAMPLE_RATE_HZ,
@@ -27,6 +27,10 @@ pub struct AudioStreamHost {
     pub mic_active: bool,
     pub mic_gain: f32,
     pub mic_noise_gate: bool,
+    pub live_source: AudioSourceKind,
+    pub live_device_id: String,
+    pub live_label: String,
+    pub live_devices: Vec<AudioInputDevice>,
     mic: Option<MicCapture>,
     generation: u32,
     stream_active_on_hw: bool,
@@ -52,8 +56,14 @@ impl Default for AudioStreamHost {
             underruns: 0,
             last_error: None,
             mic_active: false,
-            mic_gain: 2.0,
-            mic_noise_gate: true,
+            mic_gain: 1.0,
+            mic_noise_gate: false,
+            live_source: AudioSourceKind::default_speaker_for_platform(),
+            live_device_id: String::new(),
+            live_label: AudioSourceKind::default_speaker_for_platform()
+                .default_label()
+                .to_owned(),
+            live_devices: Vec::new(),
             mic: None,
             generation: 0,
             stream_active_on_hw: false,
@@ -147,11 +157,50 @@ impl AudioStreamHost {
         }
     }
 
-    pub fn start_mic(&mut self) -> Result<(), String> {
+    pub fn refresh_live_devices(&mut self) -> usize {
+        self.live_devices = list_input_devices();
+        self.live_devices.len()
+    }
+
+    pub fn start_mic(
+        &mut self,
+        source: Option<AudioSourceKind>,
+        device_id: Option<String>,
+    ) -> Result<String, String> {
+        if let Some(src) = source {
+            if src != self.live_source {
+                self.live_source = src;
+                if src.is_music_mode() {
+                    self.mic_noise_gate = false;
+                    if (self.mic_gain - 2.0).abs() < 0.05 {
+                        self.mic_gain = 1.0;
+                    }
+                } else {
+                    self.mic_noise_gate = true;
+                    if (self.mic_gain - 1.0).abs() < 0.05 {
+                        self.mic_gain = 2.0;
+                    }
+                }
+            }
+        }
+        if let Some(dev) = device_id {
+            self.live_device_id = dev;
+        }
+        if self.live_devices.is_empty() {
+            self.live_devices = list_input_devices();
+        }
         self.playing = false;
         self.paused = false;
         self.stop_and_clear_hw();
-        let cap = MicCapture::start(self.mic_gain, self.mic_noise_gate)?;
+        self.mic = None;
+        let cap = MicCapture::start(
+            self.live_source,
+            &self.live_device_id,
+            self.mic_gain,
+            self.mic_noise_gate,
+        )?;
+        let label = cap.active_label.clone();
+        self.live_label = label.clone();
         self.mic = Some(cap);
         self.mic_active = true;
         self.last_error = None;
@@ -159,7 +208,7 @@ impl AudioStreamHost {
         self.needs_reseek = true;
         self.stream_active_on_hw = false;
         self.last_push_at = None;
-        Ok(())
+        Ok(label)
     }
 
     pub fn stop_mic(&mut self) {
@@ -171,16 +220,45 @@ impl AudioStreamHost {
         }
     }
 
-    pub fn set_mic_params(&mut self, gain: Option<f32>, noise_gate: Option<bool>) {
+    pub fn set_mic_params(
+        &mut self,
+        gain: Option<f32>,
+        noise_gate: Option<bool>,
+        source: Option<AudioSourceKind>,
+        device_id: Option<String>,
+    ) -> Result<(), String> {
+        let mut restart_needed = false;
+        if let Some(src) = source
+            && src != self.live_source
+        {
+            self.live_source = src;
+            self.live_label = src.default_label().to_owned();
+            if noise_gate.is_none() {
+                self.mic_noise_gate = !src.is_music_mode();
+            }
+            if gain.is_none() {
+                self.mic_gain = if src.is_music_mode() { 1.0 } else { 2.0 };
+            }
+            restart_needed = true;
+        }
+        if let Some(dev) = device_id
+            && dev != self.live_device_id
+        {
+            self.live_device_id = dev;
+            restart_needed = true;
+        }
         if let Some(g) = gain {
             self.mic_gain = g.clamp(0.25, 8.0);
         }
         if let Some(ng) = noise_gate {
             self.mic_noise_gate = ng;
         }
-        if let Some(mic) = &self.mic {
-            mic.shared.set_params(gain, noise_gate);
+        if restart_needed && self.mic_active {
+            self.start_mic(None, None)?;
+        } else if let Some(mic) = &self.mic {
+            mic.shared.set_params(Some(self.mic_gain), Some(self.mic_noise_gate));
         }
+        Ok(())
     }
 
     pub fn mic_level_pct(&self) -> f64 {
@@ -239,6 +317,9 @@ impl AudioStreamHost {
             "micLevelPct": (self.mic_level_pct() * 10.0).round() / 10.0,
             "micGain": (f64::from(self.mic_gain) * 100.0).round() / 100.0,
             "micNoiseGate": self.mic_noise_gate,
+            "liveSource": self.live_source.as_str(),
+            "liveDeviceId": self.live_device_id,
+            "liveLabel": self.live_label,
             "error": self.last_error,
         })
     }
@@ -261,6 +342,10 @@ impl AudioStreamHost {
                 "micLevelPct": (self.mic_level_pct() * 10.0).round() / 10.0,
                 "micGain": (f64::from(self.mic_gain) * 100.0).round() / 100.0,
                 "micNoiseGate": self.mic_noise_gate,
+                "liveSource": self.live_source.as_str(),
+                "liveDeviceId": self.live_device_id,
+                "liveLabel": self.live_label,
+                "liveDevices": self.live_devices.iter().map(AudioInputDevice::to_json).collect::<Vec<_>>(),
                 "supported": supported,
                 "transportSupported": transport_supported,
                 "waveform": track.waveform_peaks,
@@ -284,6 +369,10 @@ impl AudioStreamHost {
                 "micLevelPct": (self.mic_level_pct() * 10.0).round() / 10.0,
                 "micGain": (f64::from(self.mic_gain) * 100.0).round() / 100.0,
                 "micNoiseGate": self.mic_noise_gate,
+                "liveSource": self.live_source.as_str(),
+                "liveDeviceId": self.live_device_id,
+                "liveLabel": self.live_label,
+                "liveDevices": self.live_devices.iter().map(AudioInputDevice::to_json).collect::<Vec<_>>(),
                 "supported": supported,
                 "transportSupported": transport_supported,
                 "waveform": [],

@@ -280,33 +280,42 @@ pub(super) fn handle(
             Ok(state.build_fast_state())
         }
         "audio.mic_toggle" => {
-            if state.audio.mic_active {
+            let requested_source = params
+                .get("source")
+                .and_then(Value::as_str)
+                .map(crate::daemon::mic_capture::AudioSourceKind::parse);
+            let requested_device = params
+                .get("deviceId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let switching_source = requested_source.is_some_and(|s| s != state.audio.live_source);
+            if state.audio.mic_active && !switching_source {
                 state.audio.stop_mic();
-                state.push_log("info", "audio", "已停止麦克风实时收音");
+                state.push_log("info", "audio", "已停止电机扬声器/实时收音");
                 state.revision += 1;
                 return Ok(state.build_full_state());
             }
             if !state.connected {
-                return Err("尚未连接关节设备，无法实时收音发声".into());
+                return Err("尚未连接关节设备，无法开启电机扬声器/实时收音".into());
             }
             if !state.has_seqlock_mailbox() {
-                return Err("麦克风实时收音发声需要通过 J-Link 连接关节".into());
+                return Err("电机扬声器/实时收音需要通过 J-Link 连接关节".into());
             }
             if state.gravity_running() {
-                return Err("重力控制进行中，无法开启实时收音".into());
+                return Err("重力控制进行中，无法开启实时音频流".into());
             }
             if state.pcm_stream_addr().is_none() {
                 return Err("当前固件暂不支持音频流，请重新编译并烧录固件".into());
             }
             state.midi.stop();
             state.midi.live_all_off();
-            state.audio.start_mic()?;
+            let label = state.audio.start_mic(requested_source, requested_device)?;
             if !state.is_drive_enabled() {
                 let mut writes = serde_json::Map::new();
                 writes.insert("rxpdo.controlword".into(), json!(15));
                 state.apply_declarative_writes(&writes);
             }
-            state.push_log("info", "audio", "已开启麦克风实时收音 → 电机发声");
+            state.push_log("info", "audio", format!("已开启实时音频 → 电机发声 ({label})"));
             state.revision += 1;
             Ok(state.build_full_state())
         }
@@ -318,7 +327,22 @@ pub(super) fn handle(
         "audio.mic_set" => {
             let gain = params.get("gain").and_then(as_f64).map(|v| v as f32);
             let noise_gate = params.get("noiseGate").and_then(Value::as_bool);
-            state.audio.set_mic_params(gain, noise_gate);
+            let source = params
+                .get("source")
+                .and_then(Value::as_str)
+                .map(crate::daemon::mic_capture::AudioSourceKind::parse);
+            let device_id = params
+                .get("deviceId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            state
+                .audio
+                .set_mic_params(gain, noise_gate, source, device_id)?;
+            state.revision += 1;
+            Ok(state.build_full_state())
+        }
+        "audio.live_devices" => {
+            state.audio.refresh_live_devices();
             state.revision += 1;
             Ok(state.build_full_state())
         }

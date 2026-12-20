@@ -456,9 +456,48 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             .into_element()
                     }))
                     .child({
+                        let c_spk_btn = c.clone();
+                        let spk_state_memo = computed(move || {
+                            let a = &full_sig.get()["midi"]["audio"];
+                            let active = a["micActive"] == true;
+                            let src = a["liveSource"].as_str().unwrap_or("loopback").to_owned();
+                            (active && src != "mic", src)
+                        });
+                        dynamic(move || {
+                            let (active, _) = spk_state_memo.get();
+                            let cs = c_spk_btn.clone();
+                            let default_src = if cfg!(target_os = "linux") {
+                                "virtual_speaker"
+                            } else {
+                                "loopback"
+                            };
+                            compact_btn_with_icon(
+                                if active { "扬声器中" } else { "扬声器" },
+                                Some("speaker"),
+                                active,
+                                move || {
+                                    if !is_conn {
+                                        cs.push_toast(
+                                            "warning",
+                                            "未连接设备",
+                                            "请先通过 J-Link 连接关节后再开启电机扬声器模式",
+                                        );
+                                        return;
+                                    }
+                                    cs.call_rtlink(
+                                        "audio.mic_toggle",
+                                        json!({"source": default_src}),
+                                        None,
+                                    );
+                                },
+                            )
+                        })
+                    })
+                    .child({
                         let c_mic_btn = c.clone();
                         let mic_active_memo = computed(move || {
-                            full_sig.get()["midi"]["audio"]["micActive"] == true
+                            let a = &full_sig.get()["midi"]["audio"];
+                            a["micActive"] == true && a["liveSource"].as_str() == Some("mic")
                         });
                         dynamic(move || {
                             let active = mic_active_memo.get();
@@ -476,7 +515,11 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                         );
                                         return;
                                     }
-                                    cm.call_rtlink("audio.mic_toggle", json!({}), None);
+                                    cm.call_rtlink(
+                                        "audio.mic_toggle",
+                                        json!({"source": "mic"}),
+                                        None,
+                                    );
                                 },
                             )
                         })
@@ -1007,18 +1050,29 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             if !mic_active_bar.get() {
                 return view().into_element();
             }
+            let cm_src = c_mic_bar.clone();
+            let cm_dev = c_mic_bar.clone();
             let cm_gate = c_mic_bar.clone();
             let cm_gain = c_mic_bar.clone();
             let cm_stop = c_mic_bar.clone();
             let gate_memo = computed(move || {
                 full_mic.get()["midi"]["audio"]["micNoiseGate"]
                     .as_bool()
-                    .unwrap_or(true)
+                    .unwrap_or(false)
             });
             let gain_memo = computed(move || {
                 full_mic.get()["midi"]["audio"]["micGain"]
                     .as_f64()
-                    .unwrap_or(2.0)
+                    .unwrap_or(1.0)
+            });
+            let src_memo = computed(move || {
+                let a = &full_mic.get()["midi"]["audio"];
+                (
+                    a["liveSource"].as_str().unwrap_or("loopback").to_owned(),
+                    a["liveLabel"].as_str().unwrap_or("实时音频").to_owned(),
+                    a["liveDeviceId"].as_str().unwrap_or("").to_owned(),
+                    a["liveDevices"].as_array().cloned().unwrap_or_default(),
+                )
             });
             view()
                 .flex()
@@ -1037,12 +1091,38 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     view()
                         .flex()
                         .flex_row()
+                        .flex_wrap()
                         .items_center()
                         .gap_2()
-                        .child(status_badge("实时收音 → 电机", "danger"))
+                        .child(dynamic(move || {
+                            let (_, lbl, _, _) = src_memo.get();
+                            status_badge(&format!("{lbl} → 电机"), "danger")
+                        }))
+                        .child(dynamic(move || {
+                            let (cur_src, _, _, _) = src_memo.get();
+                            let cs = cm_src.clone();
+                            let sources = [
+                                ("loopback", "系统声音"),
+                                ("virtual_speaker", "虚拟扬声器"),
+                                ("mic", "麦克风"),
+                            ];
+                            let mut row = view().flex().flex_row().items_center().gap_1();
+                            for (key, lbl) in sources {
+                                let active = cur_src == key;
+                                let c_one = cs.clone();
+                                row = row.child(compact_btn(lbl, active, move || {
+                                    c_one.call_rtlink(
+                                        "audio.mic_set",
+                                        json!({"source": key}),
+                                        None,
+                                    );
+                                }));
+                            }
+                            row.into_element()
+                        }))
                         .child(
                             view()
-                                .w(px(140.0))
+                                .w(px(120.0))
                                 .h(px(10.0))
                                 .child(
                                     canvas(move || {
@@ -1050,7 +1130,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                             .as_f64()
                                             .unwrap_or(0.0)
                                             .clamp(0.0, 100.0) as f32;
-                                        paint_mic_vu_meter(140.0, 10.0, lvl, dark())
+                                        paint_mic_vu_meter(120.0, 10.0, lvl, dark())
                                     })
                                     .size_full(),
                                 ),
@@ -1071,12 +1151,49 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     view()
                         .flex()
                         .flex_row()
+                        .flex_wrap()
                         .items_center()
                         .gap_1p5()
+                        .child(dynamic(move || {
+                            let (cur_src, _, cur_dev, devs) = src_memo.get();
+                            if cur_src == "loopback" || devs.is_empty() {
+                                return view().into_element();
+                            }
+                            let cd = cm_dev.clone();
+                            let mut opts = Vec::with_capacity(devs.len() + 1);
+                            opts.push(json!({"value": "", "label": "自动默认设备"}));
+                            for d in devs {
+                                if let (Some(id), Some(lbl)) =
+                                    (d["id"].as_str(), d["label"].as_str())
+                                {
+                                    opts.push(json!({"value": id, "label": lbl}));
+                                }
+                            }
+                            view()
+                                .min_w(px(150.0))
+                                .max_w(px(220.0))
+                                .child(dropdown_select(
+                                    &json!(cur_dev),
+                                    &opts,
+                                    "选择输入设备",
+                                    0.0,
+                                    move |v| {
+                                        if let Some(id) = v.as_str() {
+                                            cd.call_rtlink(
+                                                "audio.mic_set",
+                                                json!({"deviceId": id}),
+                                                None,
+                                            );
+                                        }
+                                    },
+                                ))
+                                .into_element()
+                        }))
                         .child(dynamic(move || {
                             let cur_g = gain_memo.get();
                             let cg = cm_gain.clone();
                             let choices = [
+                                (0.5_f64, "0.5×"),
                                 (1.0_f64, "1×"),
                                 (2.0_f64, "2×"),
                                 (3.5_f64, "3.5×"),
@@ -1084,7 +1201,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             ];
                             let mut row = view().flex().flex_row().items_center().gap_1();
                             for (val, lbl) in choices {
-                                let active = (cur_g - val).abs() < 0.4;
+                                let active = (cur_g - val).abs() < 0.24;
                                 let c_one = cg.clone();
                                 row = row.child(compact_btn(lbl, active, move || {
                                     c_one.call_rtlink("audio.mic_set", json!({"gain": val}), None);
@@ -1100,7 +1217,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             })
                         }))
                         .child(action_btn(
-                            "停止收音",
+                            "停止",
                             Some("stop"),
                             BtnTone::Danger,
                             false,
