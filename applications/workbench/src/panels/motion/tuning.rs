@@ -316,17 +316,17 @@ fn group_view(
                     |_| {},
                 ));
             }
-            if !preview {
+            {
                 let write = write.clone();
                 let label = label.clone();
                 rows = rows.child(dynamic(move || {
                     let (pdo_list, sdo_list) = pending_changes.get();
                     let count = pdo_list.len() + sdo_list.len();
-                    let text = if busy.get().as_ref() == Some(&label) {
+                    let text = if !preview && busy.get().as_ref() == Some(&label) {
                         "下发中…".to_owned()
-                    } else if needs_stop.get() {
+                    } else if !preview && needs_stop.get() {
                         "需失能后下发".to_owned()
-                    } else if !pdo_ready.get() {
+                    } else if !preview && !pdo_ready.get() {
                         "当前 PDO 档位不支持调参".to_owned()
                     } else if count > 0 {
                         format!("下发参数 · {count}")
@@ -343,7 +343,7 @@ fn group_view(
                             text,
                             Some("check"),
                             BtnTone::Primary,
-                            count == 0 || locked.get(),
+                            preview || count == 0 || locked.get(),
                             true,
                             true,
                             move || {
