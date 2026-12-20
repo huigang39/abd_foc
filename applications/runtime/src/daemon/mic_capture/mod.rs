@@ -132,6 +132,7 @@ pub fn list_input_devices() -> Vec<AudioInputDevice> {
 
 pub struct MicShared {
     queue: Mutex<VecDeque<u8>>,
+    error: Mutex<Option<String>>,
     level_bits: AtomicU32,
     gain_bits: AtomicU32,
     noise_gate: AtomicBool,
@@ -142,11 +143,23 @@ impl MicShared {
     fn new(gain: f32, noise_gate: bool, music_mode: bool) -> Self {
         Self {
             queue: Mutex::new(VecDeque::with_capacity(MAX_QUEUE_BYTES)),
+            error: Mutex::new(None),
             level_bits: AtomicU32::new(0.0f32.to_bits()),
             gain_bits: AtomicU32::new(gain.clamp(0.25, 8.0).to_bits()),
             noise_gate: AtomicBool::new(noise_gate),
             music_mode: AtomicBool::new(music_mode),
         }
+    }
+
+    #[allow(dead_code)]
+    pub(super) fn set_error(&self, msg: String) {
+        if let Ok(mut slot) = self.error.lock() {
+            *slot = Some(msg);
+        }
+    }
+
+    pub fn take_error(&self) -> Option<String> {
+        self.error.lock().ok().and_then(|mut slot| slot.take())
     }
 
     pub fn level_pct(&self) -> f32 {

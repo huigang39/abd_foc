@@ -4,9 +4,9 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::Duration;
 
 type HWaveIn = *mut c_void;
@@ -229,8 +229,7 @@ pub(super) fn list_devices() -> Vec<AudioInputDevice> {
 
 pub(super) struct PlatformCapture {
     stopping: Arc<AtomicBool>,
-    event_addr: usize,
-    worker: Option<JoinHandle<()>>,
+    event_addr: Arc<AtomicUsize>,
 }
 
 impl PlatformCapture {
@@ -264,16 +263,20 @@ impl PlatformCapture {
                 }
             }
             AudioSourceKind::Mic => {
-                let devices = list_devices();
-                let (idx, label) = if let Some(dev) = devices.iter().find(|d| d.id == device_id) {
-                    let idx = dev
-                        .id
-                        .strip_prefix("wavein:")
-                        .and_then(|s| s.parse::<u32>().ok())
-                        .unwrap_or(WAVE_MAPPER);
-                    (idx, dev.label.clone())
-                } else {
+                let (idx, label) = if device_id.trim().is_empty() {
                     (WAVE_MAPPER, "默认麦克风".to_owned())
+                } else {
+                    let devices = list_devices();
+                    if let Some(dev) = devices.iter().find(|d| d.id == device_id) {
+                        let idx = dev
+                            .id
+                            .strip_prefix("wavein:")
+                            .and_then(|s| s.parse::<u32>().ok())
+                            .unwrap_or(WAVE_MAPPER);
+                        (idx, dev.label.clone())
+                    } else {
+                        (WAVE_MAPPER, "默认麦克风".to_owned())
+                    }
                 };
                 let cap = Self::start_wavein(idx, shared)?;
                 Ok((cap, label))
@@ -284,13 +287,13 @@ impl PlatformCapture {
     fn start_wasapi_loopback(shared: Arc<MicShared>) -> Result<(Self, String), String> {
         let stopping = Arc::new(AtomicBool::new(false));
         let stop_flag = Arc::clone(&stopping);
-        let (init_tx, init_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+        let event_addr = Arc::new(AtomicUsize::new(0));
 
-        let worker = thread::spawn(move || {
+        thread::spawn(move || {
             let co_hr = unsafe { CoInitializeEx(ptr::null_mut(), COINIT_MULTITHREADED) };
             let should_uninit = co_hr == S_OK || co_hr == S_FALSE;
             if co_hr < 0 && co_hr != RPC_E_CHANGED_MODE {
-                let _ = init_tx.send(Err(format!("COM 初始化失败 (0x{:08X})", co_hr as u32)));
+                shared.set_error(format!("COM 初始化失败 (0x{:08X})", co_hr as u32));
                 return;
             }
 
@@ -435,8 +438,6 @@ impl PlatformCapture {
                     return Err(format!("启动 WASAPI 环回采集失败 (0x{:08X})", hr as u32));
                 }
 
-                let _ = init_tx.send(Ok(()));
-
                 let get_next_pkt: unsafe extern "system" fn(*mut c_void, *mut u32) -> HResult =
                     unsafe { std::mem::transmute(*com_vtable(capture_client).add(5)) };
                 let get_buf: unsafe extern "system" fn(
@@ -572,80 +573,68 @@ impl PlatformCapture {
             };
 
             if let Err(err) = run() {
-                let _ = init_tx.send(Err(err));
+                shared.set_error(err);
             }
             if should_uninit {
                 unsafe { CoUninitialize() };
             }
         });
 
-        match init_rx.recv_timeout(Duration::from_secs(3)) {
-            Ok(Ok(())) => Ok((
-                Self {
-                    stopping,
-                    event_addr: 0,
-                    worker: Some(worker),
-                },
-                "系统扬声器 (WASAPI 环回)".to_owned(),
-            )),
-            Ok(Err(e)) => {
-                stopping.store(true, Ordering::Release);
-                let _ = worker.join();
-                Err(e)
-            }
-            Err(_) => {
-                stopping.store(true, Ordering::Release);
-                let _ = worker.join();
-                Err("初始化 Windows 系统声音环回超时".into())
-            }
-        }
+        Ok((
+            Self {
+                stopping,
+                event_addr,
+            },
+            "系统扬声器 (WASAPI 环回)".to_owned(),
+        ))
     }
 
     fn start_wavein(device_id: u32, shared: Arc<MicShared>) -> Result<Self, String> {
-        let devs = unsafe { waveInGetNumDevs() };
-        if devs == 0 {
-            return Err("未检测到可用的麦克风输入设备".into());
-        }
-        let event = unsafe { CreateEventW(ptr::null_mut(), 0, 0, ptr::null()) };
-        if event.is_null() {
-            return Err("无法创建音频采集事件".into());
-        }
-        let block_align = std::mem::size_of::<i16>() as u16;
-        let format = WaveFormatEx {
-            format_tag: WAVE_FORMAT_PCM,
-            channels: 1,
-            samples_per_sec: SOUND_PCM_SAMPLE_RATE_HZ,
-            avg_bytes_per_sec: SOUND_PCM_SAMPLE_RATE_HZ * u32::from(block_align),
-            block_align,
-            bits_per_sample: 16,
-            cb_size: 0,
-        };
-        let mut hwi: HWaveIn = ptr::null_mut();
-        let open_res = unsafe {
-            waveInOpen(
-                &mut hwi,
-                device_id,
-                &format,
-                event as usize,
-                0,
-                CALLBACK_EVENT,
-            )
-        };
-        if open_res != 0 || hwi.is_null() {
-            unsafe {
-                CloseHandle(event);
-            }
-            return Err(format!("无法打开 Windows 音频输入设备（错误码 {open_res}）"));
-        }
-
         let stopping = Arc::new(AtomicBool::new(false));
         let stop_flag = Arc::clone(&stopping);
-        let hwi_addr = hwi as usize;
-        let event_addr = event as usize;
+        let event_addr = Arc::new(AtomicUsize::new(0));
+        let event_slot = Arc::clone(&event_addr);
 
-        let worker = thread::spawn(move || {
-            let hwi = hwi_addr as HWaveIn;
-            let event = event_addr as Handle;
+        thread::spawn(move || {
+            let devs = unsafe { waveInGetNumDevs() };
+            if devs == 0 {
+                shared.set_error("未检测到可用的麦克风输入设备".into());
+                return;
+            }
+            let event = unsafe { CreateEventW(ptr::null_mut(), 0, 0, ptr::null()) };
+            if event.is_null() {
+                shared.set_error("无法创建音频采集事件".into());
+                return;
+            }
+            let block_align = std::mem::size_of::<i16>() as u16;
+            let format = WaveFormatEx {
+                format_tag: WAVE_FORMAT_PCM,
+                channels: 1,
+                samples_per_sec: SOUND_PCM_SAMPLE_RATE_HZ,
+                avg_bytes_per_sec: SOUND_PCM_SAMPLE_RATE_HZ * u32::from(block_align),
+                block_align,
+                bits_per_sample: 16,
+                cb_size: 0,
+            };
+            let mut hwi: HWaveIn = ptr::null_mut();
+            let open_res = unsafe {
+                waveInOpen(
+                    &mut hwi,
+                    device_id,
+                    &format,
+                    event as usize,
+                    0,
+                    CALLBACK_EVENT,
+                )
+            };
+            if open_res != 0 || hwi.is_null() {
+                unsafe {
+                    CloseHandle(event);
+                }
+                shared.set_error(format!("无法打开 Windows 音频输入设备（错误码 {open_res}）"));
+                return;
+            }
+            event_slot.store(event as usize, Ordering::Release);
             let byte_len = (BLOCK_SAMPLES * std::mem::size_of::<i16>()) as u32;
             let mut pcm_buffers: Vec<Vec<i16>> = (0..BUFFER_COUNT)
                 .map(|_| vec![0_i16; BLOCK_SAMPLES])
@@ -723,6 +712,7 @@ impl PlatformCapture {
                 }
             }
 
+            event_slot.store(0, Ordering::Release);
             unsafe {
                 waveInStop(hwi);
                 waveInReset(hwi);
@@ -737,7 +727,6 @@ impl PlatformCapture {
         Ok(Self {
             stopping,
             event_addr,
-            worker: Some(worker),
         })
     }
 }
@@ -745,13 +734,11 @@ impl PlatformCapture {
 impl Drop for PlatformCapture {
     fn drop(&mut self) {
         self.stopping.store(true, Ordering::Release);
-        if self.event_addr != 0 {
+        let ev = self.event_addr.swap(0, Ordering::AcqRel);
+        if ev != 0 {
             unsafe {
-                SetEvent(self.event_addr as Handle);
+                SetEvent(ev as Handle);
             }
-        }
-        if let Some(handle) = self.worker.take() {
-            let _ = handle.join();
         }
     }
 }

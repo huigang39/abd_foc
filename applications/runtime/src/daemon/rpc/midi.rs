@@ -291,15 +291,15 @@ pub(super) fn handle(
             let switching_source = requested_source.is_some_and(|s| s != state.audio.live_source);
             if state.audio.mic_active && !switching_source {
                 state.audio.stop_mic();
-                state.push_log("info", "audio", "已停止电机扬声器/实时收音");
+                state.push_log("info", "audio", "已停止电机扬声器/麦克风");
                 state.revision += 1;
                 return Ok(state.build_full_state());
             }
             if !state.connected {
-                return Err("尚未连接关节设备，无法开启电机扬声器/实时收音".into());
+                return Err("尚未连接关节设备，无法开启电机扬声器/麦克风".into());
             }
             if !state.has_seqlock_mailbox() {
-                return Err("电机扬声器/实时收音需要通过 J-Link 连接关节".into());
+                return Err("电机扬声器/麦克风需要通过 J-Link 连接关节".into());
             }
             if state.gravity_running() {
                 return Err("重力控制进行中，无法开启实时音频流".into());

@@ -186,7 +186,7 @@ impl AudioStreamHost {
         if let Some(dev) = device_id {
             self.live_device_id = dev;
         }
-        if self.live_devices.is_empty() {
+        if self.live_source == AudioSourceKind::VirtualSpeaker && self.live_devices.is_empty() {
             self.live_devices = list_input_devices();
         }
         self.playing = false;
@@ -608,6 +608,11 @@ impl AudioStreamHost {
             self.mic_active = false;
             return Ok(true);
         };
+        if let Some(err) = mic.shared.take_error() {
+            self.stop_mic();
+            self.last_error = Some(err);
+            return Ok(true);
+        }
         if !drive_enabled {
             if self.stream_active_on_hw {
                 if let Some(addr) = pcm_addr

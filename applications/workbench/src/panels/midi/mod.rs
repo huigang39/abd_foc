@@ -503,7 +503,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             let active = mic_active_memo.get();
                             let cm = c_mic_btn.clone();
                             compact_btn_with_icon(
-                                if active { "收音中" } else { "收音" },
+                                "麦克风",
                                 Some("mic"),
                                 active,
                                 move || {
@@ -511,7 +511,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                         cm.push_toast(
                                             "warning",
                                             "未连接设备",
-                                            "请先通过 J-Link 连接关节后再开启实时收音",
+                                            "请先通过 J-Link 连接关节后再开启麦克风模式",
                                         );
                                         return;
                                     }

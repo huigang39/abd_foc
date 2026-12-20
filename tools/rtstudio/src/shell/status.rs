@@ -133,6 +133,28 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             }
         });
     });
+    let startup_sig = c.startup;
+    let startup_pending =
+        computed(move || startup_sig.get() != crate::cli_client::StartupStage::Ready);
+    let startup_elapsed = signal(0_u64);
+    let startup_started = std::time::Instant::now();
+    effect(move || {
+        if !startup_pending.get() {
+            return;
+        }
+        spawn(async move {
+            loop {
+                let secs = startup_started.elapsed().as_secs();
+                if startup_elapsed.get_untracked() != secs {
+                    startup_elapsed.set(secs);
+                }
+                if !startup_pending.get_untracked() {
+                    break;
+                }
+                nsh_core::element::next_frame().await;
+            }
+        });
+    });
     let c_state = c.clone();
     let state = computed(move || {
         let c = &c_state;
@@ -183,6 +205,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 let sp = c.startup_progress.get();
                 fraction = Some(sp.percent as f32 / 100.0);
                 right_badge = format!("{}%", sp.percent);
+                elapsed_seconds = Some(startup_elapsed.get());
                 ("accent", job_title, sp.detail)
             } else {
                 let proj = dc
@@ -672,7 +695,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                                     .items_center()
                                     .justify_end()
                                     .flex_shrink_0()
-                                    .when(fraction.is_some(), |slot| slot.w(px(48.)))
+                                    .when(fraction.is_some(), |slot| slot.min_w(px(48.)))
                                     .child(
                                         text(right_badge)
                                             .app_class("tabular-nums")
@@ -691,7 +714,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                                     .items_center()
                                     .justify_end()
                                     .flex_shrink_0()
-                                    .w(px(48.))
+                                    .min_w(px(48.))
                                     .child(
                                         text(format!("{seconds} s"))
                                             .app_class("tabular-nums")
