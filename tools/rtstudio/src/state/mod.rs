@@ -26,7 +26,7 @@ pub(crate) use telemetry::path_needs_fast_link;
 pub use telemetry::with_tracked_data;
 
 use crate::{
-    cli_client::{SharedOrchestrator, StartupStage, ToolPathsConfig},
+    cli_client::{SharedOrchestrator, StartupProgress, StartupStage, ToolPathsConfig},
     data_bind::DataContext,
     workbench::{build_dock_layout_from_json, load_workbench, sibling_rtstudio_for_project},
 };
@@ -62,6 +62,7 @@ pub struct StudioCtx {
     pub orch: SharedOrchestrator,
     pub app_owner: nsh_core::element::Owner,
     pub(crate) startup: Signal<StartupStage>,
+    pub(crate) startup_progress: Signal<StartupProgress>,
 
     pub workbench: Signal<Rc<Value>>,
     pub design: Signal<Rc<crate::theme::live::Style>>,

@@ -179,6 +179,11 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 right_badge = format!("{}%", p.percent);
                 elapsed_seconds = Some(p.seconds);
                 ("accent", job_title, p.detail.clone())
+            } else if c.startup.get() != crate::cli_client::StartupStage::Ready {
+                let sp = c.startup_progress.get();
+                fraction = Some(sp.percent as f32 / 100.0);
+                right_badge = format!("{}%", sp.percent);
+                ("accent", job_title, sp.detail)
             } else {
                 let proj = dc
                     .resolve(

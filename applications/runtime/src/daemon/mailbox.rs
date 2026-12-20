@@ -435,7 +435,7 @@ impl RtlinkDaemonState {
                 self.pending_tuning_mask = 0;
             } else if eff_flags == 0 && self.pending_sound_frame.is_some() {
                 self.sound_frame_dirty = false;
-                if !self.midi.playing || self.midi.paused {
+                if (!self.midi.playing || self.midi.paused) && !self.midi.is_live_active() {
                     self.pending_sound_frame = None;
                 }
             }
@@ -574,7 +574,9 @@ impl RtlinkDaemonState {
             self.started.elapsed().as_micros().hash(&mut h);
         }
         if let Some(snd) = self.pending_sound_frame {
-            snd[0].to_bits().hash(&mut h);
+            for v in snd {
+                v.to_bits().hash(&mut h);
+            }
         }
         if self.pending_tuning_mask != 0 {
             self.pending_tuning_mask.hash(&mut h);
@@ -593,7 +595,7 @@ impl RtlinkDaemonState {
         {
             return false;
         }
-        if self.pending_tuning_mask != 0 {
+        if self.pending_tuning_mask != 0 || self.sound_frame_dirty {
             return true;
         }
         let interval = spec.command_refresh_interval();
@@ -728,6 +730,26 @@ impl RtlinkDaemonState {
         let statusword = word(&buf, 124) as u16;
         self.revoke_faulted_enable(statusword);
         self.step_midi();
+
+        let audio_streaming = self.audio.is_active() || self.audio.mic_active;
+        let cmd_sig = self.desired_command_signature(statusword, &spec);
+        let audio_keepalive_due = audio_streaming
+            && self
+                .last_cmd_write_at
+                .is_none_or(|t| t.elapsed() >= Duration::from_millis(18));
+        if self.command_due(&spec, cmd_sig, Instant::now()) || audio_keepalive_due {
+            self.write_seqlock_mailbox_command(
+                |addr, data| jl.write(addr, data),
+                mbox_base,
+                &spec,
+                &buf,
+                Request::Command,
+                now_s,
+            )?;
+            self.last_cmd_write_at = Some(Instant::now());
+            self.last_cmd_signature = cmd_sig;
+        }
+
         {
             let pcm_addr = self.pcm_stream_addr();
             let drive_en = self.is_drive_enabled();
@@ -760,8 +782,12 @@ impl RtlinkDaemonState {
                 }
             }
         }
-        let cmd_sig = self.desired_command_signature(statusword, &spec);
-        if self.command_due(&spec, cmd_sig, Instant::now()) {
+
+        if audio_streaming
+            && self
+                .last_cmd_write_at
+                .is_some_and(|t| t.elapsed() >= Duration::from_millis(20))
+        {
             self.write_seqlock_mailbox_command(
                 |addr, data| jl.write(addr, data),
                 mbox_base,
@@ -787,6 +813,8 @@ impl RtlinkDaemonState {
         } else if self.last_diag_poll_at.is_none_or(|t| {
             let interval = if self.fault_reset.is_some() {
                 Duration::from_millis(40)
+            } else if audio_streaming {
+                Duration::from_millis(500)
             } else {
                 Duration::from_millis(250)
             };
@@ -1312,5 +1340,43 @@ mod tests {
             .unwrap();
         assert!(s.pending_sound_frame.is_none());
         assert!(!s.sound_frame_dirty);
+    }
+
+    #[test]
+    fn seqlock_mailbox_retains_live_keyboard_sound_frame_while_track_stopped() {
+        let mut s = RtlinkDaemonState::initialize(None, None);
+        s.connected = true;
+        s.midi.playing = false;
+        s.midi.live_note_on(69, 100); // A4 = 440 Hz
+        assert!(s.midi.is_live_active());
+        // First live step emits SOUND_SETTINGS_MAGIC, second emits chord frame.
+        let settings_frame = s.midi.step_live_mailbox_sound(0.004, 5.0).unwrap();
+        s.pending_sound_frame = Some(settings_frame);
+        s.sound_frame_dirty = true;
+        let spec = MailboxProtocolSpec::default();
+        let snap = feedback(2, 4, spec.session_id());
+        let write = |_addr: u32, _data: &[u8]| Ok(());
+
+        s.write_seqlock_mailbox_command(write, 0, &spec, &snap, Request::Command, 0.0)
+            .unwrap();
+        assert_eq!(s.pending_sound_frame, Some(settings_frame));
+        assert!(!s.sound_frame_dirty);
+
+        let chord_frame = s.midi.step_live_mailbox_sound(0.004, 5.0).unwrap();
+        s.pending_sound_frame = Some(chord_frame);
+        s.sound_frame_dirty = true;
+        s.write_seqlock_mailbox_command(write, 0, &spec, &snap, Request::Command, 0.005)
+            .unwrap();
+        assert_eq!(s.pending_sound_frame, Some(chord_frame));
+        assert!(!s.sound_frame_dirty);
+
+        s.midi.live_all_off();
+        let stop_frame = s.midi.step_live_mailbox_sound(0.004, 5.0).unwrap();
+        assert!(!s.midi.is_live_active());
+        s.pending_sound_frame = Some(stop_frame);
+        s.sound_frame_dirty = true;
+        s.write_seqlock_mailbox_command(write, 0, &spec, &snap, Request::Command, 0.01)
+            .unwrap();
+        assert!(s.pending_sound_frame.is_none());
     }
 }

@@ -96,6 +96,44 @@ pub(super) fn sensorless_switch_state(
     }
 }
 
+pub(super) fn torque_loop_switch_state(
+    fast: &Value,
+    pending: bool,
+    default_tip: &str,
+) -> SensorlessSwitchState {
+    if fast["connected"] != true {
+        return SensorlessSwitchState {
+            checked: None,
+            locked: true,
+            tooltip: None,
+        };
+    }
+    let tl = &fast["torqueLoop"];
+    if tl["supported"] != true {
+        return SensorlessSwitchState {
+            checked: None,
+            locked: true,
+            tooltip: Some("当前固件未启用力矩闭环".to_owned()),
+        };
+    }
+    let available = tl["available"] == true;
+    let busy = pending || tl["busy"] == true || fast["faultResetPending"] == true;
+    let checked = tl["enabled"] == true;
+    let locked = busy || !available;
+    let tooltip = if !available {
+        Some("当前固件或 PDO 档位暂不支持力矩闭环 PDO 动态切换，请重新编译烧录固件或启用 RxPdoTuning".to_owned())
+    } else if !locked && !default_tip.is_empty() {
+        Some(default_tip.to_owned())
+    } else {
+        None
+    };
+    SensorlessSwitchState {
+        checked: Some(checked),
+        locked,
+        tooltip,
+    }
+}
+
 pub(super) fn render_row(ctx: &StudioCtx, items: &[Value]) -> AnyElement {
     let mut row = view().flex().flex_row().items_center().gap_3();
     for config in items {
@@ -107,6 +145,9 @@ pub(super) fn render_row(ctx: &StudioCtx, items: &[Value]) -> AnyElement {
 pub(super) fn render(ctx: &StudioCtx, config: &Value) -> AnyElement {
     if config["kind"] == "sensorless" {
         return render_sensorless(ctx, config);
+    }
+    if config["kind"] == "torque_loop" {
+        return render_torque_loop(ctx, config);
     }
     let Some(key) = config["key"].as_str().filter(|key| !key.is_empty()) else {
         return view().into_element();
@@ -238,6 +279,82 @@ fn render_sensorless(ctx: &StudioCtx, config: &Value) -> AnyElement {
                     };
                     write.call_rtlink(
                         "control.set_sensorless",
+                        json!({
+                            "enabled": *next,
+                            "expectedSessionId": fast.get_untracked()["deviceSessionId"]
+                        }),
+                        Some(&msg),
+                    );
+                },
+            ))
+            .when_some(tooltip, |v, msg| {
+                v.tooltip(
+                    view()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(pal::POPOVER_BG)
+                        .border_1()
+                        .border_color(pal::control_border())
+                        .child(text(msg).text_xs().text_color(pal::TEXT_PRIMARY)),
+                )
+            })
+            .into_element()
+    })
+    .into_element()
+}
+
+fn render_torque_loop(ctx: &StudioCtx, config: &Value) -> AnyElement {
+    let title = config["label"].as_str().unwrap_or("力矩闭环").to_owned();
+    let tip = config["tooltip"]
+        .as_str()
+        .unwrap_or("通过 PDO 实时切换力矩闭环")
+        .to_owned();
+    let test_id = config["testId"]
+        .as_str()
+        .unwrap_or("motion-torque-loop")
+        .to_owned();
+    let fast = ctx.link_fast;
+    let connecting = ctx.connection_pending;
+    let default_tip = tip.clone();
+    let state = computed(move || {
+        torque_loop_switch_state(&fast.get(), connecting.get(), &default_tip)
+    });
+    let c = ctx.clone();
+    dynamic(move || {
+        let current = state.get();
+        let checked = current.checked.unwrap_or(false);
+        let locked = current.locked;
+        let write = c.clone();
+        let toast_label = title.clone();
+        let tooltip = current.tooltip.clone();
+        view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1p5()
+            .child(
+                text(title.clone())
+                    .text_xs()
+                    .text_color(pal::TEXT_SECONDARY),
+            )
+            .child(toggle(
+                &test_id,
+                title.clone(),
+                checked,
+                locked,
+                move |next: &bool| {
+                    let live = state.get_untracked();
+                    if live.locked || live.checked != Some(!*next) {
+                        return;
+                    }
+                    let msg = if *next {
+                        format!("{toast_label}已开启")
+                    } else {
+                        format!("{toast_label}已关闭")
+                    };
+                    write.call_rtlink(
+                        "control.set_torque_loop",
                         json!({
                             "enabled": *next,
                             "expectedSessionId": fast.get_untracked()["deviceSessionId"]
@@ -404,5 +521,37 @@ mod tests {
         );
         assert_eq!(configs(&json!({"switch":{"key":"param.42C0"}})).len(), 1);
         assert!(configs(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn torque_loop_pdo_switch_tracks_support_availability_and_enabled() {
+        let offline = torque_loop_switch_state(&json!({"connected": false}), false, "tip");
+        assert_eq!(offline.checked, None);
+        assert!(offline.locked);
+
+        let unsupported = torque_loop_switch_state(
+            &json!({"connected": true, "torqueLoop": {"supported": false}}),
+            false,
+            "tip",
+        );
+        assert_eq!(unsupported.checked, None);
+        assert!(unsupported.locked);
+
+        let unavailable = torque_loop_switch_state(
+            &json!({"connected": true, "torqueLoop": {"supported": true, "available": false, "enabled": true, "busy": false}}),
+            false,
+            "tip",
+        );
+        assert_eq!(unavailable.checked, Some(true));
+        assert!(unavailable.locked);
+
+        let ready = torque_loop_switch_state(
+            &json!({"connected": true, "torqueLoop": {"supported": true, "available": true, "enabled": true, "busy": false}}),
+            false,
+            "tip",
+        );
+        assert_eq!(ready.checked, Some(true));
+        assert!(!ready.locked);
+        assert_eq!(ready.tooltip.as_deref(), Some("tip"));
     }
 }

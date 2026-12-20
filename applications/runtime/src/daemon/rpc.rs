@@ -63,13 +63,14 @@ pub(super) fn handle_with_progress(
         "state.get" | "state.full" => Ok(state.build_full_state()),
         "state.fast" => Ok(state.build_fast_state()),
         "workflow.start" | "gravity.start_id" | "gravity.toggle_comp" | "midi.toggle_play"
-        | "midi.live_note" | "audio.toggle_play" | "audio.mic_toggle" | "waveform.toggle" | "control.set_sensorless" | "control.tune" if state.jog_deadline.is_some() => {
+        | "midi.live_note" | "audio.toggle_play" | "audio.mic_toggle" | "waveform.toggle" | "control.set_sensorless" | "control.set_torque_loop" | "control.tune" if state.jog_deadline.is_some() => {
             Err("限时试转尚未结束，请先失能停机".into())
         }
         "conn.set"
         | "conn.toggle_enable"
         | "control.zero"
         | "control.set_sensorless"
+        | "control.set_torque_loop"
         | "control.tune"
         | "workflow.start"
         | "gravity.start_id"
@@ -594,6 +595,10 @@ pub(super) fn handle_with_progress(
         }
         "control.set_sensorless" => {
             state.set_sensorless(params)?;
+            Ok(state.build_fast_state())
+        }
+        "control.set_torque_loop" => {
+            state.set_torque_loop(params)?;
             Ok(state.build_fast_state())
         }
         "control.tune" => {

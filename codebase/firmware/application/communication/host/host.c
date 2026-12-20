@@ -45,7 +45,8 @@ void host_init_checked(HostState *host_state, volatile HostMailbox *mailbox) {
 bool host_stage_pdo_tuning(HostState *state,
                            uint32_t mask,
                            const float values[HOST_TUNING_SLOT_COUNT]) {
-    if (!state || !values || !mask || (mask & ~HOST_TUNING_MASK_ALL) != 0u)
+    if (!state || !values || !mask || (mask & ~HOST_TUNING_MASK_ALL) != 0u ||
+        (mask & HOST_TUNING_TORQUE_LOOP_MASK) == HOST_TUNING_TORQUE_LOOP_MASK)
         return false;
     for (unsigned i = 0u; i < HOST_TUNING_SLOT_COUNT; ++i) {
         if ((mask & (1u << i)) != 0u && !isfinite(values[i]))
@@ -56,6 +57,10 @@ bool host_stage_pdo_tuning(HostState *state,
             state->pdo_tuning_values[i] = values[i];
             state->pdo_tuning_mask |= (1u << i);
         }
+    }
+    if (mask & HOST_TUNING_TORQUE_LOOP_MASK) {
+        state->pdo_tuning_mask = (state->pdo_tuning_mask & ~HOST_TUNING_TORQUE_LOOP_MASK) |
+                                 (mask & HOST_TUNING_TORQUE_LOOP_MASK);
     }
     return true;
 }
@@ -155,6 +160,7 @@ static void accept(HostState *host_state,
     const uint32_t tuning_mask = tuning_write ? raw_values[12] : 0u;
     if (tuning_write &&
         ((flags & 64u) || (tuning_mask & ~HOST_TUNING_MASK_ALL) != 0u ||
+         (tuning_mask & HOST_TUNING_TORQUE_LOOP_MASK) == HOST_TUNING_TORQUE_LOOP_MASK ||
          raw_values[13] != 0u || raw_values[14] != 0u))
         valid = false;
     if (!review_action && (flags & 1u) && !ripple && !drive_config->calibration_enabled)

@@ -39,6 +39,7 @@ impl RtlinkDaemonState {
         self.finish_fault_reset(Err("连接已中断，未确认故障解除".into()));
         self.reset_motion_commands();
         self.sensorless_enabled = false;
+        self.torque_loop_override = None;
         for key in ["cal_command", "cal_confirm"] {
             if let Some(value) = self.rxpdo_values.get_mut(key) {
                 *value = json!(0);
@@ -58,6 +59,7 @@ impl RtlinkDaemonState {
         self.connected = false;
         self.audio.on_disconnect();
         self.host_capabilities = None;
+        self.host_features = None;
         self.reset_link_commands();
         self.parameters.reset();
         self.actual_sample_hz = 0.0;

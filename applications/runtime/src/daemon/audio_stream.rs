@@ -7,13 +7,13 @@ use actuator_motion::midi::{
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-const PREFILL_BYTES: usize = 3072;
-const REFILL_LOW_WATER: usize = 3200;
+const PREFILL_BYTES: usize = 1536; // 96 ms @ 16 kHz (keeps J-Link prefill burst well under command timeout)
+const REFILL_LOW_WATER: usize = 2800;
 const MIC_PREFILL_BYTES: usize = 640; // 40 ms @ 16 kHz
 const MIC_TARGET_BUFFERED: usize = 1280; // 80 ms @ 16 kHz
 const MIC_PUSH_INTERVAL: Duration = Duration::from_millis(8);
 const RING_GUARD_BYTES: usize = 64;
-const MAX_CHUNK_PER_TICK: usize = 1024;
+const MAX_CHUNK_PER_TICK: usize = 640; // 40 ms @ 16 kHz per J-Link write burst
 const PUSH_MIN_INTERVAL: Duration = Duration::from_millis(12);
 
 pub struct AudioStreamHost {
@@ -828,26 +828,22 @@ mod tests {
         host.load_track(make_test_track(5000));
         host.resume_or_start().unwrap();
 
-        // First tick prefills 3072 bytes and activates stream.
+        // First tick prefills PREFILL_BYTES and activates stream.
         host.tick_jlink(Some(base), true, 1.5, false, false, 10.0, read, write)
             .unwrap();
         assert!(host.playing);
-        assert_eq!(host.write_pos, 3072);
+        assert_eq!(host.write_pos as usize, PREFILL_BYTES);
         let flags = u32::from_le_bytes(mem.borrow()[16..20].try_into().unwrap());
         assert_eq!(flags, SOUND_PCM_FLAG_ACTIVE);
 
-        // Simulate firmware consuming 2500 bytes, then force next push across ring wrap-around.
-        mem.borrow_mut()[28..32].copy_from_slice(&2500u32.to_le_bytes());
-        host.last_push_at = None;
-        host.tick_jlink(Some(base), true, 1.5, false, false, 10.0, read, write)
-            .unwrap();
-        assert_eq!(host.write_pos, 4096);
-
-        // Consume more and push remainder (904 bytes wrapping to offset 0 of ring!).
-        mem.borrow_mut()[28..32].copy_from_slice(&3600u32.to_le_bytes());
-        host.last_push_at = None;
-        host.tick_jlink(Some(base), true, 1.5, false, false, 10.0, read, write)
-            .unwrap();
+        // Pump chunks across the 4096-byte ring boundary until all 5000 samples are written.
+        while (host.write_pos as usize) < 5000 {
+            let consumed = host.write_pos.saturating_sub(256);
+            mem.borrow_mut()[28..32].copy_from_slice(&consumed.to_le_bytes());
+            host.last_push_at = None;
+            host.tick_jlink(Some(base), true, 1.5, false, false, 10.0, read, write)
+                .unwrap();
+        }
         assert_eq!(host.write_pos, 5000);
         // Verify wrapped byte at ring[0] equals sample[4096] == (4096 & 0xff) == 0.
         assert_eq!(mem.borrow()[SOUND_PCM_HEADER_BYTES], 0u8);

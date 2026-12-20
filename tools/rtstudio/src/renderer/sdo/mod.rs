@@ -43,8 +43,8 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
         .child(dynamic(move || {
             let current = source.get();
             let (title, read) = match current.as_str() {
-                "pending" => ("正在读取设备参数…", false),
-                "failed" => ("读取设备参数失败", true),
+                "pending" => ("正在读取 SDO…", false),
+                "failed" => ("读取 SDO 失败", true),
                 "profile"
                     if !full.get()["sdoEntries"]
                         .as_array()
@@ -67,7 +67,7 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                 .gap_2()
                 .p_3()
                 .bg(pal::app_bg())
-                .child(icon_svg("sliders", 24.).text_color(pal::TEXT_MUTED))
+                .child(icon_svg("sdo", 24.).text_color(pal::TEXT_MUTED))
                 .child(
                     text(title)
                         .text_sm()

@@ -20,7 +20,9 @@ use toolbar::*;
 mod startup;
 mod telemetry;
 use crate::{
-    cli_client::{CliOrchestrator, SharedOrchestrator, StartupStage, ToolPathsConfig},
+    cli_client::{
+        CliOrchestrator, SharedOrchestrator, StartupProgress, StartupStage, ToolPathsConfig,
+    },
     data_bind::DataContext,
     renderer::render_workspace,
     state::{
@@ -138,14 +140,16 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
     let (show_value_labels, position_view, scope_selections, scope_groups) =
         StudioCtx::load_scope_settings();
     let workbench = signal(Rc::new(loaded_wb.doc));
+    let initial_stage = if provided {
+        StartupStage::LoadingProject
+    } else {
+        StartupStage::CheckingTools
+    };
     let ctx = StudioCtx {
         orch: Arc::clone(&orch),
         app_owner: nsh_core::element::Owner::current(),
-        startup: signal(if provided {
-            StartupStage::LoadingProject
-        } else {
-            StartupStage::CheckingTools
-        }),
+        startup: signal(initial_stage),
+        startup_progress: signal(StartupProgress::for_stage(initial_stage)),
         guide: guide::Guide::new(workbench),
         workbench,
         design: signal(Rc::new(crate::theme::live::Style::default())),

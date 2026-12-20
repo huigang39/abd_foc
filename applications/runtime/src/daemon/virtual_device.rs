@@ -379,6 +379,11 @@ impl VirtualActuatorInner {
                     }
                 }
             }
+            let want_en = (mask & motion::tuning::TUNING_TORQUE_LOOP_ENABLE) != 0;
+            let want_dis = (mask & motion::tuning::TUNING_TORQUE_LOOP_DISABLE) != 0;
+            if want_en ^ want_dis {
+                self.set_param_active(0x42C0, if want_en { 1.0 } else { 0.0 });
+            }
         }
 
         let reset_bit = (cw & 0x0080) != 0;
@@ -675,7 +680,14 @@ impl VirtualActuatorInner {
         put_f32(&mut self.mbox, 244, self.cmd_target_trq);
         self.mbox[248..250].copy_from_slice(&self.cmd_controlword.to_le_bytes());
         self.mbox[250] = self.cmd_mode as u8;
-        self.mbox[251] = 3;
+        let tl_on = self.param_value(0x42C0).is_some_and(|v| v != 0.0);
+        self.mbox[251] = 3
+            | motion::tuning::HOST_FEATURE_TORQUE_LOOP_PDO
+            | if tl_on {
+                motion::tuning::HOST_FEATURE_TORQUE_CLOSED_LOOP
+            } else {
+                0
+            };
         put_u32(&mut self.mbox, 252, 0);
 
         let crc =

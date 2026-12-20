@@ -41,6 +41,8 @@ impl RtlinkDaemonState {
         self.excitation_freq_hz.to_bits().hash(&mut h);
         self.waveform_running.hash(&mut h);
         self.host_capabilities.hash(&mut h);
+        self.host_features.hash(&mut h);
+        self.torque_loop_override.hash(&mut h);
         self.sensorless_enabled.hash(&mut h);
         self.sensorless_available().hash(&mut h);
         self.wave_target.hash_into(&mut h);

@@ -700,7 +700,7 @@ impl RtlinkDaemonState {
                 self.pending_tuning_mask = 0;
             } else if eff_flags == 0 && self.pending_sound_frame.is_some() {
                 self.sound_frame_dirty = false;
-                if !self.midi.playing || self.midi.paused {
+                if (!self.midi.playing || self.midi.paused) && !self.midi.is_live_active() {
                     self.pending_sound_frame = None;
                 }
             }

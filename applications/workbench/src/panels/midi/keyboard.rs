@@ -9,7 +9,7 @@ use nsh_core::{
 use rtstudio_ui::{
     canvas_plot::{rect_bounds, rgb_c, rgba_c},
     theme::{dark, pal},
-    widgets::{compact_btn, status_badge},
+    widgets::compact_btn,
 };
 use std::collections::{BTreeSet, HashMap};
 
@@ -514,7 +514,6 @@ pub(super) fn render(ctx: &StudioCtx, is_conn: bool, local: LocalMidi) -> AnyEle
         .border_b_1()
         .border_color(pal::BORDER)
         .child(dynamic(move || {
-            let is_f = focused.get();
             let mut active = pressed.get();
             for p in sustained.get() {
                 active.insert(p);
@@ -528,22 +527,16 @@ pub(super) fn render(ctx: &StudioCtx, is_conn: bool, local: LocalMidi) -> AnyEle
                     .collect::<Vec<_>>()
                     .join(" · ")
             };
-            let mut row = view().flex().flex_row().items_center().gap_2();
-            if is_f && is_conn {
-                row = row.child(status_badge("键盘直连电机", "success"));
-            }
-            row.child(
-                text(txt)
-                    .app_class("tabular-nums")
-                    .text_size(px(11.0))
-                    .font_family(pal::FONT_MONO)
-                    .text_color(if active.is_empty() {
-                        pal::TEXT_MUTED
-                    } else {
-                        pal::TEXT_PRIMARY
-                    }),
-            )
-            .into_element()
+            text(txt)
+                .app_class("tabular-nums")
+                .text_size(px(11.0))
+                .font_family(pal::FONT_MONO)
+                .text_color(if active.is_empty() {
+                    pal::TEXT_MUTED
+                } else {
+                    pal::TEXT_PRIMARY
+                })
+                .into_element()
         }))
         .child(
             view()

@@ -392,11 +392,14 @@ fn group_view(
             } else if !preview {
                 rows = rows.child(dynamic(move || {
                     let msg = if needs_stop.get() {
-                        "需失能后调整"
+                        Some("需失能后调整")
                     } else if !pdo_ready.get() {
-                        "当前精简 PDO 档位未启用在线调参"
+                        Some("当前精简 PDO 档位未启用在线调参")
                     } else {
-                        "PDO 实时生效 · 持久化请至 SDO 页面保存"
+                        None
+                    };
+                    let Some(msg) = msg else {
+                        return view().into_element();
                     };
                     text(msg)
                         .text_xs()
@@ -453,7 +456,9 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
             return view().into_element();
         }
         let reader = c.clone();
-        let header = (!preview && has_firmware_sdo.get()).then(|| {
+        let has_sdo = has_firmware_sdo.get();
+        let pdo_avail = fast.get()["pdoTuningSupported"] == true;
+        let header = (!preview && (has_sdo || pdo_avail)).then(|| {
             dynamic(move || {
                 let reader = reader.clone();
                 action_btn_flex(
@@ -464,8 +469,13 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
                     false,
                     true,
                     move || {
-                        if source.get_untracked() == Some(src) {
-                            rtstudio_ui::state::sdo::SdoAction::Read.send(&reader, json!({}));
+                        if source.get_untracked() != Some(src) {
+                            return;
+                        }
+                        if has_sdo {
+                            reader.call_rtlink("sdo.refresh", json!({}), Some("PDO 参数已读取"));
+                        } else {
+                            reader.call_rtlink("state.get", json!({}), Some("PDO 参数已读取"));
                         }
                     },
                 )

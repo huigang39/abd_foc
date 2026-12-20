@@ -535,26 +535,33 @@ pub fn paint_audio_waveform_canvas(
         .line_to(track_x + track_w, mid_y)
         .stroke();
 
-    // Single-layer RMS loudness waveform bars for [start, end]
+    // Single-layer RMS loudness waveform bars anchored to song-time buckets (zero scroll shimmer)
     let head_x = track_x + (((cursor_s - start) / span) as f32) * track_w;
     if !peaks.is_empty() {
         let n = peaks.len();
         let has_rms = rms.len() == n;
-        let target_bars = ((track_w / 3.2).floor() as usize).clamp(32, 480);
-        let slot_w = track_w / target_bars as f32;
+        let target_bars = ((track_w / 3.4).floor() as usize).clamp(32, 420);
+        let visible_buckets = ((span / dur) * n as f64).max(1.0);
+        let stride = (visible_buckets / target_bars as f64).ceil().max(1.0) as usize;
+        let bar_dt = (stride as f64 / n as f64) * dur;
+        let slot_w = ((bar_dt / span) as f32) * track_w;
         let bar_w = (slot_w * 0.72).clamp(1.4, 5.5);
         let max_half = wave_h * 0.45;
         let radius = px((bar_w * 0.45).min(2.0));
-        for b in 0..target_bars {
-            let t0 = start + (b as f64 / target_bars as f64) * span;
-            let t1 = start + ((b + 1) as f64 / target_bars as f64) * span;
-            if t0 > dur {
+
+        let k_start = (start / bar_dt).floor().max(0.0) as usize;
+        let k_end = ((end.min(dur) / bar_dt).ceil().max(0.0) as usize).min(n.div_ceil(stride));
+        for k in k_start..k_end {
+            let lo = k * stride;
+            if lo >= n {
                 break;
             }
-            let i0 = ((t0 / dur) * n as f64).floor() as usize;
-            let i1 = (((t1 / dur) * n as f64).ceil() as usize).max(i0 + 1);
-            let lo = i0.min(n - 1);
-            let hi = i1.min(n);
+            let hi = (lo + stride).min(n);
+            let t_mid = ((lo as f64 + hi as f64) * 0.5 / n as f64) * dur;
+            let cx = track_x + (((t_mid - start) / span) as f32) * track_w;
+            if cx + bar_w * 0.5 < track_x || cx - bar_w * 0.5 > track_x + track_w {
+                continue;
+            }
             let mut pk = 0u8;
             let mut rms_sum = 0u32;
             for idx in lo..hi {
@@ -570,20 +577,24 @@ pub fn paint_audio_waveform_canvas(
             } else {
                 f32::from(pk) / 255.0 * 0.65
             };
-            let cx = track_x + (b as f32 + 0.5) * slot_w;
             let half = (amp * max_half).max(1.2);
-            let played = t0 + 0.5 * (t1 - t0) <= cursor_s;
+            let played = t_mid <= cursor_s;
             let col = if played { bar_played } else { bar_idle };
             let alpha = if played {
                 if playing { 0.96 } else { 0.84 }
             } else {
                 0.78
             };
+            let x0 = (cx - bar_w * 0.5).max(track_x);
+            let x1 = (cx + bar_w * 0.5).min(track_x + track_w);
+            if x1 <= x0 {
+                continue;
+            }
             p = p
                 .fill_style(rgba_c(col[0], col[1], col[2], alpha))
                 .begin_path()
                 .round_rect(
-                    rect_bounds(cx - bar_w * 0.5, mid_y - half, bar_w, half * 2.0),
+                    rect_bounds(x0, mid_y - half, x1 - x0, half * 2.0),
                     radius,
                 )
                 .fill();

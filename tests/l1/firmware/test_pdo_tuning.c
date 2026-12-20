@@ -189,8 +189,66 @@ static void test_canfd_tuning_frame_updates_ram_directly(void) {
     assert(drive.config.torque.controller.kt == 1.0f);
 }
 
+static void test_pdo_torque_closed_loop_toggle_resets_controller(void) {
+    DriveConfig limits = sample_config();
+    DriveState drive = {.configured = true, .config = limits};
+    drive.torque.controller.reference_nm = 3.5f;
+    drive.torque.compensation_nm = 1.2f;
+    drive.torque.friction.output_a = 1.75f;
+    DriveOutput prev = {.offset_ready = true, .alignment_ready = true};
+    HostState host;
+    volatile HostMailbox mailbox;
+    host_init(&host, &mailbox);
+
+    EthercatCommand claim = {.controlword = 0u, .mode = 9, .sequence = 1u};
+    ethercat_publish_command(&mailbox, 88u, &claim, 1u);
+    DriveCommand cmd = host_command(&host, &mailbox, 1000u, &drive.config, &prev);
+    assert(cmd.valid && drive.config.torque.controller.enabled);
+
+    /* Dynamically disable torque closed-loop via PDO without touching SDO */
+    EthercatCommand disable_tl = {
+        .controlword = (uint16_t)(6u | HOST_CONTROLWORD_TUNING_WRITE),
+        .mode = 9,
+        .sequence = 2u,
+        .tuning_mask = HOST_TUNING_TORQUE_LOOP_DISABLE,
+    };
+    ethercat_publish_command(&mailbox, 88u, &disable_tl, 1u);
+    cmd = host_command(&host, &mailbox, 2000u, &drive.config, &prev);
+    assert(cmd.valid);
+    host_parameters(&host, &drive, &limits);
+    assert(!drive.config.torque.controller.enabled);
+    assert(drive.torque.controller.reference_nm == 0.0f);
+    assert(drive.torque.compensation_nm == 0.0f);
+    assert(drive.torque.friction.output_a == 1.75f);
+
+    /* Dynamically re-enable torque closed-loop via PDO */
+    EthercatCommand enable_tl = {
+        .controlword = (uint16_t)(6u | HOST_CONTROLWORD_TUNING_WRITE),
+        .mode = 9,
+        .sequence = 3u,
+        .tuning_mask = HOST_TUNING_TORQUE_LOOP_ENABLE,
+    };
+    ethercat_publish_command(&mailbox, 88u, &enable_tl, 1u);
+    cmd = host_command(&host, &mailbox, 3000u, &drive.config, &prev);
+    assert(cmd.valid);
+    host_parameters(&host, &drive, &limits);
+    assert(drive.config.torque.controller.enabled);
+
+    /* Setting both enable and disable simultaneously must be rejected */
+    EthercatCommand conflict = {
+        .controlword = (uint16_t)(6u | HOST_CONTROLWORD_TUNING_WRITE),
+        .mode = 9,
+        .sequence = 4u,
+        .tuning_mask = HOST_TUNING_TORQUE_LOOP_ENABLE | HOST_TUNING_TORQUE_LOOP_DISABLE,
+    };
+    ethercat_publish_command(&mailbox, 88u, &conflict, 1u);
+    cmd = host_command(&host, &mailbox, 4000u, &drive.config, &prev);
+    assert(!cmd.valid && host.command_bad);
+}
+
 int main(void) {
     test_ethercat_bridge_and_mailbox_pdo_tuning();
     test_canfd_tuning_frame_updates_ram_directly();
+    test_pdo_torque_closed_loop_toggle_resets_controller();
     return 0;
 }

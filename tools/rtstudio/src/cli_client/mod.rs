@@ -34,6 +34,35 @@ pub(crate) enum StartupStage {
     Ready,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct StartupProgress {
+    pub stage: StartupStage,
+    pub detail: String,
+    pub percent: u8,
+    pub compiled: usize,
+    pub recent_lines: Vec<String>,
+}
+
+impl StartupProgress {
+    pub(crate) fn for_stage(stage: StartupStage) -> Self {
+        let (percent, detail) = match stage {
+            StartupStage::CheckingTools => (5, "正在检查配套工具状态…"),
+            StartupStage::WaitingForCargo => (10, "正在等待 Cargo 释放文件锁…"),
+            StartupStage::BuildingTools => (12, "正在准备编译配套工具…"),
+            StartupStage::StartingServices => (92, "正在启动 rtcode / rtlink / rtscope 后台服务…"),
+            StartupStage::LoadingProject => (96, "正在加载工程配置与设备状态…"),
+            StartupStage::Ready => (100, "就绪"),
+        };
+        Self {
+            stage,
+            detail: detail.into(),
+            percent,
+            compiled: 0,
+            recent_lines: Vec::new(),
+        }
+    }
+}
+
 pub struct CliOrchestrator {
     config: RwLock<ToolPathsConfig>,
     discovered: RwLock<DiscoveredTools>,
@@ -171,12 +200,12 @@ impl CliOrchestrator {
         &self,
         initial_project: Option<&Path>,
         initial_profile: Option<&Path>,
-        progress: impl Fn(StartupStage),
+        progress: impl Fn(StartupProgress),
     ) -> Result<(), String> {
         let mut runtime = self.runtime_dir.lock().unwrap_or_else(|e| e.into_inner());
         let cfg = self.config();
         *runtime = workspace::prepare(&cfg, &progress)?;
-        progress(StartupStage::StartingServices);
+        progress(StartupProgress::for_stage(StartupStage::StartingServices));
         self.connect_or_spawn_all_inner(
             initial_project,
             initial_profile,

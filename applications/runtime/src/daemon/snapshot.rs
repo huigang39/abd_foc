@@ -82,6 +82,7 @@ impl RtlinkDaemonState {
             "motionResetRevision": self.motion_reset_revision,
             "jogActive": self.jog_deadline.is_some(),
             "sensorless": self.sensorless_snapshot(),
+            "torqueLoop": self.torque_loop_snapshot(),
             "pdoTuningSupported": self.pdo_tuning_supported(),
             "targetUnit": target_unit,
             "targetMax": target_max,

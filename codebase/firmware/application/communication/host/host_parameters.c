@@ -1,6 +1,7 @@
 #include "host.h"
 #include "calibration.h"
 #include <math.h>
+#include <string.h>
 
 static void apply_pdo_tuning(HostState *host_state, DriveState *drive, const DriveConfig *limits) {
     const uint32_t mask = host_state->pdo_tuning_mask;
@@ -47,6 +48,15 @@ static void apply_pdo_tuning(HostState *host_state, DriveState *drive, const Dri
             return;
         next.position.kp = staged[4];
     }
+    const bool want_torque_enable = (mask & HOST_TUNING_TORQUE_LOOP_ENABLE) != 0u;
+    const bool want_torque_disable = (mask & HOST_TUNING_TORQUE_LOOP_DISABLE) != 0u;
+    if (want_torque_enable && want_torque_disable)
+        return;
+    if (want_torque_enable || want_torque_disable) {
+        if (!limits->torque.controller.enabled)
+            return;
+        next.torque.controller.enabled = want_torque_enable;
+    }
     if (mask & (HOST_TUNING_TORQUE_KT | HOST_TUNING_TORQUE_KS | HOST_TUNING_TORQUE_KV)) {
         if (!limits->torque.controller.enabled)
             return;
@@ -67,6 +77,16 @@ static void apply_pdo_tuning(HostState *host_state, DriveState *drive, const Dri
         }
         if (!torque_controller_validate(&next.torque.controller))
             return;
+    }
+    if (drive->config.torque.controller.enabled != next.torque.controller.enabled) {
+        memset(&drive->torque.controller, 0, sizeof(drive->torque.controller));
+        drive->torque.compensation_nm = 0.0f;
+        drive->torque.damping_nm = 0.0f;
+        drive->torque.report_harmonics = (ReportHarmonics){0};
+        drive->torque.motion_reference_valid = false;
+        drive->torque.reference_speed_rad_s = 0.0f;
+        memset(&drive->torque.dob, 0, sizeof(drive->torque.dob));
+        memset(&drive->torque.vibration_damping, 0, sizeof(drive->torque.vibration_damping));
     }
     drive->config = next;
 }

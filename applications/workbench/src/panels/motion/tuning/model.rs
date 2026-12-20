@@ -54,6 +54,17 @@ fn switch_enabled_in_profile(state: &Value, key: &str) -> bool {
         })
 }
 
+fn enable_key_active(state: &Value, key: &str, fallback_profile: bool) -> bool {
+    if key == "param.42C0" && state["torqueLoop"]["supported"] == true {
+        return state["torqueLoop"]["enabled"] == true;
+    }
+    if fallback_profile {
+        switch_enabled_in_profile(state, key)
+    } else {
+        live_switch(state, key).is_some_and(|(_, checked)| checked)
+    }
+}
+
 impl Source {
     pub(super) fn resolve(fast: &Value, full: &Value) -> Option<Self> {
         if fast["connected"] == false && full["connected"] == false {
@@ -81,9 +92,11 @@ impl Source {
             }
             Self::Device(session) if Session::read(state) == Some(session) => {
                 if state["sdoSource"] == "firmware" {
-                    if group.enable_key.as_deref().is_some_and(|key| {
-                        !live_switch(state, key).is_some_and(|(_, checked)| checked)
-                    }) {
+                    if group
+                        .enable_key
+                        .as_deref()
+                        .is_some_and(|key| !enable_key_active(state, key, false))
+                    {
                         return Vec::new();
                     }
                     group_gains(&state["sdoEntries"], group, false, None)
@@ -91,7 +104,7 @@ impl Source {
                     if group
                         .enable_key
                         .as_deref()
-                        .is_some_and(|key| !switch_enabled_in_profile(state, key))
+                        .is_some_and(|key| !enable_key_active(state, key, true))
                     {
                         return Vec::new();
                     }

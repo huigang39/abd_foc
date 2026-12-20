@@ -80,7 +80,7 @@ const KSDATAFORMAT_SUBTYPE_PCM: Guid = Guid {
     data4: [0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71],
 };
 
-#[repr(C)]
+#[repr(C, packed)]
 struct WaveFormatEx {
     format_tag: u16,
     channels: u16,
@@ -98,6 +98,12 @@ struct WaveFormatExtensible {
     channel_mask: u32,
     sub_format: Guid,
 }
+
+const _: () = {
+    assert!(std::mem::size_of::<WaveFormatEx>() == 18);
+    assert!(std::mem::size_of::<WaveFormatExtensible>() == 40);
+    assert!(std::mem::offset_of!(WaveFormatExtensible, sub_format) == 24);
+};
 
 #[repr(C)]
 struct WaveHdr {
@@ -351,33 +357,28 @@ impl PlatformCapture {
                 }
 
                 let (src_rate, channels, is_float, bits_per_sample) = unsafe {
-                    let wf = &*mix_fmt_ptr;
-                    let is_float = if wf.format_tag == WAVE_FORMAT_IEEE_FLOAT {
-                        true
-                    } else if wf.format_tag == WAVE_FORMAT_EXTENSIBLE && wf.cb_size >= 22 {
-                        let ext = &*(mix_fmt_ptr as *const WaveFormatExtensible);
-                        let sub = ptr::addr_of!(ext.sub_format).read_unaligned();
-                        sub == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
+                    let format_tag = ptr::addr_of!((*mix_fmt_ptr).format_tag).read_unaligned();
+                    let cb_size = ptr::addr_of!((*mix_fmt_ptr).cb_size).read_unaligned();
+                    let samples_per_sec =
+                        ptr::addr_of!((*mix_fmt_ptr).samples_per_sec).read_unaligned();
+                    let ch = ptr::addr_of!((*mix_fmt_ptr).channels).read_unaligned();
+                    let bits = ptr::addr_of!((*mix_fmt_ptr).bits_per_sample).read_unaligned();
+                    let sub_format = if format_tag == WAVE_FORMAT_EXTENSIBLE && cb_size >= 22 {
+                        let ext = mix_fmt_ptr as *const WaveFormatExtensible;
+                        Some(ptr::addr_of!((*ext).sub_format).read_unaligned())
                     } else {
-                        false
+                        None
                     };
-                    let is_pcm = wf.format_tag == WAVE_FORMAT_PCM
-                        || (wf.format_tag == WAVE_FORMAT_EXTENSIBLE
-                            && wf.cb_size >= 22
-                            && ptr::addr_of!((*(mix_fmt_ptr as *const WaveFormatExtensible)).sub_format)
-                                .read_unaligned()
-                                == KSDATAFORMAT_SUBTYPE_PCM);
+                    let is_float = format_tag == WAVE_FORMAT_IEEE_FLOAT
+                        || sub_format == Some(KSDATAFORMAT_SUBTYPE_IEEE_FLOAT);
+                    let is_pcm = format_tag == WAVE_FORMAT_PCM
+                        || sub_format == Some(KSDATAFORMAT_SUBTYPE_PCM);
                     if !is_float && !is_pcm {
                         CoTaskMemFree(mix_fmt_ptr as *mut c_void);
                         com_release(audio_client);
-                        return Err(format!("不支持的系统音频格式 (tag=0x{:04X})", wf.format_tag));
+                        return Err(format!("不支持的系统音频格式 (tag=0x{format_tag:04X})"));
                     }
-                    (
-                        wf.samples_per_sec,
-                        usize::from(wf.channels.max(1)),
-                        is_float,
-                        wf.bits_per_sample,
-                    )
+                    (samples_per_sec, usize::from(ch.max(1)), is_float, bits)
                 };
 
                 // 100 ms buffer in 100-ns units

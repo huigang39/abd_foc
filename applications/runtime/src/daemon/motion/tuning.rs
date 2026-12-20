@@ -3,6 +3,12 @@ use super::*;
 pub(in crate::daemon) const CONTROLWORD_TUNING_WRITE: u16 = 0x1000;
 pub(in crate::daemon) const CANFD_TUNING_COB_BASE: u16 = 0x240;
 pub(in crate::daemon) const SLOT_COUNT: usize = 8;
+pub(in crate::daemon) const TUNING_TORQUE_LOOP_ENABLE: u32 = 1 << 8;
+pub(in crate::daemon) const TUNING_TORQUE_LOOP_DISABLE: u32 = 1 << 9;
+pub(in crate::daemon) const TUNING_TORQUE_LOOP_MASK: u32 =
+    TUNING_TORQUE_LOOP_ENABLE | TUNING_TORQUE_LOOP_DISABLE;
+pub(in crate::daemon) const HOST_FEATURE_TORQUE_CLOSED_LOOP: u8 = 1 << 2;
+pub(in crate::daemon) const HOST_FEATURE_TORQUE_LOOP_PDO: u8 = 1 << 3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::daemon) struct SlotSpec {
@@ -266,6 +272,145 @@ impl RtlinkDaemonState {
         self.revision += 1;
         Ok(())
     }
+
+    pub(in crate::daemon) fn torque_loop_capable(&self) -> bool {
+        if let Some(entries) = self.parameters.entries.as_deref() {
+            return entries.iter().any(|entry| entry["id"] == "param.42C0");
+        }
+        self.profile
+            .sdo
+            .iter()
+            .any(|entry| entry.key() == "param.42C0")
+            || self
+                .host_features
+                .is_some_and(|f| (f & HOST_FEATURE_TORQUE_CLOSED_LOOP) != 0)
+    }
+
+    pub(in crate::daemon) fn torque_loop_pdo_ready(&self) -> bool {
+        if !self.pdo_tuning_supported() {
+            return false;
+        }
+        if self.has_canfd_pdo() {
+            return true;
+        }
+        self.host_features
+            .is_some_and(|f| (f & HOST_FEATURE_TORQUE_LOOP_PDO) != 0)
+    }
+
+    pub(in crate::daemon) fn torque_loop_enabled(&self) -> Option<bool> {
+        if !self.connected || !self.torque_loop_capable() {
+            return None;
+        }
+        if (self.pending_tuning_mask & TUNING_TORQUE_LOOP_ENABLE) != 0 {
+            return Some(true);
+        }
+        if (self.pending_tuning_mask & TUNING_TORQUE_LOOP_DISABLE) != 0 {
+            return Some(false);
+        }
+        if let Some(enabled) = self.torque_loop_override {
+            return Some(enabled);
+        }
+        if let Some(features) = self.host_features
+            && (features & HOST_FEATURE_TORQUE_LOOP_PDO) != 0
+        {
+            return Some((features & HOST_FEATURE_TORQUE_CLOSED_LOOP) != 0);
+        }
+        if let Some(entries) = self.parameters.entries.as_deref()
+            && let Some(entry) = entries.iter().find(|entry| entry["id"] == "param.42C0")
+        {
+            let value = if entry["activeValue"].is_null() {
+                &entry["value"]
+            } else {
+                &entry["activeValue"]
+            };
+            if let Some(b) = value.as_bool() {
+                return Some(b);
+            }
+            if let Some(n) = as_f64(value) {
+                return Some(n != 0.0);
+            }
+        }
+        if let Some(val) = self.sdo_values.get("param.42C0") {
+            if let Some(b) = val.as_bool() {
+                return Some(b);
+            }
+            if let Some(n) = as_f64(val) {
+                return Some(n != 0.0);
+            }
+        }
+        self.profile
+            .sdo
+            .iter()
+            .find(|entry| entry.key() == "param.42C0")
+            .and_then(|entry| entry.default_value.as_ref())
+            .and_then(|v| v.as_bool().or_else(|| as_f64(v).map(|n| n != 0.0)))
+    }
+
+    pub(in crate::daemon) fn torque_loop_snapshot(&self) -> Value {
+        let supported = self.connected && self.torque_loop_capable();
+        let available = supported && self.torque_loop_pdo_ready();
+        let enabled = self.torque_loop_enabled().unwrap_or(false);
+        json!({
+            "supported": supported,
+            "available": available,
+            "enabled": enabled,
+            "busy": self.sensorless_busy(),
+            "pdoReady": available
+        })
+    }
+
+    pub(in crate::daemon) fn set_torque_loop(&mut self, params: &Value) -> Result<(), String> {
+        if !self.connected {
+            return Err("尚未连接关节设备".into());
+        }
+        if let Some(id) = params.get("expectedSessionId")
+            && !id.is_null()
+            && self.device_session.as_ref().map(|s| s.id)
+                != Some(id.as_i64().ok_or("设备会话无效")?)
+        {
+            return Err("设备已切换，未修改力矩闭环状态".into());
+        }
+        if self.sensorless_busy() {
+            return Err("请先停止正在执行的控制或校准流程".into());
+        }
+        if !self.torque_loop_capable() {
+            return Err("当前固件未启用力矩闭环".into());
+        }
+        if !self.pdo_tuning_supported() {
+            if self.transport == "ethercat" && self.ethercat_pdo_active && !self.ethercat_has_rx_tuning
+            {
+                return Err(
+                    "当前 EtherCAT 精简 PDO 档位未启用 RxPdoTuning，请切换为自动或完整档位".into(),
+                );
+            }
+            return Err("当前连接方式不支持 PDO 动态切换力矩闭环".into());
+        }
+        if !self.torque_loop_pdo_ready() {
+            return Err("当前板端固件尚未支持力矩闭环 PDO 动态切换，请重新编译烧录固件".into());
+        }
+        let enabled = params["enabled"].as_bool().ok_or("缺少力矩闭环开关状态")?;
+        let bit = if enabled {
+            TUNING_TORQUE_LOOP_ENABLE
+        } else {
+            TUNING_TORQUE_LOOP_DISABLE
+        };
+        self.pending_tuning_mask = (self.pending_tuning_mask & !TUNING_TORQUE_LOOP_MASK) | bit;
+        self.torque_loop_override = Some(enabled);
+        self.rxpdo_values
+            .insert("torque_closed_loop".into(), json!(u8::from(enabled)));
+        self.last_cmd_write_at = None;
+        self.revision += 1;
+        self.push_log(
+            "info",
+            "control",
+            if enabled {
+                "PDO 动态切换力矩闭环 = 开启"
+            } else {
+                "PDO 动态切换力矩闭环 = 关闭"
+            },
+        );
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -347,5 +492,46 @@ mod tests {
         assert!(s
             .apply_pdo_tuning_rpc(&json!({"values": {"torque_ks": 120.0}}))
             .is_err());
+    }
+
+    #[test]
+    fn torque_loop_dynamic_pdo_toggles_without_modifying_sdo_entries() {
+        let mut s = RtlinkDaemonState::initialize(None, None);
+        s.connected = true;
+        s.transport = "jlink".into();
+        s.profile.connection.mailbox_address = Some("0x2001ffc0".into());
+        s.profile.connection.mailbox = Some(MailboxProtocolSpec {
+            protocol: "seqlock-v4".into(),
+            ..Default::default()
+        });
+        s.parameters.entries = Some(vec![json!({
+            "id": "param.42C0",
+            "type": "bool",
+            "value": 1,
+            "savedValue": 1,
+            "modified": false,
+            "writable": true,
+            "requiresDisabled": false
+        })]);
+        // Firmware announces HOST_FEATURE_TORQUE_LOOP_PDO | HOST_FEATURE_TORQUE_CLOSED_LOOP
+        s.host_features = Some(HOST_FEATURE_TORQUE_LOOP_PDO | HOST_FEATURE_TORQUE_CLOSED_LOOP);
+
+        assert_eq!(s.torque_loop_enabled(), Some(true));
+        s.set_torque_loop(&json!({"enabled": false})).unwrap();
+        assert_eq!(s.pending_tuning_mask, TUNING_TORQUE_LOOP_DISABLE);
+        assert_eq!(s.torque_loop_enabled(), Some(false));
+        assert_eq!(s.parameters.entries.as_ref().unwrap()[0]["value"], json!(1));
+        assert_eq!(
+            s.parameters.entries.as_ref().unwrap()[0]["modified"],
+            json!(false)
+        );
+
+        s.set_torque_loop(&json!({"enabled": true})).unwrap();
+        assert_eq!(s.pending_tuning_mask, TUNING_TORQUE_LOOP_ENABLE);
+        assert_eq!(s.torque_loop_enabled(), Some(true));
+
+        // Firmware without HOST_FEATURE_TORQUE_LOOP_PDO rejects PDO toggle with clear error
+        s.host_features = Some(3);
+        assert!(s.set_torque_loop(&json!({"enabled": false})).is_err());
     }
 }

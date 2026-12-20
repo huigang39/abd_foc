@@ -1,4 +1,7 @@
-use super::{BufRead, BufReader, Command, Path, PathBuf, StartupStage, Stdio, ToolPathsConfig};
+use super::{
+    BufRead, BufReader, Command, Path, PathBuf, StartupProgress, StartupStage, Stdio,
+    ToolPathsConfig,
+};
 use tempfile::TempDir;
 
 fn managed_tools(config: &ToolPathsConfig) -> impl Iterator<Item = &'static str> {
@@ -83,6 +86,7 @@ fn stage_tools(output: &Path, config: &ToolPathsConfig) -> Result<TempDir, Strin
     Ok(runtime)
 }
 
+#[cfg(test)]
 fn cargo_progress(line: &str) -> Option<StartupStage> {
     match line.split_whitespace().next()? {
         "Compiling" => Some(StartupStage::BuildingTools),
@@ -91,9 +95,90 @@ fn cargo_progress(line: &str) -> Option<StartupStage> {
     }
 }
 
+struct BuildTracker {
+    state: StartupProgress,
+}
+
+impl BuildTracker {
+    fn new() -> Self {
+        Self {
+            state: StartupProgress::for_stage(StartupStage::CheckingTools),
+        }
+    }
+
+    fn push_line(&mut self, raw: &str) -> Option<StartupProgress> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let mut parts = trimmed.split_whitespace();
+        let verb = parts.next().unwrap_or("");
+        match verb {
+            "Blocking" => {
+                self.state.stage = StartupStage::WaitingForCargo;
+                self.state.percent = self.state.percent.max(10);
+                self.state.detail = format!("等待 Cargo 文件锁：{trimmed}");
+                self.record_recent(trimmed);
+                Some(self.state.clone())
+            }
+            "Compiling" => {
+                self.state.stage = StartupStage::BuildingTools;
+                self.state.compiled += 1;
+                let crate_name = parts.next().unwrap_or("crate");
+                let crate_ver = parts.next().unwrap_or("");
+                let target = if crate_ver.is_empty() {
+                    crate_name.to_owned()
+                } else {
+                    format!("{crate_name} {crate_ver}")
+                };
+                let estimated =
+                    12 + ((self.state.compiled as f64 / (self.state.compiled as f64 + 14.0)) * 74.0)
+                        .round() as u8;
+                let tool_boost = match crate_name {
+                    "rtcode" | "rtcode-engine" => 78,
+                    "rtlink" | "actuator-runtime" => 82,
+                    "rtscope" | "rtscope-cli" => 86,
+                    _ => 0,
+                };
+                self.state.percent = self.state.percent.max(estimated).max(tool_boost).min(88);
+                self.state.detail = format!("正在编译 {target}（已编译 {} 项）", self.state.compiled);
+                self.record_recent(trimmed);
+                Some(self.state.clone())
+            }
+            "Finished" => {
+                self.state.stage = StartupStage::BuildingTools;
+                self.state.percent = self.state.percent.max(90);
+                self.state.detail = if self.state.compiled > 0 {
+                    format!("编译完成（共 {} 项），正在准备运行环境…", self.state.compiled)
+                } else {
+                    "配套工具已是最新，正在准备运行环境…".into()
+                };
+                self.record_recent(trimmed);
+                Some(self.state.clone())
+            }
+            _ => {
+                if self.state.stage == StartupStage::BuildingTools
+                    && (trimmed.starts_with("warning:") || trimmed.starts_with("error"))
+                {
+                    self.record_recent(trimmed);
+                    return Some(self.state.clone());
+                }
+                None
+            }
+        }
+    }
+
+    fn record_recent(&mut self, line: &str) {
+        if self.state.recent_lines.len() >= 6 {
+            self.state.recent_lines.remove(0);
+        }
+        self.state.recent_lines.push(line.to_owned());
+    }
+}
+
 pub(super) fn prepare(
     config: &ToolPathsConfig,
-    progress: impl Fn(StartupStage),
+    progress: impl Fn(StartupProgress),
 ) -> Result<Option<TempDir>, String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let Some((mut cmd, output_dir)) = build_command(&exe, config) else {
@@ -104,6 +189,7 @@ pub(super) fn prepare(
         .spawn()
         .map_err(|e| format!("无法启动 Cargo 检查配套工具，{e}"))?;
     let mut output = Vec::new();
+    let mut tracker = BuildTracker::new();
     if let Some(stderr) = child.stderr.take() {
         let mut reader = BufReader::new(stderr);
         loop {
@@ -111,9 +197,10 @@ pub(super) fn prepare(
             match reader.read_until(b'\n', &mut output) {
                 Ok(0) => break,
                 Ok(_) => {
-                    if let Some(stage) = cargo_progress(&String::from_utf8_lossy(&output[start..]))
+                    if let Some(update) =
+                        tracker.push_line(&String::from_utf8_lossy(&output[start..]))
                     {
-                        progress(stage);
+                        progress(update);
                     }
                 }
                 Err(e) => {
@@ -148,6 +235,28 @@ mod tests {
             fs::write(root.join(file), "").unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn build_tracker_advances_percent_and_keeps_recent_crate_lines() {
+        let mut tracker = BuildTracker::new();
+        let u1 = tracker.push_line("   Compiling serde v1.0.229").unwrap();
+        assert_eq!(u1.stage, StartupStage::BuildingTools);
+        assert_eq!(u1.compiled, 1);
+        assert!(u1.detail.contains("serde v1.0.229"));
+        assert!(u1.percent >= 12);
+
+        let u2 = tracker
+            .push_line("   Compiling actuator-runtime v0.1.0 (/repo)")
+            .unwrap();
+        assert_eq!(u2.compiled, 2);
+        assert!(u2.percent > u1.percent);
+
+        let u3 = tracker
+            .push_line("    Finished `dev` profile target(s) in 12.3s")
+            .unwrap();
+        assert!(u3.percent >= 90);
+        assert_eq!(u3.recent_lines.len(), 3);
     }
 
     #[test]

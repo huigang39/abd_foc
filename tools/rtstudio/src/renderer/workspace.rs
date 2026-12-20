@@ -130,7 +130,7 @@ pub(super) fn render_sidebar_pages_workspace(ctx: &StudioCtx, ws_spec: &Value) -
                         .overflow_hidden()
                         .child(dynamic(move || {
                             if loading.get() {
-                                return page_loader();
+                                return page_loader(&c_page);
                             }
                             let active_map = c_page.active_pages.get();
                             let cur_id = active_map
@@ -152,19 +152,115 @@ pub(super) fn render_sidebar_pages_workspace(ctx: &StudioCtx, ws_spec: &Value) -
         .into_element()
 }
 
-fn page_loader() -> AnyElement {
+fn page_loader(ctx: &StudioCtx) -> AnyElement {
+    let progress_sig = ctx.startup_progress;
+    let stage_ctx = ctx.clone();
     view()
         .flex()
         .size_full()
         .items_center()
         .justify_center()
+        .p_6()
         .role(AccessibilityRole::Progressbar)
         .label("正在加载")
-        .child(
-            icon_svg("loader-circle", 36.0)
-                .text_color(pal::primary_border())
-                .animate_spin(),
-        )
+        .child(dynamic(move || {
+            let sp = progress_sig.get();
+            let title = stage_ctx.startup_label().unwrap_or("正在初始化");
+            let pct = sp.percent.min(100);
+            let bar_w = 380.0_f32;
+            let fill_w = (bar_w * (f32::from(pct) / 100.0)).clamp(6.0, bar_w);
+
+            let mut card = view()
+                .flex()
+                .flex_col()
+                .w(px(428.0))
+                .p_5()
+                .gap_3()
+                .rounded_lg()
+                .bg(pal::card_bg())
+                .border_1()
+                .border_color(pal::BORDER)
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .w_full()
+                        .child(
+                            view()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    icon_svg("loader-circle", 18.0)
+                                        .text_color(pal::primary_border())
+                                        .animate_spin(),
+                                )
+                                .child(
+                                    text(title)
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(pal::TEXT_PRIMARY),
+                                ),
+                        )
+                        .child(
+                            text(format!("{pct}%"))
+                                .app_class("tabular-nums")
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_family(pal::FONT_MONO)
+                                .text_color(pal::TEXT_PRIMARY),
+                        ),
+                )
+                .child(
+                    view()
+                        .w(px(bar_w))
+                        .h(px(7.0))
+                        .rounded_full()
+                        .bg(pal::card_subtle())
+                        .border_1()
+                        .border_color(pal::BORDER)
+                        .overflow_hidden()
+                        .child(
+                            view()
+                                .w(px(fill_w))
+                                .h_full()
+                                .rounded_full()
+                                .bg(pal::primary_border()),
+                        ),
+                )
+                .child(
+                    text(sp.detail.clone())
+                        .text_xs()
+                        .text_color(pal::TEXT_MUTED),
+                );
+
+            if !sp.recent_lines.is_empty() {
+                let mut log_box = view()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .p_2p5()
+                    .gap_1()
+                    .rounded_md()
+                    .bg(pal::card_subtle())
+                    .border_1()
+                    .border_color(pal::BORDER);
+                for line in &sp.recent_lines {
+                    log_box = log_box.child(
+                        text(line.clone())
+                            .text_size(px(11.0))
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_MUTED),
+                    );
+                }
+                card = card.child(log_box);
+            }
+
+            card.into_element()
+        }))
         .into_element()
 }
 

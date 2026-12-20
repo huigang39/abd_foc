@@ -1862,7 +1862,7 @@
                     {
                       "kind": "field",
                       "control": "boolean",
-                      "label": "烧录时不覆盖参数区",
+                      "label": "不覆盖参数区",
                       "valuePath": "$link/connection/flashPreserveParameters",
                       "onChange": { "action": "rpc", "service": "rtlink", "method": "conn.set", "params": { "flashPreserveParameters": "$value" } }
                     }
@@ -1973,7 +1973,7 @@
                   "icon": "refresh",
                   "tone": "outline",
                   "disabledWhen": { "path": "$link/connected", "ne": true },
-                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已发送设备重启指令" }
+                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已发送重启指令" }
                 }
               ]
             },
@@ -1992,10 +1992,10 @@
               "kind": "motion_command_panel",
               "switches": [
                 {
-                  "key": "param.42C0",
+                  "kind": "torque_loop",
                   "label": "力矩闭环",
                   "testId": "motion-torque-loop",
-                  "tooltip": "立即写入 RAM 生效。关闭后将绕过力矩环限幅与扰动补偿，切换瞬间输出力矩可能突变。"
+                  "tooltip": "通过 PDO 实时切换力矩闭环。关闭后将绕过力矩环限幅与扰动补偿，切换瞬间输出力矩可能突变。"
                 },
                 {
                   "kind": "sensorless",
@@ -2155,7 +2155,7 @@
                   "icon": "refresh",
                   "tone": "outline",
                   "disabledWhen": { "path": "$link/connected", "ne": true },
-                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已发送设备重启指令" }
+                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已发送重启指令" }
                 }
               ],
               "children": [
@@ -2268,7 +2268,7 @@
                   "icon": "refresh",
                   "tone": "outline",
                   "disabledWhen": { "path": "$link/connected", "ne": true },
-                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已发送设备重启指令" }
+                  "onClick": { "action": "rpc", "service": "rtlink", "method": "conn.reboot", "params": {}, "toast": "已发送重启指令" }
                 }
               ],
               "children": [

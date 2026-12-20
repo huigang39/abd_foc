@@ -181,8 +181,9 @@ void host_feedback(HostState *host_state,
         .iq_a = host_state->iq_a,
         .controlword = host_state->command_controlword,
         .mode = host_state->mode,
-        .features = HOST_FEATURE_UNIFIED_ERRORS |
-            (drive_config->friction_identification_enabled ? HOST_FEATURE_FRICTION_TEMPERATURE : 0u),
+        .features = HOST_FEATURE_UNIFIED_ERRORS | HOST_FEATURE_TORQUE_LOOP_PDO |
+            (drive_config->friction_identification_enabled ? HOST_FEATURE_FRICTION_TEMPERATURE : 0u) |
+            (drive_config->torque.controller.enabled ? HOST_FEATURE_TORQUE_CLOSED_LOOP : 0u),
         .reserved_word = host_capabilities(drive_config)};
     if (mailbox->version >= 4u)
         mailbox->reserved_out = host_feedback_checksum(mailbox);

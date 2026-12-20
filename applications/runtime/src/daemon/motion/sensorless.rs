@@ -6,6 +6,19 @@ const HOST_CAPABILITY_SENSORLESS: u32 = 1 << 23;
 
 impl RtlinkDaemonState {
     pub(in crate::daemon) fn record_host_capabilities(&mut self, buf: &[u8; 256]) {
+        let features = buf[251];
+        if self.host_features != Some(features) {
+            self.host_features = Some(features);
+            if (features & super::tuning::HOST_FEATURE_TORQUE_LOOP_PDO) != 0 {
+                let echoed = (features & super::tuning::HOST_FEATURE_TORQUE_CLOSED_LOOP) != 0;
+                if self.torque_loop_override == Some(echoed) {
+                    self.torque_loop_override = None;
+                }
+                self.rxpdo_values
+                    .insert("torque_closed_loop".into(), json!(u8::from(echoed)));
+            }
+            self.revision += 1;
+        }
         let caps = u32::from_le_bytes(buf[252..256].try_into().unwrap());
         let known = (caps & 0xffff_0000) == 0x4341_0000
             || matches!(

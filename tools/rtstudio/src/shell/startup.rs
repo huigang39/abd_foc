@@ -15,12 +15,12 @@ impl Startup {
     fn connect(
         self,
         orch: SharedOrchestrator,
-        progress: impl Fn(StartupStage),
+        progress: impl Fn(StartupProgress),
     ) -> Result<(Reply, Reply, Reply), String> {
         if !self.provided {
             orch.connect_or_spawn_all(self.project.as_deref(), self.profile.as_deref(), &progress)?;
         }
-        progress(StartupStage::LoadingProject);
+        progress(StartupProgress::for_stage(StartupStage::LoadingProject));
         Ok(std::thread::scope(|threads| {
             let project = threads.spawn(|| orch.call("rtcode", "project.state", json!({})));
             let link = if !self.provided && self.profile.is_none() {
@@ -53,21 +53,25 @@ pub(super) fn start_services(ctx: StudioCtx, mut startup: Startup) {
     let panel = startup.panel.take();
     let orch = Arc::clone(&ctx.orch);
     let stage = ctx.startup;
-    let (tx, rx) = std::sync::mpsc::channel();
+    let progress_sig = ctx.startup_progress;
+    let (tx, rx) = std::sync::mpsc::channel::<StartupProgress>();
     spawn(async move {
         while stage.get_untracked() != StartupStage::Ready {
-            if let Some(next) = rx.try_iter().last()
-                && next != stage.get_untracked()
-            {
-                stage.set(next);
+            if let Some(next) = rx.try_iter().last() {
+                if next.stage != stage.get_untracked() {
+                    stage.set(next.stage);
+                }
+                if next != progress_sig.get_untracked() {
+                    progress_sig.set(next);
+                }
             }
             timer(Duration::from_millis(50)).await;
         }
     });
     spawn(async move {
         let result = blocking(move || {
-            startup.connect(orch, |stage| {
-                let _ = tx.send(stage);
+            startup.connect(orch, |update| {
+                let _ = tx.send(update);
             })
         })
         .await;
@@ -97,6 +101,8 @@ pub(super) fn start_services(ctx: StudioCtx, mut startup: Startup) {
             Ok(Err(error)) => ctx.push_toast("danger", "配套工具检查失败", error),
             Err(_) => ctx.push_toast("danger", "服务启动失败", "请检查工具路径"),
         }
+        ctx.startup_progress
+            .set(StartupProgress::for_stage(StartupStage::Ready));
         ctx.startup.set(StartupStage::Ready);
         if let Some(updates) = crate::extension::current().updates {
             (updates.ready)(healthy);
