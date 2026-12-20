@@ -137,15 +137,34 @@ def run_sil_e2e(bin_dir: Path, project_path: Path) -> None:
             conn_res = link.call("conn.connect", {"deviceSn": "SIL-E2E-001"})["result"]
             assert conn_res["connected"] is True, conn_res
 
-            fast = wait_until(
-                lambda: (
-                    st if st.get("actualSampleHz", 0) > 10.0 and st.get("txpdoValues", {}).get("bus_voltage_v", 0) > 40.0 else None
+            last_fast: Dict[str, Any] = {}
+
+            def poll_live_telemetry() -> Optional[Dict[str, Any]]:
+                nonlocal last_fast
+                st = link.call("state.fast")["result"]
+                last_fast = st or {}
+                if (
+                    last_fast.get("actualSampleHz", 0) > 10.0
+                    and last_fast.get("txpdoValues", {}).get("bus_voltage_v", 0) > 40.0
+                ):
+                    return last_fast
+                return None
+
+            try:
+                fast = wait_until(
+                    poll_live_telemetry,
+                    timeout=5.0,
+                    desc="live virtual telemetry stream",
                 )
-                if (st := link.call("state.fast")["result"])
-                else None,
-                timeout=5.0,
-                desc="live virtual telemetry stream",
-            )
+            except AssertionError as err:
+                diag = {
+                    "connected": last_fast.get("connected"),
+                    "transport": last_fast.get("transport"),
+                    "actualSampleHz": last_fast.get("actualSampleHz"),
+                    "busVoltageV": (last_fast.get("txpdoValues") or {}).get("bus_voltage_v"),
+                    "recentLogs": (last_fast.get("logs") or [])[:5],
+                }
+                raise AssertionError(f"{err} | diag={json.dumps(diag, ensure_ascii=False)}") from None
             assert abs(fast["txpdoValues"]["bus_voltage_v"] - 48.0) < 1.0
             assert int(fast["txpdoValues"]["statusword"]) == 0x21
             print("PASS [1/5] Connect & seqlock-v4 handshake + live telemetry", flush=True)

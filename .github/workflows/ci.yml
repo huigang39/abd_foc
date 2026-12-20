@@ -33,10 +33,26 @@ jobs:
             os: macos-latest
           - label: Windows
             os: windows-latest
+          - label: Linux
+            os: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Install Linux GTK4 build dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libgtk-4-dev \
+            libpango1.0-dev \
+            libcairo2-dev \
+            libgdk-pixbuf-2.0-dev \
+            libgraphene-1.0-dev \
+            libglib2.0-dev
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable

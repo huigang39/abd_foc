@@ -513,51 +513,38 @@ pub(super) fn render(ctx: &StudioCtx, is_conn: bool, local: LocalMidi) -> AnyEle
         .bg(pal::card_subtle())
         .border_b_1()
         .border_color(pal::BORDER)
-        .child(
-            view()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(dynamic(move || {
-                    let is_f = focused.get();
-                    let label = if is_f {
-                        if is_conn {
-                            "键盘直连电机"
-                        } else {
-                            "键盘本机试弹"
-                        }
+        .child(dynamic(move || {
+            let is_f = focused.get();
+            let mut active = pressed.get();
+            for p in sustained.get() {
+                active.insert(p);
+            }
+            let txt = if active.is_empty() {
+                "Z-M 低音 · Q-] 高音 · ←/→ 换八度".to_owned()
+            } else {
+                active
+                    .iter()
+                    .map(|&p| note_label(p))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            };
+            let mut row = view().flex().flex_row().items_center().gap_2();
+            if is_f && is_conn {
+                row = row.child(status_badge("键盘直连电机", "success"));
+            }
+            row.child(
+                text(txt)
+                    .app_class("tabular-nums")
+                    .text_size(px(11.0))
+                    .font_family(pal::FONT_MONO)
+                    .text_color(if active.is_empty() {
+                        pal::TEXT_MUTED
                     } else {
-                        "点击琴键激活键盘"
-                    };
-                    status_badge(label, if is_f { "success" } else { "muted" })
-                }))
-                .child(dynamic(move || {
-                    let mut active = pressed.get();
-                    for p in sustained.get() {
-                        active.insert(p);
-                    }
-                    let txt = if active.is_empty() {
-                        "Z-M 低音 · Q-] 高音 · ←/→ 换八度".to_owned()
-                    } else {
-                        active
-                            .iter()
-                            .map(|&p| note_label(p))
-                            .collect::<Vec<_>>()
-                            .join(" · ")
-                    };
-                    text(txt)
-                        .app_class("tabular-nums")
-                        .text_size(px(11.0))
-                        .font_family(pal::FONT_MONO)
-                        .text_color(if active.is_empty() {
-                            pal::TEXT_MUTED
-                        } else {
-                            pal::TEXT_PRIMARY
-                        })
-                        .into_element()
-                })),
-        )
+                        pal::TEXT_PRIMARY
+                    }),
+            )
+            .into_element()
+        }))
         .child(
             view()
                 .flex()

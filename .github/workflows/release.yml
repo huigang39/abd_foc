@@ -84,7 +84,7 @@ jobs:
     name: Build & Package (Windows x64)
     needs: meta
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -185,7 +185,7 @@ jobs:
     name: Build & Package (macOS arm64)
     needs: [meta, build-windows]
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -247,9 +247,88 @@ jobs:
           path: dist/ABD-FOC/v${{ needs.meta.outputs.version }}/*
           if-no-files-found: error
 
+  build-linux:
+    name: Build & Package (Linux x64)
+    needs: [meta, build-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GTK4 build dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libgtk-4-dev \
+            libpango1.0-dev \
+            libcairo2-dev \
+            libgdk-pixbuf-2.0-dev \
+            libgraphene-1.0-dev \
+            libglib2.0-dev
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download signed components.json from Windows job
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: target/ci-components
+          pattern: components.json
+
+      - name: Prepare developer verifier
+        shell: bash
+        env:
+          RTSTUDIO_VERIFIER_B64: ${{ secrets.RTSTUDIO_VERIFIER_B64 }}
+        run: |
+          if [ -z "$RTSTUDIO_VERIFIER_B64" ]; then
+            echo "Missing RTSTUDIO_VERIFIER_B64 secret" >&2
+            exit 1
+          fi
+          SEC_DIR="$RUNNER_TEMP/abd-release-secrets"
+          mkdir -p "$SEC_DIR"
+          OUT="$SEC_DIR/developer.verifier" python3 -c 'import base64, os, pathlib; pathlib.Path(os.environ["OUT"]).write_bytes(base64.b64decode(os.environ["RTSTUDIO_VERIFIER_B64"].strip()))'
+          echo "RTSTUDIO_VERIFIER_FILE=$SEC_DIR/developer.verifier" >> "$GITHUB_ENV"
+
+      - name: Build, test, and package Linux release
+        shell: bash
+        run: |
+          chmod +x ./scripts/packaging/package_linux.sh
+          ./scripts/packaging/package_linux.sh \
+            --version "${{ needs.meta.outputs.version }}" \
+            --arch x64 \
+            --components-manifest target/ci-components/components.json \
+            --ci
+
+      - name: Clean up temporary secrets
+        if: always()
+        shell: bash
+        run: |
+          rm -rf "$RUNNER_TEMP/abd-release-secrets"
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/ABD-FOC/v${{ needs.meta.outputs.version }}/*
+          if-no-files-found: error
+
   publish:
     name: Publish to ABD-FOC-Releases
-    needs: [meta, build-windows, build-macos]
+    needs: [meta, build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -263,6 +342,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: release-macos
+          path: release-assets
+
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-linux
           path: release-assets
 
       - name: Inspect assets and publish GitHub Release
@@ -293,8 +378,9 @@ jobs:
 
           - **Windows x64**：安装程序 \`ABD-FOC-${VERSION}-windows-x64-setup.exe\`、应用更新包 \`ABD-FOC-${VERSION}-windows-x64.zip\` 及签名清单 \`app-update.json\`
           - **macOS (Apple Silicon)**：镜像 \`ABD-FOC-${VERSION}-macos-arm64.dmg\` 与压缩包 \`ABD-FOC-${VERSION}-macos-arm64.zip\`
+          - **Linux x64**：便携压缩包 \`ABD-FOC-${VERSION}-linux-x64.tar.gz\`（含桌面入口安装脚本 \`install-desktop.sh\`）
           - **在线组件包（v${VERSION}）**：源码库 \`ABD-FOC-Codebase-${VERSION}.zip\`、STM32H7 SDK \`ABD-FOC-SDK-stm32h7-${VERSION}.zip\`、HPM5E SDK \`ABD-FOC-SDK-hpm5e-${VERSION}.zip\` 与签名清单 \`components.json\`
-          - 校验文件：\`SHA256SUMS.txt\`、\`SHA256SUMS-macos-arm64.txt\`
+          - 校验文件：\`SHA256SUMS.txt\`、\`SHA256SUMS-macos-arm64.txt\`、\`SHA256SUMS-linux-x64.txt\`
           EOF
           )
 

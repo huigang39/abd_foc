@@ -291,7 +291,14 @@ def run_hil_smoke(args: argparse.Namespace) -> Tuple[bool, Dict[str, Any]]:
                 faults = int(tx.get("fault_bits", 0))
                 statusword = int(tx.get("statusword", 0))
                 if hz < board.min_sample_hz:
-                    raise RuntimeError(f"采样率偏低: {hz:.1f} Hz < {board.min_sample_hz} Hz")
+                    recent_logs = [
+                        f"[{e.get('level')}/{e.get('source')}] {e.get('message')}"
+                        for e in (fast.get("logs") or [])[:4]
+                    ]
+                    raise RuntimeError(
+                        f"采样率偏低: {hz:.1f} Hz < {board.min_sample_hz} Hz "
+                        f"(connected={fast.get('connected')}, transport={fast.get('transport')}, logs={recent_logs})"
+                    )
                 if not (board.min_bus_v <= vbus <= board.max_bus_v):
                     raise RuntimeError(f"母线电压超出安全范围: {vbus:.2f} V (期望 {board.min_bus_v}–{board.max_bus_v} V)")
                 if faults != 0:

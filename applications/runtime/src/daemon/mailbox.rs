@@ -649,7 +649,7 @@ impl RtlinkDaemonState {
         } else {
             spec.command_deadline()
         };
-        if now.saturating_duration_since(at) >= deadline {
+        if self.transport != "virtual" && now.saturating_duration_since(at) >= deadline {
             return Err("实时反馈超时，请检查 SWD 速率与接线".into());
         }
         if !header_ok || word(buf, 100) == previous {

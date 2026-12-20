@@ -228,7 +228,7 @@ fi
 ICONSET="$STAGE_DIR/ABD-FOC.iconset"
 mkdir -p "$ICONSET"
 SRC_ICON="$REPO_ROOT/assets/app_icon.png"
-if [ -f "$REPO_ROOT/assets/app_icon.svg" ] && command -v qlmanage >/dev/null 2>&1; then
+if [ "$CI_MODE" -eq 0 ] && [ -f "$REPO_ROOT/assets/app_icon.svg" ] && command -v qlmanage >/dev/null 2>&1; then
     if qlmanage -t -s 1024 -o "$STAGE_DIR" "$REPO_ROOT/assets/app_icon.svg" >/dev/null 2>&1 && [ -f "$STAGE_DIR/app_icon.svg.png" ]; then
         SRC_ICON="$STAGE_DIR/app_icon.svg.png"
     fi

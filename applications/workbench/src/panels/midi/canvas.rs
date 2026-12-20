@@ -535,7 +535,7 @@ pub fn paint_audio_waveform_canvas(
         .line_to(track_x + track_w, mid_y)
         .stroke();
 
-    // Dual-layer Peak (outer) + RMS (inner loudness core) waveform bars for [start, end]
+    // Single-layer RMS loudness waveform bars for [start, end]
     let head_x = track_x + (((cursor_s - start) / span) as f32) * track_w;
     if !peaks.is_empty() {
         let n = peaks.len();
@@ -565,39 +565,25 @@ pub fn paint_audio_waveform_canvas(
                     rms_sum += u32::from(rms[idx]);
                 }
             }
-            let rms_avg = if has_rms {
+            let amp = if has_rms {
                 (rms_sum as f32 / (hi - lo).max(1) as f32) / 255.0
             } else {
                 f32::from(pk) / 255.0 * 0.65
             };
             let cx = track_x + (b as f32 + 0.5) * slot_w;
-            let peak_amp = (f32::from(pk) / 255.0).powf(1.05);
-            let half_peak = (peak_amp * max_half).max(1.5);
-            let half_rms = (rms_avg * max_half * 0.88).min(half_peak).max(1.0);
+            let half = (amp * max_half).max(1.2);
             let played = t0 + 0.5 * (t1 - t0) <= cursor_s;
             let col = if played { bar_played } else { bar_idle };
-            let outer_alpha = if played {
-                if playing { 0.38 } else { 0.32 }
-            } else {
-                0.26
-            };
-            let inner_alpha = if played {
+            let alpha = if played {
                 if playing { 0.96 } else { 0.84 }
             } else {
                 0.78
             };
             p = p
-                .fill_style(rgba_c(col[0], col[1], col[2], outer_alpha))
+                .fill_style(rgba_c(col[0], col[1], col[2], alpha))
                 .begin_path()
                 .round_rect(
-                    rect_bounds(cx - bar_w * 0.5, mid_y - half_peak, bar_w, half_peak * 2.0),
-                    radius,
-                )
-                .fill()
-                .fill_style(rgba_c(col[0], col[1], col[2], inner_alpha))
-                .begin_path()
-                .round_rect(
-                    rect_bounds(cx - bar_w * 0.5, mid_y - half_rms, bar_w, half_rms * 2.0),
+                    rect_bounds(cx - bar_w * 0.5, mid_y - half, bar_w, half * 2.0),
                     radius,
                 )
                 .fill();
