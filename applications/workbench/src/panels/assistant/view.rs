@@ -430,7 +430,7 @@ pub(crate) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
             let c = stop_ctx.clone();
             action_btn(
                 "失能停机",
-                Some("stop"),
+                Some("power-off"),
                 BtnTone::Danger,
                 false,
                 move || {
