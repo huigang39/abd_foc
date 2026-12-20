@@ -342,10 +342,18 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 )
             })
             .into_element();
-        let display_title = if audio_loaded && !audio_name.is_empty() {
-            audio_name.clone()
+        let kb_open = keyboard_open.get();
+        let live_mode = mic_active || kb_open;
+        let (title_icon, display_title) = if mic_active && kb_open {
+            ("speaker", "实时扬声器 · 键盘".to_owned())
+        } else if mic_active {
+            ("speaker", "实时扬声器".to_owned())
+        } else if kb_open {
+            ("keyboard", "实时键盘".to_owned())
+        } else if audio_loaded && !audio_name.is_empty() {
+            ("music", audio_name.clone())
         } else {
-            song_name.clone()
+            ("music", song_name.clone())
         };
         let top_bar = view()
             .flex()
@@ -366,7 +374,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .flex_row()
                     .items_center()
                     .gap_1p5()
-                    .child(icon_svg("music", 14.0).text_color(pal::ACCENT_BLUE))
+                    .child(icon_svg(title_icon, 14.0).text_color(pal::ACCENT_BLUE))
                     .child(
                         text(display_title)
                             .max_w(px(200.))
@@ -375,7 +383,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal::TEXT_PRIMARY),
                     )
-                    .when(audio_loaded, |row| {
+                    .when(!live_mode && audio_loaded, |row| {
                         let (label, tone) = if is_conn && !audio_transport_supported {
                             ("需 J-Link".to_owned(), "warning")
                         } else if is_conn && !audio_supported {
@@ -394,7 +402,8 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .min_w(px(0.))
                     .items_center()
                     .gap_2()
-                    .child(dynamic(move || {
+                    .when(!live_mode, |row| {
+                        row.child(dynamic(move || {
                         if audio_loaded {
                             let (pos_raw, dur, buf_pct, streaming) = if is_conn {
                                 let af = &fast_tbar.get()["midi"]["audio"];
@@ -475,7 +484,8 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             .font_family(pal::FONT_MONO)
                             .text_color(pal::TEXT_MUTED)
                             .into_element()
-                    }))
+                        }))
+                    })
                     .child({
                         let c_spk_btn = c.clone();
                         let spk_active_memo = computed(move || {
@@ -538,103 +548,105 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             })
                         })
                     })
-                    .child({
-                        let loop_memo = computed(move || {
-                            full_sig.get()["midi"]["loop"].as_bool().unwrap_or(false)
-                        });
-                        dynamic(move || {
-                            let active = loop_memo.get();
-                            let cl = c_loop.clone();
-                            compact_btn_with_icon("循环", Some("repeat"), active, move || {
-                                cl.call_rtlink("midi.set", json!({"loop": !active}), None);
+                    .when(!live_mode, |row| {
+                        row.child({
+                            let loop_memo = computed(move || {
+                                full_sig.get()["midi"]["loop"].as_bool().unwrap_or(false)
+                            });
+                            dynamic(move || {
+                                let active = loop_memo.get();
+                                let cl = c_loop.clone();
+                                compact_btn_with_icon("循环", Some("repeat"), active, move || {
+                                    cl.call_rtlink("midi.set", json!({"loop": !active}), None);
+                                })
                             })
                         })
-                    })
-                    .child({
-                        let fast_btn = fast_sig;
-                        let local_state_btn = local_btn.state;
-                        let play_state_memo = computed(move || {
-                            if is_conn {
-                                if audio_loaded {
-                                    let af = &fast_btn.get()["midi"]["audio"];
-                                    let pl = af["playing"].as_bool() == Some(true);
-                                    let pa = af["paused"].as_bool() == Some(true);
-                                    (pl, pa)
-                                } else {
-                                    let mf = &fast_btn.get()["midi"];
-                                    let pl = mf["playing"].as_bool() == Some(true);
-                                    let pa = mf["paused"].as_bool() == Some(true);
-                                    (pl, pa)
-                                }
-                            } else {
-                                let st = local_state_btn.get();
-                                (st.playing, st.paused)
-                            }
-                        });
-                        dynamic(move || {
-                            let (playing, paused) = play_state_memo.get();
-                            let active_play = playing && !paused;
-                            let cp = c_play.clone();
-                            let cs = c_stop.clone();
-                            let lp = local_btn.clone();
-                            let ls = local_btn.clone();
-                            let disabled = if audio_loaded && is_conn {
-                                !audio_supported || !audio_transport_supported
-                            } else {
-                                !has_notes
-                            };
-                            view()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_1p5()
-                                .child(action_btn(
-                                    if active_play {
-                                        "暂停"
-                                    } else if playing {
-                                        "继续"
-                                    } else if is_conn {
-                                        "播放"
+                        .child({
+                            let fast_btn = fast_sig;
+                            let local_state_btn = local_btn.state;
+                            let play_state_memo = computed(move || {
+                                if is_conn {
+                                    if audio_loaded {
+                                        let af = &fast_btn.get()["midi"]["audio"];
+                                        let pl = af["playing"].as_bool() == Some(true);
+                                        let pa = af["paused"].as_bool() == Some(true);
+                                        (pl, pa)
                                     } else {
-                                        "试听"
-                                    },
-                                    Some(if active_play { "pause" } else { "play" }),
-                                    BtnTone::Primary,
-                                    disabled,
-                                    move || {
-                                        if is_conn {
-                                            let m = if audio_loaded {
-                                                "audio.toggle_play"
-                                            } else {
-                                                "midi.toggle_play"
-                                            };
-                                            cp.call_rtlink(m, json!({}), None);
+                                        let mf = &fast_btn.get()["midi"];
+                                        let pl = mf["playing"].as_bool() == Some(true);
+                                        let pa = mf["paused"].as_bool() == Some(true);
+                                        (pl, pa)
+                                    }
+                                } else {
+                                    let st = local_state_btn.get();
+                                    (st.playing, st.paused)
+                                }
+                            });
+                            dynamic(move || {
+                                let (playing, paused) = play_state_memo.get();
+                                let active_play = playing && !paused;
+                                let cp = c_play.clone();
+                                let cs = c_stop.clone();
+                                let lp = local_btn.clone();
+                                let ls = local_btn.clone();
+                                let disabled = if audio_loaded && is_conn {
+                                    !audio_supported || !audio_transport_supported
+                                } else {
+                                    !has_notes
+                                };
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(action_btn(
+                                        if active_play {
+                                            "暂停"
+                                        } else if playing {
+                                            "继续"
+                                        } else if is_conn {
+                                            "播放"
                                         } else {
-                                            lp.toggle_play(&cp);
-                                        }
-                                    },
-                                ))
-                                .when(playing, |row| {
-                                    row.child(action_btn(
-                                        "停止",
-                                        Some("stop"),
-                                        BtnTone::Danger,
-                                        false,
+                                            "试听"
+                                        },
+                                        Some(if active_play { "pause" } else { "play" }),
+                                        BtnTone::Primary,
+                                        disabled,
                                         move || {
                                             if is_conn {
                                                 let m = if audio_loaded {
-                                                    "audio.stop"
+                                                    "audio.toggle_play"
                                                 } else {
-                                                    "midi.stop"
+                                                    "midi.toggle_play"
                                                 };
-                                                cs.call_rtlink(m, json!({}), None);
+                                                cp.call_rtlink(m, json!({}), None);
                                             } else {
-                                                ls.stop();
+                                                lp.toggle_play(&cp);
                                             }
                                         },
                                     ))
-                                })
-                                .into_element()
+                                    .when(playing, |row| {
+                                        row.child(action_btn(
+                                            "停止",
+                                            Some("stop"),
+                                            BtnTone::Danger,
+                                            false,
+                                            move || {
+                                                if is_conn {
+                                                    let m = if audio_loaded {
+                                                        "audio.stop"
+                                                    } else {
+                                                        "midi.stop"
+                                                    };
+                                                    cs.call_rtlink(m, json!({}), None);
+                                                } else {
+                                                    ls.stop();
+                                                }
+                                            },
+                                        ))
+                                    })
+                                    .into_element()
+                            })
                         })
                     }),
             );
@@ -1188,26 +1200,34 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 ))
                                 .into_element()
                         }))
-                        .child(dynamic(move || {
-                            let cur_g = gain_memo.get();
-                            let cg = cm_gain.clone();
-                            let choices = [
-                                (0.5_f64, "0.5×"),
-                                (1.0_f64, "1×"),
-                                (2.0_f64, "2×"),
-                                (3.5_f64, "3.5×"),
-                                (5.0_f64, "5×"),
-                            ];
-                            let mut row = view().flex().flex_row().items_center().gap_1();
-                            for (val, lbl) in choices {
-                                let active = (cur_g - val).abs() < 0.24;
-                                let c_one = cg.clone();
-                                row = row.child(compact_btn(lbl, active, move || {
-                                    c_one.call_rtlink("audio.mic_set", json!({"gain": val}), None);
-                                }));
-                            }
-                            row.into_element()
-                        }))
+                        .child({
+                            let sp_m = computed(|| 5.0_f64);
+                            let u_m = computed(|| "×".to_owned());
+                            let (_, gain_slider) = make_synced_slider(
+                                gain_memo.get_untracked(),
+                                gain_memo,
+                                sp_m,
+                                Some(0.25),
+                                Some(8.0),
+                                Some(5.0),
+                                24.0,
+                                false,
+                                u_m,
+                                live_parameter(cm_gain, "audio.mic_set", "gain"),
+                            );
+                            view()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    text("增益")
+                                        .text_size(px(11.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(pal::TEXT_SECONDARY),
+                                )
+                                .child(view().w(px(120.0)).child(gain_slider))
+                        })
                         .child(dynamic(move || {
                             let ng = gate_memo.get();
                             let cg = cm_gate.clone();
@@ -1230,7 +1250,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
 
         let c_kb = c.clone();
         let l_kb = local.clone();
-        let kb_open = keyboard_open.get();
         let keyboard_dock = if kb_open {
             keyboard::render(&c_kb, is_conn, l_kb, live_pitches)
         } else {

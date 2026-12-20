@@ -1,66 +1,35 @@
 use super::*;
 use nsh_core::element::blocking;
 use rtstudio_ui::widgets::tuning_slider;
-use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
 
 mod model;
 use model::*;
 
-#[derive(Default)]
-struct PdoSender {
-    pending: RefCell<BTreeMap<String, f32>>,
-    in_flight: Cell<bool>,
-}
-
-impl PdoSender {
-    fn send(self: &Rc<Self>, ctx: &StudioCtx, session: Session, key: String, value: f32) {
-        self.pending.borrow_mut().insert(key, value);
-        if self.in_flight.get() {
-            return;
-        }
-        self.in_flight.set(true);
-        let sender = Rc::clone(self);
-        let c = ctx.clone();
-        ctx.spawn_task(async move {
-            loop {
-                let batch = std::mem::take(&mut *sender.pending.borrow_mut());
-                if batch.is_empty() {
-                    break;
-                }
-                if c.connection_pending.get_untracked()
-                    || Session::read(&c.link_fast.get_untracked()) != Some(session)
-                {
-                    sender.pending.borrow_mut().clear();
-                    break;
-                }
-                let mut map = serde_json::Map::with_capacity(batch.len());
-                for (k, v) in batch {
-                    map.insert(k, json!(v));
-                }
-                let params = json!({
-                    "values": map,
-                    "expectedSessionId": session.id,
-                    "expectedMode": session.mode
-                });
-                let orch = c.orch.clone();
-                let res = blocking(move || orch.call("rtlink", "control.tune", params)).await;
-                match res {
-                    Ok(Ok(reply)) => c.apply_rtlink_payload(reply, None),
-                    Ok(Err(err)) => {
-                        sender.pending.borrow_mut().clear();
-                        c.push_toast("danger", "PDO 调参失败", err);
-                        break;
-                    }
-                    Err(_) => {
-                        sender.pending.borrow_mut().clear();
-                        break;
-                    }
-                }
-            }
-            sender.in_flight.set(false);
-        });
+async fn apply_pdo_batch(
+    ctx: &StudioCtx,
+    session: Session,
+    changes: &[Change],
+) -> Result<usize, String> {
+    if ctx.connection_pending.get_untracked()
+        || Session::read(&ctx.link_fast.get_untracked()) != Some(session)
+    {
+        return Err("连接或控制模式已改变".into());
     }
+    let mut map = serde_json::Map::with_capacity(changes.len());
+    for change in changes {
+        map.insert(change.key.clone(), json!(change.value));
+    }
+    let params = json!({
+        "values": map,
+        "expectedSessionId": session.id,
+        "expectedMode": session.mode
+    });
+    let orch = ctx.orch.clone();
+    let reply = blocking(move || orch.call("rtlink", "control.tune", params))
+        .await
+        .map_err(|_| "PDO 调参任务异常退出")??;
+    ctx.apply_rtlink_payload(reply, None);
+    Ok(changes.len())
 }
 
 async fn write_group(
@@ -95,26 +64,39 @@ async fn write_group(
     Ok(())
 }
 
-fn apply(ctx: &StudioCtx, label: String, session: Session, changes: Vec<Change>) {
-    if changes.is_empty() || ctx.sdo_pending.get_untracked().is_some() {
+fn apply(ctx: &StudioCtx, label: String, session: Session, pdo_changes: Vec<Change>, sdo_changes: Vec<Change>) {
+    if (pdo_changes.is_empty() && sdo_changes.is_empty()) || ctx.sdo_pending.get_untracked().is_some() {
         return;
     }
     ctx.sdo_pending.set(Some(label.clone()));
     let c = ctx.clone();
     ctx.spawn_task(async move {
         let mut confirmed = 0;
-        let result = write_group(&c, session, &changes, &mut confirmed).await;
+        let total = pdo_changes.len() + sdo_changes.len();
+        let mut result: Result<(), String> = Ok(());
+        if !pdo_changes.is_empty() {
+            match apply_pdo_batch(&c, session, &pdo_changes).await {
+                Ok(n) => confirmed += n,
+                Err(e) => result = Err(e),
+            }
+        }
+        if result.is_ok() && !sdo_changes.is_empty() {
+            result = write_group(&c, session, &sdo_changes, &mut confirmed).await;
+        }
         c.sdo_pending.set(None);
         match result {
-            Ok(()) => c.push_toast(
-                "success",
-                format!("{label}已更新"),
-                format!("{confirmed} 项{}", sdo::TEMPORARY_READBACK),
-            ),
+            Ok(()) => {
+                let detail = if sdo_changes.is_empty() {
+                    format!("{confirmed} 项已通过 PDO 实时下发")
+                } else {
+                    format!("{confirmed} 项{}", sdo::TEMPORARY_READBACK)
+                };
+                c.push_toast("success", format!("{label}已更新"), detail);
+            }
             Err(error) => c.push_toast(
                 "danger",
                 format!("{label}下发未完成"),
-                format!("已确认 {confirmed}/{} 项。{error}", changes.len()),
+                format!("已确认 {confirmed}/{total} 项。{error}"),
             ),
         }
     });
@@ -160,8 +142,7 @@ fn gain_row(
     let min = spec.min;
     let max = spec.max;
     let span = visual_max;
-    let is_pdo = spec.pdo.is_some();
-    let dirty = computed(move || !is_pdo && draft.get() as f32 != live_value.get());
+    let dirty = computed(move || draft.get() as f32 != live_value.get());
     let hint = if spec.preview {
         format!(
             "{}  ·  {} {}  ·  工程参考值",
@@ -171,7 +152,7 @@ fn gain_row(
         )
     } else if let Some(pdo_name) = spec.pdo {
         format!(
-            "RxPDO {pdo_name} ({})  ·  {} {}  ·  拖动实时写入 RAM",
+            "RxPDO {pdo_name} ({})  ·  {} {}  ·  点击下发参数实时生效",
             spec.key,
             format_range_bounds(Some(min), false, Some(max)),
             spec.unit,
@@ -266,7 +247,6 @@ fn group_view(
                 || needs_stop.get()
                 || !pdo_ready.get()
         });
-        let sender = Rc::new(PdoSender::default());
         let mut editors = Vec::new();
         for (idx, spec) in current_specs.into_iter().enumerate() {
             let init_gain = initial_fields.get(idx);
@@ -291,29 +271,30 @@ fn group_view(
             editors.push((spec, visual_max, live_val, draft, interacting));
         }
 
-        let sdo_changes = if all_pdo {
-            None
-        } else {
+        let pending_changes = {
             let edits_ref = editors.clone();
-            Some(computed(move || {
-                edits_ref
-                    .iter()
-                    .filter(|(spec, _, _, _, _)| spec.pdo.is_none())
-                    .filter_map(|(spec, _, live_val, draft, _)| {
-                        let cur = live_val.get();
-                        let val = draft.get();
-                        let next = val as f32;
-                        (!spec.preview
-                            && next != cur
-                            && (spec.min..=spec.max).contains(&val))
-                        .then(|| Change {
+            computed(move || {
+                let mut pdo_list = Vec::new();
+                let mut sdo_list = Vec::new();
+                for (spec, _, live_val, draft, _) in &edits_ref {
+                    let cur = live_val.get();
+                    let val = draft.get();
+                    let next = val as f32;
+                    if !spec.preview && next != cur && (spec.min..=spec.max).contains(&val) {
+                        let ch = Change {
                             key: spec.key.clone(),
                             previous: cur,
                             value: next,
-                        })
-                    })
-                    .collect::<Vec<_>>()
-            }))
+                        };
+                        if spec.pdo.is_some() {
+                            pdo_list.push(ch);
+                        } else {
+                            sdo_list.push(ch);
+                        }
+                    }
+                }
+                (pdo_list, sdo_list)
+            })
         };
 
         let row_editors = editors;
@@ -325,22 +306,6 @@ fn group_view(
             }
             let mut rows = view().flex().flex_col().gap_2().w_full();
             for (spec, visual_max, live_val, draft, interacting) in &row_editors {
-                let key = spec.key.clone();
-                let pdo_key = spec.pdo;
-                let min = spec.min;
-                let max = spec.max;
-                let sender_cb = Rc::clone(&sender);
-                let ctx_cb = write.clone();
-                let on_live_change = move |val: f64| {
-                    if let Source::Device(session) = source
-                        && pdo_key.is_some()
-                        && !locked.get_untracked()
-                        && val.is_finite()
-                        && (min..=max).contains(&val)
-                    {
-                        sender_cb.send(&ctx_cb, session, key.clone(), val as f32);
-                    }
-                };
                 rows = rows.child(gain_row(
                     spec,
                     *visual_max,
@@ -348,18 +313,21 @@ fn group_view(
                     *draft,
                     *interacting,
                     locked,
-                    on_live_change,
+                    |_| {},
                 ));
             }
-            if let Some(changes) = sdo_changes {
+            if !preview {
                 let write = write.clone();
                 let label = label.clone();
                 rows = rows.child(dynamic(move || {
-                    let count = changes.get().len();
-                    let text = if !preview && busy.get().as_ref() == Some(&label) {
-                        "读回中…".to_owned()
+                    let (pdo_list, sdo_list) = pending_changes.get();
+                    let count = pdo_list.len() + sdo_list.len();
+                    let text = if busy.get().as_ref() == Some(&label) {
+                        "下发中…".to_owned()
                     } else if needs_stop.get() {
                         "需失能后下发".to_owned()
+                    } else if !pdo_ready.get() {
+                        "当前 PDO 档位不支持调参".to_owned()
                     } else if count > 0 {
                         format!("下发参数 · {count}")
                     } else {
@@ -373,7 +341,7 @@ fn group_view(
                         .w_full()
                         .child(action_btn_flex(
                             text,
-                            None,
+                            Some("check"),
                             BtnTone::Primary,
                             count == 0 || locked.get(),
                             true,
@@ -383,27 +351,11 @@ fn group_view(
                                     && !locked.get_untracked()
                                     && selected.get_untracked() == label
                                 {
-                                    apply(&write, label.clone(), session, changes.get_untracked());
+                                    let (p_ch, s_ch) = pending_changes.get_untracked();
+                                    apply(&write, label.clone(), session, p_ch, s_ch);
                                 }
                             },
                         ))
-                        .into_element()
-                }));
-            } else if !preview {
-                rows = rows.child(dynamic(move || {
-                    let msg = if needs_stop.get() {
-                        Some("需失能后调整")
-                    } else if !pdo_ready.get() {
-                        Some("当前精简 PDO 档位未启用在线调参")
-                    } else {
-                        None
-                    };
-                    let Some(msg) = msg else {
-                        return view().into_element();
-                    };
-                    text(msg)
-                        .text_xs()
-                        .text_color(pal::TEXT_MUTED)
                         .into_element()
                 }));
             }

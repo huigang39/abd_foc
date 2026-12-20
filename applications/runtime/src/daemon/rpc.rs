@@ -603,7 +603,7 @@ pub(super) fn handle_with_progress(
         }
         "control.tune" => {
             state.apply_pdo_tuning_rpc(params)?;
-            Ok(state.build_fast_state())
+            Ok(state.build_full_state())
         }
         "control.write" => {
             if !state.connected {
