@@ -307,7 +307,7 @@ pub(super) fn handle(
                 writes.insert("rxpdo.controlword".into(), json!(15));
                 state.apply_declarative_writes(&writes);
             }
-            state.push_log("info", "audio", format!("已开启实时音频 → 电机发声 ({label})"));
+            state.push_log("info", "audio", format!("已开启实时音频 ({label})"));
             state.revision += 1;
             Ok(state.build_full_state())
         }
